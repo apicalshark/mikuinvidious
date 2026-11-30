@@ -3,20 +3,26 @@
 
 import asyncio
 import builtins
+import gzip
 import json
 import sys
 import unittest
+import zlib
+from compression import zstd
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import brotli
 import httpx
 import miku.api as bili_api
 from miku.api import client as bili_client
 from miku.api import comment, live, search
+from miku.api import video as video_module
 from miku.api.credential import Credential
 from miku.api.exceptions import CookiesRefreshException, NetworkException, ResponseCodeException
 from miku.api.video import Video
 from miku.api.wbi import _WBI_FALLBACK_TTL
+from miku.core.fingerprints import get_browser_headers
 from miku.services.credential import apply_cdn_cred_headers, get_web_api_cookies, is_cred_active
 
 
@@ -272,14 +278,14 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json={"code": 0, "data": {}})
 
         mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        get_client = AsyncMock(return_value=mock_client)
+        anon_cookies = AsyncMock(return_value={"buvid3": "b3", "bili_ticket": "leak"})
         try:
             with (
-                patch.object(bili_client, "get_bili_client", AsyncMock(return_value=mock_client)),
-                patch.object(
-                    bili_client,
-                    "_get_anonymous_cookies",
-                    AsyncMock(return_value={"buvid3": "b3", "bili_ticket": "leak"}),
-                ),
+                patch.object(bili_client, "get_bili_client", get_client),
+                patch.object(bili_client, "_get_anonymous_cookies", anon_cookies),
+                patch.object(video_module, "get_bili_client", get_client),
+                patch.object(video_module, "_get_anonymous_cookies", anon_cookies),
             ):
                 await bili_client.Api(
                     "https://api.bilibili.com/x/test",
@@ -288,10 +294,13 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
                     credential=cred,
                 ).result
                 await Video(bvid="BV17x411w7KC", credential=cred).get_danmaku_xml(cid=12345)
+            self.assertEqual(len(seen_cookies), 2)
             for hdr in seen_cookies:
                 self.assertNotIn("bili_ticket", hdr)
             self.assertIn("foo=bar", seen_cookies[0])
             self.assertIn("SESSDATA=s1", seen_cookies[0])
+            self.assertIn("SESSDATA=s1", seen_cookies[1])
+            self.assertIn("buvid3=b3", seen_cookies[1])
         finally:
             await mock_client.aclose()
 
@@ -511,6 +520,35 @@ class TestSyncCleanup(unittest.IsolatedAsyncioTestCase):
 
         await asyncio.to_thread(run)
         run()
+
+
+class TestAdvertisedEncodingsDecode(unittest.IsolatedAsyncioTestCase):
+    async def test_every_advertised_accept_encoding_is_decoded_by_httpx(self):
+        payload = json.dumps({"code": 0, "data": {"title": "初音ミク"}}).encode()
+        encoders = {
+            "gzip": gzip.compress,
+            "deflate": zlib.compress,
+            "br": brotli.compress,
+            "zstd": zstd.compress,
+        }
+        advertised = get_browser_headers(origin="https://www.bilibili.com", referer="https://www.bilibili.com/")[
+            "accept-encoding"
+        ]
+        encodings = [e.strip() for e in advertised.split(",")]
+        self.assertTrue(encodings)
+
+        for encoding in encodings:
+            with self.subTest(encoding=encoding):
+                self.assertIn(encoding, encoders)
+                body = encoders[encoding](payload)
+
+                def handler(request: httpx.Request, body=body, encoding=encoding) -> httpx.Response:
+                    return httpx.Response(200, headers={"content-encoding": encoding}, content=body)
+
+                async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                    resp = await client.get("https://api.bilibili.com/x/test")
+                self.assertEqual(resp.content, payload)
+                self.assertEqual(resp.json()["data"]["title"], "初音ミク")
 
 
 if __name__ == "__main__":
