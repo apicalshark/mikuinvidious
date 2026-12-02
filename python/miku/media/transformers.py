@@ -74,7 +74,7 @@ def _linkify_video_ids(escaped_text: str) -> str:
 
 
 def _linkify_plain_segment(escaped_text: str) -> str:
-    return _linkify_timestamps(_linkify_video_ids(escaped_text))
+    return _linkify_video_ids(_linkify_timestamps(escaped_text))
 
 
 def format_description(raw_desc):
