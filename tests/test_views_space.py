@@ -90,7 +90,10 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                 captured.update(kwargs)
                 return FakeResp()
 
-        with patch.object(api_client, "get_curl_client", AsyncMock(return_value=FakeClient())):
+        with (
+            patch.object(api_client, "get_curl_client", AsyncMock(return_value=FakeClient())),
+            patch.object(api_client, "_get_anonymous_cookies", AsyncMock(return_value={})),
+        ):
             res = await user.User(uid=430426421).get_videos_app_cursor(ps=28)
 
         self.assertIsNotNone(res)

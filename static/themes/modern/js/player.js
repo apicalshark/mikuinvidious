@@ -790,6 +790,20 @@ class DashPlayerManager {
     container.appendChild(overlay);
   }
 
+  _clearReconnectListeners() {
+    if (this.video) {
+      if (this._reconnectOnLoaded) {
+        this.video.removeEventListener("loadedmetadata", this._reconnectOnLoaded);
+      }
+      if (this._reconnectOnProgress) {
+        this.video.removeEventListener("playing", this._reconnectOnProgress);
+        this.video.removeEventListener("timeupdate", this._reconnectOnProgress);
+      }
+    }
+    this._reconnectOnLoaded = null;
+    this._reconnectOnProgress = null;
+  }
+
   reconnect() {
     if (this.isReconnecting || this.destroyed) return;
     const maxAttempts = 5;
@@ -818,25 +832,32 @@ class DashPlayerManager {
     this.reconnectTimer = setTimeout(() => {
       this.destroyed = false;
       this.init();
-      const onLoaded = () => {
+      this._clearReconnectListeners();
+      this._reconnectOnLoaded = () => {
         if (resumeTime > 0) {
           this.video.currentTime = resumeTime;
         }
         this.video.play().catch(() => {});
-        this.video.removeEventListener("loadedmetadata", onLoaded);
+        if (this.video && this._reconnectOnLoaded) {
+          this.video.removeEventListener("loadedmetadata", this._reconnectOnLoaded);
+        }
+        this._reconnectOnLoaded = null;
       };
-      const onPlaying = () => {
-        if (this.video.currentTime >= Math.max(0, resumeTime - 1)) {
+      this._reconnectOnProgress = () => {
+        if (this.video && this.video.currentTime >= Math.max(0, resumeTime - 1)) {
           this._reconnectAttempts = 0;
           this._resumeTargetTime = 0;
-          const container = this.video ? this.video.closest("#miku-player") : null;
+          const container = this.video.closest("#miku-player");
           const overlay = container ? container.querySelector("[data-dash-retry-overlay]") : null;
           if (overlay) overlay.remove();
-          this.video.removeEventListener("playing", onPlaying);
+          this._clearReconnectListeners();
         }
       };
-      this.video.addEventListener("loadedmetadata", onLoaded);
-      this.video.addEventListener("playing", onPlaying);
+      if (this.video) {
+        this.video.addEventListener("loadedmetadata", this._reconnectOnLoaded);
+        this.video.addEventListener("playing", this._reconnectOnProgress);
+        this.video.addEventListener("timeupdate", this._reconnectOnProgress);
+      }
       this.isReconnecting = false;
     }, delayMs);
   }
@@ -1269,6 +1290,7 @@ class DashPlayerManager {
     if (isFinal) this.destroyed = true;
     this._bufferedSeekId = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this._clearReconnectListeners();
     if (this.video) {
       if (this._onVideoPlaying) this.video.removeEventListener("playing", this._onVideoPlaying);
       if (this._onVideoSeeking) this.video.removeEventListener("seeking", this._onVideoSeeking);
