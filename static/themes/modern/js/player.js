@@ -1508,7 +1508,7 @@ async function initMikuPlayer() {
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
 
-    const rawAudioHlsUrl = video.getAttribute("data-audio-hls-url") || "";
+    const rawAudioHlsUrl = typeof window.audio_hls_url === "string" ? window.audio_hls_url : "";
     const audioHlsMatch =
       /^(\/video\/dash\/(?:s\/[A-Za-z0-9_-]{22}\/)?(?:BV[A-Za-z0-9]{10}|av\d{1,20})\/\d+\/audio\.m3u8)$/.exec(
         rawAudioHlsUrl
