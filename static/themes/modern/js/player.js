@@ -795,13 +795,16 @@ class DashPlayerManager {
       if (this._reconnectOnLoaded) {
         this.video.removeEventListener("loadedmetadata", this._reconnectOnLoaded);
       }
-      if (this._reconnectOnProgress) {
-        this.video.removeEventListener("playing", this._reconnectOnProgress);
-        this.video.removeEventListener("timeupdate", this._reconnectOnProgress);
+      if (this._reconnectOnPlaying) {
+        this.video.removeEventListener("playing", this._reconnectOnPlaying);
+      }
+      if (this._reconnectOnTimeUpdate) {
+        this.video.removeEventListener("timeupdate", this._reconnectOnTimeUpdate);
       }
     }
     this._reconnectOnLoaded = null;
-    this._reconnectOnProgress = null;
+    this._reconnectOnPlaying = null;
+    this._reconnectOnTimeUpdate = null;
   }
 
   reconnect() {
@@ -833,6 +836,17 @@ class DashPlayerManager {
       this.destroyed = false;
       this.init();
       this._clearReconnectListeners();
+      let hasPlayed = false;
+      const checkRecovered = () => {
+        if (hasPlayed && this.video && this.video.currentTime >= Math.max(0, resumeTime - 1)) {
+          this._reconnectAttempts = 0;
+          this._resumeTargetTime = 0;
+          const container = this.video.closest("#miku-player");
+          const overlay = container ? container.querySelector("[data-dash-retry-overlay]") : null;
+          if (overlay) overlay.remove();
+          this._clearReconnectListeners();
+        }
+      };
       this._reconnectOnLoaded = () => {
         if (resumeTime > 0) {
           this.video.currentTime = resumeTime;
@@ -843,20 +857,17 @@ class DashPlayerManager {
         }
         this._reconnectOnLoaded = null;
       };
-      this._reconnectOnProgress = () => {
-        if (this.video && this.video.currentTime >= Math.max(0, resumeTime - 1)) {
-          this._reconnectAttempts = 0;
-          this._resumeTargetTime = 0;
-          const container = this.video.closest("#miku-player");
-          const overlay = container ? container.querySelector("[data-dash-retry-overlay]") : null;
-          if (overlay) overlay.remove();
-          this._clearReconnectListeners();
-        }
+      this._reconnectOnPlaying = () => {
+        hasPlayed = true;
+        checkRecovered();
+      };
+      this._reconnectOnTimeUpdate = () => {
+        checkRecovered();
       };
       if (this.video) {
         this.video.addEventListener("loadedmetadata", this._reconnectOnLoaded);
-        this.video.addEventListener("playing", this._reconnectOnProgress);
-        this.video.addEventListener("timeupdate", this._reconnectOnProgress);
+        this.video.addEventListener("playing", this._reconnectOnPlaying);
+        this.video.addEventListener("timeupdate", this._reconnectOnTimeUpdate);
       }
       this.isReconnecting = false;
     }, delayMs);
