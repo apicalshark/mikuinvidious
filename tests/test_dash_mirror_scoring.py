@@ -55,13 +55,13 @@ class TestDownloadContentDisposition(unittest.TestCase):
         self.assertIn('filename="BV1xx411c7mD_0_p80.mp4"', header)
         self.assertIn("filename*=UTF-8''", header)
         decoded = unquote(header.split("filename*=UTF-8''", 1)[1])
-        self.assertEqual(decoded, "初音未來 演唱會 [BV1xx411c7mD_0_p80].mp4")
+        self.assertEqual(decoded, "初音未來 演唱會.mp4")
         self.assertNotIn("\r", header)
         self.assertNotIn("\n", header)
 
-    def test_ascii_title_combines_with_legacy_suffix(self):
-        header = _build_content_disposition("BV1xx411c7mD", 2, 112, ext=".mkv", title="Miku Live")
-        self.assertIn('filename="Miku Live [BV1xx411c7mD_2_p112].mkv"', header)
+    def test_omitted_title_uses_legacy_filename(self):
+        header = _build_content_disposition("BV1xx411c7mD", 2, 112, ext=".mkv", title=None)
+        self.assertEqual(header, 'attachment; filename="BV1xx411c7mD_2_p112.mkv"')
 
     def test_strips_injection_characters(self):
         header = _build_content_disposition(
