@@ -205,11 +205,90 @@ class User:
                 self._videos_degraded = True
             else:
                 self._videos_load_failed = True
-        # The /x/space/wbi/arc/search endpoint is frequently risk-controlled /
-        # IP-blocked (HTTP 412 / -352) from datacenter IPs without the WARP
-        # proxy. Fall back to the /x/series/recArchivesByKeywords endpoint used
-        # by PipePipe, which serves the same uploads and is not IP-gated.
+        if pn == 1 and not keyword and not tid:
+            cursor_res = await self.get_videos_app_cursor(order=order)
+            if cursor_res is not None:
+                return cursor_res
         return await self.get_videos_fallback(pn=pn, ps=ps, keyword=keyword)
+
+    async def get_videos_app_cursor(self, order="pubdate", last_aid: int = 0) -> dict | None:
+        import hashlib
+        import time
+        from urllib.parse import urlencode
+
+        from miku.api.bvid import av2bv
+
+        if isinstance(order, VideoOrder):
+            order = order.value
+        app_key = "1d8b6e7d45233436"
+        app_sec = "560c52ccd288fed045859ed18bffd973"
+        params = {
+            "appkey": app_key,
+            "mobi_app": "android",
+            "order": order or "pubdate",
+            "ts": str(int(time.time())),
+            "vmid": str(self.uid),
+        }
+        if last_aid > 0:
+            params["aid"] = str(last_aid)
+        query = urlencode(sorted(params.items()))
+        sign = hashlib.md5((query + app_sec).encode("utf-8")).hexdigest()
+        api = {
+            "url": f"https://app.bilibili.com/x/v2/space/archive/cursor?{query}&sign={sign}",
+            "method": "GET",
+            "verify": False,
+            "headers": _space_headers(self.uid),
+            "curl": True,
+        }
+        try:
+            data = await Api(**api, credential=self.credential, wbi=False).result
+        except Exception as e:
+            if is_risk_error(e):
+                self._videos_degraded = True
+            return None
+        data = data if isinstance(data, dict) else {}
+        items = data.get("item")
+        if not isinstance(items, list) or not items:
+            return None
+        vlist = []
+        for item in items:
+            if not isinstance(item, dict) or item.get("goto") != "av":
+                continue
+            raw_param = item.get("param")
+            try:
+                aid = int(raw_param)
+            except TypeError, ValueError:
+                aid = 0
+            bvid = item.get("bvid") or (av2bv(aid) if aid > 0 else "")
+            if not bvid:
+                continue
+            vlist.append(
+                {
+                    "aid": aid,
+                    "bvid": bvid,
+                    "title": item.get("title", ""),
+                    "pic": (item.get("cover") or "").replace("http:", "https:"),
+                    "duration": item.get("duration", 0),
+                    "created": item.get("ctime", 0),
+                    "play": item.get("play", 0),
+                    "comment": item.get("danmaku", 0),
+                    "mid": self.uid,
+                    "author": item.get("author", "") or "",
+                    "desc": "",
+                }
+            )
+        if not vlist:
+            return None
+        try:
+            total = int(data.get("count") or len(vlist))
+        except TypeError, ValueError:
+            total = len(vlist)
+        self._videos_load_failed = False
+        self._videos_degraded = False
+        return {
+            "list": {"vlist": vlist},
+            "page": {"count": total, "pn": 1, "ps": len(vlist)},
+        }
 
     async def get_videos_fallback(self, pn=1, ps=20, keyword="") -> dict:
         """Fetch a user's uploads via the (web) recArchivesByKeywords endpoint.

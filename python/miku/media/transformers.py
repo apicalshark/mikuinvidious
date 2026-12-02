@@ -46,6 +46,7 @@ def strip_search_highlight(text):
 
 
 _TIMESTAMP_RE = re.compile(r"(?<![:\d/])(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d)(?![:\d])")
+_VIDEO_ID_RE = re.compile(r"(?<![A-Za-z0-9_/])(BV[A-Za-z0-9]{10}|[aA][vV]\d{2,16})(?![A-Za-z0-9_])")
 
 
 def _linkify_timestamps(escaped_text: str) -> str:
@@ -63,19 +64,29 @@ def _linkify_timestamps(escaped_text: str) -> str:
     return _TIMESTAMP_RE.sub(_replace, escaped_text)
 
 
+def _linkify_video_ids(escaped_text: str) -> str:
+    def _replace(match):
+        raw = match.group(1)
+        target = raw if raw.startswith("BV") else raw.lower()
+        return f'<a href="/video/{target}" class="text-primary hover:underline font-mono">{raw}</a>'
+
+    return _VIDEO_ID_RE.sub(_replace, escaped_text)
+
+
+def _linkify_plain_segment(escaped_text: str) -> str:
+    return _linkify_timestamps(_linkify_video_ids(escaped_text))
+
+
 def format_description(raw_desc):
     """Escapes HTML and formats newlines into paragraphs/breaks."""
     if not raw_desc:
         return ""
     normalized = raw_desc.replace("\r\n", "\n").replace("\r", "\n")
-    # Split into paragraphs by double newlines
     paragraphs = re.split(r"\n\s*\n", normalized)
     formatted_paragraphs = []
     for p in paragraphs:
         if p.strip():
-            # Escape HTML content to prevent XSS, then format newlines
-            safe_text = _linkify_timestamps(html.escape(p.strip()))
-            # Replace single newlines within a paragraph with <br>
+            safe_text = _linkify_plain_segment(html.escape(p.strip()))
             inner = safe_text.replace("\n", "<br>")
             formatted_paragraphs.append(f"<p>{inner}</p>")
 
@@ -414,10 +425,10 @@ def _render_reply_content_py(message, emote):
     out = []
     pos = 0
     for m in _REPLY_EMOTE_TOKEN_RE.finditer(message):
-        out.append(_linkify_timestamps(html.escape(message[pos : m.start()])))
+        out.append(_linkify_plain_segment(html.escape(message[pos : m.start()])))
         out.append(_replace(m))
         pos = m.end()
-    out.append(_linkify_timestamps(html.escape(message[pos:])))
+    out.append(_linkify_plain_segment(html.escape(message[pos:])))
     return "".join(out)
 
 
@@ -428,7 +439,7 @@ def render_reply_content(content):
     same-origin <img> tags. Unknown/blocked placeholders stay as plain text.
     """
     if isinstance(content, str):
-        return _linkify_timestamps(html.escape(content))
+        return _linkify_plain_segment(html.escape(content))
     if not isinstance(content, dict):
         return ""
     message = content.get("message") or ""
@@ -436,7 +447,7 @@ def render_reply_content(content):
         message = str(message)
     emote = content.get("emote")
     if not isinstance(emote, dict) or not emote:
-        return _linkify_timestamps(html.escape(message))
+        return _linkify_plain_segment(html.escape(message))
 
     return _render_reply_content_py(message, emote)
 

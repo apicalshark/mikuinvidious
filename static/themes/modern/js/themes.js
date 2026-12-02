@@ -40,6 +40,24 @@ if (mobile_search_btn && search_container) {
   });
 }
 
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Escape") return;
+  const active = document.activeElement;
+  if (!active || active.tagName !== "INPUT") return;
+  if (active.type === "search" || active.id === "searchbox") {
+    active.blur();
+    if (
+      active.id === "searchbox" &&
+      search_container &&
+      !search_container.classList.contains("hidden") &&
+      window.innerWidth < 768 &&
+      !active.value.trim()
+    ) {
+      search_container.classList.add("hidden");
+    }
+  }
+});
+
 function bindCookieToggle(elementId, key) {
   var el = document.getElementById(elementId);
   if (!el) return;

@@ -1,4 +1,4 @@
-{% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None) %}
+{% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None, audio_hls_url='') %}
     <div id="player-wrapper"
          class="relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video"
          style="max-height: 85vh">
@@ -28,6 +28,7 @@
                 <video id="player"
                        {% if is_audio %}class="z-2 bg-transparent!"{% endif %}
                        data-dash-url="{{ dash_url }}"
+                       {% if is_audio and audio_hls_url %}data-audio-hls-url="{{ audio_hls_url }}"{% endif %}
                        {% if not is_audio %}data-danmaku-url="{{ (vid ~ ':' ~ idx) | danmaku_url }}"{% endif %}
                        {% if not is_audio %}poster="{{ vinfo['pic']|pic }}"{% endif %}
                        playsinline

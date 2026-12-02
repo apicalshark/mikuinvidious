@@ -13,6 +13,7 @@ import miku.dash.common as dash_common
 import miku.dash.download_job as dash_download_job
 import miku.dash.download_track as dash_download_track
 import miku.dash.fetch as dash_fetch
+import miku.dash.hls_audio as dash_hls_audio
 import miku.dash.mpd as dash_mpd
 import miku.dash.stream as dash_stream
 from miku.dash.common import (
@@ -31,6 +32,7 @@ from miku.dash.fetch import (
     has_valid_dash_tracks,
     video_get_dash_for_qn,
 )
+from miku.dash.hls_audio import generate_audio_hls_playlist, parse_sidx_segments
 from miku.dash.mpd import generate_vod_mpd
 from miku.dash.stream import proxy_dash
 
@@ -43,13 +45,16 @@ __all__ = [
     "dash_download_job",
     "dash_download_track",
     "dash_fetch",
+    "dash_hls_audio",
     "dash_mpd",
     "dash_proxy_bp",
     "dash_stream",
     "extract_download_options",
     "fetch_durl_supported_src",
+    "generate_audio_hls_playlist",
     "generate_vod_mpd",
     "has_valid_dash_tracks",
+    "parse_sidx_segments",
     "proxy_dash",
     "proxy_download",
     "video_get_dash_for_qn",

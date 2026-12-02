@@ -17,16 +17,22 @@ from miku.state import Network, app, render_template_with_theme
 class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
     async def test_video_fetch_empty_states_and_recovery(self):
         primary_empty = {"list": {"vlist": []}}
+        cursor_empty = {"item": []}
+        cursor_full = {
+            "item": [{"goto": "av", "param": "170001", "bvid": "BVcursor", "title": "Cursor Video"}],
+            "count": 1,
+        }
         fallback_empty = {"archives": [], "page": {"total": 0}}
         fallback_full = {"archives": [{"bvid": "BVtest", "title": "Video"}]}
         cases = [
-            ("genuinely empty", [primary_empty, fallback_empty], False, False, 0),
-            ("network failure", [TimeoutError(), OSError(), TimeoutError()], True, False, 0),
-            ("fallback failure", [primary_empty, OSError(), OSError()], True, False, 0),
-            ("primary failure", [TimeoutError(), fallback_empty], True, False, 0),
-            ("recovered content", [TimeoutError(), fallback_full], False, False, 1),
-            ("retry recovered content", [primary_empty, OSError(), fallback_full], False, False, 1),
-            ("risk control", [ResponseCodeException(-352, "risk"), fallback_empty], False, True, 0),
+            ("genuinely empty", [primary_empty, cursor_empty, fallback_empty], False, False, 0),
+            ("network failure", [TimeoutError(), OSError(), OSError(), TimeoutError()], True, False, 0),
+            ("fallback failure", [primary_empty, cursor_empty, OSError(), OSError()], True, False, 0),
+            ("primary failure", [TimeoutError(), cursor_empty, fallback_empty], True, False, 0),
+            ("cursor recovered content", [ResponseCodeException(-352, "risk"), cursor_full], False, False, 1),
+            ("recovered content", [TimeoutError(), cursor_empty, fallback_full], False, False, 1),
+            ("retry recovered content", [primary_empty, cursor_empty, OSError(), fallback_full], False, False, 1),
+            ("risk control", [ResponseCodeException(-352, "risk"), cursor_empty, fallback_empty], False, True, 0),
         ]
         for name, responses, load_failed, degraded, count in cases:
             with self.subTest(name=name):

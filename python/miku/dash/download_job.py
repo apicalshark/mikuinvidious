@@ -20,6 +20,7 @@ from miku.dash.common import (
     _DOWNLOAD_CANCELLED,
     _FREE_DOWNLOAD_MAX_QN,
     DASH_FETCH_TIMEOUT,
+    _build_content_disposition,
     _build_dash_cdn_headers,
     _is_safe_dash_url,
     _is_safe_dash_url_async,
@@ -337,8 +338,8 @@ async def proxy_download(vid, idx, qual):
 
         resp = Response(generate())
         resp.headers["Content-Type"] = out_mime
-        resp.headers["Content-Disposition"] = (
-            f'attachment; filename="{_safe_download_filename(vid, idx, actual_qn, ext=out_ext)}"'
+        resp.headers["Content-Disposition"] = _build_content_disposition(
+            vid, idx, actual_qn, ext=out_ext, title=request.args.get("title")
         )
         resp.headers["X-Accel-Buffering"] = "no"
         response_owns_cleanup = True
@@ -416,6 +417,7 @@ class _DownloadJob:
         video_cid: int | None = None,
         audio_qn: int | None = None,
         audio_cid: int | None = None,
+        title: str | None = None,
     ):
         self.job_id = uuid.uuid4().hex
         self.vid = vid
@@ -426,6 +428,7 @@ class _DownloadJob:
         self.video_cid = video_cid
         self.audio_qn = audio_qn
         self.audio_cid = audio_cid
+        self.title = title
         self.actual_qn = None  # quality actually being fetched (fallback of qual)
         self.resolved = None
         self.state = "queued"
@@ -650,6 +653,7 @@ async def create_download_job(
     video_cid: int | None = None,
     audio_qn: int | None = None,
     audio_cid: int | None = None,
+    title: str | None = None,
 ) -> str:
     """Register a download job and launch its background worker. Returns job_id."""
     if not downloads_allowed(appconf):
@@ -672,6 +676,7 @@ async def create_download_job(
             video_cid=video_cid,
             audio_qn=audio_qn,
             audio_cid=audio_cid,
+            title=title,
         )
         job.task = asyncio.ensure_future(_run_download_job(job))
         _download_jobs[job.job_id] = job
@@ -1294,8 +1299,9 @@ async def download_file(job_id):
     resp = Response(DownloadBody(generate()))
     resp.headers["Content-Type"] = content_type
     resp.headers["Content-Length"] = str(size)
-    safe_name = _safe_download_filename(job.vid, job.idx, job.actual_qn or job.qual, ext=ext)
-    resp.headers["Content-Disposition"] = f'attachment; filename="{safe_name}"'
+    resp.headers["Content-Disposition"] = _build_content_disposition(
+        job.vid, job.idx, job.actual_qn or job.qual, ext=ext, title=job.title
+    )
     resp.headers["X-Accel-Buffering"] = "no"
     return resp
 

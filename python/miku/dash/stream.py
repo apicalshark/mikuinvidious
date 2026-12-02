@@ -998,6 +998,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
 
         proxy_url = Network.get_proxy()
         label = f"{vid}:{idx} {media_type}/{qn}/{cid}"
+        handshake_started = time.monotonic()
         try:
             conn, resp_headers, used_url, content_length, content_range = await _fetch_dash_track(
                 urls,
@@ -1126,7 +1127,12 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                         used_url = used
                         host = urlparse(used).hostname or "-"
                         continue
-                    _note_mirror_ok(host, yielded, time.monotonic() - body_started)
+                    _note_mirror_ok(
+                        host,
+                        yielded,
+                        time.monotonic() - body_started,
+                        latency_ms=(body_started - handshake_started) * 1000.0 if clean else 0.0,
+                    )
                     if clean and _dash_conn_bankable(conn, resp_headers, yielded):
                         # Socket sits exactly at the next boundary: hand it to the
                         # next fragment instead of paying another handshake.

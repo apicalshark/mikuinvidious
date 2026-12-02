@@ -769,9 +769,24 @@ class DashPlayerManager {
 
   reconnect() {
     if (this.isReconnecting || this.destroyed) return;
+    const maxAttempts = 5;
+    this._reconnectAttempts = (this._reconnectAttempts || 0) + 1;
+    if (this._reconnectAttempts > maxAttempts) {
+      console.warn("[DashManager] Max reconnect attempts reached");
+      return;
+    }
     this.isReconnecting = true;
-    const currentTime = this.video.currentTime;
-    console.log("[DashManager] Connection lost, recovering at:", currentTime.toFixed(2));
+    const nowPos = this.video ? Number(this.video.currentTime) : 0;
+    if (Number.isFinite(nowPos) && nowPos > 0) {
+      this._resumeTargetTime = nowPos;
+    }
+    const resumeTime = this._resumeTargetTime || 0;
+    const delayMs = Math.min(1500 * Math.pow(2, this._reconnectAttempts - 1), 5000);
+    console.log(
+      "[DashManager] Connection lost, recovering at:",
+      resumeTime.toFixed(2),
+      `(attempt ${this._reconnectAttempts}/${maxAttempts})`
+    );
 
     this.destroy(false);
 
@@ -780,13 +795,23 @@ class DashPlayerManager {
       this.destroyed = false;
       this.init();
       const onLoaded = () => {
-        this.video.currentTime = currentTime;
+        if (resumeTime > 0) {
+          this.video.currentTime = resumeTime;
+        }
         this.video.play().catch(() => {});
         this.video.removeEventListener("loadedmetadata", onLoaded);
       };
+      const onPlaying = () => {
+        if (this.video.currentTime >= Math.max(0, resumeTime - 1)) {
+          this._reconnectAttempts = 0;
+          this._resumeTargetTime = 0;
+          this.video.removeEventListener("playing", onPlaying);
+        }
+      };
       this.video.addEventListener("loadedmetadata", onLoaded);
+      this.video.addEventListener("playing", onPlaying);
       this.isReconnecting = false;
-    }, 2000);
+    }, delayMs);
   }
 
   _repQn(rep) {
@@ -1483,8 +1508,69 @@ async function initMikuPlayer() {
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
 
-    if (window.is_dash && window.dash_url) {
-      // DASH (on-demand fragmented MP4) playback via dash.js
+    const audioHlsUrl = video.getAttribute("data-audio-hls-url") || "";
+    const canPlayNativeHls =
+      Boolean(audioHlsUrl) &&
+      Boolean(window.is_audio) &&
+      typeof video.canPlayType === "function" &&
+      video.canPlayType("application/vnd.apple.mpegurl") !== "";
+
+    if (canPlayNativeHls) {
+      let hlsFreshAttempts = 0;
+      let hlsResumeTime = 0;
+      const fallbackToDash = () => {
+        video.removeEventListener("error", onHlsAudioError);
+        video.removeAttribute("src");
+        video.load();
+        if (window.is_dash && window.dash_url) {
+          window.dashManager = new DashPlayerManager(video, window.dash_url);
+          window.dashManager.init();
+          if (hlsResumeTime > 0) {
+            const onDashMeta = () => {
+              video.currentTime = hlsResumeTime;
+              video.play().catch(() => {});
+              video.removeEventListener("loadedmetadata", onDashMeta);
+            };
+            video.addEventListener("loadedmetadata", onDashMeta);
+          }
+        }
+      };
+      const onHlsAudioError = () => {
+        const pos = Number(video.currentTime);
+        if (Number.isFinite(pos) && pos > 0) {
+          hlsResumeTime = pos;
+        }
+        if (hlsFreshAttempts < 2) {
+          hlsFreshAttempts += 1;
+          try {
+            const u = new URL(audioHlsUrl, window.location.href);
+            u.searchParams.set("fresh", "1");
+            video.src = u.pathname + u.search + u.hash;
+          } catch {
+            video.src = audioHlsUrl;
+          }
+          const onMeta = () => {
+            if (hlsResumeTime > 0) video.currentTime = hlsResumeTime;
+            video.play().catch(() => {});
+            video.removeEventListener("loadedmetadata", onMeta);
+          };
+          video.addEventListener("loadedmetadata", onMeta);
+          video.load();
+          return;
+        }
+        fallbackToDash();
+      };
+      video.addEventListener("error", onHlsAudioError);
+      video.src = audioHlsUrl;
+      video.load();
+      video.play().catch((error) => {
+        if (error.name === "NotAllowedError") {
+          showAutoplayOverlay(video);
+        }
+      });
+      window.dashManager = null;
+      window.vodManager = null;
+    } else if (window.is_dash && window.dash_url) {
       window.dashManager = new DashPlayerManager(video, window.dash_url);
       window.dashManager.init();
       window.vodManager = null;

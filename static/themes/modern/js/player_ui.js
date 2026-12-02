@@ -1963,4 +1963,29 @@
     },
     getDanmakuScale,
   };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-playlist-tabs]").forEach((root) => {
+      const tabs = Array.from(root.querySelectorAll("[data-playlist-tab]"));
+      const panels = Array.from(root.querySelectorAll("[data-playlist-panel]"));
+      const activeClasses = ["bg-surface", "text-primary", "shadow-xs"];
+      const inactiveClasses = ["text-on-surface-variant", "hover:text-primary"];
+
+      const activate = (target) => {
+        tabs.forEach((btn) => {
+          const isActive = btn.dataset.playlistTab === target;
+          btn.setAttribute("aria-selected", isActive ? "true" : "false");
+          activeClasses.forEach((cls) => btn.classList.toggle(cls, isActive));
+          inactiveClasses.forEach((cls) => btn.classList.toggle(cls, !isActive));
+        });
+        panels.forEach((panel) => {
+          panel.classList.toggle("hidden", panel.dataset.playlistPanel !== target);
+        });
+      };
+
+      tabs.forEach((btn) => {
+        btn.addEventListener("click", () => activate(btn.dataset.playlistTab));
+      });
+    });
+  });
 })();

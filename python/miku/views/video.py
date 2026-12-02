@@ -224,12 +224,14 @@ async def api_component_player(vid, idx):
         vinfo = {"pic": ""}
 
     dash_data = await get_dash_data()
+    from miku.core.url_signing import sign_dash_audio_hls_url
     from miku.dash import extract_download_options, has_valid_dash_tracks
 
     audio_only = request.args.get("audio_only") == "1"
     paywall = bool((dash_data or {}).get("paywall"))
     is_dash = has_valid_dash_tracks(dash_data)
     dash_url = sign_dash_manifest_url(vid, idx, audio_only=audio_only) if is_dash else ""
+    audio_hls_url = sign_dash_audio_hls_url(vid, idx) if (is_dash and audio_only) else ""
     dash_video_tracks = ((dash_data or {}).get("dash") or {}).get("video") or []
     dash_tracks_by_quality = {}
     for track in dash_video_tracks:
@@ -271,6 +273,7 @@ async def api_component_player(vid, idx):
         is_live=False,
         is_dash=is_dash,
         dash_url=dash_url,
+        audio_hls_url=audio_hls_url,
         subtitles=await _get_subtitles(v, idx),
         paywall=paywall,
         is_audio=audio_only,
