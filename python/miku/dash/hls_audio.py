@@ -190,13 +190,14 @@ async def _fetch_sidx_bytes(urls: list[str], index_end: int, label: str) -> byte
         return None
     buf = bytearray()
     try:
-        async for chunk in conn.iter_bytes():
+        async for chunk in conn.iter_chunks():
             if not chunk:
                 continue
             buf.extend(chunk)
             if len(buf) > _MAX_SIDX_FETCH_BYTES:
                 return None
-    except Exception:
+    except Exception as exc:
+        print(f"[DashProxy] {label} sidx read error: {exc}")
         return None
     finally:
         await _quiet_close(conn)

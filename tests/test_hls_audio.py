@@ -78,6 +78,33 @@ class TestHlsAudio(unittest.TestCase):
         self.assertTrue(verify_dash_manifest_sig(parts[4], "BV1xx411c7mD", 0))
 
 
+class TestFetchSidxBytes(unittest.IsolatedAsyncioTestCase):
+    async def test_fetch_sidx_bytes_reads_iter_chunks(self):
+        from unittest.mock import AsyncMock, patch
+
+        import miku.dash.hls_audio as hls_audio
+
+        class FakeConn:
+            async def iter_chunks(self):
+                yield b"abc"
+                yield b"def"
+
+        fake_conn = FakeConn()
+        with (
+            patch.object(hls_audio, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(hls_audio, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(
+                hls_audio,
+                "_fetch_dash_track",
+                AsyncMock(return_value=(fake_conn, {}, "https://upos-sz-mirroraliov.bilivideo.com/a.m4s", 6, None)),
+            ),
+            patch.object(hls_audio, "_quiet_close", AsyncMock()) as close_mock,
+        ):
+            data = await hls_audio._fetch_sidx_bytes(["https://upos-sz-mirroraliov.bilivideo.com/a.m4s"], 5, "test")
+        self.assertEqual(data, b"abcdef")
+        close_mock.assert_awaited_once_with(fake_conn)
+
+
 class TestMirrorExpectedMs(unittest.TestCase):
     def setUp(self):
         _mirror_health.clear()

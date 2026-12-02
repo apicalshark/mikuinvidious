@@ -45,6 +45,7 @@ document.addEventListener("keydown", function (e) {
   const active = document.activeElement;
   if (!active || active.tagName !== "INPUT") return;
   if (active.type === "search" || active.id === "searchbox") {
+    e.preventDefault();
     active.blur();
     if (
       active.id === "searchbox" &&
