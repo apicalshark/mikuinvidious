@@ -49,6 +49,18 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
+def privacy_file_path(conf: dict[str, Any]) -> Path | None:
+    privacy_conf = conf.get("privacy") if isinstance(conf.get("privacy"), dict) else {}
+    raw = str(privacy_conf.get("custom_file") or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    try:
+        return path if path.is_file() else None
+    except OSError:
+        return None
+
+
 def get_default_config() -> dict[str, Any]:
     """Build a default configuration dictionary using environment variables."""
     return {
@@ -172,6 +184,9 @@ def get_default_config() -> dict[str, Any]:
             "audio_minutes": _int_env("AUDIO_CACHE_MINUTES", 30),
             "home_minutes": _int_env("HOME_CACHE_MINUTES", 30),
         },
+        "privacy": {
+            "custom_file": os.environ.get("PRIVACY_CUSTOM_FILE", "").strip(),
+        },
     }
 
 
@@ -193,6 +208,10 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
         conf["display"]["default_accent"] = os.environ["DEFAULT_ACCENT_COLOR"]
     elif "DEFAULT_ACCENT" in os.environ:
         conf["display"]["default_accent"] = os.environ["DEFAULT_ACCENT"]
+
+    privacy_conf = conf.setdefault("privacy", {})
+    if "PRIVACY_CUSTOM_FILE" in os.environ:
+        privacy_conf["custom_file"] = os.environ["PRIVACY_CUSTOM_FILE"].strip()
 
     # Initialize locale allowlist
     from miku.ui.i18n import set_supported_locales

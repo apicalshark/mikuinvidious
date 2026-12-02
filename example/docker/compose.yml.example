@@ -30,6 +30,8 @@ services:
       - RATE_LIMIT_ENABLED=true
       - MAX_DOWNLOAD_SIZE_MB=250
       - MAX_DOWNLOAD_DISK_MB=768
+      # Privacy Policy (/privacy)
+      - PRIVACY_CUSTOM_FILE=/app/privacy.txt
       # Bilibili Credentials (Optional)
       - SESSDATA=
       - BILI_JCT=
@@ -37,6 +39,7 @@ services:
       - BUVID4=
       - DEDEUSERID=
     volumes:
+      - ./privacy.txt:/app/privacy.txt:ro
       - img_cache:/app/data/img_cache
       - dl_tmp:/tmp
     depends_on:
@@ -65,7 +68,7 @@ services:
       - BIND=:8923
       - TARGET=http://app:8080
       - TARGET_HOST=yourdomain.com
-      - COOKIE_EXPIRATION_TIME=1h
+      - COOKIE_EXPIRATION_TIME=6h
       - COOKIE_DYNAMIC_DOMAIN=false
       - POLICY_FNAME=/data/cfg/botPolicy.yaml
     volumes:

@@ -111,9 +111,12 @@ async def render_template_with_theme(fp: str, **kwargs: Any) -> str:
         site_default_accent = "#a85383"
     render_fn = getattr(shared, "render_template", render_template)
 
+    from miku.core.config import privacy_file_path
+
     site_ctx = {
         **shared.appconf.get("site", {}),
         "site_allow_download": downloads_allowed(shared.appconf),
+        "privacy_enabled": privacy_file_path(shared.appconf) is not None,
         **kwargs,
     }
     return await render_fn(

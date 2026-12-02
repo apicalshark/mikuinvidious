@@ -5,17 +5,19 @@ import asyncio
 import re
 from urllib.parse import urlparse
 
-from quart import Response, g, jsonify, redirect, request, url_for
+from quart import Response, abort, g, jsonify, redirect, request, url_for
 
 import miku.media.transformers as transformers
 from miku.api import ResponseCodeException, homepage, search, video, video_zone
 from miku.api.exceptions import NetworkException, is_risk_error
+from miku.core.config import privacy_file_path
 from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.b23_resolver import extract_b23_or_bili_url, resolve_b23_target
 from miku.state import (
     app,
+    appconf,
     appcred,
     appredis,
     cache_get,
@@ -26,11 +28,38 @@ from miku.state import (
 )
 
 _home_sf = SingleflightGroup()
+_MAX_PRIVACY_FILE_BYTES = 131072
+
+
+def _split_plain_paragraphs(raw: str | None) -> list[str]:
+    text = (raw or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        return []
+    return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+
+
+def _load_privacy_paragraphs() -> list[str]:
+    path = privacy_file_path(appconf)
+    if path is None:
+        return []
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            return _split_plain_paragraphs(fh.read(_MAX_PRIVACY_FILE_BYTES))
+    except OSError:
+        return []
 
 
 @app.route("/licenses")
 async def static_licenses_view():
     return await render_template_with_theme("licenses.html")
+
+
+@app.route("/privacy")
+async def static_privacy_view():
+    paragraphs = _load_privacy_paragraphs()
+    if not paragraphs:
+        abort(404)
+    return await render_template_with_theme("privacy.html", paragraphs=paragraphs)
 
 
 @app.route("/")
@@ -337,5 +366,6 @@ __all__ = [
     "convert_view",
     "api_convert",
     "static_licenses_view",
+    "static_privacy_view",
     "resolve_b23_target",
 ]
