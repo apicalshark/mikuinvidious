@@ -67,6 +67,40 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.headers.get("X-Degraded"), "risk-control" if degraded else None)
                 self.assertEqual(fetch.await_count, len(responses))
 
+    async def test_app_cursor_sends_signed_params_at_transport(self):
+        import miku.api.client as api_client
+
+        captured = {}
+
+        class FakeResp:
+            status_code = 200
+            headers = {}
+
+            def json(self):
+                return {
+                    "code": 0,
+                    "data": {
+                        "count": 1,
+                        "item": [{"goto": "av", "param": "170001", "bvid": "BV17x411w7KC", "title": "T"}],
+                    },
+                }
+
+        class FakeClient:
+            async def request(self, **kwargs):
+                captured.update(kwargs)
+                return FakeResp()
+
+        with patch.object(api_client, "get_curl_client", AsyncMock(return_value=FakeClient())):
+            res = await user.User(uid=430426421).get_videos_app_cursor()
+
+        self.assertIsNotNone(res)
+        self.assertEqual(captured.get("url"), "https://app.bilibili.com/x/v2/space/archive/cursor")
+        params = captured.get("params") or {}
+        self.assertEqual(params.get("vmid"), "430426421")
+        self.assertIn("appkey", params)
+        self.assertIn("sign", params)
+        self.assertEqual(len(params["sign"]), 32)
+
 
 class PaginationVisibilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_space_pagination_visibility(self):

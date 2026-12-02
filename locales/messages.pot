@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 07:46+0000\n"
+"POT-Creation-Date: 2026-12-02 08:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -799,7 +799,7 @@ msgid "Online"
 msgstr ""
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:422
+#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:427
 msgid "views"
 msgstr ""
 
@@ -856,25 +856,25 @@ msgstr ""
 msgid "Connecting to chat..."
 msgstr ""
 
-#: templates/themes/modern/video.html:284
-#: templates/themes/modern/video.html:300
-#: templates/themes/modern/video.html:302
+#: templates/themes/modern/video.html:286
+#: templates/themes/modern/video.html:305
+#: templates/themes/modern/video.html:307
 msgid "Episodes"
 msgstr ""
 
-#: templates/themes/modern/video.html:292
-#: templates/themes/modern/video.html:343
+#: templates/themes/modern/video.html:296
 #: templates/themes/modern/video.html:348
+#: templates/themes/modern/video.html:353
 msgid "Collection"
 msgstr ""
 
-#: templates/themes/modern/video.html:309
-#: templates/themes/modern/video.html:357
+#: templates/themes/modern/video.html:314
+#: templates/themes/modern/video.html:362
 msgid "Autoplay next"
 msgstr ""
 
 #: static/themes/modern/js/download.js:749
-#: templates/themes/modern/video.html:401
+#: templates/themes/modern/video.html:406
 msgid "Recommended"
 msgstr ""
 
@@ -985,7 +985,7 @@ msgstr ""
 msgid "Load more replies"
 msgstr ""
 
-#: static/themes/modern/js/comments.js:33
+#: static/themes/modern/js/comments.js:33 static/themes/modern/js/player.js:779
 msgid "Load failed"
 msgstr ""
 
@@ -1160,12 +1160,16 @@ msgstr ""
 msgid "Live stream has ended"
 msgstr ""
 
-#: static/themes/modern/js/player.js:1745
+#: static/themes/modern/js/player.js:783
+msgid "Retry"
+msgstr ""
+
+#: static/themes/modern/js/player.js:1769
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr ""
 
-#: static/themes/modern/js/player.js:1799
+#: static/themes/modern/js/player.js:1823
 msgid "Auto"
 msgstr ""
 

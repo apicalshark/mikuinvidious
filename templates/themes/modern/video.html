@@ -277,15 +277,19 @@
                         <div role="tablist"
                              class="grid grid-cols-2 gap-1 p-1 mb-3 rounded-xl bg-surface-container/50">
                             <button type="button"
+                                    id="playlist-tab-parts"
                                     role="tab"
                                     aria-selected="true"
+                                    aria-controls="playlist-panel-parts"
                                     data-playlist-tab="parts"
                                     class="px-3 py-2 rounded-lg text-xs font-semibold truncate transition-colors cursor-pointer bg-surface text-primary shadow-xs">
                                 {{ _("Episodes") }} ({{ vset|length }})
                             </button>
                             <button type="button"
+                                    id="playlist-tab-collection"
                                     role="tab"
                                     aria-selected="false"
+                                    aria-controls="playlist-panel-collection"
                                     data-playlist-tab="collection"
                                     title="{{ season['title'] }}"
                                     class="px-3 py-2 rounded-lg text-xs font-semibold truncate transition-colors cursor-pointer text-on-surface-variant hover:text-primary">
@@ -294,7 +298,8 @@
                         </div>
                     {% endif %}
                     {% if has_parts %}
-                        <div data-playlist-panel="parts">
+                        <div data-playlist-panel="parts"
+                             {% if has_season %}id="playlist-panel-parts" role="tabpanel" aria-labelledby="playlist-tab-parts"{% endif %}>
                             <div class="flex items-center justify-between mb-3">
                                 {% if not has_season %}
                                     <h3 class="font-bold text-on-surface">{{ _("Episodes") }} ({{ vset|length }})</h3>
@@ -335,7 +340,7 @@
                     {% endif %}
                     {% if has_season %}
                         <div data-playlist-panel="collection"
-                             {% if has_parts %}class="hidden"{% endif %}>
+                             {% if has_parts %}id="playlist-panel-collection" role="tabpanel" aria-labelledby="playlist-tab-collection" class="hidden"{% endif %}>
                             <div class="flex items-center justify-between gap-2 mb-3">
                                 {% if not has_parts %}
                                     <h3 class="font-bold text-on-surface truncate"

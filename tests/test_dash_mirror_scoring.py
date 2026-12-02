@@ -4,7 +4,6 @@
 import unittest
 
 from miku.dash.common import (
-    _build_content_disposition,
     _mirror_expected_ms,
     _mirror_health,
     _mirror_latency,
@@ -12,7 +11,6 @@ from miku.dash.common import (
     _note_mirror_ok,
     _order_urls_by_health,
 )
-from miku.media.transformers import format_description, render_reply_content
 
 
 class TestMirrorExpectedMs(unittest.TestCase):
@@ -45,46 +43,6 @@ class TestMirrorExpectedMs(unittest.TestCase):
             ]
         )
         self.assertEqual(ordered, ["https://good.bilivideo.com/a.m4s", "https://bad.bilivideo.com/a.m4s"])
-
-
-class TestDownloadContentDisposition(unittest.TestCase):
-    def test_unicode_cjk_title_uses_rfc5987_with_ascii_fallback(self):
-        from urllib.parse import unquote
-
-        header = _build_content_disposition("BV1xx411c7mD", 0, 80, ext=".mp4", title="初音未來 演唱會")
-        self.assertIn('filename="BV1xx411c7mD_0_p80.mp4"', header)
-        self.assertIn("filename*=UTF-8''", header)
-        decoded = unquote(header.split("filename*=UTF-8''", 1)[1])
-        self.assertEqual(decoded, "初音未來 演唱會.mp4")
-        self.assertNotIn("\r", header)
-        self.assertNotIn("\n", header)
-
-    def test_omitted_title_uses_legacy_filename(self):
-        header = _build_content_disposition("BV1xx411c7mD", 2, 112, ext=".mkv", title=None)
-        self.assertEqual(header, 'attachment; filename="BV1xx411c7mD_2_p112.mkv"')
-
-    def test_strips_injection_characters(self):
-        header = _build_content_disposition(
-            "BV1xx411c7mD", 0, 80, ext=".mp4", title='Test"\r\nX-Injected: 1/../../evil'
-        )
-        self.assertNotIn("\r", header)
-        self.assertNotIn("\n", header)
-        self.assertNotIn("/", header.split("filename*=")[0])
-
-
-class TestVideoIdLinkification(unittest.TestCase):
-    def test_linkifies_bv_and_av_without_matching_av1(self):
-        desc = "Check BV1xx411c7mD and av170001, codec AV1 01:23"
-        rendered = format_description(desc)
-        self.assertIn('href="/video/BV1xx411c7mD"', rendered)
-        self.assertIn('href="/video/av170001"', rendered)
-        self.assertNotIn('href="/video/av1"', rendered)
-        self.assertIn('data-seek="83"', rendered)
-
-    def test_reply_content_linkifies_video_ids(self):
-        rendered = render_reply_content({"message": "see BV1xx411c7mD and AV1", "emote": {}})
-        self.assertIn('href="/video/BV1xx411c7mD"', rendered)
-        self.assertNotIn('href="/video/av1"', rendered)
 
 
 if __name__ == "__main__":

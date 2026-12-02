@@ -1983,8 +1983,17 @@
         });
       };
 
-      tabs.forEach((btn) => {
+      tabs.forEach((btn, idx) => {
         btn.addEventListener("click", () => activate(btn.dataset.playlistTab));
+        btn.addEventListener("keydown", (e) => {
+          if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+          e.preventDefault();
+          const step = e.key === "ArrowRight" ? 1 : -1;
+          const next = tabs[(idx + step + tabs.length) % tabs.length];
+          if (!next) return;
+          next.focus();
+          activate(next.dataset.playlistTab);
+        });
       });
     });
   });

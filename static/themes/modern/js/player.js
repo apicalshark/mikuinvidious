@@ -767,12 +767,36 @@ class DashPlayerManager {
     return true;
   }
 
+  _showRetryOverlay() {
+    const container = this.video ? this.video.closest("#miku-player") : null;
+    if (!container || container.querySelector("[data-dash-retry-overlay]")) return;
+    const overlay = document.createElement("div");
+    overlay.dataset.dashRetryOverlay = "1";
+    overlay.className =
+      "absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center";
+    const msg = document.createElement("p");
+    msg.className = "text-sm text-white/90";
+    msg.textContent = typeof I18n !== "undefined" ? I18n.t("Load failed") : "Load failed";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "md3-button md3-button-filled";
+    btn.textContent = typeof I18n !== "undefined" ? I18n.t("Retry") : "Retry";
+    btn.addEventListener("click", () => {
+      overlay.remove();
+      this._reconnectAttempts = 0;
+      this.reconnect();
+    });
+    overlay.append(msg, btn);
+    container.appendChild(overlay);
+  }
+
   reconnect() {
     if (this.isReconnecting || this.destroyed) return;
     const maxAttempts = 5;
     this._reconnectAttempts = (this._reconnectAttempts || 0) + 1;
     if (this._reconnectAttempts > maxAttempts) {
       console.warn("[DashManager] Max reconnect attempts reached");
+      this._showRetryOverlay();
       return;
     }
     this.isReconnecting = true;

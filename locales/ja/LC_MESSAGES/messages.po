@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 07:46+0000\n"
+"POT-Creation-Date: 2026-12-02 08:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ja\n"
@@ -536,7 +536,7 @@ msgid "Audio mode"
 msgstr "オーディオモード"
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:422
+#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:427
 msgid "views"
 msgstr "回再生"
 
@@ -776,19 +776,19 @@ msgstr "ライブチャット"
 msgid "Connecting to chat..."
 msgstr "チャットに接続中..."
 
-#: templates/themes/modern/video.html:284
-#: templates/themes/modern/video.html:300
-#: templates/themes/modern/video.html:302
+#: templates/themes/modern/video.html:286
+#: templates/themes/modern/video.html:305
+#: templates/themes/modern/video.html:307
 msgid "Episodes"
 msgstr "エピソード"
 
-#: templates/themes/modern/video.html:309
-#: templates/themes/modern/video.html:357
+#: templates/themes/modern/video.html:314
+#: templates/themes/modern/video.html:362
 msgid "Autoplay next"
 msgstr "自動連続再生"
 
 #: static/themes/modern/js/download.js:749
-#: templates/themes/modern/video.html:401
+#: templates/themes/modern/video.html:406
 msgid "Recommended"
 msgstr "おすすめ動画"
 
@@ -810,7 +810,7 @@ msgstr "返信をさらに表示"
 msgid "Load more comments"
 msgstr "さらにコメントを読み込む"
 
-#: static/themes/modern/js/comments.js:33
+#: static/themes/modern/js/comments.js:33 static/themes/modern/js/player.js:779
 msgid "Load failed"
 msgstr "読み込み失敗"
 
@@ -952,12 +952,12 @@ msgstr "配信が終了しました"
 msgid "Live stream has ended"
 msgstr "ライブ配信が終了しました"
 
-#: static/themes/modern/js/player.js:1745
+#: static/themes/modern/js/player.js:1769
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "自動 (%(height)sp)"
 
-#: static/themes/modern/js/player.js:1799
+#: static/themes/modern/js/player.js:1823
 msgid "Auto"
 msgstr "自動"
 
@@ -1015,9 +1015,9 @@ msgstr "人気順"
 msgid "Search videos..."
 msgstr "動画を検索..."
 
-#: templates/themes/modern/video.html:292
-#: templates/themes/modern/video.html:343
+#: templates/themes/modern/video.html:296
 #: templates/themes/modern/video.html:348
+#: templates/themes/modern/video.html:353
 msgid "Collection"
 msgstr "コレクション"
 
@@ -1234,6 +1234,10 @@ msgstr "自動（デフォルト: %(backend)s）"
 #: static/themes/modern/js/download.js:410
 msgid "Use video title as filename"
 msgstr "動画タイトルをファイル名にする"
+
+#: static/themes/modern/js/player.js:783
+msgid "Retry"
+msgstr "再試行"
 
 #~ msgid "Personalization settings"
 #~ msgstr "個人設定"

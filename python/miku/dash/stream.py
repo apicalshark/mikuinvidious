@@ -767,9 +767,12 @@ async def _fetch_dash_track(
                     print(f"[DashProxy] {label} {host} kept-alive reuse failed ({exc}), reconnecting")
                     await _quiet_close(reused)
                     conn = resp_headers = None
+        fresh_handshake_ms = 0.0
         if conn is None:
+            attempt_started = time.monotonic()
             try:
                 conn, resp_headers = await _fetch_dash_attempt(url, headers, proxy_url, timeout=handshake_timeout)
+                fresh_handshake_ms = (time.monotonic() - attempt_started) * 1000.0
             except TimeoutError as exc:
                 last_error = exc if str(exc) else TimeoutError(f"{host} stalled")
                 _note_mirror_bad(urlparse(url).hostname or "")
@@ -824,6 +827,8 @@ async def _fetch_dash_track(
             content_length, content_range = None, None
         if forbidden_403_hosts and host not in forbidden_403_hosts:
             _note_host_locked(url)
+        if fresh_handshake_ms > 0:
+            _note_mirror_ok(host, latency_ms=fresh_handshake_ms)
         return conn, resp_headers, url, content_length, content_range
     raise _DashUpstreamError(
         f"all mirrors failed for {label}: {last_error}",
@@ -998,7 +1003,6 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
 
         proxy_url = Network.get_proxy()
         label = f"{vid}:{idx} {media_type}/{qn}/{cid}"
-        handshake_started = time.monotonic()
         try:
             conn, resp_headers, used_url, content_length, content_range = await _fetch_dash_track(
                 urls,
@@ -1127,12 +1131,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                         used_url = used
                         host = urlparse(used).hostname or "-"
                         continue
-                    _note_mirror_ok(
-                        host,
-                        yielded,
-                        time.monotonic() - body_started,
-                        latency_ms=(body_started - handshake_started) * 1000.0 if clean else 0.0,
-                    )
+                    _note_mirror_ok(host, yielded, time.monotonic() - body_started)
                     if clean and _dash_conn_bankable(conn, resp_headers, yielded):
                         # Socket sits exactly at the next boundary: hand it to the
                         # next fragment instead of paying another handshake.

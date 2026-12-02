@@ -234,14 +234,14 @@ class User:
         query = urlencode(sorted(params.items()))
         sign = hashlib.md5((query + app_sec).encode("utf-8"), usedforsecurity=False).hexdigest()
         api = {
-            "url": f"https://app.bilibili.com/x/v2/space/archive/cursor?{query}&sign={sign}",
+            "url": "https://app.bilibili.com/x/v2/space/archive/cursor",
             "method": "GET",
             "verify": False,
             "headers": _space_headers(self.uid),
             "curl": True,
         }
         try:
-            data = await Api(**api, credential=self.credential, wbi=False).result
+            data = await Api(**api, credential=self.credential, wbi=False).update_params(**params, sign=sign).result
         except Exception as e:
             if is_risk_error(e):
                 self._videos_degraded = True
