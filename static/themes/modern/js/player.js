@@ -767,11 +767,67 @@ class DashPlayerManager {
     return true;
   }
 
+  _showRetryOverlay() {
+    const container = this.video ? this.video.closest("#miku-player") : null;
+    if (!container || container.querySelector("[data-dash-retry-overlay]")) return;
+    const overlay = document.createElement("div");
+    overlay.dataset.dashRetryOverlay = "1";
+    overlay.className =
+      "absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center";
+    const msg = document.createElement("p");
+    msg.className = "text-sm text-white/90";
+    msg.textContent = typeof I18n !== "undefined" ? I18n.t("Load failed") : "Load failed";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "md3-button md3-button-filled";
+    btn.textContent = typeof I18n !== "undefined" ? I18n.t("Retry") : "Retry";
+    btn.addEventListener("click", () => {
+      overlay.remove();
+      this._reconnectAttempts = 0;
+      this.reconnect();
+    });
+    overlay.append(msg, btn);
+    container.appendChild(overlay);
+  }
+
+  _clearReconnectListeners() {
+    if (this.video) {
+      if (this._reconnectOnLoaded) {
+        this.video.removeEventListener("loadedmetadata", this._reconnectOnLoaded);
+      }
+      if (this._reconnectOnPlaying) {
+        this.video.removeEventListener("playing", this._reconnectOnPlaying);
+      }
+      if (this._reconnectOnTimeUpdate) {
+        this.video.removeEventListener("timeupdate", this._reconnectOnTimeUpdate);
+      }
+    }
+    this._reconnectOnLoaded = null;
+    this._reconnectOnPlaying = null;
+    this._reconnectOnTimeUpdate = null;
+  }
+
   reconnect() {
     if (this.isReconnecting || this.destroyed) return;
+    const maxAttempts = 5;
+    this._reconnectAttempts = (this._reconnectAttempts || 0) + 1;
+    if (this._reconnectAttempts > maxAttempts) {
+      console.warn("[DashManager] Max reconnect attempts reached");
+      this._showRetryOverlay();
+      return;
+    }
     this.isReconnecting = true;
-    const currentTime = this.video.currentTime;
-    console.log("[DashManager] Connection lost, recovering at:", currentTime.toFixed(2));
+    const nowPos = this.video ? Number(this.video.currentTime) : 0;
+    if (Number.isFinite(nowPos) && nowPos > 0) {
+      this._resumeTargetTime = nowPos;
+    }
+    const resumeTime = this._resumeTargetTime || 0;
+    const delayMs = Math.min(1500 * Math.pow(2, this._reconnectAttempts - 1), 5000);
+    console.log(
+      "[DashManager] Connection lost, recovering at:",
+      resumeTime.toFixed(2),
+      `(attempt ${this._reconnectAttempts}/${maxAttempts})`
+    );
 
     this.destroy(false);
 
@@ -779,14 +835,49 @@ class DashPlayerManager {
     this.reconnectTimer = setTimeout(() => {
       this.destroyed = false;
       this.init();
-      const onLoaded = () => {
-        this.video.currentTime = currentTime;
-        this.video.play().catch(() => {});
-        this.video.removeEventListener("loadedmetadata", onLoaded);
+      this._clearReconnectListeners();
+      let hasPlayed = false;
+      const checkRecovered = () => {
+        if (
+          hasPlayed &&
+          this.video &&
+          !this.video.paused &&
+          !this.video.seeking &&
+          this.video.readyState >= 3 &&
+          this.video.currentTime >= Math.max(0, resumeTime - 1)
+        ) {
+          this._reconnectAttempts = 0;
+          this._resumeTargetTime = 0;
+          const container = this.video.closest("#miku-player");
+          const overlay = container ? container.querySelector("[data-dash-retry-overlay]") : null;
+          if (overlay) overlay.remove();
+          this._clearReconnectListeners();
+        }
       };
-      this.video.addEventListener("loadedmetadata", onLoaded);
+      this._reconnectOnLoaded = () => {
+        if (resumeTime > 0) {
+          this.video.currentTime = resumeTime;
+        }
+        this.video.play().catch(() => {});
+        if (this.video && this._reconnectOnLoaded) {
+          this.video.removeEventListener("loadedmetadata", this._reconnectOnLoaded);
+        }
+        this._reconnectOnLoaded = null;
+      };
+      this._reconnectOnPlaying = () => {
+        hasPlayed = true;
+        checkRecovered();
+      };
+      this._reconnectOnTimeUpdate = () => {
+        checkRecovered();
+      };
+      if (this.video) {
+        this.video.addEventListener("loadedmetadata", this._reconnectOnLoaded);
+        this.video.addEventListener("playing", this._reconnectOnPlaying);
+        this.video.addEventListener("timeupdate", this._reconnectOnTimeUpdate);
+      }
       this.isReconnecting = false;
-    }, 2000);
+    }, delayMs);
   }
 
   _repQn(rep) {
@@ -1217,6 +1308,7 @@ class DashPlayerManager {
     if (isFinal) this.destroyed = true;
     this._bufferedSeekId = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this._clearReconnectListeners();
     if (this.video) {
       if (this._onVideoPlaying) this.video.removeEventListener("playing", this._onVideoPlaying);
       if (this._onVideoSeeking) this.video.removeEventListener("seeking", this._onVideoSeeking);
@@ -1484,7 +1576,6 @@ async function initMikuPlayer() {
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
 
     if (window.is_dash && window.dash_url) {
-      // DASH (on-demand fragmented MP4) playback via dash.js
       window.dashManager = new DashPlayerManager(video, window.dash_url);
       window.dashManager.init();
       window.vodManager = null;

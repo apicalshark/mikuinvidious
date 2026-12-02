@@ -57,6 +57,36 @@
     return !/(?:^|;\s*)best_audio=0(?:;|$)/.test(document.cookie || "");
   }
 
+  function getUseTitleFilename() {
+    try {
+      if (typeof helpers !== "undefined" && helpers.storage) {
+        var v = helpers.storage.get("download_use_title");
+        if (v === "0") return false;
+        if (v === "1") return true;
+      } else if (typeof localStorage !== "undefined") {
+        var raw = localStorage.getItem("download_use_title");
+        if (raw === "0") return false;
+        if (raw === "1") return true;
+      }
+    } catch (e) {
+      void e;
+    }
+    return true;
+  }
+
+  function setUseTitleFilename(enabled) {
+    var val = enabled ? "1" : "0";
+    try {
+      if (typeof helpers !== "undefined" && helpers.storage) {
+        helpers.storage.set("download_use_title", val);
+      } else if (typeof localStorage !== "undefined") {
+        localStorage.setItem("download_use_title", val);
+      }
+    } catch (e) {
+      void e;
+    }
+  }
+
   function preferredCodec() {
     var m = (document.cookie || "").match(/(?:^|;\s*)preferred_codec=([^;]+)/);
     var cv = m ? String(m[1]).toLowerCase() : "";
@@ -366,12 +396,26 @@
       "rounded-full bg-primary/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-primary shrink-0";
     summaryRow.append(summaryText, containerBadge);
 
+    var titleToggleLabel = document.createElement("label");
+    titleToggleLabel.className =
+      "flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer hover:text-primary transition-colors select-none";
+    var titleToggle = document.createElement("input");
+    titleToggle.type = "checkbox";
+    titleToggle.className = "accent-primary rounded";
+    titleToggle.checked = getUseTitleFilename();
+    titleToggle.addEventListener("change", function () {
+      setUseTitleFilename(titleToggle.checked);
+    });
+    var titleToggleText = document.createElement("span");
+    titleToggleText.textContent = I18n.t("Use video title as filename");
+    titleToggleLabel.append(titleToggle, titleToggleText);
+
     var startBtn = document.createElement("button");
     startBtn.type = "button";
     startBtn.className = "md3-button md3-button-filled w-full";
     startBtn.textContent = I18n.t("Start download");
 
-    summaryBox.append(summaryRow, startBtn);
+    summaryBox.append(summaryRow, titleToggleLabel, startBtn);
     pickerPane.append(fieldsWrap, emptyMsg, summaryBox);
 
     var progressPane = document.createElement("div");
@@ -1261,6 +1305,9 @@
 
     var data = new FormData(activeForm);
     var csrf = data.get("csrf_token") || "";
+    if (!getUseTitleFilename()) {
+      data.delete("title");
+    }
     data.set("mode", choice.mode);
     data.set("qual", String(choice.qual || 0));
     data.delete("v_cid");

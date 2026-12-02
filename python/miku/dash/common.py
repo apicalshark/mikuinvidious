@@ -4,7 +4,7 @@
 import re
 import time
 import zlib
-from urllib.parse import parse_qs, urlparse, urlunparse
+from urllib.parse import parse_qs, quote, urlparse, urlunparse
 
 from quart import Blueprint
 
@@ -431,6 +431,34 @@ def _safe_download_filename(vid: str, idx: int, qn: int, ext: str = ".mp4") -> s
     return f"{_safe_vid(vid) or 'video'}_{idx}_{prefix}{qn}{ext}"
 
 
+_UNSAFE_FILENAME_CHARS_RE = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]+')
+_ASCII_SAFE_CHARS_RE = re.compile(r"[^A-Za-z0-9._ -]+")
+
+
+def _sanitize_download_title(title: str | None) -> str:
+    if not title or not isinstance(title, str):
+        return ""
+    cleaned = _UNSAFE_FILENAME_CHARS_RE.sub(" ", title)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ._-")
+    return cleaned[:120].strip(" ._-")
+
+
+def _build_content_disposition(vid: str, idx: int, qn: int, *, ext: str = ".mp4", title: str | None = None) -> str:
+    ext = ext if ext in (".mp4", ".mkv", ".flv", ".m4a", ".flac") else ".mp4"
+    default_ascii = _safe_download_filename(vid, idx, qn, ext=ext)
+    clean_title = _sanitize_download_title(title)
+    if not clean_title:
+        return f'attachment; filename="{default_ascii}"'
+    unicode_name = f"{clean_title}{ext}"
+    ascii_stem = re.sub(r"\s+", " ", _ASCII_SAFE_CHARS_RE.sub("", clean_title)).strip(" ._-")
+    if ascii_stem and any(ch.isalnum() for ch in ascii_stem):
+        ascii_fallback = f"{ascii_stem[:100]}{ext}"
+    else:
+        ascii_fallback = default_ascii
+    encoded = quote(unicode_name, safe="")
+    return f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded}"
+
+
 async def _extract_ep_id(vi) -> str | None:
     """Best-effort extraction of a PGC ``ep_id`` from the video redirect URL."""
     try:
@@ -634,18 +662,46 @@ _MIRROR_SICK_COOLDOWN = _MIRROR_COOLDOWNS[-1]
 _MIRROR_EWMA_ALPHA = 0.35
 _MIRROR_EWMA_MIN_BYTES = 64 * 1024
 _MIRROR_HEALTH_MAX = 1024
-# host -> [strikes, cooldown_until_monotonic, last_fail_monotonic, ewma_bps]
+_MIRROR_TYPICAL_SEGMENT_BYTES = 512.0 * 1024
+_MIRROR_UNKNOWN_LATENCY_MS = 600.0
+_MIRROR_UNKNOWN_BPS = 400.0 * 1024
+_MIRROR_LATENCY_STALE_SEC = 90.0
+_MIRROR_THROUGHPUT_STALE_SEC = 1800.0
+_MIRROR_FAILURE_PENALTY_MS = 15000.0
+_MIRROR_PENALTY_DECAY_SEC = 120.0
+_MIRROR_SLOW_EXPECTED_RATIO = 2.0
 _mirror_health: dict[str, list] = {}
+_mirror_latency: dict[str, list] = {}
 
 
-def _note_mirror_ok(host: str | None, bytes_served: int = 0, elapsed_sec: float = 0.0):
-    """Decay strikes and update passive EWMA throughput after a clean transfer."""
+def _note_mirror_latency(host: str | None, latency_ms: float):
+    if not host or not latency_ms or latency_ms <= 0:
+        return
+    now = time.monotonic()
+    lat = float(latency_ms)
+    l_entry = _mirror_latency.get(host)
+    if l_entry is None:
+        _mirror_latency[host] = [lat, now]
+    else:
+        l_entry[0] = l_entry[0] * (1.0 - _MIRROR_EWMA_ALPHA) + lat * _MIRROR_EWMA_ALPHA
+        l_entry[1] = now
+    if len(_mirror_latency) > _MIRROR_HEALTH_MAX:
+        cutoff = now - _MIRROR_THROUGHPUT_STALE_SEC
+        for h in [h for h, (_, ts) in _mirror_latency.items() if ts < cutoff]:
+            del _mirror_latency[h]
+
+
+def _note_mirror_ok(host: str | None, bytes_served: int = 0, elapsed_sec: float = 0.0, latency_ms: float = 0.0):
+    """Decay strikes and update passive EWMA throughput and latency after a clean transfer."""
     if not host:
         return
+    now = time.monotonic()
     entry = _mirror_health.get(host)
     bps = 0.0
     if bytes_served >= _MIRROR_EWMA_MIN_BYTES and elapsed_sec >= 0.01:
         bps = bytes_served / elapsed_sec
+    if latency_ms and latency_ms > 0:
+        _note_mirror_latency(host, latency_ms)
     if entry is None:
         if bps > 0:
             _mirror_health[host] = [0, 0.0, 0.0, bps]
@@ -657,6 +713,9 @@ def _note_mirror_ok(host: str | None, bytes_served: int = 0, elapsed_sec: float 
         entry[2] = 0.0
     if bps > 0:
         entry[3] = (entry[3] * (1.0 - _MIRROR_EWMA_ALPHA) + bps * _MIRROR_EWMA_ALPHA) if entry[3] > 0 else bps
+        l_entry = _mirror_latency.get(host)
+        if l_entry is not None:
+            l_entry[1] = now
     if entry[0] == 0 and entry[3] <= 0:
         _mirror_health.pop(host, None)
 
@@ -725,25 +784,57 @@ def _mirror_ewma_bps(host: str) -> float:
     return float(entry[3]) if entry is not None else 0.0
 
 
+def _mirror_expected_ms(host: str, *, now: float | None = None) -> float:
+    entry = _mirror_health.get(host)
+    l_entry = _mirror_latency.get(host)
+    if entry is None and l_entry is None:
+        return _MIRROR_UNKNOWN_LATENCY_MS + (_MIRROR_TYPICAL_SEGMENT_BYTES / _MIRROR_UNKNOWN_BPS) * 1000.0
+    ts = time.monotonic() if now is None else now
+    lat = _MIRROR_UNKNOWN_LATENCY_MS
+    if l_entry is not None and l_entry[0] > 0 and (ts - l_entry[1]) <= _MIRROR_LATENCY_STALE_SEC:
+        lat = float(l_entry[0])
+    bps = _MIRROR_UNKNOWN_BPS
+    if entry is not None and entry[3] > 0:
+        if l_entry is None or (ts - l_entry[1]) <= _MIRROR_THROUGHPUT_STALE_SEC:
+            bps = float(entry[3])
+    penalty = 0.0
+    if entry is not None and entry[0] > 0 and entry[2] > 0:
+        strikes = int(entry[0])
+        age = max(0.0, ts - float(entry[2]))
+        decay_window = _MIRROR_PENALTY_DECAY_SEC * (2 ** min(strikes - 1, 4))
+        if age < decay_window:
+            penalty = _MIRROR_FAILURE_PENALTY_MS * strikes * (1.0 - age / decay_window)
+    return lat + (_MIRROR_TYPICAL_SEGMENT_BYTES / max(bps, 1.0)) * 1000.0 + penalty
+
+
 def _order_urls_by_health(urls: list) -> list:
-    """Healthy mirrors first (demoting measured slow edges), sick mirrors last (earliest expiry first)."""
+    """Healthy mirrors first (demoting slow/high-latency edges), sick mirrors last (earliest expiry first)."""
     healthy, sick = [], []
     for u in urls:
         (sick if _mirror_is_sick(urlparse(u).hostname or "") else healthy).append(u)
     sick.sort(key=lambda u: _mirror_cooldown_until(urlparse(u).hostname or ""))
     if len(healthy) > 1:
-        ewmas = [_mirror_ewma_bps(urlparse(u).hostname or "") for u in healthy]
-        best_bps = max(ewmas, default=0.0)
-        if best_bps >= _MIRROR_EWMA_DEMOTE_FLOOR_BPS:
-            threshold = best_bps * _MIRROR_EWMA_SLOW_RATIO
+        now = time.monotonic()
+        scores = []
+        measured_ms = []
+        for u in healthy:
+            h = urlparse(u).hostname or ""
+            measured = h in _mirror_health or h in _mirror_latency
+            ms = _mirror_expected_ms(h, now=now) if measured else None
+            scores.append((u, ms))
+            if ms is not None:
+                measured_ms.append(ms)
+        if measured_ms:
+            best_ms = min(measured_ms)
+            threshold = best_ms * _MIRROR_SLOW_EXPECTED_RATIO
             fast_or_unknown, slow_healthy = [], []
-            for u, bps in zip(healthy, ewmas, strict=True):
-                if 0.0 < bps < threshold:
-                    slow_healthy.append((bps, u))
+            for u, ms in scores:
+                if ms is not None and ms > threshold:
+                    slow_healthy.append((ms, u))
                 else:
                     fast_or_unknown.append(u)
             if slow_healthy:
-                slow_healthy.sort(key=lambda pair: pair[0], reverse=True)
+                slow_healthy.sort(key=lambda pair: pair[0])
                 healthy = fast_or_unknown + [u for _, u in slow_healthy]
     return healthy + sick
 

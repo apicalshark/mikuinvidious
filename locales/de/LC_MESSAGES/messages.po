@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-26 20:16+0800\n"
+"POT-Creation-Date: 2026-12-02 08:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: de\n"
@@ -536,7 +536,7 @@ msgid "Audio mode"
 msgstr "Audiomodus"
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:381
+#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:427
 msgid "views"
 msgstr "Aufrufe"
 
@@ -749,44 +749,46 @@ msgstr "Favoriten"
 msgid "Share"
 msgstr "Teilen"
 
-#: static/themes/modern/js/download.js:246
-#: static/themes/modern/js/download.js:260
-#: static/themes/modern/js/download.js:402
-#: static/themes/modern/js/download.js:872
-#: templates/themes/modern/video.html:168
+#: static/themes/modern/js/download.js:276
+#: static/themes/modern/js/download.js:290
+#: static/themes/modern/js/download.js:446
+#: static/themes/modern/js/download.js:916
+#: templates/themes/modern/video.html:169
 msgid "Download"
 msgstr "Herunterladen"
 
 #: static/themes/modern/js/comments.js:123
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:191
+#: templates/themes/modern/video.html:192
 msgid "Comments"
 msgstr "Kommentare"
 
-#: templates/themes/modern/video.html:230
+#: templates/themes/modern/video.html:231
 msgid "Loading comments..."
 msgstr "Kommentare werden geladen …"
 
-#: templates/themes/modern/video.html:250
-#: templates/themes/modern/video.html:253
+#: templates/themes/modern/video.html:251
+#: templates/themes/modern/video.html:254
 msgid "Live chat"
 msgstr "Livechat"
 
-#: templates/themes/modern/video.html:262
+#: templates/themes/modern/video.html:263
 msgid "Connecting to chat..."
 msgstr "Verbinde mit Chat …"
 
-#: templates/themes/modern/video.html:273
+#: templates/themes/modern/video.html:286
+#: templates/themes/modern/video.html:305
+#: templates/themes/modern/video.html:307
 msgid "Episodes"
 msgstr "Episoden"
 
-#: templates/themes/modern/video.html:279
-#: templates/themes/modern/video.html:320
+#: templates/themes/modern/video.html:314
+#: templates/themes/modern/video.html:362
 msgid "Autoplay next"
 msgstr "Nächste automatisch abspielen"
 
-#: static/themes/modern/js/download.js:705
-#: templates/themes/modern/video.html:360
+#: static/themes/modern/js/download.js:749
+#: templates/themes/modern/video.html:406
 msgid "Recommended"
 msgstr "Empfohlen"
 
@@ -808,7 +810,7 @@ msgstr "Weitere Antworten laden"
 msgid "Load more comments"
 msgstr "Weitere Kommentare laden"
 
-#: static/themes/modern/js/comments.js:33
+#: static/themes/modern/js/comments.js:33 static/themes/modern/js/player.js:779
 msgid "Load failed"
 msgstr "Laden fehlgeschlagen"
 
@@ -816,8 +818,8 @@ msgstr "Laden fehlgeschlagen"
 msgid "Video mode"
 msgstr "Videomodus"
 
-#: static/themes/modern/js/download.js:882
-#: templates/themes/modern/video.html:168
+#: static/themes/modern/js/download.js:926
+#: templates/themes/modern/video.html:169
 msgid "Download audio"
 msgstr "Audio herunterladen"
 
@@ -886,60 +888,60 @@ msgstr "Magnet"
 msgid "No collection resources found"
 msgstr "Keine Sammlungsressourcen gefunden"
 
-#: static/themes/modern/js/download.js:882
+#: static/themes/modern/js/download.js:926
 msgid "Download video"
 msgstr "Video herunterladen"
 
 #: static/themes/modern/js/comments.js:308
-#: static/themes/modern/js/download.js:269
-#: static/themes/modern/js/download.js:272
-#: static/themes/modern/js/download.js:436
+#: static/themes/modern/js/download.js:299
+#: static/themes/modern/js/download.js:302
+#: static/themes/modern/js/download.js:480
 #: templates/themes/modern/space.html:104
 msgid "Close"
 msgstr "Schließen"
 
-#: static/themes/modern/js/download.js:419
+#: static/themes/modern/js/download.js:463
 msgid "If the download does not start automatically, click here to retry"
 msgstr "Wenn der Download nicht automatisch startet, klicke hier zum Wiederholen"
 
-#: static/themes/modern/js/download.js:432
+#: static/themes/modern/js/download.js:476
 msgid "Cancel"
 msgstr "Abbrechen"
 
-#: static/themes/modern/js/download.js:997
+#: static/themes/modern/js/download.js:1041
 msgid "Queued... (server download slots are limited)"
 msgstr "In Warteschlange … (Downloadslots des Servers sind begrenzt)"
 
-#: static/themes/modern/js/download.js:1024
+#: static/themes/modern/js/download.js:1068
 msgid "Muxing... (merging audio and video, please wait)"
 msgstr "Wird gemuxt … (Audio und Video werden zusammengeführt, bitte warten)"
 
-#: static/themes/modern/js/download.js:1029
+#: static/themes/modern/js/download.js:1073
 msgid "Done, download started in browser"
 msgstr "Fertig, Download im Browser gestartet"
 
-#: static/themes/modern/js/download.js:1032
+#: static/themes/modern/js/download.js:1076
 msgid "Cancelled"
 msgstr "Abgebrochen"
 
-#: static/themes/modern/js/download.js:1036
+#: static/themes/modern/js/download.js:1080
 #, python-format
 msgid "Download failed: %(error)s"
 msgstr "Download fehlgeschlagen: %(error)s"
 
-#: static/themes/modern/js/download.js:1037
+#: static/themes/modern/js/download.js:1081
 msgid "Download failed"
 msgstr "Download fehlgeschlagen"
 
-#: static/themes/modern/js/download.js:1101
+#: static/themes/modern/js/download.js:1145
 msgid "Task expired, please download again"
 msgstr "Aufgabe abgelaufen, bitte erneut herunterladen"
 
-#: static/themes/modern/js/download.js:1119
+#: static/themes/modern/js/download.js:1163
 msgid "Lost connection to the server, please retry"
 msgstr "Verbindung zum Server verloren, bitte erneut versuchen"
 
-#: static/themes/modern/js/download.js:1282
+#: static/themes/modern/js/download.js:1329
 msgid "Creating download task..."
 msgstr "Downloadaufgabe wird erstellt …"
 
@@ -951,12 +953,12 @@ msgstr "Stream beendet"
 msgid "Live stream has ended"
 msgstr "Livestream beendet"
 
-#: static/themes/modern/js/player.js:1721
+#: static/themes/modern/js/player.js:1769
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "Auto (%(height)sp)"
 
-#: static/themes/modern/js/player.js:1775
+#: static/themes/modern/js/player.js:1823
 msgid "Auto"
 msgstr "Auto"
 
@@ -972,15 +974,15 @@ msgstr "Wiedergabegeschwindigkeit"
 
 #: static/themes/modern/js/player_ui.js:579
 #: static/themes/modern/js/player_ui.js:1750
-#: static/themes/modern/js/themes.js:200 static/themes/modern/js/themes.js:212
-#: static/themes/modern/js/themes.js:228 static/themes/modern/js/themes.js:238
+#: static/themes/modern/js/themes.js:219 static/themes/modern/js/themes.js:231
+#: static/themes/modern/js/themes.js:247 static/themes/modern/js/themes.js:257
 msgid "On"
 msgstr "An"
 
 #: static/themes/modern/js/player_ui.js:579
 #: static/themes/modern/js/player_ui.js:1750
-#: static/themes/modern/js/themes.js:203 static/themes/modern/js/themes.js:215
-#: static/themes/modern/js/themes.js:225 static/themes/modern/js/themes.js:241
+#: static/themes/modern/js/themes.js:222 static/themes/modern/js/themes.js:234
+#: static/themes/modern/js/themes.js:244 static/themes/modern/js/themes.js:260
 #: templates/macros.html:276
 msgid "Off"
 msgstr "Aus"
@@ -1014,7 +1016,9 @@ msgstr "Beliebt"
 msgid "Search videos..."
 msgstr "Videos suchen..."
 
-#: templates/themes/modern/video.html:313
+#: templates/themes/modern/video.html:296
+#: templates/themes/modern/video.html:348
+#: templates/themes/modern/video.html:353
 msgid "Collection"
 msgstr "Sammlung"
 
@@ -1109,88 +1113,88 @@ msgstr "Mittel"
 msgid "Captions"
 msgstr "\\\"Untertitel\\\""
 
-#: static/themes/modern/js/download.js:120
-#: static/themes/modern/js/download.js:203
-#: static/themes/modern/js/download.js:844
+#: static/themes/modern/js/download.js:150
+#: static/themes/modern/js/download.js:233
+#: static/themes/modern/js/download.js:888
 msgid "Video"
 msgstr "Video"
 
-#: static/themes/modern/js/download.js:136
-#: static/themes/modern/js/download.js:184
-#: static/themes/modern/js/download.js:206
+#: static/themes/modern/js/download.js:166
+#: static/themes/modern/js/download.js:214
+#: static/themes/modern/js/download.js:236
 msgid "Unknown size"
 msgstr "Unbekannte Größe"
 
-#: static/themes/modern/js/download.js:372
+#: static/themes/modern/js/download.js:416
 msgid "Start download"
 msgstr "Download starten"
 
-#: static/themes/modern/js/download.js:402
+#: static/themes/modern/js/download.js:446
 msgid "Prepare"
 msgstr "Vorbereiten"
 
-#: static/themes/modern/js/download.js:402
+#: static/themes/modern/js/download.js:446
 msgid "Finalize"
 msgstr "Abschließen"
 
-#: static/themes/modern/js/download.js:428
+#: static/themes/modern/js/download.js:472
 msgid "Back"
 msgstr "Zurück"
 
-#: static/themes/modern/js/download.js:355
+#: static/themes/modern/js/download.js:385
 msgid "No downloadable formats available"
 msgstr "Keine herunterladbaren Formate verfügbar"
 
-#: static/themes/modern/js/download.js:1001
+#: static/themes/modern/js/download.js:1045
 msgid "Resolving stream info..."
 msgstr "Stream-Informationen werden abgerufen …"
 
-#: static/themes/modern/js/download.js:1010
-#: static/themes/modern/js/download.js:1013
+#: static/themes/modern/js/download.js:1054
+#: static/themes/modern/js/download.js:1057
 msgid "Downloading..."
 msgstr "Wird heruntergeladen …"
 
-#: static/themes/modern/js/download.js:1020
+#: static/themes/modern/js/download.js:1064
 msgid "Remuxing audio, please wait..."
 msgstr "Audio wird neu gemuxt, bitte warten …"
 
-#: static/themes/modern/js/download.js:1066
-#: static/themes/modern/js/download.js:1279
+#: static/themes/modern/js/download.js:1110
+#: static/themes/modern/js/download.js:1326
 #, python-format
 msgid "Selected: %(format)s"
 msgstr "Ausgewählt: %(format)s"
 
-#: static/themes/modern/js/download.js:344
-#: static/themes/modern/js/download.js:758
+#: static/themes/modern/js/download.js:374
+#: static/themes/modern/js/download.js:802
 msgid "Video track"
 msgstr "Videospur"
 
-#: static/themes/modern/js/download.js:349
-#: static/themes/modern/js/download.js:759
+#: static/themes/modern/js/download.js:379
+#: static/themes/modern/js/download.js:803
 msgid "Audio track"
 msgstr "Audiospur"
 
-#: static/themes/modern/js/download.js:795
+#: static/themes/modern/js/download.js:839
 msgid "No video (audio only)"
 msgstr "Kein Video (nur Audio)"
 
-#: static/themes/modern/js/download.js:819
+#: static/themes/modern/js/download.js:863
 msgid "No audio (video only)"
 msgstr "Kein Audio (nur Video)"
 
-#: static/themes/modern/js/download.js:604
+#: static/themes/modern/js/download.js:648
 msgid "Select at least a video or audio track"
 msgstr "Mindestens eine Video- oder Audiospur auswählen"
 
-#: static/themes/modern/js/download.js:626
+#: static/themes/modern/js/download.js:670
 msgid "Audio only"
 msgstr "Nur Audio"
 
-#: static/themes/modern/js/download.js:635
+#: static/themes/modern/js/download.js:679
 msgid "Video only (silent)"
 msgstr "Nur Video (stumm)"
 
-#: static/themes/modern/js/download.js:1022
+#: static/themes/modern/js/download.js:1066
 msgid "Remuxing video, please wait..."
 msgstr "Video wird neu gemuxt, bitte warten …"
 
@@ -1227,6 +1231,14 @@ msgstr "Wiedergabe-Engine für Livestreams (weicht automatisch aus, falls nicht 
 #, python-format
 msgid "Auto (default: %(backend)s)"
 msgstr "Automatisch (Standard: %(backend)s)"
+
+#: static/themes/modern/js/download.js:410
+msgid "Use video title as filename"
+msgstr "Videotitel als Dateinamen verwenden"
+
+#: static/themes/modern/js/player.js:783
+msgid "Retry"
+msgstr "Erneut versuchen"
 
 #~ msgid "No articles yet"
 #~ msgstr "Noch keine Artikel"

@@ -46,6 +46,7 @@ class _Conn:
 class MirrorBudgetTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         dash_common._mirror_health.clear()
+        dash_common._mirror_latency.clear()
         dash_common._mirror_range_shy.clear()
 
     async def _sweep(self, costs, budget, succeed_at=None, urls=URLS):

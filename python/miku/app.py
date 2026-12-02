@@ -304,6 +304,7 @@ async def dl_redirect():
     v_cid = _opt_int("v_cid")
     a_qn = _opt_int("a_qn")
     a_cid = _opt_int("a_cid")
+    raw_title = (form.get("title") or "").strip()[:160]
 
     if is_xhr:
         from miku.dash import DownloadCapacityError, create_download_job
@@ -318,6 +319,7 @@ async def dl_redirect():
                 video_cid=v_cid,
                 audio_qn=a_qn,
                 audio_cid=a_cid,
+                title=raw_title or None,
             )
         except DownloadCapacityError as exc:
             return jsonify({"error": str(exc)}), 429
@@ -332,6 +334,8 @@ async def dl_redirect():
         query["a_qn"] = a_qn
     if a_cid is not None:
         query["a_cid"] = a_cid
+    if raw_title:
+        query["title"] = raw_title
     return redirect(f"/proxy/download/{bvid}/{cvid}/{qual}?{urlencode(query)}", code=302)
 
 

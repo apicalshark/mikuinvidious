@@ -35,6 +35,7 @@ from miku.dash.common import (
     _mirror_range_shy_at,
     _note_host_locked,
     _note_mirror_bad,
+    _note_mirror_latency,
     _note_mirror_ok,
     _note_mirror_range_shy,
     _order_urls_by_health,
@@ -767,9 +768,12 @@ async def _fetch_dash_track(
                     print(f"[DashProxy] {label} {host} kept-alive reuse failed ({exc}), reconnecting")
                     await _quiet_close(reused)
                     conn = resp_headers = None
+        fresh_handshake_ms = 0.0
         if conn is None:
+            attempt_started = time.monotonic()
             try:
                 conn, resp_headers = await _fetch_dash_attempt(url, headers, proxy_url, timeout=handshake_timeout)
+                fresh_handshake_ms = (time.monotonic() - attempt_started) * 1000.0
             except TimeoutError as exc:
                 last_error = exc if str(exc) else TimeoutError(f"{host} stalled")
                 _note_mirror_bad(urlparse(url).hostname or "")
@@ -824,6 +828,8 @@ async def _fetch_dash_track(
             content_length, content_range = None, None
         if forbidden_403_hosts and host not in forbidden_403_hosts:
             _note_host_locked(url)
+        if fresh_handshake_ms > 0:
+            _note_mirror_latency(host, fresh_handshake_ms)
         return conn, resp_headers, url, content_length, content_range
     raise _DashUpstreamError(
         f"all mirrors failed for {label}: {last_error}",

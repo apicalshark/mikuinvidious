@@ -8,6 +8,7 @@ MikuInvidious relies on the collective wisdom and reverse-engineering efforts of
 - **[cv-cat/BilibiliApis](https://github.com/cv-cat/BilibiliApis)**: For maintaining up-to-date Bilibili Web API reverse-engineering, parameter ordering, WBI/device fingerprint references, and pure-Python protocol documentation.
 - **[warterbili/-bilibili-](https://github.com/warterbili/-bilibili-)**: For providing comprehensive reverse-engineering records, Frida scripts, and deep insights into the `x-bili-ticket` mechanism, gRPC protocols, and App-specific signing algorithms.
 - **[InfinityLoop1308/PipePipe](https://github.com/InfinityLoop1308/PipePipe)**: An open-source Android app to browse YouTube, NicoNico and BiliBili freely — a NewPipe fork with Bilibili support, SponsorBlock, danmaku/live chats, and a privacy-first, no-account-needed experience that shares our goals. MikuInvidious is essentially a Python web version of PipePipe's Bilibili experience.
+- **[TypeType-Video/TypeType](https://github.com/TypeType-Video/TypeType)**: A self-hosted, privacy-respecting video platform for YouTube, NicoNico, and BiliBili. Its Go backend and web client inspired several MikuInvidious improvements, including expected-time mirror scoring, 3-tier space risk-control fallbacks, RFC 5987 Unicode download filenames, and watch-page UX refinements.
 
 ## Libraries & Tools
 

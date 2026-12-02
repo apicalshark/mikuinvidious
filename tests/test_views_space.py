@@ -17,16 +17,22 @@ from miku.state import Network, app, render_template_with_theme
 class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
     async def test_video_fetch_empty_states_and_recovery(self):
         primary_empty = {"list": {"vlist": []}}
+        cursor_empty = {"item": []}
+        cursor_full = {
+            "item": [{"goto": "av", "param": "170001", "bvid": "BVcursor", "title": "Cursor Video"}],
+            "count": 1,
+        }
         fallback_empty = {"archives": [], "page": {"total": 0}}
         fallback_full = {"archives": [{"bvid": "BVtest", "title": "Video"}]}
         cases = [
-            ("genuinely empty", [primary_empty, fallback_empty], False, False, 0),
-            ("network failure", [TimeoutError(), OSError(), TimeoutError()], True, False, 0),
-            ("fallback failure", [primary_empty, OSError(), OSError()], True, False, 0),
-            ("primary failure", [TimeoutError(), fallback_empty], True, False, 0),
-            ("recovered content", [TimeoutError(), fallback_full], False, False, 1),
-            ("retry recovered content", [primary_empty, OSError(), fallback_full], False, False, 1),
-            ("risk control", [ResponseCodeException(-352, "risk"), fallback_empty], False, True, 0),
+            ("genuinely empty", [primary_empty, cursor_empty, fallback_empty], False, False, 0),
+            ("network failure", [TimeoutError(), OSError(), OSError(), TimeoutError()], True, False, 0),
+            ("fallback failure", [primary_empty, cursor_empty, OSError(), OSError()], True, False, 0),
+            ("primary failure", [TimeoutError(), cursor_empty, fallback_empty], True, False, 0),
+            ("cursor recovered content", [ResponseCodeException(-352, "risk"), cursor_full], False, False, 1),
+            ("recovered content", [TimeoutError(), cursor_empty, fallback_full], False, False, 1),
+            ("retry recovered content", [primary_empty, cursor_empty, OSError(), fallback_full], False, False, 1),
+            ("risk control", [ResponseCodeException(-352, "risk"), cursor_empty, fallback_empty], False, True, 0),
         ]
         for name, responses, load_failed, degraded, count in cases:
             with self.subTest(name=name):
@@ -60,6 +66,44 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(context["uvids"]["list"]["vlist"]), count)
                 self.assertEqual(response.headers.get("X-Degraded"), "risk-control" if degraded else None)
                 self.assertEqual(fetch.await_count, len(responses))
+
+    async def test_app_cursor_sends_signed_params_at_transport(self):
+        import miku.api.client as api_client
+
+        captured = {}
+
+        class FakeResp:
+            status_code = 200
+            headers = {}
+
+            def json(self):
+                return {
+                    "code": 0,
+                    "data": {
+                        "count": 1,
+                        "item": [{"goto": "av", "param": "170001", "bvid": "BV17x411w7KC", "title": "T"}],
+                    },
+                }
+
+        class FakeClient:
+            async def request(self, **kwargs):
+                captured.update(kwargs)
+                return FakeResp()
+
+        with (
+            patch.object(api_client, "get_curl_client", AsyncMock(return_value=FakeClient())),
+            patch.object(api_client, "_get_anonymous_cookies", AsyncMock(return_value={})),
+        ):
+            res = await user.User(uid=430426421).get_videos_app_cursor(ps=28)
+
+        self.assertIsNotNone(res)
+        self.assertEqual(captured.get("url"), "https://app.bilibili.com/x/v2/space/archive/cursor")
+        params = captured.get("params") or {}
+        self.assertEqual(params.get("vmid"), "430426421")
+        self.assertEqual(params.get("ps"), "28")
+        self.assertIn("appkey", params)
+        self.assertIn("sign", params)
+        self.assertEqual(len(params["sign"]), 32)
 
 
 class PaginationVisibilityTests(unittest.IsolatedAsyncioTestCase):
