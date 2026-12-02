@@ -55,11 +55,13 @@ class TestHlsAudio(unittest.TestCase):
         self.assertEqual(segments[0], (s0_start, s0_start + 999, 2.0))
         self.assertEqual(segments[1], (s0_start + 1000, s0_start + 2999, 3.0))
 
-        m3u8 = generate_audio_hls_playlist("/proxy/dash/track", 99, segments)
+        m3u8 = generate_audio_hls_playlist("/proxy/dash/track.m4s", 99, segments)
         self.assertIn("#EXT-X-VERSION:7", m3u8)
         self.assertIn("#EXT-X-TARGETDURATION:3", m3u8)
-        self.assertIn('#EXT-X-MAP:URI="/proxy/dash/track",BYTERANGE="100@0"', m3u8)
+        self.assertIn('#EXT-X-MAP:URI="/proxy/dash/track.m4s",BYTERANGE="100@0"', m3u8)
         self.assertIn(f"#EXT-X-BYTERANGE:1000@{s0_start}", m3u8)
+        self.assertIn("/proxy/dash/track.m4s?seg=0", m3u8)
+        self.assertIn("/proxy/dash/track.m4s?seg=1", m3u8)
         self.assertIn("#EXT-X-ENDLIST", m3u8)
 
     def test_parse_sidx_v1(self):

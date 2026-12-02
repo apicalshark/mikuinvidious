@@ -124,6 +124,7 @@ def generate_audio_hls_playlist(track_url: str, init_end: int, segments: list[tu
     target = 1
     for _, _, dur in segments:
         target = max(target, int(math.ceil(dur)))
+    sep = "&" if "?" in track_url else "?"
     lines = [
         "#EXTM3U",
         "#EXT-X-VERSION:7",
@@ -133,10 +134,10 @@ def generate_audio_hls_playlist(track_url: str, init_end: int, segments: list[tu
         "#EXT-X-INDEPENDENT-SEGMENTS",
         f'#EXT-X-MAP:URI="{track_url}",BYTERANGE="{init_end + 1}@0"',
     ]
-    for seg_start, seg_end, dur in segments:
+    for idx, (seg_start, seg_end, dur) in enumerate(segments):
         lines.append(f"#EXTINF:{dur:.3f},")
         lines.append(f"#EXT-X-BYTERANGE:{seg_end - seg_start + 1}@{seg_start}")
-        lines.append(track_url)
+        lines.append(f"{track_url}{sep}seg={idx}")
     lines.append("#EXT-X-ENDLIST")
     return "\n".join(lines) + "\n"
 
@@ -240,7 +241,7 @@ async def _video_audio_hls_impl(vid: str, idx: int):
     segments = parse_sidx_segments(sidx_buf, index_start)
     if not segments:
         return Response("Not Found", status=404)
-    track_url = sign_dash_track_url(vid, idx, "audio", qn, cid)
+    track_url = f"{sign_dash_track_url(vid, idx, 'audio', qn, cid)}.m4s"
     playlist = generate_audio_hls_playlist(track_url, init_end, segments)
     resp = Response(playlist, content_type=_HLS_MIME)
     resp.headers["Cache-Control"] = "no-store"
