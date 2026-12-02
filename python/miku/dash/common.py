@@ -449,10 +449,11 @@ def _build_content_disposition(vid: str, idx: int, qn: int, *, ext: str = ".mp4"
     clean_title = _sanitize_download_title(title)
     if not clean_title:
         return f'attachment; filename="{default_ascii}"'
-    unicode_name = f"{clean_title}{ext}"
+    base_stem = default_ascii[: -len(ext)]
+    unicode_name = f"{clean_title} [{base_stem}]{ext}"
     ascii_stem = re.sub(r"\s+", " ", _ASCII_SAFE_CHARS_RE.sub("", clean_title)).strip(" ._-")
     if ascii_stem and any(ch.isalnum() for ch in ascii_stem):
-        ascii_fallback = f"{ascii_stem[:100]}{ext}"
+        ascii_fallback = f"{ascii_stem[:80]} [{base_stem}]{ext}"
     else:
         ascii_fallback = default_ascii
     encoded = quote(unicode_name, safe="")
