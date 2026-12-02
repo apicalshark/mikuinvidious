@@ -1508,7 +1508,12 @@ async function initMikuPlayer() {
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
 
-    const audioHlsUrl = video.getAttribute("data-audio-hls-url") || "";
+    const rawAudioHlsUrl = video.getAttribute("data-audio-hls-url") || "";
+    const audioHlsMatch =
+      /^(\/video\/dash\/(?:s\/[A-Za-z0-9_-]{22}\/)?(?:BV[A-Za-z0-9]{10}|av\d{1,20})\/\d+\/audio\.m3u8)$/.exec(
+        rawAudioHlsUrl
+      );
+    const audioHlsUrl = audioHlsMatch ? audioHlsMatch[1] : "";
     const canPlayNativeHls =
       Boolean(audioHlsUrl) &&
       Boolean(window.is_audio) &&
@@ -1542,13 +1547,7 @@ async function initMikuPlayer() {
         }
         if (hlsFreshAttempts < 2) {
           hlsFreshAttempts += 1;
-          try {
-            const u = new URL(audioHlsUrl, window.location.href);
-            u.searchParams.set("fresh", "1");
-            video.src = u.pathname + u.search + u.hash;
-          } catch {
-            video.src = audioHlsUrl;
-          }
+          video.src = `${audioHlsUrl}?fresh=1`;
           const onMeta = () => {
             if (hlsResumeTime > 0) video.currentTime = hlsResumeTime;
             video.play().catch(() => {});
