@@ -838,7 +838,14 @@ class DashPlayerManager {
       this._clearReconnectListeners();
       let hasPlayed = false;
       const checkRecovered = () => {
-        if (hasPlayed && this.video && !this.video.paused && this.video.currentTime >= Math.max(0, resumeTime - 1)) {
+        if (
+          hasPlayed &&
+          this.video &&
+          !this.video.paused &&
+          !this.video.seeking &&
+          this.video.readyState >= 3 &&
+          this.video.currentTime >= Math.max(0, resumeTime - 1)
+        ) {
           this._reconnectAttempts = 0;
           this._resumeTargetTime = 0;
           const container = this.video.closest("#miku-player");
