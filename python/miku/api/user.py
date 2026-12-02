@@ -232,7 +232,7 @@ class User:
         if last_aid > 0:
             params["aid"] = str(last_aid)
         query = urlencode(sorted(params.items()))
-        sign = hashlib.md5((query + app_sec).encode("utf-8")).hexdigest()
+        sign = hashlib.md5((query + app_sec).encode("utf-8"), usedforsecurity=False).hexdigest()
         api = {
             "url": f"https://app.bilibili.com/x/v2/space/archive/cursor?{query}&sign={sign}",
             "method": "GET",
