@@ -829,6 +829,9 @@ class DashPlayerManager {
         if (this.video.currentTime >= Math.max(0, resumeTime - 1)) {
           this._reconnectAttempts = 0;
           this._resumeTargetTime = 0;
+          const container = this.video ? this.video.closest("#miku-player") : null;
+          const overlay = container ? container.querySelector("[data-dash-retry-overlay]") : null;
+          if (overlay) overlay.remove();
           this.video.removeEventListener("playing", onPlaying);
         }
       };

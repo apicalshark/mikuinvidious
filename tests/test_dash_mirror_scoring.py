@@ -8,6 +8,7 @@ from miku.dash.common import (
     _mirror_health,
     _mirror_latency,
     _note_mirror_bad,
+    _note_mirror_latency,
     _note_mirror_ok,
     _order_urls_by_health,
 )
@@ -43,6 +44,11 @@ class TestMirrorExpectedMs(unittest.TestCase):
             ]
         )
         self.assertEqual(ordered, ["https://good.bilivideo.com/a.m4s", "https://bad.bilivideo.com/a.m4s"])
+
+    def test_note_mirror_latency_does_not_forgive_strikes(self):
+        _note_mirror_bad("flaky.bilivideo.com")
+        _note_mirror_latency("flaky.bilivideo.com", 40.0)
+        self.assertEqual(_mirror_health["flaky.bilivideo.com"][0], 1)
 
 
 if __name__ == "__main__":

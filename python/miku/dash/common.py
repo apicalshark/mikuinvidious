@@ -674,6 +674,23 @@ _mirror_health: dict[str, list] = {}
 _mirror_latency: dict[str, list] = {}
 
 
+def _note_mirror_latency(host: str | None, latency_ms: float):
+    if not host or not latency_ms or latency_ms <= 0:
+        return
+    now = time.monotonic()
+    lat = float(latency_ms)
+    l_entry = _mirror_latency.get(host)
+    if l_entry is None:
+        _mirror_latency[host] = [lat, now]
+    else:
+        l_entry[0] = l_entry[0] * (1.0 - _MIRROR_EWMA_ALPHA) + lat * _MIRROR_EWMA_ALPHA
+        l_entry[1] = now
+    if len(_mirror_latency) > _MIRROR_HEALTH_MAX:
+        cutoff = now - _MIRROR_THROUGHPUT_STALE_SEC
+        for h in [h for h, (_, ts) in _mirror_latency.items() if ts < cutoff]:
+            del _mirror_latency[h]
+
+
 def _note_mirror_ok(host: str | None, bytes_served: int = 0, elapsed_sec: float = 0.0, latency_ms: float = 0.0):
     """Decay strikes and update passive EWMA throughput and latency after a clean transfer."""
     if not host:
@@ -683,18 +700,8 @@ def _note_mirror_ok(host: str | None, bytes_served: int = 0, elapsed_sec: float 
     bps = 0.0
     if bytes_served >= _MIRROR_EWMA_MIN_BYTES and elapsed_sec >= 0.01:
         bps = bytes_served / elapsed_sec
-    lat = float(latency_ms) if latency_ms and latency_ms > 0 else 0.0
-    if lat > 0:
-        l_entry = _mirror_latency.get(host)
-        if l_entry is None:
-            _mirror_latency[host] = [lat, now]
-        else:
-            l_entry[0] = l_entry[0] * (1.0 - _MIRROR_EWMA_ALPHA) + lat * _MIRROR_EWMA_ALPHA
-            l_entry[1] = now
-        if len(_mirror_latency) > _MIRROR_HEALTH_MAX:
-            cutoff = now - _MIRROR_THROUGHPUT_STALE_SEC
-            for h in [h for h, (_, ts) in _mirror_latency.items() if ts < cutoff]:
-                del _mirror_latency[h]
+    if latency_ms and latency_ms > 0:
+        _note_mirror_latency(host, latency_ms)
     if entry is None:
         if bps > 0:
             _mirror_health[host] = [0, 0.0, 0.0, bps]

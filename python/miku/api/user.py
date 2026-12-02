@@ -206,12 +206,12 @@ class User:
             else:
                 self._videos_load_failed = True
         if pn == 1 and not keyword and not tid:
-            cursor_res = await self.get_videos_app_cursor(order=order)
+            cursor_res = await self.get_videos_app_cursor(order=order, ps=ps)
             if cursor_res is not None:
                 return cursor_res
         return await self.get_videos_fallback(pn=pn, ps=ps, keyword=keyword)
 
-    async def get_videos_app_cursor(self, order="pubdate", last_aid: int = 0) -> dict | None:
+    async def get_videos_app_cursor(self, order="pubdate", last_aid: int = 0, ps: int = 20) -> dict | None:
         import hashlib
         import time
         from urllib.parse import urlencode
@@ -220,12 +220,14 @@ class User:
 
         if isinstance(order, VideoOrder):
             order = order.value
+        ps = _normalize_page_arg(ps, 20, "ps")
         app_key = "1d8b6e7d45233436"
         app_sec = "560c52ccd288fed045859ed18bffd973"
         params = {
             "appkey": app_key,
             "mobi_app": "android",
             "order": order or "pubdate",
+            "ps": str(ps),
             "ts": str(int(time.time())),
             "vmid": str(self.uid),
         }
@@ -245,6 +247,8 @@ class User:
         except Exception as e:
             if is_risk_error(e):
                 self._videos_degraded = True
+            else:
+                self._videos_load_failed = True
             return None
         data = data if isinstance(data, dict) else {}
         items = data.get("item")

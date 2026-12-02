@@ -1975,6 +1975,7 @@
         tabs.forEach((btn) => {
           const isActive = btn.dataset.playlistTab === target;
           btn.setAttribute("aria-selected", isActive ? "true" : "false");
+          btn.tabIndex = isActive ? 0 : -1;
           activeClasses.forEach((cls) => btn.classList.toggle(cls, isActive));
           inactiveClasses.forEach((cls) => btn.classList.toggle(cls, !isActive));
         });

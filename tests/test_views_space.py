@@ -91,12 +91,13 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                 return FakeResp()
 
         with patch.object(api_client, "get_curl_client", AsyncMock(return_value=FakeClient())):
-            res = await user.User(uid=430426421).get_videos_app_cursor()
+            res = await user.User(uid=430426421).get_videos_app_cursor(ps=28)
 
         self.assertIsNotNone(res)
         self.assertEqual(captured.get("url"), "https://app.bilibili.com/x/v2/space/archive/cursor")
         params = captured.get("params") or {}
         self.assertEqual(params.get("vmid"), "430426421")
+        self.assertEqual(params.get("ps"), "28")
         self.assertIn("appkey", params)
         self.assertIn("sign", params)
         self.assertEqual(len(params["sign"]), 32)

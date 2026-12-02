@@ -35,6 +35,7 @@ from miku.dash.common import (
     _mirror_range_shy_at,
     _note_host_locked,
     _note_mirror_bad,
+    _note_mirror_latency,
     _note_mirror_ok,
     _note_mirror_range_shy,
     _order_urls_by_health,
@@ -828,7 +829,7 @@ async def _fetch_dash_track(
         if forbidden_403_hosts and host not in forbidden_403_hosts:
             _note_host_locked(url)
         if fresh_handshake_ms > 0:
-            _note_mirror_ok(host, latency_ms=fresh_handshake_ms)
+            _note_mirror_latency(host, fresh_handshake_ms)
         return conn, resp_headers, url, content_length, content_range
     raise _DashUpstreamError(
         f"all mirrors failed for {label}: {last_error}",
