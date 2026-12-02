@@ -1,4 +1,4 @@
-{% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None, audio_hls_url='') %}
+{% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None) %}
     <div id="player-wrapper"
          class="relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video"
          style="max-height: 85vh">
@@ -28,7 +28,6 @@
                 <video id="player"
                        {% if is_audio %}class="z-2 bg-transparent!"{% endif %}
                        data-dash-url="{{ dash_url }}"
-                       {% if is_audio and audio_hls_url %}data-audio-hls-url="{{ audio_hls_url }}"{% endif %}
                        {% if not is_audio %}data-danmaku-url="{{ (vid ~ ':' ~ idx) | danmaku_url }}"{% endif %}
                        {% if not is_audio %}poster="{{ vinfo['pic']|pic }}"{% endif %}
                        playsinline
@@ -405,7 +404,7 @@
                 </button>
             </div>
         </div>
-        <script nonce="{{ csp_nonce }}">window.supported_src = {{ supported_src | tojson if supported_src else '[]' }}; window.is_dash = {{ 'true' if is_dash else 'false' }}; window.dash_url = {{ dash_url | tojson }}; window.audio_hls_url = {{ audio_hls_url | tojson }}; window.download_options = {{ download_options | tojson if download_options else 'null' }};</script>
+        <script nonce="{{ csp_nonce }}">window.supported_src = {{ supported_src | tojson if supported_src else '[]' }}; window.is_dash = {{ 'true' if is_dash else 'false' }}; window.dash_url = {{ dash_url | tojson }}; window.download_options = {{ download_options | tojson if download_options else 'null' }};</script>
     </div>
 {% endmacro %}
 {% macro m3_spinner(size='48px', slot='', cls='') %}

@@ -77,7 +77,6 @@ npm run build:i18n
   - `common.py`: Constants, types, mirror health & range-shy caches.
   - `fetch.py`: Playurl retrieval, Redis caching, signature freshness.
   - `mpd.py`: Dynamic ISO/IEC 23009-1 MPD manifest generation.
-  - `hls_audio.py`: Dynamic fMP4 BYTERANGE HLS audio-only VOD playlist (`sidx` parser) for Safari/iOS background playback.
   - `stream.py`: HTTP Range track proxying, multi-mirror failover, watchdog.
   - `download_track.py`: Segmented downloading, adaptive pacing, ffmpeg muxing.
   - `download_job.py`: Background job registry, queue concurrency, REST API.

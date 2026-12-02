@@ -912,9 +912,7 @@ dash_concurrency = _DashConcurrencyLimiter()
 
 
 @dash_proxy_bp.route("/proxy/dash/s/<sig>/<vid>/<int:idx>/<media_type>/<int:qn>/<int:cid>")
-@dash_proxy_bp.route("/proxy/dash/s/<sig>/<vid>/<int:idx>/<media_type>/<int:qn>/<int:cid>.m4s")
 @dash_proxy_bp.route("/proxy/dash/<vid>/<int:idx>/<media_type>/<int:qn>/<int:cid>")
-@dash_proxy_bp.route("/proxy/dash/<vid>/<int:idx>/<media_type>/<int:qn>/<int:cid>.m4s")
 async def proxy_dash(vid, idx, media_type, qn, cid, sig=None):
     """Range-capable DASH track proxy through the WARP SOCKS5 tunnel.
 

@@ -196,11 +196,6 @@ def sign_dash_manifest_url(vid: str, idx: int, *, audio_only: bool = False) -> s
     return f"{url}?audio_only=1" if audio_only else url
 
 
-def sign_dash_audio_hls_url(vid: str, idx: int) -> str:
-    sig = _compute_sig("mpd", f"{vid}:{int(idx)}")
-    return f"/video/dash/s/{sig}/{vid}/{int(idx)}/audio.m3u8"
-
-
 def verify_dash_manifest_sig(sig: str | None, vid: str, idx: int) -> bool:
     """Verify a DASH manifest signature."""
     try:

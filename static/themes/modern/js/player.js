@@ -1508,68 +1508,7 @@ async function initMikuPlayer() {
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
 
-    const rawAudioHlsUrl = typeof window.audio_hls_url === "string" ? window.audio_hls_url : "";
-    const audioHlsMatch =
-      /^(\/video\/dash\/(?:s\/[A-Za-z0-9_-]{22}\/)?(?:BV[A-Za-z0-9]{10}|av\d{1,20})\/\d+\/audio\.m3u8)$/.exec(
-        rawAudioHlsUrl
-      );
-    const audioHlsUrl = audioHlsMatch ? audioHlsMatch[1] : "";
-    const canPlayNativeHls =
-      Boolean(audioHlsUrl) &&
-      Boolean(window.is_audio) &&
-      typeof video.canPlayType === "function" &&
-      video.canPlayType("application/vnd.apple.mpegurl") !== "";
-
-    if (canPlayNativeHls) {
-      let hlsFreshAttempts = 0;
-      let hlsResumeTime = 0;
-      const fallbackToDash = () => {
-        video.removeEventListener("error", onHlsAudioError);
-        video.removeAttribute("src");
-        video.load();
-        if (window.is_dash && window.dash_url) {
-          window.dashManager = new DashPlayerManager(video, window.dash_url);
-          window.dashManager.init();
-          if (hlsResumeTime > 0) {
-            const onDashMeta = () => {
-              video.currentTime = hlsResumeTime;
-              video.play().catch(() => {});
-              video.removeEventListener("loadedmetadata", onDashMeta);
-            };
-            video.addEventListener("loadedmetadata", onDashMeta);
-          }
-        }
-      };
-      const onHlsAudioError = () => {
-        const pos = Number(video.currentTime);
-        if (Number.isFinite(pos) && pos > 0) {
-          hlsResumeTime = pos;
-        }
-        if (hlsFreshAttempts < 2) {
-          hlsFreshAttempts += 1;
-          video.src = `${audioHlsUrl}?fresh=1`;
-          const onMeta = () => {
-            if (hlsResumeTime > 0) video.currentTime = hlsResumeTime;
-            video.play().catch(() => {});
-            video.removeEventListener("loadedmetadata", onMeta);
-          };
-          video.addEventListener("loadedmetadata", onMeta);
-          video.load();
-          return;
-        }
-        fallbackToDash();
-      };
-      video.addEventListener("error", onHlsAudioError);
-      video.src = audioHlsUrl;
-      video.load();
-      video.play().catch((error) => {
-        if (error.name === "NotAllowedError") {
-          showAutoplayOverlay(video);
-        }
-      });
-      window.dashManager = null;
-      window.vodManager = null;
-    } else if (window.is_dash && window.dash_url) {
+    if (window.is_dash && window.dash_url) {
       window.dashManager = new DashPlayerManager(video, window.dash_url);
       window.dashManager.init();
       window.vodManager = null;
