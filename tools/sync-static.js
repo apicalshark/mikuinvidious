@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Copyright (c) 2023-2026 MikuInvidious Team
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * Sync browser JS libraries from node_modules/ into static/.
  *
