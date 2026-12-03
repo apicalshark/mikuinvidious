@@ -69,11 +69,11 @@ class TestSearchAutoJump(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 200)
 
 
-class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
+class TestB23Redirect(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = app.test_client()
 
-    async def test_root_redirect_video(self):
+    async def test_b23_redirect_video(self):
         with patch(
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/video/BV1xx411c7xx"}),
@@ -83,7 +83,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.headers.get("Location"), "/video/BV1xx411c7xx")
             mock_resolve.assert_awaited_once_with("https://b23.tv/abc123")
 
-    async def test_root_redirect_bangumi_ep(self):
+    async def test_b23_redirect_bangumi_ep(self):
         with patch(
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/bangumi/play/ep1234"}),
@@ -92,7 +92,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/bangumi/play/ep1234")
 
-    async def test_root_redirect_bangumi_ss(self):
+    async def test_b23_redirect_bangumi_ss(self):
         with patch(
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/bangumi/play/ss5678"}),
@@ -101,7 +101,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/bangumi/play/ss5678")
 
-    async def test_root_redirect_live(self):
+    async def test_b23_redirect_live(self):
         with patch(
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/live/12345"}),
@@ -110,7 +110,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/live/12345")
 
-    async def test_root_redirect_opus(self):
+    async def test_b23_redirect_opus(self):
         with patch(
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/opus/12345"}),
@@ -119,7 +119,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/opus/12345")
 
-    async def test_root_redirect_read_cv(self):
+    async def test_b23_redirect_read_cv(self):
         with patch(
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/read/cv12345"}),
@@ -128,7 +128,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/read/cv12345")
 
-    async def test_root_redirect_space(self):
+    async def test_b23_redirect_space(self):
         with patch(
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/space/123456"}),
@@ -137,15 +137,80 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/space/123456")
 
-    async def test_root_redirect_resolution_failure_renders_error(self):
+    async def test_b23_redirect_not_found_returns_404(self):
+        for upstream_status in (200, 404):
+            with patch(
+                "miku.app.resolve_b23_target",
+                new=AsyncMock(
+                    return_value={
+                        "status": "error",
+                        "error": f"Failed to resolve shortlink: HTTP {upstream_status}",
+                        "error_code": "not_found",
+                        "upstream_status": upstream_status,
+                    }
+                ),
+            ):
+                resp = await self.client.get("/b23/notfnd")
+                self.assertEqual(resp.status_code, 404)
+                body = await resp.get_data(as_text=True)
+                self.assertIn("Not found", body)
+
+    async def test_b23_redirect_empty_local_path_returns_404(self):
         with patch(
             "miku.app.resolve_b23_target",
-            new=AsyncMock(return_value={"status": "error", "error": "Page not found (HTTP 404)"}),
+            new=AsyncMock(return_value={"status": "ok", "local_path": ""}),
         ):
-            resp = await self.client.get("/b23/notfnd")
+            resp = await self.client.get("/b23/empty1")
             self.assertEqual(resp.status_code, 404)
 
-    async def test_root_redirect_invalid_format(self):
+    async def test_b23_redirect_upstream_rate_limit_and_risk_control(self):
+        cases = [
+            (429, 429),
+            (412, 503),
+            (403, 503),
+        ]
+        for upstream_status, expected_status in cases:
+            with patch(
+                "miku.app.resolve_b23_target",
+                new=AsyncMock(
+                    return_value={
+                        "status": "error",
+                        "error": f"Failed to resolve shortlink: HTTP {upstream_status}",
+                        "error_code": "upstream_error",
+                        "upstream_status": upstream_status,
+                    }
+                ),
+            ):
+                resp = await self.client.get("/b23/abcdefg")
+                self.assertEqual(resp.status_code, expected_status)
+
+    async def test_b23_redirect_upstream_5xx_or_network_error_returns_500(self):
+        cases = [
+            {
+                "status": "error",
+                "error": "Failed to resolve shortlink: HTTP 502",
+                "error_code": "upstream_error",
+                "upstream_status": 502,
+            },
+            {
+                "status": "error",
+                "error": "Failed to reach b23.tv. Please try again later.",
+                "error_code": "network_error",
+                "upstream_status": None,
+            },
+            {
+                "status": "error",
+                "error": "Redirect response missing Location header",
+                "error_code": "invalid_redirect",
+                "upstream_status": 302,
+            },
+        ]
+        for payload in cases:
+            with patch("miku.app.resolve_b23_target", new=AsyncMock(return_value=payload)):
+                resp = await self.client.get("/b23/abcdefg")
+                self.assertEqual(resp.status_code, 500)
+
+    async def test_b23_redirect_invalid_format(self):
         resp = await self.client.get("/b23/bad!chars")
         self.assertEqual(resp.status_code, 404)
 

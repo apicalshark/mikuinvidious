@@ -236,18 +236,28 @@ async def b32tv_redirect(b32tvid):
             suggest="Please check your network connection or proxy settings.",
         ), 500
 
-    if res.get("status") == "ok" and res.get("local_path"):
-        return redirect(res["local_path"])
+    if res.get("status") == "ok":
+        if res.get("local_path"):
+            return redirect(res["local_path"])
+        abort(404)
 
     err_desc = res.get("error") or "Failed to resolve the short link."
-    if "Failed to reach b23.tv" not in err_desc and not re.search(r"\bHTTP 5\d\d\b", err_desc):
+    error_code = res.get("error_code")
+    upstream_status = res.get("upstream_status")
+    if error_code in ("not_found", "invalid_input"):
         abort(404)
+    if error_code == "upstream_error" and upstream_status == 429:
+        status_code = 429
+    elif error_code == "upstream_error" and upstream_status in (403, 412):
+        status_code = 503
+    else:
+        status_code = 500
     return await render_template_with_theme(
         "error.html",
         status="Resolution error",
         desc=err_desc,
         suggest="Please check your request and try again.",
-    ), 500
+    ), status_code
 
 
 @app.route("/download", methods=["POST"])
@@ -505,6 +515,35 @@ async def upstream_timeout_view(e):
         safe_desc="Upstream server timed out while processing the request. Please try again shortly.",
         unsafe_desc=f"Upstream timeout: {raw_msg}" if raw_msg else "Upstream request timed out.",
     )
+
+
+@app.errorhandler(404)
+async def not_found_view(e):
+    path = request.path or ""
+    if (
+        path == "/api"
+        or path.startswith("/api/")
+        or request.accept_mimetypes["application/json"] > request.accept_mimetypes["text/html"]
+    ):
+        return jsonify({"error": "Not found"}), 404
+    if path.startswith(("/proxy/", "/dash/", "/static/")) or path in ("/proxy", "/dash", "/static"):
+        return Response("404 Not Found", status=404, content_type="text/plain; charset=utf-8")
+    try:
+        return await render_template_with_theme(
+            "error.html",
+            status="Not found",
+            desc="The requested page could not be found.",
+        ), 404
+    except Exception:
+        try:
+            return await render_template_with_theme(
+                "error.html",
+                theme="modern",
+                status="Not found",
+                desc="The requested page could not be found.",
+            ), 404
+        except Exception:
+            return Response("404 Not Found", status=404, content_type="text/plain; charset=utf-8")
 
 
 @app.errorhandler(Exception)
