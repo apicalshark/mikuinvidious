@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -12,6 +14,9 @@ from typing import Any
 import rtoml
 
 from miku.core.fingerprints import DEFAULT_APP_UA
+
+_log = logging.getLogger(__name__)
+MAX_PRIVACY_FILE_BYTES = 131072
 
 # Cache schema version and freshness windows
 CACHE_SCHEMA_VERSION = 1
@@ -59,6 +64,33 @@ def privacy_file_path(conf: dict[str, Any]) -> Path | None:
         return path if path.is_file() else None
     except OSError:
         return None
+
+
+def _split_plain_paragraphs(raw: str | None) -> list[str]:
+    text = (raw or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        return []
+    return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+
+
+def load_privacy_paragraphs(conf: dict[str, Any]) -> list[str]:
+    path = privacy_file_path(conf)
+    if path is None:
+        return []
+    try:
+        with path.open("rb") as fh:
+            raw = fh.read(MAX_PRIVACY_FILE_BYTES + 1)
+    except OSError as exc:
+        _log.warning("Failed to read privacy policy file %s: %s", path, exc)
+        return []
+    if len(raw) > MAX_PRIVACY_FILE_BYTES:
+        _log.warning(
+            "Privacy policy file %s exceeds %d-byte limit; refusing to publish truncated policy",
+            path,
+            MAX_PRIVACY_FILE_BYTES,
+        )
+        return []
+    return _split_plain_paragraphs(raw.decode("utf-8", errors="replace"))
 
 
 def get_default_config() -> dict[str, Any]:

@@ -10,7 +10,7 @@ from quart import Response, abort, g, jsonify, redirect, request, url_for
 import miku.media.transformers as transformers
 from miku.api import ResponseCodeException, homepage, search, video, video_zone
 from miku.api.exceptions import NetworkException, is_risk_error
-from miku.core.config import privacy_file_path
+from miku.core.config import load_privacy_paragraphs
 from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
@@ -28,25 +28,6 @@ from miku.state import (
 )
 
 _home_sf = SingleflightGroup()
-_MAX_PRIVACY_FILE_BYTES = 131072
-
-
-def _split_plain_paragraphs(raw: str | None) -> list[str]:
-    text = (raw or "").replace("\r\n", "\n").replace("\r", "\n").strip()
-    if not text:
-        return []
-    return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
-
-
-def _load_privacy_paragraphs() -> list[str]:
-    path = privacy_file_path(appconf)
-    if path is None:
-        return []
-    try:
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
-            return _split_plain_paragraphs(fh.read(_MAX_PRIVACY_FILE_BYTES))
-    except OSError:
-        return []
 
 
 @app.route("/licenses")
@@ -56,7 +37,7 @@ async def static_licenses_view():
 
 @app.route("/privacy")
 async def static_privacy_view():
-    paragraphs = _load_privacy_paragraphs()
+    paragraphs = load_privacy_paragraphs(appconf)
     if not paragraphs:
         abort(404)
     return await render_template_with_theme("privacy.html", paragraphs=paragraphs)

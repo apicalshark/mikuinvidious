@@ -12,7 +12,7 @@ from typing import Any
 
 from quart import current_app, render_template, request
 
-from miku.core.config import downloads_allowed
+from miku.core.config import downloads_allowed, load_privacy_paragraphs
 
 _THEME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 _HEX_ACCENT_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
@@ -111,12 +111,10 @@ async def render_template_with_theme(fp: str, **kwargs: Any) -> str:
         site_default_accent = "#a85383"
     render_fn = getattr(shared, "render_template", render_template)
 
-    from miku.core.config import privacy_file_path
-
     site_ctx = {
         **shared.appconf.get("site", {}),
         "site_allow_download": downloads_allowed(shared.appconf),
-        "privacy_enabled": privacy_file_path(shared.appconf) is not None,
+        "privacy_enabled": bool(load_privacy_paragraphs(shared.appconf)),
         **kwargs,
     }
     return await render_fn(
