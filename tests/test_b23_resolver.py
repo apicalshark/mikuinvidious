@@ -181,6 +181,8 @@ class TestResolveB23Target(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["clean_url"], "https://www.bilibili.com/video/BV1xx411c7xx")
         self.assertEqual(res["local_path"], "/video/BV1xx411c7xx")
         self.assertIsNone(res["error"])
+        self.assertIsNone(res["error_code"])
+        self.assertIsNone(res["upstream_status"])
 
     async def test_resolve_b23_success(self):
         mock_response = MagicMock()
@@ -224,21 +226,41 @@ class TestResolveB23Target(unittest.IsolatedAsyncioTestCase):
 
         res = await resolve_b23_target("https://b23.tv/evil12", client=mock_client)
         self.assertEqual(res["status"], "error")
+        self.assertEqual(res["error_code"], "invalid_redirect")
+        self.assertEqual(res["upstream_status"], 302)
         self.assertIn("Invalid or unsafe redirect destination", res["error"])
 
-    async def test_resolve_non_redirect_error(self):
-        mock_response = MagicMock()
-        mock_response.status_code = 404
-        mock_client = AsyncMock(spec=httpx.AsyncClient)
-        mock_client.get = AsyncMock(return_value=mock_response)
+    async def test_resolve_non_redirect_not_found(self):
+        for status_code in (200, 404):
+            mock_response = MagicMock()
+            mock_response.status_code = status_code
+            mock_client = AsyncMock(spec=httpx.AsyncClient)
+            mock_client.get = AsyncMock(return_value=mock_response)
 
-        res = await resolve_b23_target("https://b23.tv/notfound", client=mock_client)
-        self.assertEqual(res["status"], "error")
-        self.assertIn("404", res["error"])
+            res = await resolve_b23_target("https://b23.tv/notfound", client=mock_client)
+            self.assertEqual(res["status"], "error")
+            self.assertEqual(res["error_code"], "not_found")
+            self.assertEqual(res["upstream_status"], status_code)
+            self.assertIn(str(status_code), res["error"])
+
+    async def test_resolve_non_redirect_upstream_error(self):
+        for status_code in (403, 412, 429, 502):
+            mock_response = MagicMock()
+            mock_response.status_code = status_code
+            mock_client = AsyncMock(spec=httpx.AsyncClient)
+            mock_client.get = AsyncMock(return_value=mock_response)
+
+            res = await resolve_b23_target("https://b23.tv/limited", client=mock_client)
+            self.assertEqual(res["status"], "error")
+            self.assertEqual(res["error_code"], "upstream_error")
+            self.assertEqual(res["upstream_status"], status_code)
+            self.assertIn(str(status_code), res["error"])
 
     async def test_resolve_no_url_found(self):
         res = await resolve_b23_target("just plain text without link")
         self.assertEqual(res["status"], "error")
+        self.assertEqual(res["error_code"], "invalid_input")
+        self.assertIsNone(res["upstream_status"])
         self.assertIn("No valid", res["error"])
 
     async def test_resolve_exception_returns_safe_message(self):
@@ -247,5 +269,7 @@ class TestResolveB23Target(unittest.IsolatedAsyncioTestCase):
 
         res = await resolve_b23_target("https://b23.tv/xyz999", client=mock_client)
         self.assertEqual(res["status"], "error")
+        self.assertEqual(res["error_code"], "network_error")
+        self.assertIsNone(res["upstream_status"])
         self.assertEqual(res["error"], "Failed to reach b23.tv. Please try again later.")
         self.assertNotIn("proxy connection failure", res["error"])

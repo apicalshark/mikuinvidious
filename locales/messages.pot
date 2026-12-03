@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-04 00:39+0800\n"
+"POT-Creation-Date: 2026-12-04 01:44+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -522,10 +522,6 @@ msgstr ""
 
 #: templates/themes/modern/home.html:19
 msgid "To convert a Bilibili link to MikuInvidious, replace"
-msgstr ""
-
-#: templates/themes/modern/home.html:19
-msgid "and"
 msgstr ""
 
 #: templates/themes/modern/home.html:19

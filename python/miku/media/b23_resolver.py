@@ -208,7 +208,12 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
         }
     """
 
-    def error_ret(err: str) -> dict:
+    def error_ret(
+        err: str,
+        *,
+        error_code: str = "upstream_error",
+        upstream_status: int | None = None,
+    ) -> dict:
         return {
             "status": "error",
             "original": input_text or "",
@@ -218,11 +223,13 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
             "type": "",
             "id": "",
             "error": err,
+            "error_code": error_code,
+            "upstream_status": upstream_status,
         }
 
     extracted = extract_b23_or_bili_url(input_text)
     if not extracted:
-        return error_ret("No valid b23.tv or Bilibili URL found in input")
+        return error_ret("No valid b23.tv or Bilibili URL found in input", error_code="invalid_input")
 
     parsed = urlparse(extracted)
     hostname = (parsed.hostname or "").lower()
@@ -239,11 +246,13 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
             "type": cleaned["type"],
             "id": cleaned["id"],
             "error": None,
+            "error_code": None,
+            "upstream_status": None,
         }
 
     # Strict SSRF check for b23.tv
     if not _is_valid_domain(hostname, "b23.tv"):
-        return error_ret(f"Invalid domain: {hostname}")
+        return error_ret(f"Invalid domain: {hostname}", error_code="invalid_input")
 
     try:
         if client is None:
@@ -253,11 +262,20 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
 
         resp = await client.get(extracted, follow_redirects=False, timeout=10.0)
         if resp.status_code not in (301, 302, 303, 307, 308):
-            return error_ret(f"Failed to resolve shortlink: HTTP {resp.status_code}")
+            code = "not_found" if resp.status_code in (200, 404) else "upstream_error"
+            return error_ret(
+                f"Failed to resolve shortlink: HTTP {resp.status_code}",
+                error_code=code,
+                upstream_status=resp.status_code,
+            )
 
         location = resp.headers.get("Location")
         if not location:
-            return error_ret("Redirect response missing Location header")
+            return error_ret(
+                "Redirect response missing Location header",
+                error_code="invalid_redirect",
+                upstream_status=resp.status_code,
+            )
 
         loc_parsed = urlparse(location)
         loc_host = (loc_parsed.hostname or "").lower()
@@ -265,9 +283,17 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
         # Strict SSRF verification on redirect destination
         if loc_host:
             if not (_is_valid_domain(loc_host, "bilibili.com") or _is_valid_domain(loc_host, "b23.tv")):
-                return error_ret(f"Invalid or unsafe redirect destination: {loc_host}")
+                return error_ret(
+                    f"Invalid or unsafe redirect destination: {loc_host}",
+                    error_code="invalid_redirect",
+                    upstream_status=resp.status_code,
+                )
         elif not location.startswith("/"):
-            return error_ret(f"Invalid redirect destination: {location}")
+            return error_ret(
+                f"Invalid redirect destination: {location}",
+                error_code="invalid_redirect",
+                upstream_status=resp.status_code,
+            )
 
         if location.startswith("/"):
             location = f"https://www.bilibili.com{location}"
@@ -282,7 +308,9 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
             "type": cleaned["type"],
             "id": cleaned["id"],
             "error": None,
+            "error_code": None,
+            "upstream_status": None,
         }
     except Exception as e:
         print(f"[B23] Failed to resolve {extracted}: {type(e).__name__}: {e}")
-        return error_ret("Failed to reach b23.tv. Please try again later.")
+        return error_ret("Failed to reach b23.tv. Please try again later.", error_code="network_error")

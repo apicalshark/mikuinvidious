@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-04 00:39+0800\n"
+"POT-Creation-Date: 2026-12-04 01:44+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -501,10 +501,6 @@ msgstr "此为 MikuInvidious Fork，支持将哔哩哔哩链接直接粘贴到�
 #: templates/themes/modern/home.html:19
 msgid "To convert a Bilibili link to MikuInvidious, replace"
 msgstr "要把哔哩哔哩链接转换成 MikuInvidious 链接，请把"
-
-#: templates/themes/modern/home.html:19
-msgid "and"
-msgstr "和"
 
 #: templates/themes/modern/home.html:19
 msgid "with this MikuInvidious instance’s domain."
@@ -1334,3 +1330,6 @@ msgstr "重试"
 
 #~ msgid "You have no browsing history yet."
 #~ msgstr "您还没有浏览历史。"
+
+#~ msgid "and"
+#~ msgstr "和"

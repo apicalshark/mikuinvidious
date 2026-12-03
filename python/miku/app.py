@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import httpx
-from quart import Response, g, jsonify, redirect, request, send_from_directory
+from quart import Response, abort, g, jsonify, redirect, request, send_from_directory
 
 import miku.media.res as res  # noqa: F401
 import miku.ui.filters as filters  # noqa: F401
@@ -219,26 +219,14 @@ async def set_lang_api():
 ##########################################
 
 
-@app.route("/<b32tvid>")
+@app.route("/b23/<b32tvid>")
 @rate_limit(**RATE_LIMITS["normal"])
 async def b32tv_redirect(b32tvid):
-    # Validate b32tvid format (base32, typically 6-12 chars)
     if not re.match(r"^[A-Za-z0-9]{6,12}$", b32tvid):
-        return Response("Invalid short link format", status=400)
+        abort(404)
 
     try:
         res = await resolve_b23_target(f"https://b23.tv/{b32tvid}")
-        if res.get("status") == "ok" and res.get("local_path"):
-            return redirect(res["local_path"])
-
-        err_desc = res.get("error") or "Failed to resolve the short link."
-        code = 404 if "404" in err_desc or "not exist" in err_desc.lower() else 500
-        return await render_template_with_theme(
-            "error.html",
-            status="Resolution error",
-            desc=err_desc,
-            suggest="Please check your request and try again.",
-        ), code
     except Exception as e:
         print(f"[Redirect] Error redirecting b23.tv/{b32tvid}: {e}")
         return await render_template_with_theme(
@@ -247,6 +235,29 @@ async def b32tv_redirect(b32tvid):
             desc="Failed to resolve the short link. Please check your network connection or proxy settings.",
             suggest="Please check your network connection or proxy settings.",
         ), 500
+
+    if res.get("status") == "ok":
+        if res.get("local_path"):
+            return redirect(res["local_path"])
+        abort(404)
+
+    err_desc = res.get("error") or "Failed to resolve the short link."
+    error_code = res.get("error_code")
+    upstream_status = res.get("upstream_status")
+    if error_code in ("not_found", "invalid_input"):
+        abort(404)
+    if error_code == "upstream_error" and upstream_status == 429:
+        status_code = 429
+    elif error_code == "upstream_error" and upstream_status in (403, 412):
+        status_code = 503
+    else:
+        status_code = 500
+    return await render_template_with_theme(
+        "error.html",
+        status="Resolution error",
+        desc=err_desc,
+        suggest="Please check your request and try again.",
+    ), status_code
 
 
 @app.route("/download", methods=["POST"])
@@ -504,6 +515,35 @@ async def upstream_timeout_view(e):
         safe_desc="Upstream server timed out while processing the request. Please try again shortly.",
         unsafe_desc=f"Upstream timeout: {raw_msg}" if raw_msg else "Upstream request timed out.",
     )
+
+
+@app.errorhandler(404)
+async def not_found_view(e):
+    path = request.path or ""
+    if (
+        path == "/api"
+        or path.startswith("/api/")
+        or request.accept_mimetypes["application/json"] > request.accept_mimetypes["text/html"]
+    ):
+        return jsonify({"error": "Not found"}), 404
+    if path.startswith(("/proxy/", "/dash/", "/static/")) or path in ("/proxy", "/dash", "/static"):
+        return Response("404 Not Found", status=404, content_type="text/plain; charset=utf-8")
+    try:
+        return await render_template_with_theme(
+            "error.html",
+            status="Not found",
+            desc="The requested page could not be found.",
+        ), 404
+    except Exception:
+        try:
+            return await render_template_with_theme(
+                "error.html",
+                theme="modern",
+                status="Not found",
+                desc="The requested page could not be found.",
+            ), 404
+        except Exception:
+            return Response("404 Not Found", status=404, content_type="text/plain; charset=utf-8")
 
 
 @app.errorhandler(Exception)

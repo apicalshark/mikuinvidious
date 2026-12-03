@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-04 00:39+0800\n"
+"POT-Creation-Date: 2026-12-04 01:44+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ja\n"
@@ -501,10 +501,6 @@ msgstr "このMikuInvidiousフォークはBilibiliリンクを検索ボックス
 #: templates/themes/modern/home.html:19
 msgid "To convert a Bilibili link to MikuInvidious, replace"
 msgstr "BilibiliリンクをMikuInvidiousに変換するには、"
-
-#: templates/themes/modern/home.html:19
-msgid "and"
-msgstr "と"
 
 #: templates/themes/modern/home.html:19
 msgid "with this MikuInvidious instance’s domain."
@@ -1334,3 +1330,6 @@ msgstr "再試行"
 
 #~ msgid "You have no browsing history yet."
 #~ msgstr "まだ閲覧履歴がありません。"
+
+#~ msgid "and"
+#~ msgstr "と"
