@@ -450,6 +450,15 @@ class TestCredentialRefresh(unittest.IsolatedAsyncioTestCase):
         finally:
             await mock_client.aclose()
 
+    def test_response_code_exception_str_is_single_line(self):
+        raw = {"code": -404, "message": "啥都木有", "ttl": 1}
+        exc = ResponseCodeException(-404, "啥都木有", raw)
+        text = str(exc)
+        self.assertNotIn("\n", text)
+        self.assertIn("-404", text)
+        self.assertIn("啥都木有", text)
+        self.assertEqual(exc.raw, raw)
+
 
 class TestCredentialHelpers(unittest.TestCase):
     def test_credential_helpers_ticket_isolation_and_use_cred_guard(self):

@@ -37,7 +37,7 @@ class ResponseCodeException(ApiException):
         self.raw = raw
 
     def __str__(self):
-        return f"API returned error code: {self.code}, message: {self.msg}.\n{self.raw}"
+        return f"API returned error code: {self.code}, message: {self.msg}"
 
 
 class NetworkException(ApiException):

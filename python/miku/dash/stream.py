@@ -765,7 +765,8 @@ async def _fetch_dash_track(
                         resp_headers = await reused.next_request(headers)
                     conn = reused
                 except (CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError, TimeoutError) as exc:
-                    print(f"[DashProxy] {label} {host} kept-alive reuse failed ({exc}), reconnecting")
+                    reason = str(exc) or type(exc).__name__
+                    print(f"[DashProxy] {label} {host} kept-alive reuse failed ({reason}), reconnecting")
                     await _quiet_close(reused)
                     conn = resp_headers = None
         fresh_handshake_ms = 0.0
@@ -828,6 +829,8 @@ async def _fetch_dash_track(
             content_length, content_range = None, None
         if forbidden_403_hosts and host not in forbidden_403_hosts:
             _note_host_locked(url)
+            for bad_host in forbidden_403_hosts:
+                _note_mirror_bad(bad_host)
         if fresh_handshake_ms > 0:
             _note_mirror_latency(host, fresh_handshake_ms)
         return conn, resp_headers, url, content_length, content_range
@@ -1187,10 +1190,10 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
             proxy_resp.headers["Content-Type"] = "video/mp4" if media_type == "video" else "audio/mp4"
         return proxy_resp
     except asyncio.CancelledError:
-        # Client (dash.js/Caddy) abandoned a hung upstream wait. Re-raise so
-        # Granian handles the disconnect, but leave a trace: these used to be
-        # the mysterious log-free 500s.
-        print(f"[DashProxy] {media_type}/{qn}/{cid} {host} abandoned after {time.monotonic() - started:.1f}s")
+        elapsed = time.monotonic() - started
+        if elapsed >= 1.0:
+            host_part = f" {host}" if host != "-" else ""
+            print(f"[DashProxy] {vid}:{idx} {media_type}/{qn}/{cid}{host_part} abandoned after {elapsed:.1f}s")
         if conn is not None:
             await conn.close()
         raise
