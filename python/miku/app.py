@@ -89,7 +89,7 @@ async def shutdown_cleanup():
 
 @app.before_request
 async def setup_request():
-    """Generate CSP nonce, resolve locale, and initialize history ID."""
+    """Generate CSP nonce and resolve locale."""
     g.csp_nonce = secrets.token_urlsafe(16)
 
     from miku.state import detect_locale
@@ -100,14 +100,6 @@ async def setup_request():
     # offer locales this instance serves, never an arbitrary ?lang= value.
     query_lang = normalize_supported(request.args.get("lang"))
     g.set_lang_cookie = query_lang if query_lang and query_lang != request.cookies.get("lang") else None
-
-    hist_id = request.cookies.get("hist_id")
-    if not hist_id or not re.match(r"^[a-f0-9]{16}$", hist_id):
-        g.hist_id = os.urandom(8).hex()
-        g.set_hist_cookie = True
-    else:
-        g.hist_id = hist_id
-        g.set_hist_cookie = False
 
 
 @app.context_processor
@@ -124,12 +116,7 @@ def inject_csp_nonce():
 
 
 @app.after_request
-async def set_hist_id(response):
-    if getattr(g, "set_hist_cookie", False):
-        is_secure = request.is_secure or request.headers.get("X-Forwarded-Proto") == "https"
-        response.set_cookie(
-            "hist_id", g.hist_id, max_age=3600 * 24 * 30, httponly=True, samesite="Lax", secure=is_secure
-        )
+async def set_lang_cookie(response):
     lang = getattr(g, "set_lang_cookie", None)
     if lang:
         is_secure = request.is_secure or request.headers.get("X-Forwarded-Proto") == "https"
@@ -149,7 +136,7 @@ async def add_security_headers(response):
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     # L3: the app sits behind Caddy (plain HTTP app:8080), so
     # request.is_secure is always false in production. Honor the
-    # X-Forwarded-Proto header like the hist_id cookie already does.
+    # X-Forwarded-Proto header like the lang cookie already does.
     forwarded_proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
     if request.is_secure or forwarded_proto == "https":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
