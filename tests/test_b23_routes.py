@@ -78,7 +78,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/video/BV1xx411c7xx"}),
         ) as mock_resolve:
-            resp = await self.client.get("/abc123")
+            resp = await self.client.get("/b23/abc123")
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/video/BV1xx411c7xx")
             mock_resolve.assert_awaited_once_with("https://b23.tv/abc123")
@@ -88,7 +88,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/bangumi/play/ep1234"}),
         ):
-            resp = await self.client.get("/ep1234")
+            resp = await self.client.get("/b23/ep1234")
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/bangumi/play/ep1234")
 
@@ -97,7 +97,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/bangumi/play/ss5678"}),
         ):
-            resp = await self.client.get("/ss5678")
+            resp = await self.client.get("/b23/ss5678")
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/bangumi/play/ss5678")
 
@@ -106,7 +106,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/live/12345"}),
         ):
-            resp = await self.client.get("/live99")
+            resp = await self.client.get("/b23/live99")
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/live/12345")
 
@@ -115,7 +115,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/opus/12345"}),
         ):
-            resp = await self.client.get("/opus99")
+            resp = await self.client.get("/b23/opus99")
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/opus/12345")
 
@@ -124,7 +124,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/read/cv12345"}),
         ):
-            resp = await self.client.get("/cv9999")
+            resp = await self.client.get("/b23/cv9999")
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/read/cv12345")
 
@@ -133,7 +133,7 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "ok", "local_path": "/space/123456"}),
         ):
-            resp = await self.client.get("/sp1234")
+            resp = await self.client.get("/b23/sp1234")
             self.assertEqual(resp.status_code, 302)
             self.assertEqual(resp.headers.get("Location"), "/space/123456")
 
@@ -142,12 +142,12 @@ class TestRootB32tvRedirect(unittest.IsolatedAsyncioTestCase):
             "miku.app.resolve_b23_target",
             new=AsyncMock(return_value={"status": "error", "error": "Page not found (HTTP 404)"}),
         ):
-            resp = await self.client.get("/notfnd")
+            resp = await self.client.get("/b23/notfnd")
             self.assertEqual(resp.status_code, 404)
 
     async def test_root_redirect_invalid_format(self):
-        resp = await self.client.get("/bad!chars")
-        self.assertEqual(resp.status_code, 400)
+        resp = await self.client.get("/b23/bad!chars")
+        self.assertEqual(resp.status_code, 404)
 
     async def test_search_redirects_article_and_opus_urls_to_read_path(self):
         cases = [

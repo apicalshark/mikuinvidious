@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import httpx
-from quart import Response, g, jsonify, redirect, request, send_from_directory
+from quart import Response, abort, g, jsonify, redirect, request, send_from_directory
 
 import miku.media.res as res  # noqa: F401
 import miku.ui.filters as filters  # noqa: F401
@@ -219,26 +219,14 @@ async def set_lang_api():
 ##########################################
 
 
-@app.route("/<b32tvid>")
+@app.route("/b23/<b32tvid>")
 @rate_limit(**RATE_LIMITS["normal"])
 async def b32tv_redirect(b32tvid):
-    # Validate b32tvid format (base32, typically 6-12 chars)
     if not re.match(r"^[A-Za-z0-9]{6,12}$", b32tvid):
-        return Response("Invalid short link format", status=400)
+        abort(404)
 
     try:
         res = await resolve_b23_target(f"https://b23.tv/{b32tvid}")
-        if res.get("status") == "ok" and res.get("local_path"):
-            return redirect(res["local_path"])
-
-        err_desc = res.get("error") or "Failed to resolve the short link."
-        code = 404 if "404" in err_desc or "not exist" in err_desc.lower() else 500
-        return await render_template_with_theme(
-            "error.html",
-            status="Resolution error",
-            desc=err_desc,
-            suggest="Please check your request and try again.",
-        ), code
     except Exception as e:
         print(f"[Redirect] Error redirecting b23.tv/{b32tvid}: {e}")
         return await render_template_with_theme(
@@ -247,6 +235,19 @@ async def b32tv_redirect(b32tvid):
             desc="Failed to resolve the short link. Please check your network connection or proxy settings.",
             suggest="Please check your network connection or proxy settings.",
         ), 500
+
+    if res.get("status") == "ok" and res.get("local_path"):
+        return redirect(res["local_path"])
+
+    err_desc = res.get("error") or "Failed to resolve the short link."
+    if "Failed to reach b23.tv" not in err_desc and not re.search(r"\bHTTP 5\d\d\b", err_desc):
+        abort(404)
+    return await render_template_with_theme(
+        "error.html",
+        status="Resolution error",
+        desc=err_desc,
+        suggest="Please check your request and try again.",
+    ), 500
 
 
 @app.route("/download", methods=["POST"])
