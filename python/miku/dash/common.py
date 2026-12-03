@@ -697,16 +697,27 @@ def _note_mirror_latency(host: str | None, latency_ms: float):
                 del _mirror_latency[h]
 
 
+def _clear_mirror_ewma(host: str):
+    entry = _mirror_health.get(host)
+    if entry is None:
+        return
+    entry[3] = 0.0
+    if entry[0] == 0:
+        _mirror_health.pop(host, None)
+
+
 def _note_mirror_throughput_ts(host: str, now: float):
     _mirror_throughput_ts[host] = now
     if len(_mirror_throughput_ts) > _MIRROR_HEALTH_MAX:
         cutoff = now - _MIRROR_THROUGHPUT_STALE_SEC
         for h in [h for h, ts in _mirror_throughput_ts.items() if ts < cutoff]:
             del _mirror_throughput_ts[h]
+            _clear_mirror_ewma(h)
         if len(_mirror_throughput_ts) > _MIRROR_HEALTH_MAX:
             overflow = len(_mirror_throughput_ts) - _MIRROR_HEALTH_MAX
             for h, _ in sorted(_mirror_throughput_ts.items(), key=lambda item: item[1])[:overflow]:
                 del _mirror_throughput_ts[h]
+                _clear_mirror_ewma(h)
 
 
 def _note_mirror_ok(host: str | None, bytes_served: int = 0, elapsed_sec: float = 0.0, latency_ms: float = 0.0):
@@ -812,7 +823,7 @@ def _mirror_expected_ms(host: str, *, now: float | None = None) -> float:
     bps = _MIRROR_UNKNOWN_BPS
     if entry is not None and entry[3] > 0:
         tp_ts = _mirror_throughput_ts.get(host)
-        if tp_ts is None or (ts - tp_ts) <= _MIRROR_THROUGHPUT_STALE_SEC:
+        if tp_ts is not None and (ts - tp_ts) <= _MIRROR_THROUGHPUT_STALE_SEC:
             bps = float(entry[3])
     penalty = 0.0
     if entry is not None and entry[0] > 0 and entry[2] > 0:

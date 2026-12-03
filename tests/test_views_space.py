@@ -194,6 +194,78 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["page"], {"count": 50, "pn": 1, "ps": 30})
         self.assertEqual(res["list"]["vlist"][0]["pic"], "https://i0.hdslb.com/v0.jpg")
 
+    async def test_space_page1_short_cursor_clamps_html_ps_and_preserves_shared_cache(self):
+        import miku.ui.filters as filters  # noqa: F401
+
+        hop1 = {
+            "count": 29,
+            "item": [
+                {
+                    "goto": "av",
+                    "param": str(3000 + i),
+                    "bvid": f"BV1short000{i:02d}",
+                    "title": f"Video {i}",
+                    "cover": f"http://i0.hdslb.com/s{i}.jpg",
+                    "duration": 120,
+                    "ctime": 1700000000,
+                    "play": 100,
+                }
+                for i in range(28)
+            ],
+        }
+        call_index = 0
+
+        class FakeApi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            def result(self):
+                async def _step():
+                    nonlocal call_index
+                    idx = call_index
+                    call_index += 1
+                    if idx == 0:
+                        raise ResponseCodeException(-352, "risk")
+                    if idx == 1:
+                        return hop1
+                    raise TimeoutError("second cursor hop failed")
+
+                return _step()
+
+        stored_cache = {}
+
+        async def fake_cache_get(key, max_age):
+            return stored_cache.get(key)
+
+        async def fake_cache_set(key, value, ttl):
+            stored_cache[key] = value
+
+        uinfo = {"mid": 12345, "name": "TestCreator", "sign": "", "face": ""}
+        with (
+            patch.object(user, "Api", FakeApi),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(views_space, "cache_minutes", return_value=5),
+            patch.object(views_space, "cache_get", side_effect=fake_cache_get),
+            patch.object(views_space, "cache_set", side_effect=fake_cache_set),
+        ):
+            async with views.app.test_request_context("/space/12345"):
+                html_resp = await views_space.space_view("12345")
+            html = await html_resp.get_data(as_text=True)
+
+            async with views.app.test_request_context("/space/12345/json"):
+                json_resp = await views_space.space_json_feed("12345")
+            json_data = await json_resp.get_json()
+
+        self.assertEqual(html_resp.status_code, 200)
+        self.assertIn("?i=2", html)
+        self.assertEqual(stored_cache["space:data:12345"]["uvids"]["page"]["ps"], 30)
+        self.assertEqual(json_resp.status_code, 200)
+        self.assertEqual(len(json_data["items"]), 28)
+
 
 class PaginationVisibilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_space_pagination_visibility(self):

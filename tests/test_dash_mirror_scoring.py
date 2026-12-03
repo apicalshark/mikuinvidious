@@ -103,6 +103,25 @@ class TestMirrorExpectedMs(unittest.TestCase):
             ],
         )
 
+    def test_missing_or_evicted_throughput_timestamp_treated_as_unmeasured(self):
+        host = "evicted.bilivideo.com"
+        _mirror_health[host] = [0, 0.0, 0.0, 10 * 1024 * 1024]
+        expected_unknown = _MIRROR_UNKNOWN_LATENCY_MS + (_MIRROR_TYPICAL_SEGMENT_BYTES / _MIRROR_UNKNOWN_BPS) * 1000.0
+        self.assertAlmostEqual(_mirror_expected_ms(host, now=1000.0), expected_unknown, places=3)
+
+        total = _MIRROR_HEALTH_MAX + 3
+        for idx in range(total):
+            with patch.object(dash_common.time, "monotonic", return_value=2000.0 + idx * 0.01):
+                _note_mirror_ok(f"tp{idx}.bilivideo.com", 4 * 1024 * 1024, 1.0)
+        self.assertNotIn("tp0.bilivideo.com", _mirror_throughput_ts)
+        self.assertNotIn("tp0.bilivideo.com", _mirror_health)
+        self.assertAlmostEqual(_mirror_expected_ms("tp0.bilivideo.com", now=2020.0), expected_unknown, places=3)
+
+        newest = f"tp{total - 1}.bilivideo.com"
+        self.assertIn(newest, _mirror_throughput_ts)
+        expected_fast = _MIRROR_UNKNOWN_LATENCY_MS + (_MIRROR_TYPICAL_SEGMENT_BYTES / (4 * 1024 * 1024)) * 1000.0
+        self.assertAlmostEqual(_mirror_expected_ms(newest, now=2020.0), expected_fast, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()
