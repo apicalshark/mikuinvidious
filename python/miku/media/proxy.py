@@ -1227,6 +1227,19 @@ async def proxy_main(subpath):
                 url = await appredis.get(scoped_key)
                 if not url and vqn == "default":
                     url = await _first_live_quality_url(room_id, live_fmt)
+            else:
+                fmt_order = ("hls", "flv") if appconf["live"]["prefer_hls"] else ("flv", "hls")
+                for candidate_fmt in fmt_order:
+                    scoped_key = (
+                        f"miku_live_{candidate_fmt}_{room_id}_{vqn}"
+                        if vqn != "default"
+                        else f"miku_live_{candidate_fmt}_{room_id}"
+                    )
+                    url = await appredis.get(scoped_key)
+                    if not url and vqn == "default":
+                        url = await _first_live_quality_url(room_id, candidate_fmt)
+                    if url:
+                        break
             if not url:
                 redis_key = f"miku_live_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{room_id}"
                 url = await appredis.get(redis_key)

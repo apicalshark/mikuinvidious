@@ -2,11 +2,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import unittest
+from unittest.mock import patch
 
+from miku.dash import common as dash_common
 from miku.dash.common import (
+    _MIRROR_HEALTH_MAX,
+    _MIRROR_TYPICAL_SEGMENT_BYTES,
+    _MIRROR_UNKNOWN_BPS,
+    _MIRROR_UNKNOWN_LATENCY_MS,
     _mirror_expected_ms,
     _mirror_health,
     _mirror_latency,
+    _mirror_throughput_ts,
     _note_mirror_bad,
     _note_mirror_latency,
     _note_mirror_ok,
@@ -18,10 +25,12 @@ class TestMirrorExpectedMs(unittest.TestCase):
     def setUp(self):
         _mirror_health.clear()
         _mirror_latency.clear()
+        _mirror_throughput_ts.clear()
 
     def tearDown(self):
         _mirror_health.clear()
         _mirror_latency.clear()
+        _mirror_throughput_ts.clear()
 
     def test_orders_faster_lower_latency_mirror_first(self):
         _note_mirror_ok("slow.bilivideo.com", 200 * 1024, 1.0, latency_ms=900.0)
@@ -49,6 +58,50 @@ class TestMirrorExpectedMs(unittest.TestCase):
         _note_mirror_bad("flaky.bilivideo.com")
         _note_mirror_latency("flaky.bilivideo.com", 40.0)
         self.assertEqual(_mirror_health["flaky.bilivideo.com"][0], 1)
+
+    def test_latency_and_throughput_staleness_are_decoupled(self):
+        host = "edge.bilivideo.com"
+        with patch.object(dash_common.time, "monotonic", return_value=1000.0):
+            _note_mirror_ok(host, 2 * 1024 * 1024, 1.0, latency_ms=50.0)
+        with patch.object(dash_common.time, "monotonic", return_value=1100.0):
+            _note_mirror_ok(host, 2 * 1024 * 1024, 1.0)
+            self.assertEqual(_mirror_latency[host][1], 1000.0)
+            expected = _mirror_expected_ms(host, now=1100.0)
+            expected_tp_ms = (_MIRROR_TYPICAL_SEGMENT_BYTES / (2 * 1024 * 1024)) * 1000.0
+            self.assertAlmostEqual(expected, _MIRROR_UNKNOWN_LATENCY_MS + expected_tp_ms, places=3)
+        with patch.object(dash_common.time, "monotonic", return_value=3000.0):
+            _note_mirror_latency(host, 40.0)
+            expected = _mirror_expected_ms(host, now=3000.0)
+            expected_unknown_tp_ms = (_MIRROR_TYPICAL_SEGMENT_BYTES / _MIRROR_UNKNOWN_BPS) * 1000.0
+            self.assertAlmostEqual(expected, _mirror_latency[host][0] + expected_unknown_tp_ms, places=3)
+
+    def test_mirror_latency_capped_at_max_entries(self):
+        total = _MIRROR_HEALTH_MAX + 5
+        for idx in range(total):
+            with patch.object(dash_common.time, "monotonic", return_value=1000.0 + idx * 0.01):
+                _note_mirror_latency(f"h{idx}.bilivideo.com", 50.0)
+        self.assertEqual(len(_mirror_latency), _MIRROR_HEALTH_MAX)
+        self.assertNotIn("h0.bilivideo.com", _mirror_latency)
+        self.assertIn(f"h{total - 1}.bilivideo.com", _mirror_latency)
+
+    def test_post_cooldown_penalized_mirror_demoted_behind_unmeasured(self):
+        penalized = "penalized.bilivideo.com"
+        with patch.object(dash_common.time, "monotonic", return_value=1000.0):
+            _note_mirror_bad(penalized)
+        with patch.object(dash_common.time, "monotonic", return_value=1031.0):
+            ordered = _order_urls_by_health(
+                [
+                    f"https://{penalized}/a.m4s",
+                    "https://fresh.bilivideo.com/a.m4s",
+                ]
+            )
+        self.assertEqual(
+            ordered,
+            [
+                "https://fresh.bilivideo.com/a.m4s",
+                f"https://{penalized}/a.m4s",
+            ],
+        )
 
 
 if __name__ == "__main__":

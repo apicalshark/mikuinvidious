@@ -198,4 +198,4 @@ Based on the reverse-engineering findings above, the following hardening measure
 3. **Multi-Tiered Degraded Resilience**:
    * Because datacenter IPs may face IP-level HTTP 412 gatekeeping regardless of fingerprint fidelity without residential proxies/WARP, the layered fallback mechanisms are preserved:
      * When `acc/info` is risk-controlled, seamlessly falls back to non-WBI `/x/web-interface/card`.
-     * When `arc/search` is risk-controlled, seamlessly falls back to `/x/series/recArchivesByKeywords`.
+     * When `arc/search` is risk-controlled, uses a 3-tier fallback: Tier 2 tries `https://app.bilibili.com/x/v2/space/archive/cursor` (for unfiltered page-1 archives), and Tier 3 falls back to `/x/series/recArchivesByKeywords`.

@@ -180,7 +180,7 @@ graph TD
 
 ### Application Core & Configuration
 
-- **`miku/app.py`**: Initializes the Quart application instance and registers middleware, blueprints, and error handlers.
+- **`miku/app.py`**: Initializes the Quart application instance and registers middleware, blueprints, error handlers, and core routes (including `/pref` and `/b23` shortlink redirection).
 - **`python/main.py`**: Granian ASGI production launcher pinned to 1 worker for in-memory download consistency.
 - **`miku/state.py`**: Shared singleton runtime state (`appredis`, HTTPX client, template renderer).
 - **`miku/core/config.py` & `miku/core/app.py`**: Configuration loading, Quart defaults/timeouts, and app factory helpers.
@@ -193,7 +193,7 @@ graph TD
 ### Views & Presentation Layer
 
 - **`miku.views`**: Non-wildcard re-export facade with PEP 562 dynamic attribute resolution.
-- **`miku/views/home.py`**: Index feed, search endpoints, zone categories, licenses, and `/convert` B23 resolution.
+- **`miku/views/home.py`**: Index feed, search endpoints, zone categories, `/licenses`, `/privacy`, and `/convert` B23 resolution.
 - **`miku/views/video.py`**: Video metadata rendering, multi-part page lists, related content, and inline player components.
 - **`miku/views/space.py`**: User space profiles, video archives, JSON feeds (`/space/<mid>/json`), and article views.
 - **`miku/views/bangumi.py`**: Anime, movies, and documentary seasons, episode indexing, and Nyaa.si torrent integration.

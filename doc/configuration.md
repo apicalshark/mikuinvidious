@@ -177,6 +177,15 @@ Default profile limits (`[rate_limit.limits.<profile>]`):
 
 ---
 
+## `[privacy]`
+Optional plain-text privacy policy served at `/privacy`. When unset or empty, the `/privacy` footer link is hidden and `/privacy` returns `404`.
+
+| Key | Environment Variable | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `custom_file` | `PRIVACY_CUSTOM_FILE` | `""` | Path to a UTF-8 plain-text privacy policy file (max 128 KiB; see `example/docker/privacy.txt.example` and `example/docker/compose.yml.example`). Blank lines split paragraphs; HTML is escaped. |
+
+---
+
 ## Image Disk Cache (Environment Configured)
 The local disk cache for proxied images (`/proxy/pic/*`) in `python/miku/media/image_cache.py` is configured via environment variables:
 

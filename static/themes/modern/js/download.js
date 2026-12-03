@@ -508,6 +508,7 @@
       summaryBox: summaryBox,
       summaryText: summaryText,
       containerBadge: containerBadge,
+      titleToggle: titleToggle,
       startBtn: startBtn,
       progressPane: progressPane,
       selectedBadge: selectedBadge,
@@ -1305,7 +1306,8 @@
 
     var data = new FormData(activeForm);
     var csrf = data.get("csrf_token") || "";
-    if (!getUseTitleFilename()) {
+    var useTitle = sheet && sheet.titleToggle ? sheet.titleToggle.checked : getUseTitleFilename();
+    if (!useTitle) {
       data.delete("title");
     }
     data.set("mode", choice.mode);

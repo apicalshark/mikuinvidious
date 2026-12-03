@@ -1203,6 +1203,8 @@ class DashPlayerManager {
       const sorted = [...reps].sort((a, b) => {
         const qDiff = Number(this._repQn(b) || 0) - Number(this._repQn(a) || 0);
         if (qDiff !== 0) return qDiff;
+        const hDiff = Number(b.height || 0) - Number(a.height || 0);
+        if (hDiff !== 0) return hDiff;
         return Number(b.bandwidth || 0) - Number(a.bandwidth || 0);
       });
       const cur = this.player.getCurrentRepresentationForType("video");
@@ -1324,6 +1326,9 @@ class DashPlayerManager {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this._clearReconnectListeners();
     if (this.video) {
+      const container = this.video.closest ? this.video.closest("#miku-player") : null;
+      const overlay = container ? container.querySelector("[data-dash-retry-overlay]") : null;
+      if (overlay) overlay.remove();
       if (this._onVideoPlaying) this.video.removeEventListener("playing", this._onVideoPlaying);
       if (this._onVideoSeeking) this.video.removeEventListener("seeking", this._onVideoSeeking);
       if (this._onVideoTimeUpdate)

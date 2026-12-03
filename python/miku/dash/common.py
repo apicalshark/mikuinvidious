@@ -450,9 +450,9 @@ def _build_content_disposition(vid: str, idx: int, qn: int, *, ext: str = ".mp4"
     if not clean_title:
         return f'attachment; filename="{default_ascii}"'
     unicode_name = f"{clean_title}{ext}"
-    ascii_stem = re.sub(r"\s+", " ", _ASCII_SAFE_CHARS_RE.sub("", clean_title)).strip(" ._-")
+    ascii_stem = re.sub(r"\s+", " ", _ASCII_SAFE_CHARS_RE.sub("", clean_title)).strip(" ._-")[:100].strip(" ._-")
     if ascii_stem and any(ch.isalnum() for ch in ascii_stem):
-        ascii_fallback = f"{ascii_stem[:100]}{ext}"
+        ascii_fallback = f"{ascii_stem}{ext}"
     else:
         ascii_fallback = default_ascii
     encoded = quote(unicode_name, safe="")
@@ -665,6 +665,7 @@ _MIRROR_HEALTH_MAX = 1024
 _MIRROR_TYPICAL_SEGMENT_BYTES = 512.0 * 1024
 _MIRROR_UNKNOWN_LATENCY_MS = 600.0
 _MIRROR_UNKNOWN_BPS = 400.0 * 1024
+_MIRROR_UNKNOWN_EXPECTED_MS = _MIRROR_UNKNOWN_LATENCY_MS + (_MIRROR_TYPICAL_SEGMENT_BYTES / _MIRROR_UNKNOWN_BPS) * 1000.0
 _MIRROR_LATENCY_STALE_SEC = 90.0
 _MIRROR_THROUGHPUT_STALE_SEC = 1800.0
 _MIRROR_FAILURE_PENALTY_MS = 15000.0
@@ -672,6 +673,7 @@ _MIRROR_PENALTY_DECAY_SEC = 120.0
 _MIRROR_SLOW_EXPECTED_RATIO = 2.0
 _mirror_health: dict[str, list] = {}
 _mirror_latency: dict[str, list] = {}
+_mirror_throughput_ts: dict[str, float] = {}
 
 
 def _note_mirror_latency(host: str | None, latency_ms: float):
@@ -686,9 +688,25 @@ def _note_mirror_latency(host: str | None, latency_ms: float):
         l_entry[0] = l_entry[0] * (1.0 - _MIRROR_EWMA_ALPHA) + lat * _MIRROR_EWMA_ALPHA
         l_entry[1] = now
     if len(_mirror_latency) > _MIRROR_HEALTH_MAX:
-        cutoff = now - _MIRROR_THROUGHPUT_STALE_SEC
+        cutoff = now - _MIRROR_LATENCY_STALE_SEC
         for h in [h for h, (_, ts) in _mirror_latency.items() if ts < cutoff]:
             del _mirror_latency[h]
+        if len(_mirror_latency) > _MIRROR_HEALTH_MAX:
+            overflow = len(_mirror_latency) - _MIRROR_HEALTH_MAX
+            for h, _ in sorted(_mirror_latency.items(), key=lambda item: item[1][1])[:overflow]:
+                del _mirror_latency[h]
+
+
+def _note_mirror_throughput_ts(host: str, now: float):
+    _mirror_throughput_ts[host] = now
+    if len(_mirror_throughput_ts) > _MIRROR_HEALTH_MAX:
+        cutoff = now - _MIRROR_THROUGHPUT_STALE_SEC
+        for h in [h for h, ts in _mirror_throughput_ts.items() if ts < cutoff]:
+            del _mirror_throughput_ts[h]
+        if len(_mirror_throughput_ts) > _MIRROR_HEALTH_MAX:
+            overflow = len(_mirror_throughput_ts) - _MIRROR_HEALTH_MAX
+            for h, _ in sorted(_mirror_throughput_ts.items(), key=lambda item: item[1])[:overflow]:
+                del _mirror_throughput_ts[h]
 
 
 def _note_mirror_ok(host: str | None, bytes_served: int = 0, elapsed_sec: float = 0.0, latency_ms: float = 0.0):
@@ -705,6 +723,7 @@ def _note_mirror_ok(host: str | None, bytes_served: int = 0, elapsed_sec: float 
     if entry is None:
         if bps > 0:
             _mirror_health[host] = [0, 0.0, 0.0, bps]
+            _note_mirror_throughput_ts(host, now)
         return
     if entry[0] > 0:
         entry[0] -= 1
@@ -713,11 +732,10 @@ def _note_mirror_ok(host: str | None, bytes_served: int = 0, elapsed_sec: float 
         entry[2] = 0.0
     if bps > 0:
         entry[3] = (entry[3] * (1.0 - _MIRROR_EWMA_ALPHA) + bps * _MIRROR_EWMA_ALPHA) if entry[3] > 0 else bps
-        l_entry = _mirror_latency.get(host)
-        if l_entry is not None:
-            l_entry[1] = now
+        _note_mirror_throughput_ts(host, now)
     if entry[0] == 0 and entry[3] <= 0:
         _mirror_health.pop(host, None)
+        _mirror_throughput_ts.pop(host, None)
 
 
 def _note_mirror_bad(host: str | None, *, cooldown: float | None = None):
@@ -739,9 +757,11 @@ def _note_mirror_bad(host: str | None, *, cooldown: float | None = None):
     if len(_mirror_health) > _MIRROR_HEALTH_MAX:
         for h in [h for h, (st, until, _, ewma) in _mirror_health.items() if until <= now and st == 0 and ewma <= 0]:
             del _mirror_health[h]
+            _mirror_throughput_ts.pop(h, None)
         if len(_mirror_health) > _MIRROR_HEALTH_MAX:
             for h in [h for h, (_, until, _, _) in _mirror_health.items() if until <= now]:
                 del _mirror_health[h]
+                _mirror_throughput_ts.pop(h, None)
 
 
 def _mirror_last_fail(host: str) -> float:
@@ -775,10 +795,6 @@ def _mirror_is_sick(host: str | None) -> bool:
     return time.monotonic() < entry[1]
 
 
-_MIRROR_EWMA_DEMOTE_FLOOR_BPS = 512 * 1024
-_MIRROR_EWMA_SLOW_RATIO = 0.5
-
-
 def _mirror_ewma_bps(host: str) -> float:
     entry = _mirror_health.get(host)
     return float(entry[3]) if entry is not None else 0.0
@@ -788,14 +804,15 @@ def _mirror_expected_ms(host: str, *, now: float | None = None) -> float:
     entry = _mirror_health.get(host)
     l_entry = _mirror_latency.get(host)
     if entry is None and l_entry is None:
-        return _MIRROR_UNKNOWN_LATENCY_MS + (_MIRROR_TYPICAL_SEGMENT_BYTES / _MIRROR_UNKNOWN_BPS) * 1000.0
+        return _MIRROR_UNKNOWN_EXPECTED_MS
     ts = time.monotonic() if now is None else now
     lat = _MIRROR_UNKNOWN_LATENCY_MS
     if l_entry is not None and l_entry[0] > 0 and (ts - l_entry[1]) <= _MIRROR_LATENCY_STALE_SEC:
         lat = float(l_entry[0])
     bps = _MIRROR_UNKNOWN_BPS
     if entry is not None and entry[3] > 0:
-        if l_entry is None or (ts - l_entry[1]) <= _MIRROR_THROUGHPUT_STALE_SEC:
+        tp_ts = _mirror_throughput_ts.get(host)
+        if tp_ts is None or (ts - tp_ts) <= _MIRROR_THROUGHPUT_STALE_SEC:
             bps = float(entry[3])
     penalty = 0.0
     if entry is not None and entry[0] > 0 and entry[2] > 0:
@@ -817,6 +834,7 @@ def _order_urls_by_health(urls: list) -> list:
         now = time.monotonic()
         scores = []
         measured_ms = []
+        has_unknown = False
         for u in healthy:
             h = urlparse(u).hostname or ""
             measured = h in _mirror_health or h in _mirror_latency
@@ -824,8 +842,12 @@ def _order_urls_by_health(urls: list) -> list:
             scores.append((u, ms))
             if ms is not None:
                 measured_ms.append(ms)
+            else:
+                has_unknown = True
         if measured_ms:
             best_ms = min(measured_ms)
+            if has_unknown:
+                best_ms = min(best_ms, _MIRROR_UNKNOWN_EXPECTED_MS)
             threshold = best_ms * _MIRROR_SLOW_EXPECTED_RATIO
             fast_or_unknown, slow_healthy = [], []
             for u, ms in scores:

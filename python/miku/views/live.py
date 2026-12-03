@@ -442,14 +442,24 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
     try:
         play_data = await room.get_room_play_info_v2()
     except Exception:
-        # Prioritize FLV for live streams as requested
+        fallback_attempts = (
+            (
+                (live.LiveProtocol.HLS, live.LiveFormat.FMP4),
+                (live.LiveProtocol.FLV, live.LiveFormat.FLV),
+            )
+            if use_hls
+            else (
+                (live.LiveProtocol.FLV, live.LiveFormat.FLV),
+                (live.LiveProtocol.HLS, live.LiveFormat.FMP4),
+            )
+        )
         try:
             play_data = await room.get_room_play_info_v2(
-                live_protocol=live.LiveProtocol.FLV, live_format=live.LiveFormat.FLV
+                live_protocol=fallback_attempts[0][0], live_format=fallback_attempts[0][1]
             )
         except Exception:
             play_data = await room.get_room_play_info_v2(
-                live_protocol=live.LiveProtocol.HLS, live_format=live.LiveFormat.FMP4
+                live_protocol=fallback_attempts[1][0], live_format=fallback_attempts[1][1]
             )
 
     info = transformers.transform_live_room(info_data)

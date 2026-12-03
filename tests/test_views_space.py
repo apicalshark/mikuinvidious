@@ -105,6 +105,95 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("sign", params)
         self.assertEqual(len(params["sign"]), 32)
 
+    async def test_get_videos_skips_app_cursor_when_pn_keyword_or_tid_set(self):
+        for kwargs in ({"pn": 2}, {"keyword": "miku"}, {"tid": 3}):
+            with self.subTest(kwargs=kwargs):
+                u = user.User(uid=12345)
+                cursor_mock = AsyncMock(return_value={"list": {"vlist": [{"bvid": "BVcursor"}]}, "page": {}})
+                fallback_res = {"list": {"vlist": [{"bvid": "BVfallback"}]}, "page": {"count": 1, "pn": 1, "ps": 30}}
+                fallback_mock = AsyncMock(return_value=fallback_res)
+
+                class FailingApi:
+                    def __init__(self, *args, **kwargs):
+                        pass
+
+                    def update_params(self, **kwargs):
+                        return self
+
+                    @property
+                    def result(self):
+                        async def _fail():
+                            raise ResponseCodeException(-352, "risk")
+
+                        return _fail()
+
+                with (
+                    patch.object(user, "Api", FailingApi),
+                    patch.object(u, "get_videos_app_cursor", cursor_mock),
+                    patch.object(u, "get_videos_fallback", fallback_mock),
+                ):
+                    res = await u.get_videos(**kwargs)
+
+                cursor_mock.assert_not_awaited()
+                fallback_mock.assert_awaited_once()
+                self.assertEqual(res, fallback_res)
+
+    async def test_app_cursor_follows_aid_hops_to_fill_requested_ps(self):
+        hop1 = {
+            "count": 50,
+            "item": [
+                {
+                    "goto": "av",
+                    "param": str(1000 + i),
+                    "bvid": f"BV1hop10000{i:02d}",
+                    "title": f"V{i}",
+                    "cover": f"http://i0.hdslb.com/v{i}.jpg",
+                }
+                for i in range(20)
+            ],
+        }
+        hop2 = {
+            "count": 50,
+            "item": [
+                {
+                    "goto": "av",
+                    "param": str(2000 + i),
+                    "bvid": f"BV1hop20000{i:02d}",
+                    "title": f"V{20 + i}",
+                    "cover": f"http://i0.hdslb.com/v{20 + i}.jpg",
+                }
+                for i in range(20)
+            ],
+        }
+        seen_params = []
+        responses = iter([hop1, hop2])
+
+        class FakeApi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def update_params(self, **kwargs):
+                seen_params.append(dict(kwargs))
+                return self
+
+            @property
+            def result(self):
+                async def _ok():
+                    return next(responses)
+
+                return _ok()
+
+        with patch.object(user, "Api", FakeApi):
+            res = await user.User(uid=12345).get_videos_app_cursor(ps=30)
+
+        self.assertIsNotNone(res)
+        self.assertEqual(len(seen_params), 2)
+        self.assertNotIn("aid", seen_params[0])
+        self.assertEqual(seen_params[1].get("aid"), "1019")
+        self.assertEqual(len(res["list"]["vlist"]), 30)
+        self.assertEqual(res["page"], {"count": 50, "pn": 1, "ps": 30})
+        self.assertEqual(res["list"]["vlist"][0]["pic"], "https://i0.hdslb.com/v0.jpg")
+
 
 class PaginationVisibilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_space_pagination_visibility(self):

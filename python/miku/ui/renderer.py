@@ -28,7 +28,11 @@ PRESET_ACCENT_MAP = {
 }
 
 
-def detect_theme(default_theme: str = "modern", root_path: str | None = None) -> str:
+def detect_theme(
+    default_theme: str = "modern",
+    root_path: str | None = None,
+    theme_override: str | None = None,
+) -> str:
     """Determine the theme of the user's request.
 
     Falls back to 'modern' if the requested theme contains invalid characters,
@@ -37,7 +41,8 @@ def detect_theme(default_theme: str = "modern", root_path: str | None = None) ->
     import miku.state as shared
 
     raw_theme = (
-        request.args.get("theme")
+        theme_override
+        or request.args.get("theme")
         or request.cookies.get("theme")
         or shared.appconf.get("display", {}).get("default_theme", default_theme)
     )
@@ -76,7 +81,8 @@ async def render_template_with_theme(fp: str, **kwargs: Any) -> str:
     import miku.state as shared
     from miku.ui.i18n import get_json_catalog, gettext_msg, ngettext_msg
 
-    t = detect_theme()
+    explicit_theme = kwargs.pop("theme", None)
+    t = detect_theme(theme_override=explicit_theme if isinstance(explicit_theme, str) else None)
     locale = detect_locale()
     _ = lambda s: gettext_msg(locale, s)  # noqa: E731
 

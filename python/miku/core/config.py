@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import stat
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,8 @@ from miku.core.fingerprints import DEFAULT_APP_UA
 
 _log = logging.getLogger(__name__)
 MAX_PRIVACY_FILE_BYTES = 131072
+_privacy_cache_key: tuple[str, int, int] | None = None
+_privacy_cache_paragraphs: tuple[str, ...] = ()
 
 # Cache schema version and freshness windows
 CACHE_SCHEMA_VERSION = 1
@@ -74,9 +77,22 @@ def _split_plain_paragraphs(raw: str | None) -> list[str]:
 
 
 def load_privacy_paragraphs(conf: dict[str, Any]) -> list[str]:
+    global _privacy_cache_key, _privacy_cache_paragraphs
+
     path = privacy_file_path(conf)
     if path is None:
         return []
+    try:
+        resolved = str(path.resolve())
+        st = path.stat()
+    except OSError as exc:
+        _log.warning("Failed to read privacy policy file %s: %s", path, exc)
+        return []
+    if not stat.S_ISREG(st.st_mode):
+        return []
+    cache_key = (resolved, st.st_mtime_ns, st.st_size)
+    if cache_key == _privacy_cache_key:
+        return list(_privacy_cache_paragraphs)
     try:
         with path.open("rb") as fh:
             raw = fh.read(MAX_PRIVACY_FILE_BYTES + 1)
@@ -89,8 +105,13 @@ def load_privacy_paragraphs(conf: dict[str, Any]) -> list[str]:
             path,
             MAX_PRIVACY_FILE_BYTES,
         )
+        _privacy_cache_key = cache_key
+        _privacy_cache_paragraphs = ()
         return []
-    return _split_plain_paragraphs(raw.decode("utf-8", errors="replace"))
+    paragraphs = tuple(_split_plain_paragraphs(raw.decode("utf-8", errors="replace")))
+    _privacy_cache_key = cache_key
+    _privacy_cache_paragraphs = paragraphs
+    return list(paragraphs)
 
 
 def get_default_config() -> dict[str, Any]:
@@ -241,9 +262,10 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
     elif "DEFAULT_ACCENT" in os.environ:
         conf["display"]["default_accent"] = os.environ["DEFAULT_ACCENT"]
 
-    privacy_conf = conf.setdefault("privacy", {})
+    if not isinstance(conf.get("privacy"), dict):
+        conf["privacy"] = {}
     if "PRIVACY_CUSTOM_FILE" in os.environ:
-        privacy_conf["custom_file"] = os.environ["PRIVACY_CUSTOM_FILE"].strip()
+        conf["privacy"]["custom_file"] = os.environ["PRIVACY_CUSTOM_FILE"].strip()
 
     # Initialize locale allowlist
     from miku.ui.i18n import set_supported_locales

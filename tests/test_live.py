@@ -1347,6 +1347,89 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cached_writes, [(400, "https://hls.example.com/400.m3u8", "hls")])
         setex_mock.assert_awaited_once_with("miku_live_hls_4366430", 1800, "https://hls.example.com/400.m3u8")
 
+    async def test_proxy_live_without_format_checks_scoped_keys_in_preference_order(self):
+        import miku.media.proxy as media_proxy
+        from miku.app import app
+
+        for prefer_hls, expected_url in (
+            (False, "https://flv.bilivideo.com/live/room.flv"),
+            (True, "https://hls.bilivideo.com/live/room.m3u8"),
+        ):
+            with self.subTest(prefer_hls=prefer_hls):
+                redis_store = {
+                    "miku_live_flv_991122_10000": "https://flv.bilivideo.com/live/room.flv",
+                    "miku_live_hls_991122_10000": "https://hls.bilivideo.com/live/room.m3u8",
+                }
+                seen_urls = []
+
+                async def fake_get(key, store=redis_store):
+                    return store.get(key)
+
+                async def fake_safe(url, urls=seen_urls):
+                    urls.append(url)
+                    return False
+
+                with (
+                    patch.dict(media_proxy.appconf["live"], {"prefer_hls": prefer_hls}),
+                    patch.object(media_proxy.appredis, "get", side_effect=fake_get),
+                    patch.object(media_proxy, "is_safe_proxy_url", side_effect=fake_safe),
+                ):
+                    async with app.test_client() as client:
+                        resp = await client.get("/proxy/live/991122_10000")
+
+                self.assertEqual(resp.status_code, 403)
+                self.assertEqual(seen_urls, [expected_url])
+
+    async def test_initial_play_info_exception_fallback_respects_use_hls(self):
+        import miku.views.live as views_live
+        from miku.api import live as bili_live
+
+        fake_info_data = {
+            "room_info": {
+                "title": "Fallback Room",
+                "description": "Desc",
+                "cover": "",
+                "area_name": "Game",
+                "online": 10,
+                "live_start_time": 0,
+            },
+            "anchor_info": {"base_info": {"uname": "Streamer", "face": ""}},
+        }
+        hls_payload = {
+            "play_url": {
+                "stream": [
+                    {
+                        "protocol_name": "http_hls",
+                        "format": [{"format_name": "fmp4", "master_url": "https://hls.example.com/10000.m3u8"}],
+                    }
+                ],
+                "g_qn_desc": [{"qn": 10000, "desc": "Original"}],
+            }
+        }
+        calls = []
+
+        async def fake_play_info(**kwargs):
+            calls.append((kwargs.get("live_protocol"), kwargs.get("live_format")))
+            if len(calls) == 1:
+                raise RuntimeError("default call failed")
+            return hls_payload
+
+        with (
+            patch("miku.views.live.cache_get", new=AsyncMock(return_value=None)),
+            patch("miku.views.live.cache_set", new=AsyncMock()),
+            patch("miku.views.live._cache_live_quality", new=AsyncMock()),
+            patch("miku.api.live.LiveRoom.get_room_info", new=AsyncMock(return_value=fake_info_data)),
+            patch("miku.api.live.LiveRoom.get_room_play_info_v2", side_effect=fake_play_info),
+            patch.object(views_live.appredis, "setex", new=AsyncMock()),
+        ):
+            payload = await views_live._build_live_room_data(4366431, "live:room:4366431:hls", prefer_hls=True)
+
+        self.assertEqual(
+            calls[:2],
+            [(None, None), (bili_live.LiveProtocol.HLS, bili_live.LiveFormat.FMP4)],
+        )
+        self.assertEqual(payload["live_format"], "hls")
+
 
 if __name__ == "__main__":
     unittest.main()
