@@ -196,3 +196,9 @@ enabled = true
 # [rate_limit.limits.auth]
 # limit = 5
 # window = 300
+
+[privacy]
+# Path to a plain-text privacy policy file served at /privacy (also configurable via
+# PRIVACY_CUSTOM_FILE; see example/docker/privacy.txt.example). When unset, the
+# /privacy footer link is hidden and /privacy returns 404.
+# custom_file = ''

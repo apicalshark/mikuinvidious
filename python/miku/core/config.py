@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -12,6 +14,9 @@ from typing import Any
 import rtoml
 
 from miku.core.fingerprints import DEFAULT_APP_UA
+
+_log = logging.getLogger(__name__)
+MAX_PRIVACY_FILE_BYTES = 131072
 
 # Cache schema version and freshness windows
 CACHE_SCHEMA_VERSION = 1
@@ -47,6 +52,45 @@ def _int_env(name: str, default: int) -> int:
         return int(os.environ.get(name, default))
     except TypeError, ValueError:
         return default
+
+
+def privacy_file_path(conf: dict[str, Any]) -> Path | None:
+    privacy_conf = conf.get("privacy") if isinstance(conf.get("privacy"), dict) else {}
+    raw = str(privacy_conf.get("custom_file") or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    try:
+        return path if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _split_plain_paragraphs(raw: str | None) -> list[str]:
+    text = (raw or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        return []
+    return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+
+
+def load_privacy_paragraphs(conf: dict[str, Any]) -> list[str]:
+    path = privacy_file_path(conf)
+    if path is None:
+        return []
+    try:
+        with path.open("rb") as fh:
+            raw = fh.read(MAX_PRIVACY_FILE_BYTES + 1)
+    except OSError as exc:
+        _log.warning("Failed to read privacy policy file %s: %s", path, exc)
+        return []
+    if len(raw) > MAX_PRIVACY_FILE_BYTES:
+        _log.warning(
+            "Privacy policy file %s exceeds %d-byte limit; refusing to publish truncated policy",
+            path,
+            MAX_PRIVACY_FILE_BYTES,
+        )
+        return []
+    return _split_plain_paragraphs(raw.decode("utf-8", errors="replace"))
 
 
 def get_default_config() -> dict[str, Any]:
@@ -172,6 +216,9 @@ def get_default_config() -> dict[str, Any]:
             "audio_minutes": _int_env("AUDIO_CACHE_MINUTES", 30),
             "home_minutes": _int_env("HOME_CACHE_MINUTES", 30),
         },
+        "privacy": {
+            "custom_file": os.environ.get("PRIVACY_CUSTOM_FILE", "").strip(),
+        },
     }
 
 
@@ -193,6 +240,10 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
         conf["display"]["default_accent"] = os.environ["DEFAULT_ACCENT_COLOR"]
     elif "DEFAULT_ACCENT" in os.environ:
         conf["display"]["default_accent"] = os.environ["DEFAULT_ACCENT"]
+
+    privacy_conf = conf.setdefault("privacy", {})
+    if "PRIVACY_CUSTOM_FILE" in os.environ:
+        privacy_conf["custom_file"] = os.environ["PRIVACY_CUSTOM_FILE"].strip()
 
     # Initialize locale allowlist
     from miku.ui.i18n import set_supported_locales

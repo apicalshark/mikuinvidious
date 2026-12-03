@@ -5,17 +5,19 @@ import asyncio
 import re
 from urllib.parse import urlparse
 
-from quart import Response, g, jsonify, redirect, request, url_for
+from quart import Response, abort, g, jsonify, redirect, request, url_for
 
 import miku.media.transformers as transformers
 from miku.api import ResponseCodeException, homepage, search, video, video_zone
 from miku.api.exceptions import NetworkException, is_risk_error
+from miku.core.config import load_privacy_paragraphs
 from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.b23_resolver import extract_b23_or_bili_url, resolve_b23_target
 from miku.state import (
     app,
+    appconf,
     appcred,
     appredis,
     cache_get,
@@ -31,6 +33,14 @@ _home_sf = SingleflightGroup()
 @app.route("/licenses")
 async def static_licenses_view():
     return await render_template_with_theme("licenses.html")
+
+
+@app.route("/privacy")
+async def static_privacy_view():
+    paragraphs = load_privacy_paragraphs(appconf)
+    if not paragraphs:
+        abort(404)
+    return await render_template_with_theme("privacy.html", paragraphs=paragraphs)
 
 
 @app.route("/")
@@ -337,5 +347,6 @@ __all__ = [
     "convert_view",
     "api_convert",
     "static_licenses_view",
+    "static_privacy_view",
     "resolve_b23_target",
 ]
