@@ -751,6 +751,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
         )
         try:
+
             async def fake_partial(url, headers, proxy_url, timeout=None):
                 if "mirroraliov" in url:
                     return AsyncMock(), resp_403
@@ -887,9 +888,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 headers={"Range": "bytes=0-100"},
             ):
                 with self.assertRaises(asyncio.CancelledError):
-                    await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__(
-                        "BV1tG4y1R79c", 0, "audio", 30232, 0
-                    )
+                    await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "audio", 30232, 0)
         self.assertEqual(buf_fast.getvalue(), "")
 
         buf_slow = io.StringIO()
@@ -903,9 +902,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 headers={"Range": "bytes=0-100"},
             ):
                 with self.assertRaises(asyncio.CancelledError):
-                    await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__(
-                        "BV1tG4y1R79c", 0, "audio", 30232, 0
-                    )
+                    await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "audio", 30232, 0)
         out_slow = buf_slow.getvalue()
         self.assertIn("[DashProxy] BV1tG4y1R79c:0 audio/30232/0 abandoned after 2.5s", out_slow)
         self.assertNotIn(" - abandoned", out_slow)
