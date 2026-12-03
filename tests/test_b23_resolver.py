@@ -273,3 +273,29 @@ class TestResolveB23Target(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(res["upstream_status"])
         self.assertEqual(res["error"], "Failed to reach b23.tv. Please try again later.")
         self.assertNotIn("proxy connection failure", res["error"])
+
+    async def test_resolve_scheme_relative_redirect(self):
+        for location, expected_type, expected_path, expected_clean in (
+            ("//live.bilibili.com/12345?from=share", "live", "/live/12345", "https://live.bilibili.com/12345"),
+            ("//space.bilibili.com/67890?spm=1", "space", "/space/67890", "https://space.bilibili.com/67890"),
+        ):
+            mock_response = MagicMock()
+            mock_response.status_code = 302
+            mock_response.headers = {"Location": location}
+            mock_client = AsyncMock(spec=httpx.AsyncClient)
+            mock_client.get = AsyncMock(return_value=mock_response)
+
+            res = await resolve_b23_target("https://b23.tv/abc123", client=mock_client)
+            self.assertEqual(res["status"], "ok")
+            self.assertEqual(res["type"], expected_type)
+            self.assertEqual(res["local_path"], expected_path)
+            self.assertEqual(res["clean_url"], expected_clean)
+
+        evil_response = MagicMock()
+        evil_response.status_code = 302
+        evil_response.headers = {"Location": "//evil.com/12345"}
+        evil_client = AsyncMock(spec=httpx.AsyncClient)
+        evil_client.get = AsyncMock(return_value=evil_response)
+        evil_res = await resolve_b23_target("https://b23.tv/abc123", client=evil_client)
+        self.assertEqual(evil_res["status"], "error")
+        self.assertEqual(evil_res["error_code"], "invalid_redirect")

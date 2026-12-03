@@ -806,6 +806,39 @@ mgr._applyLockVideo();
 if (!selected || selected.id !== "video_80_7" || selected.force !== true) {{
   throw new Error("Expected video_80_7 to be locked, got: " + JSON.stringify(selected));
 }}
+
+selected = null;
+mgr.player = {{
+  getRepresentationsByType: () => [
+    {{ id: "video_80_12", height: 1080, bandwidth: 500000 }},
+    {{ id: "video_80_7", height: 720, bandwidth: 900000 }},
+  ],
+  getCurrentRepresentationForType: () => ({{ id: "video_80_7", height: 720, bandwidth: 900000 }}),
+  setRepresentationForTypeById: (_type, id, force) => {{ selected = {{ id, force }}; }},
+}};
+mgr._applyLockVideo();
+if (!selected || selected.id !== "video_80_12" || selected.force !== true) {{
+  throw new Error("Expected higher height to win on equal qn, got: " + JSON.stringify(selected));
+}}
+
+let menuTracks = null;
+ctx.window.MikuPlayerUI = {{
+  setVideoTracks: (tracks) => {{ menuTracks = tracks; }},
+}};
+mgr._buildVideoMenu();
+if (!menuTracks || menuTracks[0].id !== "video_80_12" || menuTracks[1].id !== "video_80_7") {{
+  throw new Error("Expected _buildVideoMenu to rank height before bandwidth, got: " + JSON.stringify(menuTracks));
+}}
+
+let removed = false;
+const fakeOverlay = {{ remove: () => {{ removed = true; }} }};
+const fakeContainer = {{ querySelector: (sel) => (sel === "[data-dash-retry-overlay]" ? fakeOverlay : null) }};
+mgr.video = {{ closest: (sel) => (sel === "#miku-player" ? fakeContainer : null), removeEventListener: () => {{}} }};
+mgr.player = null;
+mgr.destroy(true);
+if (!removed) {{
+  throw new Error("Expected destroy() to remove [data-dash-retry-overlay]");
+}}
 """
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)

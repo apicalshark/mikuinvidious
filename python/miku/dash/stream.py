@@ -831,10 +831,10 @@ async def _fetch_dash_track(
                 for bad_host in forbidden_403_hosts:
                     if bad_host != host:
                         _note_mirror_bad(bad_host)
+            if fresh_handshake_ms > 0:
+                _note_mirror_latency(host, fresh_handshake_ms)
         else:
             content_length, content_range = None, None
-        if fresh_handshake_ms > 0:
-            _note_mirror_latency(host, fresh_handshake_ms)
         return conn, resp_headers, url, content_length, content_range
     raise _DashUpstreamError(
         f"all mirrors failed for {label}: {last_error}",

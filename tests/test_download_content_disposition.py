@@ -29,6 +29,11 @@ class TestDownloadContentDisposition(unittest.TestCase):
         self.assertNotIn("\n", header)
         self.assertNotIn("/", header.split("filename*=")[0])
 
+    def test_truncated_ascii_fallback_strips_trailing_punctuation(self):
+        title = ("a" * 97) + " ._" + ("b" * 10)
+        header = _build_content_disposition("BV1xx411c7mD", 0, 80, ext=".mp4", title=title)
+        self.assertIn(f'filename="{"a" * 97}.mp4"', header)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -42,3 +42,32 @@ class TestRoute404(unittest.IsolatedAsyncioTestCase):
             self.assertIn("text/plain", resp.content_type)
             body = await resp.get_data(as_text=True)
             self.assertEqual(body, "404 Not Found")
+
+    async def test_404_falls_back_to_modern_theme_when_detected_theme_fails(self):
+        import miku.state as shared
+        import miku.ui.renderer as renderer
+
+        real_detect = renderer.detect_theme
+        real_render = getattr(shared, "render_template", renderer.render_template)
+        attempted_templates = []
+
+        def fake_detect(default_theme="modern", root_path=None, theme_override=None):
+            if theme_override is not None:
+                return real_detect(default_theme=default_theme, root_path=root_path, theme_override=theme_override)
+            return "broken_theme"
+
+        async def tracking_render(template_name, **kwargs):
+            attempted_templates.append(template_name)
+            return await real_render(template_name, **kwargs)
+
+        with (
+            patch.object(renderer, "detect_theme", side_effect=fake_detect),
+            patch.object(shared, "render_template", side_effect=tracking_render),
+        ):
+            resp = await self.client.get("/no/such/page")
+            self.assertEqual(resp.status_code, 404)
+            self.assertIn("text/html", resp.content_type)
+            body = await resp.get_data(as_text=True)
+            self.assertIn("Not found", body)
+
+        self.assertEqual(attempted_templates, ["themes/broken_theme/error.html", "themes/modern/error.html"])

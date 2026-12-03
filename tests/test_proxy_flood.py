@@ -470,13 +470,17 @@ class TestLiveProxyFlood(unittest.IsolatedAsyncioTestCase):
         import miku.media.proxy as proxy
         from miku.app import app
 
+        scan_matches = []
+
         async def fake_scan(cursor=0, match=None, count=None):
-            self.assertEqual(match, "miku_live_12345_*")
-            return 0, [b"miku_live_12345_10000"]
+            scan_matches.append(match)
+            prefix = (match or "").removesuffix("_*")
+            return 0, [f"{prefix}_10000".encode()]
 
         keys_mock = AsyncMock(return_value=[])
-        get_mock = AsyncMock(side_effect=[None, None])
+        get_mock = AsyncMock(return_value=None)
         with (
+            patch.dict(proxy.appconf["live"], {"prefer_hls": False}),
             patch.object(proxy.appredis, "keys", keys_mock),
             patch.object(proxy.appredis, "get", get_mock),
             patch.object(proxy.appredis, "scan", fake_scan),
@@ -484,7 +488,21 @@ class TestLiveProxyFlood(unittest.IsolatedAsyncioTestCase):
             async with app.test_request_context("/proxy/live/12345", headers={"X-Real-IP": IP_A}):
                 resp = await proxy.proxy_main("live/12345")
         keys_mock.assert_not_awaited()
-        self.assertEqual([c.args[0] for c in get_mock.await_args_list], ["miku_live_12345", b"miku_live_12345_10000"])
+        self.assertEqual(
+            scan_matches,
+            ["miku_live_flv_12345_*", "miku_live_hls_12345_*", "miku_live_12345_*"],
+        )
+        self.assertEqual(
+            [c.args[0] for c in get_mock.await_args_list],
+            [
+                "miku_live_flv_12345",
+                b"miku_live_flv_12345_10000",
+                "miku_live_hls_12345",
+                b"miku_live_hls_12345_10000",
+                "miku_live_12345",
+                b"miku_live_12345_10000",
+            ],
+        )
         self.assertEqual(resp.status_code, 404)
 
     async def test_per_ip_live_subscription_cap(self):

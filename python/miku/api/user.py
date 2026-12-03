@@ -223,18 +223,6 @@ class User:
         ps = _normalize_page_arg(ps, 20, "ps")
         app_key = "1d8b6e7d45233436"
         app_sec = "560c52ccd288fed045859ed18bffd973"
-        params = {
-            "appkey": app_key,
-            "mobi_app": "android",
-            "order": order or "pubdate",
-            "ps": str(ps),
-            "ts": str(int(time.time())),
-            "vmid": str(self.uid),
-        }
-        if last_aid > 0:
-            params["aid"] = str(last_aid)
-        query = urlencode(sorted(params.items()))
-        sign = hashlib.md5((query + app_sec).encode("utf-8"), usedforsecurity=False).hexdigest()
         api = {
             "url": "https://app.bilibili.com/x/v2/space/archive/cursor",
             "method": "GET",
@@ -242,56 +230,91 @@ class User:
             "headers": _space_headers(self.uid),
             "curl": True,
         }
-        try:
-            data = await Api(**api, credential=self.credential, wbi=False).update_params(**params, sign=sign).result
-        except Exception as e:
-            if is_risk_error(e):
-                self._videos_degraded = True
-            else:
-                self._videos_load_failed = True
-            return None
-        data = data if isinstance(data, dict) else {}
-        items = data.get("item")
-        if not isinstance(items, list) or not items:
-            return None
         vlist = []
-        for item in items:
-            if not isinstance(item, dict) or item.get("goto") != "av":
-                continue
-            raw_param = item.get("param")
+        seen_bvids: set[str] = set()
+        cursor_aid = last_aid
+        total = 0
+        max_hops = 3
+        for _ in range(max_hops):
+            params = {
+                "appkey": app_key,
+                "mobi_app": "android",
+                "order": order or "pubdate",
+                "ps": str(ps),
+                "ts": str(int(time.time())),
+                "vmid": str(self.uid),
+            }
+            if cursor_aid > 0:
+                params["aid"] = str(cursor_aid)
+            query = urlencode(sorted(params.items()))
+            sign = hashlib.md5((query + app_sec).encode("utf-8"), usedforsecurity=False).hexdigest()
             try:
-                aid = int(raw_param)
+                data = await Api(**api, credential=self.credential, wbi=False).update_params(**params, sign=sign).result
+            except Exception as e:
+                if not vlist:
+                    if is_risk_error(e):
+                        self._videos_degraded = True
+                    else:
+                        self._videos_load_failed = True
+                    return None
+                break
+            data = data if isinstance(data, dict) else {}
+            items = data.get("item")
+            if not isinstance(items, list) or not items:
+                break
+            try:
+                page_total = int(data.get("count") or 0)
             except TypeError, ValueError:
-                aid = 0
-            bvid = item.get("bvid") or (av2bv(aid) if aid > 0 else "")
-            if not bvid:
-                continue
-            vlist.append(
-                {
-                    "aid": aid,
-                    "bvid": bvid,
-                    "title": item.get("title", ""),
-                    "pic": (item.get("cover") or "").replace("http:", "https:"),
-                    "duration": item.get("duration", 0),
-                    "created": item.get("ctime", 0),
-                    "play": item.get("play", 0),
-                    "comment": item.get("danmaku", 0),
-                    "mid": self.uid,
-                    "author": item.get("author", "") or "",
-                    "desc": "",
-                }
-            )
+                page_total = 0
+            if page_total > total:
+                total = page_total
+            next_aid = 0
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                raw_param = item.get("param")
+                try:
+                    aid = int(raw_param)
+                except TypeError, ValueError:
+                    aid = 0
+                if aid > 0:
+                    next_aid = aid
+                if item.get("goto") != "av":
+                    continue
+                bvid = item.get("bvid") or (av2bv(aid) if aid > 0 else "")
+                if not bvid or bvid in seen_bvids:
+                    continue
+                seen_bvids.add(bvid)
+                vlist.append(
+                    {
+                        "aid": aid,
+                        "bvid": bvid,
+                        "title": item.get("title", ""),
+                        "pic": (item.get("cover") or "").replace("http://", "https://", 1),
+                        "duration": item.get("duration", 0),
+                        "created": item.get("ctime", 0),
+                        "play": item.get("play", 0),
+                        "comment": item.get("danmaku", 0),
+                        "mid": self.uid,
+                        "author": item.get("author", "") or "",
+                        "desc": "",
+                    }
+                )
+            if len(vlist) >= ps or (total > 0 and len(vlist) >= total) or data.get("has_next") is False:
+                break
+            if next_aid <= 0 or next_aid == cursor_aid:
+                break
+            cursor_aid = next_aid
         if not vlist:
             return None
-        try:
-            total = int(data.get("count") or len(vlist))
-        except TypeError, ValueError:
+        vlist = vlist[:ps]
+        if total < len(vlist):
             total = len(vlist)
         self._videos_load_failed = False
         self._videos_degraded = False
         return {
             "list": {"vlist": vlist},
-            "page": {"count": total, "pn": 1, "ps": len(vlist)},
+            "page": {"count": total, "pn": 1, "ps": ps},
         }
 
     async def get_videos_fallback(self, pn=1, ps=20, keyword="") -> dict:

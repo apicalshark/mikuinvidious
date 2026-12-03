@@ -24,7 +24,7 @@ This document catalogs the Bilibili API endpoints, parameters, and cryptographic
 - `GET https://api.bilibili.com/x/space/wbi/acc/info` — User profile (WBI signed).
   - *Risk Fallback:* Falls back to `GET https://api.bilibili.com/x/web-interface/card` if 412 / `-352` occurs.
 - `GET https://api.bilibili.com/x/space/wbi/arc/search` — Video archives (WBI signed, with `order_avoided="true"`).
-  - *Risk Fallback:* Falls back to `GET https://api.bilibili.com/x/series/recArchivesByKeywords` with `dm_img_*` fingerprints.
+  - *Risk Fallback:* 3-tier fallback — Tier 2 tries `GET https://app.bilibili.com/x/v2/space/archive/cursor` (first page without keyword/category filter), then Tier 3 falls back to `GET https://api.bilibili.com/x/series/recArchivesByKeywords` with `dm_img_*` fingerprints.
 - `GET https://api.bilibili.com/x/space/wbi/article` — User articles (WBI signed).
 
 ### Live Streaming (`api/live.py`, `api/live_area.py`)
@@ -78,5 +78,5 @@ A cryptographic proof header required for CDN media access:
 ### Gaia Risk Avoidance (`api/video.py`, `api/user.py`)
 Upstream bot detection gates requests via captcha challenges (`v_voucher`) or `-352`/`412` risk codes. MikuInvidious mitigates these through lane-specific fallbacks:
 - **Playurl Avoidance Lane:** When a playurl endpoint returns `v_voucher` or `-352`, `api/video.py` retries once with fresh WebGL/canvas fingerprint parameters (`dm_img_list`, `dm_img_str`, `dm_cover_img_str`, `dm_img_inter`) and `gaia_source=pre-load`, `isGaiaAvoided=true`, and `try_look=1`.
-- **Space Route Fallbacks:** `api/user.py` falls back from `/x/space/wbi/acc/info` to `/x/web-interface/card` on errors or when neither `name` nor `face` is present, and from `/x/space/wbi/arc/search` to `/x/series/recArchivesByKeywords` on errors or when `list.vlist` is empty or absent. Missing expected fields can trigger these fallbacks even without an explicit risk code.
+- **Space Route Fallbacks:** `api/user.py` falls back from `/x/space/wbi/acc/info` to `/x/web-interface/card` on errors or when neither `name` nor `face` is present, and uses a 3-tier archive fallback from `/x/space/wbi/arc/search` to `https://app.bilibili.com/x/v2/space/archive/cursor` (Tier 2, unfiltered page 1) and then `/x/series/recArchivesByKeywords` (Tier 3) on errors or when `list.vlist` is empty or absent. Missing expected fields can trigger these fallbacks even without an explicit risk code.
 - **Operational Reality:** These retries and alternative endpoints do not guarantee a risk-control bypass or the requested endpoint data. Fallback responses may be incomplete or empty. An upstream proxy or residential/WARP egress via `proxy_url` may help with datacenter IP blocks but does not guarantee success.

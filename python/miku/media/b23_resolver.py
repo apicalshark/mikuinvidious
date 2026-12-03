@@ -295,7 +295,9 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
                 upstream_status=resp.status_code,
             )
 
-        if location.startswith("/"):
+        if location.startswith("//"):
+            location = f"https:{location}"
+        elif not loc_host and location.startswith("/"):
             location = f"https://www.bilibili.com{location}"
 
         cleaned = clean_bilibili_url(location)

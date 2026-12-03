@@ -907,6 +907,26 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("[DashProxy] BV1tG4y1R79c:0 audio/30232/0 abandoned after 2.5s", out_slow)
         self.assertNotIn(" - abandoned", out_slow)
 
+    async def test_fetch_dash_track_does_not_record_latency_on_non_2xx(self):
+        dash_common._mirror_health.clear()
+        dash_common._mirror_latency.clear()
+        url = "https://upos-sz-mirror500.bilivideo.com/upgcxcode/1.m4s"
+        resp_500 = SimpleNamespace(status_code=500, headers={})
+        try:
+            with patch.object(dash_stream, "_fetch_dash_attempt", AsyncMock(return_value=(AsyncMock(), resp_500))):
+                conn, resp, _, _, _ = await dash_stream._fetch_dash_track(
+                    [url],
+                    {"range": "bytes=0-99"},
+                    "",
+                    "BV1g24y1x7tK:0 video/80/7",
+                )
+                await conn.close()
+            self.assertEqual(resp.status_code, 500)
+            self.assertNotIn("upos-sz-mirror500.bilivideo.com", dash_common._mirror_latency)
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._mirror_latency.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

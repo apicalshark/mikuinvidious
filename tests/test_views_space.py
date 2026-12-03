@@ -105,6 +105,167 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("sign", params)
         self.assertEqual(len(params["sign"]), 32)
 
+    async def test_get_videos_skips_app_cursor_when_pn_keyword_or_tid_set(self):
+        for kwargs in ({"pn": 2}, {"keyword": "miku"}, {"tid": 3}):
+            with self.subTest(kwargs=kwargs):
+                u = user.User(uid=12345)
+                cursor_mock = AsyncMock(return_value={"list": {"vlist": [{"bvid": "BVcursor"}]}, "page": {}})
+                fallback_res = {"list": {"vlist": [{"bvid": "BVfallback"}]}, "page": {"count": 1, "pn": 1, "ps": 30}}
+                fallback_mock = AsyncMock(return_value=fallback_res)
+
+                class FailingApi:
+                    def __init__(self, *args, **kwargs):
+                        pass
+
+                    def update_params(self, **kwargs):
+                        return self
+
+                    @property
+                    def result(self):
+                        async def _fail():
+                            raise ResponseCodeException(-352, "risk")
+
+                        return _fail()
+
+                with (
+                    patch.object(user, "Api", FailingApi),
+                    patch.object(u, "get_videos_app_cursor", cursor_mock),
+                    patch.object(u, "get_videos_fallback", fallback_mock),
+                ):
+                    res = await u.get_videos(**kwargs)
+
+                cursor_mock.assert_not_awaited()
+                fallback_mock.assert_awaited_once()
+                self.assertEqual(res, fallback_res)
+
+    async def test_app_cursor_follows_aid_hops_to_fill_requested_ps(self):
+        hop1 = {
+            "count": 50,
+            "item": [
+                {
+                    "goto": "av",
+                    "param": str(1000 + i),
+                    "bvid": f"BV1hop10000{i:02d}",
+                    "title": f"V{i}",
+                    "cover": f"http://i0.hdslb.com/v{i}.jpg",
+                }
+                for i in range(20)
+            ],
+        }
+        hop2 = {
+            "count": 50,
+            "item": [
+                {
+                    "goto": "av",
+                    "param": str(2000 + i),
+                    "bvid": f"BV1hop20000{i:02d}",
+                    "title": f"V{20 + i}",
+                    "cover": f"http://i0.hdslb.com/v{20 + i}.jpg",
+                }
+                for i in range(20)
+            ],
+        }
+        seen_params = []
+        responses = iter([hop1, hop2])
+
+        class FakeApi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def update_params(self, **kwargs):
+                seen_params.append(dict(kwargs))
+                return self
+
+            @property
+            def result(self):
+                async def _ok():
+                    return next(responses)
+
+                return _ok()
+
+        with patch.object(user, "Api", FakeApi):
+            res = await user.User(uid=12345).get_videos_app_cursor(ps=30)
+
+        self.assertIsNotNone(res)
+        self.assertEqual(len(seen_params), 2)
+        self.assertNotIn("aid", seen_params[0])
+        self.assertEqual(seen_params[1].get("aid"), "1019")
+        self.assertEqual(len(res["list"]["vlist"]), 30)
+        self.assertEqual(res["page"], {"count": 50, "pn": 1, "ps": 30})
+        self.assertEqual(res["list"]["vlist"][0]["pic"], "https://i0.hdslb.com/v0.jpg")
+
+    async def test_space_page1_short_cursor_clamps_html_ps_and_preserves_shared_cache(self):
+        import miku.ui.filters as filters  # noqa: F401
+
+        hop1 = {
+            "count": 29,
+            "item": [
+                {
+                    "goto": "av",
+                    "param": str(3000 + i),
+                    "bvid": f"BV1short000{i:02d}",
+                    "title": f"Video {i}",
+                    "cover": f"http://i0.hdslb.com/s{i}.jpg",
+                    "duration": 120,
+                    "ctime": 1700000000,
+                    "play": 100,
+                }
+                for i in range(28)
+            ],
+        }
+        call_index = 0
+
+        class FakeApi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            def result(self):
+                async def _step():
+                    nonlocal call_index
+                    idx = call_index
+                    call_index += 1
+                    if idx == 0:
+                        raise ResponseCodeException(-352, "risk")
+                    if idx == 1:
+                        return hop1
+                    raise TimeoutError("second cursor hop failed")
+
+                return _step()
+
+        stored_cache = {}
+
+        async def fake_cache_get(key, max_age):
+            return stored_cache.get(key)
+
+        async def fake_cache_set(key, value, ttl):
+            stored_cache[key] = value
+
+        uinfo = {"mid": 12345, "name": "TestCreator", "sign": "", "face": ""}
+        with (
+            patch.object(user, "Api", FakeApi),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(views_space, "cache_minutes", return_value=5),
+            patch.object(views_space, "cache_get", side_effect=fake_cache_get),
+            patch.object(views_space, "cache_set", side_effect=fake_cache_set),
+        ):
+            async with views.app.test_request_context("/space/12345"):
+                html_resp = await views_space.space_view("12345")
+            html = await html_resp.get_data(as_text=True)
+
+            async with views.app.test_request_context("/space/12345/json"):
+                json_resp = await views_space.space_json_feed("12345")
+            json_data = await json_resp.get_json()
+
+        self.assertEqual(html_resp.status_code, 200)
+        self.assertIn("?i=2", html)
+        self.assertEqual(stored_cache["space:data:12345"]["uvids"]["page"]["ps"], 30)
+        self.assertEqual(json_resp.status_code, 200)
+        self.assertEqual(len(json_data["items"]), 28)
+
 
 class PaginationVisibilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_space_pagination_visibility(self):

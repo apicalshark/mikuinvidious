@@ -156,6 +156,43 @@ class TestPrivacyView(unittest.IsolatedAsyncioTestCase):
             conf = load_config(config_path="/nonexistent/config.toml")
             self.assertEqual(conf["privacy"]["custom_file"], "/tmp/custom_privacy.txt")
 
+    def test_load_config_handles_non_dict_privacy_section_with_env_override(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = Path(tmpdir) / "config.toml"
+            cfg_path.write_text('privacy = "invalid"\n', encoding="utf-8")
+            with patch.dict(os.environ, {"PRIVACY_CUSTOM_FILE": "/tmp/override.txt"}, clear=False):
+                conf = load_config(config_path=cfg_path)
+            self.assertEqual(conf["privacy"], {"custom_file": "/tmp/override.txt"})
+
+    def test_load_privacy_paragraphs_caches_until_file_changes_or_removed(self):
+        from miku.core.config import load_privacy_paragraphs
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            policy_path = Path(tmpdir) / "privacy.txt"
+            policy_path.write_text("First version.", encoding="utf-8")
+            conf = {"privacy": {"custom_file": str(policy_path)}}
+
+            real_open = Path.open
+            open_count = 0
+
+            def counting_open(self_path, mode="r", *args, **kwargs):
+                nonlocal open_count
+                if "r" in mode:
+                    open_count += 1
+                return real_open(self_path, mode, *args, **kwargs)
+
+            with patch.object(Path, "open", counting_open):
+                self.assertEqual(load_privacy_paragraphs(conf), ["First version."])
+                self.assertEqual(load_privacy_paragraphs(conf), ["First version."])
+                self.assertEqual(open_count, 1)
+
+                policy_path.write_text("Second version.\n\nMore text.", encoding="utf-8")
+                self.assertEqual(load_privacy_paragraphs(conf), ["Second version.", "More text."])
+                self.assertEqual(open_count, 2)
+
+                policy_path.unlink()
+                self.assertEqual(load_privacy_paragraphs(conf), [])
+
 
 if __name__ == "__main__":
     unittest.main()

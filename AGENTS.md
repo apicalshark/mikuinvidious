@@ -12,7 +12,7 @@ Detailed specs: [`doc/architecture.md`](doc/architecture.md) | [`doc/dash_archit
 - **Ticket Cookie vs. Header:** NEVER send the `bili_ticket` cookie to web APIs (triggers anti-bot `v_voucher` precheck). Send it ONLY via the `x-bili-ticket` *header* for CDN/DASH proxying.
 - **Redis Fast-Fail:** Hot paths must fail fast (`REDIS_SOCKET_TIMEOUT=1s`, `REDIS_RETRY=0`). In DASH track proxying, Redis failure must degrade to playurl fetch with a 30s cooldown (`_DASH_REDIS_COOLDOWN`) and use in-memory cache backup (`_DASH_MEM_TTL=30s`).
 - **DNS SSRF Guard:** Uses stale-while-revalidate (`python/miku/core/dns_cache.py`) to keep DNS resolution off the hot fragment path.
-- **Datacenter IP Risk-Control:** Datacenter IPs encounter HTTP 412 / `-352` without WARP. Space routes fall back to `/x/web-interface/card` and `/x/series/recArchivesByKeywords` with `dm_img_*` fingerprints. Throttled empty responses set `User._degraded` and emit `X-Degraded`.
+- **Datacenter IP Risk-Control:** Datacenter IPs encounter HTTP 412 / `-352` without WARP. Space profile falls back to `/x/web-interface/card`; space archives use a 3-tier fallback (`arc/search` → Tier 2 `https://app.bilibili.com/x/v2/space/archive/cursor` on unfiltered page 1 → Tier 3 `/x/series/recArchivesByKeywords` with `dm_img_*` fingerprints). Throttled empty responses set `User._degraded` and emit `X-Degraded`.
 - **Playurl Risk Gate:** Detects `code==0 + data.v_voucher`; retries once via avoidance lane (`isGaiaAvoided=true`, `dm_img_*` WebGL template), then falls back to PGC.
 - **UGC Fake-404 on PGC:** Risk control causes UGC endpoints to return `-404` for PGC titles. Never let UGC `cid` resolution failure veto the PGC playurl path (`ep_id` fallback).
 - **Playback vs. Download Design:**

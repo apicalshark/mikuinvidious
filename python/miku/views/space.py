@@ -267,11 +267,10 @@ async def space_view(mid):
     except TypeError, ValueError:
         page["count"] = 0
     vlist = uvids.get("list", {}).get("vlist", [])
-    if pn == 1 and isinstance(vlist, list) and len(vlist) > 28:
-        # Unified payload carries ps=30 for the JSON feed; keep page-1 HTML
-        # identical to the classic ps=28 view so pagination stays aligned.
-        uvids["list"]["vlist"] = vlist = vlist[:28]
-        if isinstance(page, dict):
+    if pn == 1:
+        if isinstance(vlist, list) and len(vlist) > 28:
+            uvids["list"]["vlist"] = vlist = vlist[:28]
+        if isinstance(page, dict) and page.get("ps", 28) > 28:
             page["ps"] = 28
     # The fallback recArchivesByKeywords endpoint has no author/owner name; since
     # this is the user's own space, stamp it from the profile.
