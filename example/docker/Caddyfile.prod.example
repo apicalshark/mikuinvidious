@@ -8,7 +8,7 @@
         output file /var/log/caddy/access.log {
             roll_size 30MiB
             roll_keep 5
-            roll_keep_for 14d
+            roll_keep_for 24h
         }
         format json
     }
@@ -31,7 +31,7 @@ yourdomain {
         output file /var/log/caddy/access.log {
             roll_size 30MiB
             roll_keep 5
-            roll_keep_for 14d
+            roll_keep_for 24h
         }
         format json
     }

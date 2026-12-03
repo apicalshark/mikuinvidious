@@ -14,7 +14,7 @@ Data you provide
 Search queries, video IDs, and link conversions are proxied server-side to Bilibili, so your real IP address is not sent to Bilibili. Optional /history data is kept only in memory and cleared automatically on eviction or restart.
 
 Logs and security
-- Access logs: Our reverse proxy records IP address, User-Agent, time, and requested path, automatically deleted within 14 days.
+- Access logs: Our reverse proxy records IP address, User-Agent, time, and requested path, automatically deleted within 24 hours.
 - CrowdSec: Only when a request triggers a security rule are the malicious IP, time, and attack type shared with CrowdSec SAS in France. Raw logs and normal visitor traffic are never shared.
 - Maintenance: Application logs are used solely to fix bugs and improve the code. The operator may occasionally view access logs for maintenance and traffic checks, never for profiling or sharing with unrelated third parties.
 
@@ -34,7 +34,7 @@ You can clear cookies and browser storage at any time. For inquiries or deletion
 検索語句、動画 ID、リンク変換はサーバー経由で Bilibili へ代理送信されるため、利用者の実 IP は Bilibili に送信されません。任意の /history 履歴はメモリ上のみに一時保存され、解放または再起動時に自動消去されます。
 
 ログとセキュリティ
-- アクセスログ：IP アドレス、User-Agent、日時、リクエストパスを記録し、最長 14 日間で自動削除します。
+- アクセスログ：IP アドレス、User-Agent、日時、リクエストパスを記録し、最長 24 時間で自動削除します。
 - CrowdSec：攻撃ルールに抵触した場合に限り、悪性 IP、日時、攻撃種別のみをフランスの CrowdSec SAS へ共有します。生ログや通常利用者の履歴は共有しません。
 - 保守・改善：アプリケーションログはバグ修正とコード改善のみに使用します。稼働やトラフィック確認のため運営者がアクセスログを確認する場合がありますが、プロファイリングや無関係な第三者への提供は行いません。
 
