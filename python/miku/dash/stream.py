@@ -827,10 +827,12 @@ async def _fetch_dash_track(
                 continue
         else:
             content_length, content_range = None, None
-        if forbidden_403_hosts and host not in forbidden_403_hosts:
-            _note_host_locked(url)
+        if resp_headers.status_code in (200, 206) and forbidden_403_hosts:
+            if host not in forbidden_403_hosts:
+                _note_host_locked(url)
             for bad_host in forbidden_403_hosts:
-                _note_mirror_bad(bad_host)
+                if bad_host != host:
+                    _note_mirror_bad(bad_host)
         if fresh_handshake_ms > 0:
             _note_mirror_latency(host, fresh_handshake_ms)
         return conn, resp_headers, url, content_length, content_range

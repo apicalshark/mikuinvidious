@@ -786,6 +786,49 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(ctx.exception.forbidden)
                 self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
                 self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirrorcosov.bilivideo.com"))
+
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+            resp_500 = SimpleNamespace(status_code=500, headers={})
+
+            async def fake_403_then_500(url, headers, proxy_url, timeout=None):
+                if "mirroraliov" in url:
+                    return AsyncMock(), resp_403
+                return AsyncMock(), resp_500
+
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_403_then_500),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, resp, _, _, _ = await dash_stream._fetch_dash_track(
+                    [url_a, url_b], {"range": "bytes=0-99"}, "", "BV1tG4y1R79c:0 audio/30280/0"
+                )
+                self.assertEqual(resp.status_code, 500)
+                self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+                self.assertFalse(dash_common._is_host_locked_url(url_b))
+                await conn.close()
+
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+            url_b_alt = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=upos&alt=1"
+
+            async def fake_shared_host_recovery(url, headers, proxy_url, timeout=None):
+                if url == url_b_alt:
+                    return AsyncMock(), resp_206
+                return AsyncMock(), resp_403
+
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_shared_host_recovery),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [url_a, url_b, url_b_alt], {"range": "bytes=0-99"}, "", "BV1tG4y1R79c:0 audio/30280/0"
+                )
+                self.assertEqual(used_url, url_b_alt)
+                self.assertTrue(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+                self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirrorcosov.bilivideo.com"))
+                self.assertFalse(dash_common._is_host_locked_url(url_b_alt))
+                await conn.close()
         finally:
             dash_common._mirror_health.clear()
             dash_common._host_locked_os.clear()

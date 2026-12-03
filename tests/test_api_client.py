@@ -454,10 +454,14 @@ class TestCredentialRefresh(unittest.IsolatedAsyncioTestCase):
         raw = {"code": -404, "message": "啥都木有", "ttl": 1}
         exc = ResponseCodeException(-404, "啥都木有", raw)
         text = str(exc)
-        self.assertNotIn("\n", text)
-        self.assertIn("-404", text)
-        self.assertIn("啥都木有", text)
+        self.assertEqual(text, "API returned error code: -404, message: 啥都木有")
         self.assertEqual(exc.raw, raw)
+
+        multiline = ResponseCodeException(-400, "line one\r\nline two\nline three", raw)
+        self.assertNotIn("\n", str(multiline))
+        self.assertNotIn("\r", str(multiline))
+        self.assertEqual(str(multiline), "API returned error code: -400, message: line one line two line three")
+        self.assertEqual(multiline.msg, "line one\r\nline two\nline three")
 
 
 class TestCredentialHelpers(unittest.TestCase):
