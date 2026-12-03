@@ -773,6 +773,43 @@ window.MikuPlayerUI.destroy();
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_lock_video_prefers_higher_qn_over_higher_bandwidth(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const start = src.indexOf("class DashPlayerManager {{");
+const end = src.indexOf("\\nclass ", start + 1);
+const classSrc = end > start ? src.slice(start, end) : src.slice(start);
+const ctx = {{
+  console,
+  document: {{ cookie: "lock_video=1" }},
+  window: {{}},
+}};
+vm.runInNewContext(classSrc + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+let selected = null;
+const mgr = new ctx.DashPlayerManager({{}}, "/manifest.mpd");
+mgr.player = {{
+  getRepresentationsByType: () => [
+    {{ id: "video_80_7", height: 1080, bandwidth: 625212 }},
+    {{ id: "video_64_7", height: 720, bandwidth: 625520 }},
+    {{ id: "video_32_7", height: 480, bandwidth: 626049 }},
+    {{ id: "video_16_7", height: 360, bandwidth: 354761 }},
+  ],
+  getCurrentRepresentationForType: () => ({{ id: "video_32_7", height: 480, bandwidth: 626049 }}),
+  setRepresentationForTypeById: (_type, id, force) => {{ selected = {{ id, force }}; }},
+}};
+mgr._applyLockVideo();
+if (!selected || selected.id !== "video_80_7" || selected.force !== true) {{
+  throw new Error("Expected video_80_7 to be locked, got: " + JSON.stringify(selected));
+}}
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

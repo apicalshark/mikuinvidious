@@ -926,7 +926,21 @@ class DashPlayerManager {
       if (!vreps.length) return;
       let best = null;
       for (const r of vreps) {
-        if (best == null || Number(r.bandwidth) > Number(best.bandwidth)) best = r;
+        if (best == null) {
+          best = r;
+          continue;
+        }
+        const qDiff = Number(this._repQn(r) || 0) - Number(this._repQn(best) || 0);
+        if (qDiff !== 0) {
+          if (qDiff > 0) best = r;
+          continue;
+        }
+        const hDiff = Number(r.height || 0) - Number(best.height || 0);
+        if (hDiff !== 0) {
+          if (hDiff > 0) best = r;
+          continue;
+        }
+        if (Number(r.bandwidth || 0) > Number(best.bandwidth || 0)) best = r;
       }
       if (!best) return;
       const cur = this.player.getCurrentRepresentationForType("video");
