@@ -740,6 +740,176 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(size, 4389592)
             self.assertEqual(sent_headers.get("range"), "bytes=0-0")
 
+    async def test_partial_403_demotes_failing_mirror_but_all_403_does_not(self):
+        dash_common._mirror_health.clear()
+        dash_common._host_locked_os.clear()
+        url_a = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?os=upos"
+        url_b = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=upos"
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+        try:
+            async def fake_partial(url, headers, proxy_url, timeout=None):
+                if "mirroraliov" in url:
+                    return AsyncMock(), resp_403
+                return AsyncMock(), resp_206
+
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_partial),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [url_a, url_b], {"range": "bytes=0-99"}, "", "BV1tG4y1R79c:0 audio/30280/0"
+                )
+                self.assertEqual(used_url, url_b)
+                self.assertTrue(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+                self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirrorcosov.bilivideo.com"))
+                self.assertEqual(dash_common._order_urls_by_health([url_a, url_b])[0], url_b)
+                await conn.close()
+
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+
+            async def fake_all_403(url, headers, proxy_url, timeout=None):
+                return AsyncMock(), resp_403
+
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_all_403),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                with self.assertRaises(dash_stream._DashUpstreamError) as ctx:
+                    await dash_stream._fetch_dash_track(
+                        [url_a, url_b], {"range": "bytes=0-99"}, "", "BV1tG4y1R79c:0 audio/30280/0"
+                    )
+                self.assertTrue(ctx.exception.forbidden)
+                self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+                self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirrorcosov.bilivideo.com"))
+
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+            resp_500 = SimpleNamespace(status_code=500, headers={})
+
+            async def fake_403_then_500(url, headers, proxy_url, timeout=None):
+                if "mirroraliov" in url:
+                    return AsyncMock(), resp_403
+                return AsyncMock(), resp_500
+
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_403_then_500),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, resp, _, _, _ = await dash_stream._fetch_dash_track(
+                    [url_a, url_b], {"range": "bytes=0-99"}, "", "BV1tG4y1R79c:0 audio/30280/0"
+                )
+                self.assertEqual(resp.status_code, 500)
+                self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+                self.assertFalse(dash_common._is_host_locked_url(url_b))
+                await conn.close()
+
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+            url_b_alt = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=upos&alt=1"
+
+            async def fake_shared_host_recovery(url, headers, proxy_url, timeout=None):
+                if url == url_b_alt:
+                    return AsyncMock(), resp_206
+                return AsyncMock(), resp_403
+
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_shared_host_recovery),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [url_a, url_b, url_b_alt], {"range": "bytes=0-99"}, "", "BV1tG4y1R79c:0 audio/30280/0"
+                )
+                self.assertEqual(used_url, url_b_alt)
+                self.assertTrue(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+                self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirrorcosov.bilivideo.com"))
+                self.assertFalse(dash_common._is_host_locked_url(url_b_alt))
+                await conn.close()
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+
+    async def test_kept_alive_reuse_failed_logs_exception_type_when_message_empty(self):
+        import io
+        from contextlib import redirect_stdout
+
+        dash_common._mirror_health.clear()
+        url = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s"
+        stale_conn = AsyncMock()
+        stale_conn.next_request = AsyncMock(side_effect=TimeoutError())
+        pool = SimpleNamespace(take=AsyncMock(return_value=stale_conn))
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+        buf = io.StringIO()
+        try:
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", AsyncMock(return_value=(AsyncMock(), resp_206))),
+                redirect_stdout(buf),
+            ):
+                conn, _, _, _, _ = await dash_stream._fetch_dash_track(
+                    [url],
+                    {"range": "bytes=0-99"},
+                    "",
+                    "BV1g24y1x7tK:0 audio/30280/0",
+                    reuse_pool=pool,
+                )
+                await conn.close()
+            output = buf.getvalue()
+            self.assertIn("kept-alive reuse failed (TimeoutError), reconnecting", output)
+            self.assertNotIn("kept-alive reuse failed ()", output)
+        finally:
+            dash_common._mirror_health.clear()
+
+    async def test_abandoned_log_includes_vid_and_skips_subsecond_cancels(self):
+        import asyncio
+        import io
+        from contextlib import redirect_stdout
+
+        from miku.app import app
+
+        async def cancel_load(_vid, _idx):
+            raise asyncio.CancelledError()
+
+        buf_fast = io.StringIO()
+        with (
+            patch.object(dash_stream, "_load_dash_data", side_effect=cancel_load),
+            patch.object(dash_stream.time, "monotonic", side_effect=[10.0, 10.2]),
+            redirect_stdout(buf_fast),
+        ):
+            async with app.test_request_context(
+                "/proxy/dash/BV1tG4y1R79c/0/audio/30232/0",
+                headers={"Range": "bytes=0-100"},
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__(
+                        "BV1tG4y1R79c", 0, "audio", 30232, 0
+                    )
+        self.assertEqual(buf_fast.getvalue(), "")
+
+        buf_slow = io.StringIO()
+        with (
+            patch.object(dash_stream, "_load_dash_data", side_effect=cancel_load),
+            patch.object(dash_stream.time, "monotonic", side_effect=[10.0, 12.5]),
+            redirect_stdout(buf_slow),
+        ):
+            async with app.test_request_context(
+                "/proxy/dash/BV1tG4y1R79c/0/audio/30232/0",
+                headers={"Range": "bytes=0-100"},
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__(
+                        "BV1tG4y1R79c", 0, "audio", 30232, 0
+                    )
+        out_slow = buf_slow.getvalue()
+        self.assertIn("[DashProxy] BV1tG4y1R79c:0 audio/30232/0 abandoned after 2.5s", out_slow)
+        self.assertNotIn(" - abandoned", out_slow)
+
 
 if __name__ == "__main__":
     unittest.main()
