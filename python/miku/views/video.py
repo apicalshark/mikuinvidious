@@ -417,20 +417,6 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
     vid = av2bv(vid[2:]) if vid.startswith("av") else vid
     v = video.Video(bvid=vid, credential=appcred)
 
-    # Pre-caching history
-    try:
-        hist_id = getattr(g, "hist_id", None)
-        if hist_id:
-            hist_key = f"miku_hist_{hist_id}"
-            pipe = appredis.pipeline(transaction=False)
-            pipe.lrem(hist_key, 0, vid)
-            pipe.lpush(hist_key, vid)
-            pipe.ltrim(hist_key, 0, 49)
-            pipe.expire(hist_key, 3600 * 24 * 30)
-            await pipe.execute()
-    except Exception:
-        pass
-
     def _is_valid_video_cache(data) -> bool:
         return (
             isinstance(data, dict)

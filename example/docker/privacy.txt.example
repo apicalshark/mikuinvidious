@@ -1,17 +1,17 @@
-============================================================
+==================================
 PRIVACY POLICY — English / 日本語
-============================================================
-Last Updated: 2026-12-03
+==================================
+Last Updated: 2026-12-04
 Contact: dennyxbox890@gmail.com
 
-============================================================
+=======
 ENGLISH
-============================================================
+=======
 
 This non-commercial MikuInvidious instance has no user accounts, no ads, no third-party analytics, and never sells your data.
 
 Data you provide
-Search queries, video IDs, and link conversions are proxied server-side to Bilibili, so your real IP address is not sent to Bilibili. Optional /history data is kept only in memory and cleared automatically on eviction or restart.
+Search queries, video IDs, and link conversions are proxied server-side to Bilibili, so your real IP address is not sent to Bilibili.
 
 Logs and security
 - Access logs: Our reverse proxy records IP address, User-Agent, time, and requested path, automatically deleted within 24 hours.
@@ -19,19 +19,19 @@ Logs and security
 - Maintenance: Application logs are used solely to fix bugs and improve the code. The operator may occasionally view access logs for maintenance and traffic checks, never for profiling or sharing with unrelated third parties.
 
 Cookies and browser storage
-We use only first-party and necessary items, with no third-party tracking: an Anubis anti-bot cookie valid for 6 hours, session/CSRF and optional /history cookies, and local UI preferences.
+We use only first-party and necessary items, with no third-party tracking: an Anubis anti-bot cookie valid for 6 hours, session/CSRF cookies, and local UI preferences.
 
 Removal and legal notice
 You can clear cookies and browser storage at any time. For inquiries or deletion of non-expired server logs, contact dennyxbox890@gmail.com. Hosted in Japan and governed primarily by Japanese law, including APPI and the Telecommunications Business Act.
 
-============================================================
+======
 日本語
-============================================================
+======
 
 当非営利 MikuInvidious インスタンスにはアカウント機能、広告、外部解析はなく、データを販売することは一切ありません。
 
 利用者が提供するデータ
-検索語句、動画 ID、リンク変換はサーバー経由で Bilibili へ代理送信されるため、利用者の実 IP は Bilibili に送信されません。任意の /history 履歴はメモリ上のみに一時保存され、解放または再起動時に自動消去されます。
+検索語句、動画 ID、リンク変換はサーバー経由で Bilibili へ代理送信されるため、利用者の実 IP は Bilibili に送信されません。
 
 ログとセキュリティ
 - アクセスログ：IP アドレス、User-Agent、日時、リクエストパスを記録し、最長 24 時間で自動削除します。
@@ -39,7 +39,7 @@ You can clear cookies and browser storage at any time. For inquiries or deletion
 - 保守・改善：アプリケーションログはバグ修正とコード改善のみに使用します。稼働やトラフィック確認のため運営者がアクセスログを確認する場合がありますが、プロファイリングや無関係な第三者への提供は行いません。
 
 Cookie とブラウザ保存
-第三者トラッキングは使用せず、6 時間有効な Anubis ボット対策 Cookie、セッション・CSRF・任意の /history 用 Cookie、および端末内の表示設定のみを使用します。
+第三者トラッキングは使用せず、6 時間有効な Anubis ボット対策 Cookie、セッション・CSRF 用 Cookie、および端末内の表示設定のみを使用します。
 
 削除請求と準拠法
 ブラウザの Cookie とストレージはいつでも削除できます。保存期間内のログに関するお問い合わせや削除請求は dennyxbox890@gmail.com までご連絡ください。本インスタンスは日本で運用されており、個人情報保護法および電気通信事業法を含む日本法に準拠します。

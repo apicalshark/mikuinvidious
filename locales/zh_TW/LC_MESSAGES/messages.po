@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 08:09+0000\n"
+"POT-Creation-Date: 2026-12-04 00:39+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_TW\n"
@@ -181,18 +181,14 @@ msgstr "該影片可能已被刪除、審核中，或是受到地區限制。"
 msgid "Video load failed"
 msgstr "影片載入失敗"
 
-#: python/miku/ui/i18n_strings.py:60
-msgid "You have no browsing history yet."
-msgstr "尚無瀏覽紀錄。"
-
 #: templates/macros.html:13
 msgid "Resolving video URL..."
 msgstr "正在解析影片網址..."
 
-#: static/themes/modern/js/player_ui.js:806
-#: static/themes/modern/js/player_ui.js:833
-#: static/themes/modern/js/player_ui.js:1058
-#: static/themes/modern/js/player_ui.js:1077
+#: static/themes/modern/js/player_ui.js:808
+#: static/themes/modern/js/player_ui.js:835
+#: static/themes/modern/js/player_ui.js:1060
+#: static/themes/modern/js/player_ui.js:1079
 msgid "Resolution"
 msgstr "解析度"
 
@@ -249,7 +245,7 @@ msgstr "在嗶哩嗶哩上閱讀"
 msgid "reads"
 msgstr "次閱讀"
 
-#: static/themes/modern/js/comments.js:315
+#: static/themes/modern/js/comments.js:317
 #: templates/themes/modern/author.html:112
 #: templates/themes/modern/bangumi_index.html:101
 #: templates/themes/modern/search.html:67
@@ -259,7 +255,7 @@ msgstr "次閱讀"
 msgid "Previous page"
 msgstr "上一頁"
 
-#: static/themes/modern/js/comments.js:322
+#: static/themes/modern/js/comments.js:324
 #: templates/themes/modern/author.html:118
 #: templates/themes/modern/bangumi_index.html:108
 #: templates/themes/modern/search.html:73
@@ -329,11 +325,11 @@ msgstr "第"
 msgid "Searching Nyaa..."
 msgstr "正在從 Nyaa 搜尋資源..."
 
-#: static/themes/modern/js/bangumi.js:25
+#: static/themes/modern/js/bangumi.js:27
 msgid "Nyaa Magnet Resources"
 msgstr "Nyaa 磁力資源"
 
-#: static/themes/modern/js/bangumi.js:36 static/themes/modern/js/bangumi.js:131
+#: static/themes/modern/js/bangumi.js:38 static/themes/modern/js/bangumi.js:133
 msgid "Failed to load Nyaa resources"
 msgstr "無法載入 Nyaa 資源"
 
@@ -388,11 +384,12 @@ msgstr "以 AGPLv3 釋出為榮"
 msgid "View JavaScript licenses"
 msgstr "檢視 JavaScript 授權"
 
-#: templates/themes/modern/base.html:327
+#: templates/themes/modern/base.html:328 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "隱私權政策"
 
-#: templates/themes/modern/base.html:334
+#: templates/themes/modern/base.html:336
 msgid "Donate"
 msgstr "贊助"
 
@@ -452,15 +449,15 @@ msgstr "複製 MikuInvidious 連結"
 msgid "Open"
 msgstr "開啟"
 
-#: static/themes/modern/js/convert.js:44
+#: static/themes/modern/js/convert.js:46
 msgid "Copied!"
 msgstr "已複製！"
 
-#: static/themes/modern/js/convert.js:121
+#: static/themes/modern/js/convert.js:123
 msgid "Failed to resolve URL"
 msgstr "解析連結失敗"
 
-#: static/themes/modern/js/convert.js:143
+#: static/themes/modern/js/convert.js:145
 msgid "Network error. Please try again."
 msgstr "網路錯誤，請重試。"
 
@@ -536,7 +533,7 @@ msgid "Audio mode"
 msgstr "音訊模式"
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:427
+#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:429
 msgid "views"
 msgstr "播放次數"
 
@@ -570,7 +567,7 @@ msgstr "繁體中文轉換"
 msgid "Convert content to Traditional Chinese with OpenCC"
 msgstr "使用 OpenCC 將內容轉換為繁體中文"
 
-#: static/themes/modern/js/comments.js:32 templates/themes/modern/pref.html:102
+#: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:102
 #: templates/themes/modern/pref.html:111 templates/themes/modern/pref.html:120
 #: templates/themes/modern/pref.html:129
 msgid "Loading..."
@@ -757,7 +754,7 @@ msgstr "分享"
 msgid "Download"
 msgstr "下載"
 
-#: static/themes/modern/js/comments.js:123
+#: static/themes/modern/js/comments.js:125
 #: templates/themes/modern/components/meta_part.html:8
 #: templates/themes/modern/video.html:192
 msgid "Comments"
@@ -776,41 +773,41 @@ msgstr "即時聊天"
 msgid "Connecting to chat..."
 msgstr "正在連線至聊天室..."
 
-#: templates/themes/modern/video.html:286
-#: templates/themes/modern/video.html:305
+#: templates/themes/modern/video.html:287
 #: templates/themes/modern/video.html:307
+#: templates/themes/modern/video.html:309
 msgid "Episodes"
 msgstr "選集"
 
-#: templates/themes/modern/video.html:314
-#: templates/themes/modern/video.html:362
+#: templates/themes/modern/video.html:316
+#: templates/themes/modern/video.html:364
 msgid "Autoplay next"
 msgstr "自動連播"
 
 #: static/themes/modern/js/download.js:749
-#: templates/themes/modern/video.html:406
+#: templates/themes/modern/video.html:408
 msgid "Recommended"
 msgstr "推薦影片"
 
-#: static/themes/modern/js/player_ui.js:388 templates/macros.html:123
+#: static/themes/modern/js/player_ui.js:390 templates/macros.html:123
 #: templates/macros.html:124
 msgid "Play"
 msgstr "播放"
 
-#: static/themes/modern/js/comments.js:29
+#: static/themes/modern/js/comments.js:31
 msgid "Fold"
 msgstr "收起"
 
-#: static/themes/modern/js/comments.js:31
+#: static/themes/modern/js/comments.js:33
 msgid "Load more replies"
 msgstr "載入更多回覆"
 
-#: static/themes/modern/js/comments.js:34
+#: static/themes/modern/js/comments.js:36
 #: templates/themes/modern/components/meta_part.html:42
 msgid "Load more comments"
 msgstr "載入更多留言"
 
-#: static/themes/modern/js/comments.js:33 static/themes/modern/js/player.js:779
+#: static/themes/modern/js/comments.js:35 static/themes/modern/js/player.js:779
 msgid "Load failed"
 msgstr "載入失敗"
 
@@ -823,7 +820,7 @@ msgstr "影片模式"
 msgid "Download audio"
 msgstr "下載音訊"
 
-#: static/themes/modern/js/comments.js:61
+#: static/themes/modern/js/comments.js:63
 #: templates/themes/modern/components/comment_items.html:40
 #, python-format
 msgid "%(count)s reply"
@@ -891,7 +888,7 @@ msgstr "找不到合輯資源"
 msgid "Download video"
 msgstr "下載影片"
 
-#: static/themes/modern/js/comments.js:308
+#: static/themes/modern/js/comments.js:310
 #: static/themes/modern/js/download.js:299
 #: static/themes/modern/js/download.js:302
 #: static/themes/modern/js/download.js:480
@@ -952,34 +949,34 @@ msgstr "直播流已結束"
 msgid "Live stream has ended"
 msgstr "直播已結束"
 
-#: static/themes/modern/js/player.js:1769
+#: static/themes/modern/js/player.js:1826
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "自動 (%(height)sp)"
 
-#: static/themes/modern/js/player.js:1823
+#: static/themes/modern/js/player.js:1880
 msgid "Auto"
 msgstr "自動"
 
-#: static/themes/modern/js/player_ui.js:810
-#: static/themes/modern/js/player_ui.js:904
+#: static/themes/modern/js/player_ui.js:812
+#: static/themes/modern/js/player_ui.js:906
 msgid "Audio"
 msgstr "音訊"
 
-#: static/themes/modern/js/player_ui.js:729
-#: static/themes/modern/js/player_ui.js:813
+#: static/themes/modern/js/player_ui.js:731
+#: static/themes/modern/js/player_ui.js:815
 msgid "Playback speed"
 msgstr "播放速度"
 
-#: static/themes/modern/js/player_ui.js:579
-#: static/themes/modern/js/player_ui.js:1750
+#: static/themes/modern/js/player_ui.js:581
+#: static/themes/modern/js/player_ui.js:1752
 #: static/themes/modern/js/themes.js:219 static/themes/modern/js/themes.js:231
 #: static/themes/modern/js/themes.js:247 static/themes/modern/js/themes.js:257
 msgid "On"
 msgstr "已開啟"
 
-#: static/themes/modern/js/player_ui.js:579
-#: static/themes/modern/js/player_ui.js:1750
+#: static/themes/modern/js/player_ui.js:581
+#: static/themes/modern/js/player_ui.js:1752
 #: static/themes/modern/js/themes.js:222 static/themes/modern/js/themes.js:234
 #: static/themes/modern/js/themes.js:244 static/themes/modern/js/themes.js:260
 #: templates/macros.html:276
@@ -998,12 +995,12 @@ msgstr "重設主題顏色"
 msgid "Custom Color"
 msgstr "自訂顏色"
 
-#: static/themes/modern/js/comments.js:62
+#: static/themes/modern/js/comments.js:64
 #, python-format
 msgid "%(count)s replies"
 msgstr "%(count)s 則回覆"
 
-#: static/themes/modern/js/comments.js:124
+#: static/themes/modern/js/comments.js:126
 msgid "Failed to load comments, please try again later"
 msgstr "留言載入失敗，請稍後再試"
 
@@ -1015,9 +1012,9 @@ msgstr "熱門"
 msgid "Search videos..."
 msgstr "搜尋影片..."
 
-#: templates/themes/modern/video.html:296
-#: templates/themes/modern/video.html:348
-#: templates/themes/modern/video.html:353
+#: templates/themes/modern/video.html:298
+#: templates/themes/modern/video.html:350
+#: templates/themes/modern/video.html:355
 msgid "Collection"
 msgstr "合集"
 
@@ -1025,11 +1022,11 @@ msgstr "合集"
 msgid "Pinned"
 msgstr "置頂"
 
-#: static/themes/modern/js/comments.js:30
+#: static/themes/modern/js/comments.js:32
 msgid "Show more"
 msgstr "展開"
 
-#: static/themes/modern/js/comments.js:302
+#: static/themes/modern/js/comments.js:304
 msgid "Comment images"
 msgstr "留言圖片"
 
@@ -1042,7 +1039,7 @@ msgstr "開啟第 %(index)s 張圖片，共 %(total)s 張"
 msgid "Seek"
 msgstr "進度條"
 
-#: static/themes/modern/js/player_ui.js:413 templates/macros.html:156
+#: static/themes/modern/js/player_ui.js:415 templates/macros.html:156
 #: templates/macros.html:157
 msgid "Mute"
 msgstr "靜音"
@@ -1051,60 +1048,60 @@ msgstr "靜音"
 msgid "Settings"
 msgstr "設定"
 
-#: static/themes/modern/js/player_ui.js:1209 templates/macros.html:305
+#: static/themes/modern/js/player_ui.js:1211 templates/macros.html:305
 #: templates/macros.html:306
 msgid "Picture-in-Picture"
 msgstr "子母畫面"
 
-#: static/themes/modern/js/player_ui.js:1235 templates/macros.html:322
+#: static/themes/modern/js/player_ui.js:1237 templates/macros.html:322
 #: templates/macros.html:323
 msgid "Theater mode"
 msgstr "寬螢幕模式"
 
-#: static/themes/modern/js/player_ui.js:1179 templates/macros.html:351
+#: static/themes/modern/js/player_ui.js:1181 templates/macros.html:351
 #: templates/macros.html:352
 msgid "Fullscreen"
 msgstr "全螢幕"
 
-#: static/themes/modern/js/player_ui.js:388
+#: static/themes/modern/js/player_ui.js:390
 msgid "Replay"
 msgstr "重播"
 
-#: static/themes/modern/js/player_ui.js:388
+#: static/themes/modern/js/player_ui.js:390
 msgid "Pause"
 msgstr "暫停"
 
-#: static/themes/modern/js/player_ui.js:413
+#: static/themes/modern/js/player_ui.js:415
 msgid "Unmute"
 msgstr "取消靜音"
 
-#: static/themes/modern/js/player_ui.js:1179
+#: static/themes/modern/js/player_ui.js:1181
 msgid "Exit fullscreen"
 msgstr "退出全螢幕"
 
-#: static/themes/modern/js/player_ui.js:1209
+#: static/themes/modern/js/player_ui.js:1211
 msgid "Exit Picture-in-Picture"
 msgstr "退出子母畫面"
 
-#: static/themes/modern/js/player_ui.js:1235
+#: static/themes/modern/js/player_ui.js:1237
 msgid "Exit theater mode"
 msgstr "退出寬螢幕模式"
 
-#: static/themes/modern/js/player_ui.js:771
-#: static/themes/modern/js/player_ui.js:819
-#: static/themes/modern/js/player_ui.js:1064
+#: static/themes/modern/js/player_ui.js:773
+#: static/themes/modern/js/player_ui.js:821
+#: static/themes/modern/js/player_ui.js:1066
 msgid "Danmaku size"
 msgstr "彈幕大小"
 
-#: static/themes/modern/js/player_ui.js:23
+#: static/themes/modern/js/player_ui.js:25
 msgid "Small"
 msgstr "小"
 
-#: static/themes/modern/js/player_ui.js:24
+#: static/themes/modern/js/player_ui.js:26
 msgid "Large"
 msgstr "大"
 
-#: static/themes/modern/js/player_ui.js:25
+#: static/themes/modern/js/player_ui.js:27
 msgid "Medium"
 msgstr "中"
 
@@ -1197,8 +1194,8 @@ msgstr "純視訊（無聲）"
 msgid "Remuxing video, please wait..."
 msgstr "正在封裝視訊，請稍候..."
 
-#: static/themes/modern/js/player_ui.js:838
-#: static/themes/modern/js/player_ui.js:890
+#: static/themes/modern/js/player_ui.js:840
+#: static/themes/modern/js/player_ui.js:892
 msgid "Codec"
 msgstr "編碼格式"
 
@@ -1334,3 +1331,6 @@ msgstr "重試"
 
 #~ msgid "All formats (%(count)s)"
 #~ msgstr "全部格式 (%(count)s)"
+
+#~ msgid "You have no browsing history yet."
+#~ msgstr "尚無瀏覽紀錄。"

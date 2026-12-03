@@ -5,10 +5,10 @@ import asyncio
 import re
 from urllib.parse import urlparse
 
-from quart import Response, abort, g, jsonify, redirect, request, url_for
+from quart import Response, abort, jsonify, redirect, request, url_for
 
 import miku.media.transformers as transformers
-from miku.api import ResponseCodeException, homepage, search, video, video_zone
+from miku.api import ResponseCodeException, homepage, search, video_zone
 from miku.api.exceptions import NetworkException, is_risk_error
 from miku.core.config import load_privacy_paragraphs
 from miku.core.csrf import csrf_protect
@@ -18,8 +18,6 @@ from miku.media.b23_resolver import extract_b23_or_bili_url, resolve_b23_target
 from miku.state import (
     app,
     appconf,
-    appcred,
-    appredis,
     cache_get,
     cache_get_stale,
     cache_minutes,
@@ -244,41 +242,6 @@ async def search_view():
     return await render_template_with_theme(tmpl, q=q, sinfo=sinfo, rs=results, sort=request.args.get("sort"))
 
 
-@app.route("/history")
-async def history_view():
-    hist_id = getattr(g, "hist_id", None)
-    if not hist_id or getattr(g, "set_hist_cookie", False):
-        return await render_template_with_theme(
-            "home.html", videos=[], title="Browsing history", message="You have no browsing history yet."
-        )
-
-    try:
-        bvids = await appredis.lrange(f"miku_hist_{hist_id}", 0, -1)
-    except Exception:
-        bvids = []
-    if not bvids:
-        return await render_template_with_theme(
-            "home.html", videos=[], title="Browsing history", message="You have no browsing history yet."
-        )
-
-    async def get_v_info(bvid):
-        try:
-            v = video.Video(bvid=bvid, credential=appcred)
-            return await v.get_info()
-        except Exception:
-            return None
-
-    raw_infos = await asyncio.gather(*[get_v_info(b) for b in bvids])
-    videos = []
-    for info in raw_infos:
-        if info:
-            card = transformers.transform_video_card(info)
-            if card:
-                videos.append(card)
-
-    return await render_template_with_theme("home.html", videos=videos, title="Browsing history")
-
-
 @app.route("/convert", methods=["GET", "POST"])
 @rate_limit(**RATE_LIMITS["normal"])
 @csrf_protect()
@@ -343,7 +306,6 @@ __all__ = [
     "home_view",
     "zone_id_view",
     "search_view",
-    "history_view",
     "convert_view",
     "api_convert",
     "static_licenses_view",

@@ -57,5 +57,4 @@ def _backend_strings():
         _("This content may be region-restricted or removed."),
         _("This video may have been deleted, is under review, or is region-restricted."),
         _("Video load failed"),
-        _("You have no browsing history yet."),
     ]
