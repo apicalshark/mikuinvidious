@@ -812,24 +812,26 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             dash_common._mirror_health.clear()
             dash_common._host_locked_os.clear()
             url_b_alt = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=upos&alt=1"
+            shared_attempts = []
 
-            async def fake_shared_host_recovery(url, headers, proxy_url, timeout=None):
+            async def fake_shared_host_403(url, headers, proxy_url, timeout=None):
+                shared_attempts.append(url)
                 if url == url_b_alt:
                     return AsyncMock(), resp_206
                 return AsyncMock(), resp_403
 
             with (
-                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_shared_host_recovery),
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_shared_host_403),
                 patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
             ):
-                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
-                    [url_a, url_b, url_b_alt], {"range": "bytes=0-99"}, "", "BV1tG4y1R79c:0 audio/30280/0"
-                )
-                self.assertEqual(used_url, url_b_alt)
-                self.assertTrue(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+                with self.assertRaises(dash_stream._DashUpstreamError) as ctx:
+                    await dash_stream._fetch_dash_track(
+                        [url_a, url_b, url_b_alt], {"range": "bytes=0-99"}, "", "BV1tG4y1R79c:0 audio/30280/0"
+                    )
+                self.assertTrue(ctx.exception.forbidden)
+                self.assertEqual(shared_attempts, [url_a, url_b])
+                self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
                 self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirrorcosov.bilivideo.com"))
-                self.assertFalse(dash_common._is_host_locked_url(url_b_alt))
-                await conn.close()
         finally:
             dash_common._mirror_health.clear()
             dash_common._host_locked_os.clear()
@@ -926,6 +928,370 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
         finally:
             dash_common._mirror_health.clear()
             dash_common._mirror_latency.clear()
+
+    async def test_fetch_dash_track_skips_duplicate_403_host_in_same_sweep(self):
+        dash_common._mirror_health.clear()
+        dash_common._host_locked_os.clear()
+        akam_1 = "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1.m4s?os=upos&a=1"
+        akam_2 = "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1.m4s?os=upos&a=2"
+        cosov = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=upos"
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+        attempts = []
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            attempts.append(url)
+            if "mirrorakam" in url:
+                return AsyncMock(), resp_403
+            return AsyncMock(), resp_206
+
+        try:
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [akam_1, akam_2, cosov], {"range": "bytes=0-99"}, "", "BV1tG4y1R79c:0 video/80/7"
+                )
+                await conn.close()
+            self.assertEqual(used_url, cosov)
+            self.assertEqual(attempts, [akam_1, cosov])
+            self.assertTrue(dash_common._mirror_is_sick("upos-hz-mirrorakam.akamaized.net"))
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+
+    async def test_failover_dash_conn_skips_failed_403_mirrors_across_non_2xx_and_cools_them_on_recovery(self):
+        dash_common._mirror_health.clear()
+        dash_common._mirror_range_shy.clear()
+        dash_common._host_locked_os.clear()
+        url_a = "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1.m4s?os=upos"
+        url_b = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?os=upos"
+        url_c = "https://upos-sz-mirrorbad.bilivideo.com/upgcxcode/1.m4s?os=upos"
+        url_d = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=upos"
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+        resp_400 = SimpleNamespace(status_code=400, headers={})
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "900", "content-range": "bytes 100-999/1000"},
+        )
+        attempts = []
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            attempts.append(url)
+            if url in (url_a, url_b):
+                return AsyncMock(), resp_403
+            if url == url_c:
+                return AsyncMock(), resp_400
+            return AsyncMock(), resp_206
+
+        try:
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                pending = [url_a, url_b, url_c, url_d]
+                conn, used, _ = await dash_stream._failover_dash_conn(
+                    pending,
+                    {"range": "bytes=0-999"},
+                    "",
+                    "BV1tG4y1R79c:0 video/80/7",
+                    "bytes=0-999",
+                    100,
+                    1000,
+                )
+                await conn.close()
+            self.assertEqual(used, url_d)
+            self.assertEqual(attempts, [url_a, url_b, url_c, url_d])
+            self.assertTrue(dash_common._mirror_is_sick("upos-hz-mirrorakam.akamaized.net"))
+            self.assertTrue(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+            self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirrorcosov.bilivideo.com"))
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._mirror_range_shy.clear()
+            dash_common._host_locked_os.clear()
+
+    async def test_failover_dash_conn_caps_200_and_206_overlap_salvage_discard(self):
+        dash_common._mirror_health.clear()
+        dash_common._mirror_range_shy.clear()
+        url_a = "https://upos-sz-mirror200.bilivideo.com/upgcxcode/1.m4s"
+        url_b = "https://upos-sz-mirror206.bilivideo.com/upgcxcode/1.m4s"
+        ten_mb = 10 * 1024 * 1024
+        twenty_mb = 20 * 1024 * 1024
+        fifty_mb = 50 * 1024 * 1024
+        one_mb = 1 * 1024 * 1024
+        try:
+            conn_a_large_200 = AsyncMock()
+            conn_b_exact = AsyncMock()
+            resp_200_large = SimpleNamespace(status_code=200, headers={"content-length": str(fifty_mb)})
+            resp_206_exact = SimpleNamespace(
+                status_code=206,
+                headers={
+                    "content-length": str(ten_mb),
+                    "content-range": f"bytes {ten_mb}-{twenty_mb - 1}/{fifty_mb}",
+                },
+            )
+
+            async def fake_large_200(url, headers, proxy_url, timeout=None):
+                if url == url_a:
+                    return conn_a_large_200, resp_200_large
+                return conn_b_exact, resp_206_exact
+
+            with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_large_200):
+                conn, used, _ = await dash_stream._failover_dash_conn(
+                    [url_a, url_b],
+                    {"range": f"bytes=0-{twenty_mb - 1}"},
+                    "",
+                    "BV1tG4y1R79c:0 video/80/7",
+                    f"bytes=0-{twenty_mb - 1}",
+                    ten_mb,
+                    twenty_mb,
+                )
+            self.assertEqual(used, url_b)
+            self.assertIs(conn, conn_b_exact)
+            conn_a_large_200.close.assert_awaited_once()
+
+            conn_a_small_200 = AsyncMock()
+            resp_200_small = SimpleNamespace(status_code=200, headers={"content-length": str(ten_mb)})
+
+            async def fake_small_200(url, headers, proxy_url, timeout=None):
+                return conn_a_small_200, resp_200_small
+
+            with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_small_200):
+                conn, used, _ = await dash_stream._failover_dash_conn(
+                    [url_a],
+                    {"range": f"bytes=0-{ten_mb - 1}"},
+                    "",
+                    "BV1tG4y1R79c:0 video/80/7",
+                    f"bytes=0-{ten_mb - 1}",
+                    one_mb,
+                    ten_mb,
+                )
+            self.assertEqual(used, url_a)
+            self.assertIsInstance(conn, dash_stream._ResumedDashConn)
+
+            conn_a_large_overlap = AsyncMock()
+            conn_b_overlap_fallback = AsyncMock()
+            resp_206_large_overlap = SimpleNamespace(
+                status_code=206,
+                headers={
+                    "content-length": str(twenty_mb),
+                    "content-range": f"bytes 0-{twenty_mb - 1}/{fifty_mb}",
+                },
+            )
+
+            async def fake_large_overlap(url, headers, proxy_url, timeout=None):
+                if url == url_a:
+                    return conn_a_large_overlap, resp_206_large_overlap
+                return conn_b_overlap_fallback, resp_206_exact
+
+            with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_large_overlap):
+                conn, used, _ = await dash_stream._failover_dash_conn(
+                    [url_a, url_b],
+                    {"range": f"bytes=0-{twenty_mb - 1}"},
+                    "",
+                    "BV1tG4y1R79c:0 video/80/7",
+                    f"bytes=0-{twenty_mb - 1}",
+                    ten_mb,
+                    twenty_mb,
+                )
+            self.assertEqual(used, url_b)
+            self.assertIs(conn, conn_b_overlap_fallback)
+            conn_a_large_overlap.close.assert_awaited_once()
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._mirror_range_shy.clear()
+
+    async def test_failover_dash_conn_keeps_midfile_416_in_pending_for_same_mirror_resume(self):
+        dash_common._mirror_health.clear()
+        dash_common._mirror_range_shy.clear()
+        dash_common._host_locked_os.clear()
+        url_r = "https://upos-sz-mirror416.bilivideo.com/upgcxcode/1.m4s"
+        url_403 = "https://upos-sz-mirror403.bilivideo.com/upgcxcode/1.m4s"
+        url_s = "https://upos-sz-mirrors.bilivideo.com/upgcxcode/1.m4s"
+        resp_416 = SimpleNamespace(status_code=416, headers={"content-range": "bytes */10000"})
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            if url == url_r:
+                return AsyncMock(), resp_416
+            if url == url_403:
+                return AsyncMock(), resp_403
+            rng = headers.get("range", "bytes=100-999")
+            start = int(rng.split("=")[1].split("-")[0])
+            resp_206 = SimpleNamespace(
+                status_code=206,
+                headers={
+                    "content-length": str(1000 - start),
+                    "content-range": f"bytes {start}-999/10000",
+                },
+            )
+            return AsyncMock(), resp_206
+
+        try:
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                pending = [url_r, url_403, url_s]
+                conn1, used1, _ = await dash_stream._failover_dash_conn(
+                    pending,
+                    {"range": "bytes=0-999"},
+                    "",
+                    "BV1tG4y1R79c:0 video/80/7",
+                    "bytes=0-999",
+                    100,
+                    1000,
+                )
+                await conn1.close()
+                self.assertEqual(used1, url_s)
+                self.assertEqual(pending, [url_r])
+
+                conn2, used2, _ = await dash_stream._failover_dash_conn(
+                    pending,
+                    {"range": "bytes=0-999"},
+                    "",
+                    "BV1tG4y1R79c:0 video/80/7",
+                    "bytes=0-999",
+                    500,
+                    1000,
+                    retry_url=url_s,
+                    retry_served=400,
+                    retry_budget=1,
+                )
+                await conn2.close()
+                self.assertEqual(used2, url_s)
+
+                with self.assertRaises(dash_stream._DashUpstreamError):
+                    await dash_stream._failover_dash_conn(
+                        pending,
+                        {"range": "bytes=0-999"},
+                        "",
+                        "BV1tG4y1R79c:0 video/80/7",
+                        "bytes=0-999",
+                        700,
+                        1000,
+                        retry_url=url_s,
+                        retry_served=200,
+                        retry_budget=0,
+                    )
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._mirror_range_shy.clear()
+            dash_common._host_locked_os.clear()
+
+    async def test_proxy_dash_preserves_initial_403_hosts_on_failover_and_resets_on_fresh_playurl(self):
+        from miku.app import app
+
+        dash_common._mirror_health.clear()
+        dash_common._mirror_range_shy.clear()
+        dash_common._host_locked_os.clear()
+
+        url_a = "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1.m4s?deadline=1700000001"
+        url_b = "https://upos-sz-mirrorb.bilivideo.com/upgcxcode/1.m4s?deadline=1700000001"
+        url_c = "https://upos-sz-mirrorc.bilivideo.com/upgcxcode/1.m4s?deadline=1700000001"
+        url_a_fresh = "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1.m4s?deadline=1700009999"
+
+        class CutConn:
+            async def iter_chunks(self):
+                yield b"A" * 50
+                raise OSError("cut")
+
+            async def close(self):
+                pass
+
+        class TailConn:
+            async def iter_chunks(self):
+                yield b"B" * 50
+
+            async def close(self):
+                pass
+
+        class FullFreshConn:
+            async def iter_chunks(self):
+                yield b"C" * 100
+
+            async def close(self):
+                pass
+
+        attempts = []
+
+        async def fake_failover_attempt(url, headers, proxy_url, timeout=None):
+            attempts.append(url)
+            if url == url_a:
+                return AsyncMock(), SimpleNamespace(status_code=403, headers={})
+            if url == url_b:
+                return CutConn(), SimpleNamespace(
+                    status_code=206,
+                    headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+                )
+            return TailConn(), SimpleNamespace(
+                status_code=206,
+                headers={"content-length": "50", "content-range": "bytes 50-99/1000"},
+            )
+
+        try:
+            with (
+                patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
+                patch.object(dash_stream, "_lookup_track", return_value={"id": 80}),
+                patch.object(dash_stream, "_dash_candidate_urls", return_value=[url_a, url_b, url_c]),
+                patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_failover_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+                patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
+                patch.object(dash_stream.playback_pool, "give", AsyncMock()),
+            ):
+                async with app.test_request_context(
+                    "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
+                    headers={"Range": "bytes=0-99"},
+                ):
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                    body = await resp.get_data()
+            self.assertEqual(body, (b"A" * 50) + (b"B" * 50))
+            self.assertEqual(attempts, [url_a, url_b, url_c])
+
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+            fresh_attempts = []
+
+            async def fake_fresh_attempt(url, headers, proxy_url, timeout=None):
+                fresh_attempts.append(url)
+                if url == url_a:
+                    return AsyncMock(), SimpleNamespace(status_code=403, headers={})
+                return FullFreshConn(), SimpleNamespace(
+                    status_code=206,
+                    headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+                )
+
+            with (
+                patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
+                patch.object(dash_stream, "_refresh_dash_data", AsyncMock(return_value={"dash": {}})),
+                patch.object(dash_stream, "has_valid_dash_tracks", return_value=True),
+                patch.object(dash_stream, "_lookup_track", return_value={"id": 80}),
+                patch.object(dash_stream, "_dash_candidate_urls", side_effect=[[url_a], [url_a_fresh]]),
+                patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_fresh_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+                patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
+                patch.object(dash_stream.playback_pool, "give", AsyncMock()),
+            ):
+                async with app.test_request_context(
+                    "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
+                    headers={"Range": "bytes=0-99"},
+                ):
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                    body = await resp.get_data()
+            self.assertEqual(body, b"C" * 100)
+            self.assertEqual(fresh_attempts, [url_a, url_a_fresh])
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._mirror_range_shy.clear()
+            dash_common._host_locked_os.clear()
 
 
 if __name__ == "__main__":
