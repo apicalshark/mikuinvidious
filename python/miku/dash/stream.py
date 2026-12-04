@@ -486,6 +486,9 @@ class _ResumedDashConn:
             pass
 
 
+_DASH_SALVAGE_MAX_DISCARD_BYTES = 8 * 1024 * 1024
+
+
 async def _failover_dash_conn(
     pending: list,
     headers: dict,
@@ -546,18 +549,29 @@ async def _failover_dash_conn(
         retry_added = True
     last_error: Exception | None = None
     forbidden_seen = False
+    seen_403_hosts: set[str] = set()
 
     def _take(used: str):
-        candidates.remove(used)
+        if used in candidates:
+            candidates.remove(used)
         if used in pending:
             pending.remove(used)
 
     while candidates:
+        failed_urls: set[str] = set()
         try:
             conn, resp_headers, used, _, _ = await _fetch_dash_track(
-                candidates, headers, proxy_url, label, attempt_timeout=attempt_timeout
+                candidates,
+                headers,
+                proxy_url,
+                label,
+                attempt_timeout=attempt_timeout,
+                failed_urls=failed_urls,
+                forbidden_403_hosts=seen_403_hosts,
             )
         except _DashUpstreamError as exc:
+            for bad_url in failed_urls:
+                _take(bad_url)
             if (
                 can_retry_same
                 and not retry_added
@@ -567,9 +581,9 @@ async def _failover_dash_conn(
                 retry_added = True
                 continue
             raise exc
-        if resp_headers.status_code in (403, 412, 514):
-            # Auth-level rejection (expired signature): remember it for the
-            # caller's refresh decision even if later failures differ.
+        for bad_url in failed_urls:
+            _take(bad_url)
+        if seen_403_hosts or resp_headers.status_code in (403, 412, 514):
             forbidden_seen = True
         if yielded:
             status = resp_headers.status_code
@@ -580,12 +594,25 @@ async def _failover_dash_conn(
                     return conn, used, resp_headers
                 if start is not None and end is not None and expected is not None and start < expected <= end:
                     skip = expected - start
-                    _take(used)
+                    if skip <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
+                        _take(used)
+                        print(
+                            f"[DashProxy] {label} {urlparse(used).hostname} resume overlap "
+                            f"(got {start}-{end}, want {expected}, skipping {skip}), salvaging"
+                        )
+                        return _ResumedDashConn(conn, skip, remaining), used, resp_headers
                     print(
-                        f"[DashProxy] {label} {urlparse(used).hostname} resume overlap "
-                        f"(got {start}-{end}, want {expected}, skipping {skip}), salvaging"
+                        f"[DashProxy] {label} {urlparse(used).hostname} resume overlap too large "
+                        f"(got {start}-{end}, want {expected}, skip {skip} > {_DASH_SALVAGE_MAX_DISCARD_BYTES}), "
+                        f"trying next mirror"
                     )
-                    return _ResumedDashConn(conn, skip, remaining), used, resp_headers
+                    _take(used)
+                    try:
+                        await conn.close()
+                    except Exception:
+                        pass
+                    last_error = RuntimeError(f"resume overlap too large ({skip} bytes) on {used}")
+                    continue
                 print(
                     f"[DashProxy] {label} {urlparse(used).hostname} resume mismatch "
                     f"(want start={expected}, got status={status} "
@@ -599,18 +626,6 @@ async def _failover_dash_conn(
                 last_error = RuntimeError(f"resume offset mismatch on {used}")
                 continue
             if status == 416:
-                # Range Not Satisfiable: the mirror tells us its file size via
-                # ``Content-Range: bytes */<total>``. When our resume offset is
-                # already past EOF, no mirror can satisfy it — byte accounting
-                # drifted (e.g. salvaged-200 prefix math across mirrors with
-                # divergent lengths). Abort immediately instead of burning
-                # through every mirror: the caller truncates and the player
-                # re-requests. Deliberately not forbidden (a fresh playurl
-                # with the same bad offset 416s again) and not sick-marked
-                # (shallow ranges on this host still serve) — instead the
-                # offset is recorded in range-shy memory so later fragments
-                # skip this mirror for deep ranges instead of burning a
-                # failover slot on a repeat 416.
                 total = _parse_416_total(resp_headers.headers.get("content-range"))
                 _take(used)
                 try:
@@ -630,12 +645,11 @@ async def _failover_dash_conn(
                 last_error = RuntimeError(f"range rejected (416) on {used}")
                 continue
             if status == 200 and expected is not None:
-                # Server ignored Range: full body from 0, discard the prefix.
                 try:
                     total = int(str(resp_headers.headers.get("content-length") or "").strip())
                 except TypeError, ValueError:
                     total = None
-                if total is not None and total > expected:
+                if total is not None and total > expected and expected <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
                     limit = total - expected if remaining is None else min(remaining, total - expected)
                     _take(used)
                     print(
@@ -643,11 +657,17 @@ async def _failover_dash_conn(
                         f"(200 full body, discarding {expected} prefix), salvaging"
                     )
                     return _ResumedDashConn(conn, expected, limit), used, resp_headers
-                print(
-                    f"[DashProxy] {label} {urlparse(used).hostname} resume mismatch "
-                    f"(want start={expected}, got status={status} "
-                    f"range={resp_headers.headers.get('content-range')}), trying next mirror"
-                )
+                if total is not None and total > expected:
+                    print(
+                        f"[DashProxy] {label} {urlparse(used).hostname} ignored resume Range "
+                        f"(200 full body, prefix {expected} > {_DASH_SALVAGE_MAX_DISCARD_BYTES}), trying next mirror"
+                    )
+                else:
+                    print(
+                        f"[DashProxy] {label} {urlparse(used).hostname} resume mismatch "
+                        f"(want start={expected}, got status={status} "
+                        f"range={resp_headers.headers.get('content-range')}), trying next mirror"
+                    )
                 _take(used)
                 try:
                     await conn.close()
@@ -695,6 +715,9 @@ async def _fetch_dash_track(
     attempt_timeout: float | None = None,
     reuse_pool=None,
     mirror_budget: float | None = None,
+    *,
+    failed_urls: set[str] | None = None,
+    forbidden_403_hosts: set[str] | None = None,
 ):
     """Try each candidate mirror in order; return ``(conn, resp_headers, used_url, content_length, content_range)``.
     Stalled edges fail fast (``DASH_ATTEMPT_TIMEOUT``) so playback falls over
@@ -725,8 +748,8 @@ async def _fetch_dash_track(
     """
     ticket_refreshed = False
     last_error: Exception | None = None
-    forbidden_seen = False
-    forbidden_403_hosts: set[str] = set()
+    seen_403_hosts = forbidden_403_hosts if forbidden_403_hosts is not None else set()
+    forbidden_seen = bool(seen_403_hosts)
     pooled_checked = False
     handshake_timeout = attempt_timeout or DASH_ATTEMPT_TIMEOUT
     started = time.monotonic()
@@ -738,10 +761,16 @@ async def _fetch_dash_track(
         urls = [u for u in urls if not _mirror_range_shy_at(urlparse(u).hostname or "", want)] + [
             u for u in urls if _mirror_range_shy_at(urlparse(u).hostname or "", want)
         ]
+    tried = 0
     for index, url in enumerate(urls):
+        host = urlparse(url).hostname or url
+        if host in seen_403_hosts:
+            if failed_urls is not None:
+                failed_urls.add(url)
+            continue
         if (
             mirror_budget is not None
-            and index >= DASH_PLAYBACK_MIN_MIRRORS
+            and tried >= DASH_PLAYBACK_MIN_MIRRORS
             and time.monotonic() - started >= mirror_budget
         ):
             print(
@@ -749,7 +778,7 @@ async def _fetch_dash_track(
                 f" {len(urls) - index} mirror(s) left untried"
             )
             break
-        host = urlparse(url).hostname or url
+        tried += 1
         conn = resp_headers = None
         if reuse_pool is not None and not pooled_checked:
             # Only the healthiest candidate is tried on a banked socket: the
@@ -778,18 +807,24 @@ async def _fetch_dash_track(
             except TimeoutError as exc:
                 last_error = exc if str(exc) else TimeoutError(f"{host} stalled")
                 _note_mirror_bad(urlparse(url).hostname or "")
+                if failed_urls is not None:
+                    failed_urls.add(url)
                 print(f"[DashProxy] {label} {host} stalled, trying next mirror")
                 continue
             except (CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError) as exc:
                 last_error = exc
                 _note_mirror_bad(urlparse(url).hostname or "")
+                if failed_urls is not None:
+                    failed_urls.add(url)
                 print(f"[DashProxy] {label} {host} failed ({exc}), trying next mirror")
                 continue
         if resp_headers.status_code in [403, 412, 514, 567, 959]:
             await conn.close()
             forbidden_seen = True
+            if failed_urls is not None:
+                failed_urls.add(url)
             if resp_headers.status_code == 403:
-                forbidden_403_hosts.add(host)
+                seen_403_hosts.add(host)
             elif resp_headers.status_code in (514, 959):
                 _note_mirror_bad(host, cooldown=300.0)
             last_error = RuntimeError(f"CDN returned {resp_headers.status_code}")
@@ -801,11 +836,7 @@ async def _fetch_dash_track(
         if resp_headers.status_code == 416:
             total = _parse_416_total(resp_headers.headers.get("content-range"))
             if want is not None and total is not None and want >= total:
-                # Genuinely past EOF: the 416 is the correct signal, forward it.
                 return conn, resp_headers, url, None, None
-            # Mid-file rejection: this mirror lacks the range (thin edge
-            # cache) and will 416 it again — remember and try the next one.
-            # Deliberately not sick-marked (shallow ranges still serve).
             if want is not None:
                 _note_mirror_range_shy(urlparse(url).hostname or "", want)
                 print(f"[DashProxy] {label} {host} lacks range at {want} (416, total={total}), trying next mirror")
@@ -815,6 +846,8 @@ async def _fetch_dash_track(
                 await conn.close()
             except Exception:
                 pass
+            if failed_urls is not None:
+                failed_urls.add(url)
             last_error = RuntimeError(f"CDN returned 416 for {url}")
             continue
         if resp_headers.status_code in (200, 206):
@@ -822,13 +855,15 @@ async def _fetch_dash_track(
             if content_length is None:
                 await conn.close()
                 _note_mirror_bad(urlparse(url).hostname or "")
+                if failed_urls is not None:
+                    failed_urls.add(url)
                 last_error = RuntimeError("CDN response has no computable length")
                 print(f"[DashProxy] {label} {host} has no computable length, trying next mirror")
                 continue
-            if forbidden_403_hosts:
-                if host not in forbidden_403_hosts:
+            if seen_403_hosts:
+                if host not in seen_403_hosts:
                     _note_host_locked(url)
-                for bad_host in forbidden_403_hosts:
+                for bad_host in seen_403_hosts:
                     if bad_host != host:
                         _note_mirror_bad(bad_host)
             if fresh_handshake_ms > 0:
