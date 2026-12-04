@@ -501,6 +501,8 @@ async def _failover_dash_conn(
     retry_url: str | None = None,
     retry_served: int = 0,
     retry_budget: int = 0,
+    *,
+    forbidden_403_hosts: set[str] | None = None,
 ):
     """Fail over a cut/slow body to the next mirror.
 
@@ -548,8 +550,8 @@ async def _failover_dash_conn(
         candidates.append(retry_url)
         retry_added = True
     last_error: Exception | None = None
-    forbidden_seen = False
-    seen_403_hosts: set[str] = set()
+    seen_403_hosts = forbidden_403_hosts if forbidden_403_hosts is not None else set()
+    forbidden_seen = bool(seen_403_hosts)
 
     def _take(used: str):
         if used in candidates:
@@ -559,6 +561,7 @@ async def _failover_dash_conn(
 
     while candidates:
         failed_urls: set[str] = set()
+        range_shy_urls: set[str] = set()
         try:
             conn, resp_headers, used, _, _ = await _fetch_dash_track(
                 candidates,
@@ -567,11 +570,15 @@ async def _failover_dash_conn(
                 label,
                 attempt_timeout=attempt_timeout,
                 failed_urls=failed_urls,
+                range_shy_urls=range_shy_urls,
                 forbidden_403_hosts=seen_403_hosts,
             )
         except _DashUpstreamError as exc:
             for bad_url in failed_urls:
                 _take(bad_url)
+            for shy_url in range_shy_urls:
+                if shy_url in candidates:
+                    candidates.remove(shy_url)
             if (
                 can_retry_same
                 and not retry_added
@@ -583,6 +590,9 @@ async def _failover_dash_conn(
             raise exc
         for bad_url in failed_urls:
             _take(bad_url)
+        for shy_url in range_shy_urls:
+            if shy_url in candidates:
+                candidates.remove(shy_url)
         if seen_403_hosts or resp_headers.status_code in (403, 412, 514):
             forbidden_seen = True
         if yielded:
@@ -717,6 +727,7 @@ async def _fetch_dash_track(
     mirror_budget: float | None = None,
     *,
     failed_urls: set[str] | None = None,
+    range_shy_urls: set[str] | None = None,
     forbidden_403_hosts: set[str] | None = None,
 ):
     """Try each candidate mirror in order; return ``(conn, resp_headers, used_url, content_length, content_range)``.
@@ -846,8 +857,8 @@ async def _fetch_dash_track(
                 await conn.close()
             except Exception:
                 pass
-            if failed_urls is not None:
-                failed_urls.add(url)
+            if range_shy_urls is not None:
+                range_shy_urls.add(url)
             last_error = RuntimeError(f"CDN returned 416 for {url}")
             continue
         if resp_headers.status_code in (200, 206):
@@ -878,7 +889,19 @@ async def _fetch_dash_track(
 
 
 async def _retry_proxy_with_fresh_playurl(
-    vid, idx, media_type, qn, cid, old_urls, headers, proxy_url, label, attempt_timeout=None, mirror_budget=None
+    vid,
+    idx,
+    media_type,
+    qn,
+    cid,
+    old_urls,
+    headers,
+    proxy_url,
+    label,
+    attempt_timeout=None,
+    mirror_budget=None,
+    *,
+    forbidden_403_hosts: set[str] | None = None,
 ):
     """One fresh-playurl retry for a 403-swept track (official player recovery).
 
@@ -911,7 +934,13 @@ async def _retry_proxy_with_fresh_playurl(
     print(f"[DashProxy] {label} refreshed playurl (stamp {old_stamp} -> {new_stamp}), retrying request")
     try:
         fetched = await _fetch_dash_track(
-            new_urls, headers, proxy_url, label, attempt_timeout=attempt_timeout, mirror_budget=mirror_budget
+            new_urls,
+            headers,
+            proxy_url,
+            label,
+            attempt_timeout=attempt_timeout,
+            mirror_budget=mirror_budget,
+            forbidden_403_hosts=forbidden_403_hosts,
         )
     except _DashUpstreamError as exc:
         print(f"[DashProxy] {label} fresh playurl also failed: {exc}")
@@ -1044,6 +1073,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
 
         proxy_url = Network.get_proxy()
         label = f"{vid}:{idx} {media_type}/{qn}/{cid}"
+        seen_403_hosts: set[str] = set()
         try:
             conn, resp_headers, used_url, content_length, content_range = await _fetch_dash_track(
                 urls,
@@ -1053,6 +1083,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 attempt_timeout=DASH_PLAYBACK_ATTEMPT_TIMEOUT,
                 reuse_pool=playback_pool,
                 mirror_budget=DASH_PLAYBACK_MIRROR_BUDGET,
+                forbidden_403_hosts=seen_403_hosts,
             )
         except _DashUpstreamError as exc:
             old_stamp = _playurl_url_expiry(urls[0]) if urls else None
@@ -1067,6 +1098,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
             # don't amplify upstream playurl calls.
             reason = "forbidden" if exc.forbidden else "expired"
             print(f"[DashProxy] {label} URLs {reason} ({exc}), refreshing playurl once")
+            seen_403_hosts = set()
             retry = await _retry_proxy_with_fresh_playurl(
                 vid,
                 idx,
@@ -1079,6 +1111,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 label,
                 attempt_timeout=DASH_PLAYBACK_ATTEMPT_TIMEOUT,
                 mirror_budget=DASH_PLAYBACK_MIRROR_BUDGET,
+                forbidden_403_hosts=seen_403_hosts,
             )
             if retry is None:
                 return Response("Upstream error", status=502)
@@ -1162,6 +1195,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                                 retry_url=prev_url,
                                 retry_served=served,
                                 retry_budget=_SAME_MIRROR_MAX_RESUMES - same_resumes,
+                                forbidden_403_hosts=seen_403_hosts,
                             )
                         except _DashUpstreamError as exc2:
                             print(f"[DashProxy] {label} body failover failed: {exc2}")
