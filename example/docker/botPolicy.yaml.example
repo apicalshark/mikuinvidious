@@ -262,8 +262,8 @@ thresholds:
     action: CHALLENGE
     challenge:
       algorithm: fast
-      difficulty: 6
-      report_as: 6
+      difficulty: 4
+      report_as: 4
 
   - name: moderate-suspicion
     # Datacenter / VPS / VPN traffic (weight 15-24, e.g. weigh-datacenter-and-vpn-asns +15)
