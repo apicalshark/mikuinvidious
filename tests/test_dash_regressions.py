@@ -836,6 +836,180 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             dash_common._mirror_health.clear()
             dash_common._host_locked_os.clear()
 
+    async def test_single_rewrite_403_does_not_host_lock(self):
+        dash_common._mirror_health.clear()
+        dash_common._host_locked_os.clear()
+        aliov = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        cosov = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            if url == aliov:
+                return AsyncMock(), resp_403
+            return AsyncMock(), resp_206
+
+        try:
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [aliov, cosov],
+                    {"range": "bytes=0-99"},
+                    "",
+                    "BV1tG4y1R79c:0 audio/30280/0",
+                    upstream_urls=frozenset({cosov}),
+                )
+                await conn.close()
+            self.assertEqual(used_url, cosov)
+            self.assertFalse(dash_common._is_host_locked_url(cosov))
+            self.assertTrue(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+
+    async def test_two_rewrite_403s_then_original_success_host_locks(self):
+        dash_common._mirror_health.clear()
+        dash_common._host_locked_os.clear()
+        aliov = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        cn_hk = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        cosov = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            if url in (aliov, cn_hk):
+                return AsyncMock(), resp_403
+            return AsyncMock(), resp_206
+
+        try:
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [aliov, cn_hk, cosov],
+                    {"range": "bytes=0-99"},
+                    "",
+                    "BV1tG4y1R79c:0 audio/30280/0",
+                    upstream_urls=frozenset({cosov}),
+                )
+                await conn.close()
+            self.assertEqual(used_url, cosov)
+            self.assertTrue(dash_common._is_host_locked_url(cosov))
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+
+    async def test_rewritten_mirror_success_never_host_locks(self):
+        dash_common._mirror_health.clear()
+        dash_common._host_locked_os.clear()
+        aliov = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        mirror08h = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        cn_hk = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        cosov = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            if url in (aliov, mirror08h):
+                return AsyncMock(), resp_403
+            return AsyncMock(), resp_206
+
+        try:
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [aliov, mirror08h, cn_hk, cosov],
+                    {"range": "bytes=0-99"},
+                    "",
+                    "BV1tG4y1R79c:0 audio/30280/0",
+                    upstream_urls=frozenset({cosov}),
+                )
+                await conn.close()
+            self.assertEqual(used_url, cn_hk)
+            self.assertFalse(dash_common._is_host_locked_url(cosov))
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+
+    async def test_host_lock_requires_upstream_urls(self):
+        dash_common._mirror_health.clear()
+        dash_common._host_locked_os.clear()
+        aliov = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        cn_hk = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        cosov = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            if url in (aliov, cn_hk):
+                return AsyncMock(), resp_403
+            return AsyncMock(), resp_206
+
+        try:
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [aliov, cn_hk, cosov],
+                    {"range": "bytes=0-99"},
+                    "",
+                    "BV1tG4y1R79c:0 audio/30280/0",
+                )
+                await conn.close()
+            self.assertEqual(used_url, cosov)
+            self.assertFalse(dash_common._is_host_locked_url(cosov))
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+
+    def test_dash_upstream_urls_extracts_base_and_backup_urls(self):
+        self.assertEqual(
+            dash_stream._dash_upstream_urls(
+                {
+                    "baseUrl": "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s",
+                    "backupUrl": ["https://upos-hz-mirrorakam.akamaized.net/a.m4s", "", None],
+                }
+            ),
+            frozenset(
+                {
+                    "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s",
+                    "https://upos-hz-mirrorakam.akamaized.net/a.m4s",
+                }
+            ),
+        )
+        self.assertEqual(
+            dash_stream._dash_upstream_urls(
+                {
+                    "base_url": "https://upos-sz-mirrorcosov.bilivideo.com/b.m4s",
+                    "backup_url": "https://upos-hz-mirrorakam.akamaized.net/b.m4s",
+                }
+            ),
+            frozenset(
+                {
+                    "https://upos-sz-mirrorcosov.bilivideo.com/b.m4s",
+                    "https://upos-hz-mirrorakam.akamaized.net/b.m4s",
+                }
+            ),
+        )
+
     async def test_kept_alive_reuse_failed_logs_exception_type_when_message_empty(self):
         import io
         from contextlib import redirect_stdout

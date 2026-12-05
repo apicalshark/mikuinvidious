@@ -224,10 +224,12 @@ _DEAD_DASH_CDN_SET = frozenset(
 )
 
 # Host-locked stream memory: some playurl signatures (e.g. os=cosovbv) reject
-# host-rewriting with 403. Remember them so subsequent fragments skip synthetic
-# mirrors instead of burning a 403 failover hop every time.
+# host-rewriting with 403. Lock a signature only when the original playurl URL
+# succeeds after >= _HOST_LOCK_MIN_REWRITE_403 distinct synthesized hosts 403,
+# so a single bad mirror only cools down that host.
 _HOST_LOCK_TTL = 1800.0
 _HOST_LOCK_MAX = 256
+_HOST_LOCK_MIN_REWRITE_403 = 2
 _host_locked_os: dict[str, float] = {}  # lock_key -> expire_monotonic
 
 
