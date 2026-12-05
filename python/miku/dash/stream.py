@@ -13,6 +13,7 @@ from miku.core.rate_limit import get_client_ip, rate_limit
 from miku.core.url_signing import verify_dash_track_sig
 from miku.dash.common import (
     _CONTENT_RANGE_RE,
+    _HOST_LOCK_MIN_REWRITE_403,
     _SAME_MIRROR_MAX_RESUMES,
     DASH_ATTEMPT_TIMEOUT,
     DASH_BODY_FLOOR_KBPS,
@@ -58,6 +59,19 @@ from miku.dash.fetch import (
 )
 from miku.media.stream import CdnConnectError, CdnConnection, CdnProtocolError, CdnTimeoutError
 from miku.state import UPSTREAM_RESPONSE_BLACKLIST, Network, TicketManager
+
+
+def _dash_upstream_urls(track: dict) -> frozenset[str]:
+    urls: list[str] = []
+    primary = track.get("base_url") or track.get("baseUrl")
+    if isinstance(primary, str) and primary:
+        urls.append(primary)
+    backups = track.get("backup_url") or track.get("backupUrl") or []
+    if isinstance(backups, str):
+        backups = [backups]
+    if isinstance(backups, list):
+        urls.extend(u for u in backups if isinstance(u, str) and u)
+    return frozenset(urls)
 
 
 def _dash_candidate_urls(track: dict) -> list:
@@ -729,6 +743,7 @@ async def _fetch_dash_track(
     failed_urls: set[str] | None = None,
     range_shy_urls: set[str] | None = None,
     forbidden_403_hosts: set[str] | None = None,
+    upstream_urls: frozenset[str] | None = None,
 ):
     """Try each candidate mirror in order; return ``(conn, resp_headers, used_url, content_length, content_range)``.
     Stalled edges fail fast (``DASH_ATTEMPT_TIMEOUT``) so playback falls over
@@ -756,10 +771,15 @@ async def _fetch_dash_track(
     list inside it; a stalled edge spends its handshake, then only the
     mandatory failover still runs, so a sweep cannot stack timeouts past
     dash.js' abandonment window.
+
+    ``upstream_urls`` (playback only) is the set of original playurl URLs so
+    host-locking only triggers when an original URL succeeds after multiple
+    distinct synthesized mirrors return 403.
     """
     ticket_refreshed = False
     last_error: Exception | None = None
     seen_403_hosts = forbidden_403_hosts if forbidden_403_hosts is not None else set()
+    rewrite_403_hosts: set[str] = set()
     forbidden_seen = bool(seen_403_hosts)
     pooled_checked = False
     handshake_timeout = attempt_timeout or DASH_ATTEMPT_TIMEOUT
@@ -836,6 +856,8 @@ async def _fetch_dash_track(
                 failed_urls.add(url)
             if resp_headers.status_code == 403:
                 seen_403_hosts.add(host)
+                if upstream_urls is not None and url not in upstream_urls:
+                    rewrite_403_hosts.add(host)
             elif resp_headers.status_code in (514, 959):
                 _note_mirror_bad(host, cooldown=300.0)
             last_error = RuntimeError(f"CDN returned {resp_headers.status_code}")
@@ -872,7 +894,12 @@ async def _fetch_dash_track(
                 print(f"[DashProxy] {label} {host} has no computable length, trying next mirror")
                 continue
             if seen_403_hosts:
-                if host not in seen_403_hosts:
+                if (
+                    upstream_urls is not None
+                    and url in upstream_urls
+                    and host not in seen_403_hosts
+                    and len(rewrite_403_hosts) >= _HOST_LOCK_MIN_REWRITE_403
+                ):
                     _note_host_locked(url)
                 for bad_host in seen_403_hosts:
                     if bad_host != host:
@@ -941,6 +968,7 @@ async def _retry_proxy_with_fresh_playurl(
             attempt_timeout=attempt_timeout,
             mirror_budget=mirror_budget,
             forbidden_403_hosts=forbidden_403_hosts,
+            upstream_urls=_dash_upstream_urls(track),
         )
     except _DashUpstreamError as exc:
         print(f"[DashProxy] {label} fresh playurl also failed: {exc}")
@@ -1043,6 +1071,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         if not track:
             return Response("Not Found", status=404)
 
+        upstream_urls = _dash_upstream_urls(track)
         urls = _dash_candidate_urls(track)
         if not urls:
             return Response("Not Found: track has no URL", status=404)
@@ -1084,6 +1113,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 reuse_pool=playback_pool,
                 mirror_budget=DASH_PLAYBACK_MIRROR_BUDGET,
                 forbidden_403_hosts=seen_403_hosts,
+                upstream_urls=upstream_urls,
             )
         except _DashUpstreamError as exc:
             old_stamp = _playurl_url_expiry(urls[0]) if urls else None
