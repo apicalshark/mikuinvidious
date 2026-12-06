@@ -4,3 +4,8 @@ node_modules/
 .superpowers/
 docs/superpowers/
 zh-CN/
+Caddyfile
+tools/
+tests/
+python/
+data/
