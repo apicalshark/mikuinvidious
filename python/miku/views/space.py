@@ -513,7 +513,7 @@ async def _fetch_article_comments(arinfo: dict, cvid: str, is_opus: bool) -> tup
     try:
         raw = await comment.get_comments(comment_oid, comment_type, 1, comment.OrderType.LIKE, timeout=3.5)
     except Exception as exc:
-        comments_closed = getattr(exc, "code", None) == comment.COMMENTS_CLOSED_CODE
+        comments_closed = getattr(exc, "code", None) in comment.COMMENTS_CLOSED_CODES
     empty = {"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True}
     vcomments = raw if isinstance(raw, dict) else empty
     return vcomments, comment_oid, comment_type, comments_closed

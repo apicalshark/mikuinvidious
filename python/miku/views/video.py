@@ -319,7 +319,7 @@ async def api_component_meta(vid, idx):
         )
     except Exception as exc:
         debug(f"safe_api exception for vid={vid}: {type(exc).__name__}: {exc}")
-        comments_closed = getattr(exc, "code", None) == comment.COMMENTS_CLOSED_CODE
+        comments_closed = getattr(exc, "code", None) in comment.COMMENTS_CLOSED_CODES
         raw_result = None
 
     _empty = {"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True}

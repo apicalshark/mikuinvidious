@@ -592,7 +592,11 @@ def _shift_dash_range(orig_range: str | None, yielded: int) -> str | None:
     m = re.match(r"bytes=(\d+)-(\d*)$", (orig_range or "").strip())
     if not m:
         return f"bytes={yielded}-"
-    return f"bytes={int(m.group(1)) + yielded}-{m.group(2)}"
+    new_start = int(m.group(1)) + yielded
+    end_raw = m.group(2)
+    if end_raw and new_start > int(end_raw):
+        return None
+    return f"bytes={new_start}-{end_raw}"
 
 
 def _expected_resume_start(orig_range: str | None, yielded: int) -> int | None:

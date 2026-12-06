@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock, patch
 
 import miku.api.comment as api_comment
 import miku.views as views
+import miku.views.space as views_space
 import miku.views.video as views_video
+from miku.api.exceptions import ResponseCodeException
 
 
 class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
@@ -126,6 +128,52 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
                 await api_comment.get_comments(
                     "BV1xx411c7xx", api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
                 )
+
+    async def test_fetch_comment_page_short_circuits_on_12002_and_12061(self):
+        for code in (12002, 12061):
+            with self.subTest(code=code):
+                wbi_calls = []
+
+                def make_api(calls=wbi_calls, err_code=code):
+                    class FakeApi:
+                        def __init__(self, **kwargs):
+                            calls.append(kwargs.get("wbi"))
+
+                        def update_params(self, **_kwargs):
+                            return self
+
+                        @property
+                        async def result(self):
+                            raise ResponseCodeException(err_code, "closed")
+
+                    return FakeApi
+
+                with patch.object(api_comment, "Api", make_api()):
+                    with self.assertRaises(ResponseCodeException) as ctx:
+                        await api_comment._fetch_comment_page(
+                            12345,
+                            api_comment.CommentResourceType.VIDEO.value,
+                            3,
+                            "",
+                            {},
+                            None,
+                        )
+                self.assertEqual(ctx.exception.code, code)
+                self.assertEqual(wbi_calls, [True])
+
+    async def test_views_mark_12002_as_comments_closed(self):
+        err = ResponseCodeException(12002, "当前页面评论功能已关闭")
+        with (
+            patch("miku.views.video.comment.get_comments", AsyncMock(side_effect=err)),
+            patch("miku.views.video.render_template_with_theme", AsyncMock(return_value="ok")) as mock_render,
+        ):
+            async with views.app.test_request_context("/api/component/meta/BV1xx411c7xx/0"):
+                await views_video.api_component_meta("BV1xx411c7xx", 0)
+            self.assertTrue(mock_render.await_args.kwargs["comments_closed"])
+
+        with patch("miku.views.space.comment.get_comments", AsyncMock(side_effect=err)):
+            _, _, _, comments_closed = await views_space._fetch_article_comments({}, "12345", False)
+            self.assertTrue(comments_closed)
 
 
 if __name__ == "__main__":

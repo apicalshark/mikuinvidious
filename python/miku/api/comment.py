@@ -30,12 +30,12 @@ __all__ = ["CommentResourceType", "OrderType", "get_comments", "get_sub_comments
 # Terminal reply-zone code: the uploader closed the comment section.
 # Retrying unsigned cannot clear it (and currently just eats a -352), so the
 # wbi attempt re-raises immediately instead of falling through to plain.
-COMMENTS_CLOSED_CODE = 12061
+COMMENTS_CLOSED_CODES = frozenset({12002, 12061})
 
 
 def _is_terminal_comment_error(exc: Exception) -> bool:
     """True when no retry (e.g. the unsigned fallback) can clear the error."""
-    return isinstance(exc, ResponseCodeException) and exc.code == COMMENTS_CLOSED_CODE
+    return isinstance(exc, ResponseCodeException) and exc.code in COMMENTS_CLOSED_CODES
 
 
 class CommentResourceType(Enum):
