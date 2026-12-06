@@ -40,6 +40,9 @@ npm run build:css     # if frontend styles updated
 
 After these commands complete, restart the application using your process manager or deployment startup command so the running process uses the new release.
 
+> [!NOTE]
+> **Upgrading from a version with `/history`**: `docker compose up -d --build` does not recreate the `redis` container. To clear any remaining `miku_hist_*` keys immediately instead of waiting for their 30-day TTL to expire, recreate Redis (`docker compose up -d --force-recreate redis` in the default ephemeral setup) or delete the keys directly (`redis-cli --scan --pattern 'miku_hist_*' | xargs -r redis-cli DEL`).
+
 ---
 
 ## 3. Backup Strategy

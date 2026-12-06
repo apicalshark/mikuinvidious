@@ -93,5 +93,5 @@ The download status updates in real-time through the following phases:
 
 Live stream rooms support real-time audio/video streaming via raw sockets:
 
-- **Format Policy**: By default, live rooms stream using high-speed FLV (via `mpegts.js`), automatically falling back to server-proxied HLS master playlists (via `hls.js` or native HLS with live settings menu support) if required.
+- **Format Policy**: By default, live rooms stream using high-speed FLV (via `mpegts.js`), automatically falling back to server-proxied HLS master playlists (via `hls.js` or native HLS with live settings menu support) if required. Visitors can override the instance default per-browser in `/preferences`.
 - **Real-Time Danmaku**: Connects to Bilibili live room chat websockets server-side and broadcasts comments to your browser with low latency.

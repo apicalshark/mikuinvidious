@@ -101,10 +101,10 @@ MikuInvidious is designed with clean, predictable URL patterns. You can bookmark
 
 - The `url` parameter prefills the converter form. Select **Convert**, then open the resulting MikuInvidious link to visit the sanitized destination.
 
-### Watch History: `/history`
+### Direct Shortlink Redirect: `/b23/<id>`
 
-- Displays opened video IDs read from server-side Redis storage.
-- **Privacy Note**: A browser cookie associates your browser with those IDs in Redis.
+- **Example**: `/b23/AbCdEf`
+- Resolves `https://b23.tv/<id>` server-side and redirects directly to the cleaned MikuInvidious destination.
 
 ### Preferences: `/preferences`
 
@@ -112,4 +112,9 @@ MikuInvidious is designed with clean, predictable URL patterns. You can bookmark
   - Theme mode (Auto, Light, Dark).
   - Language selection.
   - Preferred video streaming quality default.
+  - Preferred live stream player backend (`mpegts.js` or `hls.js`).
   - Danmaku speed, opacity, font size, and display toggles.
+
+### Privacy Policy: `/privacy`
+
+- Displays the instance operator's plain-text privacy policy when configured (`[privacy].custom_file`), or returns `404` if disabled.

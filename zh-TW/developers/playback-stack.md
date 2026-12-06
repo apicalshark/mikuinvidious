@@ -73,7 +73,7 @@ DASH 串流引擎在 `python/miku/dash/` 中拆分為六個解耦的模組：
 ### D. 鏡像容錯與邊緣健康狀態記憶（`miku/dash/common.py`）
 
 - **區域鏡像預設與自訂鏡像**：可重寫的 `.bilivideo.*` 軌道會依 `[dash].cdn_region`（預設 `overseas_hk_tw`，另有 `overseas`、`hk_tw`、`mainland`、`auto` 與 `none`）合成 Tier 1 與 Tier 2 鏡像，並支援經白名單驗證的 `[dash].custom_cdn_mirrors`。
-- **鏡像挑選與被動 EWMA 排序**：候選節點依照健康程度排序。傳輸失敗會觸發遞增式冷卻（30s → 120s → 300s），成功傳輸則遞減失敗記點並記錄被動 EWMA 吞吐量（`bytes/sec`）。當系統已測得 ≥ 512 KB/s 的健康邊緣後，實測低於最快節點 50% 的邊緣會自動降級至快速與未測節點之後，同時保留快速鏡像間的 CRC32 分片與長連線黏性。
+- **鏡像挑選、預期時間評分與單主機 403 冷卻**：候選節點依照健康程度排序。傳輸失敗，以及「單一主機回傳 HTTP 403 且隨後另有候選節點成功」的情況，會觸發遞增式冷卻（30s → 120s → 300s）；若所有候選節點皆回傳 403（代表簽章過期），則不記錄冷卻以利失效或拒載邊緣快速輪替。成功傳輸會遞減失敗記點並記錄被動 EWMA 吞吐量（`bytes/sec`）與交握延遲（`ms`）。健康節點會依預期分段完成時間（`_mirror_expected_ms`，結合延遲、典型分段吞吐量與殘餘記點懲罰）評分排序：高延遲、慢速或近期受懲罰的節點會降級至快速與未測節點之後，同時保留快速鏡像間的 CRC32 分片與長連線黏性。主機鎖定（將該簽章的合成鏡像停用 30 分鐘）僅在原始 playurl 網址於 ≥2 個不同合成主機皆回傳 403 後成功時觸發；單一主機 403 後由其他候選節點成功，僅會對該主機執行冷卻。
 - **Range 敏感節點辨識**：在檔案中間回傳 `416 Range Not Satisfiable` 的薄型 CDN 邊緣節點將依據偏移量標記為 Range 敏感節點，避免後續分段再度發送至該故障節點。
 - **掛鐘時間掃描預算**：嘗試鏡像受到嘗試次數與時間雙重限制（`DASH_PLAYBACK_MIN_MIRRORS = 2`，`DASH_PLAYBACK_MIRROR_BUDGET = 3s`，`DASH_PLAYBACK_ATTEMPT_TIMEOUT = 4s`）。3 秒預算用於限制在嘗試前兩個鏡像後是否繼續嘗試更多備援節點。快速斷線能迅速切換備援，而慢速卡死邊緣則在播放器逾時前果斷切換。
 - **串流中途容錯**：串流若遭遇停滯且無資料時間超過 `DASH_BODY_IDLE_TIMEOUT`（5 秒），系統自動在下一個健康鏡像無縫接續剩餘的位元組區段。
@@ -92,7 +92,7 @@ DASH 串流引擎在 `python/miku/dash/` 中拆分為六個解耦的模組：
 
 - **Light-DOM 播放器介面（`player_ui.js`）**：以自研 Tailwind v4 介面取代 `media-chrome`，提供主題化設定選單、原生字幕選擇器、可點擊切換的時間顯示與彈幕控制（預設大小為「小」）。
 - **整合式 VOD 與音訊播放器（`dash.js`）**：內嵌 v5 representations API（`static/themes/modern/js/player.js`）。純音訊聆聽模式（`?listen=1`）與 `/audio/*` 頁面已統一共用 `video.html` 模板與播放器架構。
-- **直播串流播放器**：`hls.js`（搭配由 `/proxy/live_hls` 伺服器端代理的 HLS 播放清單）與 `mpegts.js`（處理 FLV 串流）。直播播放腳本嚴格隔離，絕不於隨選視訊頁面載入。
+- **直播串流播放器**：`hls.js`（搭配由 `/proxy/live_hls` 伺服器端代理的 HLS 播放清單）與 `mpegts.js`（處理 FLV 串流）。訪客可於 `/preferences` 針對單一瀏覽器覆寫伺服器預設值（`[live].prefer_hls`）。直播播放腳本嚴格隔離，絕不於隨選視訊頁面載入。
 
 ---
 

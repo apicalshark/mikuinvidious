@@ -61,7 +61,7 @@ Live stream format policies.
 
 | Key | Environment Variable | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `prefer_hls` | `LIVE_PREFER_HLS` | `false` | When `false`, FLV is served first with HLS master as fallback. When `true`, HLS is served first with FLV fallback. |
+| `prefer_hls` | `LIVE_PREFER_HLS` | `false` | When `false`, FLV is served first with HLS master as fallback. When `true`, HLS is served first with FLV fallback. Visitors can override this default per-browser in `/preferences`. |
 
 ---
 
@@ -193,6 +193,16 @@ Default profile limits (`[rate_limit.limits.<profile>]`):
 
 > [!WARNING]
 > **Reverse Proxy Trust (`TRUSTED_PROXIES`)**: `rate_limit.py` trusts forwarding headers **only** from peers matching `trusted_proxies` (private networks are **not** implicitly trusted). When deploying behind Caddy or Nginx in Docker, include the proxy container's subnet in `TRUSTED_PROXIES` (for example, `compose.yml` pins `miku_net` to `172.30.0.0/24` and sets `TRUSTED_PROXIES=127.0.0.1/8,::1/128,172.30.0.0/24`). Ensure your reverse proxy overwrites/strips untrusted `X-Forwarded-For` headers at the edge.
+
+---
+
+## `[privacy]`
+
+Optional plain-text privacy policy served at `/privacy`. When unset or empty, the `/privacy` footer link is hidden and `/privacy` returns `404`.
+
+| Key | Environment Variable | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `custom_file` | `PRIVACY_CUSTOM_FILE` | `""` | Path to a UTF-8 plain-text privacy policy file (max 128 KiB; see `example/docker/privacy.txt.example` and `example/docker/compose.yml.example`). Blank lines split paragraphs; HTML is escaped. |
 
 ---
 

@@ -40,6 +40,9 @@ npm run build:css     # 若前端樣式有異動
 
 完成上述指令後，請透過程序管理工具或部署時使用的啟動指令重新啟動應用程式，讓執行中的程序使用新版本。
 
+> [!NOTE]
+> **從包含 `/history` 的版本升級**：`docker compose up -d --build` 不會重建 `redis` 容器。若要立即清除殘留的 `miku_hist_*` 鍵值（而非等待 30 天 TTL 過期），可在預設暫存設定下重建 Redis（`docker compose up -d --force-recreate redis`），或直接刪除鍵值（`redis-cli --scan --pattern 'miku_hist_*' | xargs -r redis-cli DEL`）。
+
 ---
 
 ## 3. 備份策略

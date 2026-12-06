@@ -11,6 +11,7 @@
 | `/` | `miku/views/home.py` | 首頁與全站熱門推薦動態。 |
 | `/search` | `miku/views/home.py` | 全站通用搜尋（影片、番劇、使用者、直播頁籤）。 |
 | `/convert?url=<網址>` | `miku/views/home.py` | 伺服器端短網址展開與去追蹤過濾工具。 |
+| `/b23/<b32tvid>` | `miku/app.py` | 伺服器端直接重導向 `b23.tv` 短網址（無效或不存在目標回傳 `404`）。 |
 | `/video/<vid>` | `miku/views/video.py` | 影片頁面、中繼資料、播放器、分 P 清單、留言區與純音訊聆聽模式（`?listen=1`）。 |
 | `/video/<vid>:<idx>` | `miku/views/video.py` | 指定分 P 影片頁（冒號標記或 `?p=<idx>` 參數）。 |
 | `/video/dash/<vid>/<idx>/manifest.mpd` | `miku/dash/mpd.py` | 動態 ISO/IEC 23009-1 DASH 清單（`?fresh=1` 強制刷新、`?audio_only=1` 僅保留音軌、依 `preferred_codec` Cookie 排序，HMAC 簽章保護）。 |
@@ -26,9 +27,9 @@
 | `/read/<cid>`, `/opus/<cid>` | `miku/views/space.py` | 純淨專欄文章與動態圖文閱讀器。 |
 | `/audio/<auid>` | `miku/views/audio.py` | 單曲播放介面（含歌詞同步）。 |
 | `/audio_list/<amid>` | `miku/views/audio.py` | 音樂專輯與歌單播放介面。 |
-| `/history` | `miku/views/home.py` | 觀看歷史紀錄頁面（存放於 Redis，依訪客 Cookie 關聯）。 |
-| `/preferences` | `miku/views/home.py` | 使用者個人偏好設定（主題、語言、播放器設定）。 |
+| `/preferences` | `miku/views/home.py` | 使用者個人偏好設定（主題、語言、播放器設定、直播後端）。 |
 | `/licenses` | `miku/views/home.py` | 開源軟體授權與第三方套件宣告。 |
+| `/privacy` | `miku/views/home.py` | 選用的純文字隱私權政策頁面（未設定 `[privacy].custom_file` 時回傳 `404`）。 |
 | `/robots.txt` | `miku/views/home.py` | 動態網路爬蟲政策（`strict`, `relaxed`, `PLEASE_INDEX_EVERYTHING`）。 |
 
 ---
@@ -52,7 +53,7 @@
 
 | 端點路徑 | 請求方法 | 功能職責說明 |
 | :--- | :--- | :--- |
-| `/download` | POST | 建立背景下載任務（支援 `mode`：`video`、`audio`、`video_only` 及選填 `v_cid`、`a_qn`、`a_cid`）→ 回傳 `{"job_id": "<uuid>"}`（獨立 `/audio/*` 曲目則回傳 `{"direct_url": "..."}`）。 |
+| `/download` | POST | 建立背景下載任務（支援 `mode`：`video`、`audio`、`video_only` 及選填 `v_cid`、`a_qn`、`a_cid`、`title`）→ 回傳 `{"job_id": "<uuid>"}`（獨立 `/audio/*` 曲目則回傳 `{"direct_url": "..."}`）。 |
 | `/download/status/<job>` | GET | 輪詢查詢下載進度、速度與階段（`queued`, `resolving`, `downloading`, `muxing`, `ready`）。 |
 | `/download/file/<job>` | GET | 串流傳輸封裝完成且具備 faststart 的 `.mp4`、`.mkv`、`.m4a` 或 `.flac` 檔案。 |
 | `/download/cancel/<job>` | POST | 中斷下載任務並清除伺服器暫存檔案。 |

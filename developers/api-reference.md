@@ -11,6 +11,7 @@ This document maps all public web routes, media streaming proxies, and auxiliary
 | `/` | `miku/views/home.py` | Home page with trending recommendation feeds. |
 | `/search` | `miku/views/home.py` | Universal search with tabs (video, bangumi, users, live). |
 | `/convert?url=<url>` | `miku/views/home.py` | Server-side `b23.tv` shortlink unwrapper and cleaner. |
+| `/b23/<b32tvid>` | `miku/app.py` | Direct server-side `b23.tv` shortlink redirect (returns `404` for unknown or invalid targets). |
 | `/video/<vid>` | `miku/views/video.py` | Video page, metadata, player, parts, comments, and Listen Mode (`?listen=1`). |
 | `/video/<vid>:<idx>` | `miku/views/video.py` | Multi-part video page (colon notation or `?p=<idx>`). |
 | `/video/dash/<vid>/<idx>/manifest.mpd` | `miku/dash/mpd.py` | Dynamic ISO/IEC 23009-1 DASH MPD manifest (`?fresh=1` forces refresh; `?audio_only=1` omits video tracks; respects `preferred_codec` cookie; HMAC-signed). |
@@ -26,9 +27,9 @@ This document maps all public web routes, media streaming proxies, and auxiliary
 | `/read/<cid>`, `/opus/<cid>` | `miku/views/space.py` | Proxied column articles and dynamic opus posts. |
 | `/audio/<auid>` | `miku/views/audio.py` | Single audio track player with lyrics. |
 | `/audio_list/<amid>` | `miku/views/audio.py` | Audio album/playlist player. |
-| `/history` | `miku/views/home.py` | Browsing history view (stored in Redis, keyed by visitor cookie). |
-| `/preferences` | `miku/views/home.py` | User preferences (theme, language, player defaults). |
+| `/preferences` | `miku/views/home.py` | User preferences (theme, language, player defaults, live backend). |
 | `/licenses` | `miku/views/home.py` | Open-source software licenses and notices. |
+| `/privacy` | `miku/views/home.py` | Optional plain-text privacy policy page (returns `404` when `[privacy].custom_file` is unset). |
 | `/robots.txt` | `miku/views/home.py` | Dynamic robots crawler policy (`strict`, `relaxed`, `PLEASE_INDEX_EVERYTHING`). |
 
 ---
@@ -52,7 +53,7 @@ This document maps all public web routes, media streaming proxies, and auxiliary
 
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
-| `/download` | POST | Enqueues a background download job (`mode`: `video`, `audio`, `video_only`; optional `v_cid`, `a_qn`, `a_cid`) → returns `{"job_id": "<uuid>"}` (or `{"direct_url": "..."}` for standalone `/audio/*` tracks). |
+| `/download` | POST | Enqueues a background download job (`mode`: `video`, `audio`, `video_only`; optional `v_cid`, `a_qn`, `a_cid`, `title`) → returns `{"job_id": "<uuid>"}` (or `{"direct_url": "..."}` for standalone `/audio/*` tracks). |
 | `/download/status/<job>` | GET | Polls download progress, speed, and phase (`queued`, `resolving`, `downloading`, `muxing`, `ready`). |
 | `/download/file/<job>` | GET | Streams the completed, faststart-remuxed `.mp4`, `.mkv`, `.m4a`, or `.flac` file. |
 | `/download/cancel/<job>` | POST | Aborts active background download and purges temporary disk files. |

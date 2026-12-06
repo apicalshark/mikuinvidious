@@ -61,7 +61,7 @@ Web 伺服器核心設定（Granian / Quart）。
 
 | 設定鍵值 | 對應環境變數 | 預設值 | 說明 |
 | :--- | :--- | :--- | :--- |
-| `prefer_hls` | `LIVE_PREFER_HLS` | `false` | 設為 `false` 時優先提供 FLV，HLS master 作為備援；設為 `true` 則反轉優先級。 |
+| `prefer_hls` | `LIVE_PREFER_HLS` | `false` | 設為 `false` 時優先提供 FLV，HLS master 作為備援；設為 `true` 則反轉優先級。訪客可於 `/preferences` 針對單一瀏覽器覆寫此預設值。 |
 
 ---
 
@@ -193,6 +193,16 @@ Redis 頁面快取存留時間（以分鐘為單位），設為 `0` 即可完全
 
 > [!WARNING]
 > **反向代理信任（`TRUSTED_PROXIES`）**：`rate_limit.py` **僅**採信符合 `trusted_proxies` 的對端標頭（預設為本機 loopback `127.0.0.1/8,::1/128`，私有網路**不會**被隱式信任）。於 Docker 中搭配 Caddy 或 Nginx 部署時，請將代理容器網段加入 `TRUSTED_PROXIES`（例如 `compose.yml` 將 `miku_net` 固定為 `172.30.0.0/24` 並設定 `TRUSTED_PROXIES=127.0.0.1/8,::1/128,172.30.0.0/24`），並確保邊緣代理覆寫或剝除不受信任的 `X-Forwarded-For`。
+
+---
+
+## `[privacy]`
+
+選用的純文字隱私權政策，於 `/privacy` 提供。未設定或為空時，頁尾的 `/privacy` 連結會隱藏，且 `/privacy` 回傳 `404`。
+
+| 設定鍵值 | 對應環境變數 | 預設值 | 說明 |
+| :--- | :--- | :--- | :--- |
+| `custom_file` | `PRIVACY_CUSTOM_FILE` | `""` | UTF-8 純文字隱私權政策檔案路徑（上限 128 KiB；參閱 `example/docker/privacy.txt.example` 與 `example/docker/compose.yml.example`）。空白行會分段，HTML 會跳脫處理。 |
 
 ---
 

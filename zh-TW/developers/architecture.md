@@ -167,7 +167,7 @@ graph TD
 ### 應用程式核心與服務
 
 - **`python/main.py`**：Granian ASGI 啟動入口（`miku.app:app`）。
-- **`miku/app.py`**：初始化 Quart 應用、配置安全標頭、註冊全域例外處理器並掛載藍圖。
+- **`miku/app.py`**：初始化 Quart 應用、配置安全標頭、註冊全域例外處理器，並掛載藍圖與核心路由（包含 `/preferences` 與 `/b23/<b32tvid>` 短網址重導向）。
 - **`miku/state.py`**：全域共用執行期狀態（`appredis`、HTTPX 客戶端、範本渲染器）。
 - **`miku/core/config.py` 與 `miku/core/app.py`**：系統組態載入（`appconf`）與 Quart 應用工廠（`create_app()`）。
 - **`miku/core/logging.py`**：MikuInvidious 與 Granian 的彩色、時間戳記日誌組態（支援 `LOG_COLOR` / `NO_COLOR`）。
@@ -180,7 +180,7 @@ graph TD
 ### 視圖與介面呈現層（`miku/views/`）
 
 - **`miku/views/__init__.py`**：藍圖註冊外觀模組，彙整並導出所有子視圖藍圖。
-- **`miku/views/home.py`**：首頁推薦動態、全站搜尋、分區導覽、觀看歷史、開源授權宣告與 `/convert` 短網址去追蹤解析。
+- **`miku/views/home.py`**：首頁推薦動態、全站搜尋、分區導覽、`/licenses`、`/privacy` 與 `/convert` 短網址去追蹤解析。
 - **`miku/views/video.py`**：影片中繼資料、多 P 分集清單、相關影片推薦與內嵌播放器組件。
 - **`miku/views/space.py`**：創作者空間主頁、影片存檔、JSON 訂閱端點（`/space/<mid>/json`）與專欄文章。
 - **`miku/views/bangumi.py`**：動畫、影劇季番頁面、集數索引與 Nyaa.si BT 種子聚合。

@@ -167,7 +167,7 @@ graph TD
 ### Application Core & Services
 
 - **`python/main.py`**: Granian ASGI launcher (`miku.app:app`).
-- **`miku/app.py`**: Initializes the Quart application, sets up security headers, registers error handlers, and attaches blueprints.
+- **`miku/app.py`**: Initializes the Quart application, sets up security headers, registers error handlers, and attaches blueprints and core routes (including `/preferences` and `/b23/<b32tvid>` shortlink redirection).
 - **`miku/state.py`**: Shared singleton runtime state (`appredis`, HTTPX clients, template renderer).
 - **`miku/core/config.py` & `miku/core/app.py`**: Central system configuration (`appconf`) and Quart app factory (`create_app()`).
 - **`miku/core/logging.py`**: Colored, timestamped logging configuration for MikuInvidious and Granian (`LOG_COLOR` / `NO_COLOR`).
@@ -180,7 +180,7 @@ graph TD
 ### Views & Presentation Layer (`miku/views/`)
 
 - **`miku/views/__init__.py`**: Blueprint registry re-exporting all route modules.
-- **`miku/views/home.py`**: Index feed, search endpoints, zone categories, history, licenses, and `/convert` B23 resolution.
+- **`miku/views/home.py`**: Index feed, search endpoints, zone categories, `/licenses`, `/privacy`, and `/convert` B23 resolution.
 - **`miku/views/video.py`**: Video metadata rendering, multi-part page lists, related recommendations, and inline player components.
 - **`miku/views/space.py`**: User space profiles, video archives, JSON feeds (`/space/<mid>/json`), and article views.
 - **`miku/views/bangumi.py`**: Anime, movies, and documentary seasons, episode indexing, and Nyaa.si torrent integration.

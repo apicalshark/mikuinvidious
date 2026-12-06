@@ -27,7 +27,7 @@
 - `GET https://api.bilibili.com/x/space/wbi/acc/info` —— 使用者個人資訊（經 WBI 簽名）。
   - *風控退避機制：* 遭遇 412 或 `-352` 時自動退避呼叫 `GET https://api.bilibili.com/x/web-interface/card`。
 - `GET https://api.bilibili.com/x/space/wbi/arc/search` —— 影片投稿列表（經 WBI 簽名，附帶 `order_avoided="true"`）。
-  - *風控退避機制：* 退避呼叫 `GET https://api.bilibili.com/x/series/recArchivesByKeywords` 並附帶 `dm_img_*` 數位指紋。
+  - *風控退避機制：* 3 層退避 — 第 2 層嘗試 `GET https://app.bilibili.com/x/v2/space/archive/cursor`（無關鍵字／分類篩選的第 1 頁），第 3 層退避呼叫 `GET https://api.bilibili.com/x/series/recArchivesByKeywords` 並附帶 `dm_img_*` 數位指紋。
 - `GET https://api.bilibili.com/x/space/wbi/article` —— 使用者專欄文章列表（經 WBI 簽名）。
 
 ### 直播串流（`api/live.py`, `api/live_area.py`）
@@ -84,5 +84,5 @@
 ### Gaia 風控規避（`api/video.py`, `api/user.py`）
 
 - **播放網址避障通道**：當播放網址回傳 `v_voucher` 驗證碼或 `-352` 時，`api/video.py` 自動帶入 WebGL/Canvas 虛擬指紋（`dm_img_*`）與 `gaia_source=pre-load`、`isGaiaAvoided=true`、`try_look=1` 發起避障重試。
-- **個人空間退避**：`/x/space/wbi/acc/info` 異常時自動退避至 `/x/web-interface/card`；投稿搜尋失敗時退避至 `/x/series/recArchivesByKeywords`。
+- **個人空間退避**：`api/user.py` 在 `/x/space/wbi/acc/info` 異常或缺少 `name` 與 `face` 時退避至 `/x/web-interface/card`，並對投稿列表採用 3 層退避：由 `/x/space/wbi/arc/search` 依序退避至 `https://app.bilibili.com/x/v2/space/archive/cursor`（第 2 層，未篩選第 1 頁）及 `/x/series/recArchivesByKeywords`（第 3 層）。
 - **番劇偽 404 退避**：風控可能導致 UGC 介面將番劇 BV 回傳 `-404`，系統嚴格禁止讓 UGC CID 失敗否決 PGC 播放流程，自動由 `ep_id` 退避路徑接續。

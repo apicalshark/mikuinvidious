@@ -27,7 +27,7 @@ This document catalogs the Bilibili API endpoints, parameters, and cryptographic
 - `GET https://api.bilibili.com/x/space/wbi/acc/info` — User profile (WBI signed).
   - *Risk Fallback:* Falls back to `GET https://api.bilibili.com/x/web-interface/card` if 412 / `-352` occurs.
 - `GET https://api.bilibili.com/x/space/wbi/arc/search` — Video archives (WBI signed, with `order_avoided="true"`).
-  - *Risk Fallback:* Falls back to `GET https://api.bilibili.com/x/series/recArchivesByKeywords` with `dm_img_*` fingerprints.
+  - *Risk Fallback:* 3-tier fallback — Tier 2 tries `GET https://app.bilibili.com/x/v2/space/archive/cursor` (first page without keyword/category filter), then Tier 3 falls back to `GET https://api.bilibili.com/x/series/recArchivesByKeywords` with `dm_img_*` fingerprints.
 - `GET https://api.bilibili.com/x/space/wbi/article` — User articles (WBI signed).
 
 ### Live Streaming (`api/live.py`, `api/live_area.py`)
@@ -84,5 +84,5 @@ This document catalogs the Bilibili API endpoints, parameters, and cryptographic
 ### Gaia Risk Avoidance (`api/video.py`, `api/user.py`)
 
 - **Playurl Avoidance Lane**: When a playurl endpoint returns `v_voucher` or `-352`, `api/video.py` retries once with fresh WebGL/canvas fingerprint parameters (`dm_img_list`, `dm_img_str`, `dm_cover_img_str`, `dm_img_inter`) and `gaia_source=pre-load`, `isGaiaAvoided=true`, and `try_look=1`.
-- **Space Route Fallbacks**: `api/user.py` falls back from `/x/space/wbi/acc/info` to `/x/web-interface/card` on errors or when neither `name` nor `face` is present, and from `/x/space/wbi/arc/search` to `/x/series/recArchivesByKeywords` with `dm_img_*` fingerprints.
+- **Space Route Fallbacks**: `api/user.py` falls back from `/x/space/wbi/acc/info` to `/x/web-interface/card` on errors or when neither `name` nor `face` is present, and uses a 3-tier archive fallback from `/x/space/wbi/arc/search` to `https://app.bilibili.com/x/v2/space/archive/cursor` (Tier 2, unfiltered page 1) and then `/x/series/recArchivesByKeywords` (Tier 3) on errors or when `list.vlist` is empty or absent. Missing expected fields can trigger these fallbacks even without an explicit risk code.
 - **UGC Fake-404 on PGC**: Risk control causes UGC endpoints to return `-404` for PGC titles. Never let UGC `cid` resolution failure veto the PGC playurl path (`ep_id` fallback).
