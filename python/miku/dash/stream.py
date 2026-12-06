@@ -540,7 +540,10 @@ async def _failover_dash_conn(
     the caller tracks it by comparing the returned URL).
     """
     if yielded:
-        headers["range"] = _shift_dash_range(orig_range, yielded) or headers.get("range")
+        shifted = _shift_dash_range(orig_range, yielded)
+        if shifted is None:
+            raise _DashUpstreamError(f"resume range exhausted after {yielded} bytes for {label}")
+        headers["range"] = shifted
     expected = _expected_resume_start(orig_range, yielded) if yielded else None
     remaining = downstream_total - yielded if downstream_total is not None and yielded else None
     if remaining is not None and remaining < 0:
@@ -1149,7 +1152,13 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
 
         host = urlparse(used_url).hostname or "-"
         pending = [u for u in urls if u != used_url]
-        orig_range = headers.get("range")
+        if resp_headers.status_code == 200:
+            orig_range = None
+        else:
+            cr_start, cr_end, _ = _parse_content_range_full(content_range)
+            orig_range = (
+                f"bytes={cr_start}-{cr_end}" if cr_start is not None and cr_end is not None else headers.get("range")
+            )
         yielded = 0
         try:
             downstream_total = int(str(content_length).strip()) if content_length is not None else None

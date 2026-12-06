@@ -1467,6 +1467,76 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             dash_common._mirror_range_shy.clear()
             dash_common._host_locked_os.clear()
 
+    def test_shift_dash_range_returns_none_when_exhausted(self):
+        self.assertEqual(dash_common._shift_dash_range("bytes=100-199", 50), "bytes=150-199")
+        self.assertIsNone(dash_common._shift_dash_range("bytes=100-199", 100))
+        self.assertIsNone(dash_common._shift_dash_range("bytes=100-199", 250))
+        self.assertEqual(dash_common._shift_dash_range(None, 250), "bytes=250-")
+
+    async def test_proxy_dash_failover_after_initial_200_resumes_from_zero_offset(self):
+        from miku.app import app
+
+        dash_common._mirror_health.clear()
+        dash_common._mirror_range_shy.clear()
+        dash_common._host_locked_os.clear()
+
+        url_a = "https://upos-sz-mirrora.bilivideo.com/upgcxcode/1.m4s"
+        url_b = "https://upos-sz-mirrorb.bilivideo.com/upgcxcode/1.m4s"
+        seen_ranges = []
+
+        class Cut200Conn:
+            async def iter_chunks(self):
+                yield b"A" * 60
+                raise OSError("idle stall")
+
+            async def close(self):
+                pass
+
+        class Resume206Conn:
+            async def iter_chunks(self):
+                yield b"B" * 40
+
+            async def close(self):
+                pass
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            seen_ranges.append((url, headers.get("range")))
+            if url == url_a:
+                return Cut200Conn(), SimpleNamespace(
+                    status_code=200,
+                    headers={"content-length": "100"},
+                )
+            return Resume206Conn(), SimpleNamespace(
+                status_code=206,
+                headers={"content-length": "40", "content-range": "bytes 60-99/100"},
+            )
+
+        try:
+            with (
+                patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
+                patch.object(dash_stream, "_lookup_track", return_value={"id": 16}),
+                patch.object(dash_stream, "_dash_candidate_urls", return_value=[url_a, url_b]),
+                patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+                patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
+                patch.object(dash_stream.playback_pool, "give", AsyncMock()),
+            ):
+                async with app.test_request_context(
+                    "/proxy/dash/BV1tG4y1R79c/0/video/16/12",
+                    headers={"Range": "bytes=80-99"},
+                ):
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 16, 12)
+                    body = await resp.get_data()
+
+            self.assertEqual(body, (b"A" * 60) + (b"B" * 40))
+            self.assertEqual(seen_ranges, [(url_a, "bytes=80-99"), (url_b, "bytes=60-")])
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._mirror_range_shy.clear()
+            dash_common._host_locked_os.clear()
+
 
 if __name__ == "__main__":
     unittest.main()
