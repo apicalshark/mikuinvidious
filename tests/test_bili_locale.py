@@ -588,5 +588,132 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(seen_keys[3], seen_keys[4])
 
 
+class BilibiliLocaleConfigTests(unittest.IsolatedAsyncioTestCase):
+    def test_default_config_enables_bili_locale_with_empty_default(self):
+        import os
+
+        from miku.core.bili_locale import resolve_bili_locale
+        from miku.core.config import get_default_config
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("BILI_LOCALE_ENABLED", None)
+            os.environ.pop("BILI_DEFAULT_LOCALE", None)
+            conf = get_default_config()
+
+        self.assertTrue(conf["bili"]["locale_enabled"])
+        self.assertEqual(conf["bili"]["default_locale"], "")
+        self.assertIsNone(
+            resolve_bili_locale(
+                None,
+                enabled=conf["bili"]["locale_enabled"],
+                default_locale=conf["bili"]["default_locale"],
+            )
+        )
+
+    def test_env_overrides_disable_and_default_bili_locale(self):
+        import os
+
+        from miku.core.bili_locale import get_default_bili_locale, is_bili_locale_enabled, resolve_bili_locale
+        from miku.core.config import load_config
+
+        with patch.dict(
+            os.environ,
+            {"BILI_LOCALE_ENABLED": "false", "BILI_DEFAULT_LOCALE": "en"},
+            clear=False,
+        ):
+            conf = load_config(config_path="/nonexistent/config.toml")
+
+        self.assertFalse(is_bili_locale_enabled(conf))
+        self.assertEqual(get_default_bili_locale(conf), "en")
+        self.assertIsNone(
+            resolve_bili_locale(
+                "ja",
+                enabled=is_bili_locale_enabled(conf),
+                default_locale=get_default_bili_locale(conf),
+            )
+        )
+
+        with patch.dict(
+            os.environ,
+            {"BILI_LOCALE_ENABLED": "true", "BILI_DEFAULT_LOCALE": "zh-hant"},
+            clear=False,
+        ):
+            conf_default = load_config(config_path="/nonexistent/config.toml")
+
+        self.assertTrue(is_bili_locale_enabled(conf_default))
+        self.assertEqual(get_default_bili_locale(conf_default), "zh-Hant")
+        self.assertEqual(
+            resolve_bili_locale(
+                None,
+                enabled=is_bili_locale_enabled(conf_default),
+                default_locale=get_default_bili_locale(conf_default),
+            ),
+            "zh-Hant",
+        )
+        self.assertIsNone(
+            resolve_bili_locale(
+                "off",
+                enabled=is_bili_locale_enabled(conf_default),
+                default_locale=get_default_bili_locale(conf_default),
+            )
+        )
+        self.assertEqual(
+            resolve_bili_locale(
+                "ja",
+                enabled=is_bili_locale_enabled(conf_default),
+                default_locale=get_default_bili_locale(conf_default),
+            ),
+            "ja",
+        )
+
+    async def test_preferences_respects_bili_locale_config(self):
+        import miku.app as miku_app
+
+        client = miku_app.app.test_client()
+        with patch.dict(
+            miku_app.appconf["bili"],
+            {"locale_enabled": False, "default_locale": "en"},
+        ):
+            resp_disabled = await client.get("/preferences")
+            html_disabled = await resp_disabled.get_data(as_text=True)
+        self.assertEqual(resp_disabled.status_code, 200)
+        self.assertNotIn('id="bili_locale_dropdown"', html_disabled)
+
+        with patch.dict(
+            miku_app.appconf["bili"],
+            {"locale_enabled": True, "default_locale": "zh-hant"},
+        ):
+            resp_enabled = await client.get("/preferences")
+            html_enabled = await resp_enabled.get_data(as_text=True)
+        self.assertEqual(resp_enabled.status_code, 200)
+        self.assertIn('data-default-bili-locale="zh-hant"', html_enabled)
+
+    async def test_home_view_ignores_cookie_when_disabled_and_uses_default_when_unset(self):
+        import miku.state as shared
+
+        client = miku.app.app.test_client()
+        mock_get_videos = AsyncMock(return_value={"item": []})
+        with (
+            patch.object(views_home.homepage, "get_videos", mock_get_videos),
+            patch.object(views_home, "cache_minutes", return_value=0),
+            patch.object(views_home, "render_template_with_theme", AsyncMock(return_value="ok")),
+            patch.dict(shared.appconf["bili"], {"locale_enabled": False, "default_locale": "en"}),
+        ):
+            resp = await client.get("/", headers={"Cookie": "bili_locale=ja"})
+        self.assertEqual(resp.status_code, 200)
+        mock_get_videos.assert_awaited_once_with()
+
+        mock_get_videos_default = AsyncMock(return_value={"item": []})
+        with (
+            patch.object(views_home.homepage, "get_videos", mock_get_videos_default),
+            patch.object(views_home, "cache_minutes", return_value=0),
+            patch.object(views_home, "render_template_with_theme", AsyncMock(return_value="ok")),
+            patch.dict(shared.appconf["bili"], {"locale_enabled": True, "default_locale": "en"}),
+        ):
+            resp_default = await client.get("/")
+        self.assertEqual(resp_default.status_code, 200)
+        mock_get_videos_default.assert_awaited_once_with(bili_locale="en")
+
+
 if __name__ == "__main__":
     unittest.main()

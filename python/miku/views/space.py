@@ -15,7 +15,7 @@ from miku.api import article, comment, opus, user
 from miku.api.client import _get_anonymous_cookies, get_wbi_mixin_key
 from miku.api.exceptions import is_risk_error
 from miku.api.wbi import enc_wbi
-from miku.core.bili_locale import normalize_bili_locale
+from miku.core.bili_locale import get_request_bili_locale, normalize_bili_locale
 from miku.core.fingerprints import CHROME_UA, get_article_scrape_headers
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
@@ -153,7 +153,7 @@ async def space_view(mid):
         pn = 1
     pn = max(pn, 1)
     search_query = (request.args.get("q") or "").strip()[:100]
-    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
+    bili_locale = get_request_bili_locale(request.cookies)
     cache_ttl = cache_minutes("space_minutes") * 60
     use_cache = cache_ttl > 0 and not search_query
     cache_hit = False

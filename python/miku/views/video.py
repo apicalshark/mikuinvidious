@@ -10,7 +10,7 @@ from quart import Response, g, request
 
 from miku.api import comment, user, video
 from miku.api.bvid import av2bv
-from miku.core.bili_locale import normalize_bili_locale
+from miku.core.bili_locale import get_request_bili_locale
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.core.url_signing import sign_dash_manifest_url
@@ -328,7 +328,7 @@ async def api_component_meta(vid, idx):
         print("[comments]", *args, file=sys.stderr, flush=True)
 
     comments_closed = False
-    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
+    bili_locale = get_request_bili_locale(request.cookies)
     try:
         comment_kwargs = {"timeout": 4.0}
         if bili_locale:
@@ -370,7 +370,7 @@ async def api_component_meta_more(vid, idx):
     comment_type = _parse_comment_type()
     order = comment.OrderType.TIME if request.args.get("mode", type=int) == 2 else comment.OrderType.LIKE
 
-    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
+    bili_locale = get_request_bili_locale(request.cookies)
     try:
         comment_kwargs = {"next_offset": next_offset, "timeout": 4.0}
         if bili_locale:
@@ -406,7 +406,7 @@ async def api_component_sub_comments(vid, rpid):
         page = 1
     comment_type = _parse_comment_type()
 
-    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
+    bili_locale = get_request_bili_locale(request.cookies)
     try:
         async with asyncio.timeout(4.0):
             if bili_locale:
@@ -438,7 +438,7 @@ async def video_view(vid, idx=None):
 
 async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
     ato = request.args.get("ato") == "1"
-    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
+    bili_locale = get_request_bili_locale(request.cookies)
     vid = av2bv(vid[2:]) if vid.startswith("av") else vid
     v = video.Video(bvid=vid, credential=appcred)
 

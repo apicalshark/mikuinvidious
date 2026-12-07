@@ -36,6 +36,57 @@ def normalize_bili_locale(raw: str | None) -> str | None:
     return entry[0] if entry else None
 
 
+def is_bili_locale_enabled(conf: dict | None = None) -> bool:
+    if conf is None:
+        from miku.state import appconf
+
+        conf = appconf
+    bili_conf = conf.get("bili") if isinstance(conf, dict) else None
+    if not isinstance(bili_conf, dict):
+        return True
+    val = bili_conf.get("locale_enabled", True)
+    if isinstance(val, bool):
+        return val
+    return str(val).strip().lower() == "true"
+
+
+def get_default_bili_locale(conf: dict | None = None) -> str | None:
+    if conf is None:
+        from miku.state import appconf
+
+        conf = appconf
+    bili_conf = conf.get("bili") if isinstance(conf, dict) else None
+    if not isinstance(bili_conf, dict):
+        return None
+    return normalize_bili_locale(bili_conf.get("default_locale"))
+
+
+def resolve_bili_locale(
+    cookie_val: str | None,
+    *,
+    enabled: bool = True,
+    default_locale: str | None = None,
+) -> str | None:
+    if not enabled:
+        return None
+    if isinstance(cookie_val, str):
+        cleaned = cookie_val.strip().lower()
+        if cleaned == "off":
+            return None
+        normalized = normalize_bili_locale(cleaned)
+        if normalized is not None:
+            return normalized
+    return normalize_bili_locale(default_locale)
+
+
+def get_request_bili_locale(cookies, conf: dict | None = None) -> str | None:
+    return resolve_bili_locale(
+        cookies.get("bili_locale") if cookies is not None else None,
+        enabled=is_bili_locale_enabled(conf),
+        default_locale=get_default_bili_locale(conf),
+    )
+
+
 def build_bili_locale_params(locale: str | None) -> dict[str, str]:
     if not isinstance(locale, str):
         return {}

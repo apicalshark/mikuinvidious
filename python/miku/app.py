@@ -356,13 +356,15 @@ async def webmanifest():
 
 @app.route("/preferences")
 async def pref_view():
-    from miku.core.bili_locale import BILIBILI_LOCALES
+    from miku.core.bili_locale import BILIBILI_LOCALES, get_default_bili_locale, is_bili_locale_enabled
 
     default_live_backend = "hls.js" if appconf["live"]["prefer_hls"] else "mpegts.js"
     return await render_template_with_theme(
         "pref.html",
         default_live_backend=default_live_backend,
         bili_locales=BILIBILI_LOCALES,
+        bili_locale_enabled=is_bili_locale_enabled(),
+        default_bili_locale=get_default_bili_locale(),
     )
 
 

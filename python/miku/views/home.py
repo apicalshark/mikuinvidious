@@ -10,7 +10,7 @@ from quart import Response, abort, jsonify, redirect, request, url_for
 import miku.media.transformers as transformers
 from miku.api import ResponseCodeException, homepage, search
 from miku.api.exceptions import NetworkException, is_risk_error
-from miku.core.bili_locale import BILIBILI_LOCALE_URL_SEGMENTS, normalize_bili_locale
+from miku.core.bili_locale import BILIBILI_LOCALE_URL_SEGMENTS, get_request_bili_locale
 from miku.core.config import load_privacy_paragraphs
 from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, rate_limit
@@ -61,7 +61,7 @@ async def bili_locale_redirect(locale, rest=""):
 @app.route("/")
 @rate_limit(**RATE_LIMITS["normal"])
 async def home_view():
-    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
+    bili_locale = get_request_bili_locale(request.cookies)
     cache_key = f"home:data:{bili_locale}" if bili_locale else "home:data"
     cache_ttl = cache_minutes("home_minutes") * 60
     cache_hit = False
@@ -194,7 +194,7 @@ async def search_view():
     else:
         search_type, tmpl = search.SearchObjectType.VIDEO, "search.html"
 
-    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
+    bili_locale = get_request_bili_locale(request.cookies)
     try:
         search_kwargs = {
             "page": i,

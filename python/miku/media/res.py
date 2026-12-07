@@ -8,7 +8,7 @@ from quart import Response, jsonify, request
 
 from miku import state as shared
 from miku.api import video
-from miku.core.bili_locale import normalize_bili_locale
+from miku.core.bili_locale import get_request_bili_locale
 from miku.core.dns_cache import is_safe_public_url
 from miku.core.fingerprints import FIXED_CHROME_UA
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
@@ -95,7 +95,7 @@ async def _danmaku_res_impl(vid, idx=0):
     if idx < 0:
         return jsonify([])
 
-    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
+    bili_locale = get_request_bili_locale(request.cookies)
     sf_key = f"{vid}:{idx}:{bili_locale}" if bili_locale else f"{vid}:{idx}"
     if _danmaku_neg_cache.get(sf_key) is not None:
         return jsonify([])

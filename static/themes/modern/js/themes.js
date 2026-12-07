@@ -398,6 +398,30 @@ function initPreferences() {
     defaultValue: "auto",
   });
 
+  const biliLocaleDropdown = document.getElementById("bili_locale_dropdown");
+  const biliLocaleAllowed = [
+    "off",
+    "zh-hans",
+    "zh-hant",
+    "en",
+    "ja",
+    "th",
+    "ar",
+    "pt",
+    "es",
+    "id",
+    "ms",
+    "ru",
+    "tr",
+    "vi",
+  ];
+  const rawDefaultBiliLocale = (
+    biliLocaleDropdown?.dataset.defaultBiliLocale || "off"
+  ).toLowerCase();
+  const defaultBiliLocale = biliLocaleAllowed.includes(rawDefaultBiliLocale)
+    ? rawDefaultBiliLocale
+    : "off";
+
   initPrefDropdown({
     dropdownId: "bili_locale_dropdown",
     btnId: "select_bili_locale_btn",
@@ -407,23 +431,8 @@ function initPreferences() {
     attrName: "data-bili-locale-value",
     datasetKey: "biliLocaleValue",
     storageKey: "bili_locale",
-    allowedValues: [
-      "off",
-      "zh-hans",
-      "zh-hant",
-      "en",
-      "ja",
-      "th",
-      "ar",
-      "pt",
-      "es",
-      "id",
-      "ms",
-      "ru",
-      "tr",
-      "vi",
-    ],
-    defaultValue: "off",
+    allowedValues: biliLocaleAllowed,
+    defaultValue: defaultBiliLocale,
   });
 
   // Material You Palette Picker
