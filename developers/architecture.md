@@ -170,6 +170,7 @@ graph TD
 - **`miku/app.py`**: Initializes the Quart application, sets up security headers, registers error handlers, and attaches blueprints and core routes (including `/preferences` and `/b23/<b32tvid>` shortlink redirection).
 - **`miku/state.py`**: Shared singleton runtime state (`appredis`, HTTPX clients, template renderer).
 - **`miku/core/config.py` & `miku/core/app.py`**: Central system configuration (`appconf`) and Quart app factory (`create_app()`).
+- **`miku/core/bili_locale.py`**: Canonical Bilibili overseas locale registry (13 locales) and `x-bili-locale-json` API parameter builders.
 - **`miku/core/logging.py`**: Colored, timestamped logging configuration for MikuInvidious and Granian (`LOG_COLOR` / `NO_COLOR`).
 - **`miku/services/`**: Redis pool (`redis.py`), HTTP clients & proxies (`network.py`), caching (`cache.py`), concurrency semaphores (`concurrency.py`), credentials (`credential.py`), and `bili_ticket` lifecycle (`ticket.py`).
 - **`miku/core/csrf.py`**: Token generation, validation, and session binding for state-mutating requests.
@@ -180,7 +181,7 @@ graph TD
 ### Views & Presentation Layer (`miku/views/`)
 
 - **`miku/views/__init__.py`**: Blueprint registry re-exporting all route modules.
-- **`miku/views/home.py`**: Index feed, search endpoints, zone categories, `/licenses`, `/privacy`, and `/convert` B23 resolution.
+- **`miku/views/home.py`**: Index feed, overseas locale redirects, search endpoints, `/licenses`, `/privacy`, and `/convert` B23 resolution.
 - **`miku/views/video.py`**: Video metadata rendering, multi-part page lists, related recommendations, and inline player components.
 - **`miku/views/space.py`**: User space profiles, video archives, JSON feeds (`/space/<mid>/json`), and article views.
 - **`miku/views/bangumi.py`**: Anime, movies, and documentary seasons, episode indexing, and Nyaa.si torrent integration.
@@ -222,5 +223,5 @@ graph TD
 - **`miku/api/comment.py`**: Video and article discussion threads (with sort options, picture attachments, and guest retry).
 - **`miku/api/audio.py`**: Music tracks and audio playlists.
 - **`miku/api/article.py` & `miku/api/opus.py`**: Text articles and dynamic opus posts.
-- **`miku/api/homepage.py` & `miku/api/video_zone.py`**: Trending home feeds and sub-channel feeds.
+- **`miku/api/homepage.py`**: Trending home feeds.
 - **`miku/api/exceptions.py`**: Structured upstream exception hierarchy.

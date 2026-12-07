@@ -25,10 +25,10 @@ MikuInvidious allows you to search, watch, read, and listen to Bilibili content 
    - **Theme Selector**: Quick toggle between Light, Dark, and System color schemes.
    - **Language Menu**: Switch between English, 正體中文 (Traditional Chinese), 简体中文 (Simplified Chinese), and 日本語 (Japanese).
    - **History**: Opened video IDs are stored server-side in Redis and associated with a browser cookie. The History page reads those IDs from Redis.
-   - **Preferences**: Customize default video playback quality, danmaku display options, and player behavior.
+   - **Preferences**: Customize default video playback quality, Bilibili content translation, danmaku display options, and player behavior.
 
 2. **Content Views**:
-   - **Home / Feeds**: Popular trending videos and sub-zone discovery.
+   - **Home / Feeds**: Popular trending videos.
    - **Video Player**: High-definition player with multi-part episode selectors, tags, related recommendations, and comment threads.
    - **Bangumi Pages**: Series synopsis, episode grid, and torrent search integration.
    - **User Space**: Creator profiles, uploaded video lists, dynamic articles, and JSON feeds.

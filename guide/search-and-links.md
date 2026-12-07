@@ -17,7 +17,7 @@ https://b23.tv/AbCdEf
 
 When you paste any `b23.tv` link into the MikuInvidious search bar:
 
-1. **Server-Side Resolution**: The MikuInvidious backend performs an upstream HTTP redirect lookup without passing your browser's identity.
+1. **Server-Side Resolution**: The MikuInvidious backend performs an upstream HTTP redirect lookup (following up to 5 chained `b23.tv` hops) without passing your browser's identity. If the shortlink is expired or invalid, an error page is shown instead of falling back to a keyword search.
 2. **Telemetry Sanitization**: All surveillance query parameters (`spm_id_from`, `from_source`, `share_*`, `mid`, etc.) are stripped.
 3. **Instant Redirection**: You are immediately redirected to the clean video or resource page (e.g., `/video/BV1xx411c7mD`).
 
@@ -31,7 +31,7 @@ You can paste any of the following official Bilibili URLs directly into the sear
 | :--- | :--- | :--- |
 | **Video (BV)** | `https://www.bilibili.com/video/BV1xx411c7mD` | `/video/BV1xx411c7mD` |
 | **Video (av)** | `https://www.bilibili.com/video/av170001` | `/video/av170001` |
-| **Video with Part** | `https://www.bilibili.com/video/BV1xx411c7mD?p=3` | `/video/BV1xx411c7mD` (the `p` parameter is dropped, opening the first part). Select part three on the video page or use `/video/BV1xx411c7mD:2`. |
+| **Video with Part** | `https://www.bilibili.com/video/BV1xx411c7mD?p=3` | `/video/BV1xx411c7mD` in the search bar (select part three on the video page), or `/video/BV1xx411c7mD?p=3` / `/video/BV1xx411c7mD:2` when navigating directly. |
 | **Anime Episode** | `https://www.bilibili.com/bangumi/play/ep312456` | `/bangumi/play/ep312456` |
 | **Anime Season** | `https://www.bilibili.com/bangumi/play/ss28241` | `/bangumi/view/28241` |
 | **User Space** | `https://space.bilibili.com/1234567` | `/space/1234567` |

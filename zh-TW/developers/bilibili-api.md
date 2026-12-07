@@ -42,7 +42,7 @@
 - `GET https://api.bilibili.com/x/web-interface/wbi/search/type` —— 分類搜尋（經 WBI 簽名）。
 - `GET https://api.bilibili.com/x/v2/reply/main` —— 影片與專欄評論留言討論串。
 
-### 音訊、專欄與首頁動態（`api/audio.py`, `api/article.py`, `api/opus.py`, `api/homepage.py`, `api/video_zone.py`）
+### 音訊、專欄與首頁動態（`api/audio.py`, `api/article.py`, `api/opus.py`, `api/homepage.py`）
 
 - `GET https://www.bilibili.com/audio/music-service-c/web/song/info` —— 單曲資訊。
 - `GET https://www.bilibili.com/audio/music-service-c/web/url` —— 音訊串流播放網址。
@@ -51,7 +51,6 @@
 - `GET https://api.bilibili.com/x/article/viewinfo` —— 專欄文章附加統計（讚數、硬幣、收藏與標題備援）。文章主體由 `miku/views/space.py` 直接自網頁 HTML 解析（並支援 Opus 圖文備援）。
 - `GET https://api.bilibili.com/x/polymer/web-dynamic/v1/opus/detail` —— 動態圖文內容。
 - `GET https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd` —— 首頁熱門推薦動態（經 WBI 簽名）。
-- `GET https://api.bilibili.com/x/web-interface/dynamic/region` —— 分區動態串。
 
 ---
 

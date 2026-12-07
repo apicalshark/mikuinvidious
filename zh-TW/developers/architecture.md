@@ -170,6 +170,7 @@ graph TD
 - **`miku/app.py`**：初始化 Quart 應用、配置安全標頭、註冊全域例外處理器，並掛載藍圖與核心路由（包含 `/preferences` 與 `/b23/<b32tvid>` 短網址重導向）。
 - **`miku/state.py`**：全域共用執行期狀態（`appredis`、HTTPX 客戶端、範本渲染器）。
 - **`miku/core/config.py` 與 `miku/core/app.py`**：系統組態載入（`appconf`）與 Quart 應用工廠（`create_app()`）。
+- **`miku/core/bili_locale.py`**：Bilibili 海外語系正規清單（13 種語系）與 `x-bili-locale-json` API 參數建構器。
 - **`miku/core/logging.py`**：MikuInvidious 與 Granian 的彩色、時間戳記日誌組態（支援 `LOG_COLOR` / `NO_COLOR`）。
 - **`miku/services/`**：Redis 連線池（`redis.py`）、HTTP 客戶端與代理（`network.py`）、快取（`cache.py`）、併發信號量（`concurrency.py`）、憑證管理（`credential.py`）與 `bili_ticket` 生命週期（`ticket.py`）。
 - **`miku/core/csrf.py`**：針對狀態變更請求生成並驗證 CSRF 權杖。
@@ -180,7 +181,7 @@ graph TD
 ### 視圖與介面呈現層（`miku/views/`）
 
 - **`miku/views/__init__.py`**：藍圖註冊外觀模組，彙整並導出所有子視圖藍圖。
-- **`miku/views/home.py`**：首頁推薦動態、全站搜尋、分區導覽、`/licenses`、`/privacy` 與 `/convert` 短網址去追蹤解析。
+- **`miku/views/home.py`**：首頁推薦動態、海外語系路徑重導向、全站搜尋、`/licenses`、`/privacy` 與 `/convert` 短網址去追蹤解析。
 - **`miku/views/video.py`**：影片中繼資料、多 P 分集清單、相關影片推薦與內嵌播放器組件。
 - **`miku/views/space.py`**：創作者空間主頁、影片存檔、JSON 訂閱端點（`/space/<mid>/json`）與專欄文章。
 - **`miku/views/bangumi.py`**：動畫、影劇季番頁面、集數索引與 Nyaa.si BT 種子聚合。
@@ -222,5 +223,5 @@ graph TD
 - **`miku/api/comment.py`**：影片與專欄評論留言討論串（支援排序、附圖留言與訪客重試）。
 - **`miku/api/audio.py`**：音樂單曲與專輯歌單。
 - **`miku/api/article.py` 與 `miku/api/opus.py`**：專欄文章與動態圖文。
-- **`miku/api/homepage.py` 與 `miku/api/video_zone.py`**：熱門推薦動態與各分區動態。
+- **`miku/api/homepage.py`**：熱門推薦動態。
 - **`miku/api/exceptions.py`**：結構化上游例外類別架構。

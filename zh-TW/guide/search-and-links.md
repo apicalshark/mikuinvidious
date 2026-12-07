@@ -17,7 +17,7 @@ https://b23.tv/AbCdEf
 
 當您將任何 `b23.tv` 連結貼入 MikuInvidious 搜尋列時：
 
-1. **伺服器端後端解析**：由 MikuInvidious 伺服器向上游發起 HTTP 重導向解析，絕不洩漏您的客戶端連線。
+1. **伺服器端後端解析**：由 MikuInvidious 伺服器向上游發起 HTTP 重導向解析（支援追蹤最多 5 層連鎖 `b23.tv` 跳轉），絕不洩漏您的客戶端連線。若短網址已失效或無效，將顯示錯誤頁面而非退回關鍵字搜尋。
 2. **清除所有追蹤標籤**：系統自動過濾並移除 `spm_id_from`、`from_source`、`share_*`、`mid` 等所有監控參數。
 3. **瞬間無痕跳轉**：頁面立即安全重導向至純淨的資源目標（例如 `/video/BV1xx411c7mD`）。
 
@@ -31,7 +31,7 @@ https://b23.tv/AbCdEf
 | :--- | :--- | :--- |
 | **影片（BV 號）** | `https://www.bilibili.com/video/BV1xx411c7mD` | `/video/BV1xx411c7mD` |
 | **影片（av 號）** | `https://www.bilibili.com/video/av170001` | `/video/av170001` |
-| **指定分 P 影片** | `https://www.bilibili.com/video/BV1xx411c7mD?p=3` | `/video/BV1xx411c7mD?p=3` |
+| **指定分 P 影片** | `https://www.bilibili.com/video/BV1xx411c7mD?p=3` | 於搜尋列貼入會導向 `/video/BV1xx411c7mD`（可在影片頁面切換分 P），直接存取網址則支援 `/video/BV1xx411c7mD?p=3` 或 `/video/BV1xx411c7mD:2`。 |
 | **番劇單集（ep）** | `https://www.bilibili.com/bangumi/play/ep312456` | `/bangumi/play/ep312456` |
 | **番劇季度（ss）** | `https://www.bilibili.com/bangumi/play/ss28241` | `/bangumi/view/28241` |
 | **個人空間（UID）** | `https://space.bilibili.com/1234567` | `/space/1234567` |

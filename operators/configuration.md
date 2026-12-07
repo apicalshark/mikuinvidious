@@ -134,6 +134,8 @@ Upstream Bilibili client headers and platform parameters. Used for image proxyin
 | `app_key` | `BILI_APP_KEY` | `android64` | App key identifier for signed API endpoints. |
 | `ip_region` | `BILI_IP_REGION` | `CN` | Region header for API routing. |
 | `legal_region` | `BILI_LEGAL_REGION` | `CN` | Legal region compliance header. |
+| `locale_enabled` | `BILI_LOCALE_ENABLED` | `true` | Enable or disable Bilibili server-side content translation (`bili_locale` preference and API translation). |
+| `default_locale` | `BILI_DEFAULT_LOCALE` | `""` | Default Bilibili content translation locale when visitors have not set a preference (e.g., `zh-Hant`, `en`, `ja`; empty = off / original). |
 
 ---
 

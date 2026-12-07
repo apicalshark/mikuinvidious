@@ -11,10 +11,10 @@ MikuInvidious is designed with clean, predictable URL patterns. You can bookmark
 - **Example**: `/video/BV1xx411c7mD` or `/video/av170001`
 - Loads video metadata, dynamic ISO/IEC 23009-1 DASH streaming manifest, danmaku comments, related recommendations, and comment threads.
 
-### Multi-Part Videos: `/video/<bvid>:<index>`
+### Multi-Part Videos: `/video/<bvid>:<index>` or `/video/<bvid>?p=<page>`
 
-- **Example**: `/video/BV1xx411c7mD:1`
-- Specifies which episode or part of a multi-part upload to play. Part index starts at `0`, so this example opens the second part.
+- **Example**: `/video/BV1xx411c7mD:1` or `/video/BV1xx411c7mD?p=2`
+- Specifies which episode or part of a multi-part upload to play. Colon notation (`:<index>`) is 0-based, while `?p=<page>` is 1-based (matching Bilibili URLs); explicit `:<index>` takes precedence, and out-of-range or invalid values fall back to part `0`.
 
 ### Listen Mode: `?listen=1`
 
@@ -31,7 +31,7 @@ MikuInvidious is designed with clean, predictable URL patterns. You can bookmark
 
 ### Season Overview: `/bangumi/view/<ssid>`
 
-- **Example**: `/bangumi/view/28241`
+- **Example**: `/bangumi/view/28241` (or `/bangumi/play/ss28241`, which redirects here)
 - Displays the complete series synopsis, season metadata, actor/character index, PV clips, and a grid of all available episodes.
 - **Nyaa.si Torrent Integration**: When enabled by the instance operator (`nyaa_bangumi = true`), collection resources appear in the sidebar and matching episode resources appear in episode rows.
 
@@ -48,6 +48,7 @@ MikuInvidious is designed with clean, predictable URL patterns. You can bookmark
 
 - **Example**: `/space/1234567`
 - Displays creator statistics, banner, avatar, biography, and chronological uploaded videos with pagination (`?i=2`).
+- **Tab & Locale Compatibility**: Subpaths such as `/space/<mid>/article` redirect to `/author/<mid>/`, other `/space/<mid>/<tab>` paths redirect to `/space/<mid>/` (forwarding `?keyword=`/`?q=` as `?q=`), and overseas locale prefixes (e.g., `/en/...`, `/zh-Hant/...`, `/space/<locale>/<mid>`) strip the prefix while preserving query strings.
 
 ### JSON Feed: `/space/<mid>/json`
 
@@ -110,7 +111,8 @@ MikuInvidious is designed with clean, predictable URL patterns. You can bookmark
 
 - Configure local settings:
   - Theme mode (Auto, Light, Dark).
-  - Language selection.
+  - UI language selection.
+  - Bilibili content translation (`bili_locale`, when enabled on the instance).
   - Preferred video streaming quality default.
   - Preferred live stream player backend (`mpegts.js` or `hls.js`).
   - Danmaku speed, opacity, font size, and display toggles.

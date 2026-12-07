@@ -134,6 +134,8 @@ DASH CDN 鏡像合成與區域偏好設定。
 | `app_key` | `BILI_APP_KEY` | `android64` | App 金鑰識別字串。 |
 | `ip_region` | `BILI_IP_REGION` | `CN` | 路由地區標頭。 |
 | `legal_region` | `BILI_LEGAL_REGION` | `CN` | 法規遵循地區標頭。 |
+| `locale_enabled` | `BILI_LOCALE_ENABLED` | `true` | 啟用或停用 Bilibili 伺服器端內容翻譯（`bili_locale` 偏好設定與 API 翻譯參數）。 |
+| `default_locale` | `BILI_DEFAULT_LOCALE` | `""` | 訪客尚未設定偏好時的預設 Bilibili 內容翻譯語系（例如 `zh-Hant`、`en`、`ja`；留空表示關閉／顯示原文）。 |
 
 ---
 
