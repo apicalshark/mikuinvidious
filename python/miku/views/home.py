@@ -103,8 +103,28 @@ async def home_view():
 @app.route("/vv/<zid>/")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("zone"))
 async def zone_id_view(zid):
-    pn = request.args.get("i") or 1
-    info = await video_zone.get_zone_new_videos(zid, pn)
+    if not (1 <= len(zid) <= 10 and zid.isascii() and zid.isdigit() and int(zid) > 0):
+        return await render_template_with_theme(
+            "error.html",
+            status="Zone not found",
+            desc="Invalid zone ID.",
+            suggest="Please check the zone URL and try again.",
+        ), 404
+    try:
+        pn = max(int(request.args.get("i") or 1), 1)
+    except TypeError, ValueError:
+        pn = 1
+    try:
+        info = await video_zone.get_zone_new_videos(int(zid), pn)
+    except Exception:
+        info = None
+    if not isinstance(info, dict) or not info.get("archives"):
+        return await render_template_with_theme(
+            "error.html",
+            status="Zone not found",
+            desc="No videos found in this zone.",
+            suggest="Please check the zone URL or page number and try again.",
+        ), 404
     return await render_template_with_theme("zone.html", info=info)
 
 
@@ -112,7 +132,10 @@ async def zone_id_view(zid):
 @rate_limit(**RATE_LIMITS["search"])
 async def search_view():
     q = request.args.get("q")
-    i = request.args.get("i") or 1
+    try:
+        i = max(int(request.args.get("i") or 1), 1)
+    except TypeError, ValueError:
+        i = 1
     if not q:
         return await render_template_with_theme(
             "error.html",

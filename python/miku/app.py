@@ -277,7 +277,7 @@ async def dl_redirect():
     import re
     from urllib.parse import urlencode
 
-    if not cvid or not cvid.isdigit():
+    if not cvid or not (cvid.isascii() and cvid.isdigit()):
         return Response("Invalid page index", status=400)
 
     if bvid and re.match(r"^(au|am)\d{1,20}$", bvid):
@@ -286,7 +286,7 @@ async def dl_redirect():
 
     if not bvid or not re.match(r"^(BV[a-zA-Z0-9]{10}|av\d+)$", bvid):
         return Response("Invalid video ID", status=400)
-    if not qual.isdigit():
+    if not (qual.isascii() and qual.isdigit()):
         return Response("Invalid quality", status=400)
 
     mode = form.get("mode") or ("audio" if qual == "0" else "video")
@@ -295,7 +295,7 @@ async def dl_redirect():
 
     def _opt_int(field: str) -> int | None:
         raw = form.get(field)
-        if raw and raw.isdigit():
+        if raw and raw.isascii() and raw.isdigit():
             return int(raw)
         return None
 

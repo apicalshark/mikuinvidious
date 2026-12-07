@@ -145,10 +145,21 @@ def _space_html_response(html, *, use_cache, cache_hit, degraded, stale=False):
     return Response(html, status=200, content_type="text/html", headers=headers)
 
 
+def _is_valid_mid(mid: str) -> bool:
+    return bool(mid and len(mid) <= 20 and mid.isascii() and mid.isdigit() and int(mid) > 0)
+
+
 @app.route("/space/<mid>")
 @app.route("/space/<mid>/")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("space"))
 async def space_view(mid):
+    if not _is_valid_mid(mid):
+        return await render_template_with_theme(
+            "error.html",
+            status="User not found",
+            desc="Invalid user ID.",
+            suggest="Please check the space URL and try again.",
+        ), 404
     try:
         pn = int(request.args.get("i") or 1)
     except TypeError, ValueError:
@@ -300,7 +311,7 @@ async def space_view(mid):
 
 @app.route("/space/<mid>/<path:tab>")
 async def space_tab_redirect(mid, tab):
-    if not mid.isdigit():
+    if not _is_valid_mid(mid):
         return Response("Not Found", status=404)
     normalized = tab.strip("/").lower()
     if normalized in ("article", "upload/article"):
@@ -314,6 +325,12 @@ async def space_tab_redirect(mid, tab):
 @app.route("/space/<mid>/json")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("space_json"))
 async def space_json_feed(mid):
+    if not _is_valid_mid(mid):
+        return Response(
+            orjson.dumps({"error": "Invalid user ID"}),
+            status=404,
+            content_type="application/json",
+        )
     cache_ttl = cache_minutes("space_json_minutes") * 60
     cache_hit = False
     uinfo = uvids = None
@@ -458,6 +475,13 @@ async def _enrich_author_articles_with_opus(u, uarticles: dict, pn: int, first_o
 @app.route("/author/<mid>/")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("author"))
 async def author_view(mid):
+    if not _is_valid_mid(mid):
+        return await render_template_with_theme(
+            "error.html",
+            status="User not found",
+            desc="Invalid user ID.",
+            suggest="Please check the author URL and try again.",
+        ), 404
     try:
         pn = int(request.args.get("i") or 1)
     except TypeError, ValueError:
@@ -836,7 +860,7 @@ async def _scrape_article_outcome(
 async def read_view(cid):
     is_opus = request.path.lower().startswith("/opus/")
     if is_opus:
-        if not cid.isdigit():
+        if not (cid.isascii() and cid.isdigit()):
             return await render_template_with_theme(
                 "error.html",
                 status="Article not found",
@@ -849,11 +873,11 @@ async def read_view(cid):
         norm_cid = cid.lower()
         if norm_cid.startswith("cv"):
             cvid = norm_cid[2:]
-        elif request.path.lower().startswith("/read/mobile/") and norm_cid.isdigit():
+        elif request.path.lower().startswith("/read/mobile/") and norm_cid.isascii() and norm_cid.isdigit():
             cvid = norm_cid
         else:
             cvid = ""
-        if not cvid.isdigit():
+        if not (cvid.isascii() and cvid.isdigit()):
             return await render_template_with_theme(
                 "error.html",
                 status="Article not found",

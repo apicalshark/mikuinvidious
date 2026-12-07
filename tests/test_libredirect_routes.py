@@ -36,6 +36,65 @@ class VideoPageQueryTests(unittest.IsolatedAsyncioTestCase):
                     is_audio=expected_audio,
                 )
 
+    async def test_out_of_range_video_index_falls_back_to_first_part(self):
+        fake_vinfo = {
+            "bvid": "BV17x411w7KC",
+            "title": "Test Video",
+            "owner": {"mid": 1, "name": "UP", "face": ""},
+            "stat": {"view": 10, "like": 1, "coin": 1, "favorite": 1, "share": 1},
+            "tid": 1,
+            "tname": "Test",
+            "desc": "",
+            "pubdate": 1700000000,
+            "duration": 60,
+        }
+        fake_vset = [
+            {"page": 1, "part": "Part 1"},
+            {"page": 2, "part": "Part 2"},
+        ]
+
+        class FakeVideo:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_info(self):
+                return fake_vinfo
+
+            async def get_tags(self, page_index=0):
+                return []
+
+            async def get_related(self):
+                return []
+
+            async def get_pages(self):
+                return fake_vset
+
+        captured_ctx = {}
+        mock_cache_set = AsyncMock()
+        mock_precache_dash = AsyncMock(return_value={})
+
+        async def fake_render(template, **kwargs):
+            captured_ctx.update(kwargs)
+            _ = kwargs["vset"][kwargs["idx"]]
+            return "ok"
+
+        client = miku.app.app.test_client()
+        with (
+            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video, "cache_minutes", return_value=5),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", mock_cache_set),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", fake_render),
+            patch("miku.dash.video_get_dash_for_qn", mock_precache_dash),
+        ):
+            resp = await client.get("/video/BV17x411w7KC?p=909090")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(captured_ctx["idx"], 0)
+        for call in mock_cache_set.await_args_list:
+            self.assertNotIn("909089", call.args[0])
+
 
 class BangumiPlaySeasonRedirectTests(unittest.IsolatedAsyncioTestCase):
     async def test_bangumi_play_ss_redirects_to_view(self):

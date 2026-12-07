@@ -306,7 +306,10 @@ async def live_chat_sse(room_id):
 @app.route("/live")
 @rate_limit(**RATE_LIMITS["normal"])
 async def live_list_view():
-    page = request.args.get("i", 1)
+    try:
+        page = max(int(request.args.get("i") or 1), 1)
+    except TypeError, ValueError:
+        page = 1
     try:
         data = await live_area.get_list_by_area(area_id=9, page=page)
         rooms = []

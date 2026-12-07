@@ -58,6 +58,8 @@ async def audio_view(auid):
     if not (1 <= len(auid_str) <= 20 and auid_str.isascii() and auid_str.isdecimal()):
         return Response("Invalid audio ID format", status=400)
     auid_int = int(auid_str)
+    if auid_int <= 0:
+        return Response("Invalid audio ID format", status=400)
 
     cache_ttl = cache_minutes("audio_minutes") * 60
     cache_key = f"audio:data:{auid}"
@@ -176,6 +178,8 @@ async def audio_list_view(amid, idx=0):
     if not (1 <= len(amid_str) <= 20 and amid_str.isascii() and amid_str.isdecimal()):
         return Response("Invalid audio list ID format", status=400)
     amid_int = int(amid_str)
+    if amid_int <= 0:
+        return Response("Invalid audio list ID format", status=400)
     cache_ttl = cache_minutes("audio_minutes") * 60
     cache_key = f"audiolist:data:{amid}:{idx}"
     cache_hit = False
@@ -214,8 +218,11 @@ async def audio_list_view(amid, idx=0):
                 ):
                     return cached_list
             al = audio.AudioList(amid_int, credential=appcred)
-            songs_res = await al.get_song_list()
-            return songs_res.get("data", [])
+            try:
+                songs_res = await al.get_song_list()
+            except Exception:
+                return []
+            return songs_res.get("data", []) if isinstance(songs_res, dict) else []
 
         loaded_songs = await _audiolist_songs_sf.do(str(amid_int), _load_song_list)
         if not loaded_songs or idx >= len(loaded_songs):

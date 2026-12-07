@@ -154,7 +154,7 @@ async def api_component_player(vid, idx):
         g.csp_nonce = passed_nonce
     v = video.Video(bvid=vid, credential=appcred)
     ep_id = request.args.get("ep_id")
-    if ep_id and ep_id.isdigit():
+    if ep_id and ep_id.isascii() and ep_id.isdigit():
         ep_id = int(ep_id)
     else:
         ep_id = None
@@ -502,6 +502,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         loaded_vtags = results[1] if tags_ok else []
         loaded_vrelated = results[2] if related_ok else []
         loaded_vset = results[3] if pages_ok else [{"page": 1, "part": vid}]
+        effective_idx = idx if 0 <= idx < len(loaded_vset) else 0
 
         if (
             cache_ttl > 0
@@ -512,7 +513,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             and pages_ok
         ):
             await cache_set(
-                cache_key,
+                f"video:data:{vid}:{effective_idx}",
                 {"vinfo": loaded_vinfo, "vtags": loaded_vtags, "vrelated": loaded_vrelated, "vset": loaded_vset},
                 cache_ttl,
             )
@@ -526,13 +527,13 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                 )
 
                 async with asyncio.timeout(8.0):
-                    data = await video_get_dash_for_qn(v, idx)
+                    data = await video_get_dash_for_qn(v, effective_idx)
                 if has_valid_dash_tracks(data):
-                    await appredis.setex(f"miku_dash_{vid}_{idx}", 1800, orjson.dumps(data))
+                    await appredis.setex(f"miku_dash_{vid}_{effective_idx}", 1800, orjson.dumps(data))
                 elif data and data.get("durl"):
                     try:
                         async with asyncio.timeout(25.0):
-                            await fetch_durl_supported_src(v, vid, idx, play_data=data)
+                            await fetch_durl_supported_src(v, vid, effective_idx, play_data=data)
                     except Exception as e:
                         print(f"[Video] Pre-cache durl fallback failed for {vid}: {e}")
             except Exception as e:
@@ -574,6 +575,8 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         outcome["vrelated"],
         outcome["vset"],
     )
+    if not (0 <= idx < len(vset)):
+        idx = 0
     vcomments = {"page": {"count": 0}, "replies": []}
     supported_src = []
     owner_info = await _fetch_owner_meta(vinfo)
