@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from quart import Blueprint, Response, jsonify, request
+from quart import Blueprint, Response, jsonify, redirect, request, url_for
 from zhconv_rs import zhconv
 
 import miku.state as shared
@@ -192,7 +192,14 @@ async def bangumi_view(ssid):
     return html
 
 
+@bangumi_bp.route("/play/ss<int:ssid>")
+@bangumi_bp.route("/play/ss<int:ssid>/")
+async def bangumi_play_season(ssid):
+    return redirect(url_for("bangumi.bangumi_view", ssid=ssid))
+
+
 @bangumi_bp.route("/play/ep<int:ep_id>")
+@bangumi_bp.route("/play/ep<int:ep_id>/")
 @rate_limit(**RATE_LIMITS["normal"])
 async def bangumi_play(ep_id):
     from miku.api.client import Api

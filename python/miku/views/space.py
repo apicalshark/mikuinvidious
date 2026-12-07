@@ -298,6 +298,19 @@ async def space_view(mid):
     return _space_html_response(html, use_cache=use_cache, cache_hit=cache_hit, degraded=degraded, stale=stale)
 
 
+@app.route("/space/<mid>/<path:tab>")
+async def space_tab_redirect(mid, tab):
+    if not mid.isdigit():
+        return Response("Not Found", status=404)
+    normalized = tab.strip("/").lower()
+    if normalized in ("article", "upload/article"):
+        return redirect(url_for("author_view", mid=mid))
+    keyword = (request.args.get("keyword") or request.args.get("q") or "").strip()[:100]
+    if keyword:
+        return redirect(url_for("space_view", mid=mid, q=keyword))
+    return redirect(url_for("space_view", mid=mid))
+
+
 @app.route("/space/<mid>/json")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("space_json"))
 async def space_json_feed(mid):

@@ -91,21 +91,35 @@ def _bad_vid_response() -> Response:
     return Response("Bad Request: invalid video ID", status=400)
 
 
+def _parse_video_index(idx) -> int | None:
+    if idx is None:
+        p_raw = request.args.get("p")
+        if p_raw:
+            try:
+                p = int(p_raw)
+            except TypeError, ValueError:
+                return 0
+            return max(p - 1, 0)
+        return 0
+    try:
+        parsed = int(idx)
+    except TypeError, ValueError:
+        return None
+    return parsed if parsed >= 0 else None
+
+
 @app.route("/video_listen/<vid>")
 @app.route("/video_listen/<vid>:<idx>")
 @app.route("/video_listen/<vid>/")
 @app.route("/video_listen/<vid>:<idx>/")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("video_listen"))
-async def video_listen_view(vid, idx=0):
+async def video_listen_view(vid, idx=None):
     if not re.match(r"^(BV[a-zA-Z0-9]{10}|av\d+)$", vid):
         return Response("Invalid video ID format", status=400)
-    try:
-        idx = int(idx)
-        if idx < 0:
-            return Response("Invalid video index", status=400)
-    except TypeError, ValueError:
+    parsed_idx = _parse_video_index(idx)
+    if parsed_idx is None:
         return Response("Invalid video index", status=400)
-    return await _render_video_page(vid, idx, is_audio=True)
+    return await _render_video_page(vid, parsed_idx, is_audio=True)
 
 
 # --- ASYNC COMPONENT API ---
@@ -399,17 +413,14 @@ async def api_component_sub_comments(vid, rpid):
 @app.route("/video/<vid>:<idx>")
 @app.route("/video/<vid>:<idx>/")
 @rate_limit(**RATE_LIMITS["normal"])
-async def video_view(vid, idx=0):
+async def video_view(vid, idx=None):
     if not re.match(r"^(BV[a-zA-Z0-9]{10}|av\d+)$", vid):
         return Response("Invalid video ID format", status=400)
-    try:
-        idx = int(idx)
-        if idx < 0:
-            return Response("Invalid video index", status=400)
-    except TypeError, ValueError:
+    parsed_idx = _parse_video_index(idx)
+    if parsed_idx is None:
         return Response("Invalid video index", status=400)
     is_audio = request.args.get("listen") == "1"
-    return await _render_video_page(vid, idx, is_audio=is_audio)
+    return await _render_video_page(vid, parsed_idx, is_audio=is_audio)
 
 
 async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
