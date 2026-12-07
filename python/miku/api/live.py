@@ -16,11 +16,13 @@ from enum import Enum
 
 import aiohttp
 import brotli
+from aiohttp_socks import ProxyConnector
 
 from .client import (
     HEADERS,
     Api,
     build_chrome_headers,
+    request_settings,
 )
 from .credential import Credential
 from .exceptions import ResponseCodeException
@@ -225,6 +227,17 @@ def _base_headers():
     return dict(HEADERS)
 
 
+def _build_live_connector(proxy_url: str | None) -> aiohttp.BaseConnector:
+    if not proxy_url:
+        return aiohttp.TCPConnector(limit=10)
+    lowered = proxy_url.lower()
+    if lowered.startswith("socks5h://"):
+        return ProxyConnector.from_url("socks5://" + proxy_url[len("socks5h://") :], rdns=True, limit=10)
+    if lowered.startswith("socks4a://"):
+        return ProxyConnector.from_url("socks4://" + proxy_url[len("socks4a://") :], rdns=True, limit=10)
+    return ProxyConnector.from_url(proxy_url, limit=10)
+
+
 class LiveDanmaku:
     """WebSocket realtime danmaku for a live room.
 
@@ -348,13 +361,15 @@ class LiveDanmaku:
         timeout = aiohttp.ClientTimeout(sock_connect=10.0, sock_read=15.0)
         ws_timeout = aiohttp.ClientWSTimeout(ws_receive=70.0, ws_close=10.0)
 
+        proxy_url = getattr(self.credential, "proxy", None) or request_settings.get_proxy() or None
         ok = False
         try:
-            self._connector = aiohttp.TCPConnector(limit=10)
+            self._connector = _build_live_connector(proxy_url)
             self._session = aiohttp.ClientSession(
                 connector=self._connector,
                 headers=head,
                 timeout=timeout,
+                trust_env=False,
             )
             for attempt in range(total_rounds):
                 for host in hosts:

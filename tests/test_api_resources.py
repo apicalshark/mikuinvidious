@@ -313,6 +313,79 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dm._coerce_uid("bad"), 0)
         self.assertEqual(dm._coerce_uid(None), 0)
 
+    async def test_connect_uses_global_proxy_and_normalizes_socks5h(self):
+        proxy_calls: list[tuple[str, dict]] = []
+
+        def make_proxy_connector(url, **kwargs):
+            proxy_calls.append((url, kwargs))
+            c = MagicMock()
+            c.close = AsyncMock()
+            return c
+
+        def make_session(*args, **kwargs):
+            self.assertIs(kwargs.get("trust_env"), False)
+            s = MagicMock()
+            s.close = AsyncMock()
+
+            async def ws_connect(uri, **kw):
+                ws = MagicMock()
+                ws.closed = False
+                ws.send_bytes = AsyncMock()
+                ws.close = AsyncMock()
+                ws.receive = AsyncMock(return_value=MagicMock(type=aiohttp.WSMsgType.CLOSE))
+                return ws
+
+            s.ws_connect = ws_connect
+            return s
+
+        fake_room = MagicMock()
+        fake_room.get_room_id = AsyncMock(return_value=999)
+        fake_room.get_danmu_info = AsyncMock(
+            return_value={
+                "token": "tok",
+                "host_list": [{"host": "h1.example.com", "wss_port": 443}],
+            }
+        )
+
+        prev_proxy = live.request_settings.get_proxy()
+        try:
+            live.request_settings.set_proxy("socks5://microwarp:1080")
+            dm = live.LiveDanmaku(123)
+            with (
+                patch.object(live, "LiveRoom", return_value=fake_room),
+                patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
+                patch("aiohttp.ClientSession", side_effect=make_session),
+            ):
+                await dm.connect()
+
+            live.request_settings.set_proxy("socks5h://microwarp:1080")
+            dm_h = live.LiveDanmaku(123)
+            with (
+                patch.object(live, "LiveRoom", return_value=fake_room),
+                patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
+                patch("aiohttp.ClientSession", side_effect=make_session),
+            ):
+                await dm_h.connect()
+
+            dm_cred = live.LiveDanmaku(123, credential=live.Credential(proxy="http://cred-proxy:8080"))
+            with (
+                patch.object(live, "LiveRoom", return_value=fake_room),
+                patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
+                patch("aiohttp.ClientSession", side_effect=make_session),
+            ):
+                await dm_cred.connect()
+        finally:
+            live.request_settings.set_proxy(prev_proxy)
+
+        self.assertEqual(
+            proxy_calls,
+            [
+                ("socks5://microwarp:1080", {"limit": 10}),
+                ("socks5://microwarp:1080", {"rdns": True, "limit": 10}),
+                ("http://cred-proxy:8080", {"limit": 10}),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
