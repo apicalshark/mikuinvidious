@@ -102,8 +102,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             await homepage.get_videos(bili_locale="en")
         locale_payload = json.loads(captured["params"]["x-bili-locale-json"])
         self.assertEqual(locale_payload, {"c_locale": {"language": "en"}, "always_translate": True})
-        device_payload = json.loads(captured["params"]["x-bili-device-req-json"])
-        self.assertEqual(device_payload["mobi_app"], "web_i")
+        self.assertNotIn("x-bili-device-req-json", captured["params"])
 
         captured.clear()
         with patch.object(homepage, "Api", FakeApi):
@@ -212,7 +211,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
                 json.loads(params["x-bili-locale-json"]),
                 {"c_locale": {"language": "en"}, "always_translate": True},
             )
-            self.assertEqual(json.loads(params["x-bili-device-req-json"])["spmid"], "333.788")
+            self.assertNotIn("x-bili-device-req-json", params)
 
         class FakeVideo:
             def __init__(self, *args, **kwargs):
@@ -287,7 +286,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             json.loads(captured_user_params["x-bili-locale-json"]),
             {"c_locale": {"language": "en"}, "always_translate": True},
         )
-        self.assertEqual(json.loads(captured_user_params["x-bili-device-req-json"])["spmid"], "333.1387")
+        self.assertEqual(captured_user_params["x-bili-device-req-json"], user._SPACE_DEVICE_REQ_JSON)
 
         mock_get_videos = AsyncMock(return_value={"list": {"vlist": [{"bvid": "BV1", "title": "Translated"}]}})
         mock_cache_set = AsyncMock()
@@ -360,6 +359,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             json.loads(captured["params"]["x-bili-locale-json"]),
             {"c_locale": {"language": "en"}, "always_translate": True},
         )
+        self.assertNotIn("x-bili-device-req-json", captured["params"])
         self.assertEqual(res["replies"][0]["content"]["message"], "Translated comment")
         self.assertEqual(res["replies"][0]["replies"][0]["content"]["message"], "Translated sub-comment")
 
@@ -427,6 +427,30 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         data = await resp.get_json()
         self.assertEqual(data[0]["text"], "Holy Land Pilgrimage")
         self.assertEqual(fake_v.seen_locale, "en")
+
+    async def test_get_danmaku_pb_fetches_segments_matching_duration(self):
+        requested_segments = []
+
+        class FakeResp:
+            status_code = 200
+            headers = {"content-type": "application/octet-stream"}
+            content = b"\x08\x01"
+
+        class FakeClient:
+            async def get(self, url, *, params=None, headers=None):
+                requested_segments.append(params["segment_index"])
+                return FakeResp()
+
+        v = video.Video(bvid="BV17x411w7KC")
+        v._info = {"duration": 780, "pages": [{"cid": 999, "duration": 780}]}
+        with (
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
+            patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
+        ):
+            segs = await v.get_danmaku_pb(0, bili_locale="en")
+        self.assertEqual(requested_segments, [1, 2, 3])
+        self.assertEqual(len(segs), 3)
 
 
 if __name__ == "__main__":

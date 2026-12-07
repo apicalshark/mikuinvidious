@@ -125,8 +125,11 @@ async def _danmaku_res_impl(vid, idx=0):
                         pass
                     return parsed
                 xml = await v.get_danmaku_xml(idx)
+                upstream_error = bool(getattr(v, "_danmaku_upstream_error", False))
                 if xml and isinstance(xml, str) and not _looks_like_html_text(xml):
                     return parse_danmaku(xml)
+                if not upstream_error:
+                    _danmaku_neg_cache.set(sf_key, True)
                 return []
             except Exception as e:
                 print(f"Danmaku error for {vid}:{idx} ({bili_locale}): {e}")

@@ -191,7 +191,7 @@ class User:
             "special_type": "",
             "index": 0,
         }
-        locale_params = build_bili_locale_params(bili_locale, spmid="333.1387")
+        locale_params = build_bili_locale_params(bili_locale)
         if locale_params:
             params.update(locale_params)
         params.update(_get_dm_img_params(fingerprint=True))

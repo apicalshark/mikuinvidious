@@ -26,11 +26,5 @@ async def get_videos(credential=None, *, bili_locale: str | None = None) -> dict
     )
     locale_params = build_bili_locale_params(bili_locale)
     if locale_params:
-        api.update_params(
-            web_location="1430650",
-            feed_version="V8",
-            homepage_ver="1",
-            ps=12,
-            **locale_params,
-        )
+        api.update_params(**locale_params)
     return await api.result

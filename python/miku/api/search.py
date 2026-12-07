@@ -304,7 +304,7 @@ async def search_by_type(  # noqa: C901 - faithful port of upstream param logic
         ),
         "web_location": "1430654",
     }
-    locale_params = build_bili_locale_params(bili_locale, spmid="333.337")
+    locale_params = build_bili_locale_params(bili_locale)
     if locale_params:
         params.update(locale_params)
     if search_type:

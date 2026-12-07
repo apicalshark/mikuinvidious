@@ -182,7 +182,7 @@ async def get_comments(
     # Cookies are deliberately omitted (send_cookies=False) so generated
     # device cookies don't trigger ~3-item risk-control truncation.
     headers = build_chrome_headers(origin=_MAIN_ORIGIN, referer=_MAIN_ORIGIN + "/")
-    locale_params = build_bili_locale_params(bili_locale, spmid="333.788")
+    locale_params = build_bili_locale_params(bili_locale)
     first_budget = max(0.0, deadline - time.monotonic()) if deadline is not None else None
     async with asyncio.timeout(first_budget):
         data = await _fetch_comment_page(
@@ -275,7 +275,7 @@ async def get_sub_comments(
         "ps": 20,
         "web_location": 333.788,
     }
-    locale_params = build_bili_locale_params(bili_locale, spmid="333.788")
+    locale_params = build_bili_locale_params(bili_locale)
     if locale_params:
         params.update(locale_params)
     headers = build_chrome_headers(origin=_MAIN_ORIGIN, referer=_MAIN_ORIGIN + "/")

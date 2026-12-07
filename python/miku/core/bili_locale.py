@@ -28,11 +28,6 @@ BILIBILI_LOCALE_URL_SEGMENTS: tuple[str, ...] = tuple(
     dict.fromkeys(seg for code, *_ in BILIBILI_LOCALES for seg in (code, code.lower()))
 )
 
-_BILI_DEVICE_REQ_JSON = json.dumps(
-    {"platform": "web", "device": "pc", "spmid": "333.1007", "mobi_app": "web_i"},
-    separators=(",", ":"),
-)
-
 
 def normalize_bili_locale(raw: str | None) -> str | None:
     if not isinstance(raw, str):
@@ -41,7 +36,7 @@ def normalize_bili_locale(raw: str | None) -> str | None:
     return entry[0] if entry else None
 
 
-def build_bili_locale_params(locale: str | None, *, spmid: str = "333.1007") -> dict[str, str]:
+def build_bili_locale_params(locale: str | None) -> dict[str, str]:
     if not isinstance(locale, str):
         return {}
     entry = _LOCALE_BY_LOWER.get(locale.strip().lower())
@@ -51,18 +46,9 @@ def build_bili_locale_params(locale: str | None, *, spmid: str = "333.1007") -> 
     c_locale: dict[str, str] = {"language": language}
     if script:
         c_locale["script"] = script
-    device_json = (
-        _BILI_DEVICE_REQ_JSON
-        if spmid == "333.1007"
-        else json.dumps(
-            {"platform": "web", "device": "pc", "spmid": spmid, "mobi_app": "web_i"},
-            separators=(",", ":"),
-        )
-    )
     return {
         "x-bili-locale-json": json.dumps(
             {"c_locale": c_locale, "always_translate": True},
             separators=(",", ":"),
         ),
-        "x-bili-device-req-json": device_json,
     }
