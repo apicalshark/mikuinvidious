@@ -299,3 +299,22 @@ class TestResolveB23Target(unittest.IsolatedAsyncioTestCase):
         evil_res = await resolve_b23_target("https://b23.tv/abc123", client=evil_client)
         self.assertEqual(evil_res["status"], "error")
         self.assertEqual(evil_res["error_code"], "invalid_redirect")
+
+    async def test_resolve_chained_b23_redirects(self):
+        hop1 = MagicMock()
+        hop1.status_code = 302
+        hop1.headers = {"Location": "https://b23.tv/hop2"}
+
+        hop2 = MagicMock()
+        hop2.status_code = 302
+        hop2.headers = {"Location": "https://www.bilibili.com/video/BV1xx411c7xx?spm_id_from=333.999"}
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get = AsyncMock(side_effect=[hop1, hop2])
+
+        res = await resolve_b23_target("https://b23.tv/hop1", client=mock_client)
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["type"], "video")
+        self.assertEqual(res["id"], "BV1xx411c7xx")
+        self.assertEqual(res["local_path"], "/video/BV1xx411c7xx")
+        self.assertEqual(mock_client.get.await_count, 2)

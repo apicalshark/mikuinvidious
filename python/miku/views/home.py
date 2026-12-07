@@ -118,6 +118,26 @@ async def home_view():
     return html
 
 
+async def render_b23_error_response(res: dict):
+    if res.get("status") == "ok" or res.get("error_code") in ("not_found", "invalid_input"):
+        abort(404)
+    err_desc = res.get("error") or "Failed to resolve the short link."
+    error_code = res.get("error_code")
+    upstream_status = res.get("upstream_status")
+    if error_code == "upstream_error" and upstream_status == 429:
+        status_code = 429
+    elif error_code == "upstream_error" and upstream_status in (403, 412):
+        status_code = 503
+    else:
+        status_code = 500
+    return await render_template_with_theme(
+        "error.html",
+        status="Resolution error",
+        desc=err_desc,
+        suggest="Please check your request and try again.",
+    ), status_code
+
+
 @app.route("/search")
 @rate_limit(**RATE_LIMITS["search"])
 async def search_view():
@@ -141,6 +161,7 @@ async def search_view():
         res = await resolve_b23_target(q)
         if res.get("status") == "ok" and res.get("local_path"):
             return redirect(res["local_path"])
+        return await render_b23_error_response(res)
 
     # 1. Video (BV/av)
     m = re.search(r"(BV[a-zA-Z0-9]{10}|av\d+)", q, re.I)
@@ -329,4 +350,5 @@ __all__ = [
     "static_licenses_view",
     "static_privacy_view",
     "resolve_b23_target",
+    "render_b23_error_response",
 ]

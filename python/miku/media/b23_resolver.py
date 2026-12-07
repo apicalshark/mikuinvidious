@@ -260,45 +260,62 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
 
             client = await shared.Network.get_async_client()
 
-        resp = await client.get(extracted, follow_redirects=False, timeout=10.0)
-        if resp.status_code not in (301, 302, 303, 307, 308):
-            code = "not_found" if resp.status_code in (200, 404) else "upstream_error"
-            return error_ret(
-                f"Failed to resolve shortlink: HTTP {resp.status_code}",
-                error_code=code,
-                upstream_status=resp.status_code,
-            )
+        current_url = extracted
+        location = ""
+        resp = None
+        max_hops = 5
 
-        location = resp.headers.get("Location")
-        if not location:
-            return error_ret(
-                "Redirect response missing Location header",
-                error_code="invalid_redirect",
-                upstream_status=resp.status_code,
-            )
-
-        loc_parsed = urlparse(location)
-        loc_host = (loc_parsed.hostname or "").lower()
-
-        # Strict SSRF verification on redirect destination
-        if loc_host:
-            if not (_is_valid_domain(loc_host, "bilibili.com") or _is_valid_domain(loc_host, "b23.tv")):
+        for _ in range(max_hops):
+            resp = await client.get(current_url, follow_redirects=False, timeout=10.0)
+            if resp.status_code not in (301, 302, 303, 307, 308):
+                code = "not_found" if resp.status_code in (200, 404) else "upstream_error"
                 return error_ret(
-                    f"Invalid or unsafe redirect destination: {loc_host}",
+                    f"Failed to resolve shortlink: HTTP {resp.status_code}",
+                    error_code=code,
+                    upstream_status=resp.status_code,
+                )
+
+            location = resp.headers.get("Location") or ""
+            if not location:
+                return error_ret(
+                    "Redirect response missing Location header",
                     error_code="invalid_redirect",
                     upstream_status=resp.status_code,
                 )
-        elif not location.startswith("/"):
-            return error_ret(
-                f"Invalid redirect destination: {location}",
-                error_code="invalid_redirect",
-                upstream_status=resp.status_code,
-            )
 
-        if location.startswith("//"):
-            location = f"https:{location}"
-        elif not loc_host and location.startswith("/"):
-            location = f"https://www.bilibili.com{location}"
+            loc_parsed = urlparse(location)
+            loc_host = (loc_parsed.hostname or "").lower()
+
+            if loc_host:
+                if not (_is_valid_domain(loc_host, "bilibili.com") or _is_valid_domain(loc_host, "b23.tv")):
+                    return error_ret(
+                        f"Invalid or unsafe redirect destination: {loc_host}",
+                        error_code="invalid_redirect",
+                        upstream_status=resp.status_code,
+                    )
+            elif not location.startswith("/"):
+                return error_ret(
+                    f"Invalid redirect destination: {location}",
+                    error_code="invalid_redirect",
+                    upstream_status=resp.status_code,
+                )
+
+            if location.startswith("//"):
+                location = f"https:{location}"
+            elif not loc_host and location.startswith("/"):
+                location = f"https://www.bilibili.com{location}"
+
+            resolved_host = (urlparse(location).hostname or "").lower()
+            if _is_valid_domain(resolved_host, "b23.tv"):
+                current_url = location
+                continue
+            break
+        else:
+            return error_ret(
+                "Too many redirects resolving b23.tv shortlink",
+                error_code="invalid_redirect",
+                upstream_status=resp.status_code if resp else None,
+            )
 
         cleaned = clean_bilibili_url(location)
         return {
