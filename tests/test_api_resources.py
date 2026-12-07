@@ -374,6 +374,21 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
                 patch("aiohttp.ClientSession", side_effect=make_session),
             ):
                 await dm_cred.connect()
+
+            for raw_proxy in (
+                "socks5://microwarp",
+                "socks5://microwarp:9050",
+                "socks5h://user:pass@microwarp",
+                "socks5://[::1]",
+            ):
+                live.request_settings.set_proxy(raw_proxy)
+                dm_case = live.LiveDanmaku(123)
+                with (
+                    patch.object(live, "LiveRoom", return_value=fake_room),
+                    patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
+                    patch("aiohttp.ClientSession", side_effect=make_session),
+                ):
+                    await dm_case.connect()
         finally:
             live.request_settings.set_proxy(prev_proxy)
 
@@ -383,6 +398,10 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
                 ("socks5://microwarp:1080", {"limit": 10}),
                 ("socks5://microwarp:1080", {"rdns": True, "limit": 10}),
                 ("http://cred-proxy:8080", {"limit": 10}),
+                ("socks5://microwarp:1080", {"limit": 10}),
+                ("socks5://microwarp:9050", {"limit": 10}),
+                ("socks5://user:pass@microwarp:1080", {"rdns": True, "limit": 10}),
+                ("socks5://[::1]:1080", {"limit": 10}),
             ],
         )
 

@@ -13,6 +13,7 @@ import json
 import logging
 import struct
 from enum import Enum
+from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
 import brotli
@@ -227,15 +228,33 @@ def _base_headers():
     return dict(HEADERS)
 
 
+def _normalize_live_proxy_url(proxy_url: str) -> tuple[str, bool]:
+    parsed = urlsplit(proxy_url)
+    scheme = parsed.scheme.lower()
+    rdns = False
+    if scheme == "socks5h":
+        scheme = "socks5"
+        rdns = True
+    elif scheme == "socks4a":
+        scheme = "socks4"
+        rdns = True
+
+    netloc = parsed.netloc
+    if scheme in ("socks5", "socks4") and parsed.hostname and parsed.port is None:
+        userinfo, sep, hostport = netloc.rpartition("@")
+        host = hostport.rstrip(":") if not hostport.endswith("]") else hostport
+        netloc = f"{userinfo}{sep}{host}:1080"
+
+    return urlunsplit((scheme, netloc, parsed.path, parsed.query, parsed.fragment)), rdns
+
+
 def _build_live_connector(proxy_url: str | None) -> aiohttp.BaseConnector:
     if not proxy_url:
         return aiohttp.TCPConnector(limit=10)
-    lowered = proxy_url.lower()
-    if lowered.startswith("socks5h://"):
-        return ProxyConnector.from_url("socks5://" + proxy_url[len("socks5h://") :], rdns=True, limit=10)
-    if lowered.startswith("socks4a://"):
-        return ProxyConnector.from_url("socks4://" + proxy_url[len("socks4a://") :], rdns=True, limit=10)
-    return ProxyConnector.from_url(proxy_url, limit=10)
+    normalized, rdns = _normalize_live_proxy_url(proxy_url)
+    if rdns:
+        return ProxyConnector.from_url(normalized, rdns=True, limit=10)
+    return ProxyConnector.from_url(normalized, limit=10)
 
 
 class LiveDanmaku:
