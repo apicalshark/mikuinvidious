@@ -14,23 +14,6 @@ import miku.views.video as views_video
 from miku.api.exceptions import ResponseCodeException
 
 
-class ZoneRouteValidationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_invalid_zone_id_returns_404(self):
-        client = miku.app.app.test_client()
-        for url in ("/vv/abc", "/vv/0", "/vv/-1", "/vv/²"):
-            with self.subTest(url=url):
-                resp = await client.get(url)
-                self.assertEqual(resp.status_code, 404)
-
-    async def test_zone_empty_archives_returns_404_and_invalid_page_defaults_to_1(self):
-        mock_zone = AsyncMock(return_value={"archives": [], "page": {"num": 1, "size": 10, "count": 0}})
-        client = miku.app.app.test_client()
-        with patch.object(views_home.video_zone, "get_zone_new_videos", mock_zone):
-            resp = await client.get("/vv/999999?i=abc")
-        self.assertEqual(resp.status_code, 404)
-        mock_zone.assert_awaited_once_with(999999, 1)
-
-
 class SpaceAndAuthorValidationTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_mid_returns_404_across_space_and_author_routes(self):
         client = miku.app.app.test_client()

@@ -236,5 +236,5 @@ graph TD
 - **`miku/api/comment.py`**: Video and article discussion threads.
 - **`miku/api/audio.py`**: Music tracks and audio playlists.
 - **`miku/api/article.py` & `miku/api/opus.py`**: Text articles and dynamic opus posts.
-- **`miku/api/homepage.py` & `miku/api/video_zone.py`**: Trending home feeds and sub-channel feeds.
+- **`miku/api/homepage.py`**: Trending home feeds.
 - **`miku/api/exceptions.py`**: Structured upstream exception hierarchy.

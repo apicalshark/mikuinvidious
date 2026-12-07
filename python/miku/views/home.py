@@ -8,11 +8,11 @@ from urllib.parse import urlparse
 from quart import Response, abort, jsonify, redirect, request, url_for
 
 import miku.media.transformers as transformers
-from miku.api import ResponseCodeException, homepage, search, video_zone
+from miku.api import ResponseCodeException, homepage, search
 from miku.api.exceptions import NetworkException, is_risk_error
 from miku.core.config import load_privacy_paragraphs
 from miku.core.csrf import csrf_protect
-from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
+from miku.core.rate_limit import RATE_LIMITS, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.b23_resolver import extract_b23_or_bili_url, resolve_b23_target
 from miku.state import (
@@ -97,35 +97,6 @@ async def home_view():
             headers={"X-Cache": "STALE" if cache_hit == "STALE" else ("HIT" if cache_hit else "MISS")},
         )
     return html
-
-
-@app.route("/vv/<zid>")
-@app.route("/vv/<zid>/")
-@rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("zone"))
-async def zone_id_view(zid):
-    if not (1 <= len(zid) <= 10 and zid.isascii() and zid.isdigit() and int(zid) > 0):
-        return await render_template_with_theme(
-            "error.html",
-            status="Zone not found",
-            desc="Invalid zone ID.",
-            suggest="Please check the zone URL and try again.",
-        ), 404
-    try:
-        pn = max(int(request.args.get("i") or 1), 1)
-    except TypeError, ValueError:
-        pn = 1
-    try:
-        info = await video_zone.get_zone_new_videos(int(zid), pn)
-    except Exception:
-        info = None
-    if not isinstance(info, dict) or not info.get("archives"):
-        return await render_template_with_theme(
-            "error.html",
-            status="Zone not found",
-            desc="No videos found in this zone.",
-            suggest="Please check the zone URL or page number and try again.",
-        ), 404
-    return await render_template_with_theme("zone.html", info=info)
 
 
 @app.route("/search")
@@ -327,7 +298,6 @@ async def api_convert():
 
 __all__ = [
     "home_view",
-    "zone_id_view",
     "search_view",
     "convert_view",
     "api_convert",

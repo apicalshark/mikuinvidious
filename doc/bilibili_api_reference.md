@@ -37,7 +37,7 @@ This document catalogs the Bilibili API endpoints, parameters, and cryptographic
 - `GET https://api.bilibili.com/x/web-interface/wbi/search/type` — Category search (WBI signed).
 - `GET https://api.bilibili.com/x/v2/reply/main` — Video and article comment threads.
 
-### Audio, Articles & Feeds (`api/audio.py`, `api/article.py`, `api/opus.py`, `api/homepage.py`, `api/video_zone.py`)
+### Audio, Articles & Feeds (`api/audio.py`, `api/article.py`, `api/opus.py`, `api/homepage.py`)
 - `GET https://www.bilibili.com/audio/music-service-c/web/song/info` — Song metadata.
 - `GET https://www.bilibili.com/audio/music-service-c/web/url` — Audio track stream URL.
 - `GET https://www.bilibili.com/audio/music-service-c/web/menu/info` — Playlist metadata.
@@ -45,7 +45,6 @@ This document catalogs the Bilibili API endpoints, parameters, and cryptographic
 - `GET https://api.bilibili.com/x/article/viewinfo` — Supplementary article metadata (stats: likes, coins, favorites; fallback title). The article body itself is parsed directly from public web HTML by `miku/views/space.py`.
 - `GET https://api.bilibili.com/x/polymer/web-dynamic/v1/opus/detail` — Opus post content.
 - `GET https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd` — Homepage recommendations (WBI signed).
-- `GET https://api.bilibili.com/x/web-interface/dynamic/region` — Sub-zone dynamic feed.
 
 ---
 

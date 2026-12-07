@@ -714,7 +714,6 @@ class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
                 "/space/12345/json",
                 "/author/12345",
                 "/audio/au12345",
-                "/vv/1",
                 "/proxy/download/BV1xx411c7mD/0/80",
             ):
                 with self.subTest(path=path):

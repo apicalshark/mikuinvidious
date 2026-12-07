@@ -337,31 +337,6 @@ class PaginationVisibilityTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("?i=3", html)
             self.assertIn("?i=1", html)
 
-    async def test_zone_pagination_visibility(self):
-        import miku.ui.filters as filters  # noqa: F401
-
-        # Page 2 of 3 (count=25, size=10) -> Next page (?i=3) must exist
-        async with app.test_request_context("/vv/1?i=2"):
-            info = {
-                "archives": [
-                    {
-                        "tid": 1,
-                        "bvid": f"BV{i}",
-                        "title": f"Video {i}",
-                        "pic": "",
-                        "duration": "3:00",
-                        "owner": {"name": "Owner"},
-                        "stat": {"view": 10},
-                        "pubdate": 1600000000,
-                    }
-                    for i in range(10)
-                ],
-                "page": {"count": 25, "num": 2, "size": 10},
-            }
-            html = await render_template_with_theme("zone.html", info=info)
-            self.assertIn("?i=3", html)
-            self.assertIn("?i=1", html)
-
 
 class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):

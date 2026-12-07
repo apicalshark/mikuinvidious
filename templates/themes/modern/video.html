@@ -99,8 +99,9 @@
                         {% endif %}
                         <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5 pt-1 md:pt-0">
                             <i class="icon ion-ios-pricetag text-on-surface-variant/60"></i>
-                            <a href="/vv/{{ vinfo['tid'] }}"
-                               class="hover:text-primary transition-colors text-xs font-medium">{{ vinfo['tname'] }}</a>
+                            {% if vinfo.get("tname") %}
+                                <span class="text-on-surface-variant text-xs font-medium">{{ vinfo['tname'] }}</span>
+                            {% endif %}
                             {% for t in (vtags|default([]))[:10] %}
                                 {% if t.get("tag_name") %}
                                     <a href="/search?q={{ t['tag_name']|urlencode }}"
