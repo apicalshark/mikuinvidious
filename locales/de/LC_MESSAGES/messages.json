@@ -261,7 +261,6 @@
   "View JavaScript licenses": "JavaScript-Lizenzen ansehen",
   "Volume": "Lautstärke",
   "Watch on Bilibili": "Auf Bilibili ansehen",
-  "Zone": "Zone",
   "__plural": {
     "nplurals": 2,
     "order": [
@@ -270,7 +269,6 @@
     ]
   },
   "after the instance domain +": "nach der Instanz-Domain +",
-  "plays": "Aufrufe",
   "points": "Punkte",
   "reads": "Aufrufe",
   "resources": "Ressourcen",

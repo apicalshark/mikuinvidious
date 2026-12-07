@@ -262,7 +262,6 @@
   "View JavaScript licenses": "Переглянути ліцензії JavaScript",
   "Volume": "Гучність",
   "Watch on Bilibili": "Дивитися на Bilibili",
-  "Zone": "Зона",
   "__plural": {
     "nplurals": 3,
     "order": [
@@ -272,7 +271,6 @@
     ]
   },
   "after the instance domain +": "після домену екземпляра +",
-  "plays": "переглядів",
   "points": "балів",
   "reads": "прочитань",
   "resources": "ресурсів",

@@ -16,6 +16,8 @@ import sys
 from enum import Enum
 from urllib.parse import quote, urlsplit
 
+from miku.core.bili_locale import build_bili_locale_params
+
 from .client import (
     Api,
     _has_usable_cookies,
@@ -269,6 +271,7 @@ async def search_by_type(  # noqa: C901 - faithful port of upstream param logic
     time_end: str | None = None,
     page: int = 1,
     page_size: int = 42,
+    bili_locale: str | None = None,
 ) -> dict:
     """
     Search with zone, type, video duration and other filters, returning the raw dict
@@ -281,7 +284,7 @@ async def search_by_type(  # noqa: C901 - faithful port of upstream param logic
         search_type      (SearchObjectType | None, optional): search type
         order_type       (OrderUser | OrderLiveRoom | OrderArticle | OrderVideo | None, optional): sort order  # noqa: E501
         time_range       (int, optional): duration filter in minutes, auto-mapped to a range bucket, video search only  # noqa: E501
-        video_zone_type  (int | None, optional): zone filter, tid value (see video_zone module)
+        video_zone_type  (int | None, optional): zone filter, tid value
         order_sort       (int | None, optional): user sort direction, 0 descending (default), 1 ascending
         category_id      (CategoryTypeArticle | CategoryTypePhoto | int | None, optional): article/photo category filter  # noqa: E501
         time_start       (str, optional): start date filter, use with time_end, format: "YYYY-MM-DD"
@@ -301,6 +304,9 @@ async def search_by_type(  # noqa: C901 - faithful port of upstream param logic
         ),
         "web_location": "1430654",
     }
+    locale_params = build_bili_locale_params(bili_locale)
+    if locale_params:
+        params.update(locale_params)
     if search_type:
         params["search_type"] = search_type.value
     else:

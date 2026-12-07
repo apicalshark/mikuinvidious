@@ -106,6 +106,15 @@ app_key = 'android64'
 ip_region = 'CN'
 legal_region = 'CN'
 
+# Enable Bilibili server-side content translation (bili_locale preference & API translation).
+# Also settable via BILI_LOCALE_ENABLED env (default: true).
+locale_enabled = true
+
+# Default Bilibili content translation locale when visitors have not chosen one
+# (e.g., 'zh-Hant', 'en', 'ja'; empty '' = off / original).
+# Also settable via BILI_DEFAULT_LOCALE env (default: '').
+default_locale = ''
+
 [dash]
 # DASH CDN mirror synthesis preset (also DASH_CDN_REGION env):
 #    - 'overseas_hk_tw': Overseas global + HK/TW mirrors in Tier 1, mainland in Tier 2 (default)

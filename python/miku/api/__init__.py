@@ -8,7 +8,7 @@ symbols used by the MikuInvidious application under the ``bilibili_api``
 compatible names where practical.
 """
 
-from . import article, audio, bangumi, comment, homepage, live, live_area, opus, search, user, video, video_zone
+from . import article, audio, bangumi, comment, homepage, live, live_area, opus, search, user, video
 from .client import (
     HEADERS,
     Api,
@@ -35,7 +35,6 @@ __all__ = [
     "search",
     "user",
     "video",
-    "video_zone",
     "bangumi",
     "Api",
     "HEADERS",

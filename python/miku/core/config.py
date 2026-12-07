@@ -188,6 +188,8 @@ def get_default_config() -> dict[str, Any]:
             "app_key": os.environ.get("BILI_APP_KEY", "android64"),
             "ip_region": os.environ.get("BILI_IP_REGION", "CN"),
             "legal_region": os.environ.get("BILI_LEGAL_REGION", "CN"),
+            "locale_enabled": os.environ.get("BILI_LOCALE_ENABLED", "true").strip().lower() == "true",
+            "default_locale": os.environ.get("BILI_DEFAULT_LOCALE", "").strip(),
         },
         "redis": {
             "host": os.environ.get("REDIS_HOST", "localhost"),
@@ -261,6 +263,13 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
         conf["display"]["default_accent"] = os.environ["DEFAULT_ACCENT_COLOR"]
     elif "DEFAULT_ACCENT" in os.environ:
         conf["display"]["default_accent"] = os.environ["DEFAULT_ACCENT"]
+
+    if not isinstance(conf.get("bili"), dict):
+        conf["bili"] = {}
+    if "BILI_LOCALE_ENABLED" in os.environ:
+        conf["bili"]["locale_enabled"] = os.environ["BILI_LOCALE_ENABLED"].strip().lower() == "true"
+    if "BILI_DEFAULT_LOCALE" in os.environ:
+        conf["bili"]["default_locale"] = os.environ["BILI_DEFAULT_LOCALE"].strip()
 
     if not isinstance(conf.get("privacy"), dict):
         conf["privacy"] = {}

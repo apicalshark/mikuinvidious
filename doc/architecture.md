@@ -184,6 +184,7 @@ graph TD
 - **`python/main.py`**: Granian ASGI production launcher pinned to 1 worker for in-memory download consistency.
 - **`miku/state.py`**: Shared singleton runtime state (`appredis`, HTTPX client, template renderer).
 - **`miku/core/config.py` & `miku/core/app.py`**: Configuration loading, Quart defaults/timeouts, and app factory helpers.
+- **`miku/core/bili_locale.py`**: Canonical Bilibili overseas locale registry and `x-bili-locale-json` API parameter builders.
 - **`miku/services/concurrency.py`**: Cancellation-safe generic `Singleflight[T]` preventing duplicate in-flight requests and thundering herds.
 - **`miku/api/bvid.py`**: Canonical BVID/AVID converter supporting both integer and string IDs.
 - **`miku/core/csrf.py`**: Token generation, validation, and session binding for mutating requests.
@@ -193,7 +194,7 @@ graph TD
 ### Views & Presentation Layer
 
 - **`miku.views`**: Non-wildcard re-export facade with PEP 562 dynamic attribute resolution.
-- **`miku/views/home.py`**: Index feed, search endpoints, zone categories, `/licenses`, `/privacy`, and `/convert` B23 resolution.
+- **`miku/views/home.py`**: Index feed, overseas locale redirects, search endpoints, `/licenses`, `/privacy`, and `/convert` B23 resolution.
 - **`miku/views/video.py`**: Video metadata rendering, multi-part page lists, related content, and inline player components.
 - **`miku/views/space.py`**: User space profiles, video archives, JSON feeds (`/space/<mid>/json`), and article views.
 - **`miku/views/bangumi.py`**: Anime, movies, and documentary seasons, episode indexing, and Nyaa.si torrent integration.
@@ -236,5 +237,5 @@ graph TD
 - **`miku/api/comment.py`**: Video and article discussion threads.
 - **`miku/api/audio.py`**: Music tracks and audio playlists.
 - **`miku/api/article.py` & `miku/api/opus.py`**: Text articles and dynamic opus posts.
-- **`miku/api/homepage.py` & `miku/api/video_zone.py`**: Trending home feeds and sub-channel feeds.
+- **`miku/api/homepage.py`**: Trending home feeds.
 - **`miku/api/exceptions.py`**: Structured upstream exception hierarchy.

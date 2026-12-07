@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-04 01:44+0800\n"
+"POT-Creation-Date: 2026-12-07 16:35+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_TW\n"
@@ -251,7 +251,7 @@ msgstr "次閱讀"
 #: templates/themes/modern/search.html:67
 #: templates/themes/modern/search_article.html:85
 #: templates/themes/modern/search_user.html:58
-#: templates/themes/modern/space.html:158 templates/themes/modern/zone.html:75
+#: templates/themes/modern/space.html:158
 msgid "Previous page"
 msgstr "上一頁"
 
@@ -261,7 +261,7 @@ msgstr "上一頁"
 #: templates/themes/modern/search.html:73
 #: templates/themes/modern/search_article.html:91
 #: templates/themes/modern/search_user.html:64
-#: templates/themes/modern/space.html:164 templates/themes/modern/zone.html:81
+#: templates/themes/modern/space.html:164
 msgid "Next page"
 msgstr "下一頁"
 
@@ -472,7 +472,7 @@ msgid ""
 "the source code link below."
 msgstr "請檢查您的請求。如果您認為這是網站問題，請聯繫管理員。如果您是管理員，請考慮透過下面的程式碼連結回報。"
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:241
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
 msgid "Back to home"
 msgstr "返回首頁"
 
@@ -519,17 +519,17 @@ msgid "suffix."
 msgstr "後綴。"
 
 #: templates/themes/modern/components/m3_components.html:127
-#: templates/themes/modern/video.html:143 templates/themes/modern/zone.html:49
+#: templates/themes/modern/video.html:144
 msgid "Watch on Bilibili"
 msgstr "在嗶哩嗶哩上觀看"
 
 #: templates/themes/modern/components/m3_components.html:135
-#: templates/themes/modern/video.html:75 templates/themes/modern/zone.html:54
+#: templates/themes/modern/video.html:75
 msgid "Audio mode"
 msgstr "音訊模式"
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:429
+#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:430
 msgid "views"
 msgstr "播放次數"
 
@@ -670,10 +670,6 @@ msgstr "換個關鍵字試試？"
 msgid "watching"
 msgstr "人觀看"
 
-#: templates/themes/modern/zone.html:63
-msgid "plays"
-msgstr "播放次數"
-
 #: templates/themes/modern/search_article.html:23
 msgid "Most likes"
 msgstr "最多按讚"
@@ -745,43 +741,43 @@ msgstr "分享"
 #: static/themes/modern/js/download.js:276
 #: static/themes/modern/js/download.js:290
 #: static/themes/modern/js/download.js:446
-#: static/themes/modern/js/download.js:916
-#: templates/themes/modern/video.html:169
+#: static/themes/modern/js/download.js:917
+#: templates/themes/modern/video.html:170
 msgid "Download"
 msgstr "下載"
 
 #: static/themes/modern/js/comments.js:125
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:192
+#: templates/themes/modern/video.html:193
 msgid "Comments"
 msgstr "留言"
 
-#: templates/themes/modern/video.html:231
+#: templates/themes/modern/video.html:232
 msgid "Loading comments..."
 msgstr "正在載入留言..."
 
-#: templates/themes/modern/video.html:251
-#: templates/themes/modern/video.html:254
+#: templates/themes/modern/video.html:252
+#: templates/themes/modern/video.html:255
 msgid "Live chat"
 msgstr "即時聊天"
 
-#: templates/themes/modern/video.html:263
+#: templates/themes/modern/video.html:264
 msgid "Connecting to chat..."
 msgstr "正在連線至聊天室..."
 
-#: templates/themes/modern/video.html:287
-#: templates/themes/modern/video.html:307
-#: templates/themes/modern/video.html:309
+#: templates/themes/modern/video.html:288
+#: templates/themes/modern/video.html:308
+#: templates/themes/modern/video.html:310
 msgid "Episodes"
 msgstr "選集"
 
-#: templates/themes/modern/video.html:316
-#: templates/themes/modern/video.html:364
+#: templates/themes/modern/video.html:317
+#: templates/themes/modern/video.html:365
 msgid "Autoplay next"
 msgstr "自動連播"
 
-#: static/themes/modern/js/download.js:749
-#: templates/themes/modern/video.html:408
+#: static/themes/modern/js/download.js:750
+#: templates/themes/modern/video.html:409
 msgid "Recommended"
 msgstr "推薦影片"
 
@@ -811,8 +807,8 @@ msgstr "載入失敗"
 msgid "Video mode"
 msgstr "影片模式"
 
-#: static/themes/modern/js/download.js:926
-#: templates/themes/modern/video.html:169
+#: static/themes/modern/js/download.js:927
+#: templates/themes/modern/video.html:170
 msgid "Download audio"
 msgstr "下載音訊"
 
@@ -826,10 +822,6 @@ msgstr[0] "%(count)s 則回覆"
 #: templates/themes/modern/components/meta_part.html:29
 msgid "No comments yet or failed to load"
 msgstr "尚無留言或留言載入失敗"
-
-#: templates/themes/modern/zone.html:3
-msgid "Zone"
-msgstr "分區"
 
 #: templates/themes/modern/components/meta_part.html:27
 msgid "Comments are closed by the uploader."
@@ -880,7 +872,7 @@ msgstr "磁力連結"
 msgid "No collection resources found"
 msgstr "找不到合輯資源"
 
-#: static/themes/modern/js/download.js:926
+#: static/themes/modern/js/download.js:927
 msgid "Download video"
 msgstr "下載影片"
 
@@ -900,40 +892,40 @@ msgstr "若下載沒有自動開始，請點擊這裡重試"
 msgid "Cancel"
 msgstr "取消"
 
-#: static/themes/modern/js/download.js:1041
+#: static/themes/modern/js/download.js:1042
 msgid "Queued... (server download slots are limited)"
 msgstr "排隊中...（伺服器同時下載數有限）"
 
-#: static/themes/modern/js/download.js:1068
+#: static/themes/modern/js/download.js:1069
 msgid "Muxing... (merging audio and video, please wait)"
 msgstr "混流中...（正在合併音訊與視訊，請稍候）"
 
-#: static/themes/modern/js/download.js:1073
+#: static/themes/modern/js/download.js:1074
 msgid "Done, download started in browser"
 msgstr "完成，瀏覽器已開始下載"
 
-#: static/themes/modern/js/download.js:1076
+#: static/themes/modern/js/download.js:1077
 msgid "Cancelled"
 msgstr "已取消"
 
-#: static/themes/modern/js/download.js:1080
+#: static/themes/modern/js/download.js:1081
 #, python-format
 msgid "Download failed: %(error)s"
 msgstr "下載失敗：%(error)s"
 
-#: static/themes/modern/js/download.js:1081
+#: static/themes/modern/js/download.js:1082
 msgid "Download failed"
 msgstr "下載失敗"
 
-#: static/themes/modern/js/download.js:1145
+#: static/themes/modern/js/download.js:1146
 msgid "Task expired, please download again"
 msgstr "任務已過期，請重新下載"
 
-#: static/themes/modern/js/download.js:1163
+#: static/themes/modern/js/download.js:1164
 msgid "Lost connection to the server, please retry"
 msgstr "與伺服器連線中斷，請重試"
 
-#: static/themes/modern/js/download.js:1329
+#: static/themes/modern/js/download.js:1331
 msgid "Creating download task..."
 msgstr "正在建立下載任務..."
 
@@ -945,12 +937,12 @@ msgstr "直播流已結束"
 msgid "Live stream has ended"
 msgstr "直播已結束"
 
-#: static/themes/modern/js/player.js:1826
+#: static/themes/modern/js/player.js:1831
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "自動 (%(height)sp)"
 
-#: static/themes/modern/js/player.js:1880
+#: static/themes/modern/js/player.js:1885
 msgid "Auto"
 msgstr "自動"
 
@@ -1008,9 +1000,9 @@ msgstr "熱門"
 msgid "Search videos..."
 msgstr "搜尋影片..."
 
-#: templates/themes/modern/video.html:298
-#: templates/themes/modern/video.html:350
-#: templates/themes/modern/video.html:355
+#: templates/themes/modern/video.html:299
+#: templates/themes/modern/video.html:351
+#: templates/themes/modern/video.html:356
 msgid "Collection"
 msgstr "合集"
 
@@ -1107,7 +1099,7 @@ msgstr "\\\"字幕\\\""
 
 #: static/themes/modern/js/download.js:150
 #: static/themes/modern/js/download.js:233
-#: static/themes/modern/js/download.js:888
+#: static/themes/modern/js/download.js:889
 msgid "Video"
 msgstr "影片"
 
@@ -1137,56 +1129,56 @@ msgstr "返回"
 msgid "No downloadable formats available"
 msgstr "無可用的下載格式"
 
-#: static/themes/modern/js/download.js:1045
+#: static/themes/modern/js/download.js:1046
 msgid "Resolving stream info..."
 msgstr "正在解析串流資訊..."
 
-#: static/themes/modern/js/download.js:1054
-#: static/themes/modern/js/download.js:1057
+#: static/themes/modern/js/download.js:1055
+#: static/themes/modern/js/download.js:1058
 msgid "Downloading..."
 msgstr "正在下載..."
 
-#: static/themes/modern/js/download.js:1064
+#: static/themes/modern/js/download.js:1065
 msgid "Remuxing audio, please wait..."
 msgstr "正在封裝音訊，請稍候..."
 
-#: static/themes/modern/js/download.js:1110
-#: static/themes/modern/js/download.js:1326
+#: static/themes/modern/js/download.js:1111
+#: static/themes/modern/js/download.js:1328
 #, python-format
 msgid "Selected: %(format)s"
 msgstr "已選：%(format)s"
 
 #: static/themes/modern/js/download.js:374
-#: static/themes/modern/js/download.js:802
+#: static/themes/modern/js/download.js:803
 msgid "Video track"
 msgstr "視訊軌"
 
 #: static/themes/modern/js/download.js:379
-#: static/themes/modern/js/download.js:803
+#: static/themes/modern/js/download.js:804
 msgid "Audio track"
 msgstr "音訊軌"
 
-#: static/themes/modern/js/download.js:839
+#: static/themes/modern/js/download.js:840
 msgid "No video (audio only)"
 msgstr "不含視訊（僅下載音訊）"
 
-#: static/themes/modern/js/download.js:863
+#: static/themes/modern/js/download.js:864
 msgid "No audio (video only)"
 msgstr "不含音訊（僅下載畫面）"
 
-#: static/themes/modern/js/download.js:648
+#: static/themes/modern/js/download.js:649
 msgid "Select at least a video or audio track"
 msgstr "請至少選擇一個視訊軌或音訊軌"
 
-#: static/themes/modern/js/download.js:670
+#: static/themes/modern/js/download.js:671
 msgid "Audio only"
 msgstr "僅音訊"
 
-#: static/themes/modern/js/download.js:679
+#: static/themes/modern/js/download.js:680
 msgid "Video only (silent)"
 msgstr "純視訊（無聲）"
 
-#: static/themes/modern/js/download.js:1066
+#: static/themes/modern/js/download.js:1067
 msgid "Remuxing video, please wait..."
 msgstr "正在封裝視訊，請稍候..."
 
@@ -1231,6 +1223,18 @@ msgstr "使用影片標題作為檔名"
 #: static/themes/modern/js/player.js:783
 msgid "Retry"
 msgstr "重試"
+
+#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+msgid "Bilibili content translation"
+msgstr "Bilibili 內容翻譯語系"
+
+#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+msgid "Off (Original)"
+msgstr "關閉（原文）"
+
+#: templates/themes/modern/pref.html:239
+msgid "Request Bilibili's translated titles and descriptions"
+msgstr "向 Bilibili 請求影片標題、簡介與分集翻譯"
 
 #~ msgid "Personalization settings"
 #~ msgstr "個性化設置"
@@ -1333,3 +1337,12 @@ msgstr "重試"
 
 #~ msgid "and"
 #~ msgstr "和"
+
+#~ msgid "plays"
+#~ msgstr "播放次數"
+
+#~ msgid "Zone"
+#~ msgstr "分區"
+
+#~ msgid "Request Bilibili's translated titles on the homepage feed"
+#~ msgstr "向 Bilibili 請求首頁推薦影片的翻譯標題"

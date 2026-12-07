@@ -101,3 +101,95 @@ def danmaku_xml_conv(domtree):
 def danmaku_elem_conv(d):
     text = d.firstChild.data if d.firstChild and d.firstChild.data else None
     return _danmaku_entry(d.getAttribute("p"), text)
+
+
+def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
+    val = 0
+    shift = 0
+    n = len(buf)
+    while pos < n:
+        b = buf[pos]
+        pos += 1
+        val |= (b & 0x7F) << shift
+        if not (b & 0x80):
+            return val, pos
+        shift += 7
+        if shift > 63:
+            raise ValueError("Malformed varint")
+    raise ValueError("Truncated varint")
+
+
+def _skip_field(buf: bytes, pos: int, wire_type: int) -> int:
+    n = len(buf)
+    if wire_type == 0:
+        _, pos = _read_varint(buf, pos)
+        return pos
+    if wire_type == 1:
+        if pos + 8 > n:
+            raise ValueError("Truncated 64-bit field")
+        return pos + 8
+    if wire_type == 2:
+        length, pos = _read_varint(buf, pos)
+        if pos + length > n:
+            raise ValueError("Truncated length-delimited field")
+        return pos + length
+    if wire_type == 5:
+        if pos + 4 > n:
+            raise ValueError("Truncated 32-bit field")
+        return pos + 4
+    raise ValueError(f"Unsupported wire type {wire_type}")
+
+
+def _decode_danmaku_elem(buf: bytes) -> dict:
+    pos = 0
+    n = len(buf)
+    progress = 0
+    mode = 1
+    fontsize = 25
+    color = 0xFFFFFF
+    content = ""
+    while pos < n:
+        tag, pos = _read_varint(buf, pos)
+        field_num = tag >> 3
+        wire_type = tag & 0x07
+        if field_num == 2 and wire_type == 0:
+            progress, pos = _read_varint(buf, pos)
+        elif field_num == 3 and wire_type == 0:
+            mode, pos = _read_varint(buf, pos)
+        elif field_num == 4 and wire_type == 0:
+            fontsize, pos = _read_varint(buf, pos)
+        elif field_num == 5 and wire_type == 0:
+            color, pos = _read_varint(buf, pos)
+        elif field_num == 7 and wire_type == 2:
+            length, pos = _read_varint(buf, pos)
+            if pos + length > n:
+                raise ValueError("Truncated danmaku content")
+            content = buf[pos : pos + length].decode("utf-8", errors="replace").strip()
+            pos += length
+        else:
+            pos = _skip_field(buf, pos, wire_type)
+    return _danmaku_entry(f"{progress / 1000.0},{mode},{fontsize},{color}", content)
+
+
+def parse_danmaku_pb(data: bytes | None) -> list[dict]:
+    if not data or not isinstance(data, (bytes, bytearray)):
+        return []
+    buf = bytes(data)
+    results = []
+    pos = 0
+    n = len(buf)
+    while pos < n:
+        tag, pos = _read_varint(buf, pos)
+        field_num = tag >> 3
+        wire_type = tag & 0x07
+        if field_num == 1 and wire_type == 2:
+            length, pos = _read_varint(buf, pos)
+            if pos + length > n:
+                raise ValueError("Truncated danmaku element")
+            entry = _decode_danmaku_elem(buf[pos : pos + length])
+            pos += length
+            if entry:
+                results.append(entry)
+        else:
+            pos = _skip_field(buf, pos, wire_type)
+    return results

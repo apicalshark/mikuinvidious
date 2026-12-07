@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from quart import Blueprint, Response, jsonify, request
+from quart import Blueprint, Response, jsonify, redirect, request, url_for
 from zhconv_rs import zhconv
 
 import miku.state as shared
@@ -40,12 +40,16 @@ async def bangumi_home():
 
     for f_item in current_params.get("filters", []):
         val = request.args.get(f_item["key"], "-1")
-        if val.lstrip("-").isdigit():
+        try:
             filters[f_item["key"]] = int(val)
-        else:
+        except TypeError, ValueError:
             filters[f_item["key"]] = val
 
     order = request.args.get("order", "3")
+    try:
+        order_int = int(order)
+    except TypeError, ValueError:
+        order_int = 3
     try:
         pn = max(int(request.args.get("page", 1)), 1)
     except TypeError, ValueError:
@@ -60,7 +64,7 @@ async def bangumi_home():
     query_params = {
         "type": ss_type,
         "season_type": ss_type,
-        "order": int(order) if order.isdigit() else 3,
+        "order": order_int,
         "sort": 0,
         "page": pn,
         "pagesize": 20,
@@ -192,7 +196,14 @@ async def bangumi_view(ssid):
     return html
 
 
+@bangumi_bp.route("/play/ss<int:ssid>")
+@bangumi_bp.route("/play/ss<int:ssid>/")
+async def bangumi_play_season(ssid):
+    return redirect(url_for("bangumi.bangumi_view", ssid=ssid))
+
+
 @bangumi_bp.route("/play/ep<int:ep_id>")
+@bangumi_bp.route("/play/ep<int:ep_id>/")
 @rate_limit(**RATE_LIMITS["normal"])
 async def bangumi_play(ep_id):
     from miku.api.client import Api

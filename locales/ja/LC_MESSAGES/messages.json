@@ -260,7 +260,6 @@
   "View JavaScript licenses": "JavaScriptライセンスを見る",
   "Volume": "音量",
   "Watch on Bilibili": "Bilibiliで見る",
-  "Zone": "ゾーン",
   "__plural": {
     "nplurals": 1,
     "order": [
@@ -268,7 +267,6 @@
     ]
   },
   "after the instance domain +": "の後の数字を、インスタンスのドメイン +",
-  "plays": "回再生",
   "points": "点",
   "reads": "回閲覧",
   "resources": "件のリソース",

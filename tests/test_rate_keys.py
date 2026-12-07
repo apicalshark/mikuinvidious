@@ -24,7 +24,6 @@ class RateKeys(unittest.IsolatedAsyncioTestCase):
             (["/author/1", "/author/2/"], 60),
             (["/audio/au1", "/audio/au2"], 60),
             (["/audio_list/am1", "/audio_list/am2:1"], 60),
-            (["/vv/1", "/vv/2/"], 60),
             ([sign_dash_manifest_url("BV1xx411c7mD", 0), sign_dash_manifest_url("BV1xx411c7mD", 1)], 60),
         ]
         with (

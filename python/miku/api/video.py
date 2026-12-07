@@ -10,10 +10,12 @@ get_aid, get_danmaku_xml, get_subtitle_meta and playurl resolution helpers.
 
 import base64
 import json as _json
+import math
 import random
 import re
 
 from miku.api.bvid import _av2bv_py, _bv2av_py, av2bv, bv2av
+from miku.core.bili_locale import build_bili_locale_params
 
 from .client import HEADERS, Api, _build_cookie_header, _get_anonymous_cookies, get_bili_client
 from .credential import Credential
@@ -128,7 +130,7 @@ class Video:
     def get_aid(self) -> int:
         return self._aid
 
-    async def get_info(self) -> dict:
+    async def get_info(self, *, bili_locale: str | None = None) -> dict:
         api = {
             "url": "https://api.bilibili.com/x/web-interface/wbi/view",
             "method": "GET",
@@ -136,6 +138,9 @@ class Video:
             "wbi": True,
         }
         params = {"bvid": self._bvid}
+        locale_params = build_bili_locale_params(bili_locale)
+        if locale_params:
+            params.update(locale_params)
         resp = await Api(**api, credential=self.credential).update_params(**params).result
         self._info = resp
         return resp
@@ -158,13 +163,16 @@ class Video:
         params = {"bvid": self._bvid, "aid": self._aid, "cid": cid}
         return await Api(**api, credential=self.credential).update_params(**params).result
 
-    async def get_related(self) -> list:
+    async def get_related(self, *, bili_locale: str | None = None) -> list:
         api = {
             "url": "https://api.bilibili.com/x/web-interface/archive/related",
             "method": "GET",
             "verify": False,
         }
         params = {"aid": self._aid, "bvid": self._bvid}
+        locale_params = build_bili_locale_params(bili_locale)
+        if locale_params:
+            params.update(locale_params)
         return await Api(**api, credential=self.credential).update_params(**params).result
 
     async def get_pages(self) -> list:
@@ -371,6 +379,68 @@ class Video:
             )
             return ""
         return text
+
+    async def get_danmaku_pb(
+        self, page_index=None, cid=None, *, bili_locale: str | None = None, max_segments: int = 20
+    ) -> list[bytes]:
+        self._danmaku_pb_incomplete = False
+        self._danmaku_pb_exceeded_limit = False
+        duration = 0
+        if cid is None:
+            if page_index is None:
+                raise ArgsException("Provide at least one of page_index and cid.")
+            cid = await self._get_cid_by_index(page_index)
+            if isinstance(self._info, dict):
+                pages = self._info.get("pages") or []
+                if isinstance(pages, list) and page_index < len(pages) and isinstance(pages[page_index], dict):
+                    duration = int(pages[page_index].get("duration") or 0)
+                if duration <= 0:
+                    duration = int(self._info.get("duration") or 0)
+        if duration <= 0:
+            self._danmaku_pb_incomplete = True
+            return []
+        required_segments = max(1, math.ceil(duration / 360))
+        if required_segments > max_segments:
+            self._danmaku_pb_incomplete = True
+            self._danmaku_pb_exceeded_limit = True
+            return []
+        from miku.api.client import get_wbi_mixin_key
+        from miku.api.wbi import enc_wbi
+
+        client = await get_bili_client()
+        anon_cookies = await _get_anonymous_cookies()
+        cookie_str = _build_cookie_header(anon_cookies, self.credential.get_cookies(), {"opus-goback": "1"})
+        headers = dict(HEADERS)
+        headers["Referer"] = f"https://www.bilibili.com/video/{self._bvid}"
+        if cookie_str:
+            headers["Cookie"] = cookie_str
+        mixin = await get_wbi_mixin_key(self.credential)
+        locale_params = build_bili_locale_params(bili_locale)
+        segments: list[bytes] = []
+        for seg_idx in range(1, required_segments + 1):
+            params = {
+                "type": 1,
+                "oid": cid,
+                "pid": self._aid,
+                "segment_index": seg_idx,
+            }
+            if locale_params:
+                params.update(locale_params)
+            signed_params = enc_wbi(params, mixin)
+            resp = await client.get(
+                "https://api.bilibili.com/x/v2/dm/wbi/web/seg.so",
+                params=signed_params,
+                headers=headers,
+            )
+            if resp.status_code != 200:
+                self._danmaku_pb_incomplete = True
+                break
+            if resp.headers.get("content-type", "").lower().startswith(("text/html", "application/json")):
+                self._danmaku_pb_incomplete = True
+                break
+            if resp.content:
+                segments.append(resp.content)
+        return segments
 
 
 def make_video(vid: str, credential: Credential | None = None) -> Video:

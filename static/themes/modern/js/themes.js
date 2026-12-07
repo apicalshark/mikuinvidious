@@ -398,6 +398,43 @@ function initPreferences() {
     defaultValue: "auto",
   });
 
+  const biliLocaleDropdown = document.getElementById("bili_locale_dropdown");
+  const biliLocaleAllowed = [
+    "off",
+    "zh-hans",
+    "zh-hant",
+    "en",
+    "ja",
+    "th",
+    "ar",
+    "pt",
+    "es",
+    "id",
+    "ms",
+    "ru",
+    "tr",
+    "vi",
+  ];
+  const rawDefaultBiliLocale = (
+    biliLocaleDropdown?.dataset.defaultBiliLocale || "off"
+  ).toLowerCase();
+  const defaultBiliLocale = biliLocaleAllowed.includes(rawDefaultBiliLocale)
+    ? rawDefaultBiliLocale
+    : "off";
+
+  initPrefDropdown({
+    dropdownId: "bili_locale_dropdown",
+    btnId: "select_bili_locale_btn",
+    labelId: "select_bili_locale_label",
+    chevronId: "select_bili_locale_chevron",
+    menuId: "select_bili_locale_menu",
+    attrName: "data-bili-locale-value",
+    datasetKey: "biliLocaleValue",
+    storageKey: "bili_locale",
+    allowedValues: biliLocaleAllowed,
+    defaultValue: defaultBiliLocale,
+  });
+
   // Material You Palette Picker
   const seedPicker = document.getElementById("m3-seed-picker");
   if (seedPicker && window.M3Theme) {

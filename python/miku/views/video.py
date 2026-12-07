@@ -10,6 +10,7 @@ from quart import Response, g, request
 
 from miku.api import comment, user, video
 from miku.api.bvid import av2bv
+from miku.core.bili_locale import get_request_bili_locale
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.core.url_signing import sign_dash_manifest_url
@@ -91,21 +92,35 @@ def _bad_vid_response() -> Response:
     return Response("Bad Request: invalid video ID", status=400)
 
 
+def _parse_video_index(idx) -> int | None:
+    if idx is None:
+        p_raw = request.args.get("p")
+        if p_raw:
+            try:
+                p = int(p_raw)
+            except TypeError, ValueError:
+                return 0
+            return max(p - 1, 0)
+        return 0
+    try:
+        parsed = int(idx)
+    except TypeError, ValueError:
+        return None
+    return parsed if parsed >= 0 else None
+
+
 @app.route("/video_listen/<vid>")
 @app.route("/video_listen/<vid>:<idx>")
 @app.route("/video_listen/<vid>/")
 @app.route("/video_listen/<vid>:<idx>/")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("video_listen"))
-async def video_listen_view(vid, idx=0):
+async def video_listen_view(vid, idx=None):
     if not re.match(r"^(BV[a-zA-Z0-9]{10}|av\d+)$", vid):
         return Response("Invalid video ID format", status=400)
-    try:
-        idx = int(idx)
-        if idx < 0:
-            return Response("Invalid video index", status=400)
-    except TypeError, ValueError:
+    parsed_idx = _parse_video_index(idx)
+    if parsed_idx is None:
         return Response("Invalid video index", status=400)
-    return await _render_video_page(vid, idx, is_audio=True)
+    return await _render_video_page(vid, parsed_idx, is_audio=True)
 
 
 # --- ASYNC COMPONENT API ---
@@ -140,7 +155,7 @@ async def api_component_player(vid, idx):
         g.csp_nonce = passed_nonce
     v = video.Video(bvid=vid, credential=appcred)
     ep_id = request.args.get("ep_id")
-    if ep_id and ep_id.isdigit():
+    if ep_id and ep_id.isascii() and ep_id.isdigit():
         ep_id = int(ep_id)
     else:
         ep_id = None
@@ -313,9 +328,13 @@ async def api_component_meta(vid, idx):
         print("[comments]", *args, file=sys.stderr, flush=True)
 
     comments_closed = False
+    bili_locale = get_request_bili_locale(request.cookies)
     try:
+        comment_kwargs = {"timeout": 4.0}
+        if bili_locale:
+            comment_kwargs["bili_locale"] = bili_locale
         raw_result = await comment.get_comments(
-            vid, comment.CommentResourceType.VIDEO, 1, comment.OrderType.LIKE, timeout=4.0
+            vid, comment.CommentResourceType.VIDEO, 1, comment.OrderType.LIKE, **comment_kwargs
         )
     except Exception as exc:
         debug(f"safe_api exception for vid={vid}: {type(exc).__name__}: {exc}")
@@ -351,8 +370,12 @@ async def api_component_meta_more(vid, idx):
     comment_type = _parse_comment_type()
     order = comment.OrderType.TIME if request.args.get("mode", type=int) == 2 else comment.OrderType.LIKE
 
+    bili_locale = get_request_bili_locale(request.cookies)
     try:
-        raw = await comment.get_comments(vid, comment_type, 1, order, next_offset=next_offset, timeout=4.0)
+        comment_kwargs = {"next_offset": next_offset, "timeout": 4.0}
+        if bili_locale:
+            comment_kwargs["bili_locale"] = bili_locale
+        raw = await comment.get_comments(vid, comment_type, 1, order, **comment_kwargs)
     except Exception:
         raw = None
     failed = not isinstance(raw, dict)
@@ -383,9 +406,13 @@ async def api_component_sub_comments(vid, rpid):
         page = 1
     comment_type = _parse_comment_type()
 
+    bili_locale = get_request_bili_locale(request.cookies)
     try:
         async with asyncio.timeout(4.0):
-            result = await comment.get_sub_comments(vid, rpid, comment_type, page)
+            if bili_locale:
+                result = await comment.get_sub_comments(vid, rpid, comment_type, page, bili_locale=bili_locale)
+            else:
+                result = await comment.get_sub_comments(vid, rpid, comment_type, page)
     except Exception:
         result = None
     if not isinstance(result, dict):
@@ -399,21 +426,19 @@ async def api_component_sub_comments(vid, rpid):
 @app.route("/video/<vid>:<idx>")
 @app.route("/video/<vid>:<idx>/")
 @rate_limit(**RATE_LIMITS["normal"])
-async def video_view(vid, idx=0):
+async def video_view(vid, idx=None):
     if not re.match(r"^(BV[a-zA-Z0-9]{10}|av\d+)$", vid):
         return Response("Invalid video ID format", status=400)
-    try:
-        idx = int(idx)
-        if idx < 0:
-            return Response("Invalid video index", status=400)
-    except TypeError, ValueError:
+    parsed_idx = _parse_video_index(idx)
+    if parsed_idx is None:
         return Response("Invalid video index", status=400)
     is_audio = request.args.get("listen") == "1"
-    return await _render_video_page(vid, idx, is_audio=is_audio)
+    return await _render_video_page(vid, parsed_idx, is_audio=is_audio)
 
 
 async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
     ato = request.args.get("ato") == "1"
+    bili_locale = get_request_bili_locale(request.cookies)
     vid = av2bv(vid[2:]) if vid.startswith("av") else vid
     v = video.Video(bvid=vid, credential=appcred)
 
@@ -428,13 +453,36 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             and bool(data.get("vset"))
         )
 
+    def _video_cache_key(target_idx: int) -> str:
+        return f"video:data:{vid}:{target_idx}:{bili_locale}" if bili_locale else f"video:data:{vid}:{target_idx}"
+
     cache_ttl = cache_minutes("video_minutes") * 60
-    cache_key = f"video:data:{vid}:{idx}"
+    cache_key = _video_cache_key(idx)
+    sf_key = f"{vid}:{idx}:{bili_locale}" if bili_locale else f"{vid}:{idx}"
+
+    async def _read_video_cache(stale: bool = False):
+        if stale:
+            data, is_stale = await cache_get_stale(cache_key, cache_ttl)
+            if _is_valid_video_cache(data):
+                return data, is_stale
+            if idx > 0:
+                data0, is_stale0 = await cache_get_stale(_video_cache_key(0), cache_ttl)
+                if _is_valid_video_cache(data0) and idx >= len(data0["vset"]):
+                    return data0, is_stale0
+            return None, False
+        data = await cache_get(cache_key, cache_ttl)
+        if _is_valid_video_cache(data):
+            return data, False
+        if idx > 0:
+            data0 = await cache_get(_video_cache_key(0), cache_ttl)
+            if _is_valid_video_cache(data0) and idx >= len(data0["vset"]):
+                return data0, False
+        return None, False
 
     async def _load_video():
         if cache_ttl > 0:
-            cached = await cache_get(cache_key, cache_ttl)
-            if _is_valid_video_cache(cached):
+            cached, _ = await _read_video_cache(stale=False)
+            if cached is not None:
                 return {
                     "vinfo": cached["vinfo"],
                     "vtags": cached["vtags"],
@@ -446,7 +494,10 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
 
         async def fetch_info_timeout(timeout=4.0):
             async with asyncio.timeout(timeout):
-                return await v.get_info()
+                return await (v.get_info(bili_locale=bili_locale) if bili_locale else v.get_info())
+
+        async def fetch_related():
+            return await (v.get_related(bili_locale=bili_locale) if bili_locale else v.get_related())
 
         async def safe_api(fn, *args, timeout=4.0):
             try:
@@ -458,7 +509,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         tasks = [
             fetch_info_timeout(timeout=4.0),
             safe_api(v.get_tags, idx, timeout=2.0),
-            safe_api(v.get_related, timeout=5.0),
+            safe_api(fetch_related, timeout=5.0),
             safe_api(v.get_pages, timeout=4.0),
         ]
 
@@ -472,8 +523,8 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             )
             print(f"[Video] Error fetching info for {vid}: {err_msg}")
             if cache_ttl > 0:
-                stale_data, is_stale = await cache_get_stale(cache_key, cache_ttl)
-                if _is_valid_video_cache(stale_data):
+                stale_data, is_stale = await _read_video_cache(stale=True)
+                if stale_data is not None:
                     return {
                         "vinfo": stale_data["vinfo"],
                         "vtags": stale_data["vtags"],
@@ -485,12 +536,41 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             return {"error": err_msg}
 
         loaded_vinfo = results[0]
+        if bili_locale and loaded_vinfo.get("translated_title"):
+            loaded_vinfo = dict(loaded_vinfo)
+            loaded_vinfo["title"] = loaded_vinfo["translated_title"]
         tags_ok = isinstance(results[1], list)
         related_ok = isinstance(results[2], list)
         pages_ok = isinstance(results[3], list) and bool(results[3])
         loaded_vtags = results[1] if tags_ok else []
         loaded_vrelated = results[2] if related_ok else []
+        if bili_locale and loaded_vrelated:
+            loaded_vrelated = [
+                {**item, "title": item["translated_title"]}
+                if isinstance(item, dict) and item.get("translated_title")
+                else item
+                for item in loaded_vrelated
+            ]
         loaded_vset = results[3] if pages_ok else [{"page": 1, "part": vid}]
+        if bili_locale and isinstance(loaded_vinfo.get("pages"), list):
+            translated_parts = {
+                p.get("page"): p["translated_part"]
+                for p in loaded_vinfo["pages"]
+                if isinstance(p, dict) and p.get("page") is not None and p.get("translated_part")
+            }
+            if translated_parts:
+                loaded_vset = [
+                    {**item, "part": translated_parts[item.get("page")]}
+                    if isinstance(item, dict) and item.get("page") in translated_parts
+                    else item
+                    for item in loaded_vset
+                ]
+        effective_idx = idx if 0 <= idx < len(loaded_vset) else 0
+        if effective_idx != idx and not tags_ok:
+            retry_tags = await safe_api(v.get_tags, effective_idx, timeout=2.0)
+            if isinstance(retry_tags, list):
+                loaded_vtags = retry_tags
+                tags_ok = True
 
         if (
             cache_ttl > 0
@@ -501,7 +581,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             and pages_ok
         ):
             await cache_set(
-                cache_key,
+                _video_cache_key(effective_idx),
                 {"vinfo": loaded_vinfo, "vtags": loaded_vtags, "vrelated": loaded_vrelated, "vset": loaded_vset},
                 cache_ttl,
             )
@@ -515,13 +595,13 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                 )
 
                 async with asyncio.timeout(8.0):
-                    data = await video_get_dash_for_qn(v, idx)
+                    data = await video_get_dash_for_qn(v, effective_idx)
                 if has_valid_dash_tracks(data):
-                    await appredis.setex(f"miku_dash_{vid}_{idx}", 1800, orjson.dumps(data))
+                    await appredis.setex(f"miku_dash_{vid}_{effective_idx}", 1800, orjson.dumps(data))
                 elif data and data.get("durl"):
                     try:
                         async with asyncio.timeout(25.0):
-                            await fetch_durl_supported_src(v, vid, idx, play_data=data)
+                            await fetch_durl_supported_src(v, vid, effective_idx, play_data=data)
                     except Exception as e:
                         print(f"[Video] Pre-cache durl fallback failed for {vid}: {e}")
             except Exception as e:
@@ -540,7 +620,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             "stale": False,
         }
 
-    outcome = await _video_sf.do(f"{vid}:{idx}", _load_video)
+    outcome = await _video_sf.do(sf_key, _load_video)
     if "error" in outcome:
         err_msg = outcome["error"]
         if "啥都木有" in err_msg or "-404" in err_msg:
@@ -563,6 +643,8 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         outcome["vrelated"],
         outcome["vset"],
     )
+    if not (0 <= idx < len(vset)):
+        idx = 0
     vcomments = {"page": {"count": 0}, "replies": []}
     supported_src = []
     owner_info = await _fetch_owner_meta(vinfo)

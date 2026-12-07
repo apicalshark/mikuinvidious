@@ -9,6 +9,8 @@ get_videos and get_articles as used by MikuInvidious.
 
 from enum import Enum
 
+from miku.core.bili_locale import build_bili_locale_params
+
 from .client import Api, build_chrome_headers
 from .credential import Credential
 from .exceptions import ArgsException, is_risk_error
@@ -162,7 +164,9 @@ class User:
             raise last
         return {}
 
-    async def get_videos(self, tid=0, pn=1, ps=30, keyword="", order=VideoOrder.PUBDATE) -> dict:
+    async def get_videos(
+        self, tid=0, pn=1, ps=30, keyword="", order=VideoOrder.PUBDATE, *, bili_locale: str | None = None
+    ) -> dict:
         self._videos_load_failed = False
         self._videos_degraded = False
         if isinstance(order, VideoOrder):
@@ -187,6 +191,9 @@ class User:
             "special_type": "",
             "index": 0,
         }
+        locale_params = build_bili_locale_params(bili_locale)
+        if locale_params:
+            params.update(locale_params)
         params.update(_get_dm_img_params(fingerprint=True))
         api = {
             "url": "https://api.bilibili.com/x/space/wbi/arc/search",
