@@ -396,7 +396,10 @@ class Video:
                     duration = int(pages[page_index].get("duration") or 0)
                 if duration <= 0:
                     duration = int(self._info.get("duration") or 0)
-        required_segments = max(1, math.ceil(duration / 360)) if duration > 0 else 1
+        if duration <= 0:
+            self._danmaku_pb_incomplete = True
+            return []
+        required_segments = max(1, math.ceil(duration / 360))
         if required_segments > max_segments:
             self._danmaku_pb_incomplete = True
             self._danmaku_pb_exceeded_limit = True

@@ -499,6 +499,83 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(v_long._danmaku_pb_incomplete)
         self.assertTrue(v_long._danmaku_pb_exceeded_limit)
 
+    async def test_get_danmaku_pb_marks_incomplete_when_duration_unknown_or_non_positive(self):
+        for info in (
+            {"pages": [{"cid": 999}]},
+            {"duration": 0, "pages": [{"cid": 999, "duration": 0}]},
+            {"duration": -10, "pages": [{"cid": 999, "duration": -10}]},
+        ):
+            with self.subTest(info=info):
+                v = video.Video(bvid="BV17x411w7KC")
+                v._info = info
+                mock_client = AsyncMock()
+                with patch.object(video, "get_bili_client", mock_client):
+                    segs = await v.get_danmaku_pb(0, bili_locale="en")
+                self.assertEqual(segs, [])
+                self.assertTrue(v._danmaku_pb_incomplete)
+                self.assertFalse(v._danmaku_pb_exceeded_limit)
+                mock_client.assert_not_awaited()
+
+    async def test_danmaku_locale_empty_pb_and_xml_sets_negative_cache(self):
+        empty_xml = '<?xml version="1.0" encoding="UTF-8"?><i></i>'
+        url = sign_danmaku_url("BV17x411w7KC", 0)
+        client = miku.app.app.test_client()
+        sf_key = "BV17x411w7KC:0:en"
+
+        class EmptyPbAndXmlVideo:
+            _danmaku_pb_incomplete = False
+
+            async def get_danmaku_pb(self, page_index=None, cid=None, *, bili_locale=None):
+                return []
+
+            async def get_danmaku_xml(self, page_index=None):
+                return empty_xml
+
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
+            patch.object(media_res, "make_video", return_value=EmptyPbAndXmlVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, empty_xml])),
+            patch.object(media_res.appredis, "setex", AsyncMock()),
+        ):
+            resp_cached = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp_cached.status_code, 200)
+        self.assertEqual(await resp_cached.get_json(), [])
+        self.assertTrue(media_res._danmaku_neg_cache.get(sf_key))
+
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
+            patch.object(media_res, "make_video", return_value=EmptyPbAndXmlVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "setex", AsyncMock()),
+        ):
+            resp_upstream = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp_upstream.status_code, 200)
+        self.assertEqual(await resp_upstream.get_json(), [])
+        self.assertTrue(media_res._danmaku_neg_cache.get(sf_key))
+
+        class IncompletePbVideo:
+            _danmaku_pb_incomplete = True
+
+            async def get_danmaku_pb(self, page_index=None, cid=None, *, bili_locale=None):
+                return []
+
+            async def get_danmaku_xml(self, page_index=None):
+                return empty_xml
+
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
+            patch.object(media_res, "make_video", return_value=IncompletePbVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, empty_xml])),
+            patch.object(media_res.appredis, "setex", AsyncMock()),
+        ):
+            resp_incomplete = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp_incomplete.status_code, 200)
+        self.assertEqual(await resp_incomplete.get_json(), [])
+        self.assertIsNone(media_res._danmaku_neg_cache.get(sf_key))
+
     async def test_danmaku_locale_xml_fallback_and_caching(self):
         xml_payload = '<?xml version="1.0" encoding="UTF-8"?><i><d p="1.5,1,25,16777215">Fallback text</d></i>'
         url = sign_danmaku_url("BV17x411w7KC", 0)
@@ -568,6 +645,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
 
         client = miku.app.app.test_client()
         with (
+            patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
             patch.object(views_space._space_sf, "do", side_effect=record_do),
             patch.object(views_space.user, "User", FakeUser),
             patch.object(views_space, "cache_minutes", return_value=0),
