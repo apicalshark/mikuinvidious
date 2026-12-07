@@ -573,9 +573,19 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "cache_minutes", return_value=0),
             patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="ok")),
         ):
-            resp = await client.get("/space/123?i=2", headers={"Cookie": "bili_locale=en"})
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(seen_keys, ["123:2:en"])
+            resp_p2_en = await client.get("/space/123?i=2", headers={"Cookie": "bili_locale=en"})
+            resp_p2_en_dup = await client.get("/space/123?i=2", headers={"Cookie": "bili_locale=en"})
+            resp_p2_none = await client.get("/space/123?i=2")
+            resp_q_colon_none = await client.get("/space/123?q=foo:en")
+            resp_q_en = await client.get("/space/123?q=foo", headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp_p2_en.status_code, 200)
+        self.assertEqual(resp_p2_en_dup.status_code, 200)
+        self.assertEqual(resp_p2_none.status_code, 200)
+        self.assertEqual(resp_q_colon_none.status_code, 200)
+        self.assertEqual(resp_q_en.status_code, 200)
+        self.assertEqual(seen_keys[0], seen_keys[1])
+        self.assertNotEqual(seen_keys[0], seen_keys[2])
+        self.assertNotEqual(seen_keys[3], seen_keys[4])
 
 
 if __name__ == "__main__":
