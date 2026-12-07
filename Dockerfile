@@ -1,4 +1,4 @@
-FROM astral/uv:0.13.10-python3.15-alpine@sha256:6de501ac125aa750217800807c65e68debd84eb14e421661b8972b119ec144bf AS builder
+FROM astral/uv:0.13.12-python3.15-alpine@sha256:b377fc23f364233c687ba23cb13cd0606724705f15b93891dc4713fff0c30250 AS builder
 
 WORKDIR /app
 
