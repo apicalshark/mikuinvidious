@@ -49,7 +49,7 @@ _LOCALE_ANY_RULE = ",".join(repr(seg) for seg in BILIBILI_LOCALE_URL_SEGMENTS)
 @app.route(f"/<any({_LOCALE_ANY_RULE}):locale>/")
 @app.route(f"/<any({_LOCALE_ANY_RULE}):locale>/<path:rest>")
 async def bili_locale_redirect(locale, rest=""):
-    cleaned = rest.lstrip("/")
+    cleaned = rest.lstrip("/\\")
     target = f"/{cleaned}" if cleaned else "/"
     if cleaned and request.query_string:
         qs = request.query_string.decode("utf-8", errors="ignore")

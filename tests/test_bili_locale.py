@@ -58,9 +58,10 @@ class BilibiliLocaleRedirectTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp.headers.get("Location"), expected)
 
         async with miku.app.app.test_request_context("/en/evil.com"):
-            resp = await views_home.bili_locale_redirect("en", "/evil.com")
-            self.assertEqual(resp.status_code, 302)
-            self.assertEqual(resp.headers.get("Location"), "/evil.com")
+            for raw_rest in ("/evil.com", "\\evil.com", "/\\evil.com", "///\\evil.com"):
+                resp = await views_home.bili_locale_redirect("en", raw_rest)
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp.headers.get("Location"), "/evil.com")
 
     async def test_space_locale_prefix_redirects_correctly(self):
         cases = [

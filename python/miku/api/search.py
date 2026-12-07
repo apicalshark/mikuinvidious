@@ -284,7 +284,7 @@ async def search_by_type(  # noqa: C901 - faithful port of upstream param logic
         search_type      (SearchObjectType | None, optional): search type
         order_type       (OrderUser | OrderLiveRoom | OrderArticle | OrderVideo | None, optional): sort order  # noqa: E501
         time_range       (int, optional): duration filter in minutes, auto-mapped to a range bucket, video search only  # noqa: E501
-        video_zone_type  (int | None, optional): zone filter, tid value (see video_zone module)
+        video_zone_type  (int | None, optional): zone filter, tid value
         order_sort       (int | None, optional): user sort direction, 0 descending (default), 1 ascending
         category_id      (CategoryTypeArticle | CategoryTypePhoto | int | None, optional): article/photo category filter  # noqa: E501
         time_start       (str, optional): start date filter, use with time_end, format: "YYYY-MM-DD"
