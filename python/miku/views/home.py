@@ -10,6 +10,7 @@ from quart import Response, abort, jsonify, redirect, request, url_for
 import miku.media.transformers as transformers
 from miku.api import ResponseCodeException, homepage, search
 from miku.api.exceptions import NetworkException, is_risk_error
+from miku.core.bili_locale import BILIBILI_LOCALE_URL_SEGMENTS, normalize_bili_locale
 from miku.core.config import load_privacy_paragraphs
 from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, rate_limit
@@ -41,14 +42,32 @@ async def static_privacy_view():
     return await render_template_with_theme("privacy.html", paragraphs=paragraphs)
 
 
+_LOCALE_ANY_RULE = ",".join(repr(seg) for seg in BILIBILI_LOCALE_URL_SEGMENTS)
+
+
+@app.route(f"/<any({_LOCALE_ANY_RULE}):locale>")
+@app.route(f"/<any({_LOCALE_ANY_RULE}):locale>/")
+@app.route(f"/<any({_LOCALE_ANY_RULE}):locale>/<path:rest>")
+async def bili_locale_redirect(locale, rest=""):
+    cleaned = rest.lstrip("/")
+    target = f"/{cleaned}" if cleaned else "/"
+    if cleaned and request.query_string:
+        qs = request.query_string.decode("utf-8", errors="ignore")
+        if qs:
+            target = f"{target}?{qs}"
+    return redirect(target)
+
+
 @app.route("/")
 @rate_limit(**RATE_LIMITS["normal"])
 async def home_view():
+    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
+    cache_key = f"home:data:{bili_locale}" if bili_locale else "home:data"
     cache_ttl = cache_minutes("home_minutes") * 60
     cache_hit = False
     api_res = None
     if cache_ttl > 0:
-        data = await cache_get("home:data", cache_ttl)
+        data = await cache_get(cache_key, cache_ttl)
         if isinstance(data, dict) and isinstance(data.get("payload"), (dict, list)):
             api_res = data["payload"]
             cache_hit = True
@@ -56,14 +75,14 @@ async def home_view():
 
         async def _load_home():
             if cache_ttl > 0:
-                cached = await cache_get("home:data", cache_ttl)
+                cached = await cache_get(cache_key, cache_ttl)
                 if isinstance(cached, dict) and isinstance(cached.get("payload"), (dict, list)):
                     return cached["payload"], True
             try:
-                res = await homepage.get_videos()
+                res = await (homepage.get_videos(bili_locale=bili_locale) if bili_locale else homepage.get_videos())
             except Exception:
                 if cache_ttl > 0:
-                    stale_data, is_stale = await cache_get_stale("home:data", cache_ttl)
+                    stale_data, is_stale = await cache_get_stale(cache_key, cache_ttl)
                     if (
                         is_stale
                         and isinstance(stale_data, dict)
@@ -74,10 +93,10 @@ async def home_view():
             if cache_ttl > 0 and isinstance(res, (dict, list)):
                 raw_probe = res.get("item") if isinstance(res, dict) else res
                 if isinstance(raw_probe, list) and raw_probe:
-                    await cache_set("home:data", {"payload": res}, cache_ttl)
+                    await cache_set(cache_key, {"payload": res}, cache_ttl)
             return res, False
 
-        api_res, cache_hit = await _home_sf.do("home:data", _load_home)
+        api_res, cache_hit = await _home_sf.do(cache_key, _load_home)
     processed_videos = []
     raw_list = []
     if isinstance(api_res, dict) and "item" in api_res:
@@ -175,10 +194,16 @@ async def search_view():
     else:
         search_type, tmpl = search.SearchObjectType.VIDEO, "search.html"
 
+    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
     try:
-        sinfo = await search.search_by_type(
-            q, page=i, search_type=search_type, order_type=order_map.get(request.args.get("sort"))
-        )
+        search_kwargs = {
+            "page": i,
+            "search_type": search_type,
+            "order_type": order_map.get(request.args.get("sort")),
+        }
+        if bili_locale:
+            search_kwargs["bili_locale"] = bili_locale
+        sinfo = await search.search_by_type(q, **search_kwargs)
     except (NetworkException, ResponseCodeException) as exc:
         if not is_risk_error(exc) and getattr(exc, "code", None) != 412:
             raise

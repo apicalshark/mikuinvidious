@@ -30,6 +30,7 @@
   "Bangumi load failed": "番剧加载失败",
   "Bilibili Link or Share Text": "哔哩哔哩链接或分享文本",
   "Bilibili Space": "哔哩哔哩空间",
+  "Bilibili content translation": "Bilibili 内容翻译语言",
   "Bilibili returned empty result (-404)": "B站返回空结果 (-404)",
   "Browser blocked autoplay": "浏览器已阻止自动播放",
   "Cancel": "取消",
@@ -161,6 +162,7 @@
   "Nyaa Magnet Resources": "Nyaa Magnet 资源",
   "Nyaa resources": "Nyaa 资源",
   "Off": "已关闭",
+  "Off (Original)": "关闭（原文）",
   "On": "已开启",
   "Online": "在线",
   "Open": "打开",
@@ -197,6 +199,7 @@
   "Remuxing audio, please wait...": "正在封装音频，请稍候...",
   "Remuxing video, please wait...": "正在封装视频，请稍候...",
   "Replay": "重播",
+  "Request Bilibili's translated titles and descriptions": "向 Bilibili 请求视频标题、简介与分集翻译",
   "Reset theme color": "重置主题颜色",
   "Resolution": "解析度",
   "Resolved Target": "解析目标",
@@ -260,7 +263,6 @@
   "View JavaScript licenses": "查看 JavaScript 许可证",
   "Volume": "音量",
   "Watch on Bilibili": "在哔哩哔哩上观看",
-  "Zone": "分区",
   "__plural": {
     "nplurals": 1,
     "order": [
@@ -268,7 +270,6 @@
     ]
   },
   "after the instance domain +": "后的数字粘贴到实例域名 +",
-  "plays": "次播放",
   "points": "分",
   "reads": "次阅读",
   "resources": "个资源",

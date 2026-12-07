@@ -260,7 +260,6 @@
   "View JavaScript licenses": "JavaScript 라이선스 보기",
   "Volume": "음량",
   "Watch on Bilibili": "Bilibili에서 보기",
-  "Zone": "존",
   "__plural": {
     "nplurals": 1,
     "order": [
@@ -268,7 +267,6 @@
     ]
   },
   "after the instance domain +": "인스턴스 도메인 뒤에 +",
-  "plays": "재생",
   "points": "점",
   "reads": "조회",
   "resources": "리소스",

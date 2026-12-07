@@ -13,6 +13,8 @@ import sys
 import time
 from enum import Enum
 
+from miku.core.bili_locale import build_bili_locale_params
+
 from .client import (
     Api,
     build_chrome_headers,
@@ -146,6 +148,17 @@ async def _fetch_comment_page(
     return data if isinstance(data, dict) else {}
 
 
+def _apply_translated_comment(reply: dict) -> None:
+    tc = reply.get("translated_content")
+    if isinstance(tc, dict) and tc.get("message"):
+        content = reply.get("content")
+        if isinstance(content, dict):
+            content["message"] = tc["message"]
+    for sub in reply.get("replies") or ():
+        if isinstance(sub, dict):
+            _apply_translated_comment(sub)
+
+
 async def get_comments(
     oid,
     type_,
@@ -154,6 +167,7 @@ async def get_comments(
     credential=None,
     next_offset="",
     timeout: float | None = None,
+    bili_locale: str | None = None,
 ) -> dict:
     deadline = time.monotonic() + timeout if timeout is not None else None
     page_index = _validate_page_index(page_index)
@@ -168,9 +182,18 @@ async def get_comments(
     # Cookies are deliberately omitted (send_cookies=False) so generated
     # device cookies don't trigger ~3-item risk-control truncation.
     headers = build_chrome_headers(origin=_MAIN_ORIGIN, referer=_MAIN_ORIGIN + "/")
+    locale_params = build_bili_locale_params(bili_locale, spmid="333.788")
     first_budget = max(0.0, deadline - time.monotonic()) if deadline is not None else None
     async with asyncio.timeout(first_budget):
-        data = await _fetch_comment_page(oid_numeric, type_value, mode, next_offset, headers, credential)
+        data = await _fetch_comment_page(
+            oid_numeric,
+            type_value,
+            mode,
+            next_offset,
+            headers,
+            credential,
+            extra_params=locale_params or None,
+        )
 
     cursor = data.get("cursor") or {}
     retry_budget = deadline - time.monotonic() if deadline is not None else None
@@ -190,6 +213,8 @@ async def get_comments(
                     separators=(",", ":"),
                 ),
             }
+            if locale_params:
+                web_guest_params.update(locale_params)
             async with asyncio.timeout(retry_budget):
                 guest_data = await _fetch_comment_page(
                     oid_numeric, type_value, mode, next_offset, headers, credential, extra_params=web_guest_params
@@ -212,6 +237,8 @@ async def get_comments(
         if rpid in seen_rpids:
             continue
         seen_rpids.add(rpid)
+        if locale_params and isinstance(reply, dict):
+            _apply_translated_comment(reply)
         merged.append(reply)
 
     # Extract next cursor for pagination
@@ -231,7 +258,9 @@ async def get_comments(
     }
 
 
-async def get_sub_comments(oid, root_rpid, type_=1, page_index=1, credential=None) -> dict:
+async def get_sub_comments(
+    oid, root_rpid, type_=1, page_index=1, credential=None, bili_locale: str | None = None
+) -> dict:
     """Fetch sub-comments (replies to a specific comment).
 
     Uses /x/v2/reply/reply which returns paginated sub-comments.
@@ -246,6 +275,9 @@ async def get_sub_comments(oid, root_rpid, type_=1, page_index=1, credential=Non
         "ps": 20,
         "web_location": 333.788,
     }
+    locale_params = build_bili_locale_params(bili_locale, spmid="333.788")
+    if locale_params:
+        params.update(locale_params)
     headers = build_chrome_headers(origin=_MAIN_ORIGIN, referer=_MAIN_ORIGIN + "/")
     data = await (
         Api(
@@ -264,11 +296,16 @@ async def get_sub_comments(oid, root_rpid, type_=1, page_index=1, credential=Non
     )
     data = data if isinstance(data, dict) else {}
     page_info = data.get("page") or {}
+    sub_replies = data.get("replies") or []
+    if locale_params:
+        for reply in sub_replies:
+            if isinstance(reply, dict):
+                _apply_translated_comment(reply)
     return {
         "page": {
             "count": page_info.get("count", 0),
             "num": page_info.get("num", page_index),
             "size": page_info.get("size", 20),
         },
-        "replies": data.get("replies") or [],
+        "replies": sub_replies,
     }

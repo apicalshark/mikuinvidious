@@ -15,6 +15,7 @@ from miku.api import article, comment, opus, user
 from miku.api.client import _get_anonymous_cookies, get_wbi_mixin_key
 from miku.api.exceptions import is_risk_error
 from miku.api.wbi import enc_wbi
+from miku.core.bili_locale import normalize_bili_locale
 from miku.core.fingerprints import CHROME_UA, get_article_scrape_headers
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
@@ -41,11 +42,9 @@ from miku.state import (
 )
 
 
-def _space_data_key(mid, pn=1):
-    # Page-1 payload (space:data:<mid>) is shared with /space/<mid>/json so
-    # one Bilibili fetch serves both routes; deeper pages get their own
-    # per-page key (space:data:<mid>:<pn>).
-    return f"space:data:{mid}" if pn == 1 else f"space:data:{mid}:{pn}"
+def _space_data_key(mid, pn=1, bili_locale=None):
+    base = f"space:data:{mid}" if pn == 1 else f"space:data:{mid}:{pn}"
+    return f"{base}:{bili_locale}" if bili_locale else base
 
 
 def _is_good_space_data(uinfo, uvids):
@@ -69,15 +68,8 @@ def _max_space_ttl():
     return max(max(cache_minutes("space_minutes"), cache_minutes("space_json_minutes")), 0) * 60
 
 
-async def _read_space_data(mid, max_age_seconds, pn=1):
-    """Return (uinfo, uvids) if the unified entry is fresh for this reader.
-
-    Each route passes its own TTL as max_age_seconds, so divergent
-    SPACE_CACHE_MINUTES / SPACE_JSON_CACHE_MINUTES policies are each
-    strictly enforced even though both share one key. Entries written
-    before fetched_at existed are treated as expired (self-migrating).
-    """
-    data = await cache_get(_space_data_key(mid, pn), max_age_seconds)
+async def _read_space_data(mid, max_age_seconds, pn=1, bili_locale=None):
+    data = await cache_get(_space_data_key(mid, pn, bili_locale), max_age_seconds)
     if not isinstance(data, dict):
         return None, None
     uinfo, uvids = data.get("uinfo"), data.get("uvids")
@@ -86,13 +78,8 @@ async def _read_space_data(mid, max_age_seconds, pn=1):
     return uinfo, uvids
 
 
-async def _read_space_data_stale(mid, max_age_seconds, pn=1):
-    """Return (uinfo, uvids, is_stale), including expired-but-intact entries.
-
-    Only entries that pass the same healthy-payload check as fresh reads
-    are returned, so stale-serve can never resurrect a broken profile.
-    """
-    data, is_stale = await cache_get_stale(_space_data_key(mid, pn), max_age_seconds)
+async def _read_space_data_stale(mid, max_age_seconds, pn=1, bili_locale=None):
+    data, is_stale = await cache_get_stale(_space_data_key(mid, pn, bili_locale), max_age_seconds)
     if not isinstance(data, dict):
         return None, None, False
     uinfo, uvids = data.get("uinfo"), data.get("uvids")
@@ -101,13 +88,12 @@ async def _read_space_data_stale(mid, max_age_seconds, pn=1):
     return uinfo, uvids, is_stale
 
 
-async def _write_space_data(mid, uinfo, uvids, pn=1, ttl=None):
-    """Store a healthy payload; page-1 expiry covers the longest route policy."""
+async def _write_space_data(mid, uinfo, uvids, pn=1, ttl=None, bili_locale=None):
     if not _is_good_space_data(uinfo, uvids):
         return
     if ttl is None:
         ttl = _max_space_ttl()
-    await cache_set(_space_data_key(mid, pn), {"uinfo": uinfo, "uvids": uvids}, ttl)
+    await cache_set(_space_data_key(mid, pn, bili_locale), {"uinfo": uinfo, "uvids": uvids}, ttl)
 
 
 _space_sf = SingleflightGroup()
@@ -117,14 +103,15 @@ _article_sf = SingleflightGroup()
 _article_neg_cache = BoundedNegativeCache(ttl_seconds=60.0)
 
 
-async def _load_space_page1_shared(mid):
+async def _load_space_page1_shared(mid, bili_locale=None):
     u = user.User(mid, credential=appcred)
-    uinfo_res, uvids_res = await asyncio.gather(u.get_user_info(), u.get_videos(pn=1, ps=30), return_exceptions=True)
+    videos_coro = u.get_videos(pn=1, ps=30, bili_locale=bili_locale) if bili_locale else u.get_videos(pn=1, ps=30)
+    uinfo_res, uvids_res = await asyncio.gather(u.get_user_info(), videos_coro, return_exceptions=True)
     local_degraded = bool(getattr(u, "_degraded", False))
     local_load_failed = bool(getattr(u, "_videos_load_failed", False))
     max_ttl = _max_space_ttl()
     if max_ttl > 0 and isinstance(uinfo_res, dict) and isinstance(uvids_res, dict):
-        await _write_space_data(mid, uinfo_res, uvids_res, 1, max_ttl)
+        await _write_space_data(mid, uinfo_res, uvids_res, 1, max_ttl, bili_locale=bili_locale)
     return uinfo_res, uvids_res, local_degraded, local_load_failed
 
 
@@ -166,8 +153,7 @@ async def space_view(mid):
         pn = 1
     pn = max(pn, 1)
     search_query = (request.args.get("q") or "").strip()[:100]
-    # Page-1 payload is shared with /space/<mid>/json; deeper pages get
-    # their own per-page key. All pages honor SPACE_CACHE_MINUTES.
+    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
     cache_ttl = cache_minutes("space_minutes") * 60
     use_cache = cache_ttl > 0 and not search_query
     cache_hit = False
@@ -177,12 +163,13 @@ async def space_view(mid):
     uinfo = None
     uvids = {}
     if use_cache:
-        uinfo, uvids = await _read_space_data(mid, cache_ttl, pn)
+        uinfo, uvids = await _read_space_data(mid, cache_ttl, pn, bili_locale=bili_locale)
         cache_hit = uinfo is not None
     if not cache_hit:
         if pn == 1 and not search_query:
+            sf_key = f"{mid}:1:{bili_locale}" if bili_locale else f"{mid}:1"
             uinfo_res, uvids_res, degraded, load_failed = await _space_sf.do(
-                f"{mid}:1", lambda: _load_space_page1_shared(mid)
+                sf_key, lambda: _load_space_page1_shared(mid, bili_locale=bili_locale)
             )
             uinfo = uinfo_res if isinstance(uinfo_res, dict) else None
             uvids = uvids_res if isinstance(uvids_res, dict) else {}
@@ -200,7 +187,7 @@ async def space_view(mid):
             if not isinstance(uinfo, dict) or not uinfo:
                 uinfo = await _space_profile_sf.do(str(mid), lambda: _recover_space_profile(mid))
             if (not isinstance(uinfo, dict) or not uinfo) and use_cache:
-                suinfo, suvids, is_stale = await _read_space_data_stale(mid, cache_ttl, pn)
+                suinfo, suvids, is_stale = await _read_space_data_stale(mid, cache_ttl, pn, bili_locale=bili_locale)
                 if is_stale and isinstance(suinfo, dict) and suinfo:
                     uinfo = suinfo
                     uvids = suvids if isinstance(suvids, dict) else {}
@@ -210,7 +197,7 @@ async def space_view(mid):
 
             async def _load_space_page():
                 if use_cache:
-                    cached_uinfo, cached_uvids = await _read_space_data(mid, cache_ttl, pn)
+                    cached_uinfo, cached_uvids = await _read_space_data(mid, cache_ttl, pn, bili_locale=bili_locale)
                     if cached_uinfo is not None:
                         return cached_uinfo, cached_uvids, True, False, False, False
                 u = user.User(mid, credential=appcred)
@@ -219,9 +206,12 @@ async def space_view(mid):
                 local_uinfo = None
                 local_uvids = {}
                 try:
-                    local_uinfo, local_uvids = await asyncio.gather(
-                        u.get_user_info(), u.get_videos(pn=pn, ps=28, keyword=search_query)
+                    videos_coro = (
+                        u.get_videos(pn=pn, ps=28, keyword=search_query, bili_locale=bili_locale)
+                        if bili_locale
+                        else u.get_videos(pn=pn, ps=28, keyword=search_query)
                     )
+                    local_uinfo, local_uvids = await asyncio.gather(u.get_user_info(), videos_coro)
                 except Exception as e:
                     if is_risk_error(e):
                         local_degraded = True
@@ -236,10 +226,10 @@ async def space_view(mid):
                 local_degraded = local_degraded or bool(getattr(u, "_degraded", False))
                 local_load_failed = local_load_failed or bool(getattr(u, "_videos_load_failed", False))
                 if use_cache:
-                    await _write_space_data(mid, local_uinfo, local_uvids, pn, cache_ttl)
+                    await _write_space_data(mid, local_uinfo, local_uvids, pn, cache_ttl, bili_locale=bili_locale)
                 local_stale = False
                 if (not isinstance(local_uinfo, dict) or not local_uinfo) and use_cache:
-                    suinfo, suvids, is_stale = await _read_space_data_stale(mid, cache_ttl, pn)
+                    suinfo, suvids, is_stale = await _read_space_data_stale(mid, cache_ttl, pn, bili_locale=bili_locale)
                     if is_stale and isinstance(suinfo, dict) and suinfo:
                         local_uinfo = suinfo
                         local_uvids = suvids if isinstance(suvids, dict) else {}
@@ -311,6 +301,11 @@ async def space_view(mid):
 
 @app.route("/space/<mid>/<path:tab>")
 async def space_tab_redirect(mid, tab):
+    if normalize_bili_locale(mid) is not None:
+        stripped = tab.strip("/")
+        parts = stripped.split("/", 1)
+        mid = parts[0]
+        tab = parts[1] if len(parts) > 1 else ""
     if not _is_valid_mid(mid):
         return Response("Not Found", status=404)
     normalized = tab.strip("/").lower()

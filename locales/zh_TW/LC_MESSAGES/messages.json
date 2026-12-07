@@ -30,6 +30,7 @@
   "Bangumi load failed": "番劇載入失敗",
   "Bilibili Link or Share Text": "嗶哩嗶哩連結或分享文字",
   "Bilibili Space": "嗶哩嗶哩空間",
+  "Bilibili content translation": "Bilibili 內容翻譯語系",
   "Bilibili returned empty result (-404)": "嗶哩嗶哩回傳空結果 (-404)",
   "Browser blocked autoplay": "瀏覽器已封鎖自動播放",
   "Cancel": "取消",
@@ -161,6 +162,7 @@
   "Nyaa Magnet Resources": "Nyaa 磁力資源",
   "Nyaa resources": "Nyaa 資源",
   "Off": "已關閉",
+  "Off (Original)": "關閉（原文）",
   "On": "已開啟",
   "Online": "線上",
   "Open": "開啟",
@@ -197,6 +199,7 @@
   "Remuxing audio, please wait...": "正在封裝音訊，請稍候...",
   "Remuxing video, please wait...": "正在封裝視訊，請稍候...",
   "Replay": "重播",
+  "Request Bilibili's translated titles and descriptions": "向 Bilibili 請求影片標題、簡介與分集翻譯",
   "Reset theme color": "重設主題顏色",
   "Resolution": "解析度",
   "Resolved Target": "解析目標",
@@ -260,7 +263,6 @@
   "View JavaScript licenses": "檢視 JavaScript 授權",
   "Volume": "音量",
   "Watch on Bilibili": "在嗶哩嗶哩上觀看",
-  "Zone": "分區",
   "__plural": {
     "nplurals": 1,
     "order": [
@@ -268,7 +270,6 @@
     ]
   },
   "after the instance domain +": "之後的數字接在實例網域 +",
-  "plays": "播放次數",
   "points": "分",
   "reads": "次閱讀",
   "resources": "個資源",

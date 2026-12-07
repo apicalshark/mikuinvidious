@@ -3,10 +3,12 @@
 
 import re
 
-from quart import Response, jsonify
+import orjson
+from quart import Response, jsonify, request
 
 from miku import state as shared
 from miku.api import video
+from miku.core.bili_locale import normalize_bili_locale
 from miku.core.dns_cache import is_safe_public_url
 from miku.core.fingerprints import FIXED_CHROME_UA
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
@@ -16,7 +18,7 @@ from miku.core.url_signing import (
     verify_subtitle_list_sig,
     verify_subtitle_vtt_sig,
 )
-from miku.media.danmaku import parse_danmaku
+from miku.media.danmaku import parse_danmaku, parse_danmaku_pb
 from miku.state import app, appredis
 
 # L2: strict route-param validation so subtitle cache keys cannot be
@@ -93,9 +95,45 @@ async def _danmaku_res_impl(vid, idx=0):
     if idx < 0:
         return jsonify([])
 
-    sf_key = f"{vid}:{idx}"
+    bili_locale = normalize_bili_locale(request.cookies.get("bili_locale"))
+    sf_key = f"{vid}:{idx}:{bili_locale}" if bili_locale else f"{vid}:{idx}"
     if _danmaku_neg_cache.get(sf_key) is not None:
         return jsonify([])
+
+    if bili_locale:
+        pb_cache_key = f"miku_danmaku_json_{vid}_{idx}_{bili_locale}"
+        try:
+            cached_json = await appredis.get(pb_cache_key)
+            if cached_json:
+                loaded = orjson.loads(cached_json)
+                if isinstance(loaded, list):
+                    return jsonify(loaded)
+        except Exception:
+            pass
+
+        async def _fetch_danmaku_locale() -> list:
+            try:
+                v = make_video(vid, shared.appcred)
+                segments = await v.get_danmaku_pb(idx, bili_locale=bili_locale)
+                parsed: list[dict] = []
+                for seg in segments:
+                    parsed.extend(parse_danmaku_pb(seg))
+                if parsed:
+                    try:
+                        await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, orjson.dumps(parsed))
+                    except Exception:
+                        pass
+                    return parsed
+                xml = await v.get_danmaku_xml(idx)
+                if xml and isinstance(xml, str) and not _looks_like_html_text(xml):
+                    return parse_danmaku(xml)
+                return []
+            except Exception as e:
+                print(f"Danmaku error for {vid}:{idx} ({bili_locale}): {e}")
+                return []
+
+        parsed_danmaku = await _danmaku_sf.do(sf_key, _fetch_danmaku_locale)
+        return jsonify(parsed_danmaku)
 
     cache_key = f"miku_danmaku_xml_{vid}_{idx}"
     cached_parsed = await _read_cached_danmaku_parsed(cache_key)

@@ -398,6 +398,34 @@ function initPreferences() {
     defaultValue: "auto",
   });
 
+  initPrefDropdown({
+    dropdownId: "bili_locale_dropdown",
+    btnId: "select_bili_locale_btn",
+    labelId: "select_bili_locale_label",
+    chevronId: "select_bili_locale_chevron",
+    menuId: "select_bili_locale_menu",
+    attrName: "data-bili-locale-value",
+    datasetKey: "biliLocaleValue",
+    storageKey: "bili_locale",
+    allowedValues: [
+      "off",
+      "zh-hans",
+      "zh-hant",
+      "en",
+      "ja",
+      "th",
+      "ar",
+      "pt",
+      "es",
+      "id",
+      "ms",
+      "ru",
+      "tr",
+      "vi",
+    ],
+    defaultValue: "off",
+  });
+
   // Material You Palette Picker
   const seedPicker = document.getElementById("m3-seed-picker");
   if (seedPicker && window.M3Theme) {

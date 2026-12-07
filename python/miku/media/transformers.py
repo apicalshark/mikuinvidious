@@ -105,7 +105,7 @@ def transform_video_card(data):
 
         return {
             "bvid": bvid,
-            "title": strip_search_highlight(data.get("title", "")),
+            "title": strip_search_highlight(data.get("translated_title") or data.get("title", "")),
             "pic": data.get("pic", "") or data.get("cover", ""),
             "duration": format_duration(data.get("duration") or data.get("length")),
             "author": strip_search_highlight(

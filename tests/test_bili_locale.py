@@ -1,0 +1,433 @@
+# Copyright (c) 2023-2026 MikuInvidious Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Unit tests for Bilibili overseas locale redirects and content translation preference."""
+
+import json
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import miku.app
+import miku.media.res as media_res
+import miku.views.home as views_home
+import miku.views.space as views_space
+import miku.views.video as views_video
+from miku.api import comment, homepage, user, video
+from miku.core.url_signing import sign_danmaku_url
+from miku.media import danmaku, transformers
+
+
+class BilibiliLocaleRedirectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_all_13_locale_homepages_redirect_to_root(self):
+        locales = (
+            "zh-Hans",
+            "zh-Hant",
+            "en",
+            "ja",
+            "th",
+            "ar",
+            "pt",
+            "es",
+            "id",
+            "ms",
+            "ru",
+            "tr",
+            "vi",
+        )
+        client = miku.app.app.test_client()
+        for loc in locales:
+            for url in (f"/{loc}", f"/{loc}/"):
+                with self.subTest(url=url):
+                    resp = await client.get(url)
+                    self.assertEqual(resp.status_code, 302)
+                    self.assertEqual(resp.headers.get("Location"), "/")
+
+        resp_ko = await client.get("/ko")
+        self.assertEqual(resp_ko.status_code, 404)
+
+    async def test_locale_subpath_strips_prefix_and_preserves_query(self):
+        cases = [
+            ("/zh-Hant/video/BV17x411w7KC?p=2", "/video/BV17x411w7KC?p=2"),
+            ("/en/bangumi/play/ss12345", "/bangumi/play/ss12345"),
+            ("/ja/read/cv12345/", "/read/cv12345/"),
+        ]
+        client = miku.app.app.test_client()
+        for url, expected in cases:
+            with self.subTest(url=url):
+                resp = await client.get(url)
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp.headers.get("Location"), expected)
+
+        async with miku.app.app.test_request_context("/en/evil.com"):
+            resp = await views_home.bili_locale_redirect("en", "/evil.com")
+            self.assertEqual(resp.status_code, 302)
+            self.assertEqual(resp.headers.get("Location"), "/evil.com")
+
+    async def test_space_locale_prefix_redirects_correctly(self):
+        cases = [
+            ("/space/zh-Hant/12345", "/space/12345/"),
+            ("/space/zh-Hant/12345/", "/space/12345/"),
+            ("/space/en/12345/video", "/space/12345/"),
+            ("/space/en/12345/article", "/author/12345/"),
+            ("/space/ja/12345/search/video?keyword=miku", "/space/12345/?q=miku"),
+        ]
+        client = miku.app.app.test_client()
+        for url, expected in cases:
+            with self.subTest(url=url):
+                resp = await client.get(url)
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp.headers.get("Location"), expected)
+
+        resp_bad = await client.get("/space/zh-Hant/notanumber")
+        self.assertEqual(resp_bad.status_code, 404)
+
+
+class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_homepage_get_videos_passes_locale_query_params(self):
+        captured = {}
+
+        class FakeApi:
+            def __init__(self, *args, **kwargs):
+                self.params = {}
+
+            def update_params(self, **kwargs):
+                self.params.update(kwargs)
+                return self
+
+            @property
+            def result(self):
+                captured["params"] = dict(self.params)
+                return AsyncMock(return_value={"item": []})()
+
+        with patch.object(homepage, "Api", FakeApi):
+            await homepage.get_videos(bili_locale="en")
+        locale_payload = json.loads(captured["params"]["x-bili-locale-json"])
+        self.assertEqual(locale_payload, {"c_locale": {"language": "en"}, "always_translate": True})
+        device_payload = json.loads(captured["params"]["x-bili-device-req-json"])
+        self.assertEqual(device_payload["mobi_app"], "web_i")
+
+        captured.clear()
+        with patch.object(homepage, "Api", FakeApi):
+            await homepage.get_videos(bili_locale="zh-Hant")
+        locale_payload = json.loads(captured["params"]["x-bili-locale-json"])
+        self.assertEqual(locale_payload, {"c_locale": {"language": "zh", "script": "Hant"}, "always_translate": True})
+
+        captured.clear()
+        with patch.object(homepage, "Api", FakeApi):
+            await homepage.get_videos(bili_locale=None)
+        self.assertNotIn("x-bili-locale-json", captured["params"])
+
+    async def test_home_view_uses_bili_locale_cookie_and_translated_title(self):
+        mock_get_videos = AsyncMock(
+            return_value={
+                "item": [
+                    {
+                        "bvid": "BV17x411w7KC",
+                        "title": "原标题",
+                        "translated_title": "Translated Title",
+                        "pic": "",
+                        "duration": 60,
+                        "owner": {"name": "UP", "mid": 1},
+                        "stat": {"view": 100, "danmaku": 1},
+                        "pubdate": 1700000000,
+                    }
+                ]
+            }
+        )
+        mock_cache_get = AsyncMock(return_value=None)
+        mock_cache_set = AsyncMock()
+        captured_videos = {}
+
+        async def fake_render(template, **kwargs):
+            captured_videos["videos"] = kwargs.get("videos", [])
+            return "ok"
+
+        client = miku.app.app.test_client()
+        with (
+            patch.object(views_home.homepage, "get_videos", mock_get_videos),
+            patch.object(views_home, "cache_minutes", return_value=5),
+            patch.object(views_home, "cache_get", mock_cache_get),
+            patch.object(views_home, "cache_set", mock_cache_set),
+            patch.object(views_home, "render_template_with_theme", fake_render),
+        ):
+            resp = await client.get("/", headers={"Cookie": "bili_locale=en"})
+
+        self.assertEqual(resp.status_code, 200)
+        mock_get_videos.assert_awaited_once_with(bili_locale="en")
+        self.assertEqual(mock_cache_set.await_args.args[0], "home:data:en")
+        self.assertEqual(captured_videos["videos"][0]["title"], "Translated Title")
+
+    def test_transform_video_card_prefers_translated_title(self):
+        card = transformers.transform_video_card(
+            {"bvid": "BV17x411w7KC", "title": "Original", "translated_title": "Translated"}
+        )
+        self.assertEqual(card["title"], "Translated")
+        fallback = transformers.transform_video_card({"bvid": "BV17x411w7KC", "title": "Original"})
+        self.assertEqual(fallback["title"], "Original")
+
+    async def test_preferences_page_renders_bili_locale_dropdown(self):
+        client = miku.app.app.test_client()
+        resp = await client.get("/preferences")
+        body = await resp.get_data(as_text=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('id="bili_locale_dropdown"', body)
+        self.assertIn('data-bili-locale-value="off"', body)
+        self.assertIn('data-bili-locale-value="zh-hant"', body)
+        self.assertIn('data-bili-locale-value="en"', body)
+
+    async def test_video_api_and_view_apply_bili_locale_translations(self):
+        captured_calls = []
+
+        class FakeApi:
+            def __init__(self, url, *args, **kwargs):
+                self.url = url
+                self.params = {}
+
+            def update_params(self, **kwargs):
+                self.params.update(kwargs)
+                return self
+
+            @property
+            def result(self):
+                captured_calls.append((self.url, dict(self.params)))
+                if "related" in self.url:
+                    return AsyncMock(
+                        return_value=[{"bvid": "BVrel", "title": "原相关", "translated_title": "Translated Related"}]
+                    )()
+                return AsyncMock(
+                    return_value={
+                        "bvid": "BV17x411w7KC",
+                        "title": "Translated Video",
+                        "pages": [{"page": 1, "part": "Хоп", "translated_part": "Hop"}],
+                    }
+                )()
+
+        v = video.Video(bvid="BV17x411w7KC")
+        with patch.object(video, "Api", FakeApi):
+            await v.get_info(bili_locale="en")
+            await v.get_related(bili_locale="en")
+
+        self.assertEqual(len(captured_calls), 2)
+        for _url, params in captured_calls:
+            self.assertEqual(
+                json.loads(params["x-bili-locale-json"]),
+                {"c_locale": {"language": "en"}, "always_translate": True},
+            )
+            self.assertEqual(json.loads(params["x-bili-device-req-json"])["spmid"], "333.788")
+
+        class FakeVideo:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_info(self, *, bili_locale=None):
+                return {
+                    "bvid": "BV17x411w7KC",
+                    "title": "Translated Title",
+                    "owner": {"mid": 1, "name": "UP", "face": ""},
+                    "stat": {"view": 10, "like": 1, "coin": 1, "favorite": 1, "share": 1},
+                    "tid": 1,
+                    "tname": "",
+                    "desc": "Translated Desc",
+                    "pubdate": 1700000000,
+                    "duration": 60,
+                    "pages": [{"page": 1, "part": "Хоп", "translated_part": "Hop"}],
+                }
+
+            async def get_tags(self, page_index=0):
+                return []
+
+            async def get_related(self, *, bili_locale=None):
+                return [{"bvid": "BVrel", "title": "原相关", "translated_title": "Translated Related"}]
+
+            async def get_pages(self):
+                return [{"page": 1, "part": "Хоп"}]
+
+        captured_ctx = {}
+        mock_cache_set = AsyncMock()
+
+        async def fake_render(template, **kwargs):
+            captured_ctx.update(kwargs)
+            return "ok"
+
+        client = miku.app.app.test_client()
+        with (
+            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video, "cache_minutes", return_value=5),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", mock_cache_set),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", fake_render),
+            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value={})),
+        ):
+            resp = await client.get("/video/BV17x411w7KC", headers={"Cookie": "bili_locale=en"})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(mock_cache_set.await_args.args[0], "video:data:BV17x411w7KC:0:en")
+        self.assertEqual(captured_ctx["vset"][0]["part"], "Hop")
+        self.assertEqual(captured_ctx["vrelated"][0]["title"], "Translated Related")
+
+    async def test_space_and_search_forward_bili_locale(self):
+        captured_user_params = {}
+
+        class FakeSpaceApi:
+            def __init__(self, *args, **kwargs):
+                self.params = {}
+
+            def update_params(self, **kwargs):
+                self.params.update(kwargs)
+                return self
+
+            @property
+            def result(self):
+                captured_user_params.update(self.params)
+                return AsyncMock(return_value={"list": {"vlist": [{"bvid": "BV1", "title": "Translated"}]}})()
+
+        with patch.object(user, "Api", FakeSpaceApi):
+            await user.User(uid=122541).get_videos(bili_locale="en")
+        self.assertEqual(
+            json.loads(captured_user_params["x-bili-locale-json"]),
+            {"c_locale": {"language": "en"}, "always_translate": True},
+        )
+        self.assertEqual(json.loads(captured_user_params["x-bili-device-req-json"])["spmid"], "333.1387")
+
+        mock_get_videos = AsyncMock(return_value={"list": {"vlist": [{"bvid": "BV1", "title": "Translated"}]}})
+        mock_cache_set = AsyncMock()
+        client = miku.app.app.test_client()
+        with (
+            patch.object(user.User, "get_user_info", AsyncMock(return_value={"name": "UP"})),
+            patch.object(user.User, "get_videos", mock_get_videos),
+            patch.object(views_space, "cache_minutes", return_value=5),
+            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_set", mock_cache_set),
+            patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="ok")),
+        ):
+            resp = await client.get("/space/122541", headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp.status_code, 200)
+        mock_get_videos.assert_awaited_once_with(pn=1, ps=30, bili_locale="en")
+        self.assertEqual(mock_cache_set.await_args.args[0], "space:data:122541:en")
+
+        mock_search = AsyncMock(return_value={"result": [], "page": 1, "numPages": 0, "numResults": 0})
+        with (
+            patch.object(views_home.search, "search_by_type", mock_search),
+            patch.object(views_home, "render_template_with_theme", AsyncMock(return_value="ok")),
+        ):
+            resp_search = await client.get("/search?q=miku", headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp_search.status_code, 200)
+        self.assertEqual(mock_search.await_args.kwargs["bili_locale"], "en")
+
+    async def test_comments_apply_translated_content_and_locale_params(self):
+        captured = {}
+
+        class FakeCommentApi:
+            def __init__(self, *args, **kwargs):
+                self.params = {}
+
+            def update_params(self, **kwargs):
+                self.params.update(kwargs)
+                return self
+
+            @property
+            def result(self):
+                captured["params"] = dict(self.params)
+                return AsyncMock(
+                    return_value={
+                        "cursor": {"all_count": 1, "is_end": True},
+                        "replies": [
+                            {
+                                "rpid": 100,
+                                "content": {"message": "原文评论"},
+                                "translated_content": {"message": "Translated comment"},
+                                "replies": [
+                                    {
+                                        "rpid": 101,
+                                        "content": {"message": "子评论"},
+                                        "translated_content": {"message": "Translated sub-comment"},
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                )()
+
+        with patch.object(comment, "Api", FakeCommentApi):
+            res = await comment.get_comments(
+                "BV17x411w7KC",
+                comment.CommentResourceType.VIDEO,
+                1,
+                comment.OrderType.LIKE,
+                bili_locale="en",
+            )
+        self.assertEqual(
+            json.loads(captured["params"]["x-bili-locale-json"]),
+            {"c_locale": {"language": "en"}, "always_translate": True},
+        )
+        self.assertEqual(res["replies"][0]["content"]["message"], "Translated comment")
+        self.assertEqual(res["replies"][0]["replies"][0]["content"]["message"], "Translated sub-comment")
+
+        mock_get_comments = AsyncMock(
+            return_value={"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True}
+        )
+        client = miku.app.app.test_client()
+        with (
+            patch.object(views_video.comment, "get_comments", mock_get_comments),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="ok")),
+        ):
+            resp = await client.get(
+                "/api/component/meta/BV17x411w7KC/0",
+                headers={"Cookie": "bili_locale=en"},
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(mock_get_comments.await_args.kwargs["bili_locale"], "en")
+
+    async def test_danmaku_protobuf_parser_and_locale_route(self):
+        def _varint(val: int) -> bytes:
+            out = bytearray()
+            while val > 0x7F:
+                out.append((val & 0x7F) | 0x80)
+                val >>= 7
+            out.append(val)
+            return bytes(out)
+
+        def _field_varint(num: int, val: int) -> bytes:
+            return _varint((num << 3) | 0) + _varint(val)
+
+        def _field_bytes(num: int, payload: bytes) -> bytes:
+            return _varint((num << 3) | 2) + _varint(len(payload)) + payload
+
+        elem = (
+            _field_varint(2, 12500)
+            + _field_varint(3, 1)
+            + _field_varint(4, 25)
+            + _field_varint(5, 16777215)
+            + _field_bytes(7, b"Holy Land Pilgrimage")
+        )
+        reply_pb = _field_bytes(1, elem)
+
+        parsed = danmaku.parse_danmaku_pb(reply_pb)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["text"], "Holy Land Pilgrimage")
+        self.assertEqual(parsed[0]["time"], 12.5)
+        self.assertEqual(parsed[0]["mode"], "rtl")
+
+        class FakeDanmakuVideo:
+            async def get_danmaku_pb(self, page_index=None, cid=None, *, bili_locale=None):
+                self.seen_locale = bili_locale
+                return [reply_pb]
+
+        fake_v = FakeDanmakuVideo()
+        client = miku.app.app.test_client()
+        url = sign_danmaku_url("BV17x411w7KC", 0)
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.object(media_res, "make_video", return_value=fake_v),
+            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "setex", AsyncMock()),
+        ):
+            resp = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp.status_code, 200)
+        data = await resp.get_json()
+        self.assertEqual(data[0]["text"], "Holy Land Pilgrimage")
+        self.assertEqual(fake_v.seen_locale, "en")
+
+
+if __name__ == "__main__":
+    unittest.main()

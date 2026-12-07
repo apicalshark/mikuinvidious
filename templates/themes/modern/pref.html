@@ -232,6 +232,47 @@
                         </div>
                     </div>
                 </div>
+
+                <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left pr-3">
+                        <div class="font-bold text-sm text-on-surface">{{ _("Bilibili content translation") }}</div>
+                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Request Bilibili's translated titles and descriptions") }}</div>
+                    </div>
+                    <div id="bili_locale_dropdown" class="relative shrink-0">
+                        <button type="button"
+                                id="select_bili_locale_btn"
+                                aria-label="{{ _('Bilibili content translation') }}"
+                                aria-haspopup="listbox"
+                                aria-expanded="false"
+                                class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
+                            <span id="select_bili_locale_label" class="truncate">{{ _("Off (Original)") }}</span>
+                            <i id="select_bili_locale_chevron"
+                               class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"></i>
+                        </button>
+                        <div id="select_bili_locale_menu"
+                             role="listbox"
+                             class="hidden absolute right-0 top-full mt-2 z-30 min-w-56 max-h-64 overflow-y-auto rounded-2xl bg-surface-container-high p-1.5 shadow-xl space-y-0.5">
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-bili-locale-value="off"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("Off (Original)") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                            {% for code, label, _lang, _script in bili_locales %}
+                                <button type="button"
+                                        role="option"
+                                        aria-selected="false"
+                                        data-bili-locale-value="{{ code|lower }}"
+                                        class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                    <span>{{ label }} ({{ code }})</span>
+                                    <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                                </button>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <div class="pt-2 text-center">
