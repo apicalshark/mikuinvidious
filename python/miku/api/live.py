@@ -13,14 +13,17 @@ import json
 import logging
 import struct
 from enum import Enum
+from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
 import brotli
+from aiohttp_socks import ProxyConnector
 
 from .client import (
     HEADERS,
     Api,
     build_chrome_headers,
+    request_settings,
 )
 from .credential import Credential
 from .exceptions import ResponseCodeException
@@ -225,6 +228,35 @@ def _base_headers():
     return dict(HEADERS)
 
 
+def _normalize_live_proxy_url(proxy_url: str) -> tuple[str, bool]:
+    parsed = urlsplit(proxy_url)
+    scheme = parsed.scheme.lower()
+    rdns = False
+    if scheme == "socks5h":
+        scheme = "socks5"
+        rdns = True
+    elif scheme == "socks4a":
+        scheme = "socks4"
+        rdns = True
+
+    netloc = parsed.netloc
+    if scheme in ("socks5", "socks4") and parsed.hostname and parsed.port is None:
+        userinfo, sep, hostport = netloc.rpartition("@")
+        host = hostport.rstrip(":") if not hostport.endswith("]") else hostport
+        netloc = f"{userinfo}{sep}{host}:1080"
+
+    return urlunsplit((scheme, netloc, parsed.path, parsed.query, parsed.fragment)), rdns
+
+
+def _build_live_connector(proxy_url: str | None) -> aiohttp.BaseConnector:
+    if not proxy_url:
+        return aiohttp.TCPConnector(limit=10)
+    normalized, rdns = _normalize_live_proxy_url(proxy_url)
+    if rdns:
+        return ProxyConnector.from_url(normalized, rdns=True, limit=10)
+    return ProxyConnector.from_url(normalized, limit=10)
+
+
 class LiveDanmaku:
     """WebSocket realtime danmaku for a live room.
 
@@ -348,13 +380,15 @@ class LiveDanmaku:
         timeout = aiohttp.ClientTimeout(sock_connect=10.0, sock_read=15.0)
         ws_timeout = aiohttp.ClientWSTimeout(ws_receive=70.0, ws_close=10.0)
 
+        proxy_url = getattr(self.credential, "proxy", None) or request_settings.get_proxy() or None
         ok = False
         try:
-            self._connector = aiohttp.TCPConnector(limit=10)
+            self._connector = _build_live_connector(proxy_url)
             self._session = aiohttp.ClientSession(
                 connector=self._connector,
                 headers=head,
                 timeout=timeout,
+                trust_env=False,
             )
             for attempt in range(total_rounds):
                 for host in hosts:

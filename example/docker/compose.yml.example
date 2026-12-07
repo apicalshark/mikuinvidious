@@ -86,7 +86,7 @@ services:
         max-file: "3"
 
   caddy:
-    image: caddy:alpine
+    image: caddy:2-alpine
     container_name: miku_caddy
     restart: always
     read_only: true
@@ -119,7 +119,7 @@ services:
         max-file: "3"
 
   redis:
-    image: redis:alpine
+    image: redis:8-alpine
     container_name: miku_redis
     restart: always
     user: "999:999"
