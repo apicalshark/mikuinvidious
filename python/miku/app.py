@@ -29,6 +29,7 @@ from miku.state import (
     render_template_with_theme,
 )
 from miku.views.bangumi import bangumi_bp
+from miku.views.home import render_b23_error_response
 
 
 async def monitor_fd():
@@ -236,28 +237,10 @@ async def b32tv_redirect(b32tvid):
             suggest="Please check your network connection or proxy settings.",
         ), 500
 
-    if res.get("status") == "ok":
-        if res.get("local_path"):
-            return redirect(res["local_path"])
-        abort(404)
+    if res.get("status") == "ok" and res.get("local_path"):
+        return redirect(res["local_path"])
 
-    err_desc = res.get("error") or "Failed to resolve the short link."
-    error_code = res.get("error_code")
-    upstream_status = res.get("upstream_status")
-    if error_code in ("not_found", "invalid_input"):
-        abort(404)
-    if error_code == "upstream_error" and upstream_status == 429:
-        status_code = 429
-    elif error_code == "upstream_error" and upstream_status in (403, 412):
-        status_code = 503
-    else:
-        status_code = 500
-    return await render_template_with_theme(
-        "error.html",
-        status="Resolution error",
-        desc=err_desc,
-        suggest="Please check your request and try again.",
-    ), status_code
+    return await render_b23_error_response(res)
 
 
 @app.route("/download", methods=["POST"])

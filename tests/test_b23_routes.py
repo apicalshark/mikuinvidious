@@ -52,21 +52,47 @@ class TestSearchAutoJump(unittest.IsolatedAsyncioTestCase):
             resp = await self.client.get("/search?q=normal_keyword")
             self.assertEqual(resp.status_code, 200)
 
-    async def test_search_b23_failure_falls_through_to_search(self):
-        mock_search_result = {
-            "result": [],
-            "numResults": 0,
-            "numPages": 0,
-        }
+    async def test_search_b23_failure_renders_error_instead_of_searching(self):
         with (
             patch(
                 "miku.views.home.resolve_b23_target",
-                new=AsyncMock(return_value={"status": "error", "error": "Failed to resolve shortlink: HTTP 404"}),
+                new=AsyncMock(
+                    return_value={
+                        "status": "error",
+                        "error": "Failed to resolve shortlink: HTTP 200",
+                        "error_code": "not_found",
+                        "upstream_status": 200,
+                    }
+                ),
             ),
-            patch("miku.api.search.search_by_type", new=AsyncMock(return_value=mock_search_result)),
+            patch("miku.api.search.search_by_type", new=AsyncMock()) as mock_search,
         ):
-            resp = await self.client.get("/search?q=https://b23.tv/notfound123")
-            self.assertEqual(resp.status_code, 200)
+            resp = await self.client.get("/search?q=https://b23.tv/pSfYMgs")
+            self.assertEqual(resp.status_code, 404)
+            mock_search.assert_not_awaited()
+            body = await resp.get_data(as_text=True)
+            self.assertIn("Not found", body)
+
+    async def test_search_b23_upstream_error_renders_error_page(self):
+        with (
+            patch(
+                "miku.views.home.resolve_b23_target",
+                new=AsyncMock(
+                    return_value={
+                        "status": "error",
+                        "error": "Failed to reach b23.tv. Please try again later.",
+                        "error_code": "network_error",
+                        "upstream_status": None,
+                    }
+                ),
+            ),
+            patch("miku.api.search.search_by_type", new=AsyncMock()) as mock_search,
+        ):
+            resp = await self.client.get("/search?q=https://b23.tv/pSfYMgs")
+            self.assertEqual(resp.status_code, 500)
+            mock_search.assert_not_awaited()
+            body = await resp.get_data(as_text=True)
+            self.assertIn("Resolution error", body)
 
 
 class TestB23Redirect(unittest.IsolatedAsyncioTestCase):
