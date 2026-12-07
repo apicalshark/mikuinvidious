@@ -120,15 +120,22 @@ def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
 
 
 def _skip_field(buf: bytes, pos: int, wire_type: int) -> int:
+    n = len(buf)
     if wire_type == 0:
         _, pos = _read_varint(buf, pos)
         return pos
     if wire_type == 1:
+        if pos + 8 > n:
+            raise ValueError("Truncated 64-bit field")
         return pos + 8
     if wire_type == 2:
         length, pos = _read_varint(buf, pos)
+        if pos + length > n:
+            raise ValueError("Truncated length-delimited field")
         return pos + length
     if wire_type == 5:
+        if pos + 4 > n:
+            raise ValueError("Truncated 32-bit field")
         return pos + 4
     raise ValueError(f"Unsupported wire type {wire_type}")
 
@@ -155,6 +162,8 @@ def _decode_danmaku_elem(buf: bytes) -> dict:
             color, pos = _read_varint(buf, pos)
         elif field_num == 7 and wire_type == 2:
             length, pos = _read_varint(buf, pos)
+            if pos + length > n:
+                raise ValueError("Truncated danmaku content")
             content = buf[pos : pos + length].decode("utf-8", errors="replace").strip()
             pos += length
         else:
@@ -169,19 +178,18 @@ def parse_danmaku_pb(data: bytes | None) -> list[dict]:
     results = []
     pos = 0
     n = len(buf)
-    try:
-        while pos < n:
-            tag, pos = _read_varint(buf, pos)
-            field_num = tag >> 3
-            wire_type = tag & 0x07
-            if field_num == 1 and wire_type == 2:
-                length, pos = _read_varint(buf, pos)
-                entry = _decode_danmaku_elem(buf[pos : pos + length])
-                pos += length
-                if entry:
-                    results.append(entry)
-            else:
-                pos = _skip_field(buf, pos, wire_type)
-    except ValueError:
-        pass
+    while pos < n:
+        tag, pos = _read_varint(buf, pos)
+        field_num = tag >> 3
+        wire_type = tag & 0x07
+        if field_num == 1 and wire_type == 2:
+            length, pos = _read_varint(buf, pos)
+            if pos + length > n:
+                raise ValueError("Truncated danmaku element")
+            entry = _decode_danmaku_elem(buf[pos : pos + length])
+            pos += length
+            if entry:
+                results.append(entry)
+        else:
+            pos = _skip_field(buf, pos, wire_type)
     return results

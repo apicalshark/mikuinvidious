@@ -460,10 +460,29 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
     cache_key = _video_cache_key(idx)
     sf_key = f"{vid}:{idx}:{bili_locale}" if bili_locale else f"{vid}:{idx}"
 
+    async def _read_video_cache(stale: bool = False):
+        if stale:
+            data, is_stale = await cache_get_stale(cache_key, cache_ttl)
+            if _is_valid_video_cache(data):
+                return data, is_stale
+            if idx > 0:
+                data0, is_stale0 = await cache_get_stale(_video_cache_key(0), cache_ttl)
+                if _is_valid_video_cache(data0) and idx >= len(data0["vset"]):
+                    return data0, is_stale0
+            return None, False
+        data = await cache_get(cache_key, cache_ttl)
+        if _is_valid_video_cache(data):
+            return data, False
+        if idx > 0:
+            data0 = await cache_get(_video_cache_key(0), cache_ttl)
+            if _is_valid_video_cache(data0) and idx >= len(data0["vset"]):
+                return data0, False
+        return None, False
+
     async def _load_video():
         if cache_ttl > 0:
-            cached = await cache_get(cache_key, cache_ttl)
-            if _is_valid_video_cache(cached):
+            cached, _ = await _read_video_cache(stale=False)
+            if cached is not None:
                 return {
                     "vinfo": cached["vinfo"],
                     "vtags": cached["vtags"],
@@ -504,8 +523,8 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             )
             print(f"[Video] Error fetching info for {vid}: {err_msg}")
             if cache_ttl > 0:
-                stale_data, is_stale = await cache_get_stale(cache_key, cache_ttl)
-                if _is_valid_video_cache(stale_data):
+                stale_data, is_stale = await _read_video_cache(stale=True)
+                if stale_data is not None:
                     return {
                         "vinfo": stale_data["vinfo"],
                         "vtags": stale_data["vtags"],
@@ -547,6 +566,11 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                     for item in loaded_vset
                 ]
         effective_idx = idx if 0 <= idx < len(loaded_vset) else 0
+        if effective_idx != idx and not tags_ok:
+            retry_tags = await safe_api(v.get_tags, effective_idx, timeout=2.0)
+            if isinstance(retry_tags, list):
+                loaded_vtags = retry_tags
+                tags_ok = True
 
         if (
             cache_ttl > 0

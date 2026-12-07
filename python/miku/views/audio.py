@@ -6,7 +6,7 @@ import asyncio
 
 from quart import Response, request
 
-from miku.api import audio, comment
+from miku.api import ResponseCodeException, audio, comment
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.state import (
@@ -220,8 +220,10 @@ async def audio_list_view(amid, idx=0):
             al = audio.AudioList(amid_int, credential=appcred)
             try:
                 songs_res = await al.get_song_list()
-            except Exception:
-                return []
+            except ResponseCodeException as e:
+                if e.code in (-404, -400, 72010017, 72000000):
+                    return []
+                raise
             return songs_res.get("data", []) if isinstance(songs_res, dict) else []
 
         loaded_songs = await _audiolist_songs_sf.do(str(amid_int), _load_song_list)

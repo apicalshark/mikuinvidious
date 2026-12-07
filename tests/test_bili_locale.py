@@ -451,6 +451,130 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             segs = await v.get_danmaku_pb(0, bili_locale="en")
         self.assertEqual(requested_segments, [1, 2, 3])
         self.assertEqual(len(segs), 3)
+        self.assertFalse(v._danmaku_pb_incomplete)
+
+    def test_parse_danmaku_pb_rejects_truncated_messages(self):
+        with self.assertRaises(ValueError):
+            danmaku.parse_danmaku_pb(b"\x0a\x07\x3a\x05Hi")
+
+        with self.assertRaises(ValueError):
+            danmaku.parse_danmaku_pb(b"\x0a\x04\x3a\x05Hi")
+
+        valid_elem = b"\x0a\x04\x3a\x02Hi"
+        with self.assertRaises(ValueError):
+            danmaku.parse_danmaku_pb(valid_elem + b"\x0a\x07\x3a\x05Hi")
+
+    async def test_get_danmaku_pb_marks_incomplete_on_error_and_exceeding_limit(self):
+        class PartialResp:
+            def __init__(self, status_code):
+                self.status_code = status_code
+                self.headers = {"content-type": "application/octet-stream"}
+                self.content = b"\x08\x01"
+
+        class PartialClient:
+            def __init__(self):
+                self.calls = 0
+
+            async def get(self, url, *, params=None, headers=None):
+                self.calls += 1
+                return PartialResp(200 if self.calls == 1 else 503)
+
+        v = video.Video(bvid="BV17x411w7KC")
+        v._info = {"duration": 780, "pages": [{"cid": 999, "duration": 780}]}
+        with (
+            patch.object(video, "get_bili_client", AsyncMock(return_value=PartialClient())),
+            patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
+            patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
+        ):
+            segs = await v.get_danmaku_pb(0, bili_locale="en")
+        self.assertEqual(len(segs), 1)
+        self.assertTrue(v._danmaku_pb_incomplete)
+        self.assertFalse(v._danmaku_pb_exceeded_limit)
+
+        v_long = video.Video(bvid="BV17x411w7KC")
+        v_long._info = {"duration": 9000, "pages": [{"cid": 999, "duration": 9000}]}
+        segs_long = await v_long.get_danmaku_pb(0, bili_locale="en", max_segments=20)
+        self.assertEqual(segs_long, [])
+        self.assertTrue(v_long._danmaku_pb_incomplete)
+        self.assertTrue(v_long._danmaku_pb_exceeded_limit)
+
+    async def test_danmaku_locale_xml_fallback_and_caching(self):
+        xml_payload = '<?xml version="1.0" encoding="UTF-8"?><i><d p="1.5,1,25,16777215">Fallback text</d></i>'
+        url = sign_danmaku_url("BV17x411w7KC", 0)
+        client = miku.app.app.test_client()
+
+        class FailingPbVideo:
+            async def get_danmaku_pb(self, page_index=None, cid=None, *, bili_locale=None):
+                raise RuntimeError("pb transport error")
+
+            async def get_danmaku_xml(self, page_index=None):
+                return xml_payload
+
+        setex_mock = AsyncMock()
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.object(media_res, "make_video", return_value=FailingPbVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "setex", setex_mock),
+        ):
+            resp = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp.status_code, 200)
+        data = await resp.get_json()
+        self.assertEqual(data[0]["text"], "Fallback text")
+        written_keys = [call.args[0] for call in setex_mock.await_args_list]
+        self.assertIn("miku_danmaku_xml_BV17x411w7KC_0", written_keys)
+        self.assertNotIn("miku_danmaku_json_BV17x411w7KC_0_en", written_keys)
+
+        class EmptyPbVideo:
+            _danmaku_pb_incomplete = False
+
+            async def get_danmaku_pb(self, page_index=None, cid=None, *, bili_locale=None):
+                return []
+
+            async def get_danmaku_xml(self, page_index=None):
+                return xml_payload
+
+        setex_empty = AsyncMock()
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.object(media_res, "make_video", return_value=EmptyPbVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "setex", setex_empty),
+        ):
+            resp2 = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp2.status_code, 200)
+        written_keys2 = [call.args[0] for call in setex_empty.await_args_list]
+        self.assertIn("miku_danmaku_xml_BV17x411w7KC_0", written_keys2)
+        self.assertIn("miku_danmaku_json_BV17x411w7KC_0_en", written_keys2)
+
+    async def test_space_page2_singleflight_key_includes_bili_locale(self):
+        seen_keys = []
+        orig_do = views_space._space_sf.do
+
+        async def record_do(key, fn):
+            seen_keys.append(key)
+            return await orig_do(key, fn)
+
+        class FakeUser:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_user_info(self):
+                return {"mid": 123, "name": "UP"}
+
+            async def get_videos(self, **kwargs):
+                return {"list": {"vlist": []}, "page": {"count": 0, "pn": 2, "ps": 28}}
+
+        client = miku.app.app.test_client()
+        with (
+            patch.object(views_space._space_sf, "do", side_effect=record_do),
+            patch.object(views_space.user, "User", FakeUser),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="ok")),
+        ):
+            resp = await client.get("/space/123?i=2", headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(seen_keys, ["123:2:en"])
 
 
 if __name__ == "__main__":

@@ -383,6 +383,8 @@ class Video:
     async def get_danmaku_pb(
         self, page_index=None, cid=None, *, bili_locale: str | None = None, max_segments: int = 20
     ) -> list[bytes]:
+        self._danmaku_pb_incomplete = False
+        self._danmaku_pb_exceeded_limit = False
         duration = 0
         if cid is None:
             if page_index is None:
@@ -394,6 +396,11 @@ class Video:
                     duration = int(pages[page_index].get("duration") or 0)
                 if duration <= 0:
                     duration = int(self._info.get("duration") or 0)
+        required_segments = max(1, math.ceil(duration / 360)) if duration > 0 else 1
+        if required_segments > max_segments:
+            self._danmaku_pb_incomplete = True
+            self._danmaku_pb_exceeded_limit = True
+            return []
         from miku.api.client import get_wbi_mixin_key
         from miku.api.wbi import enc_wbi
 
@@ -406,9 +413,8 @@ class Video:
             headers["Cookie"] = cookie_str
         mixin = await get_wbi_mixin_key(self.credential)
         locale_params = build_bili_locale_params(bili_locale)
-        segment_count = max(1, min(max_segments, math.ceil(duration / 360))) if duration > 0 else 1
         segments: list[bytes] = []
-        for seg_idx in range(1, segment_count + 1):
+        for seg_idx in range(1, required_segments + 1):
             params = {
                 "type": 1,
                 "oid": cid,
@@ -424,8 +430,10 @@ class Video:
                 headers=headers,
             )
             if resp.status_code != 200:
+                self._danmaku_pb_incomplete = True
                 break
             if resp.headers.get("content-type", "").lower().startswith(("text/html", "application/json")):
+                self._danmaku_pb_incomplete = True
                 break
             if resp.content:
                 segments.append(resp.content)

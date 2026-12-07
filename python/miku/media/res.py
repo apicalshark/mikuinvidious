@@ -102,6 +102,7 @@ async def _danmaku_res_impl(vid, idx=0):
 
     if bili_locale:
         pb_cache_key = f"miku_danmaku_json_{vid}_{idx}_{bili_locale}"
+        xml_cache_key = f"miku_danmaku_xml_{vid}_{idx}"
         try:
             cached_json = await appredis.get(pb_cache_key)
             if cached_json:
@@ -112,23 +113,51 @@ async def _danmaku_res_impl(vid, idx=0):
             pass
 
         async def _fetch_danmaku_locale() -> list:
+            v = make_video(vid, shared.appcred)
+            pb_complete = False
             try:
-                v = make_video(vid, shared.appcred)
                 segments = await v.get_danmaku_pb(idx, bili_locale=bili_locale)
-                parsed: list[dict] = []
-                for seg in segments:
-                    parsed.extend(parse_danmaku_pb(seg))
-                if parsed:
+                if not getattr(v, "_danmaku_pb_incomplete", False):
+                    parsed: list[dict] = []
+                    for seg in segments:
+                        parsed.extend(parse_danmaku_pb(seg))
+                    pb_complete = True
+                    if parsed:
+                        try:
+                            await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, orjson.dumps(parsed))
+                        except Exception:
+                            pass
+                        return parsed
+            except Exception as e:
+                print(f"Danmaku pb error for {vid}:{idx} ({bili_locale}): {e}")
+
+            cache_xml_under_pb = pb_complete or bool(getattr(v, "_danmaku_pb_exceeded_limit", False))
+            cached_xml_parsed = await _read_cached_danmaku_parsed(xml_cache_key)
+            if cached_xml_parsed is not None:
+                if cache_xml_under_pb and cached_xml_parsed:
                     try:
-                        await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, orjson.dumps(parsed))
+                        await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, orjson.dumps(cached_xml_parsed))
                     except Exception:
                         pass
-                    return parsed
+                return cached_xml_parsed
+
+            try:
                 xml = await v.get_danmaku_xml(idx)
                 upstream_error = bool(getattr(v, "_danmaku_upstream_error", False))
                 if xml and isinstance(xml, str) and not _looks_like_html_text(xml):
-                    return parse_danmaku(xml)
-                if not upstream_error:
+                    parsed_xml = parse_danmaku(xml)
+                    if xml.lstrip("\ufeff").lstrip().startswith("<"):
+                        try:
+                            await appredis.setex(xml_cache_key, DANMAKU_CACHE_TTL, xml)
+                        except Exception:
+                            pass
+                    if cache_xml_under_pb and parsed_xml:
+                        try:
+                            await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, orjson.dumps(parsed_xml))
+                        except Exception:
+                            pass
+                    return parsed_xml
+                if pb_complete and not upstream_error:
                     _danmaku_neg_cache.set(sf_key, True)
                 return []
             except Exception as e:

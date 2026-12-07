@@ -237,7 +237,8 @@ async def space_view(mid):
                         local_degraded = True
                 return local_uinfo, local_uvids, False, local_degraded, local_load_failed, local_stale
 
-            sf_key = f"{mid}:{pn}" if not search_query else f"{mid}:{pn}:q:{search_query}"
+            sf_key_base = f"{mid}:{pn}" if not search_query else f"{mid}:{pn}:q:{search_query}"
+            sf_key = f"{sf_key_base}:{bili_locale}" if bili_locale else sf_key_base
             uinfo, uvids, cache_hit, degraded, load_failed, stale = await _space_sf.do(sf_key, _load_space_page)
     if not isinstance(uinfo, dict) or not uinfo:
         return await render_template_with_theme(
