@@ -158,7 +158,7 @@ async def _danmaku_res_impl(vid, idx=0):
                             await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, orjson.dumps(parsed_xml))
                         except Exception:
                             pass
-                    elif pb_complete and not parsed_xml and not upstream_error:
+                    elif pb_complete and not parsed_xml and not upstream_error and xml.lstrip("\ufeff").lstrip().startswith("<"):
                         _danmaku_neg_cache.set(sf_key, True)
                     return parsed_xml
                 if pb_complete and not upstream_error and not (isinstance(xml, str) and _looks_like_html_text(xml)):
