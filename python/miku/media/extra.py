@@ -8,7 +8,7 @@ import html as html_lib
 import re
 from urllib.parse import urlparse
 
-import orjson
+import meteorjson as orjson
 from bs4 import BeautifulSoup
 
 from miku.api.bvid import av2bv, bv2av  # noqa: F401

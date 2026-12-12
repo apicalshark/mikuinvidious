@@ -67,7 +67,12 @@ class BoundedScan(unittest.IsolatedAsyncioTestCase):
         pipeline.assert_called_once_with(transaction=True)
         self.assertEqual(
             [call.args for call in pipe.setex.call_args_list],
-            [("miku_live_123_987", 1800, "quality-url"), ("miku_live_123", 1800, "default-url")],
+            [
+                ("miku_live_123_987", 1800, "quality-url"),
+                ("miku_live_123", 1800, "default-url"),
+                ("miku_live_123_987_bak", 1800, "[]"),
+                ("miku_live_123_bak", 1800, "[]"),
+            ],
         )
         pipe.execute.assert_awaited_once()
 
@@ -77,11 +82,18 @@ class BoundedScan(unittest.IsolatedAsyncioTestCase):
         pipe = MagicMock()
         pipe.execute = AsyncMock()
         with patch.object(views_live.appredis, "pipeline", return_value=pipe) as pipeline:
-            await views_live._cache_live_quality(123, 987, "quality-url", "default-url", live_format="hls")
+            await views_live._cache_live_quality(
+                123, 987, "quality-url", "default-url", live_format="hls", backup_urls=[]
+            )
         pipeline.assert_called_once_with(transaction=True)
         self.assertEqual(
             [call.args for call in pipe.setex.call_args_list],
-            [("miku_live_hls_123_987", 1800, "quality-url"), ("miku_live_hls_123", 1800, "default-url")],
+            [
+                ("miku_live_hls_123_987", 1800, "quality-url"),
+                ("miku_live_hls_123", 1800, "default-url"),
+                ("miku_live_hls_123_987_bak", 1800, "[]"),
+                ("miku_live_hls_123_bak", 1800, "[]"),
+            ],
         )
         pipe.execute.assert_awaited_once()
 

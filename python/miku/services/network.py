@@ -239,20 +239,80 @@ def _ensure_safe_httpcore_http2() -> None:
     _HTTP2_PATCHED = True
 
 
+_closing_tasks: set[asyncio.Task[None]] = set()
+
+
+async def _close_async_client(client: httpx.AsyncClient | None, label: str) -> None:
+    if client is None:
+        return
+    try:
+        if not client.is_closed:
+            await client.aclose()
+            print(f"[Shutdown] {label} closed.")
+    except Exception as e:
+        print(f"[Shutdown] Error closing {label.lower()}: {e}")
+
+
+def _close_async_client_soon(client: httpx.AsyncClient | None, label: str) -> None:
+    if client is None or client.is_closed:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            asyncio.run(_close_async_client(client, label))
+        except Exception as e:
+            print(f"[Shutdown] Error closing {label.lower()}: {e}")
+        return
+    task = loop.create_task(_close_async_client(client, label))
+    _closing_tasks.add(task)
+    task.add_done_callback(_closing_tasks.discard)
+
+
+def _close_sync_client(client: httpx.Client | None) -> None:
+    if client is None:
+        return
+    try:
+        if not client.is_closed:
+            client.close()
+            print("[Shutdown] Global sync client closed.")
+    except Exception as e:
+        print(f"[Shutdown] Error closing global sync client: {e}")
+
+
 class Network:
     """Connection pool manager for outbound HTTP requests."""
 
     _async_client: httpx.AsyncClient | None = None
+    _media_async_client: httpx.AsyncClient | None = None
     _image_client: httpx.AsyncClient | None = None
     _sync_client: httpx.Client | None = None
     _async_lock = asyncio.Lock()
+    _media_async_lock = asyncio.Lock()
     _image_lock = asyncio.Lock()
     _proxy_url: str | None = None
+    _media_proxy_url: str | None = None
+
+    @classmethod
+    def _reset_media_clients(cls) -> None:
+        media_client = cls._media_async_client
+        image_client = cls._image_client
+        cls._media_async_client = None
+        cls._image_client = None
+        _close_async_client_soon(media_client, "Global media async client")
+        _close_async_client_soon(image_client, "Global image async client")
 
     @classmethod
     def set_proxy(cls, proxy_url: str | None) -> None:
         """Set the active proxy URL for client instances."""
         cls._proxy_url = proxy_url
+        async_client = cls._async_client
+        sync_client = cls._sync_client
+        cls._async_client = None
+        cls._sync_client = None
+        _close_async_client_soon(async_client, "Global async client")
+        _close_sync_client(sync_client)
+        cls._reset_media_clients()
 
     @classmethod
     def get_proxy(cls) -> str | None:
@@ -262,6 +322,33 @@ class Network:
         import miku.state as shared
 
         return shared.appconf.get("proxy", {}).get("proxy_url") or None
+
+    @classmethod
+    def set_media_proxy(cls, proxy_url: str | None) -> None:
+        """Set the active proxy URL for media and image client instances."""
+        cls._media_proxy_url = proxy_url
+        cls._reset_media_clients()
+
+    @classmethod
+    def get_media_proxy(cls) -> str | None:
+        """Return the active proxy URL for media and image requests."""
+        if cls._media_proxy_url is not None:
+            return cls._media_proxy_url or None
+        import miku.state as shared
+
+        proxy_conf = shared.appconf.get("proxy")
+        if isinstance(proxy_conf, dict):
+            media_direct = proxy_conf.get("media_direct", False)
+            if isinstance(media_direct, str):
+                media_direct = media_direct.strip().lower() == "true"
+            if media_direct:
+                return None
+            media_proxy_url = proxy_conf.get("media_proxy_url")
+            if isinstance(media_proxy_url, str):
+                media_proxy_url = media_proxy_url.strip()
+            if media_proxy_url:
+                return media_proxy_url
+        return cls.get_proxy()
 
     @classmethod
     async def get_async_client(cls) -> httpx.AsyncClient:
@@ -280,6 +367,22 @@ class Network:
         return cls._async_client
 
     @classmethod
+    async def get_media_async_client(cls) -> httpx.AsyncClient:
+        """Return the shared HTTPX async client for media streaming (HTTP/1.1)."""
+        if cls._media_async_client is None or cls._media_async_client.is_closed:
+            async with cls._media_async_lock:
+                if cls._media_async_client is None or cls._media_async_client.is_closed:
+                    cls._media_async_client = httpx.AsyncClient(
+                        proxy=cls.get_media_proxy(),
+                        trust_env=False,
+                        http2=False,
+                        timeout=httpx.Timeout(None, connect=15.0, pool=30.0, read=30.0),
+                        limits=httpx.Limits(max_connections=100, max_keepalive_connections=30),
+                        follow_redirects=False,
+                    )
+        return cls._media_async_client
+
+    @classmethod
     async def get_image_client(cls) -> httpx.AsyncClient:
         """Return the shared HTTPX async client for image proxying (HTTP/2 enabled)."""
         if cls._image_client is None or cls._image_client.is_closed:
@@ -287,7 +390,7 @@ class Network:
                 if cls._image_client is None or cls._image_client.is_closed:
                     _ensure_safe_httpcore_http2()
                     cls._image_client = httpx.AsyncClient(
-                        proxy=cls.get_proxy(),
+                        proxy=cls.get_media_proxy(),
                         trust_env=False,
                         http2=True,
                         timeout=httpx.Timeout(None, connect=15.0, pool=30.0, read=30.0),
@@ -313,35 +416,21 @@ class Network:
 
 async def close_global_client() -> None:
     """Cleanup global HTTP resources on application shutdown."""
-    if Network._async_client is not None:
-        client = Network._async_client
-        Network._async_client = None
-        try:
-            if not client.is_closed:
-                await client.aclose()
-                print("[Shutdown] Global async client closed.")
-        except Exception as e:
-            print(f"[Shutdown] Error closing global async client: {e}")
+    async_client = Network._async_client
+    media_async_client = Network._media_async_client
+    image_client = Network._image_client
+    sync_client = Network._sync_client
+    Network._async_client = None
+    Network._media_async_client = None
+    Network._image_client = None
+    Network._sync_client = None
 
-    if Network._image_client is not None:
-        client = Network._image_client
-        Network._image_client = None
-        try:
-            if not client.is_closed:
-                await client.aclose()
-                print("[Shutdown] Global image async client closed.")
-        except Exception as e:
-            print(f"[Shutdown] Error closing global image async client: {e}")
-
-    if Network._sync_client is not None:
-        client = Network._sync_client
-        Network._sync_client = None
-        try:
-            if not client.is_closed:
-                client.close()
-                print("[Shutdown] Global sync client closed.")
-        except Exception as e:
-            print(f"[Shutdown] Error closing global sync client: {e}")
+    await _close_async_client(async_client, "Global async client")
+    await _close_async_client(media_async_client, "Global media async client")
+    await _close_async_client(image_client, "Global image async client")
+    _close_sync_client(sync_client)
+    if _closing_tasks:
+        await asyncio.gather(*list(_closing_tasks), return_exceptions=True)
 
 
 def configure_bilibili_api_proxy(proxy_url: str | None) -> None:

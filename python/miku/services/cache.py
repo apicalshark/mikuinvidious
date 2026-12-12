@@ -10,7 +10,7 @@ import re
 import time
 from typing import Any
 
-import orjson
+import meteorjson as orjson
 from quart import request
 
 from miku.core.config import CACHE_SCHEMA_VERSION, CACHE_STALE_GRACE_SECONDS

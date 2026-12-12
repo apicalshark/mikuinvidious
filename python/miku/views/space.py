@@ -8,7 +8,7 @@ import re
 import urllib.parse
 import uuid
 
-import orjson
+import meteorjson as orjson
 from quart import Response, redirect, request, url_for
 
 from miku.api import article, comment, opus, user

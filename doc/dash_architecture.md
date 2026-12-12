@@ -6,7 +6,7 @@ MikuInvidious employs Dynamic Adaptive Streaming over HTTP (ISO/IEC 23009-1 DASH
 
 ## 1. Architectural Overview
 
-The DASH engine is divided into six modular components located in `python/miku/dash/`:
+The DASH engine is divided into seven modular components located in `python/miku/dash/`:
 
 ```
                [ Client Browser (dash.js v5) ]
@@ -19,28 +19,28 @@ The DASH engine is divided into six modular components located in `python/miku/d
     | Dynamic MPD Gen |                 | HTTP Range Track Proxy|
     |                 |                 | Socket Keep-Alive Pool|
     +-----------------+                 +-----------------------+
-            |                                       |
-            v                                       v
-    +-----------------+                 +-----------------------+
-    |    fetch.py     |                 |       common.py       |
-    | Playurl Fetch & |                 | Mirror Health & Cache |
-    | Dual-Layer Cache|                 |                       |
-    +-----------------+                 +-----------------------+
-            |                                       |
-            +-------------------+-------------------+
-                                |
-                                v
+            |                               |               |
+            v                               v               v
+    +-----------------+       +-----------------+   +-------------------+
+    |    fetch.py     |       |    common.py    |   |     probe.py      |
+    | Playurl Fetch & |       | Pool-Aware CDN  |   | Self-Calibrating  |
+    | Dual-Layer Cache|       | Health & Cache  |   | Auto Pool Prober  |
+    +-----------------+       +-----------------+   +-------------------+
+            |                               |
+            +---------------+---------------+
+                            |
+                            v
                [ Background Download Queue ]
-                                |
-                +-------------------------------+
-                |        download_job.py        |
-                |   Concurrency & REST Endpoints|
-                +-------------------------------+
-                                |
-                +-------------------------------+
-                |       download_track.py       |
-                | Segment Downloader & Muxer    |
-                +-------------------------------+
+                            |
+            +-------------------------------+
+            |        download_job.py        |
+            |   Concurrency & REST Endpoints|
+            +-------------------------------+
+                            |
+            +-------------------------------+
+            |       download_track.py       |
+            | Segment Downloader & Muxer    |
+            +-------------------------------+
 ```
 
 ---
@@ -60,13 +60,14 @@ The DASH engine is divided into six modular components located in `python/miku/d
 - BaseURLs dynamically point to the local track proxy (`/proxy/dash/...`), resolved per request rather than hardcoded in the manifest.
 
 ### C. Track Proxying & Upstream Socket Pooling (`miku/dash/stream.py`)
-- **Range Forwarding:** Proxies client `Range` headers using raw-socket `CdnConnection` (direct or via WARP SOCKS5). Responds with `206 Partial Content`. Clients must request bounded ranges (`bytes=<start>-<end>`) with a maximum span of 32 MiB (`DASH_MAX_FRAGMENT_BYTES = 32 * 1024 * 1024`); open-ended ranges (`bytes=0-`) or requests exceeding 32 MiB are rejected with `HTTP 416 Range Not Satisfiable`.
+- **Range Forwarding & Media Proxy Routing:** Proxies client `Range` headers using raw-socket `CdnConnection` via `Network.get_media_proxy()` (independent of API `proxy_url` when `media_proxy_url` or `media_direct` is configured). Responds with `206 Partial Content`. Clients must request bounded ranges (`bytes=<start>-<end>`) with a maximum span of 32 MiB (`DASH_MAX_FRAGMENT_BYTES = 32 * 1024 * 1024`); open-ended ranges (`bytes=0-`) or requests exceeding 32 MiB are rejected with `HTTP 416 Range Not Satisfiable`.
 - **Derivable Content-Length:** dash.js relies on computable sizes for ABR and throughput profiling. Responses missing explicit content sizes are rejected or synthesized from `Content-Range` to avoid client abandon timeouts.
 - **Upstream Socket Reuse (`_PlaybackKeepAlivePool`):** Banks exactly consumed, length-framed connections by `(proxy, url)`. Consecutive fragments reuse existing TCP+TLS handshakes, significantly reducing latency and eliminating slow-start penalties. Idle connections are reaped after 30 seconds (pool capacity: 8).
 - **Persistent TLS Context:** Reuses a process-global `_TLS_CONTEXT` in `miku/media/stream.py` to prevent redundant CA certificate bundle parsing on every connection.
 
-### D. Mirror Failover & Edge Health Memory (`miku/dash/common.py`)
-- **Regional Mirror Presets & Custom Mirrors:** Rewritable `.bilivideo.*` tracks synthesize Tier 1 and Tier 2 mirrors according to `[dash].cdn_region` (`overseas_hk_tw` default, `overseas`, `hk_tw`, `mainland`, `auto`, or `none`) plus optional allowlist-validated `[dash].custom_cdn_mirrors`.
+### D. Pool-Aware Mirror Failover, Probing & Edge Health Memory (`miku/dash/common.py`, `miku/dash/probe.py`)
+- **Pool-Diverse Presets & Strict `.bilivideo` Synthesis:** Rewritable `.bilivideo.{com,cn}` tracks synthesize Tier 1 and Tier 2 mirrors according to `[dash].cdn_region` (`overseas_hk_tw` default, `overseas`, `hk_tw`, `mainland`, `auto`, or `none`) plus optional allowlist-validated `[dash].custom_cdn_mirrors`. Candidate pools are mapped (`_DASH_HOST_POOLS`) and round-robin interleaved (`_interleave_by_pool`) so one provider outage does not dominate consecutive retries. `akamaized.net` is **never** synthesized (Akamai URLs are only tried if returned directly by Bilibili playurl).
+- **Self-Calibrating Pool Prober (`miku/dash/probe.py`):** When `cdn_region == "auto"`, `maybe_schedule_dash_probe()` runs a coalesced, cooldown-gated background `Range: bytes=0-262143` probe across one representative host per CDN pool (over `Network.get_media_proxy()`), feeding calibrated handshake latencies and byte-rate scores into `common.py` so `auto` adapts to the instance's actual network path.
 - **Mirror Selection, Expected-Time Scoring & Per-Host 403 Cooldown:** Candidates are sorted healthy-first. Transport failures, and per-host HTTP 403 rejections when another candidate then succeeds, trigger escalating strike cooldowns (30s → 120s → 300s); when every candidate returns 403 (an expired signature), no cooldown is recorded so broken or host-rejecting edges rotate out quickly, while clean transfers decay strikes and record passive EWMA throughput (`bytes/sec`) and handshake latency (`ms`). Healthy mirrors are scored by expected segment completion time (`_mirror_expected_ms`, combining latency, throughput over a typical segment, and residual strike penalty): slow/high-latency or recently-penalized mirrors are demoted behind fast and unmeasured peers while preserving CRC32-sharded keep-alive stickiness among fast mirrors. Host-locking (disabling synthesized mirrors for a signature for 30 minutes) only triggers when an original playurl URL succeeds after ≥2 distinct synthesized hosts returned 403; a single host's 403 followed by another candidate's success only puts that host on cooldown.
 - **Range-Shy Edge Detection:** Thin CDN edges that return mid-file `416 Range Not Satisfiable` errors are marked as "range-shy" with offset granularity, preventing future fragments from attempting doomed mirrors.
 - **Wall-Clock Sweep Budget:** Sweeps are bounded by time and attempt count (`DASH_PLAYBACK_MIN_MIRRORS = 2`, `DASH_PLAYBACK_MIRROR_BUDGET = 3s`, `DASH_PLAYBACK_ATTEMPT_TIMEOUT = 4s`). The 3-second budget gates whether *additional* mirrors are attempted after the first two; because individual handshake attempts have a 4-second timeout, the total sweep duration across multiple attempts can exceed 3 seconds. Fast connection resets quickly check alternative mirrors, while slow edges fail over before client-side player timeouts trip.
@@ -79,5 +80,5 @@ The DASH engine is divided into six modular components located in `python/miku/d
 - **Muxing & Delivery:** Completed tracks are remuxed with stream copy (`ffmpeg -c copy -movflags +faststart`) up to 1080p anonymous ceiling. Cancelled jobs cleanly abort CDN transfers and prune temporary files.
 
 ### F. Progressive `durl` Fallback (`miku/media/proxy.py`)
-- **Legacy Fallback:** UGC uploads lacking DASH tracks automatically fall back to progressive MP4 streams served by `/proxy/video/...`.
+- **Legacy Fallback:** UGC uploads lacking DASH tracks automatically fall back to progressive MP4 streams served by `/proxy/video/...` via `Network.get_media_proxy()`. On primary + `_bak` connection failure or 403/412/514 rejection, `_synthesize_progressive_mirrors()` rotates `.bilivideo.{com,cn}` mirrors (excluding `akamaized.net` and MCDN) before falling back to lower qualities.
 - **Validation:** `has_valid_dash_tracks()` inspects playurl payloads; if invalid, `fetch_durl_supported_src()` resolves quality-specific progressive sources.

@@ -11,10 +11,11 @@ import uuid
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from urllib.parse import ParseResult, urljoin, urlparse, urlunparse
+from urllib.parse import ParseResult, parse_qs, urljoin, urlparse, urlunparse
 
 import httpcore
 import httpx
+import meteorjson as orjson
 from quart import Blueprint, Response, has_request_context, request
 
 from miku import state as shared
@@ -25,7 +26,12 @@ from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url, verify_signed_pic_subpath
 from miku.media.image_cache import image_cache
-from miku.media.live_manager import live_manager
+from miku.media.live_manager import (
+    expand_live_url_candidates,
+    live_manager,
+    normalize_live_cdn_route,
+    synthesize_gotcha_urls,
+)
 from miku.media.stream import CdnConnection, CdnProtocolError, CdnTimeoutError
 from miku.services.credential import apply_cdn_cred_headers, get_web_api_cookies
 from miku.state import (
@@ -105,16 +111,78 @@ async def _establish_cdn_connection(url: str, headers: dict, proxy_url: str | No
     return None, None
 
 
-async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None):
-    """Try the cached backup CDN URL; (conn, headers) or (None, None)."""
+_MCDN_HOST_SUFFIXES = (
+    ".mcdn.bilivideo.cn",
+    ".mcdn.bilivideo.com",
+    ".mountaintoys.cn",
+    ".szbdyd.com",
+)
+_MCDN_HOSTS = frozenset(h.lstrip(".") for h in _MCDN_HOST_SUFFIXES)
+_PROGRESSIVE_MIRROR_HOSTS = (
+    "upos-sz-mirroraliov.bilivideo.com",
+    "cn-hk-eq-01-03.bilivideo.com",
+    "cn-hk-eq-01-05.bilivideo.com",
+    "cn-hk-eq-01-01.bilivideo.com",
+    "upos-sz-mirrorcosov.bilivideo.com",
+    "upos-sz-mirror08h.bilivideo.com",
+    "upos-sz-mirrorali.bilivideo.com",
+    "upos-sz-mirrorcos.bilivideo.com",
+    "upos-sz-mirrorhw.bilivideo.com",
+    "upos-sz-mirrorbos.bilivideo.com",
+)
+
+
+def _synthesize_progressive_mirrors(url: str) -> list[str]:
+    """Generate .bilivideo.{com,cn} mirrors for progressive VOD, never akamaized/mcdn."""
+    if not url or not isinstance(url, str):
+        return []
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return []
+    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
+        return []
+    host = (parsed.hostname or "").lower()
+    if not host or host == "akamaized.net" or host.endswith(".akamaized.net"):
+        return []
+    if host in _MCDN_HOSTS or host.endswith(_MCDN_HOST_SUFFIXES):
+        return []
+    if "mcdn" in parse_qs(parsed.query).get("os", []) or "/v1/resource" in parsed.path:
+        return []
+    if not (host.endswith(".bilivideo.com") or host.endswith(".bilivideo.cn")):
+        return []
+    mirrors: list[str] = []
+    for cdn in _PROGRESSIVE_MIRROR_HOSTS:
+        if cdn == host:
+            continue
+        netloc = f"{cdn}:{port}" if port else cdn
+        mirrors.append(urlunparse(parsed._replace(netloc=netloc)))
+    return mirrors
+
+
+async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, *, primary_url: str | None = None):
+    """Try the cached backup CDN URL, then synthesized .bilivideo mirrors; (conn, headers) or (None, None)."""
     bak_url = await appredis.get(f"mikuinv_{vid}_{vidx}_{vqn}_bak")
-    if not bak_url:
-        return None, None
-    if isinstance(bak_url, bytes):
-        bak_url = bak_url.decode()
-    if not await is_safe_proxy_url(bak_url):
-        return None, None
-    return await _establish_cdn_connection(bak_url, headers, proxy_url)
+    if bak_url:
+        if isinstance(bak_url, bytes):
+            bak_url = bak_url.decode()
+        if await is_safe_proxy_url(bak_url):
+            conn, rh = await _establish_cdn_connection(bak_url, headers, proxy_url)
+            if conn is not None:
+                if rh.status_code not in [403, 404, 412, 514] and rh.status_code < 500:
+                    return conn, rh
+                await conn.close()
+    if primary_url:
+        for mirror_url in _synthesize_progressive_mirrors(primary_url):
+            if mirror_url == bak_url or not await is_safe_proxy_url(mirror_url):
+                continue
+            conn, rh = await _cdn_handshake(mirror_url, headers, proxy_url, f"progressive mirror qn={vqn}")
+            if conn is not None:
+                if rh.status_code not in [403, 404, 412, 514] and rh.status_code < 500:
+                    return conn, rh
+                await conn.close()
+    return None, None
 
 
 _ALLOWED_PROXY_DOMAINS = (
@@ -937,6 +1005,9 @@ async def _first_live_quality_url(room_id: str, fmt: str | None = None):
         # Redis treats COUNT as a hint, so cap follow-up GETs explicitly.
         truncated |= len(keys) > 100
         for key in keys[:100]:
+            key_str = key.decode() if isinstance(key, bytes) else str(key)
+            if key_str.endswith("_bak"):
+                continue
             url = await appredis.get(key)
             if url:
                 return url
@@ -1054,6 +1125,103 @@ async def _live_hls_target_key(req) -> str:
     return f"{get_client_ip(req)}:live_hls:{sig[:16]}"
 
 
+async def _load_live_backup_urls(bak_key: str | None, primary_url: str) -> list[str]:
+    parsed_bak: list[str] = []
+    if bak_key:
+        raw_bak = await appredis.get(bak_key)
+        if raw_bak:
+            if isinstance(raw_bak, bytes):
+                raw_bak = raw_bak.decode("utf-8", errors="ignore")
+            raw_str = raw_bak.strip()
+            if raw_str.startswith("["):
+                try:
+                    loaded = orjson.loads(raw_str)
+                    if isinstance(loaded, list):
+                        parsed_bak = [u for u in loaded if isinstance(u, str) and u]
+                except Exception:
+                    parsed_bak = []
+            elif raw_str:
+                parsed_bak = [raw_str]
+    live_conf = appconf.get("live") if isinstance(appconf, dict) else None
+    cdn_route = normalize_live_cdn_route(live_conf.get("cdn_route")) if isinstance(live_conf, dict) else "auto"
+    expanded = expand_live_url_candidates([primary_url, *parsed_bak], preferred_route=cdn_route)
+    return [u for u in expanded if u != primary_url]
+
+
+def _is_hls_retryable_status(status_code: int) -> bool:
+    return status_code in (403, 404, 412, 514) or status_code >= 500
+
+
+async def _connect_hls_with_failover(
+    primary_url: str,
+    backup_urls: list[str],
+    headers: dict[str, str],
+    proxy_url: str | None,
+):
+    """Connect to an HLS live URL, rotating backup URLs on failure or 403/404/412/514/5xx."""
+    final_url = primary_url
+    tried: set[str] = {primary_url}
+    conn, resp_headers = await _establish_cdn_connection(primary_url, headers, proxy_url)
+
+    if conn is not None:
+        if resp_headers.status_code in [403, 412, 514]:
+            await conn.close()
+            ticket = await TicketManager.get_ticket(force_refresh=True)
+            if ticket:
+                headers["x-bili-ticket"] = ticket
+            else:
+                headers.pop("x-bili-ticket", None)
+            headers["session_id"] = TicketManager._generate_session_id()
+            headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
+            conn, resp_headers = await _cdn_handshake(primary_url, headers, proxy_url, "live-hls ticket retry")
+
+        if conn is not None and resp_headers.status_code in (301, 302, 303, 307, 308):
+            conn, resp_headers, final_url, err_resp = await _follow_hls_redirects(
+                conn, resp_headers, primary_url, headers, proxy_url
+            )
+            tried.add(final_url)
+            if err_resp is not None:
+                if err_resp.status_code == 403:
+                    return None, None, final_url, err_resp
+                body = await err_resp.get_data()
+                if body == b"Upstream redirect missing Location":
+                    return None, None, final_url, err_resp
+                conn = None
+
+        if conn is not None:
+            if not _is_hls_retryable_status(resp_headers.status_code):
+                return conn, resp_headers, final_url, None
+            await conn.close()
+            conn = None
+
+    candidates = list(backup_urls)
+    if final_url != primary_url:
+        candidates.extend(synthesize_gotcha_urls(final_url))
+
+    for bak_url in candidates:
+        if not bak_url or bak_url in tried:
+            continue
+        tried.add(bak_url)
+        if not await is_safe_proxy_url(bak_url):
+            continue
+        b_conn, b_rh = await _cdn_handshake(bak_url, headers, proxy_url, "live-hls backup")
+        if b_conn is None:
+            continue
+        b_final = bak_url
+        if b_rh.status_code in (301, 302, 303, 307, 308):
+            b_conn, b_rh, b_final, err_resp = await _follow_hls_redirects(b_conn, b_rh, bak_url, headers, proxy_url)
+            tried.add(b_final)
+            if err_resp is not None:
+                if err_resp.status_code == 403:
+                    return None, None, b_final, err_resp
+                continue
+        if not _is_hls_retryable_status(b_rh.status_code):
+            return b_conn, b_rh, b_final, None
+        await b_conn.close()
+
+    return None, None, primary_url, Response("Upstream error", status=502)
+
+
 @proxy_bp.route("/proxy/live_hls")
 @rate_limit(limit=600, window=60, key_func=_live_hls_ip_key)
 @rate_limit(limit=120, window=60, key_func=_live_hls_target_key)
@@ -1080,32 +1248,17 @@ async def proxy_live_hls():
             if k.lower() in ["range", "if-range", "x-playback-session-id"]:
                 headers[k.lower()] = v
 
-        proxy_url = Network.get_proxy()
-        conn, resp_headers = await _establish_cdn_connection(target_url, headers, proxy_url)
-        if conn is None:
-            return Response("Upstream error", status=502)
+        proxy_url = Network.get_media_proxy()
+        live_conf = appconf.get("live") if isinstance(appconf, dict) else None
+        cdn_route = normalize_live_cdn_route(live_conf.get("cdn_route")) if isinstance(live_conf, dict) else "auto"
+        gotcha_backups = [u for u in synthesize_gotcha_urls(target_url, preferred_route=cdn_route) if u != target_url]
+        conn, resp_headers, target_url, err_resp = await _connect_hls_with_failover(
+            target_url, gotcha_backups, headers, proxy_url
+        )
+        if err_resp is not None:
+            return err_resp
 
         try:
-            if resp_headers.status_code in [403, 412, 514]:
-                await conn.close()
-                ticket = await TicketManager.get_ticket(force_refresh=True)
-                if ticket:
-                    headers["x-bili-ticket"] = ticket
-                else:
-                    headers.pop("x-bili-ticket", None)
-                headers["session_id"] = TicketManager._generate_session_id()
-                headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
-                conn, resp_headers = await _cdn_handshake(target_url, headers, proxy_url, "live-hls ticket retry")
-                if conn is None:
-                    return Response("Upstream error", status=502)
-
-            if resp_headers.status_code in (301, 302, 303, 307, 308):
-                conn, resp_headers, target_url, err_resp = await _follow_hls_redirects(
-                    conn, resp_headers, target_url, headers, proxy_url
-                )
-                if err_resp is not None:
-                    return err_resp
-
             if resp_headers.status_code == 200 and _is_hls_playlist_response(target_url, resp_headers):
                 try:
                     playlist_text = await _read_hls_playlist(conn)
@@ -1216,6 +1369,7 @@ async def proxy_main(subpath):
                     headers={"Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*"},
                 )
 
+        matched_bak_key = None
         if is_live:
             req_fmt = (request.args.get("format") or "").strip().lower()
             live_fmt = req_fmt if req_fmt in ("flv", "hls") else None
@@ -1225,8 +1379,12 @@ async def proxy_main(subpath):
                     f"miku_live_{live_fmt}_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{live_fmt}_{room_id}"
                 )
                 url = await appredis.get(scoped_key)
-                if not url and vqn == "default":
+                if url:
+                    matched_bak_key = f"{scoped_key}_bak"
+                elif vqn == "default":
                     url = await _first_live_quality_url(room_id, live_fmt)
+                    if url:
+                        matched_bak_key = f"miku_live_{live_fmt}_{room_id}_bak"
             else:
                 fmt_order = ("hls", "flv") if appconf["live"]["prefer_hls"] else ("flv", "hls")
                 for candidate_fmt in fmt_order:
@@ -1236,15 +1394,23 @@ async def proxy_main(subpath):
                         else f"miku_live_{candidate_fmt}_{room_id}"
                     )
                     url = await appredis.get(scoped_key)
-                    if not url and vqn == "default":
+                    if url:
+                        matched_bak_key = f"{scoped_key}_bak"
+                    elif vqn == "default":
                         url = await _first_live_quality_url(room_id, candidate_fmt)
+                        if url:
+                            matched_bak_key = f"miku_live_{candidate_fmt}_{room_id}_bak"
                     if url:
                         break
             if not url:
                 redis_key = f"miku_live_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{room_id}"
                 url = await appredis.get(redis_key)
-                if not url and vqn == "default":
+                if url:
+                    matched_bak_key = f"{redis_key}_bak"
+                elif vqn == "default":
                     url = await _first_live_quality_url(room_id)
+                    if url:
+                        matched_bak_key = f"miku_live_{room_id}_bak"
         else:
             url = await appredis.get(f"mikuinv_{vid}_{vidx}_{vqn}")
 
@@ -1256,6 +1422,8 @@ async def proxy_main(subpath):
 
         if not await is_safe_proxy_url(url):
             return Response("Forbidden: Invalid proxy target", status=403)
+
+        live_backup_urls = await _load_live_backup_urls(matched_bak_key, url) if is_live else []
 
         if is_live:
             headers = get_common_headers(appconf["bili"]).copy()
@@ -1291,7 +1459,12 @@ async def proxy_main(subpath):
             client_id = request.args.get("cid") or str(uuid.uuid4())
             cookie_jar = get_web_api_cookies(shared.appcred)
             try:
-                stream, q = await live_manager.subscribe(url, headers, cookie_jar, client_id)
+                if live_backup_urls:
+                    stream, q = await live_manager.subscribe(
+                        url, headers, cookie_jar, client_id, backup_urls=live_backup_urls
+                    )
+                else:
+                    stream, q = await live_manager.subscribe(url, headers, cookie_jar, client_id)
             except BaseException:
                 live_slot.release()
                 raise
@@ -1354,20 +1527,27 @@ async def proxy_main(subpath):
             return _too_many_streams()
         handed_off = False
         try:
-            proxy_url = Network.get_proxy()
+            proxy_url = Network.get_media_proxy()
 
-            conn, resp_headers = await _establish_cdn_connection(url, headers, proxy_url)
-            if conn is None and not is_live:
-                # Primary unreachable (transport-level, not URL staleness — so the
-                # backup key is kept) — try the backup URL before 502.
-                conn, resp_headers = await _try_backup_url(vid, vidx, vqn, headers, proxy_url)
-            if conn is None:
-                return Response("Upstream error", status=502)
+            if is_hls_live:
+                conn, resp_headers, url, err_resp = await _connect_hls_with_failover(
+                    url, live_backup_urls, headers, proxy_url
+                )
+                if err_resp is not None:
+                    return err_resp
+            else:
+                conn, resp_headers = await _establish_cdn_connection(url, headers, proxy_url)
+                if conn is None:
+                    # Primary unreachable (transport-level, not URL staleness — so the
+                    # backup key is kept) — try the backup URL and mirrors before 502.
+                    conn, resp_headers = await _try_backup_url(vid, vidx, vqn, headers, proxy_url, primary_url=url)
+                if conn is None:
+                    return Response("Upstream error", status=502)
 
             try:
                 print(f"[Proxy] Connected: {url[:50]}... Status: {resp_headers.status_code}")
 
-                if resp_headers.status_code in [403, 412, 514]:
+                if not is_hls_live and resp_headers.status_code in [403, 412, 514]:
                     # Read response body for debugging
                     try:
                         debug_body = await conn.read_debug_body()
@@ -1388,7 +1568,7 @@ async def proxy_main(subpath):
                         return Response("Upstream error", status=502)
                     print(f"[Proxy] Retry status: {resp_headers.status_code}")
 
-                # If still 403 after retry, try backup URL, then lower qualities, then expire cache
+                # If still 403 after retry, try backup URL, mirrors, then lower qualities
                 if resp_headers.status_code in [403, 412, 514] and not is_live:
                     await conn.close()
 
@@ -1403,7 +1583,7 @@ async def proxy_main(subpath):
                             await c.connect()
                             await c.send_request()
                             rh = await c.read_response_headers()
-                            if rh.status_code not in [403, 412, 514]:
+                            if rh.status_code not in [403, 404, 412, 514] and rh.status_code < 500:
                                 print(f"[Proxy] {label} succeeded ({rh.status_code})")
                                 return c, rh
                             await c.close()
@@ -1427,7 +1607,17 @@ async def proxy_main(subpath):
                         else:
                             await appredis.delete(bak_key)
 
-                    # 2) If backup also failed, try lower quality URLs from Redis
+                    # 1b) Try synthesized .bilivideo.{com,cn} mirrors before lowering quality
+                    if resp_headers.status_code in [403, 412, 514]:
+                        for mirror_url in _synthesize_progressive_mirrors(url):
+                            if mirror_url == bak_url:
+                                continue
+                            m_conn, m_rh = await try_url(mirror_url, f"mirror qn={vqn}")
+                            if m_conn:
+                                conn, resp_headers = m_conn, m_rh
+                                break
+
+                    # 2) If backup and mirrors also failed, try lower quality URLs from Redis
                     if resp_headers.status_code in [403, 412, 514]:
                         print("[Proxy] Backup also failed, trying lower qualities...")
                         QUALITY_ORDER = [64, 32, 16]

@@ -138,3 +138,39 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "*")
         self.assertEqual(body, b"\x00\x00\x00\x18ftypmoofdata")
         self.assertTrue(conn.closed)
+
+    async def test_proxy_live_hls_endpoint_rotates_gotcha_route_on_failure(self):
+        seg_url = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s?t=1"
+        ov_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s?t=1"
+        signed = sign_live_hls_url(seg_url)
+        good_conn = _FakeCdnConn([b"\x00\x00\x00\x18ftyp"])
+        rh_200 = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "video/mp4", "content-length": "8"},
+        )
+        attempted = []
+
+        async def fake_establish(url, headers, proxy_url):
+            attempted.append(url)
+            if url == ov_url:
+                return good_conn, rh_200
+            return None, None
+
+        async def fake_handshake(url, headers, proxy_url, label=""):
+            return await fake_establish(url, headers, proxy_url)
+
+        client = app.test_client()
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_establish),
+            patch("miku.media.proxy._cdn_handshake", side_effect=fake_handshake),
+        ):
+            resp = await client.get(signed)
+            body = await resp.get_data()
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(body, b"\x00\x00\x00\x18ftyp")
+        self.assertEqual(attempted[0], seg_url)
+        self.assertIn(ov_url, attempted)
+        self.assertTrue(good_conn.closed)

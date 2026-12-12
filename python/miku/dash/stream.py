@@ -25,7 +25,9 @@ from miku.dash.common import (
     DASH_PLAYBACK_MIN_MIRRORS,
     DASH_PLAYBACK_MIRROR_BUDGET,
     _build_dash_cdn_headers,
+    _dash_host_pool,
     _expected_resume_start,
+    _interleave_by_pool,
     _is_dead_dash_url,
     _is_direct_cdn_url,
     _is_mcdn_url,
@@ -57,6 +59,7 @@ from miku.dash.fetch import (
     _refresh_dash_data,
     has_valid_dash_tracks,
 )
+from miku.dash.probe import _is_valid_probe_sample, maybe_schedule_dash_probe
 from miku.media.stream import CdnConnectError, CdnConnection, CdnProtocolError, CdnTimeoutError
 from miku.state import UPSTREAM_RESPONSE_BLACKLIST, Network, TicketManager
 
@@ -107,6 +110,16 @@ def _dash_candidate_urls(track: dict) -> list:
 
     tier1_direct, tier1_other, tier2_urls, dead_urls, mcdn_urls = [], [], [], [], []
     seen = set()
+    raw_direct_set = set()
+    for url in raw_urls:
+        if (
+            isinstance(url, str)
+            and url
+            and _is_direct_cdn_url(url)
+            and not _is_mcdn_url(url)
+            and not _is_dead_dash_url(url)
+        ):
+            raw_direct_set.add(url)
     for url in [*raw_urls, *tier1_syn, *tier2_syn]:
         if not isinstance(url, str) or not url or url in seen or not _is_safe_dash_url(url):
             continue
@@ -122,8 +135,20 @@ def _dash_candidate_urls(track: dict) -> list:
         else:
             tier1_other.append(url)
 
+    if len(tier1_direct) > 1:
+        pool_counts: dict[str, int] = {}
+        capped_direct: list[str] = []
+        for u in tier1_direct:
+            pool = _dash_host_pool(urlparse(u).hostname)
+            if u not in raw_direct_set and pool_counts.get(pool, 0) >= 2:
+                continue
+            pool_counts[pool] = pool_counts.get(pool, 0) + 1
+            capped_direct.append(u)
+        tier1_direct = _interleave_by_pool(capped_direct)
     if seed_url and len(tier1_direct) > 1:
         tier1_direct = _shard_dash_urls(tier1_direct, seed_url)
+    if len(tier2_urls) > 1:
+        tier2_urls = _interleave_by_pool(tier2_urls)
 
     return [*tier1_direct, *tier1_other, *tier2_urls, *dead_urls, *mcdn_urls]
 
@@ -782,7 +807,7 @@ async def _fetch_dash_track(
     ticket_refreshed = False
     last_error: Exception | None = None
     seen_403_hosts = forbidden_403_hosts if forbidden_403_hosts is not None else set()
-    rewrite_403_hosts: set[str] = set()
+    rewrite_403_pools: set[str] = set()
     forbidden_seen = bool(seen_403_hosts)
     pooled_checked = False
     handshake_timeout = attempt_timeout or DASH_ATTEMPT_TIMEOUT
@@ -860,7 +885,9 @@ async def _fetch_dash_track(
             if resp_headers.status_code == 403:
                 seen_403_hosts.add(host)
                 if upstream_urls is not None and url not in upstream_urls:
-                    rewrite_403_hosts.add(host)
+                    pool = _dash_host_pool(host)
+                    if pool and pool != "akamai":
+                        rewrite_403_pools.add(pool)
             elif resp_headers.status_code in (514, 959):
                 _note_mirror_bad(host, cooldown=300.0)
             last_error = RuntimeError(f"CDN returned {resp_headers.status_code}")
@@ -901,7 +928,7 @@ async def _fetch_dash_track(
                     upstream_urls is not None
                     and url in upstream_urls
                     and host not in seen_403_hosts
-                    and len(rewrite_403_hosts) >= _HOST_LOCK_MIN_REWRITE_403
+                    and len(rewrite_403_pools) >= _HOST_LOCK_MIN_REWRITE_403
                 ):
                     _note_host_locked(url)
                 for bad_host in seen_403_hosts:
@@ -1085,6 +1112,8 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         urls = [u for u, ok in zip(urls, verdicts, strict=False) if ok]
         if not urls:
             return Response("Forbidden: Invalid proxy target", status=403)
+        probe_sample = next((u for u in upstream_urls.intersection(urls) if _is_valid_probe_sample(u)), None)
+
         # Fail fast, not heroically: dash.js abandons slow fragments itself
         # (~7s, with 5 retries + ABR downshift), so the sweep is bounded by a
         # wall-clock budget instead of a mirror count — every candidate gets a
@@ -1103,7 +1132,9 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
 
         headers["range"] = f"bytes={parsed_range[0]}-{parsed_range[1]}"
 
-        proxy_url = Network.get_proxy()
+        proxy_url = Network.get_media_proxy()
+        if probe_sample is not None:
+            maybe_schedule_dash_probe(probe_sample, proxy_url=proxy_url)
         label = f"{vid}:{idx} {media_type}/{qn}/{cid}"
         seen_403_hosts: set[str] = set()
         try:

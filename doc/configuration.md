@@ -1,6 +1,6 @@
 # Configuration Reference
 
-MikuInvidious can be configured using `config.toml` (recommended) or environment variables. Configuration file settings (`config.toml`) override environment variable defaults, except for `SITE_URL` (overrides `site.site_url`) and `DEFAULT_ACCENT_COLOR` / `DEFAULT_ACCENT` (overrides `display.default_accent`), which take precedence when set in the environment.
+MikuInvidious can be configured using `config.toml` (recommended) or environment variables. Configuration file settings (`config.toml`) override environment variable defaults, except for `SITE_URL`, `DEFAULT_ACCENT_COLOR` / `DEFAULT_ACCENT`, `BILI_LOCALE_ENABLED`, `BILI_DEFAULT_LOCALE`, `PRIVACY_CUSTOM_FILE`, `MEDIA_PROXY_URL`, and `MEDIA_DIRECT`, which take precedence when set in the environment.
 
 ---
 
@@ -53,11 +53,12 @@ UI themes and internationalization.
 ---
 
 ## `[live]`
-Live stream format policies.
+Live stream format and CDN route failover policies.
 
 | Key | Environment Variable | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `prefer_hls` | `LIVE_PREFER_HLS` | `false` | When `false`, FLV is served first with HLS master as fallback. When `true`, HLS is served first with FLV fallback. |
+| `cdn_route` | `LIVE_CDN_ROUTE` | `auto` | Preferred live `gotcha` CDN route (`auto`, `ov`, `ovb`, `cn`, `cnb`). `auto` keeps upstream order first and appends `gotcha` variants as failover backups; explicit routes prioritize that variant first. |
 
 ---
 
@@ -66,7 +67,7 @@ DASH CDN mirror synthesis and regional selection.
 
 | Key | Environment Variable | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `cdn_region` | `DASH_CDN_REGION` | `overseas_hk_tw` | Regional mirror preset for DASH host-rewriting: `overseas_hk_tw` (overseas + HK/TW Tier 1), `overseas` (EU/US global Tier 1), `hk_tw` (HK/TW Tier 1), `mainland` (Mainland China Tier 1), `auto` (broad pool ranked by passive EWMA throughput), or `none` (disable synthesis). |
+| `cdn_region` | `DASH_CDN_REGION` | `overseas_hk_tw` | Pool-diverse regional mirror preset for `.bilivideo.{com,cn}` DASH host-rewriting (never synthesizes `akamaized.net`): `overseas_hk_tw`, `overseas`, `hk_tw`, `mainland`, `auto` (self-calibrating background pool prober in `probe.py` + passive EWMA throughput/latency), or `none` (disable synthesis). |
 | `custom_cdn_mirrors` | `DASH_CUSTOM_CDN_MIRRORS` | `[]` | Optional list of allowed Bilibili CDN hostnames prepended to Tier 1 (TOML array in `config.toml`, comma-separated string in env). Non-allowlisted domains are ignored. |
 
 ---
@@ -90,11 +91,13 @@ Authentication credentials for accessing higher video resolutions (e.g., 1080p+)
 ---
 
 ## `[proxy]`
-Outbound network proxy for upstream Bilibili API and CDN traffic.
+Outbound network proxy for upstream Bilibili APIs and separate media/image CDN routing.
 
 | Key | Environment Variable | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `proxy_url` | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` | (None) | Proxy URL (e.g. `socks5://127.0.0.1:1080` for Cloudflare WARP or HTTP proxy). Required on datacenter IPs to bypass HTTP 412 / `-352` risk control. Media proxying itself is always active. |
+| `proxy_url` | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` | (None) | Proxy URL (e.g. `socks5://127.0.0.1:1080` for Cloudflare WARP or HTTP proxy) for upstream Bilibili API requests, and fallback for media requests when `media_proxy_url` / `media_direct` are unset. Required on datacenter IPs to bypass HTTP 412 / `-352` risk control. |
+| `media_proxy_url` | `MEDIA_PROXY_URL` | (None) | Optional separate proxy URL for media streaming and image proxying (`Network.get_media_proxy()` across DASH, progressive VOD, live FLV/HLS, downloads, and `/proxy/pic/`). |
+| `media_direct` | `MEDIA_DIRECT` | `false` | When `true`, forces media streaming and image proxying to connect directly (`proxy=None`), overriding both `proxy_url` and `media_proxy_url` while keeping API requests on `proxy_url`. |
 
 ---
 

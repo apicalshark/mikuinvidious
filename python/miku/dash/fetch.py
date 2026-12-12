@@ -5,7 +5,7 @@ import asyncio
 import time
 from urllib.parse import parse_qs, urlparse
 
-import orjson
+import meteorjson as orjson
 
 from miku import state as shared
 from miku.api import video
