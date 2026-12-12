@@ -4,13 +4,14 @@
 import asyncio
 import weakref
 
-import orjson
+import meteorjson as orjson
 from quart import Response, request
 
 import miku.media.transformers as transformers
 from miku.api import live, live_area
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
+from miku.media.live_manager import expand_live_url_candidates, normalize_live_cdn_route
 from miku.state import app, appconf, appcred, appredis, cache_get, cache_set, render_template_with_theme
 
 _background_tasks = set()
@@ -30,13 +31,24 @@ LIVE_CHAT_LOOKUP_TIMEOUT = 5.0
 live_chat_slots = PerIpSlotLimiter(LIVE_CHAT_MAX_PER_IP)
 
 
-async def _cache_live_quality(room_id, quality, url, default_url, *, live_format: str | None = None):
+async def _cache_live_quality(
+    room_id,
+    quality,
+    url,
+    default_url,
+    *,
+    live_format: str | None = None,
+    backup_urls: list[str] | None = None,
+    default_backup_urls: list[str] | None = None,
+):
     """Keep the default URL alive for at least as long as each quality URL."""
     try:
         prefix = f"miku_live_{live_format}_{room_id}" if live_format in ("flv", "hls") else f"miku_live_{room_id}"
         pipe = appredis.pipeline(transaction=True)
         pipe.setex(f"{prefix}_{quality}", 1800, url)
         pipe.setex(prefix, 1800, default_url)
+        pipe.setex(f"{prefix}_{quality}_bak", 1800, orjson.dumps(backup_urls or []).decode("utf-8"))
+        pipe.setex(f"{prefix}_bak", 1800, orjson.dumps(default_backup_urls or []).decode("utf-8"))
         await pipe.execute()
     except Exception as e:
         print(f"[Live] Redis error caching quality for room {room_id}: {e}")
@@ -375,21 +387,89 @@ def _assemble_flv(codec):
         return ""
 
 
-def _extract_live_urls(play_data):
-    """Return (flv_url, hls_master_url) from a v2 getRoomPlayInfo payload."""
-    flv, flv_hevc, hls_master = None, None, None
-    streams = []
+def _assemble_codec_urls(codec) -> list[str]:
+    urls: list[str] = []
+    if not isinstance(codec, dict):
+        return urls
+    direct = codec.get("url")
+    if isinstance(direct, str) and direct:
+        urls.append(direct)
+    base = codec.get("base_url") or ""
+    infos = codec.get("url_info") or []
+    if base and isinstance(infos, list):
+        for entry in infos:
+            if not isinstance(entry, dict):
+                continue
+            assembled = f"{entry.get('host', '')}{base}{entry.get('extra', '')}"
+            if assembled:
+                urls.append(assembled)
+    if not urls and isinstance(base, str) and base:
+        urls.append(base)
+    return urls
+
+
+def _get_live_cdn_route() -> str:
+    live_conf = appconf.get("live") if isinstance(appconf, dict) else None
+    if isinstance(live_conf, dict):
+        return normalize_live_cdn_route(live_conf.get("cdn_route"))
+    return "auto"
+
+
+def _extract_streams(play_data) -> list:
     try:
         if isinstance(play_data, dict):
-            # Api.result unwraps to play_url.stream; raw API nests
-            # playurl_info.playurl.stream — accept both + bare stream.
             node = play_data.get("play_url") or {}
             if not node:
                 node = (play_data.get("playurl_info") or {}).get("playurl") or {}
-            streams = node.get("stream", []) or play_data.get("stream", [])
+            return node.get("stream", []) or play_data.get("stream", []) or []
     except Exception:
-        streams = []
-    for s in streams or []:
+        pass
+    return []
+
+
+def _extract_codec_ladder(fmt_obj) -> tuple[list[str], list[str]]:
+    avc_urls: list[str] = []
+    hevc_urls: list[str] = []
+    for c in fmt_obj.get("codec", []) or []:
+        urls = _assemble_codec_urls(c)
+        if not urls:
+            continue
+        if c.get("codec_name") == "avc":
+            avc_urls.extend(urls)
+        else:
+            hevc_urls.extend(urls)
+    return avc_urls, hevc_urls
+
+
+def _extract_live_candidates(play_data, *, cdn_route: str | None = None) -> tuple[list[str], list[str]]:
+    """Return (flv_candidates, hls_candidates) ordered with gotcha route synthesis."""
+    flv_avc: list[str] = []
+    flv_hevc: list[str] = []
+    hls_raw: list[str] = []
+    for s in _extract_streams(play_data):
+        pname = s.get("protocol_name", "")
+        for f in s.get("format", []) or []:
+            fname = f.get("format_name", "")
+            if pname == "http_hls" and fname == "fmp4":
+                mu = f.get("master_url") or ""
+                if mu:
+                    hls_raw.append(mu)
+                hls_avc, hls_hevc = _extract_codec_ladder(f)
+                hls_raw.extend(hls_avc or hls_hevc)
+            elif pname == "http_stream" and fname == "flv":
+                c_avc, c_hevc = _extract_codec_ladder(f)
+                flv_avc.extend(c_avc)
+                flv_hevc.extend(c_hevc)
+    route = cdn_route if cdn_route is not None else _get_live_cdn_route()
+    flv_cands = expand_live_url_candidates(flv_avc or flv_hevc, preferred_route=route)
+    hls_cands = expand_live_url_candidates(hls_raw, preferred_route=route)
+    return flv_cands, hls_cands
+
+
+def _extract_live_urls(play_data):
+    """Return (flv_url, hls_master_url) from a v2 getRoomPlayInfo payload."""
+    flv, flv_hevc, hls_master = None, None, None
+    for s in _extract_streams(play_data):
         pname = s.get("protocol_name", "")
         for f in s.get("format", []) or []:
             fname = f.get("format_name", "")
@@ -399,8 +479,6 @@ def _extract_live_urls(play_data):
                     hls_master = mu
             if pname == "http_stream" and fname == "flv":
                 for c in f.get("codec", []) or []:
-                    # Newer payloads already carry a full url; legacy
-                    # ones need host + base_url + extra assembly.
                     full = c.get("url") or _assemble_flv(c) or c.get("base_url") or ""
                     if not full:
                         continue
@@ -422,6 +500,7 @@ _live_room_inflight: dict[tuple[int, bool], asyncio.Task] = {}
 async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: bool | None = None) -> dict:
     """Fetch and assemble live room metadata and stream URLs (singleflight)."""
     use_hls = bool(appconf["live"]["prefer_hls"]) if prefer_hls is None else bool(prefer_hls)
+    cdn_route = _get_live_cdn_route()
     if LIVE_ROOM_CACHE_TTL > 0:
         cached = await cache_get(cache_key, LIVE_ROOM_CACHE_TTL)
         if (
@@ -474,20 +553,36 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
     # Reuse the initial (qn=10000) response for the default quality instead
     # of refetching it: Bilibili -400s rapid parallel getRoomPlayInfo calls
     # from one IP, so per-QN URLs are fetched sequentially below.
-    _default_flv, _default_hls = _extract_live_urls(play_data)
+    _default_flv_cands, _default_hls_cands = _extract_live_candidates(play_data, cdn_route=cdn_route)
+    _default_flv = _default_flv_cands[0] if _default_flv_cands else None
+    _default_hls = _default_hls_cands[0] if _default_hls_cands else None
     _default_url = _pick_live_url(_default_flv, _default_hls, prefer_hls=use_hls)
     _default_qn = live.ScreenResolution.ORIGINAL.value
     live_format: str | None = None
     supported_src = []
+    default_backups: list[str] = []
     if _default_url:
         live_format = "hls" if _default_hls and _default_url == _default_hls else "flv"
+        default_cands = _default_hls_cands if live_format == "hls" else _default_flv_cands
+        default_backups = default_cands[1:]
         print(f"[Live] Default room {room_id} QN {_default_qn}: {_default_url[:50]}...")
-        await _cache_live_quality(room_id, _default_qn, _default_url, _default_url, live_format=live_format)
+        if default_backups:
+            await _cache_live_quality(
+                room_id,
+                _default_qn,
+                _default_url,
+                _default_url,
+                live_format=live_format,
+                backup_urls=default_backups,
+                default_backup_urls=default_backups,
+            )
+        else:
+            await _cache_live_quality(room_id, _default_qn, _default_url, _default_url, live_format=live_format)
         _default_desc = next((d.get("desc", "Default") for d in qn_list if d.get("qn") == _default_qn), "Default")
         supported_src.append({"quality": _default_qn, "new_description": _default_desc, "url": _default_url})
 
     async def get_and_cache_qn(qn_val, qn_name):
-        nonlocal live_format
+        nonlocal live_format, default_backups
         try:
             wrapped_qn = type("QN", (), {"value": qn_val})()
             try:
@@ -498,27 +593,46 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
                     live_format=live.LiveFormat.FLV,
                     live_qn=wrapped_qn,
                 )
-            flv_url, hls_master = _extract_live_urls(q_data)
+            flv_cands, hls_cands = _extract_live_candidates(q_data, cdn_route=cdn_route)
+            flv_url = flv_cands[0] if flv_cands else None
+            hls_master = hls_cands[0] if hls_cands else None
             if live_format == "hls":
-                url = hls_master
+                cands = hls_cands
             elif live_format == "flv":
-                url = flv_url
+                cands = flv_cands
             else:
-                url = _pick_live_url(flv_url, hls_master, prefer_hls=use_hls)
+                picked = _pick_live_url(flv_url, hls_master, prefer_hls=use_hls)
+                cands = hls_cands if hls_master and picked == hls_master else flv_cands
 
-            if not url and live_format in (None, "hls"):
+            if not cands and live_format in (None, "hls"):
                 q_data = await room.get_room_play_info_v2(
                     live_protocol=live.LiveProtocol.HLS, live_format=live.LiveFormat.FMP4, live_qn=wrapped_qn
                 )
-                _, hls_master = _extract_live_urls(q_data)
-                url = hls_master
+                _, hls_cands = _extract_live_candidates(q_data, cdn_route=cdn_route)
+                hls_master = hls_cands[0] if hls_cands else None
+                cands = hls_cands
 
-            if url:
+            if cands:
+                url = cands[0]
+                q_backups = cands[1:]
                 if live_format is None:
                     live_format = "hls" if hls_master and url == hls_master else "flv"
                 print(f"[Live] Cached room {room_id} QN {qn_val}: {url[:50]}...")
                 default_url = supported_src[0]["url"] if supported_src else url
-                await _cache_live_quality(room_id, qn_val, url, default_url, live_format=live_format)
+                if not supported_src:
+                    default_backups = q_backups
+                if q_backups or default_backups:
+                    await _cache_live_quality(
+                        room_id,
+                        qn_val,
+                        url,
+                        default_url,
+                        live_format=live_format,
+                        backup_urls=q_backups,
+                        default_backup_urls=default_backups,
+                    )
+                else:
+                    await _cache_live_quality(room_id, qn_val, url, default_url, live_format=live_format)
                 return {"quality": qn_val, "new_description": qn_name, "url": url}
         except Exception as e:
             print(f"[Live] Error fetching QN {qn_val} for {room_id}: {e}")
@@ -544,6 +658,9 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
         # Default entry is first; keep the default key in sync.
         try:
             await appredis.setex(f"miku_live_{live_format}_{room_id}", 1800, supported_src[0]["url"])
+            await appredis.setex(
+                f"miku_live_{live_format}_{room_id}_bak", 1800, orjson.dumps(default_backups).decode("utf-8")
+            )
         except Exception:
             pass
     else:
@@ -551,10 +668,16 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
         try:
             fb_info = await room.get_room_play_url()
             if "durl" in fb_info and fb_info["durl"]:
-                u = fb_info["durl"][0]["url"]
-                live_format = "flv"
-                await appredis.setex(f"miku_live_flv_{room_id}", 1800, u)
-                supported_src = [{"quality": "default", "new_description": "Default", "url": u}]
+                durl_urls = [item["url"] for item in fb_info["durl"] if isinstance(item, dict) and item.get("url")]
+                fb_cands = expand_live_url_candidates(durl_urls, preferred_route=cdn_route)
+                if fb_cands:
+                    u = fb_cands[0]
+                    live_format = "flv"
+                    await appredis.setex(f"miku_live_flv_{room_id}", 1800, u)
+                    await appredis.setex(
+                        f"miku_live_flv_{room_id}_bak", 1800, orjson.dumps(fb_cands[1:]).decode("utf-8")
+                    )
+                    supported_src = [{"quality": "default", "new_description": "Default", "url": u}]
         except Exception:
             pass
 

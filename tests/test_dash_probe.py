@@ -1,0 +1,313 @@
+# Copyright (c) 2023-2026 MikuInvidious Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+import asyncio
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from miku.dash import common as dash_common
+from miku.dash import probe as dash_probe
+
+
+class DashProbeTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        dash_common._mirror_health.clear()
+        dash_common._mirror_latency.clear()
+        dash_common._mirror_throughput_ts.clear()
+        dash_common._mirror_calibrated.clear()
+        dash_common._host_locked_os.clear()
+        dash_probe.reset_probe_state()
+
+    def tearDown(self):
+        dash_common._mirror_health.clear()
+        dash_common._mirror_latency.clear()
+        dash_common._mirror_throughput_ts.clear()
+        dash_common._mirror_calibrated.clear()
+        dash_common._host_locked_os.clear()
+        dash_probe.reset_probe_state()
+
+    def test_pick_pool_representatives_one_per_pool_excludes_akamai_mcdn_dead(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline=1999999999"
+        hosts = [
+            "upos-sz-mirror08h.bilivideo.com",
+            "upos-sz-mirrorhw.bilivideo.com",
+            "cn-hk-eq-01-03.bilivideo.com",
+            "cn-hk-eq-01-05.bilivideo.com",
+            "upos-hz-mirrorakam.akamaized.net",
+            "d1.mcdn.bilivideo.cn",
+            "upos-sz-mirrorhwov.bilivideo.com",
+            "upos-sz-mirrorcf1ov.bilivideo.com",
+        ]
+        reps = dash_probe._pick_pool_representatives(sample, hosts=hosts)
+        pools = [dash_common._dash_host_pool(h) for h in reps]
+        self.assertEqual(len(reps), len(set(pools)))
+        self.assertIn("upos-sz-mirror08h.bilivideo.com", reps)
+        self.assertNotIn("upos-sz-mirrorhw.bilivideo.com", reps)
+        self.assertIn("cn-hk-eq-01-03.bilivideo.com", reps)
+        self.assertNotIn("cn-hk-eq-01-05.bilivideo.com", reps)
+        self.assertNotIn("upos-hz-mirrorakam.akamaized.net", reps)
+        self.assertNotIn("d1.mcdn.bilivideo.cn", reps)
+        self.assertNotIn("upos-sz-mirrorhwov.bilivideo.com", reps)
+        self.assertIn("upos-sz-mirroraliov.bilivideo.com", reps)
+
+    async def test_probe_dash_pools_records_metrics_and_enforces_concurrency_and_ssrf(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline=1999999999"
+        hosts = [
+            "upos-sz-mirroraliov.bilivideo.com",
+            "upos-sz-mirrorcosov.bilivideo.com",
+            "upos-sz-mirrorcf1ov.bilivideo.com",
+            "cn-hk-eq-01-03.bilivideo.com",
+            "cn-sdjn-fx-01-01.bilivideo.com",
+            "cn-hbwh-fx-01-01.bilivideo.com",
+        ]
+        active = 0
+        max_active = 0
+        seen_proxies = set()
+        seen_ranges = set()
+        probed_hosts = []
+
+        class FakeConn:
+            def __init__(self, url, headers=None, proxy_url=None, **kwargs):
+                self.url = url
+                self.headers = headers or {}
+                self.proxy_url = proxy_url
+                self.closed = False
+
+            async def connect(self):
+                nonlocal active, max_active
+                active += 1
+                max_active = max(max_active, active)
+                seen_proxies.add(self.proxy_url)
+                seen_ranges.add(self.headers.get("range"))
+                probed_hosts.append(self.url)
+                await asyncio.sleep(0.01)
+                if "mirrorcf1ov" in self.url:
+                    raise TimeoutError("stalled")
+
+            async def send_request(self):
+                pass
+
+            async def read_response_headers(self):
+                if "sdjn" in self.url:
+                    return SimpleNamespace(status_code=403, headers={})
+                return SimpleNamespace(status_code=206, headers={"content-length": "131072"})
+
+            async def iter_chunks(self):
+                yield b"x" * 131072
+
+            async def close(self):
+                nonlocal active
+                if not self.closed:
+                    self.closed = True
+                    active = max(0, active - 1)
+
+        async def fake_safe(url):
+            return "hbwh" not in url
+
+        with (
+            patch.object(dash_probe, "CdnConnection", FakeConn),
+            patch.object(dash_probe, "_is_safe_dash_url_async", side_effect=fake_safe),
+            patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={"user-agent": "ua"})),
+        ):
+            results = await dash_probe.probe_dash_pools(
+                sample,
+                proxy_url="socks5://127.0.0.1:1080",
+                hosts=hosts,
+                range_bytes=131072,
+                concurrency=2,
+            )
+
+        self.assertLessEqual(max_active, 2)
+        self.assertEqual(seen_proxies, {"socks5://127.0.0.1:1080"})
+        self.assertEqual(seen_ranges, {"bytes=0-131071"})
+        self.assertNotIn("cn-hbwh-fx-01-01.bilivideo.com", results)
+        self.assertFalse(any("hbwh" in u for u in probed_hosts))
+        self.assertIn("upos-sz-mirroraliov.bilivideo.com", dash_common._mirror_calibrated)
+        self.assertIn("upos-sz-mirrorcosov.bilivideo.com", dash_common._mirror_calibrated)
+        self.assertTrue(dash_common._mirror_is_sick("upos-sz-mirrorcf1ov.bilivideo.com"))
+        self.assertTrue(dash_common._mirror_is_sick("cn-sdjn-fx-01-01.bilivideo.com"))
+
+    async def test_probe_dash_pools_all_403_does_not_poison_mirrors(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline=1999999999"
+        hosts = [
+            "upos-sz-mirroraliov.bilivideo.com",
+            "upos-sz-mirrorcosov.bilivideo.com",
+            "cn-hk-eq-01-03.bilivideo.com",
+        ]
+
+        class ForbiddenConn:
+            def __init__(self, url, **kwargs):
+                pass
+
+            async def connect(self):
+                pass
+
+            async def send_request(self):
+                pass
+
+            async def read_response_headers(self):
+                return SimpleNamespace(status_code=403, headers={})
+
+            async def iter_chunks(self):
+                if False:
+                    yield b""
+
+            async def close(self):
+                pass
+
+        with (
+            patch.object(dash_probe, "CdnConnection", ForbiddenConn),
+            patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+        ):
+            results = await dash_probe.probe_dash_pools(sample, hosts=hosts)
+
+        self.assertEqual(len(results), 3)
+        for h in hosts:
+            self.assertFalse(dash_common._mirror_is_sick(h))
+
+    async def test_probe_dash_pools_host_locked_sample_does_not_poison_rewrites(self):
+        sample = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1/2/3.m4s?os=cosovbv&deadline=1999999999"
+        hosts = [
+            "upos-sz-mirrorcosov.bilivideo.com",
+            "upos-sz-mirroraliov.bilivideo.com",
+            "cn-hk-eq-01-03.bilivideo.com",
+        ]
+
+        class HostLockedConn:
+            def __init__(self, url, **kwargs):
+                self.url = url
+
+            async def connect(self):
+                pass
+
+            async def send_request(self):
+                pass
+
+            async def read_response_headers(self):
+                if "mirrorcosov" in self.url:
+                    return SimpleNamespace(status_code=206, headers={"content-length": "131072"})
+                return SimpleNamespace(status_code=403, headers={})
+
+            async def iter_chunks(self):
+                yield b"x" * 131072
+
+            async def close(self):
+                pass
+
+        with (
+            patch.object(dash_probe, "CdnConnection", HostLockedConn),
+            patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+        ):
+            await dash_probe.probe_dash_pools(sample, hosts=hosts, range_bytes=131072)
+
+        self.assertFalse(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+        self.assertFalse(dash_common._mirror_is_sick("cn-hk-eq-01-03.bilivideo.com"))
+
+    async def test_maybe_schedule_dash_probe_gating_coalescing_and_proxy_reset(self):
+        sample = f"https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline={int(time.time()) + 3600}"
+        expired = f"https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline={int(time.time()) - 60}"
+        mcdn = "https://d1.mcdn.bilivideo.cn/upgcxcode/1/2/3.m4s"
+
+        with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "overseas_hk_tw"}}):
+            self.assertIsNone(dash_probe.maybe_schedule_dash_probe(sample, proxy_url=None))
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+        calls = []
+
+        async def fake_probe(url, *, proxy_url=None, **kwargs):
+            calls.append((url, proxy_url))
+            started.set()
+            await release.wait()
+            return {
+                "upos-sz-mirroraliov.bilivideo.com": {"status": 206, "bytes": 100, "latency_ms": 20.0, "bps": 1000000.0}
+            }
+
+        with (
+            patch.dict(dash_common.appconf, {"dash": {"cdn_region": "auto"}}),
+            patch.object(dash_probe, "probe_dash_pools", side_effect=fake_probe),
+        ):
+            self.assertIsNone(dash_probe.maybe_schedule_dash_probe(expired, proxy_url=None))
+            self.assertIsNone(dash_probe.maybe_schedule_dash_probe(mcdn, proxy_url=None))
+
+            t1 = dash_probe.maybe_schedule_dash_probe(sample, proxy_url=None)
+            self.assertIsNotNone(t1)
+            await started.wait()
+
+            t2 = dash_probe.maybe_schedule_dash_probe(sample, proxy_url=None)
+            self.assertIs(t1, t2)
+
+            release.set()
+            await t1
+            self.assertEqual(len(calls), 1)
+
+            self.assertIsNone(dash_probe.maybe_schedule_dash_probe(sample, proxy_url=None))
+
+            t3 = dash_probe.maybe_schedule_dash_probe(sample, proxy_url="socks5://127.0.0.1:1080")
+            self.assertIsNotNone(t3)
+            await t3
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[1][1], "socks5://127.0.0.1:1080")
+
+    async def test_empty_probe_response_uses_retry_cooldown(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s"
+        with (
+            patch.object(dash_probe, "probe_dash_pools", AsyncMock(return_value={"host": {"status": 206, "bytes": 0}})),
+            patch.object(dash_probe.time, "monotonic", return_value=10000.0),
+        ):
+            await dash_probe._run_background_probe(sample, None)
+        self.assertEqual(
+            10000.0 - dash_probe._last_probe_at,
+            dash_probe._PROBE_COOLDOWN_SEC - dash_probe._PROBE_RETRY_COOLDOWN_SEC,
+        )
+
+    async def test_proxy_dash_triggers_probe_in_auto_mode(self):
+        from miku.app import app
+        from miku.dash import stream as dash_stream
+
+        url = f"https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?deadline={int(time.time()) + 3600}"
+
+        synthesized = url.replace("mirroraliov", "mirrorcosov")
+        expired = url.replace(url.split("deadline=")[1], "1")
+
+        class OkConn:
+            async def iter_chunks(self):
+                yield b"A" * 100
+
+            async def close(self):
+                pass
+
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+
+        with (
+            patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
+            patch.object(dash_stream, "_lookup_track", return_value={"id": 80, "baseUrl": expired, "backupUrl": [url]}),
+            patch.object(dash_stream, "_dash_candidate_urls", return_value=[synthesized, expired, url]),
+            patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(dash_stream, "_fetch_dash_attempt", AsyncMock(return_value=(OkConn(), resp_206))),
+            patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
+            patch.object(dash_stream.playback_pool, "give", AsyncMock()),
+            patch.object(dash_stream.Network, "get_media_proxy", return_value="socks5://127.0.0.1:1080"),
+            patch.object(dash_stream, "maybe_schedule_dash_probe") as mock_sched,
+        ):
+            async with app.test_request_context(
+                "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
+                headers={"Range": "bytes=0-99"},
+            ):
+                resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                body = await resp.get_data()
+
+        self.assertEqual(body, b"A" * 100)
+        mock_sched.assert_called_once_with(url, proxy_url="socks5://127.0.0.1:1080")
+
+
+if __name__ == "__main__":
+    unittest.main()

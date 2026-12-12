@@ -738,7 +738,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         try:
             with (
-                patch("miku.media.live_manager.Network.get_async_client", AsyncMock(return_value=client)),
+                patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=client)),
                 patch("miku.media.live_manager.asyncio.sleep", AsyncMock(return_value=None)),
             ):
                 await stream._stream_loop()
@@ -779,7 +779,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
                         return Response(next(locations))
 
                 with (
-                    patch("miku.media.live_manager.Network.get_async_client", AsyncMock(return_value=Client())),
+                    patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=Client())),
                     patch("miku.media.proxy.is_safe_proxy_url", AsyncMock(return_value=True)),
                 ):
                     await stream._stream_loop()
@@ -827,7 +827,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "miku.media.live_manager.Network.get_async_client",
+                "miku.media.live_manager.Network.get_media_async_client",
                 AsyncMock(return_value=_FakeClient("http://127.0.0.1/internal")),
             ),
             patch.object(media_proxy, "is_safe_proxy_url", side_effect=fake_is_safe),
@@ -858,7 +858,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "miku.media.live_manager.Network.get_async_client",
+                "miku.media.live_manager.Network.get_media_async_client",
                 AsyncMock(return_value=_LoopRedirectClient()),
             ),
             patch.object(media_proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
@@ -1344,7 +1344,13 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(payload["live_format"], "hls")
         self.assertEqual(cached_writes, [(400, "https://hls.example.com/400.m3u8", "hls")])
-        setex_mock.assert_awaited_once_with("miku_live_hls_4366430", 1800, "https://hls.example.com/400.m3u8")
+        self.assertEqual(
+            [call.args for call in setex_mock.await_args_list],
+            [
+                ("miku_live_hls_4366430", 1800, "https://hls.example.com/400.m3u8"),
+                ("miku_live_hls_4366430_bak", 1800, "[]"),
+            ],
+        )
 
     async def test_proxy_live_without_format_checks_scoped_keys_in_preference_order(self):
         import miku.media.proxy as media_proxy

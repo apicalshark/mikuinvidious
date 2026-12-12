@@ -20,7 +20,8 @@ Detailed specs: [`doc/architecture.md`](doc/architecture.md) | [`doc/dash_archit
   - *Downloads:* Persists (adaptive pacing ladder, 1s slowdown watchdog, 10s cooldown on slow probes, 32MB segment resumes).
   - *Never unify the two loops.*
 - **CDN Token Refresh:** URLs have ~2h signatures. Refresh playurl on 403 sweeps or expired timestamps; NEVER refresh on slow edges/tarpits.
-- **Live Stream Format:** Server-side policy is FLV first, HLS fallback (`LIVE_PREFER_HLS=true` reverses). VOD never loads live player scripts.
+- **Live Stream Format & Failover:** Server-side policy is FLV first, HLS fallback (`LIVE_PREFER_HLS=true` reverses). VOD never loads live player scripts. Live FLV/HLS and progressive VOD rotate `gotcha` routes (`ov`/`ovb`/`cn`/`cnb` via `[live].cdn_route` / `LIVE_CDN_ROUTE`) and `.bilivideo.{com,cn}` mirrors without synthesizing `akamaized.net` or MCDN hosts.
+- **API vs. Media Proxy Separation:** `api/`, `state.py`, and metadata fetchers stay on `Network.get_proxy()` / `Network.get_async_client()`; media streaming and image proxying (`dash/stream.py`, `dash/download_job.py`, `media/proxy.py`, `media/live_manager.py`, `Network.get_image_client()`) use `Network.get_media_proxy()` / `Network.get_media_async_client()` (`MEDIA_PROXY_URL`, `MEDIA_DIRECT`).
 
 ---
 
@@ -74,13 +75,14 @@ npm run build:i18n
 - `python/miku/services/`: Cache (`cache.py`), concurrency (`concurrency.py`), credentials (`credential.py`), network (`network.py`), Redis (`redis.py`), and ticket lifecycle (`ticket.py`).
 - `python/miku/views/`: View blueprints (`home.py`, `video.py`, `space.py`, `bangumi.py`, `live.py`, `audio.py`) re-exported via `miku.views`.
 - `python/miku/dash/`: DASH streaming & download engine re-exported via `miku.dash`:
-  - `common.py`: Constants, types, mirror health & range-shy caches.
+  - `common.py`: Constants, pool-diverse CDN presets (never synthesizing `akamaized.net`), mirror health & range-shy caches.
   - `fetch.py`: Playurl retrieval, Redis caching, signature freshness.
   - `mpd.py`: Dynamic ISO/IEC 23009-1 MPD manifest generation.
-  - `stream.py`: HTTP Range track proxying, multi-mirror failover, watchdog.
+  - `probe.py`: Self-calibrating background pool prober when `cdn_region = "auto"`.
+  - `stream.py`: HTTP Range track proxying (`Network.get_media_proxy()`), multi-mirror failover, watchdog.
   - `download_track.py`: Segmented downloading, adaptive pacing, ffmpeg muxing.
   - `download_job.py`: Background job registry, queue concurrency, REST API.
-- `python/miku/media/`: Progressive media (`proxy.py`), live stream raw-socket proxying (`live_manager.py`, `stream.py`), danmaku (`danmaku.py`), image cache (`image_cache.py`), transformers (`transformers.py`), and resolvers (`b23_resolver.py`, `nyaa.py`, `extra.py`, `res.py`, `refresher.py`).
+- `python/miku/media/`: Progressive media & HLS backup proxy (`proxy.py`), live FLV raw-socket buffering & `gotcha` failover (`live_manager.py`, `stream.py`), danmaku (`danmaku.py`), image cache (`image_cache.py`), transformers (`transformers.py`), and resolvers (`b23_resolver.py`, `nyaa.py`, `extra.py`, `res.py`, `refresher.py`).
 - `python/miku/api/`: Local async Bilibili API wrapper (`client.py`, `wbi.py`, `bvid.py`, `video.py`, `user.py`, `live.py`, `bangumi.py`, etc.).
 - `python/miku/ui/`: Jinja2 filters (`filters.py`), i18n (`i18n.py`, `i18n_strings.py`), theme renderer (`renderer.py`), and HTML sanitizer (`sanitizer.py`).
 

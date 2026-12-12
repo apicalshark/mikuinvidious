@@ -150,42 +150,149 @@ def _is_mcdn_url(url: str) -> bool:
 _HK_TW_DASH_CDNS = (
     "cn-hk-eq-01-03.bilivideo.com",
     "cn-hk-eq-01-05.bilivideo.com",
-    "cn-hk-eq-01-01.bilivideo.com",
 )
 
 _OVERSEAS_DIRECT_DASH_CDNS = (
     "upos-sz-mirroraliov.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
     "upos-sz-mirror08h.bilivideo.com",
+    "upos-sz-mirrorcf1ov.bilivideo.com",
+    "upos-sz-mirroralibstar1.bilivideo.com",
+    "upos-sz-mirrorcosbstar.bilivideo.com",
 )
 
-_OVERSEAS_GLOBAL_DASH_CDNS = (
-    *_OVERSEAS_DIRECT_DASH_CDNS,
-    "upos-hz-mirrorakam.akamaized.net",
-)
+_OVERSEAS_GLOBAL_DASH_CDNS = _OVERSEAS_DIRECT_DASH_CDNS
 
 _MAINLAND_DASH_CDNS = (
     "upos-sz-mirrorali.bilivideo.com",
-    "upos-sz-mirroralib.bilivideo.com",
-    "upos-sz-mirrorali02.bilivideo.com",
-    "upos-sz-mirrorbos.bilivideo.com",
     "upos-sz-mirrorcos.bilivideo.com",
     "upos-sz-mirrorhw.bilivideo.com",
+    "upos-sz-mirrorbos.bilivideo.com",
+    "upos-sz-estgcos.bilivideo.com",
+    "upos-sz-mirrorhwb.bilivideo.com",
+    "upos-sz-302kodo.bilivideo.com",
+    "upos-tf-all-tx.bilivideo.com",
+    "upos-tf-all-hw.bilivideo.com",
+    "cn-sdjn-fx-01-01.bilivideo.com",
+    "cn-hbwh-fx-01-01.bilivideo.com",
+    "cn-zjhz-cm-01-01.bilivideo.com",
+    "cn-bj-fx-01-04.bilivideo.com",
+    "cn-sccd-fx-01-01.bilivideo.com",
+    "cn-fjfz-fx-01-01.bilivideo.com",
+    "cn-gddg-ct-01-10.bilivideo.com",
+    "cn-tj-cu-01-02.bilivideo.com",
+    "cn-hbwh-cm-01-01.bilivideo.com",
+    "cn-hncs-fx-01-01.bilivideo.com",
+    "cn-sxxa-ct-03-02.bilivideo.com",
+    "cn-jxnc-cmcc-bcache-06.bilivideo.com",
+    "upos-sz-mirrorcoso1.bilivideo.com",
+    "upos-sz-mirror08ct.bilivideo.com",
+    "upos-sz-mirrorbd.bilivideo.com",
 )
 
 _TIER1_DASH_CDNS = (
     "upos-sz-mirroraliov.bilivideo.com",
-    *_HK_TW_DASH_CDNS,
+    "cn-hk-eq-01-03.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
     "upos-sz-mirror08h.bilivideo.com",
+    "upos-sz-mirrorcf1ov.bilivideo.com",
+    "cn-hk-eq-01-05.bilivideo.com",
+    "upos-sz-mirroralibstar1.bilivideo.com",
+    "upos-sz-mirrorcosbstar.bilivideo.com",
 )
 
+_AUTO_TIER1_DASH_CDNS = (
+    *_TIER1_DASH_CDNS,
+    "upos-sz-mirrorali.bilivideo.com",
+    "upos-sz-mirrorcos.bilivideo.com",
+    "upos-sz-mirrorbos.bilivideo.com",
+    "upos-sz-estgcos.bilivideo.com",
+    "upos-sz-mirrorhwb.bilivideo.com",
+    "upos-sz-302kodo.bilivideo.com",
+    "upos-tf-all-tx.bilivideo.com",
+    "cn-sdjn-fx-01-01.bilivideo.com",
+    "cn-hbwh-fx-01-01.bilivideo.com",
+    "cn-zjhz-cm-01-01.bilivideo.com",
+    "cn-bj-fx-01-04.bilivideo.com",
+)
+
+_AUTO_TIER1_SET = frozenset(_AUTO_TIER1_DASH_CDNS)
 _TIER2_DASH_CDNS = _MAINLAND_DASH_CDNS
 _TIER2_DASH_CDN_SET = frozenset(_TIER2_DASH_CDNS)
 
+_DASH_HOST_POOLS: dict[str, str] = {
+    "upos-sz-mirroraliov.bilivideo.com": "ali-ov",
+    "upos-sz-mirroralibstar1.bilivideo.com": "ali-ov",
+    "upos-sz-mirrorcosov.bilivideo.com": "tx-eo",
+    "upos-sz-mirrorcosbstar.bilivideo.com": "tx-eo",
+    "upos-sz-mirrorcf1ov.bilivideo.com": "cf-ov",
+    "upos-sz-mirror08h.bilivideo.com": "hw-general",
+    "upos-sz-mirror08c.bilivideo.com": "hw-general",
+    "upos-sz-mirror08ct.bilivideo.com": "hw-general",
+    "upos-sz-mirrorhw.bilivideo.com": "hw-general",
+    "upos-sz-mirrorhwo1.bilivideo.com": "hw-general",
+    "upos-sz-mirrorhwb.bilivideo.com": "hw-cold",
+    "upos-sz-estghw.bilivideo.com": "hw-cold",
+    "upos-tf-all-hw.bilivideo.com": "hw-tf",
+    "upos-sz-mirrorali.bilivideo.com": "ali-cn",
+    "upos-sz-mirroralib.bilivideo.com": "ali-cn",
+    "upos-sz-mirrorali02.bilivideo.com": "ali-cn",
+    "upos-sz-mirroralio1.bilivideo.com": "ali-cn",
+    "upos-sz-mirrorcos.bilivideo.com": "tx-cdn",
+    "upos-sz-mirrorcoso1.bilivideo.com": "tx-cdn",
+    "upos-sz-mirrorcosb.bilivideo.com": "tx-cold",
+    "upos-sz-estgcos.bilivideo.com": "tx-cos",
+    "upos-tf-all-tx.bilivideo.com": "tx-tf",
+    "upos-sz-mirrorbos.bilivideo.com": "bd-bos",
+    "upos-sz-mirrorbd.bilivideo.com": "bd-bos",
+    "upos-sz-302kodo.bilivideo.com": "qiniu-kodo",
+    "upos-hz-mirrorakam.akamaized.net": "akamai",
+}
+
+
+def _dash_host_pool(host: str | None) -> str:
+    h = (host or "").strip().lower()
+    if not h:
+        return ""
+    mapped = _DASH_HOST_POOLS.get(h)
+    if mapped is not None:
+        return mapped
+    if h.endswith(".akamaized.net"):
+        return "akamai"
+    short = h.split(".", 1)[0]
+    if short.startswith(("cn-", "ec-")):
+        parts = short.split("-")
+        return "-".join(parts[:4]) if len(parts) >= 4 else short
+    return h
+
+
+def _interleave_by_pool(urls: list[str], *, max_per_pool: int | None = None) -> list[str]:
+    if len(urls) <= 1 and max_per_pool is None:
+        return list(urls)
+    buckets: dict[str, list[str]] = {}
+    for url in urls:
+        pool = _dash_host_pool(urlparse(url).hostname)
+        bucket = buckets.setdefault(pool, [])
+        if max_per_pool is not None and len(bucket) >= max_per_pool:
+            continue
+        bucket.append(url)
+    ordered: list[str] = []
+    idx = 0
+    while True:
+        added = False
+        for bucket in buckets.values():
+            if idx < len(bucket):
+                ordered.append(bucket[idx])
+                added = True
+        if not added:
+            break
+        idx += 1
+    return ordered
+
+
 _DASH_CDN_PRESETS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "overseas_hk_tw": (
-        (*_TIER1_DASH_CDNS, "upos-hz-mirrorakam.akamaized.net"),
+        _TIER1_DASH_CDNS,
         _MAINLAND_DASH_CDNS,
     ),
     "overseas": (
@@ -193,7 +300,12 @@ _DASH_CDN_PRESETS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         (*_HK_TW_DASH_CDNS, *_MAINLAND_DASH_CDNS),
     ),
     "hk_tw": (
-        (*_HK_TW_DASH_CDNS, "upos-sz-mirroraliov.bilivideo.com", "upos-sz-mirrorcosov.bilivideo.com"),
+        (
+            *_HK_TW_DASH_CDNS,
+            "upos-sz-mirroraliov.bilivideo.com",
+            "upos-sz-mirrorcosov.bilivideo.com",
+            "upos-sz-mirrorcf1ov.bilivideo.com",
+        ),
         _MAINLAND_DASH_CDNS,
     ),
     "mainland": (
@@ -201,8 +313,8 @@ _DASH_CDN_PRESETS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         (*_HK_TW_DASH_CDNS, *_OVERSEAS_GLOBAL_DASH_CDNS),
     ),
     "auto": (
-        (*_TIER1_DASH_CDNS, "upos-hz-mirrorakam.akamaized.net", *_MAINLAND_DASH_CDNS[:3]),
-        _MAINLAND_DASH_CDNS[3:],
+        _AUTO_TIER1_DASH_CDNS,
+        tuple(h for h in _MAINLAND_DASH_CDNS if h not in _AUTO_TIER1_SET),
     ),
     "none": ((), ()),
 }
@@ -306,6 +418,12 @@ def _validated_custom_cdn_mirrors(raw) -> tuple[str, ...]:
     return tuple(hosts)
 
 
+def _get_dash_cdn_region() -> str:
+    dash_conf = appconf.get("dash") if isinstance(appconf, dict) else None
+    dash_conf = dash_conf if isinstance(dash_conf, dict) else {}
+    return _normalize_cdn_region(dash_conf.get("cdn_region"))
+
+
 def _get_dash_cdn_tiers() -> tuple[tuple[str, ...], tuple[str, ...]]:
     dash_conf = appconf.get("dash") if isinstance(appconf, dict) else None
     dash_conf = dash_conf if isinstance(dash_conf, dict) else {}
@@ -320,6 +438,15 @@ def _get_dash_cdn_tiers() -> tuple[tuple[str, ...], tuple[str, ...]]:
     tier1 = (*custom, *(h for h in preset_t1 if h not in custom_set))
     tier2 = tuple(h for h in preset_t2 if h not in custom_set)
     return tier1, tier2
+
+
+def _is_rewritable_bilivideo_host(host: str | None) -> bool:
+    h = (host or "").strip().lower()
+    if not h or h in _DEAD_DASH_CDN_SET:
+        return False
+    if h in _MCDN_HOSTS or h.endswith(_MCDN_HOST_SUFFIXES):
+        return False
+    return h.endswith((".bilivideo.com", ".bilivideo.cn"))
 
 
 def _is_tier2_dash_url(url: str) -> bool:
@@ -337,11 +464,19 @@ def _synthesize_dash_mirrors(url: str) -> tuple[list[str], list[str]]:
         return [], []
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
-    if not (host.endswith(".bilivideo.com") or host.endswith(".bilivideo.cn")):
+    if not _is_rewritable_bilivideo_host(host):
         return [], []
     tier1_hosts, tier2_hosts = _get_dash_cdn_tiers()
-    tier1 = [urlunparse(parsed._replace(netloc=cdn)) for cdn in tier1_hosts if cdn != host]
-    tier2 = [urlunparse(parsed._replace(netloc=cdn)) for cdn in tier2_hosts if cdn != host]
+    tier1 = [
+        urlunparse(parsed._replace(netloc=cdn))
+        for cdn in tier1_hosts
+        if cdn != host and _is_rewritable_bilivideo_host(cdn)
+    ]
+    tier2 = [
+        urlunparse(parsed._replace(netloc=cdn))
+        for cdn in tier2_hosts
+        if cdn != host and _is_rewritable_bilivideo_host(cdn)
+    ]
     return tier1, tier2
 
 
@@ -675,13 +810,30 @@ _MIRROR_UNKNOWN_EXPECTED_MS = (
     _MIRROR_UNKNOWN_LATENCY_MS + (_MIRROR_TYPICAL_SEGMENT_BYTES / _MIRROR_UNKNOWN_BPS) * 1000.0
 )
 _MIRROR_LATENCY_STALE_SEC = 90.0
+_MIRROR_CALIBRATED_STALE_SEC = 1800.0
 _MIRROR_THROUGHPUT_STALE_SEC = 1800.0
 _MIRROR_FAILURE_PENALTY_MS = 15000.0
 _MIRROR_PENALTY_DECAY_SEC = 120.0
 _MIRROR_SLOW_EXPECTED_RATIO = 2.0
 _mirror_health: dict[str, list] = {}
 _mirror_latency: dict[str, list] = {}
+_mirror_calibrated: dict[str, list] = {}
 _mirror_throughput_ts: dict[str, float] = {}
+
+
+def _note_mirror_calibrated(host: str | None, latency_ms: float):
+    if not host or not latency_ms or latency_ms <= 0:
+        return
+    now = time.monotonic()
+    _mirror_calibrated[host] = [float(latency_ms), now]
+    if len(_mirror_calibrated) > _MIRROR_HEALTH_MAX:
+        cutoff = now - _MIRROR_CALIBRATED_STALE_SEC
+        for h in [h for h, (_, ts) in _mirror_calibrated.items() if ts < cutoff]:
+            del _mirror_calibrated[h]
+        if len(_mirror_calibrated) > _MIRROR_HEALTH_MAX:
+            overflow = len(_mirror_calibrated) - _MIRROR_HEALTH_MAX
+            for h, _ in sorted(_mirror_calibrated.items(), key=lambda item: item[1][1])[:overflow]:
+                del _mirror_calibrated[h]
 
 
 def _note_mirror_latency(host: str | None, latency_ms: float):
@@ -822,12 +974,15 @@ def _mirror_ewma_bps(host: str) -> float:
 def _mirror_expected_ms(host: str, *, now: float | None = None) -> float:
     entry = _mirror_health.get(host)
     l_entry = _mirror_latency.get(host)
-    if entry is None and l_entry is None:
+    c_entry = _mirror_calibrated.get(host)
+    if entry is None and l_entry is None and c_entry is None:
         return _MIRROR_UNKNOWN_EXPECTED_MS
     ts = time.monotonic() if now is None else now
     lat = _MIRROR_UNKNOWN_LATENCY_MS
     if l_entry is not None and l_entry[0] > 0 and (ts - l_entry[1]) <= _MIRROR_LATENCY_STALE_SEC:
         lat = float(l_entry[0])
+    elif c_entry is not None and c_entry[0] > 0 and (ts - c_entry[1]) <= _MIRROR_CALIBRATED_STALE_SEC:
+        lat = float(c_entry[0])
     bps = _MIRROR_UNKNOWN_BPS
     if entry is not None and entry[3] > 0:
         tp_ts = _mirror_throughput_ts.get(host)
@@ -843,6 +998,11 @@ def _mirror_expected_ms(host: str, *, now: float | None = None) -> float:
     return lat + (_MIRROR_TYPICAL_SEGMENT_BYTES / max(bps, 1.0)) * 1000.0 + penalty
 
 
+def _is_fresh_calibrated(host: str, now: float) -> bool:
+    c_entry = _mirror_calibrated.get(host)
+    return c_entry is not None and c_entry[0] > 0 and (now - c_entry[1]) <= _MIRROR_CALIBRATED_STALE_SEC
+
+
 def _order_urls_by_health(urls: list) -> list:
     """Healthy mirrors first (demoting slow/high-latency edges), sick mirrors last (earliest expiry first)."""
     healthy, sick = [], []
@@ -856,9 +1016,9 @@ def _order_urls_by_health(urls: list) -> list:
         has_unknown = False
         for u in healthy:
             h = urlparse(u).hostname or ""
-            measured = h in _mirror_health or h in _mirror_latency
+            measured = h in _mirror_health or h in _mirror_latency or _is_fresh_calibrated(h, now)
             ms = _mirror_expected_ms(h, now=now) if measured else None
-            scores.append((u, ms))
+            scores.append((u, h, ms))
             if ms is not None:
                 measured_ms.append(ms)
             else:
@@ -868,15 +1028,17 @@ def _order_urls_by_health(urls: list) -> list:
             if has_unknown:
                 best_ms = min(best_ms, _MIRROR_UNKNOWN_EXPECTED_MS)
             threshold = best_ms * _MIRROR_SLOW_EXPECTED_RATIO
-            fast_or_unknown, slow_healthy = [], []
-            for u, ms in scores:
+            calibrated_fast, fast_or_unknown, slow_healthy = [], [], []
+            for u, h, ms in scores:
                 if ms is not None and ms > threshold:
                     slow_healthy.append((ms, u))
+                elif ms is not None and _is_fresh_calibrated(h, now):
+                    calibrated_fast.append(u)
                 else:
                     fast_or_unknown.append(u)
-            if slow_healthy:
+            if calibrated_fast or slow_healthy:
                 slow_healthy.sort(key=lambda pair: pair[0])
-                healthy = fast_or_unknown + [u for _, u in slow_healthy]
+                healthy = calibrated_fast + fast_or_unknown + [u for _, u in slow_healthy]
     return healthy + sick
 
 
@@ -935,6 +1097,7 @@ def _segment_mirror_order(candidates: list, seg_index: int) -> list:
     sick = [u for u in stable if u not in healthy]
     if not healthy:
         return sick + tail
+    healthy = _interleave_by_pool(healthy)
     rot = seg_index % len(healthy)
     return healthy[rot:] + healthy[:rot] + sick + tail
 

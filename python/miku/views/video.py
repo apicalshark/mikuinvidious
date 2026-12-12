@@ -5,7 +5,7 @@ import asyncio
 import re
 import sys
 
-import orjson
+import meteorjson as orjson
 from quart import Response, g, request
 
 from miku.api import comment, user, video

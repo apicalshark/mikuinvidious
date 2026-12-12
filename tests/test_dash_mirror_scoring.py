@@ -10,11 +10,13 @@ from miku.dash.common import (
     _MIRROR_TYPICAL_SEGMENT_BYTES,
     _MIRROR_UNKNOWN_BPS,
     _MIRROR_UNKNOWN_LATENCY_MS,
+    _mirror_calibrated,
     _mirror_expected_ms,
     _mirror_health,
     _mirror_latency,
     _mirror_throughput_ts,
     _note_mirror_bad,
+    _note_mirror_calibrated,
     _note_mirror_latency,
     _note_mirror_ok,
     _order_urls_by_health,
@@ -26,11 +28,13 @@ class TestMirrorExpectedMs(unittest.TestCase):
         _mirror_health.clear()
         _mirror_latency.clear()
         _mirror_throughput_ts.clear()
+        _mirror_calibrated.clear()
 
     def tearDown(self):
         _mirror_health.clear()
         _mirror_latency.clear()
         _mirror_throughput_ts.clear()
+        _mirror_calibrated.clear()
 
     def test_orders_faster_lower_latency_mirror_first(self):
         _note_mirror_ok("slow.bilivideo.com", 200 * 1024, 1.0, latency_ms=900.0)
@@ -121,6 +125,49 @@ class TestMirrorExpectedMs(unittest.TestCase):
         self.assertIn(newest, _mirror_throughput_ts)
         expected_fast = _MIRROR_UNKNOWN_LATENCY_MS + (_MIRROR_TYPICAL_SEGMENT_BYTES / (4 * 1024 * 1024)) * 1000.0
         self.assertAlmostEqual(_mirror_expected_ms(newest, now=2020.0), expected_fast, places=3)
+
+    def test_calibrated_latency_persists_past_passive_stale_window(self):
+        host = "calibrated.bilivideo.com"
+        with patch.object(dash_common.time, "monotonic", return_value=1000.0):
+            _note_mirror_calibrated(host, 45.0)
+            _note_mirror_ok(host, 2 * 1024 * 1024, 1.0)
+        with patch.object(dash_common.time, "monotonic", return_value=1200.0):
+            expected_tp_ms = (_MIRROR_TYPICAL_SEGMENT_BYTES / (2 * 1024 * 1024)) * 1000.0
+            self.assertAlmostEqual(_mirror_expected_ms(host, now=1200.0), 45.0 + expected_tp_ms, places=3)
+        with patch.object(dash_common.time, "monotonic", return_value=3000.0):
+            expected_unknown = (
+                _MIRROR_UNKNOWN_LATENCY_MS + (_MIRROR_TYPICAL_SEGMENT_BYTES / _MIRROR_UNKNOWN_BPS) * 1000.0
+            )
+            self.assertAlmostEqual(_mirror_expected_ms(host, now=3000.0), expected_unknown, places=3)
+
+    def test_calibrated_fast_mirror_outranks_unmeasured_mirrors(self):
+        fast = "upos-sz-mirroraliov.bilivideo.com"
+        other_fast = "upos-sz-mirrorcosov.bilivideo.com"
+        slow = "cn-sdjn-fx-01-01.bilivideo.com"
+        unmeasured = "upos-sz-mirrorcf1ov.bilivideo.com"
+        _note_mirror_calibrated(fast, 40.0)
+        _note_mirror_ok(fast, 4 * 1024 * 1024, 1.0)
+        _note_mirror_calibrated(other_fast, 70.0)
+        _note_mirror_ok(other_fast, 4 * 1024 * 1024, 1.0)
+        _note_mirror_calibrated(slow, 800.0)
+        _note_mirror_ok(slow, 128 * 1024, 1.0)
+        ordered = _order_urls_by_health(
+            [
+                f"https://{unmeasured}/a.m4s",
+                f"https://{slow}/a.m4s",
+                f"https://{other_fast}/a.m4s",
+                f"https://{fast}/a.m4s",
+            ]
+        )
+        self.assertEqual(
+            ordered,
+            [
+                f"https://{other_fast}/a.m4s",
+                f"https://{fast}/a.m4s",
+                f"https://{unmeasured}/a.m4s",
+                f"https://{slow}/a.m4s",
+            ],
+        )
 
 
 if __name__ == "__main__":
