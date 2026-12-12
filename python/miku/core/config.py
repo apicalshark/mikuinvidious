@@ -176,6 +176,8 @@ def get_default_config() -> dict[str, Any]:
                 or os.environ.get("ALL_PROXY")
                 or os.environ.get("all_proxy")
             ),
+            "media_proxy_url": (os.environ.get("MEDIA_PROXY_URL") or "").strip() or None,
+            "media_direct": os.environ.get("MEDIA_DIRECT", "false").strip().lower() == "true",
         },
         "render": {
             "use_pandoc": os.environ.get("USE_PANDOC", "false").lower() == "true",
@@ -275,6 +277,13 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
         conf["privacy"] = {}
     if "PRIVACY_CUSTOM_FILE" in os.environ:
         conf["privacy"]["custom_file"] = os.environ["PRIVACY_CUSTOM_FILE"].strip()
+
+    if not isinstance(conf.get("proxy"), dict):
+        conf["proxy"] = {}
+    if "MEDIA_PROXY_URL" in os.environ:
+        conf["proxy"]["media_proxy_url"] = os.environ["MEDIA_PROXY_URL"].strip() or None
+    if "MEDIA_DIRECT" in os.environ:
+        conf["proxy"]["media_direct"] = os.environ["MEDIA_DIRECT"].strip().lower() == "true"
 
     # Initialize locale allowlist
     from miku.ui.i18n import set_supported_locales

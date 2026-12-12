@@ -192,7 +192,7 @@ async def proxy_download(vid, idx, qual):
     response_owns_cleanup = False
     cancel_event = asyncio.Event()
     try:
-        proxy_url = Network.get_proxy()
+        proxy_url = Network.get_media_proxy()
         headers = await _build_dash_cdn_headers()
         tmpdir = await asyncio.to_thread(tempfile.mkdtemp, prefix="miku_dl_")
         vpath = os.path.join(tmpdir, "video.m4s")
@@ -804,7 +804,7 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
         if not vurls or not aurls:
             raise RuntimeError("invalid CDN target")
 
-    proxy_url = Network.get_proxy()
+    proxy_url = Network.get_media_proxy()
     headers = await _build_dash_cdn_headers()
 
     tmpdir = await asyncio.to_thread(tempfile.mkdtemp, prefix=f"miku_dl_{job.job_id}_")
@@ -1091,7 +1091,7 @@ async def _run_durl_job(job: _DownloadJob):
     job.filename = _safe_download_filename(job.vid, job.idx, qn, ext)
 
     headers = await _build_dash_cdn_headers()
-    proxy_url = Network.get_proxy()
+    proxy_url = Network.get_media_proxy()
     job.total_bytes = await _peek_content_length(durl_urls, headers, proxy_url)
     job.throw_if_cancelled()
     job.state = "downloading"
