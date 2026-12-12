@@ -2,10 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Unit tests for user space, article reader, and pagination routes."""
 
+import http.server
 import io
+import json
+import threading
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import miku.api.client as api_client
 import miku.views as views
 import miku.views.space as views_space
 from miku.api import user
@@ -837,6 +841,190 @@ class SpaceSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("?i=2&amp;q=Miku", body)
         self.assertEqual(captured_params[0].get("keyword"), "Miku")
         self.assertEqual(captured_params[1].get("keywords"), "Miku")
+
+
+class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
+    """End-to-end user space tests exercising real curl_cffi AsyncSession over loopback."""
+
+    async def asyncTearDown(self):
+        await api_client.close_bili_client()
+
+    @staticmethod
+    def _start_server(handler_fn):
+        class _Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format, *args):
+                return
+
+            def do_GET(self):
+                status, payload = handler_fn(self.path, list(self.headers.items()))
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, thread
+
+    @staticmethod
+    def _make_loopback_api_cls(base_url: str):
+        class _LoopbackApi(api_client.Api):
+            def __init__(self, url, method, *args, **kwargs):
+                rewritten = url.replace("https://api.bilibili.com", base_url, 1).replace(
+                    "https://app.bilibili.com", base_url, 1
+                )
+                super().__init__(rewritten, method, *args, **kwargs)
+
+        return _LoopbackApi
+
+    async def test_space_view_end_to_end_real_async_session_with_fallbacks(self):
+        recorded: list[tuple[str, list[tuple[str, str]]]] = []
+
+        def handler(path: str, headers: list[tuple[str, str]]):
+            recorded.append((path, headers))
+            if path.startswith("/x/space/wbi/acc/info"):
+                return 200, {"code": -352, "message": "risk"}
+            if path.startswith("/x/web-interface/card"):
+                return 200, {
+                    "code": 0,
+                    "data": {"card": {"mid": "12345", "name": "MikuChan", "face": "", "sign": "hi"}},
+                }
+            if path.startswith("/x/space/wbi/arc/search"):
+                return 200, {"code": -352, "message": "risk"}
+            if path.startswith("/x/v2/space/archive/cursor"):
+                return 200, {
+                    "code": 0,
+                    "data": {
+                        "count": 1,
+                        "item": [
+                            {
+                                "goto": "av",
+                                "param": "170001",
+                                "bvid": "BV17x411w7KC",
+                                "title": "Loopback Miku Song",
+                                "cover": "http://i0.hdslb.com/cover.jpg",
+                                "duration": 180,
+                                "ctime": 1700000000,
+                                "play": 500,
+                                "danmaku": 12,
+                            }
+                        ],
+                    },
+                }
+            return 404, {"code": -404}
+
+        server, thread = self._start_server(handler)
+        base_url = f"http://127.0.0.1:{server.server_address[1]}"
+        try:
+            with (
+                patch.object(user, "Api", self._make_loopback_api_cls(base_url)),
+                patch.object(
+                    api_client, "get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")
+                ),
+                patch.object(
+                    api_client,
+                    "_get_anonymous_cookies",
+                    AsyncMock(return_value={"buvid3": "anon_b3", "bili_ticket": "should_not_send"}),
+                ),
+                patch.object(views_space, "cache_minutes", return_value=0),
+            ):
+                async with views.app.test_request_context("/space/12345"):
+                    resp = await views_space.space_view("12345")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNone(resp.headers.get("X-Degraded"))
+        html = await resp.get_data(as_text=True)
+        self.assertIn("MikuChan", html)
+        self.assertIn("BV17x411w7KC", html)
+        self.assertIn("Loopback Miku Song", html)
+
+        by_endpoint = {}
+        for path, hdrs in recorded:
+            endpoint = path.split("?", 1)[0]
+            by_endpoint[endpoint] = (path, hdrs)
+
+        self.assertIn("/x/space/wbi/acc/info", by_endpoint)
+        self.assertIn("/x/web-interface/card", by_endpoint)
+        self.assertIn("/x/space/wbi/arc/search", by_endpoint)
+        self.assertIn("/x/v2/space/archive/cursor", by_endpoint)
+
+        for endpoint in ("/x/space/wbi/acc/info", "/x/space/wbi/arc/search", "/x/v2/space/archive/cursor"):
+            path, hdrs = by_endpoint[endpoint]
+            hdr_map = {k.lower(): v for k, v in hdrs}
+            self.assertEqual(hdr_map.get("origin"), "https://space.bilibili.com")
+            self.assertEqual(hdr_map.get("referer"), "https://space.bilibili.com/12345")
+            self.assertEqual(hdr_map.get("accept-encoding"), "gzip, deflate, br, zstd")
+            self.assertIn("DedeUserID=1", hdr_map.get("cookie", ""))
+            self.assertNotIn("bili_ticket", hdr_map.get("cookie", ""))
+            self.assertNotIn("x-bili-device-req-json", hdr_map)
+            if "connection" in hdr_map:
+                self.assertNotIn("keep-alive", hdr_map["connection"].lower())
+
+        arc_path = by_endpoint["/x/space/wbi/arc/search"][0]
+        self.assertIn("w_rid=", arc_path)
+        self.assertIn("wts=", arc_path)
+        self.assertIn("dm_img_str=", arc_path)
+        self.assertNotIn("+", arc_path)
+
+        cursor_path = by_endpoint["/x/v2/space/archive/cursor"][0]
+        self.assertIn("appkey=", cursor_path)
+        self.assertIn("sign=", cursor_path)
+
+        card_hdrs = {k.lower(): v for k, v in by_endpoint["/x/web-interface/card"][1]}
+        self.assertIn("buvid3=anon_b3", card_hdrs.get("cookie", ""))
+        self.assertNotIn("bili_ticket", card_hdrs.get("cookie", ""))
+
+    async def test_space_view_real_async_session_tier3_degraded(self):
+        seen_paths: list[str] = []
+
+        def handler(path: str, headers: list[tuple[str, str]]):
+            seen_paths.append(path)
+            if path.startswith("/x/space/wbi/acc/info"):
+                return 200, {"code": -352, "message": "risk"}
+            if path.startswith("/x/web-interface/card"):
+                return 200, {"code": 0, "data": {"card": {"mid": "12345", "name": "MikuChan", "face": "", "sign": ""}}}
+            if path.startswith("/x/space/wbi/arc/search"):
+                return 200, {"code": -352, "message": "risk"}
+            if path.startswith("/x/v2/space/archive/cursor"):
+                return 200, {"code": 0, "data": {"count": 0, "item": []}}
+            if path.startswith("/x/series/recArchivesByKeywords"):
+                return 200, {"code": 0, "data": {"archives": [], "page": {"total": 0}}}
+            return 404, {"code": -404}
+
+        server, thread = self._start_server(handler)
+        base_url = f"http://127.0.0.1:{server.server_address[1]}"
+        try:
+            with (
+                patch.object(user, "Api", self._make_loopback_api_cls(base_url)),
+                patch.object(
+                    api_client, "get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")
+                ),
+                patch.object(api_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_b3"})),
+                patch.object(views_space, "cache_minutes", return_value=0),
+            ):
+                async with views.app.test_request_context("/space/12345"):
+                    resp = await views_space.space_view("12345")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("X-Degraded"), "risk-control")
+        tier3_paths = [p for p in seen_paths if p.startswith("/x/series/recArchivesByKeywords")]
+        self.assertEqual(len(tier3_paths), 1)
+        self.assertIn("orderby=pubdate", tier3_paths[0])
+        self.assertIn("dm_img_str=", tier3_paths[0])
 
 
 if __name__ == "__main__":

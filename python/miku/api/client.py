@@ -11,15 +11,15 @@ subset this project uses.
 import asyncio
 import hashlib
 import hmac
-import http.cookiejar
 import random
 import threading
 import time
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 from weakref import WeakKeyDictionary
 
-import httpx
+from curl_cffi.requests import AsyncSession
 
 from miku.api.wbi import _WBI_FALLBACK_TTL, OE, encode_wbi_query
 from miku.api.wbi import enc_wbi as _enc_wbi
@@ -191,36 +191,16 @@ class RequestSettings:
 request_settings = RequestSettings()
 
 
-class _NoOpCookiePolicy(http.cookiejar.CookiePolicy):
-    """Disable client cookie jar storage/emission while keeping resp.cookies intact."""
-
-    netscape = False
-    rfc2965 = False
-    hide_cookie2 = True
-
-    def set_ok(self, cookie, request):
-        return False
-
-    def return_ok(self, cookie, request):
-        return False
-
-    def domain_return_ok(self, domain, request):
-        return False
-
-    def path_return_ok(self, path, request):
-        return False
-
-
 @dataclass
 class _LoopClientEntry:
-    client: httpx.AsyncClient
+    client: AsyncSession
     proxy: str | None
 
 
 # Per-event-loop registries. ALL Bilibili web-API traffic on a loop shares one
-# Chrome-impersonating transport (httpx API over curl-impersonate) bound to
-# that loop; keeping clients loop-scoped prevents closed/foreign loop errors in
-# tests and sync() worker threads while preserving keepalive pooling.
+# Chrome-impersonating AsyncSession bound to that loop; keeping clients
+# loop-scoped prevents closed/foreign loop errors in tests and sync() worker
+# threads while preserving keepalive pooling.
 _registry_lock = threading.Lock()
 _loop_clients: WeakKeyDictionary[asyncio.AbstractEventLoop, _LoopClientEntry] = WeakKeyDictionary()
 _loop_client_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
@@ -261,52 +241,48 @@ def _get_anon_sf(loop: asyncio.AbstractEventLoop | None = None) -> Singleflight:
         return sf
 
 
-def _build_curl_transport(proxy, loop: asyncio.AbstractEventLoop | None = None):
-    from httpx_curl_cffi import AsyncCurlTransport
+def _is_client_closed(client: AsyncSession) -> bool:
+    return bool(getattr(client, "_closed", False))
 
-    return AsyncCurlTransport(
+
+def _build_bili_session(
+    proxy: str | None,
+    loop: asyncio.AbstractEventLoop | None = None,
+) -> AsyncSession:
+    return AsyncSession(
         impersonate=CURL_IMPERSONATE,
         default_headers=False,
         proxy=proxy,
+        trust_env=False,
+        timeout=(15.0, 30.0),
+        allow_redirects=False,
+        discard_cookies=True,
+        max_clients=50,
         loop=loop,
     )
 
 
-async def get_bili_client() -> httpx.AsyncClient:
-    """Return the per-event-loop async client (recreated when proxy changes)."""
+async def get_bili_client() -> AsyncSession:
+    """Return the per-event-loop async session (recreated when proxy changes)."""
     loop = asyncio.get_running_loop()
     proxy = request_settings.get_proxy() or None
     with _registry_lock:
         _prune_closed_loops_locked()
         entry = _loop_clients.get(loop)
-    if entry is None or entry.client.is_closed or entry.proxy != proxy:
+    if entry is None or _is_client_closed(entry.client) or entry.proxy != proxy:
         lock = _get_loop_lock(_loop_client_locks, loop)
         async with lock:
             proxy = request_settings.get_proxy() or None
             with _registry_lock:
                 _prune_closed_loops_locked()
                 entry = _loop_clients.get(loop)
-            if entry is None or entry.client.is_closed or entry.proxy != proxy:
-                old_client = entry.client if entry is not None and not entry.client.is_closed else None
-                client = httpx.AsyncClient(
-                    transport=_build_curl_transport(proxy, loop=loop),
-                    trust_env=False,
-                    timeout=httpx.Timeout(None, connect=15.0, pool=30.0, read=30.0),
-                    follow_redirects=False,
-                )
-                client.cookies.jar.set_policy(_NoOpCookiePolicy())
-                # httpx seeds 4 client-level defaults (accept/accept-encoding/
-                # connection/user-agent) via the headers *setter* and merges
-                # them ahead of per-request headers — including
-                # `connection: keep-alive`, which never appears on real
-                # HTTP/2 traffic and breaks our ordered Chrome set. Bypass
-                # the setter so requests carry exactly what callers pass
-                # (plus the transport-level pseudo-headers curl manages).
-                client._headers = httpx.Headers()
+            if entry is None or _is_client_closed(entry.client) or entry.proxy != proxy:
+                old_client = entry.client if entry is not None and not _is_client_closed(entry.client) else None
+                client = _build_bili_session(proxy, loop=loop)
                 with _registry_lock:
                     _loop_clients[loop] = _LoopClientEntry(client=client, proxy=proxy)
                 if old_client is not None:
-                    await old_client.aclose()
+                    await old_client.close()
                 return client
     return entry.client
 
@@ -323,11 +299,11 @@ async def close_bili_client(loop: asyncio.AbstractEventLoop | None = None) -> No
             _loop_client_locks.pop(target_loop, None)
             _loop_wbi_locks.pop(target_loop, None)
             _loop_anon_sf.pop(target_loop, None)
-    if entry is not None and not entry.client.is_closed:
-        await entry.client.aclose()
+    if entry is not None and not _is_client_closed(entry.client):
+        await entry.client.close()
 
 
-async def get_curl_client() -> httpx.AsyncClient:
+async def get_curl_client() -> AsyncSession:
     """Alias: the impersonating client is now the only client (see above)."""
     return await get_bili_client()
 
@@ -614,7 +590,7 @@ class Api:
         credential=None,
         curl=False,
         send_cookies: bool = True,
-        timeout: float | httpx.Timeout | None = None,
+        timeout: float | tuple[float, float] | None = None,
         **kwargs,
     ):
         self.url = url
@@ -670,24 +646,22 @@ class Api:
             self.credential.raise_for_no_bili_jct()
 
         params, data = self._prepare_params()
-        parsed_url = httpx.URL(self.url) if self.wbi else None
+        parsed_url = urlsplit(self.url) if self.wbi else None
 
         # Wbi signing (with -403 retry)
         wbi_retries = 3
         for attempt in range(wbi_retries):
             if self.wbi:
                 assert parsed_url is not None
-                request_params = dict(parsed_url.params)
+                request_params: dict[str, Any] = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
                 request_params.update(params)
                 mixin = await get_wbi_mixin_key(self.credential)
                 request_params = _enc_wbi(request_params, mixin)
-                request_url: str | httpx.URL = parsed_url.copy_with(
-                    query=encode_wbi_query(request_params).encode("ascii")
-                )
+                request_url = urlunsplit(parsed_url._replace(query=encode_wbi_query(request_params)))
                 wire_params = None
             else:
                 request_url = self.url
-                wire_params = dict(params)
+                wire_params = dict(params) if params else None
 
             request_data = dict(data)
             if not self.no_csrf and self.verify and self.method in ("POST", "DELETE", "PATCH"):
@@ -728,10 +702,12 @@ class Api:
                 "method": self.method,
                 "url": request_url,
                 "params": wire_params,
-                "data": request_data,
+                "data": request_data or None,
                 "json": json_content,
                 "headers": headers,
             }
+            if self.wbi:
+                request_kwargs["quote"] = False
             if self.timeout is not None:
                 request_kwargs["timeout"] = self.timeout
             resp = await client.request(**request_kwargs)

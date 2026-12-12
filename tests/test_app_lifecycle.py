@@ -109,6 +109,7 @@ class TestUpstreamExceptionHandlers(unittest.IsolatedAsyncioTestCase):
             self.assertIn("RAW_412_BODY", kwargs["desc"])
 
     async def test_upstream_timeout_view_sanitization_and_504(self):
+        import curl_cffi.requests.exceptions as curl_exceptions
         import httpx
 
         render_mock = AsyncMock(return_value="timeout-err")
@@ -116,7 +117,11 @@ class TestUpstreamExceptionHandlers(unittest.IsolatedAsyncioTestCase):
             patch.object(miku_app, "render_template_with_theme", render_mock),
             patch.dict(miku_app.appconf["site"], {"site_show_unsafe_error_response": False}),
         ):
-            for exc in (httpx.ReadTimeout("curl: (28) Operation too slow"), TimeoutError("timed out")):
+            for exc in (
+                curl_exceptions.Timeout("Failed to perform, curl: (28) Operation timed out"),
+                httpx.ReadTimeout("curl: (28) Operation too slow"),
+                TimeoutError("timed out"),
+            ):
                 render_mock.reset_mock()
                 async with miku_app.app.test_request_context("/search?q=test"):
                     body, status_code = await miku_app.upstream_timeout_view(exc)
@@ -131,25 +136,78 @@ class TestUpstreamExceptionHandlers(unittest.IsolatedAsyncioTestCase):
             patch.object(miku_app, "render_template_with_theme", render_mock),
             patch.dict(miku_app.appconf["site"], {"site_show_unsafe_error_response": True}),
         ):
-            render_mock.reset_mock()
-            exc = httpx.ReadTimeout("curl: (28) Operation too slow")
-            async with miku_app.app.test_request_context("/search?q=test"):
-                _, status_code = await miku_app.upstream_timeout_view(exc)
-            self.assertEqual(status_code, 504)
-            kwargs = render_mock.await_args.kwargs
-            self.assertEqual(kwargs["status"], "curl: (28) Operation too slow")
-            self.assertIn("curl: (28) Operation too slow", kwargs["desc"])
+            for exc in (
+                curl_exceptions.Timeout("curl: (28) Operation timed out"),
+                httpx.ReadTimeout("curl: (28) Operation too slow"),
+            ):
+                render_mock.reset_mock()
+                async with miku_app.app.test_request_context("/search?q=test"):
+                    _, status_code = await miku_app.upstream_timeout_view(exc)
+                self.assertEqual(status_code, 504)
+                kwargs = render_mock.await_args.kwargs
+                self.assertEqual(kwargs["status"], str(exc))
+                self.assertIn(str(exc), kwargs["desc"])
 
     async def test_search_view_timeout_returns_504_instead_of_500(self):
+        import curl_cffi.requests.exceptions as curl_exceptions
         import httpx
 
         client = miku_app.app.test_client()
-        with patch(
-            "miku.views.home.search.search_by_type",
-            AsyncMock(side_effect=httpx.ReadTimeout("curl: (28) Operation too slow")),
+        for exc in (
+            curl_exceptions.Timeout("curl: (28) Operation timed out"),
+            httpx.ReadTimeout("curl: (28) Operation too slow"),
         ):
-            resp = await client.get("/search", query_string={"q": "miku"})
-        self.assertEqual(resp.status_code, 504)
+            with patch(
+                "miku.views.home.search.search_by_type",
+                AsyncMock(side_effect=exc),
+            ):
+                resp = await client.get("/search", query_string={"q": "miku"})
+            self.assertEqual(resp.status_code, 504)
+
+    async def test_real_async_session_timeout_in_route_returns_504(self):
+        import http.server
+        import threading
+
+        release = threading.Event()
+
+        class _SlowHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_GET(self):
+                release.wait(timeout=2.0)
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Length", "11")
+                    self.end_headers()
+                    self.wfile.write(b'{"code": 0}')
+                except OSError:
+                    pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _SlowHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        async def slow_search(*args, **kwargs):
+            return await api_client.Api(
+                f"http://127.0.0.1:{port}/slow-search",
+                "GET",
+                send_cookies=False,
+                timeout=0.1,
+            ).result
+
+        client = miku_app.app.test_client()
+        try:
+            with patch("miku.views.home.search.search_by_type", side_effect=slow_search):
+                resp = await client.get("/search", query_string={"q": "miku"})
+            self.assertEqual(resp.status_code, 504)
+        finally:
+            release.set()
+            await api_client.close_bili_client()
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
 
 
 class TestShutdownCleanup(unittest.IsolatedAsyncioTestCase):

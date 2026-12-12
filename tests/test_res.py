@@ -263,54 +263,47 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         test_client = app.test_client()
         calls = 0
 
-        def handler_412(req):
-            nonlocal calls
-            calls += 1
-            import httpx
+        class _FakeClient:
+            def __init__(self, status_code: int, content: bytes):
+                self._status_code = status_code
+                self._content = content
 
-            return httpx.Response(412, text="Precondition Failed")
+            async def get(self, url, *, headers=None, **kwargs):
+                nonlocal calls
+                calls += 1
+                resp = MagicMock()
+                resp.status_code = self._status_code
+                resp.content = self._content
+                return resp
 
-        def handler_empty(req):
-            nonlocal calls
-            calls += 1
-            import httpx
+        client_412 = _FakeClient(412, b"Precondition Failed")
+        client_empty = _FakeClient(200, b"")
+        with (
+            patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(video_api, "get_bili_client", AsyncMock(return_value=client_412)),
+            patch.object(video_api, "_get_anonymous_cookies", AsyncMock(return_value={})),
+            patch.object(video_api.Video, "_get_cid_by_index", AsyncMock(return_value=12345)),
+        ):
+            u_412 = sign_danmaku_url("BV1xx411c7mD", 0)
+            r1 = await test_client.get(u_412)
+            r2 = await test_client.get(u_412)
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(calls, 2)
 
-            return httpx.Response(200, content=b"")
-
-        import httpx
-
-        client_412 = httpx.AsyncClient(transport=httpx.MockTransport(handler_412))
-        client_empty = httpx.AsyncClient(transport=httpx.MockTransport(handler_empty))
-        try:
-            with (
-                patch.object(res.appredis, "get", AsyncMock(return_value=None)),
-                patch.object(video_api, "get_bili_client", AsyncMock(return_value=client_412)),
-                patch.object(video_api, "_get_anonymous_cookies", AsyncMock(return_value={})),
-                patch.object(video_api.Video, "_get_cid_by_index", AsyncMock(return_value=12345)),
-            ):
-                u_412 = sign_danmaku_url("BV1xx411c7mD", 0)
-                r1 = await test_client.get(u_412)
-                r2 = await test_client.get(u_412)
-            self.assertEqual(r1.status_code, 200)
-            self.assertEqual(r2.status_code, 200)
-            self.assertEqual(calls, 2)
-
-            calls = 0
-            with (
-                patch.object(res.appredis, "get", AsyncMock(return_value=None)),
-                patch.object(video_api, "get_bili_client", AsyncMock(return_value=client_empty)),
-                patch.object(video_api, "_get_anonymous_cookies", AsyncMock(return_value={})),
-                patch.object(video_api.Video, "_get_cid_by_index", AsyncMock(return_value=12346)),
-            ):
-                u_empty = sign_danmaku_url("BV1xx411c7mD", 1)
-                r3 = await test_client.get(u_empty)
-                r4 = await test_client.get(u_empty)
-            self.assertEqual(r3.status_code, 200)
-            self.assertEqual(r4.status_code, 200)
-            self.assertEqual(calls, 1)
-        finally:
-            await client_412.aclose()
-            await client_empty.aclose()
+        calls = 0
+        with (
+            patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(video_api, "get_bili_client", AsyncMock(return_value=client_empty)),
+            patch.object(video_api, "_get_anonymous_cookies", AsyncMock(return_value={})),
+            patch.object(video_api.Video, "_get_cid_by_index", AsyncMock(return_value=12346)),
+        ):
+            u_empty = sign_danmaku_url("BV1xx411c7mD", 1)
+            r3 = await test_client.get(u_empty)
+            r4 = await test_client.get(u_empty)
+        self.assertEqual(r3.status_code, 200)
+        self.assertEqual(r4.status_code, 200)
+        self.assertEqual(calls, 1)
 
     async def test_subtitle_gaia_v_voucher_not_negative_cached(self):
         from types import SimpleNamespace
@@ -455,35 +448,35 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         fake_video.get_danmaku_xml.assert_not_awaited()
 
     async def test_danmaku_bom_html_404_not_neg_cached_and_corrupt_xml_falls_back(self):
-        import httpx
         from miku.api import video as video_api
 
         res._danmaku_neg_cache.clear()
         calls = 0
 
-        def bom_404_handler(req):
-            nonlocal calls
-            calls += 1
-            return httpx.Response(404, content=b"\xef\xbb\xbf<!DOCTYPE html><html>blocked</html>")
+        class _FakeBomClient:
+            async def get(self, url, *, headers=None, **kwargs):
+                nonlocal calls
+                calls += 1
+                resp = MagicMock()
+                resp.status_code = 404
+                resp.content = b"\xef\xbb\xbf<!DOCTYPE html><html>blocked</html>"
+                return resp
 
-        bom_client = httpx.AsyncClient(transport=httpx.MockTransport(bom_404_handler))
+        bom_client = _FakeBomClient()
         test_client = app.test_client()
-        try:
-            with (
-                patch.object(res.appredis, "get", AsyncMock(return_value=None)),
-                patch.object(video_api, "get_bili_client", AsyncMock(return_value=bom_client)),
-                patch.object(video_api, "_get_anonymous_cookies", AsyncMock(return_value={})),
-                patch.object(video_api.Video, "_get_cid_by_index", AsyncMock(return_value=22334)),
-            ):
-                u = sign_danmaku_url("BV1xx411c7mD", 5)
-                r1 = await test_client.get(u)
-                r2 = await test_client.get(u)
-            self.assertEqual(r1.status_code, 200)
-            self.assertEqual(r2.status_code, 200)
-            self.assertEqual(calls, 2)
-            self.assertIsNone(res._danmaku_neg_cache.get("BV1xx411c7mD:5"))
-        finally:
-            await bom_client.aclose()
+        with (
+            patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(video_api, "get_bili_client", AsyncMock(return_value=bom_client)),
+            patch.object(video_api, "_get_anonymous_cookies", AsyncMock(return_value={})),
+            patch.object(video_api.Video, "_get_cid_by_index", AsyncMock(return_value=22334)),
+        ):
+            u = sign_danmaku_url("BV1xx411c7mD", 5)
+            r1 = await test_client.get(u)
+            r2 = await test_client.get(u)
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(calls, 2)
+        self.assertIsNone(res._danmaku_neg_cache.get("BV1xx411c7mD:5"))
 
         corrupt_xml = '<i><d p="not_a_float,1,25,16777215,0,0,0,0">bad</d></i>'
         valid_xml = '<i><d p="2.0,1,25,16777215,0,0,0,0">fresh</d></i>'
