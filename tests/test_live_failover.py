@@ -117,10 +117,6 @@ class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
 
         pipe = MagicMock()
         pipe.execute = AsyncMock()
-        setex_calls = []
-
-        async def fake_setex(key, ttl, val):
-            setex_calls.append((key, ttl, val))
 
         with (
             patch.dict(views_live.appconf["live"], {"prefer_hls": False, "cdn_route": "ov"}, clear=False),
@@ -128,15 +124,15 @@ class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
             patch("miku.views.live.cache_set", new=AsyncMock()),
             patch("miku.api.live.LiveRoom.get_room_info", new=AsyncMock(return_value=fake_info_data)),
             patch("miku.api.live.LiveRoom.get_room_play_info_v2", new=AsyncMock(return_value=play_data)),
-            patch.object(views_live.appredis, "pipeline", return_value=pipe),
-            patch.object(views_live.appredis, "setex", side_effect=fake_setex),
+            patch.object(views_live.appredis, "pipeline", return_value=pipe) as pipeline,
         ):
             payload = await views_live._build_live_room_data(7788, "live:room:7788:flv", prefer_hls=False)
 
         expected_primary = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1234/live_100.flv?t=primary"
         self.assertEqual(payload["supported_src"][0]["url"], expected_primary)
 
-        pipe.execute.assert_awaited_once_with()
+        self.assertEqual(pipeline.call_count, 2)
+        self.assertEqual(pipe.execute.await_count, 2)
         pipe_writes = {call.args[0]: call.args[2] for call in pipe.setex.call_args_list}
         self.assertEqual(pipe_writes["miku_live_flv_7788_10000"], expected_primary)
         self.assertEqual(pipe_writes["miku_live_flv_7788"], expected_primary)
@@ -146,10 +142,56 @@ class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
         self.assertIn("https://d1--cn-gotcha207.bilivideo.com/live-bvc/1234/live_100.flv?t=primary", bak_list)
         self.assertIn("https://d1--ov-gotcha208.bilivideo.com/live-bvc/1234/live_100.flv?t=backup", bak_list)
         self.assertNotIn(expected_primary, bak_list)
+        self.assertEqual(
+            [call.args for call in pipe.setex.call_args_list[-2:]],
+            [
+                ("miku_live_flv_7788", 1800, expected_primary),
+                ("miku_live_flv_7788_bak", 1800, pipe_writes["miku_live_flv_7788_10000_bak"]),
+            ],
+        )
 
-        standalone_writes = {k: v for k, _ttl, v in setex_calls}
-        self.assertEqual(standalone_writes["miku_live_flv_7788"], expected_primary)
-        self.assertEqual(json.loads(standalone_writes["miku_live_flv_7788_bak"]), bak_list)
+    async def test_durl_fallback_caches_primary_and_empty_backups_transactionally(self):
+        import miku.views.live as views_live
+
+        fake_info_data = {
+            "room_info": {
+                "title": "Durl Room",
+                "description": "Desc",
+                "cover": "",
+                "area_name": "Game",
+                "online": 10,
+                "live_start_time": 0,
+            },
+            "anchor_info": {"base_info": {"uname": "Streamer", "face": ""}},
+        }
+        empty_play_data = {"play_url": {"stream": [], "g_qn_desc": []}}
+        durl_url = "https://cdn.example.com/live/7789.flv?t=1"
+        fb_play_url = {"durl": [{"url": durl_url}]}
+
+        pipe = MagicMock()
+        pipe.execute = AsyncMock()
+
+        with (
+            patch.dict(views_live.appconf["live"], {"prefer_hls": False, "cdn_route": "auto"}, clear=False),
+            patch("miku.views.live.cache_get", new=AsyncMock(return_value=None)),
+            patch("miku.views.live.cache_set", new=AsyncMock()),
+            patch("miku.api.live.LiveRoom.get_room_info", new=AsyncMock(return_value=fake_info_data)),
+            patch("miku.api.live.LiveRoom.get_room_play_info_v2", new=AsyncMock(return_value=empty_play_data)),
+            patch("miku.api.live.LiveRoom.get_room_play_url", new=AsyncMock(return_value=fb_play_url)),
+            patch.object(views_live.appredis, "pipeline", return_value=pipe) as pipeline,
+        ):
+            payload = await views_live._build_live_room_data(7789, "live:room:7789:flv", prefer_hls=False)
+
+        self.assertEqual(payload["supported_src"][0]["url"], durl_url)
+        pipeline.assert_called_once_with(transaction=True)
+        self.assertEqual(
+            [call.args for call in pipe.setex.call_args_list],
+            [
+                ("miku_live_flv_7789", 1800, durl_url),
+                ("miku_live_flv_7789_bak", 1800, "[]"),
+            ],
+        )
+        pipe.execute.assert_awaited_once_with()
 
 
 class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
@@ -279,6 +321,48 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(stream._stream_loop(), timeout=1)
 
         self.assertEqual(requested, [primary, primary, backup, primary, backup])
+        self.assertEqual([call.args for call in sleep.await_args_list if call.args[0] >= 1], [(2,), (4,)])
+        self.assertEqual(queue.get_nowait(), b"A" * 16384)
+        self.assertEqual(queue.get_nowait(), b"recovered")
+
+    async def test_established_stream_retries_primary_and_keeps_unsafe_backup_blocked(self):
+        from miku.media.live_manager import LiveStream
+
+        primary = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/1/stream.flv"
+        unsafe_bak = "http://127.0.0.1/evil.flv"
+        stream = LiveStream(primary, {}, {}, backup_urls=[unsafe_bak])
+        stream.is_running = True
+        stream.clients["c1"] = queue = asyncio.Queue()
+        requested = []
+        safety_checked = []
+
+        class InterruptedStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"A" * 16384
+                raise httpx.ReadError("interrupted")
+
+        def handler(req):
+            requested.append(str(req.url))
+            if len(requested) == 1:
+                return httpx.Response(200, stream=InterruptedStream())
+            if len(requested) == 2:
+                return httpx.Response(503)
+            return httpx.Response(200, content=b"recovered")
+
+        async def fake_safe(url):
+            safety_checked.append(url)
+            return url != unsafe_bak
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with (
+                patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=client)),
+                patch("miku.media.proxy.is_safe_proxy_url", side_effect=fake_safe),
+                patch("miku.media.live_manager.asyncio.sleep", new_callable=AsyncMock) as sleep,
+            ):
+                await asyncio.wait_for(stream._stream_loop(), timeout=1)
+
+        self.assertEqual(requested, [primary, primary, primary])
+        self.assertEqual(safety_checked, [unsafe_bak])
         self.assertEqual([call.args for call in sleep.await_args_list if call.args[0] >= 1], [(2,), (4,)])
         self.assertEqual(queue.get_nowait(), b"A" * 16384)
         self.assertEqual(queue.get_nowait(), b"recovered")

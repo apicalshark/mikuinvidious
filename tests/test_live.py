@@ -5,7 +5,7 @@ import asyncio
 import json
 import struct
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import brotli
 from miku.api.live import LiveDanmaku
@@ -1324,7 +1324,8 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
                 return empty_default
             return qn400_hls
 
-        setex_mock = AsyncMock()
+        pipe = MagicMock()
+        pipe.execute = AsyncMock()
         cached_writes = []
 
         async def fake_cache_quality(room_id, quality, url, default_url, *, live_format=None):
@@ -1338,19 +1339,21 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
             patch("miku.views.live._cache_live_quality", side_effect=fake_cache_quality),
             patch("miku.api.live.LiveRoom.get_room_info", new=AsyncMock(return_value=fake_info_data)),
             patch("miku.api.live.LiveRoom.get_room_play_info_v2", side_effect=fake_play_info),
-            patch.object(views_live.appredis, "setex", setex_mock),
+            patch.object(views_live.appredis, "pipeline", return_value=pipe) as pipeline,
         ):
             payload = await views_live._build_live_room_data(4366430, "live:room:4366430:hls", prefer_hls=True)
 
         self.assertEqual(payload["live_format"], "hls")
         self.assertEqual(cached_writes, [(400, "https://hls.example.com/400.m3u8", "hls")])
+        pipeline.assert_called_once_with(transaction=True)
         self.assertEqual(
-            [call.args for call in setex_mock.await_args_list],
+            [call.args for call in pipe.setex.call_args_list],
             [
                 ("miku_live_hls_4366430", 1800, "https://hls.example.com/400.m3u8"),
                 ("miku_live_hls_4366430_bak", 1800, "[]"),
             ],
         )
+        pipe.execute.assert_awaited_once_with()
 
     async def test_proxy_live_without_format_checks_scoped_keys_in_preference_order(self):
         import miku.media.proxy as media_proxy

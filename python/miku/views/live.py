@@ -31,6 +31,24 @@ LIVE_CHAT_LOOKUP_TIMEOUT = 5.0
 live_chat_slots = PerIpSlotLimiter(LIVE_CHAT_MAX_PER_IP)
 
 
+def _live_cache_prefix(room_id, live_format: str | None = None) -> str:
+    return f"miku_live_{live_format}_{room_id}" if live_format in ("flv", "hls") else f"miku_live_{room_id}"
+
+
+async def _cache_live_default(
+    room_id,
+    url: str,
+    backup_urls: list[str] | None = None,
+    *,
+    live_format: str | None = None,
+) -> None:
+    prefix = _live_cache_prefix(room_id, live_format)
+    pipe = appredis.pipeline(transaction=True)
+    pipe.setex(prefix, 1800, url)
+    pipe.setex(f"{prefix}_bak", 1800, orjson.dumps(backup_urls or []).decode("utf-8"))
+    await pipe.execute()
+
+
 async def _cache_live_quality(
     room_id,
     quality,
@@ -43,7 +61,7 @@ async def _cache_live_quality(
 ):
     """Keep the default URL alive for at least as long as each quality URL."""
     try:
-        prefix = f"miku_live_{live_format}_{room_id}" if live_format in ("flv", "hls") else f"miku_live_{room_id}"
+        prefix = _live_cache_prefix(room_id, live_format)
         pipe = appredis.pipeline(transaction=True)
         pipe.setex(f"{prefix}_{quality}", 1800, url)
         pipe.setex(prefix, 1800, default_url)
@@ -657,10 +675,7 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
     if supported_src:
         # Default entry is first; keep the default key in sync.
         try:
-            await appredis.setex(f"miku_live_{live_format}_{room_id}", 1800, supported_src[0]["url"])
-            await appredis.setex(
-                f"miku_live_{live_format}_{room_id}_bak", 1800, orjson.dumps(default_backups).decode("utf-8")
-            )
+            await _cache_live_default(room_id, supported_src[0]["url"], default_backups, live_format=live_format)
         except Exception:
             pass
     else:
@@ -673,10 +688,7 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
                 if fb_cands:
                     u = fb_cands[0]
                     live_format = "flv"
-                    await appredis.setex(f"miku_live_flv_{room_id}", 1800, u)
-                    await appredis.setex(
-                        f"miku_live_flv_{room_id}_bak", 1800, orjson.dumps(fb_cands[1:]).decode("utf-8")
-                    )
+                    await _cache_live_default(room_id, u, fb_cands[1:], live_format=live_format)
                     supported_src = [{"quality": "default", "new_description": "Default", "url": u}]
         except Exception:
             pass
