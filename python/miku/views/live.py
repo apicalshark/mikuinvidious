@@ -4,7 +4,7 @@
 import asyncio
 import weakref
 
-import orjson
+import meteorjson as orjson
 from quart import Response, request
 
 import miku.media.transformers as transformers

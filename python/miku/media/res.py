@@ -3,7 +3,7 @@
 
 import re
 
-import orjson
+import meteorjson as orjson
 from quart import Response, jsonify, request
 
 from miku import state as shared
@@ -346,7 +346,7 @@ async def _subtitle_list_res_impl(vid, idx=0):
             v = make_video(vid, cred)
             subs = await v.get_subtitle_meta(page_index=idx_int)
             entries = _subtitle_entries(subs)
-            import orjson
+            import meteorjson as orjson
 
             await appredis.setex(key, 1800, orjson.dumps(entries).decode())
             return entries
@@ -430,7 +430,7 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
                 return 404, ""
             if resp.status_code != 200:
                 return 502, ""
-            import orjson as _orjson
+            import meteorjson as _orjson
 
             vtt = bcc_to_vtt(_orjson.loads(resp.content))
             await appredis.setex(key, 86400, vtt)

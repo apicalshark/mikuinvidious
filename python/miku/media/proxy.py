@@ -15,7 +15,7 @@ from urllib.parse import ParseResult, parse_qs, urljoin, urlparse, urlunparse
 
 import httpcore
 import httpx
-import orjson
+import meteorjson as orjson
 from quart import Blueprint, Response, has_request_context, request
 
 from miku import state as shared
