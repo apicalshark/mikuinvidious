@@ -2,21 +2,116 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import re
 import struct
 import time
 from collections import deque
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlparse, urlsplit, urlunparse
 
 from miku.state import Network
 
 MAX_LIVE_REDIRECTS = 3
+LIVE_CDN_ROUTES = ("ov", "ovb", "cn", "cnb")
+_GOTCHA_HOST_RE = re.compile(r"^((?:[a-z0-9]+--)?)(ov|cn)-gotcha(\d+)(b?)(\.bilivideo\.(?:com|cn))$")
+
+
+def normalize_live_cdn_route(route: str | None) -> str:
+    val = (route or "auto").strip().lower()
+    if val in LIVE_CDN_ROUTES:
+        return val
+    return "auto"
+
+
+def synthesize_gotcha_urls(url: str, *, preferred_route: str | None = None) -> list[str]:
+    """Return gotcha route variants (ov/ovb/cn/cnb) for a cluster-bound live URL."""
+    if not url or not isinstance(url, str):
+        return []
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return []
+    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
+        return []
+    host = (parsed.hostname or "").lower()
+    m = _GOTCHA_HOST_RE.match(host)
+    if not m:
+        return []
+    prefix, _region, cluster, _b_flag, suffix = m.groups()
+    route = normalize_live_cdn_route(preferred_route)
+    if route in LIVE_CDN_ROUTES:
+        route_order = (route, *(r for r in LIVE_CDN_ROUTES if r != route))
+    else:
+        route_order = LIVE_CDN_ROUTES
+    try:
+        port = parsed.port
+    except ValueError:
+        return []
+    variants: list[str] = []
+    for r in route_order:
+        region_part = "cn" if r.startswith("cn") else "ov"
+        b_part = "b" if r.endswith("b") else ""
+        new_host = f"{prefix}{region_part}-gotcha{cluster}{b_part}{suffix}"
+        netloc = f"{new_host}:{port}" if port else new_host
+        variants.append(urlunparse(parsed._replace(netloc=netloc)))
+    return variants
+
+
+def expand_live_url_candidates(
+    urls: list[str] | tuple[str, ...],
+    *,
+    preferred_route: str | None = None,
+) -> list[str]:
+    """Build ordered, deduplicated [primary, *backups] from raw live URLs and gotcha synthesis."""
+    route = normalize_live_cdn_route(preferred_route)
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for u in urls:
+        if isinstance(u, str) and u and u not in seen:
+            seen.add(u)
+            cleaned.append(u)
+    if not cleaned:
+        return []
+
+    ordered: list[str] = []
+    out_seen: set[str] = set()
+
+    def _add(cand: str) -> None:
+        if cand and cand not in out_seen:
+            out_seen.add(cand)
+            ordered.append(cand)
+
+    if route in LIVE_CDN_ROUTES:
+        for u in cleaned:
+            variants = synthesize_gotcha_urls(u, preferred_route=route)
+            _add(variants[0] if variants else u)
+        for u in cleaned:
+            _add(u)
+            for v in synthesize_gotcha_urls(u, preferred_route=route):
+                _add(v)
+    else:
+        for u in cleaned:
+            _add(u)
+        for u in cleaned:
+            for v in synthesize_gotcha_urls(u, preferred_route="auto"):
+                _add(v)
+
+    return ordered
 
 
 class LiveStream:
-    def __init__(self, url, headers, cookies):
+    def __init__(self, url, headers, cookies, backup_urls=None):
         self.url = url
+        self.active_url = url
         self.headers = headers
         self.cookies = cookies
+        self._candidates: list[str] = []
+        seen: set[str] = set()
+        for candidate in (url, *(backup_urls or ())):
+            if isinstance(candidate, str) and candidate and candidate not in seen:
+                seen.add(candidate)
+                self._candidates.append(candidate)
+        self._dead_urls: set[str] = set()
+        self._has_connected_once = False
         self.clients = {}  # client_id -> Queue
         self.chunk_buffer = deque(maxlen=100)  # Increased buffer (approx 1.5MB)
         self.flv_header = b""
@@ -30,6 +125,21 @@ class LiveStream:
         self.resp_headers = {}
         self.header_ready = asyncio.Event()
         self.client_joined = asyncio.Event()
+
+    def _next_candidate(self) -> str | None:
+        for candidate in self._candidates:
+            if candidate not in self._dead_urls:
+                return candidate
+        return None
+
+    def _extend_backups(self, backup_urls) -> None:
+        if not backup_urls:
+            return
+        existing = set(self._candidates)
+        for candidate in backup_urls:
+            if isinstance(candidate, str) and candidate and candidate not in existing:
+                existing.add(candidate)
+                self._candidates.append(candidate)
 
     async def start(self):
         if self.is_running:
@@ -118,9 +228,11 @@ class LiveStream:
         retry_count = 0
         max_retries = 5
         stream_ended_naturally = False
+        has_backups = len(self._candidates) > 1
 
         try:
             while self.is_running:
+                candidate_url: str | None = None
                 try:
                     # Wait for clients if none
                     if not self.clients:
@@ -138,12 +250,26 @@ class LiveStream:
                     if not self.is_running:
                         break
 
+                    candidate_url = self._next_candidate()
+                    if candidate_url is None:
+                        print(f"[LiveManager] All live candidates exhausted: {self.url[:50]}")
+                        return
+
+                    if candidate_url != self.url:
+                        import miku.media.proxy as media_proxy
+
+                        if not await media_proxy.is_safe_proxy_url(candidate_url):
+                            print(f"[LiveManager] Unsafe backup URL skipped: {candidate_url[:80]}")
+                            self._dead_urls.add(candidate_url)
+                            continue
+
+                    self.active_url = candidate_url
                     client = await Network.get_async_client()
                     stream_headers = dict(self.headers)
                     if self.cookies:
                         stream_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items() if v)
 
-                    current_url = self.url
+                    current_url = candidate_url
                     redirects = 0
                     need_retry_sleep = False
                     while self.is_running:
@@ -153,8 +279,12 @@ class LiveStream:
                         ) as resp:
                             if resp.status_code in (301, 302, 303, 307, 308) and "location" in resp.headers:
                                 if redirects >= MAX_LIVE_REDIRECTS:
-                                    print(f"[LiveManager] Too many redirects: {self.url[:50]}")
+                                    print(f"[LiveManager] Too many redirects: {current_url[:50]}")
                                     self.status_code = 502
+                                    if has_backups:
+                                        self._dead_urls.add(candidate_url)
+                                        if self._next_candidate() is not None:
+                                            break
                                     return
                                 next_url = urljoin(current_url, resp.headers["location"])
                                 import miku.media.proxy as media_proxy
@@ -162,6 +292,10 @@ class LiveStream:
                                 if not await media_proxy.is_safe_proxy_url(next_url):
                                     print(f"[LiveManager] Unsafe redirect blocked: {next_url[:80]}")
                                     self.status_code = 403
+                                    if has_backups:
+                                        self._dead_urls.add(candidate_url)
+                                        if self._next_candidate() is not None:
+                                            break
                                     return
                                 current = urlsplit(current_url)
                                 target = urlsplit(next_url)
@@ -184,7 +318,13 @@ class LiveStream:
                                 self.resp_headers = dict(resp.headers)
 
                                 if self.status_code >= 400:
-                                    print(f"[LiveManager] Origin returned {self.status_code}: {self.url[:50]}")
+                                    print(f"[LiveManager] Origin returned {self.status_code}: {current_url[:50]}")
+                                    if has_backups:
+                                        self._dead_urls.add(candidate_url)
+                                        if self._next_candidate() is not None:
+                                            break
+                                        self.header_ready.set()
+                                        return
                                     self.header_ready.set()
                                     retry_count += 1
                                     if retry_count >= max_retries:
@@ -192,38 +332,39 @@ class LiveStream:
                                     need_retry_sleep = True
                                     break
 
-                                print(f"[LiveManager] Stream connected (Attempt {retry_count + 1}): {self.url[:50]}")
-                                retry_count = 0  # Reset on success
+                                print(f"[LiveManager] Stream connected (Attempt {retry_count + 1}): {current_url[:50]}")
+                                self._has_connected_once = True
+                                retry_count = 0
 
                                 last_signal_time = time.time()
                                 resp_iter = resp.aiter_bytes(chunk_size=16384)
 
                                 while self.is_running:
                                     try:
-                                        # Use a short timeout to check for client presence periodically
                                         async with asyncio.timeout(5.0):
                                             chunk = await anext(resp_iter)
                                     except StopAsyncIteration:
-                                        print(f"[LiveManager] Upstream reached EOF: {self.url[:50]}")
+                                        print(f"[LiveManager] Upstream reached EOF: {current_url[:50]}")
                                         stream_ended_naturally = True
                                         self.is_running = False
-                                        break  # Break into shutdown section
+                                        break
                                     except TimeoutError:
-                                        # Silence from upstream. Check grace period.
                                         if not self.clients and (time.time() - last_signal_time > 5.0):
                                             print("[LiveManager] No clients for 5s during silence. Killing upstream.")
                                             return
+                                        if has_backups and not self.header_ready.is_set():
+                                            self._dead_urls.add(candidate_url)
+                                            if self._next_candidate() is not None:
+                                                break
                                         continue
 
                                     if self.clients:
                                         last_signal_time = time.time()
 
-                                    # Grace period: 30s
                                     if not self.clients and (time.time() - last_signal_time > 5.0):
                                         print("[LiveManager] No clients for 5s. Killing upstream.")
-                                        return  # Exit entirely
+                                        return
 
-                                    # Process & Broadcast
                                     self._parse_flv_tags(chunk)
                                     self.chunk_buffer.append(chunk)
 
@@ -256,6 +397,19 @@ class LiveStream:
                         continue
 
                 except Exception as e:
+                    if has_backups and candidate_url is not None:
+                        self._dead_urls.add(candidate_url)
+                        print(f"[LiveManager] Candidate failed ({candidate_url[:50]}): {e}")
+                        if self._next_candidate() is not None:
+                            continue
+                        if not self._has_connected_once:
+                            break
+                        retry_count += 1
+                        if retry_count >= max_retries:
+                            break
+                        self._dead_urls.clear()
+                        await asyncio.sleep(min(retry_count * 2, 10))
+                        continue
                     retry_count += 1
                     print(f"[LiveManager] Connection error (Retry {retry_count}/{max_retries}): {e}")
                     if retry_count >= max_retries:
@@ -372,16 +526,18 @@ class LiveStreamManager:
                     print(f"[LiveManager] Cleaning up stale stream: {url[:50]}")
                     del self.streams[url]
 
-    async def subscribe(self, url, headers, cookies, client_id):
+    async def subscribe(self, url, headers, cookies, client_id, backup_urls=None):
         async with self.lock:
             if self._cleanup_task is None:
                 self._cleanup_task = asyncio.create_task(self._cleanup_loop())
 
             if url not in self.streams or not self.streams[url].is_running:
                 print(f"[LiveManager] Creating new LiveStream instance for: {url[:50]}...")
-                stream = LiveStream(url, headers, cookies)
+                stream = LiveStream(url, headers, cookies, backup_urls=backup_urls)
                 self.streams[url] = stream
                 await stream.start()
+            elif backup_urls:
+                self.streams[url]._extend_backups(backup_urls)
 
         stream = self.streams[url]
 

@@ -1,0 +1,539 @@
+# Copyright (c) 2023-2026 MikuInvidious Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Unit tests for live gotcha failover, HLS live backup rotation, and progressive VOD mirror synthesis."""
+
+import asyncio
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
+
+
+class TestGotchaRouteSynthesis(unittest.TestCase):
+    def test_synthesize_gotcha_urls_variants_and_strict_host_validation(self):
+        from miku.media.live_manager import expand_live_url_candidates, synthesize_gotcha_urls
+
+        base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/live_123.flv?expires=999&token=abc"
+        variants = synthesize_gotcha_urls(base)
+        self.assertEqual(
+            variants,
+            [
+                "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/live_123.flv?expires=999&token=abc",
+                "https://d1--ov-gotcha207b.bilivideo.com/live-bvc/525756/live_123.flv?expires=999&token=abc",
+                "https://d1--cn-gotcha207.bilivideo.com/live-bvc/525756/live_123.flv?expires=999&token=abc",
+                "https://d1--cn-gotcha207b.bilivideo.com/live-bvc/525756/live_123.flv?expires=999&token=abc",
+            ],
+        )
+
+        cn_url = "https://d1--cn-gotcha04b.bilivideo.cn:8443/live-bvc/1/index.m3u8?k=1"
+        self.assertEqual(
+            synthesize_gotcha_urls(cn_url, preferred_route="cnb"),
+            [
+                "https://d1--cn-gotcha04b.bilivideo.cn:8443/live-bvc/1/index.m3u8?k=1",
+                "https://d1--ov-gotcha04.bilivideo.cn:8443/live-bvc/1/index.m3u8?k=1",
+                "https://d1--ov-gotcha04b.bilivideo.cn:8443/live-bvc/1/index.m3u8?k=1",
+                "https://d1--cn-gotcha04.bilivideo.cn:8443/live-bvc/1/index.m3u8?k=1",
+            ],
+        )
+
+        bare = "https://ov-gotcha01.bilivideo.com/live-bvc/9/stream.flv"
+        self.assertEqual(
+            synthesize_gotcha_urls(bare),
+            [
+                "https://ov-gotcha01.bilivideo.com/live-bvc/9/stream.flv",
+                "https://ov-gotcha01b.bilivideo.com/live-bvc/9/stream.flv",
+                "https://cn-gotcha01.bilivideo.com/live-bvc/9/stream.flv",
+                "https://cn-gotcha01b.bilivideo.com/live-bvc/9/stream.flv",
+            ],
+        )
+
+        for invalid in (
+            "https://d1--ov-gotcha207.bilivideo.com.evil.com/live-bvc/1.flv",
+            "https://d1--cn-gotcha.bilivideo.com/live-bvc/1.flv",
+            "https://bad-ov-gotcha207.bilivideo.com/live-bvc/1.flv",
+            "https://upos-sz-mirroraliov.bilivideo.com/live-bvc/1.flv",
+            "https://user:pass@d1--ov-gotcha207.bilivideo.com/live-bvc/1.flv",
+            "ftp://d1--ov-gotcha207.bilivideo.com/live-bvc/1.flv",
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(synthesize_gotcha_urls(invalid), [])
+
+        u0 = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/1.flv?t=1"
+        u1 = "https://d1--ov-gotcha208.bilivideo.com/live-bvc/1.flv?t=2"
+        auto_order = expand_live_url_candidates([u0, u1], preferred_route="auto")
+        self.assertEqual(auto_order[:2], [u0, u1])
+        self.assertIn("https://d1--ov-gotcha207.bilivideo.com/live-bvc/1.flv?t=1", auto_order)
+        self.assertIn(
+            "https://d1--cnb-gotcha207.bilivideo.com/live-bvc/1.flv?t=1".replace("cnb-gotcha207", "cn-gotcha207b"),
+            auto_order,
+        )
+
+        ov_order = expand_live_url_candidates([u0], preferred_route="ov")
+        self.assertEqual(ov_order[0], "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1.flv?t=1")
+        self.assertIn(u0, ov_order[1:])
+
+
+class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
+    async def test_extracts_all_url_info_and_caches_bak_keys_with_cdn_route(self):
+        import miku.views.live as views_live
+
+        codec = {
+            "codec_name": "avc",
+            "base_url": "/live-bvc/1234/live_100.flv",
+            "url_info": [
+                {"host": "https://d1--cn-gotcha207.bilivideo.com", "extra": "?t=primary"},
+                {"host": "https://d1--ov-gotcha208.bilivideo.com", "extra": "?t=backup"},
+            ],
+        }
+        self.assertEqual(
+            views_live._assemble_flv(codec),
+            "https://d1--cn-gotcha207.bilivideo.com/live-bvc/1234/live_100.flv?t=primary",
+        )
+
+        play_data = {
+            "play_url": {
+                "stream": [
+                    {
+                        "protocol_name": "http_stream",
+                        "format": [{"format_name": "flv", "codec": [codec]}],
+                    }
+                ],
+                "g_qn_desc": [{"qn": 10000, "desc": "Original"}],
+            }
+        }
+        fake_info_data = {
+            "room_info": {
+                "title": "Gotcha Room",
+                "description": "Desc",
+                "cover": "",
+                "area_name": "Game",
+                "online": 10,
+                "live_start_time": 0,
+            },
+            "anchor_info": {"base_info": {"uname": "Streamer", "face": ""}},
+        }
+
+        pipe = MagicMock()
+        pipe.execute = AsyncMock()
+        setex_calls = []
+
+        async def fake_setex(key, ttl, val):
+            setex_calls.append((key, ttl, val))
+
+        with (
+            patch.dict(views_live.appconf["live"], {"prefer_hls": False, "cdn_route": "ov"}, clear=False),
+            patch("miku.views.live.cache_get", new=AsyncMock(return_value=None)),
+            patch("miku.views.live.cache_set", new=AsyncMock()),
+            patch("miku.api.live.LiveRoom.get_room_info", new=AsyncMock(return_value=fake_info_data)),
+            patch("miku.api.live.LiveRoom.get_room_play_info_v2", new=AsyncMock(return_value=play_data)),
+            patch.object(views_live.appredis, "pipeline", return_value=pipe),
+            patch.object(views_live.appredis, "setex", side_effect=fake_setex),
+        ):
+            payload = await views_live._build_live_room_data(7788, "live:room:7788:flv", prefer_hls=False)
+
+        expected_primary = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1234/live_100.flv?t=primary"
+        self.assertEqual(payload["supported_src"][0]["url"], expected_primary)
+
+        pipe_writes = {call.args[0]: call.args[2] for call in pipe.setex.call_args_list}
+        self.assertEqual(pipe_writes["miku_live_flv_7788_10000"], expected_primary)
+        self.assertEqual(pipe_writes["miku_live_flv_7788"], expected_primary)
+
+        bak_list = json.loads(pipe_writes["miku_live_flv_7788_10000_bak"])
+        self.assertEqual(json.loads(pipe_writes["miku_live_flv_7788_bak"]), bak_list)
+        self.assertIn("https://d1--cn-gotcha207.bilivideo.com/live-bvc/1234/live_100.flv?t=primary", bak_list)
+        self.assertIn("https://d1--ov-gotcha208.bilivideo.com/live-bvc/1234/live_100.flv?t=backup", bak_list)
+        self.assertNotIn(expected_primary, bak_list)
+
+        standalone_writes = {k: v for k, _ttl, v in setex_calls}
+        self.assertEqual(standalone_writes["miku_live_flv_7788"], expected_primary)
+        self.assertEqual(json.loads(standalone_writes["miku_live_flv_7788_bak"]), bak_list)
+
+
+class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
+    async def test_rotates_on_http_403_and_connect_error_skipping_unsafe_backup(self):
+        from miku.media.live_manager import LiveStreamManager
+
+        primary = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/1/stream.flv"
+        unsafe_bak = "http://127.0.0.1/evil.flv"
+        err_bak = "https://d1--cn-gotcha207b.bilivideo.com/live-bvc/1/stream.flv"
+        good_bak = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/stream.flv"
+
+        requested = []
+
+        class _FakeStreamResp:
+            def __init__(self, status_code, chunks=()):
+                self.status_code = status_code
+                self.headers = {"content-type": "video/x-flv"}
+                self._chunks = chunks
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def aiter_bytes(self, chunk_size=16384):
+                for c in self._chunks:
+                    yield c
+
+        class _FakeClient:
+            def stream(self, method, url, headers=None, follow_redirects=False):
+                requested.append(url)
+                if url == primary:
+                    return _FakeStreamResp(403)
+                if url == err_bak:
+                    raise httpx.ConnectError("NXDOMAIN")
+                if url == good_bak:
+                    return _FakeStreamResp(200, [b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"])
+                raise AssertionError(f"Unexpected URL requested: {url}")
+
+        async def fake_is_safe(url):
+            return url != unsafe_bak
+
+        mgr = LiveStreamManager()
+        with (
+            patch("miku.media.live_manager.Network.get_async_client", AsyncMock(return_value=_FakeClient())),
+            patch("miku.media.proxy.is_safe_proxy_url", side_effect=fake_is_safe),
+        ):
+            stream, q = await mgr.subscribe(
+                primary,
+                {"User-Agent": "ua"},
+                {},
+                "cid-1",
+                backup_urls=[unsafe_bak, err_bak, good_bak],
+            )
+            first_chunk = await asyncio.wait_for(q.get(), timeout=1.0)
+            end_marker = await asyncio.wait_for(q.get(), timeout=1.0)
+
+        self.assertEqual(requested, [primary, err_bak, good_bak])
+        self.assertEqual(stream.status_code, 200)
+        self.assertTrue(first_chunk.startswith(b"FLV"))
+        self.assertIsNotNone(end_marker)
+        self.assertIn(primary, mgr.streams)
+
+    async def test_stops_once_all_candidates_fail_without_hammering_primary(self):
+        from miku.media.live_manager import LiveStream
+
+        u1 = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/1/stream.flv"
+        u2 = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/stream.flv"
+        requested = []
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            requested.append(str(req.url))
+            return httpx.Response(404)
+
+        stream = LiveStream(u1, {}, {}, backup_urls=[u2])
+        stream.is_running = True
+        q: asyncio.Queue = asyncio.Queue()
+        stream.clients["c1"] = q
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            with (
+                patch("miku.media.live_manager.Network.get_async_client", AsyncMock(return_value=client)),
+                patch("miku.media.proxy.is_safe_proxy_url", AsyncMock(return_value=True)),
+            ):
+                await stream._stream_loop()
+        finally:
+            await client.aclose()
+
+        self.assertEqual(requested, [u1, u2])
+        self.assertFalse(stream.is_running)
+        self.assertTrue(stream.header_ready.is_set())
+        self.assertIsNone(q.get_nowait())
+
+
+class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        import miku.media.proxy as proxy
+
+        proxy.direct_stream_slots.reset()
+        proxy.live_stream_slots.reset()
+
+    def tearDown(self):
+        import miku.media.proxy as proxy
+
+        proxy.direct_stream_slots.reset()
+        proxy.live_stream_slots.reset()
+
+    async def test_first_live_quality_url_skips_bak_keys(self):
+        import miku.media.proxy as proxy
+
+        scan = AsyncMock(return_value=(0, [b"miku_live_flv_123_10000_bak", b"miku_live_flv_123_10000"]))
+        seen_gets = []
+
+        async def fake_get(key):
+            seen_gets.append(key)
+            if key == b"miku_live_flv_123_10000":
+                return b"https://d1--ov-gotcha207.bilivideo.com/live.flv"
+            return b'["https://d1--cn-gotcha207.bilivideo.com/live.flv"]'
+
+        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "get", side_effect=fake_get):
+            result = await proxy._first_live_quality_url("123", fmt="flv")
+
+        self.assertEqual(result, b"https://d1--ov-gotcha207.bilivideo.com/live.flv")
+        self.assertEqual(seen_gets, [b"miku_live_flv_123_10000"])
+
+    async def test_proxy_live_flv_passes_redis_bak_and_gotcha_variants_to_live_manager(self):
+        import miku.media.proxy as proxy
+        from miku.app import app
+
+        primary = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/100/live.flv?t=1"
+        extra_bak = "https://d1--ov-gotcha208.bilivideo.com/live-bvc/100/live.flv?t=2"
+        redis_map = {
+            "miku_live_flv_100_10000": primary.encode(),
+            "miku_live_flv_100_10000_bak": json.dumps([extra_bak]).encode(),
+        }
+        captured = {}
+
+        async def fake_subscribe(url, headers, cookies, client_id, backup_urls=None):
+            captured["url"] = url
+            captured["backup_urls"] = backup_urls
+            s = SimpleNamespace(status_code=200, header_ready=asyncio.Event(), remove_client=lambda *a, **kw: None)
+            s.header_ready.set()
+            q = asyncio.Queue()
+            q.put_nowait(b"FLV")
+            q.put_nowait(None)
+            return s, q
+
+        async def fake_redis_get(key):
+            return redis_map.get(key)
+
+        with (
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.live_manager, "subscribe", side_effect=fake_subscribe),
+        ):
+            async with app.test_request_context("/proxy/live/100_10000?format=flv", headers={"X-Real-IP": "10.1.1.1"}):
+                resp = await proxy.proxy_main("live/100_10000")
+            async with resp.response as body:
+                data = b"".join([c async for c in aiter(body)])
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(data, b"FLV")
+        self.assertEqual(captured["url"], primary)
+        self.assertIn(extra_bak, captured["backup_urls"])
+        self.assertIn("https://d1--ov-gotcha207.bilivideo.com/live-bvc/100/live.flv?t=1", captured["backup_urls"])
+
+    async def test_proxy_live_hls_rotates_backup_on_connect_fail_and_403(self):
+        import miku.media.proxy as proxy
+        from miku.app import app
+        from miku.media.stream import CdnResponse
+
+        primary = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/55/index.m3u8?t=1"
+        unsafe_bak = "http://127.0.0.1/evil.m3u8"
+        good_bak = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/55/index.m3u8?t=1"
+        redis_map = {
+            "miku_live_hls_55_10000": primary.encode(),
+            "miku_live_hls_55_10000_bak": json.dumps([unsafe_bak, good_bak]).encode(),
+        }
+
+        class _FakeConn:
+            def __init__(self, body=b""):
+                self._body = body
+                self.closed = False
+
+            async def iter_chunks(self):
+                if self._body:
+                    yield self._body
+
+            async def read_debug_body(self):
+                return b"forbidden"
+
+            async def close(self):
+                self.closed = True
+
+        attempted = []
+
+        async def fake_establish(target_url, headers, proxy_url, label=""):
+            attempted.append(target_url)
+            if target_url == primary:
+                return None, None
+            rh = CdnResponse()
+            rh.status_code = 200
+            rh.headers = {"content-type": "application/vnd.apple.mpegurl"}
+            return _FakeConn(b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"), rh
+
+        async def fake_safe(target_url):
+            return target_url != unsafe_bak
+
+        async def fake_redis_get(key):
+            return redis_map.get(key)
+
+        with (
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "is_safe_proxy_url", side_effect=fake_safe),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", side_effect=fake_establish),
+            patch.object(proxy, "_cdn_handshake", side_effect=fake_establish),
+        ):
+            async with app.test_request_context("/proxy/live/55_10000?format=hls", headers={"X-Real-IP": "10.1.1.2"}):
+                resp = await proxy.proxy_main("live/55_10000")
+                text = await resp.get_data(as_text=True)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("/proxy/live_hls?sig=", text)
+        self.assertEqual(attempted[0], primary)
+        self.assertIn(good_bak, attempted)
+        self.assertNotIn(unsafe_bak, attempted)
+
+        # Now test HTTP 403 -> ticket refresh 403 -> backup rotation succeeds
+        attempted.clear()
+        bad_conn = _FakeConn()
+
+        async def fake_403_then_200(target_url, headers, proxy_url, label="handshake"):
+            attempted.append(target_url)
+            rh = CdnResponse()
+            if target_url == primary:
+                rh.status_code = 403
+                rh.headers = {}
+                return bad_conn, rh
+            rh.status_code = 200
+            rh.headers = {"content-type": "application/vnd.apple.mpegurl"}
+            return _FakeConn(b"#EXTM3U\n#EXTINF:1.0,\nseg2.m4s\n"), rh
+
+        with (
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "is_safe_proxy_url", side_effect=fake_safe),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", side_effect=fake_403_then_200),
+            patch.object(proxy, "_cdn_handshake", side_effect=fake_403_then_200),
+        ):
+            async with app.test_request_context("/proxy/live/55_10000?format=hls", headers={"X-Real-IP": "10.1.1.2"}):
+                resp2 = await proxy.proxy_main("live/55_10000")
+                text2 = await resp2.get_data(as_text=True)
+
+        self.assertEqual(resp2.status_code, 200)
+        self.assertIn("seg2.m4s", text2)
+        self.assertTrue(bad_conn.closed)
+        self.assertIn(good_bak, attempted)
+
+    def test_synthesize_progressive_mirrors_excludes_akamaized_and_mcdn(self):
+        from miku.media.proxy import _synthesize_progressive_mirrors
+
+        mirrors = _synthesize_progressive_mirrors("https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1")
+        self.assertTrue(len(mirrors) > 0)
+        self.assertIn("https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
+        self.assertNotIn("https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
+        self.assertTrue(all("akamaized" not in m for m in mirrors))
+
+        for excluded in (
+            "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/video.mp4?e=1",
+            "https://xy123.mcdn.bilivideo.cn/upgcxcode/video.mp4?e=1",
+            "https://edge.mountaintoys.cn/upgcxcode/video.mp4?e=1",
+            "https://upos-sz-mirrorcos.bilivideo.com/v1/resource/123.mp4",
+            "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/123.mp4?os=mcdn",
+            "https://evilbilivideo.com/upgcxcode/123.mp4",
+        ):
+            with self.subTest(excluded=excluded):
+                self.assertEqual(_synthesize_progressive_mirrors(excluded), [])
+
+    async def test_progressive_vod_synthesizes_mirrors_before_lower_quality_on_403_and_connect_fail(self):
+        import miku.media.proxy as proxy
+        from miku.app import app
+        from miku.media.stream import CdnResponse
+
+        primary_80 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
+        bak_80 = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4?e=1"
+        primary_64 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/64.mp4?e=1"
+        mirror_80 = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/80.mp4?e=1"
+
+        redis_map = {
+            "mikuinv_BV1xx411c7xx_0_80": primary_80.encode(),
+            "mikuinv_BV1xx411c7xx_0_80_bak": bak_80.encode(),
+            "mikuinv_BV1xx411c7xx_0_64": primary_64.encode(),
+        }
+
+        class _FakeVodConn:
+            def __init__(self, url, headers=None, proxy_url=None, read_timeout=30.0):
+                self.url = url
+                self.closed = False
+
+            async def connect(self):
+                pass
+
+            async def send_request(self):
+                pass
+
+            async def read_response_headers(self):
+                rh = CdnResponse()
+                if self.url == mirror_80:
+                    rh.status_code = 200
+                    rh.headers = {"content-type": "video/mp4", "content-length": "4"}
+                else:
+                    rh.status_code = 403
+                    rh.headers = {}
+                return rh
+
+            async def iter_chunks(self):
+                yield b"MP4!"
+
+            async def read_debug_body(self):
+                return b"403"
+
+            async def close(self):
+                self.closed = True
+
+        tried_urls = []
+
+        class _TrackingVodConn(_FakeVodConn):
+            def __init__(self, url, headers=None, proxy_url=None, read_timeout=30.0):
+                tried_urls.append(url)
+                super().__init__(url, headers=headers, proxy_url=proxy_url, read_timeout=read_timeout)
+
+        # Case 1: 403 on primary + _bak -> synthesized mirror succeeds before qn=64
+        primary_conn = _FakeVodConn(primary_80)
+        rh_403 = CdnResponse()
+        rh_403.status_code = 403
+        rh_403.headers = {}
+
+        async def fake_redis_get(key):
+            return redis_map.get(key)
+
+        with (
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "delete", AsyncMock(return_value=1)),
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn, rh_403))),
+            patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(primary_conn, rh_403))),
+            patch.object(proxy, "CdnConnection", _TrackingVodConn),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4", headers={"X-Real-IP": "10.1.1.3"}
+            ):
+                resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                async with resp.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(data, b"MP4!")
+        self.assertIn(mirror_80, tried_urls)
+        self.assertNotIn(primary_64, tried_urls)
+
+        # Case 2: connect failure (conn is None) on primary + _bak -> synthesized mirror succeeds
+        tried_urls.clear()
+        with (
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(None, None))),
+            patch.object(proxy, "CdnConnection", _TrackingVodConn),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4", headers={"X-Real-IP": "10.1.1.3"}
+            ):
+                resp2 = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                async with resp2.response as body2:
+                    data2 = b"".join([c async for c in aiter(body2)])
+
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(data2, b"MP4!")
+        self.assertIn(mirror_80, tried_urls)
+
+
+if __name__ == "__main__":
+    unittest.main()
