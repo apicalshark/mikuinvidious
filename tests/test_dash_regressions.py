@@ -638,28 +638,103 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "oversea+hk_tw", "custom_cdn_mirrors": []}}):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
-            self.assertIn("upos-sz-mirroraliov.bilivideo.com", hosts[:7])
-            self.assertIn("cn-hk-eq-01-03.bilivideo.com", hosts[:7])
-            self.assertIn("upos-hz-mirrorakam.akamaized.net", hosts)
-            self.assertGreater(
-                hosts.index("upos-sz-mirrorali.bilivideo.com"), hosts.index("upos-hz-mirrorakam.akamaized.net")
+            self.assertNotIn("upos-hz-mirrorakam.akamaized.net", hosts)
+            self.assertLess(
+                hosts.index("upos-sz-mirroraliov.bilivideo.com"), hosts.index("upos-sz-mirrorali.bilivideo.com")
             )
+            self.assertLess(hosts.index("cn-hk-eq-01-03.bilivideo.com"), hosts.index("upos-sz-mirrorali.bilivideo.com"))
 
         with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "overseas", "custom_cdn_mirrors": []}}):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
-            akam_idx = hosts.index("upos-hz-mirrorakam.akamaized.net")
-            self.assertIn("upos-sz-mirroraliov.bilivideo.com", hosts[:akam_idx])
-            self.assertGreater(hosts.index("cn-hk-eq-01-03.bilivideo.com"), akam_idx)
+            self.assertNotIn("upos-hz-mirrorakam.akamaized.net", hosts)
+            self.assertLess(
+                hosts.index("upos-sz-mirroraliov.bilivideo.com"), hosts.index("cn-hk-eq-01-03.bilivideo.com")
+            )
 
         with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "mainland", "custom_cdn_mirrors": []}}):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
+            self.assertNotIn("upos-hz-mirrorakam.akamaized.net", hosts)
             ali_idx = hosts.index("upos-sz-mirrorali.bilivideo.com")
             self.assertLess(ali_idx, hosts.index("upos-sz-mirroraliov.bilivideo.com"))
             self.assertLess(ali_idx, hosts.index("cn-hk-eq-01-03.bilivideo.com"))
 
+        with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "auto", "custom_cdn_mirrors": []}}):
+            hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
+            self.assertNotIn("upos-hz-mirrorakam.akamaized.net", hosts)
+            self.assertIn("upos-sz-mirroraliov.bilivideo.com", hosts)
+            self.assertIn("cn-hk-eq-01-03.bilivideo.com", hosts)
+
         with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "none", "custom_cdn_mirrors": []}}):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
             self.assertEqual(hosts, ["upos-sz-mirrorali.bilivideo.com"])
+
+    def test_synthesize_dash_mirrors_never_synthesizes_non_bilivideo_hosts(self):
+        from urllib.parse import urlparse
+
+        dash_common._host_locked_os.clear()
+        with patch.dict(
+            dash_common.appconf,
+            {
+                "dash": {
+                    "cdn_region": "overseas",
+                    "custom_cdn_mirrors": [
+                        "upos-hz-mirrorakam.akamaized.net",
+                        "i0.hdslb.com",
+                        "upos-sz-mirrorcf1ov.bilivideo.com",
+                    ],
+                }
+            },
+        ):
+            t1, t2 = dash_common._synthesize_dash_mirrors("https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/2/3.m4s")
+            all_hosts = [urlparse(u).hostname for u in (*t1, *t2)]
+            self.assertIn("upos-sz-mirrorcf1ov.bilivideo.com", all_hosts)
+            self.assertNotIn("upos-hz-mirrorakam.akamaized.net", all_hosts)
+            self.assertNotIn("i0.hdslb.com", all_hosts)
+            self.assertTrue(all(h.endswith((".bilivideo.com", ".bilivideo.cn")) for h in all_hosts))
+
+    def test_dash_candidate_urls_pool_diversity_and_interleaving(self):
+        from urllib.parse import urlparse
+
+        from miku.dash.stream import _dash_candidate_urls
+
+        dash_common._host_locked_os.clear()
+        self.assertEqual(
+            dash_common._dash_host_pool("upos-sz-mirror08h.bilivideo.com"),
+            dash_common._dash_host_pool("upos-sz-mirrorhw.bilivideo.com"),
+        )
+        self.assertEqual(
+            dash_common._dash_host_pool("cn-hk-eq-01-03.bilivideo.com"),
+            dash_common._dash_host_pool("cn-hk-eq-01-05.bilivideo.com"),
+        )
+        self.assertNotEqual(
+            dash_common._dash_host_pool("upos-sz-mirroraliov.bilivideo.com"),
+            dash_common._dash_host_pool("upos-sz-mirrorcosov.bilivideo.com"),
+        )
+        track = {"base_url": "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/2/3.m4s", "backup_url": []}
+        with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "overseas_hk_tw", "custom_cdn_mirrors": []}}):
+            cands = _dash_candidate_urls(track)
+            t1_pools = [dash_common._dash_host_pool(urlparse(u).hostname) for u in cands[:4]]
+            self.assertGreaterEqual(len(set(t1_pools)), 3)
+            for idx in range(len(cands) - 2):
+                p0 = dash_common._dash_host_pool(urlparse(cands[idx]).hostname)
+                p1 = dash_common._dash_host_pool(urlparse(cands[idx + 1]).hostname)
+                p2 = dash_common._dash_host_pool(urlparse(cands[idx + 2]).hostname)
+                self.assertFalse(p0 == p1 == p2, f"3 consecutive same-pool hosts in {cands}")
+
+    def test_segment_mirror_order_interleaves_independent_pools(self):
+        from urllib.parse import urlparse
+
+        dash_common._mirror_health.clear()
+        urls = [
+            "https://upos-sz-mirror08h.bilivideo.com/1.m4s",
+            "https://upos-sz-mirror08c.bilivideo.com/1.m4s",
+            "https://upos-sz-mirrorhw.bilivideo.com/1.m4s",
+            "https://upos-sz-mirroraliov.bilivideo.com/1.m4s",
+            "https://upos-sz-mirrorcosov.bilivideo.com/1.m4s",
+        ]
+        ordered = dash_common._segment_mirror_order(urls, 0)
+        first_three_pools = [dash_common._dash_host_pool(urlparse(u).hostname) for u in ordered[:3]]
+        self.assertEqual(len(set(first_three_pools)), 3)
 
     def test_custom_cdn_mirrors_prepended_and_allowlist_enforced(self):
         with patch.dict(
@@ -972,6 +1047,43 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                     {"range": "bytes=0-99"},
                     "",
                     "BV1tG4y1R79c:0 audio/30280/0",
+                )
+                await conn.close()
+            self.assertEqual(used_url, cosov)
+            self.assertFalse(dash_common._is_host_locked_url(cosov))
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+
+    async def test_same_pool_403_and_akamai_403_do_not_host_lock(self):
+        dash_common._mirror_health.clear()
+        dash_common._host_locked_os.clear()
+        hw_1 = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        hw_2 = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        akam = "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1.m4s?os=cosovbv"
+        cosov = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            if url in (hw_1, hw_2, akam):
+                return AsyncMock(), resp_403
+            return AsyncMock(), resp_206
+
+        try:
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [hw_1, hw_2, akam, cosov],
+                    {"range": "bytes=0-99"},
+                    "",
+                    "BV1tG4y1R79c:0 audio/30280/0",
+                    upstream_urls=frozenset({cosov}),
                 )
                 await conn.close()
             self.assertEqual(used_url, cosov)

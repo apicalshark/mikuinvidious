@@ -14,6 +14,7 @@ import miku.dash.download_job as dash_download_job
 import miku.dash.download_track as dash_download_track
 import miku.dash.fetch as dash_fetch
 import miku.dash.mpd as dash_mpd
+import miku.dash.probe as dash_probe
 import miku.dash.stream as dash_stream
 from miku.dash.common import (
     dash_proxy_bp,
@@ -32,6 +33,7 @@ from miku.dash.fetch import (
     video_get_dash_for_qn,
 )
 from miku.dash.mpd import generate_vod_mpd
+from miku.dash.probe import maybe_schedule_dash_probe, probe_dash_pools
 from miku.dash.stream import proxy_dash
 
 __all__ = [
@@ -44,12 +46,15 @@ __all__ = [
     "dash_download_track",
     "dash_fetch",
     "dash_mpd",
+    "dash_probe",
     "dash_proxy_bp",
     "dash_stream",
     "extract_download_options",
     "fetch_durl_supported_src",
     "generate_vod_mpd",
     "has_valid_dash_tracks",
+    "maybe_schedule_dash_probe",
+    "probe_dash_pools",
     "proxy_dash",
     "proxy_download",
     "video_get_dash_for_qn",
