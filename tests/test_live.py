@@ -738,7 +738,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         try:
             with (
-                patch("miku.media.live_manager.Network.get_async_client", AsyncMock(return_value=client)),
+                patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=client)),
                 patch("miku.media.live_manager.asyncio.sleep", AsyncMock(return_value=None)),
             ):
                 await stream._stream_loop()
@@ -779,7 +779,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
                         return Response(next(locations))
 
                 with (
-                    patch("miku.media.live_manager.Network.get_async_client", AsyncMock(return_value=Client())),
+                    patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=Client())),
                     patch("miku.media.proxy.is_safe_proxy_url", AsyncMock(return_value=True)),
                 ):
                     await stream._stream_loop()
@@ -827,7 +827,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "miku.media.live_manager.Network.get_async_client",
+                "miku.media.live_manager.Network.get_media_async_client",
                 AsyncMock(return_value=_FakeClient("http://127.0.0.1/internal")),
             ),
             patch.object(media_proxy, "is_safe_proxy_url", side_effect=fake_is_safe),
@@ -858,7 +858,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "miku.media.live_manager.Network.get_async_client",
+                "miku.media.live_manager.Network.get_media_async_client",
                 AsyncMock(return_value=_LoopRedirectClient()),
             ),
             patch.object(media_proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),

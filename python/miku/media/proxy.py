@@ -1248,7 +1248,7 @@ async def proxy_live_hls():
             if k.lower() in ["range", "if-range", "x-playback-session-id"]:
                 headers[k.lower()] = v
 
-        proxy_url = Network.get_proxy()
+        proxy_url = Network.get_media_proxy()
         live_conf = appconf.get("live") if isinstance(appconf, dict) else None
         cdn_route = normalize_live_cdn_route(live_conf.get("cdn_route")) if isinstance(live_conf, dict) else "auto"
         gotcha_backups = [u for u in synthesize_gotcha_urls(target_url, preferred_route=cdn_route) if u != target_url]
@@ -1527,7 +1527,7 @@ async def proxy_main(subpath):
             return _too_many_streams()
         handed_off = False
         try:
-            proxy_url = Network.get_proxy()
+            proxy_url = Network.get_media_proxy()
 
             if is_hls_live:
                 conn, resp_headers, url, err_resp = await _connect_hls_with_failover(

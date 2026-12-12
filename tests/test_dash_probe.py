@@ -278,7 +278,7 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
             patch.object(dash_stream, "_fetch_dash_attempt", AsyncMock(return_value=(OkConn(), resp_206))),
             patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
             patch.object(dash_stream.playback_pool, "give", AsyncMock()),
-            patch.object(dash_stream.Network, "get_proxy", return_value="socks5://127.0.0.1:1080"),
+            patch.object(dash_stream.Network, "get_media_proxy", return_value="socks5://127.0.0.1:1080"),
             patch.object(dash_stream, "maybe_schedule_dash_probe") as mock_sched,
         ):
             async with app.test_request_context(

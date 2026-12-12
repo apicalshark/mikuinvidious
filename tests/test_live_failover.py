@@ -194,7 +194,7 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
 
         mgr = LiveStreamManager()
         with (
-            patch("miku.media.live_manager.Network.get_async_client", AsyncMock(return_value=_FakeClient())),
+            patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=_FakeClient())),
             patch("miku.media.proxy.is_safe_proxy_url", side_effect=fake_is_safe),
         ):
             stream, q = await mgr.subscribe(
@@ -232,7 +232,7 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         try:
             with (
-                patch("miku.media.live_manager.Network.get_async_client", AsyncMock(return_value=client)),
+                patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=client)),
                 patch("miku.media.proxy.is_safe_proxy_url", AsyncMock(return_value=True)),
             ):
                 await stream._stream_loop()
@@ -243,6 +243,35 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(stream.is_running)
         self.assertTrue(stream.header_ready.is_set())
         self.assertIsNone(q.get_nowait())
+
+    async def test_live_stream_uses_media_async_client(self):
+        from miku.media.live_manager import LiveStream
+
+        url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/stream.flv"
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(200, content=b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00")
+            )
+        )
+        stream = LiveStream(url, {}, {})
+        stream.is_running = True
+        q: asyncio.Queue = asyncio.Queue()
+        stream.clients["c1"] = q
+
+        api_mock = AsyncMock(side_effect=AssertionError("LiveStream must use get_media_async_client()"))
+        media_mock = AsyncMock(return_value=client)
+        try:
+            with (
+                patch("miku.media.live_manager.Network.get_async_client", api_mock),
+                patch("miku.media.live_manager.Network.get_media_async_client", media_mock),
+            ):
+                await stream._stream_loop()
+        finally:
+            await client.aclose()
+
+        media_mock.assert_awaited_once_with()
+        api_mock.assert_not_called()
+        self.assertEqual(stream.status_code, 200)
 
 
 class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):

@@ -151,6 +151,7 @@ def get_default_config() -> dict[str, Any]:
         },
         "live": {
             "prefer_hls": os.environ.get("LIVE_PREFER_HLS", "false").lower() == "true",
+            "cdn_route": os.environ.get("LIVE_CDN_ROUTE", "auto").strip().lower() or "auto",
         },
         "dash": {
             "cdn_region": os.environ.get("DASH_CDN_REGION", "overseas_hk_tw"),

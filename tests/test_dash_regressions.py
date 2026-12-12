@@ -1651,6 +1651,68 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             dash_common._mirror_range_shy.clear()
             dash_common._host_locked_os.clear()
 
+    async def test_proxy_dash_uses_media_proxy_direct_when_media_direct_enabled(self):
+        import miku.state as shared
+        from miku.app import app
+
+        dash_common._mirror_health.clear()
+        dash_common._mirror_range_shy.clear()
+        dash_common._host_locked_os.clear()
+
+        url = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s"
+        seen_proxies: list[str | None] = []
+
+        class OkConn:
+            async def iter_chunks(self):
+                yield b"D" * 16
+
+            async def close(self):
+                pass
+
+        async def fake_attempt(cand_url, headers, proxy_url, timeout=None):
+            seen_proxies.append(proxy_url)
+            return OkConn(), SimpleNamespace(
+                status_code=206,
+                headers={"content-length": "16", "content-range": "bytes 0-15/100"},
+            )
+
+        try:
+            with (
+                patch.dict(
+                    shared.appconf,
+                    {
+                        "proxy": {
+                            "proxy_url": "socks5://127.0.0.1:1080",
+                            "media_proxy_url": "http://media-proxy:8080",
+                            "media_direct": True,
+                        }
+                    },
+                    clear=False,
+                ),
+                patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
+                patch.object(dash_stream, "_lookup_track", return_value={"id": 80}),
+                patch.object(dash_stream, "_dash_candidate_urls", return_value=[url]),
+                patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
+                patch.object(dash_stream.playback_pool, "give", AsyncMock()),
+                patch.object(dash_stream, "maybe_schedule_dash_probe"),
+            ):
+                async with app.test_request_context(
+                    "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
+                    headers={"Range": "bytes=0-15"},
+                ):
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                    body = await resp.get_data()
+
+            self.assertEqual(body, b"D" * 16)
+            self.assertEqual(seen_proxies, [None])
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._mirror_range_shy.clear()
+            dash_common._host_locked_os.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -119,6 +119,28 @@ class TestProxyConfig(unittest.TestCase):
                 {"media_proxy_url": "http://env-media:9090", "media_direct": True},
             )
 
+    def test_live_cdn_route_defaults_env_and_toml(self) -> None:
+        base_env = dict(os.environ)
+        base_env.pop("LIVE_CDN_ROUTE", None)
+        with patch.dict(os.environ, base_env, clear=True):
+            conf_default = get_default_config()
+        self.assertEqual(conf_default["live"]["cdn_route"], "auto")
+
+        with patch.dict(os.environ, {**base_env, "LIVE_CDN_ROUTE": "  OVB  "}, clear=True):
+            conf_env = get_default_config()
+        self.assertEqual(conf_env["live"]["cdn_route"], "ovb")
+
+        with patch.dict(os.environ, {**base_env, "LIVE_CDN_ROUTE": "   "}, clear=True):
+            conf_blank = get_default_config()
+        self.assertEqual(conf_blank["live"]["cdn_route"], "auto")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = Path(tmpdir) / "config.toml"
+            cfg_path.write_text('[live]\ncdn_route = "cn"\n', encoding="utf-8")
+            with patch.dict(os.environ, base_env, clear=True):
+                conf_toml = load_config(cfg_path)
+        self.assertEqual(conf_toml["live"]["cdn_route"], "cn")
+
 
 class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
@@ -356,6 +378,70 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
             await download_job._run_durl_job(job)
 
         self.assertEqual(captured_proxies, ["http://media-proxy:8080", "http://media-proxy:8080"])
+
+    async def test_proxy_live_hls_and_proxy_main_use_media_proxy(self) -> None:
+        from types import SimpleNamespace
+
+        import miku.media.proxy as proxy
+        from miku.app import app
+        from miku.core.url_signing import sign_live_hls_url
+
+        proxy.direct_stream_slots.reset()
+        captured_proxies: list[str | None] = []
+
+        class _FakeConn:
+            async def iter_chunks(self):
+                yield b"#EXTM3U\n"
+
+            async def close(self):
+                pass
+
+        async def fake_establish(target_url, headers, proxy_url, label=""):
+            captured_proxies.append(proxy_url)
+            return _FakeConn(), SimpleNamespace(
+                status_code=200,
+                headers={"content-type": "application/vnd.apple.mpegurl"},
+            )
+
+        hls_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/index.m3u8"
+        vod_url = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/video.mp4"
+        signed_hls = sign_live_hls_url(hls_url)
+
+        try:
+            with (
+                patch.dict(
+                    shared.appconf,
+                    {
+                        "proxy": {
+                            "proxy_url": "http://api-proxy:1080",
+                            "media_proxy_url": "http://media-proxy:8080",
+                            "media_direct": True,
+                        }
+                    },
+                    clear=False,
+                ),
+                patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+                patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+                patch.object(proxy, "_establish_cdn_connection", side_effect=fake_establish),
+                patch.object(proxy.appredis, "get", AsyncMock(return_value=vod_url.encode())),
+            ):
+                client = app.test_client()
+                resp_hls = await client.get(signed_hls)
+                await resp_hls.get_data()
+
+                async with app.test_request_context(
+                    "/proxy/video/BV1xx411c7xx_0_80.mp4", headers={"X-Real-IP": "10.9.9.1"}
+                ):
+                    resp_vod = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                    await resp_vod.get_data()
+
+                with patch.dict(shared.appconf["proxy"], {"media_direct": False}, clear=False):
+                    resp_hls_2 = await client.get(signed_hls)
+                    await resp_hls_2.get_data()
+
+            self.assertEqual(captured_proxies, [None, None, "http://media-proxy:8080"])
+        finally:
+            proxy.direct_stream_slots.reset()
 
 
 if __name__ == "__main__":

@@ -264,7 +264,7 @@ class LiveStream:
                             continue
 
                     self.active_url = candidate_url
-                    client = await Network.get_async_client()
+                    client = await Network.get_media_async_client()
                     stream_headers = dict(self.headers)
                     if self.cookies:
                         stream_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items() if v)

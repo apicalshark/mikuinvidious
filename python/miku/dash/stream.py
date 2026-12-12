@@ -1131,7 +1131,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
 
         headers["range"] = f"bytes={parsed_range[0]}-{parsed_range[1]}"
 
-        proxy_url = Network.get_proxy()
+        proxy_url = Network.get_media_proxy()
         probe_sample = next(
             (u for u in urls if _is_rewritable_bilivideo_host(urlparse(u).hostname) and not _is_mcdn_url(u)),
             None,
