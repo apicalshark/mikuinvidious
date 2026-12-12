@@ -156,9 +156,6 @@ _OVERSEAS_DIRECT_DASH_CDNS = (
     "upos-sz-mirroraliov.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
     "upos-sz-mirror08h.bilivideo.com",
-    "upos-sz-mirrorcf1ov.bilivideo.com",
-    "upos-sz-mirroralibstar1.bilivideo.com",
-    "upos-sz-mirrorcosbstar.bilivideo.com",
 )
 
 _OVERSEAS_GLOBAL_DASH_CDNS = _OVERSEAS_DIRECT_DASH_CDNS
@@ -195,10 +192,7 @@ _TIER1_DASH_CDNS = (
     "cn-hk-eq-01-03.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
     "upos-sz-mirror08h.bilivideo.com",
-    "upos-sz-mirrorcf1ov.bilivideo.com",
     "cn-hk-eq-01-05.bilivideo.com",
-    "upos-sz-mirroralibstar1.bilivideo.com",
-    "upos-sz-mirrorcosbstar.bilivideo.com",
 )
 
 _AUTO_TIER1_DASH_CDNS = (
@@ -208,7 +202,6 @@ _AUTO_TIER1_DASH_CDNS = (
     "upos-sz-mirrorbos.bilivideo.com",
     "upos-sz-estgcos.bilivideo.com",
     "upos-sz-mirrorhwb.bilivideo.com",
-    "upos-sz-302kodo.bilivideo.com",
     "upos-tf-all-tx.bilivideo.com",
     "cn-sdjn-fx-01-01.bilivideo.com",
     "cn-hbwh-fx-01-01.bilivideo.com",
@@ -304,7 +297,7 @@ _DASH_CDN_PRESETS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             *_HK_TW_DASH_CDNS,
             "upos-sz-mirroraliov.bilivideo.com",
             "upos-sz-mirrorcosov.bilivideo.com",
-            "upos-sz-mirrorcf1ov.bilivideo.com",
+            "upos-sz-mirror08h.bilivideo.com",
         ),
         _MAINLAND_DASH_CDNS,
     ),

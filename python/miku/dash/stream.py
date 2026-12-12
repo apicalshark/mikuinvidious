@@ -528,6 +528,41 @@ class _ResumedDashConn:
 _DASH_SALVAGE_MAX_DISCARD_BYTES = 8 * 1024 * 1024
 
 
+_DASH_EAGER_SSRF_LIMIT = 6
+
+
+async def _filter_eager_safe_dash_urls(
+    urls: list[str],
+    *,
+    upstream_urls: frozenset[str] = frozenset(),
+    limit: int = _DASH_EAGER_SSRF_LIMIT,
+) -> tuple[list[str], set[str]]:
+    """SSRF-check only the leading candidates (plus raw upstream URLs) upfront.
+
+    Checking dozens of Tier 2 mainland mirrors concurrently on every cold
+    fragment blocks the first request behind the slowest DNS lookup. Remaining
+    candidates stay in the list and are validated lazily inside
+    ``_fetch_dash_track`` if all leading mirrors fail.
+    """
+    remaining = list(urls)
+    verified_safe: set[str] = set()
+    while remaining:
+        batch = remaining[:limit]
+        batch_set = set(batch)
+        for u in remaining[limit:]:
+            if u in upstream_urls and u not in batch_set:
+                batch.append(u)
+                batch_set.add(u)
+        verdicts = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in batch))
+        rejected = {u for u, ok in zip(batch, verdicts, strict=False) if not ok}
+        verified_safe.update(u for u, ok in zip(batch, verdicts, strict=False) if ok)
+        if rejected:
+            remaining = [u for u in remaining if u not in rejected]
+        if verified_safe:
+            return remaining, verified_safe
+    return [], set()
+
+
 async def _failover_dash_conn(
     pending: list,
     headers: dict,
@@ -542,6 +577,7 @@ async def _failover_dash_conn(
     retry_budget: int = 0,
     *,
     forbidden_403_hosts: set[str] | None = None,
+    verified_safe_urls: set[str] | None = None,
 ):
     """Fail over a cut/slow body to the next mirror.
 
@@ -614,6 +650,7 @@ async def _failover_dash_conn(
                 failed_urls=failed_urls,
                 range_shy_urls=range_shy_urls,
                 forbidden_403_hosts=seen_403_hosts,
+                verified_safe_urls=verified_safe_urls,
             )
         except _DashUpstreamError as exc:
             for bad_url in failed_urls:
@@ -772,6 +809,7 @@ async def _fetch_dash_track(
     range_shy_urls: set[str] | None = None,
     forbidden_403_hosts: set[str] | None = None,
     upstream_urls: frozenset[str] | None = None,
+    verified_safe_urls: set[str] | None = None,
 ):
     """Try each candidate mirror in order; return ``(conn, resp_headers, used_url, content_length, content_range)``.
     Stalled edges fail fast (``DASH_ATTEMPT_TIMEOUT``) so playback falls over
@@ -837,6 +875,12 @@ async def _fetch_dash_track(
                 f" {len(urls) - index} mirror(s) left untried"
             )
             break
+        if verified_safe_urls is not None and url not in verified_safe_urls:
+            if not await _is_safe_dash_url_async(url):
+                if failed_urls is not None:
+                    failed_urls.add(url)
+                continue
+            verified_safe_urls.add(url)
         tried += 1
         conn = resp_headers = None
         if reuse_pool is not None and not pooled_checked:
@@ -936,8 +980,16 @@ async def _fetch_dash_track(
                         _note_mirror_bad(bad_host)
             if fresh_handshake_ms > 0:
                 _note_mirror_latency(host, fresh_handshake_ms)
-        else:
+        elif resp_headers.status_code == 304 and (headers.get("if-modified-since") or headers.get("if-none-match")):
             content_length, content_range = None, None
+        else:
+            await conn.close()
+            _note_mirror_bad(urlparse(url).hostname or "")
+            if failed_urls is not None:
+                failed_urls.add(url)
+            last_error = RuntimeError(f"CDN returned {resp_headers.status_code}")
+            print(f"[DashProxy] {label} {host} -> {resp_headers.status_code}, trying next mirror")
+            continue
         return conn, resp_headers, url, content_length, content_range
     raise _DashUpstreamError(
         f"all mirrors failed for {label}: {last_error}",
@@ -978,9 +1030,9 @@ async def _retry_proxy_with_fresh_playurl(
     track = _lookup_track(fresh_data, media_type, qn, cid)
     if not track:
         return None
-    new_urls = _dash_candidate_urls(track)
-    verdicts = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in new_urls))
-    new_urls = [u for u, ok in zip(new_urls, verdicts, strict=False) if ok]
+    new_upstream_urls = _dash_upstream_urls(track)
+    new_urls = _order_urls_by_health(_dash_candidate_urls(track))
+    new_urls, verified_safe = await _filter_eager_safe_dash_urls(new_urls, upstream_urls=new_upstream_urls)
     if not new_urls:
         return None
     old_stamp = _playurl_url_expiry(old_urls[0]) if old_urls else None
@@ -998,7 +1050,8 @@ async def _retry_proxy_with_fresh_playurl(
             attempt_timeout=attempt_timeout,
             mirror_budget=mirror_budget,
             forbidden_403_hosts=forbidden_403_hosts,
-            upstream_urls=_dash_upstream_urls(track),
+            upstream_urls=new_upstream_urls,
+            verified_safe_urls=verified_safe,
         )
     except _DashUpstreamError as exc:
         print(f"[DashProxy] {label} fresh playurl also failed: {exc}")
@@ -1105,23 +1158,21 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         urls = _dash_candidate_urls(track)
         if not urls:
             return Response("Not Found: track has no URL", status=404)
-        # Full SSRF check (allowlist + private-IP DNS reject, same bar as
-        # /proxy/video/) before touching any candidate edge. Checked
-        # concurrently: sequential awaits cost one DNS RTT per candidate.
-        verdicts = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in urls))
-        urls = [u for u, ok in zip(urls, verdicts, strict=False) if ok]
-        if not urls:
-            return Response("Forbidden: Invalid proxy target", status=403)
-        probe_sample = next((u for u in upstream_urls.intersection(urls) if _is_valid_probe_sample(u)), None)
 
-        # Fail fast, not heroically: dash.js abandons slow fragments itself
-        # (~7s, with 5 retries + ABR downshift), so the sweep is bounded by a
-        # wall-clock budget instead of a mirror count — every candidate gets a
-        # chance when failures are cheap, and a stalled edge ends the sweep
-        # instead of stacking timeouts the client will never wait for.
+        # Order healthy/non-range-shy candidates before slicing the eager SSRF
+        # check batch so Tier 2 DNS lookups never block the first fragment.
         urls = _order_urls_by_health(urls)
+        want = parsed_range[0]
+        urls = [u for u in urls if not _mirror_range_shy_at(urlparse(u).hostname or "", want)] + [
+            u for u in urls if _mirror_range_shy_at(urlparse(u).hostname or "", want)
+        ]
+        urls, verified_safe_urls = await _filter_eager_safe_dash_urls(urls, upstream_urls=upstream_urls)
         if not urls:
             return Response("Forbidden: Invalid proxy target", status=403)
+        probe_sample = next(
+            (u for u in upstream_urls.intersection(verified_safe_urls) if _is_valid_probe_sample(u)),
+            None,
+        )
 
         headers = await _build_dash_cdn_headers()
 
@@ -1148,6 +1199,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 mirror_budget=DASH_PLAYBACK_MIRROR_BUDGET,
                 forbidden_403_hosts=seen_403_hosts,
                 upstream_urls=upstream_urls,
+                verified_safe_urls=verified_safe_urls,
             )
         except _DashUpstreamError as exc:
             old_stamp = _playurl_url_expiry(urls[0]) if urls else None
@@ -1266,6 +1318,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                                 retry_served=served,
                                 retry_budget=_SAME_MIRROR_MAX_RESUMES - same_resumes,
                                 forbidden_403_hosts=seen_403_hosts,
+                                verified_safe_urls=verified_safe_urls,
                             )
                         except _DashUpstreamError as exc2:
                             print(f"[DashProxy] {label} body failover failed: {exc2}")
