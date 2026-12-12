@@ -9,6 +9,7 @@ import secrets
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
+import curl_cffi.requests.exceptions as curl_exceptions
 import httpx
 from quart import Response, abort, g, jsonify, redirect, request, send_from_directory
 
@@ -494,6 +495,7 @@ async def network_exception_view(e):
     )
 
 
+@app.errorhandler(curl_exceptions.Timeout)
 @app.errorhandler(httpx.TimeoutException)
 @app.errorhandler(TimeoutError)
 async def upstream_timeout_view(e):

@@ -4,17 +4,22 @@
 import asyncio
 import builtins
 import gzip
+import http.server
 import json
+import os
 import sys
+import threading
 import unittest
 import zlib
+from collections.abc import Callable
 from compression import zstd
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import brotli
-import httpx
 import miku.api as bili_api
+from curl_cffi.requests import AsyncSession
+from curl_cffi.requests import exceptions as curl_exceptions
 from miku.api import client as bili_client
 from miku.api import comment, live, search
 from miku.api import video as video_module
@@ -22,8 +27,163 @@ from miku.api.credential import Credential
 from miku.api.exceptions import CookiesRefreshException, NetworkException, ResponseCodeException
 from miku.api.video import Video
 from miku.api.wbi import _WBI_FALLBACK_TTL
-from miku.core.fingerprints import get_browser_headers
+from miku.core.fingerprints import FIXED_CHROME_UA, get_browser_headers
 from miku.services.credential import apply_cdn_cred_headers, get_web_api_cookies, is_cred_active
+
+
+class _CaseInsensitiveHeaders(dict):
+    """Minimal case-insensitive header mapping matching curl_cffi Response.headers."""
+
+    def __init__(self, initial=None):
+        super().__init__()
+        if initial:
+            for k, v in dict(initial).items():
+                self[k] = v
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key.lower(), value)
+
+    def get(self, key, default=None):
+        return super().get(key.lower(), default)
+
+    def __contains__(self, key):
+        return super().__contains__(key.lower()) if isinstance(key, str) else False
+
+
+class _FakeResponse:
+    """Lightweight response object matching curl_cffi Response attributes."""
+
+    def __init__(
+        self,
+        status_code: int = 200,
+        *,
+        json_data=None,
+        text: str | None = None,
+        content: bytes | None = None,
+        headers=None,
+        cookies: dict[str, str] | None = None,
+    ):
+        self.status_code = status_code
+        self.headers = _CaseInsensitiveHeaders(headers)
+        self.cookies = dict(cookies or {})
+        self._json_data = json_data
+        if content is not None:
+            self.content = content
+            self.text = text if text is not None else content.decode("utf-8", errors="replace")
+        elif json_data is not None:
+            raw = json.dumps(json_data)
+            self.text = raw if text is None else text
+            self.content = self.text.encode("utf-8")
+        else:
+            self.text = text or ""
+            self.content = self.text.encode("utf-8")
+
+    def json(self):
+        if self._json_data is not None:
+            return self._json_data
+        return json.loads(self.text)
+
+
+class _FakeAsyncSession:
+    """Minimal AsyncSession double accepting curl_cffi request keyword args."""
+
+    def __init__(self, handler: Callable):
+        self._handler = handler
+        self._closed = False
+
+    async def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        params=None,
+        data=None,
+        json=None,
+        headers=None,
+        quote=True,
+        timeout=None,
+        **kwargs,
+    ):
+        return self._handler(
+            method=method,
+            url=url,
+            params=params,
+            data=data,
+            json=json,
+            headers=headers,
+            quote=quote,
+            timeout=timeout,
+        )
+
+    async def get(self, url: str, *, params=None, headers=None, **kwargs):
+        return await self.request("GET", url, params=params, headers=headers, **kwargs)
+
+    async def post(self, url: str, *, params=None, data=None, json=None, headers=None, **kwargs):
+        return await self.request("POST", url, params=params, data=data, json=json, headers=headers, **kwargs)
+
+    async def close(self):
+        self._closed = True
+
+
+class _LoopbackHttpServer:
+    """Local loopback HTTP/1.1 test server recording wire paths, headers, and bodies."""
+
+    def __init__(
+        self, handler: Callable[[str, str, list[tuple[str, str]], bytes], tuple[int, list[tuple[str, str]], bytes]]
+    ):
+        self._handler = handler
+        outer = self
+
+        class _RequestHandler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format, *args):
+                return
+
+            def _handle(self):
+                def _sanitize_header_name(name):
+                    return str(name).replace("\r", "").replace("\n", "").replace(":", "")
+
+                def _sanitize_header_value(value):
+                    return str(value).replace("\r", "").replace("\n", "")
+
+                length = int(self.headers.get("Content-Length") or "0")
+                body = self.rfile.read(length) if length > 0 else b""
+                req_headers = list(self.headers.items())
+                status, resp_headers, resp_body = outer._handler(self.command, self.path, req_headers, body)
+                try:
+                    self.send_response(status)
+                    has_len = any(_sanitize_header_name(k).lower() == "content-length" for k, _ in resp_headers)
+                    for k, v in resp_headers:
+                        self.send_header(_sanitize_header_name(k), _sanitize_header_value(v))
+                    if not has_len:
+                        self.send_header("Content-Length", str(len(resp_body)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    if resp_body:
+                        self.wfile.write(resp_body)
+                except OSError:
+                    pass
+
+            def do_GET(self):
+                self._handle()
+
+            def do_POST(self):
+                self._handle()
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _RequestHandler)
+        self.port = self._server.server_address[1]
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=2)
 
 
 class TestPerLoopClientRegistry(unittest.IsolatedAsyncioTestCase):
@@ -31,75 +191,119 @@ class TestPerLoopClientRegistry(unittest.IsolatedAsyncioTestCase):
         await bili_client.close_bili_client()
 
     async def test_per_loop_clients_and_closed_loop_pruning(self):
-        created_transports: list[MagicMock] = []
+        c1 = await bili_client.get_bili_client()
+        self.assertIsInstance(c1, AsyncSession)
+        c1_again = await bili_client.get_bili_client()
+        self.assertIs(c1, c1_again)
 
-        def fake_transport(proxy, loop=None):
-            t = MagicMock()
-            t.loop = loop
-            t.aclose = AsyncMock()
-            t.handle_async_request = AsyncMock(return_value=httpx.Response(200, json={"code": 0}))
-            created_transports.append(t)
-            return t
+        def run_in_second_loop():
+            async def inner():
+                c2 = await bili_client.get_bili_client()
+                self.assertIsInstance(c2, AsyncSession)
+                self.assertIsNot(c2, c1)
+                return c2
 
-        with patch.object(bili_client, "_build_curl_transport", side_effect=fake_transport):
+            lp = asyncio.new_event_loop()
+            try:
+                c2 = lp.run_until_complete(inner())
+                return c2, lp
+            finally:
+                lp.close()
+
+        c2, lp2 = await asyncio.to_thread(run_in_second_loop)
+        self.assertTrue(lp2.is_closed())
+        self.assertIsNot(c2, c1)
+
+        c1_third = await bili_client.get_bili_client()
+        self.assertIs(c1_third, c1)
+        with bili_client._registry_lock:
+            self.assertNotIn(lp2, bili_client._loop_clients)
+
+        await bili_api.close_bili_client()
+        self.assertTrue(bili_client._is_client_closed(c1))
+        with bili_client._registry_lock:
+            self.assertNotIn(asyncio.get_running_loop(), bili_client._loop_clients)
+        await bili_api.close_bili_client()
+
+    async def test_proxy_change_recreates_session_and_closes_previous(self):
+        prev_proxy = bili_client.request_settings.get_proxy()
+        try:
+            bili_client.request_settings.set_proxy("")
             c1 = await bili_client.get_bili_client()
-            c1_again = await bili_client.get_bili_client()
-            self.assertIs(c1, c1_again)
+            self.assertIsInstance(c1, AsyncSession)
 
-            # Second loop gets its own independent client and does not fail on closed loop.
-            def run_in_second_loop():
-                async def inner():
-                    c2 = await bili_client.get_bili_client()
-                    self.assertIsNot(c2, c1)
-                    return c2
-
-                lp = asyncio.new_event_loop()
-                try:
-                    c2 = lp.run_until_complete(inner())
-                    return c2, lp
-                finally:
-                    lp.close()
-
-            c2, lp2 = await asyncio.to_thread(run_in_second_loop)
-            self.assertTrue(lp2.is_closed())
+            bili_client.request_settings.set_proxy("http://127.0.0.1:18080")
+            c2 = await bili_client.get_bili_client()
+            self.assertIsInstance(c2, AsyncSession)
             self.assertIsNot(c2, c1)
-
-            # Calling get_bili_client() on the current loop prunes the closed loop entry.
-            c1_third = await bili_client.get_bili_client()
-            self.assertIs(c1_third, c1)
+            self.assertTrue(bili_client._is_client_closed(c1))
+            self.assertFalse(bili_client._is_client_closed(c2))
             with bili_client._registry_lock:
-                self.assertNotIn(lp2, bili_client._loop_clients)
+                entry = bili_client._loop_clients.get(asyncio.get_running_loop())
+            self.assertIsNotNone(entry)
+            self.assertEqual(entry.proxy, "http://127.0.0.1:18080")
 
-            await bili_api.close_bili_client()
-            self.assertTrue(c1.is_closed)
-            # Idempotent when already closed.
-            await bili_api.close_bili_client()
+            bili_client.request_settings.set_proxy("")
+            c3 = await bili_client.get_bili_client()
+            self.assertIsNot(c3, c2)
+            self.assertTrue(bili_client._is_client_closed(c2))
+        finally:
+            bili_client.request_settings.set_proxy(prev_proxy)
+            await bili_client.close_bili_client()
 
-    async def test_noop_cookie_policy_keeps_resp_cookies_intact(self):
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(
-                200,
-                headers=[("Set-Cookie", "SESSDATA=secret; Path=/"), ("Set-Cookie", "bili_jct=csrf123; Path=/")],
-                json={"code": 0},
-            )
+    async def test_trust_env_false_ignores_env_proxy(self):
+        seen_paths: list[str] = []
 
-        transport = httpx.MockTransport(handler)
-        with patch.object(bili_client, "_build_curl_transport", return_value=transport):
+        def handler(method, path, headers, body):
+            seen_paths.append(path)
+            return 200, [("Content-Type", "application/json")], b'{"code": 0, "data": {"direct": true}}'
+
+        with (
+            _LoopbackHttpServer(handler) as srv,
+            patch.dict(
+                os.environ,
+                {
+                    "HTTP_PROXY": "http://127.0.0.1:1",
+                    "http_proxy": "http://127.0.0.1:1",
+                    "ALL_PROXY": "http://127.0.0.1:1",
+                },
+            ),
+        ):
+            res = await bili_client.Api(f"{srv.base_url}/env-check", "GET", send_cookies=False).result
+
+        self.assertEqual(res, {"direct": True})
+        self.assertEqual(seen_paths, ["/env-check"])
+
+    async def test_discard_cookies_keeps_resp_cookies_intact_without_leaking(self):
+        seen_cookie_headers: list[str | None] = []
+        call_count = 0
+
+        def handler(method, path, headers, body):
+            nonlocal call_count
+            call_count += 1
+            cookie_val = next((v for k, v in headers if k.lower() == "cookie"), None)
+            seen_cookie_headers.append(cookie_val)
+            if call_count == 1:
+                return (
+                    200,
+                    [
+                        ("Content-Type", "application/json"),
+                        ("Set-Cookie", "SESSDATA=secret; Path=/"),
+                        ("Set-Cookie", "bili_jct=csrf123; Path=/"),
+                    ],
+                    b'{"code": 0}',
+                )
+            return 200, [("Content-Type", "application/json")], b'{"code": 0}'
+
+        with _LoopbackHttpServer(handler) as srv:
             client = await bili_client.get_bili_client()
-            resp = await client.get("https://api.bilibili.com/x/test")
+            resp = await client.get(f"{srv.base_url}/cookie-first")
             self.assertEqual(resp.cookies.get("SESSDATA"), "secret")
             self.assertEqual(resp.cookies.get("bili_jct"), "csrf123")
-            self.assertEqual(len(client.cookies.jar), 0)
-            # Second request must not emit cookies extracted from the first response.
-            seen_cookies: list[str | None] = []
+            self.assertEqual(len(client.cookies), 0)
 
-            def inspect_handler(request: httpx.Request) -> httpx.Response:
-                seen_cookies.append(request.headers.get("cookie"))
-                return httpx.Response(200, json={"code": 0})
-
-            client._transport = httpx.MockTransport(inspect_handler)
-            await client.get("https://api.bilibili.com/x/test")
-            self.assertIsNone(seen_cookies[0])
+            await client.get(f"{srv.base_url}/cookie-second")
+            self.assertEqual(seen_cookie_headers, [None, None])
             await bili_client.close_bili_client()
 
 
@@ -107,74 +311,148 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         bili_client.recalculate_wbi()
 
-    def tearDown(self):
+    async def asyncTearDown(self):
         bili_client.recalculate_wbi()
+        await bili_client.close_bili_client()
 
     async def test_json_body_single_encoded(self):
-        captured: list[bytes] = []
+        captured_bodies: list[bytes] = []
+        captured_ctypes: list[str | None] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            captured.append(request.read())
-            return httpx.Response(200, json={"code": 0, "data": {"ok": True}})
+        def handler(method, path, headers, body):
+            captured_bodies.append(body)
+            captured_ctypes.append(next((v for k, v in headers if k.lower() == "content-type"), None))
+            return 200, [("Content-Type", "application/json")], b'{"code": 0, "data": {"ok": true}}'
 
-        mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        try:
-            with (
-                patch.object(bili_client, "get_bili_client", AsyncMock(return_value=mock_client)),
-                patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
-            ):
-                res = await (
-                    bili_client.Api(
-                        "https://api.bilibili.com/x/test",
-                        "POST",
-                        no_csrf=True,
-                        json_body=True,
-                    )
-                    .update_data(hello="world", count=2)
-                    .result
+        with (
+            _LoopbackHttpServer(handler) as srv,
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+        ):
+            res = await (
+                bili_client.Api(
+                    f"{srv.base_url}/x/test",
+                    "POST",
+                    no_csrf=True,
+                    json_body=True,
                 )
-            self.assertEqual(res, {"ok": True})
-            parsed = json.loads(captured[0].decode("utf-8"))
-            self.assertIsInstance(parsed, dict)
-            self.assertEqual(parsed, {"hello": "world", "count": 2})
-        finally:
-            await mock_client.aclose()
+                .update_data(hello="world", count=2)
+                .result
+            )
+        self.assertEqual(res, {"ok": True})
+        self.assertIn("application/json", (captured_ctypes[0] or "").lower())
+        parsed = json.loads(captured_bodies[0].decode("utf-8"))
+        self.assertIsInstance(parsed, dict)
+        self.assertEqual(parsed, {"hello": "world", "count": 2})
 
     async def test_wbi_wire_percent20_and_url_query_folding(self):
-        raw_paths: list[bytes] = []
+        raw_paths: list[str] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            raw_paths.append(request.url.raw_path)
-            return httpx.Response(200, json={"code": 0, "data": {"items": []}})
+        def handler(method, path, headers, body):
+            raw_paths.append(path)
+            return 200, [("Content-Type", "application/json")], b'{"code": 0, "data": {"items": []}}'
 
-        mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        try:
-            with (
-                patch.object(bili_client, "get_curl_client", AsyncMock(return_value=mock_client)),
-                patch.object(
-                    bili_client, "get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")
-                ),
-                patch("miku.api.wbi.time.time", return_value=1700000000),
-            ):
-                res = await (
-                    bili_client.Api(
-                        "https://api.bilibili.com/x/web-interface/wbi/search/type?existing=hello%20there",
-                        "GET",
-                        wbi=True,
-                        curl=True,
-                        send_cookies=False,
-                    )
-                    .update_params(keyword="miku !'()* live")
-                    .result
+        with (
+            _LoopbackHttpServer(handler) as srv,
+            patch.object(bili_client, "get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
+            patch("miku.api.wbi.time.time", return_value=1700000000),
+        ):
+            res = await (
+                bili_client.Api(
+                    f"{srv.base_url}/x/web-interface/wbi/search/type?existing=hello%20there",
+                    "GET",
+                    wbi=True,
+                    curl=True,
+                    send_cookies=False,
                 )
-            self.assertEqual(res, {"items": []})
-            raw_query = raw_paths[0].decode("ascii").split("?", 1)[1]
-            self.assertIn("existing=hello%20there", raw_query)
-            self.assertIn("keyword=miku%20%20live", raw_query)
-            self.assertIn("w_rid=", raw_query)
-            self.assertNotIn("+", raw_query)
+                .update_params(keyword="miku !'()* live")
+                .result
+            )
+        self.assertEqual(res, {"items": []})
+        raw_query = raw_paths[0].split("?", 1)[1]
+        self.assertIn("existing=hello%20there", raw_query)
+        self.assertIn("keyword=miku%20%20live", raw_query)
+        self.assertIn("w_rid=", raw_query)
+        self.assertNotIn("+", raw_query)
+
+    async def test_real_async_session_header_order_and_no_unwanted_defaults(self):
+        captured_headers: list[list[tuple[str, str]]] = []
+
+        def handler(method, path, headers, body):
+            captured_headers.append(headers)
+            return 200, [("Content-Type", "application/json")], b'{"code": 0, "data": {"ok": true}}'
+
+        with (
+            _LoopbackHttpServer(handler) as srv,
+            patch.object(
+                bili_client,
+                "_get_anonymous_cookies",
+                AsyncMock(return_value={"buvid3": "anon_b3", "bili_ticket": "should_not_leak"}),
+            ),
+        ):
+            res_web = await bili_client.Api(
+                f"{srv.base_url}/x/player/wbi/playurl",
+                "GET",
+                wbi=False,
+                curl=False,
+            ).result
+            custom = get_browser_headers(origin="https://space.bilibili.com", referer="https://space.bilibili.com/1")
+            custom["Cookie"] = "DedeUserID=1"
+            res_curl = await bili_client.Api(
+                f"{srv.base_url}/x/space/wbi/acc/info",
+                "GET",
+                headers=custom,
+                curl=True,
+            ).result
+
+        self.assertEqual(res_web, {"ok": True})
+        self.assertEqual(res_curl, {"ok": True})
+
+        for hdrs in captured_headers:
+            for k, v in hdrs:
+                if k.lower() == "connection":
+                    self.assertNotIn("keep-alive", v.lower())
+            ua = next((v for k, v in hdrs if k.lower() == "user-agent"), "")
+            self.assertEqual(ua, FIXED_CHROME_UA)
+            ae = next((v for k, v in hdrs if k.lower() == "accept-encoding"), "")
+            self.assertEqual(ae, "gzip, deflate, br, zstd")
+
+        web_names = [k.lower() for k, _ in captured_headers[0]]
+        self.assertIn("x-bili-device-req-json", web_names)
+        self.assertLess(web_names.index("user-agent"), web_names.index("accept"))
+        self.assertLess(web_names.index("accept"), web_names.index("referer"))
+        self.assertLess(web_names.index("referer"), web_names.index("accept-encoding"))
+        self.assertLess(web_names.index("accept-encoding"), web_names.index("cookie"))
+        self.assertLess(web_names.index("cookie"), web_names.index("x-bili-device-req-json"))
+
+        web_cookie = next(v for k, v in captured_headers[0] if k.lower() == "cookie")
+        self.assertIn("buvid3=anon_b3", web_cookie)
+        self.assertNotIn("bili_ticket", web_cookie)
+
+        curl_names = [k.lower() for k, _ in captured_headers[1]]
+        self.assertNotIn("x-bili-device-req-json", curl_names)
+        self.assertLess(curl_names.index("sec-ch-ua"), curl_names.index("user-agent"))
+        self.assertLess(curl_names.index("user-agent"), curl_names.index("accept"))
+        self.assertLess(curl_names.index("accept"), curl_names.index("referer"))
+        self.assertLess(curl_names.index("referer"), curl_names.index("accept-encoding"))
+
+    async def test_real_async_session_timeout_raises_curl_timeout(self):
+        release = threading.Event()
+
+        def slow_handler(method, path, headers, body):
+            release.wait(timeout=2.0)
+            return 200, [("Content-Type", "application/json")], b'{"code": 0}'
+
+        try:
+            with _LoopbackHttpServer(slow_handler) as srv:
+                with self.assertRaises(curl_exceptions.Timeout):
+                    await bili_client.Api(
+                        f"{srv.base_url}/slow",
+                        "GET",
+                        send_cookies=False,
+                        timeout=0.1,
+                    ).result
         finally:
-            await mock_client.aclose()
+            release.set()
 
     async def test_wbi_signing_failure_fails_loudly(self):
         mock_client = MagicMock()
@@ -188,72 +466,59 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
         mock_client.request.assert_not_awaited()
 
     async def test_wbi_fallback_ttl_and_status_checks(self):
-        # Empty/invalid /nav triggers _WBI_FALLBACK_TTL (300s), not 12h.
-        def nav_502(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(502, text="bad gateway")
+        def handler(method, path, headers, body):
+            if path.startswith("/nav"):
+                return 502, [("Content-Type", "text/plain")], b"bad gateway"
+            if path.startswith("/ticket"):
+                return 412, [("Content-Type", "text/plain")], b"banned"
+            return 404, [], b""
 
-        mock_client = httpx.AsyncClient(transport=httpx.MockTransport(nav_502))
-        try:
-            with (
-                patch.object(bili_client, "get_bili_client", AsyncMock(return_value=mock_client)),
-                patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
-                patch("miku.api.client.time.time", return_value=1000.0),
-            ):
-                with self.assertRaises(NetworkException) as ctx:
-                    await bili_client._get_mixin_key()
-                self.assertEqual(ctx.exception.code, 502)
+        with (
+            _LoopbackHttpServer(handler) as srv,
+            patch.object(bili_client, "_NAV_URL", f"{srv.base_url}/nav"),
+            patch.object(bili_client, "_TICKET_URL", f"{srv.base_url}/ticket"),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch("miku.api.client.time.time", return_value=1000.0),
+        ):
+            with self.assertRaises(NetworkException) as ctx:
+                await bili_client._get_mixin_key()
+            self.assertEqual(ctx.exception.code, 502)
 
-                key = await bili_client.get_wbi_mixin_key()
-                self.assertEqual(len(key), 32)
-                self.assertEqual(getattr(bili_client, "__wbi_mixin_key_expires"), 1000.0 + _WBI_FALLBACK_TTL)
-        finally:
-            await mock_client.aclose()
+            key = await bili_client.get_wbi_mixin_key()
+            self.assertEqual(len(key), 32)
+            self.assertEqual(getattr(bili_client, "__wbi_mixin_key_expires"), 1000.0 + _WBI_FALLBACK_TTL)
 
-        # Non-200 on GenWebTicket raises NetworkException.
-        def ticket_412(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(412, text="banned")
-
-        ticket_client = httpx.AsyncClient(transport=httpx.MockTransport(ticket_412))
-        try:
-            with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=ticket_client)):
-                with self.assertRaises(NetworkException) as ctx:
-                    await bili_client._get_bili_ticket()
-                self.assertEqual(ctx.exception.code, 412)
-        finally:
-            await ticket_client.aclose()
+            with self.assertRaises(NetworkException) as ticket_ctx:
+                await bili_client._get_bili_ticket()
+            self.assertEqual(ticket_ctx.exception.code, 412)
 
     async def test_get_mixin_key_fetches_anon_cookies_when_cred_empty(self):
         seen_cookie_headers: list[str | None] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            seen_cookie_headers.append(request.headers.get("cookie"))
-            return httpx.Response(
-                200,
-                json={
-                    "code": 0,
-                    "data": {
-                        "wbi_img": {
-                            "img_url": "https://i0.hdslb.com/bfs/wbi/7cd084481368485c8e428b3d1f3db9ed.png",
-                            "sub_url": "https://i0.hdslb.com/bfs/wbi/411145e16d424f39af363d595240d7e3.png",
-                        }
-                    },
+        def handler(method, path, headers, body):
+            seen_cookie_headers.append(next((v for k, v in headers if k.lower() == "cookie"), None))
+            payload = {
+                "code": 0,
+                "data": {
+                    "wbi_img": {
+                        "img_url": "https://i0.hdslb.com/bfs/wbi/7cd084481368485c8e428b3d1f3db9ed.png",
+                        "sub_url": "https://i0.hdslb.com/bfs/wbi/411145e16d424f39af363d595240d7e3.png",
+                    }
                 },
-            )
+            }
+            return 200, [("Content-Type", "application/json")], json.dumps(payload).encode("utf-8")
 
-        mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        try:
-            anon_mock = AsyncMock(return_value={"buvid3": "anon_b3", "bili_ticket": "blocked"})
-            with (
-                patch.object(bili_client, "get_bili_client", AsyncMock(return_value=mock_client)),
-                patch.object(bili_client, "_get_anonymous_cookies", anon_mock),
-            ):
-                key = await bili_client._get_mixin_key(Credential())
-            self.assertEqual(len(key), 32)
-            anon_mock.assert_awaited_once()
-            self.assertIn("buvid3=anon_b3", seen_cookie_headers[0] or "")
-            self.assertNotIn("bili_ticket", seen_cookie_headers[0] or "")
-        finally:
-            await mock_client.aclose()
+        anon_mock = AsyncMock(return_value={"buvid3": "anon_b3", "bili_ticket": "blocked"})
+        with (
+            _LoopbackHttpServer(handler) as srv,
+            patch.object(bili_client, "_NAV_URL", f"{srv.base_url}/nav"),
+            patch.object(bili_client, "_get_anonymous_cookies", anon_mock),
+        ):
+            key = await bili_client._get_mixin_key(Credential())
+        self.assertEqual(len(key), 32)
+        anon_mock.assert_awaited_once()
+        self.assertIn("buvid3=anon_b3", seen_cookie_headers[0] or "")
+        self.assertNotIn("bili_ticket", seen_cookie_headers[0] or "")
 
     async def test_bili_ticket_never_stored_or_sent_as_web_cookie(self):
         cred = Credential.from_cookies(
@@ -273,67 +538,63 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
 
         seen_cookies: list[str] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            seen_cookies.append(request.headers.get("cookie", ""))
-            return httpx.Response(200, json={"code": 0, "data": {}})
+        def loopback_handler(method, path, headers, body):
+            seen_cookies.append(next((v for k, v in headers if k.lower() == "cookie"), ""))
+            return 200, [("Content-Type", "application/json")], b'{"code": 0, "data": {}}'
 
-        mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        get_client = AsyncMock(return_value=mock_client)
+        def fake_video_handler(*, headers=None, **kwargs):
+            seen_cookies.append((headers or {}).get("Cookie", (headers or {}).get("cookie", "")))
+            return _FakeResponse(200, json_data={"code": 0, "data": {}})
+
+        fake_video_client = _FakeAsyncSession(fake_video_handler)
         anon_cookies = AsyncMock(return_value={"buvid3": "b3", "bili_ticket": "leak"})
-        try:
-            with (
-                patch.object(bili_client, "get_bili_client", get_client),
-                patch.object(bili_client, "_get_anonymous_cookies", anon_cookies),
-                patch.object(video_module, "get_bili_client", get_client),
-                patch.object(video_module, "_get_anonymous_cookies", anon_cookies),
-            ):
-                await bili_client.Api(
-                    "https://api.bilibili.com/x/test",
-                    "GET",
-                    headers={"Cookie": "bili_ticket=hdr_leak; foo=bar"},
-                    credential=cred,
-                ).result
-                await Video(bvid="BV17x411w7KC", credential=cred).get_danmaku_xml(cid=12345)
-            self.assertEqual(len(seen_cookies), 2)
-            for hdr in seen_cookies:
-                self.assertNotIn("bili_ticket", hdr)
-            self.assertIn("foo=bar", seen_cookies[0])
-            self.assertIn("SESSDATA=s1", seen_cookies[0])
-            self.assertIn("SESSDATA=s1", seen_cookies[1])
-            self.assertIn("buvid3=b3", seen_cookies[1])
-        finally:
-            await mock_client.aclose()
+        with (
+            _LoopbackHttpServer(loopback_handler) as srv,
+            patch.object(bili_client, "_get_anonymous_cookies", anon_cookies),
+            patch.object(video_module, "get_bili_client", AsyncMock(return_value=fake_video_client)),
+            patch.object(video_module, "_get_anonymous_cookies", anon_cookies),
+        ):
+            await bili_client.Api(
+                f"{srv.base_url}/x/test",
+                "GET",
+                headers={"Cookie": "bili_ticket=hdr_leak; foo=bar"},
+                credential=cred,
+            ).result
+            await Video(bvid="BV17x411w7KC", credential=cred).get_danmaku_xml(cid=12345)
+        self.assertEqual(len(seen_cookies), 2)
+        for hdr in seen_cookies:
+            self.assertNotIn("bili_ticket", hdr)
+        self.assertIn("foo=bar", seen_cookies[0])
+        self.assertIn("SESSDATA=s1", seen_cookies[0])
+        self.assertIn("SESSDATA=s1", seen_cookies[1])
+        self.assertIn("buvid3=b3", seen_cookies[1])
 
     async def test_search_live_comment_raise_network_exception_412(self):
         seen_cookies: list[str | None] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            seen_cookies.append(request.headers.get("cookie"))
-            return httpx.Response(412, text="Precondition Failed")
+        def handler(*, headers=None, **kwargs):
+            hdrs = headers or {}
+            seen_cookies.append(hdrs.get("Cookie", hdrs.get("cookie")))
+            return _FakeResponse(412, text="Precondition Failed")
 
-        mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        try:
-            with (
-                patch.object(bili_client, "get_curl_client", AsyncMock(return_value=mock_client)),
-                patch.object(
-                    bili_client, "get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")
-                ),
-            ):
-                with self.assertRaises(NetworkException) as ctx1:
-                    await search.search_by_type("miku", search_type=search.SearchObjectType.VIDEO)
-                self.assertEqual(ctx1.exception.code, 412)
+        fake_client = _FakeAsyncSession(handler)
+        with (
+            patch.object(bili_client, "get_curl_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client, "get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
+        ):
+            with self.assertRaises(NetworkException) as ctx1:
+                await search.search_by_type("miku", search_type=search.SearchObjectType.VIDEO)
+            self.assertEqual(ctx1.exception.code, 412)
 
-                with self.assertRaises(NetworkException) as ctx2:
-                    await live.LiveRoom(12345).get_room_info()
-                self.assertEqual(ctx2.exception.code, 412)
+            with self.assertRaises(NetworkException) as ctx2:
+                await live.LiveRoom(12345).get_room_info()
+            self.assertEqual(ctx2.exception.code, 412)
 
-                with self.assertRaises(NetworkException) as ctx3:
-                    await comment.get_comments(170001, comment.CommentResourceType.VIDEO)
-                self.assertEqual(ctx3.exception.code, 412)
+            with self.assertRaises(NetworkException) as ctx3:
+                await comment.get_comments(170001, comment.CommentResourceType.VIDEO)
+            self.assertEqual(ctx3.exception.code, 412)
 
-            self.assertTrue(all(c is None for c in seen_cookies))
-        finally:
-            await mock_client.aclose()
+        self.assertTrue(all(c is None for c in seen_cookies))
 
 
 class TestCredentialRefresh(unittest.IsolatedAsyncioTestCase):
@@ -376,59 +637,51 @@ class TestCredentialRefresh(unittest.IsolatedAsyncioTestCase):
         )
         fake_crypto_hash = SimpleNamespace(SHA256=object())
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            url = str(request.url)
+        def handler(*, url, **kwargs):
             if "/correspond/1/" in url:
-                return httpx.Response(200, text='<div id="1-name">csrf_tok</div>')
+                return _FakeResponse(200, text='<div id="1-name">csrf_tok</div>')
             if url.endswith("/cookie/refresh"):
-                return httpx.Response(
+                return _FakeResponse(
                     200,
-                    headers=[
-                        ("Set-Cookie", "SESSDATA=new_sess; Path=/"),
-                        ("Set-Cookie", "bili_jct=new_jct; Path=/"),
-                        ("Set-Cookie", "DedeUserID=99; Path=/"),
-                    ],
-                    json={"code": 0, "data": {"refresh_token": "new_ac"}},
+                    cookies={"SESSDATA": "new_sess", "bili_jct": "new_jct", "DedeUserID": "99"},
+                    json_data={"code": 0, "data": {"refresh_token": "new_ac"}},
                 )
             if url.endswith("/confirm/refresh"):
                 if outcome == "transport":
-                    raise httpx.ReadError("connection lost")
+                    raise curl_exceptions.ConnectionError("connection lost")
                 if outcome == "http":
-                    return httpx.Response(502)
+                    return _FakeResponse(502)
                 if outcome == "json":
-                    return httpx.Response(200, text="invalid")
+                    return _FakeResponse(200, text="invalid")
                 if outcome == "missing":
-                    return httpx.Response(200, json={})
-                return httpx.Response(200, json={"code": -101, "message": "confirm failed"})
+                    return _FakeResponse(200, json_data={})
+                return _FakeResponse(200, json_data={"code": -101, "message": "confirm failed"})
             raise AssertionError(f"Unexpected URL: {url}")
 
-        mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        try:
-            with (
-                patch.dict(
-                    sys.modules,
-                    {
-                        "Crypto": SimpleNamespace(),
-                        "Crypto.PublicKey": fake_crypto_publickey,
-                        "Crypto.Cipher": fake_crypto_cipher,
-                        "Crypto.Hash": fake_crypto_hash,
-                    },
-                ),
-                patch.object(bili_client, "get_bili_client", AsyncMock(return_value=mock_client)),
-            ):
-                with self.assertRaises(CookiesRefreshException) as caught:
-                    await cred.refresh()
-                if outcome != "rejected":
-                    self.assertEqual(caught.exception.credential.sessdata, "new_sess")
-                    self.assertEqual(caught.exception.credential.ac_time_value, "new_ac")
+        mock_client = _FakeAsyncSession(handler)
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "Crypto": SimpleNamespace(),
+                    "Crypto.PublicKey": fake_crypto_publickey,
+                    "Crypto.Cipher": fake_crypto_cipher,
+                    "Crypto.Hash": fake_crypto_hash,
+                },
+            ),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=mock_client)),
+        ):
+            with self.assertRaises(CookiesRefreshException) as caught:
+                await cred.refresh()
+            if outcome != "rejected":
+                self.assertEqual(caught.exception.credential.sessdata, "new_sess")
+                self.assertEqual(caught.exception.credential.ac_time_value, "new_ac")
 
-            # Must remain completely unchanged after Step 3 failure.
-            self.assertEqual(cred.sessdata, "orig_sess")
-            self.assertEqual(cred.bili_jct, "orig_jct")
-            self.assertEqual(cred.dedeuserid, "42")
-            self.assertEqual(cred.ac_time_value, "orig_ac")
-        finally:
-            await mock_client.aclose()
+        # Must remain completely unchanged after Step 3 failure.
+        self.assertEqual(cred.sessdata, "orig_sess")
+        self.assertEqual(cred.bili_jct, "orig_jct")
+        self.assertEqual(cred.dedeuserid, "42")
+        self.assertEqual(cred.ac_time_value, "orig_ac")
 
     async def test_unknown_confirmation_retains_candidate(self):
         for outcome in ("transport", "http", "json", "missing"):
@@ -438,17 +691,13 @@ class TestCredentialRefresh(unittest.IsolatedAsyncioTestCase):
     async def test_check_refresh_status_and_code_checks(self):
         cred = Credential(sessdata="s1")
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json={"code": -101, "message": "not logged in"})
-
-        mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        try:
-            with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=mock_client)):
-                with self.assertRaises(ResponseCodeException) as ctx:
-                    await cred.check_refresh()
-                self.assertEqual(ctx.exception.code, -101)
-        finally:
-            await mock_client.aclose()
+        mock_client = _FakeAsyncSession(
+            lambda **kwargs: _FakeResponse(200, json_data={"code": -101, "message": "not logged in"})
+        )
+        with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=mock_client)):
+            with self.assertRaises(ResponseCodeException) as ctx:
+                await cred.check_refresh()
+            self.assertEqual(ctx.exception.code, -101)
 
     def test_response_code_exception_str_is_single_line(self):
         raw = {"code": -404, "message": "啥都木有", "ttl": 1}
@@ -536,7 +785,10 @@ class TestSyncCleanup(unittest.IsolatedAsyncioTestCase):
 
 
 class TestAdvertisedEncodingsDecode(unittest.IsolatedAsyncioTestCase):
-    async def test_every_advertised_accept_encoding_is_decoded_by_httpx(self):
+    async def asyncTearDown(self):
+        await bili_client.close_bili_client()
+
+    async def test_every_advertised_accept_encoding_is_decoded_by_bili_session(self):
         payload = json.dumps({"code": 0, "data": {"title": "初音ミク"}}).encode()
         encoders = {
             "gzip": gzip.compress,
@@ -550,18 +802,19 @@ class TestAdvertisedEncodingsDecode(unittest.IsolatedAsyncioTestCase):
         encodings = [e.strip() for e in advertised.split(",")]
         self.assertTrue(encodings)
 
-        for encoding in encodings:
-            with self.subTest(encoding=encoding):
-                self.assertIn(encoding, encoders)
-                body = encoders[encoding](payload)
+        def handler(method, path, headers, body):
+            encoding = path.lstrip("/")
+            compressed = encoders[encoding](payload)
+            return 200, [("Content-Type", "application/json"), ("Content-Encoding", encoding)], compressed
 
-                def handler(request: httpx.Request, body=body, encoding=encoding) -> httpx.Response:
-                    return httpx.Response(200, headers={"content-encoding": encoding}, content=body)
-
-                async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-                    resp = await client.get("https://api.bilibili.com/x/test")
-                self.assertEqual(resp.content, payload)
-                self.assertEqual(resp.json()["data"]["title"], "初音ミク")
+        with _LoopbackHttpServer(handler) as srv:
+            client = await bili_client.get_bili_client()
+            for encoding in encodings:
+                with self.subTest(encoding=encoding):
+                    self.assertIn(encoding, encoders)
+                    resp = await client.get(f"{srv.base_url}/{encoding}", headers={"Accept-Encoding": advertised})
+                    self.assertEqual(resp.content, payload)
+                    self.assertEqual(resp.json()["data"]["title"], "初音ミク")
 
 
 if __name__ == "__main__":
