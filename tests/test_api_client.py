@@ -141,15 +141,21 @@ class _LoopbackHttpServer:
                 return
 
             def _handle(self):
+                def _sanitize_header_name(name):
+                    return str(name).replace("\r", "").replace("\n", "").replace(":", "")
+
+                def _sanitize_header_value(value):
+                    return str(value).replace("\r", "").replace("\n", "")
+
                 length = int(self.headers.get("Content-Length") or "0")
                 body = self.rfile.read(length) if length > 0 else b""
                 req_headers = list(self.headers.items())
                 status, resp_headers, resp_body = outer._handler(self.command, self.path, req_headers, body)
                 try:
                     self.send_response(status)
-                    has_len = any(k.lower() == "content-length" for k, _ in resp_headers)
+                    has_len = any(_sanitize_header_name(k).lower() == "content-length" for k, _ in resp_headers)
                     for k, v in resp_headers:
-                        self.send_header(k, v)
+                        self.send_header(_sanitize_header_name(k), _sanitize_header_value(v))
                     if not has_len:
                         self.send_header("Content-Length", str(len(resp_body)))
                     self.send_header("Connection", "close")
