@@ -115,6 +115,9 @@ async def _probe_single_host(
     pool = _dash_host_pool(host)
 
     async with sem:
+        expiry = _playurl_url_expiry(probe_url)
+        if expiry is not None and time.time() > expiry - 10:
+            return host, {"skipped": True}
         conn = None
         t0 = time.monotonic()
         try:
