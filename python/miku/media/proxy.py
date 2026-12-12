@@ -1583,7 +1583,7 @@ async def proxy_main(subpath):
                             await c.connect()
                             await c.send_request()
                             rh = await c.read_response_headers()
-                            if rh.status_code not in [403, 412, 514] and rh.status_code < 500:
+                            if rh.status_code not in [403, 404, 412, 514] and rh.status_code < 500:
                                 print(f"[Proxy] {label} succeeded ({rh.status_code})")
                                 return c, rh
                             await c.close()

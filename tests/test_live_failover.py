@@ -136,6 +136,7 @@ class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
         expected_primary = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1234/live_100.flv?t=primary"
         self.assertEqual(payload["supported_src"][0]["url"], expected_primary)
 
+        pipe.execute.assert_awaited_once_with()
         pipe_writes = {call.args[0]: call.args[2] for call in pipe.setex.call_args_list}
         self.assertEqual(pipe_writes["miku_live_flv_7788_10000"], expected_primary)
         self.assertEqual(pipe_writes["miku_live_flv_7788"], expected_primary)
@@ -243,6 +244,44 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(stream.is_running)
         self.assertTrue(stream.header_ready.is_set())
         self.assertIsNone(q.get_nowait())
+
+    async def test_established_stream_recovers_when_late_backup_and_primary_return_503(self):
+        from miku.media.live_manager import LiveStream
+
+        primary = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/1/stream.flv"
+        backup = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/stream.flv"
+        stream = LiveStream(primary, {}, {})
+        stream.is_running = True
+        stream.clients["c1"] = queue = asyncio.Queue()
+        requested = []
+
+        class InterruptedStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"A" * 16384
+                raise httpx.ReadError("interrupted")
+
+        def handler(req):
+            requested.append(str(req.url))
+            if len(requested) == 1:
+                return httpx.Response(200, stream=InterruptedStream())
+            if len(requested) == 2:
+                stream._extend_backups([backup])
+            if len(requested) == 5:
+                return httpx.Response(200, content=b"recovered")
+            return httpx.Response(503)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with (
+                patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=client)),
+                patch("miku.media.proxy.is_safe_proxy_url", AsyncMock(return_value=True)),
+                patch("miku.media.live_manager.asyncio.sleep", new_callable=AsyncMock) as sleep,
+            ):
+                await asyncio.wait_for(stream._stream_loop(), timeout=1)
+
+        self.assertEqual(requested, [primary, primary, backup, primary, backup])
+        self.assertEqual([call.args for call in sleep.await_args_list if call.args[0] >= 1], [(2,), (4,)])
+        self.assertEqual(queue.get_nowait(), b"A" * 16384)
+        self.assertEqual(queue.get_nowait(), b"recovered")
 
     async def test_live_stream_uses_media_async_client(self):
         from miku.media.live_manager import LiveStream
@@ -354,7 +393,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         primary = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/55/index.m3u8?t=1"
         unsafe_bak = "http://127.0.0.1/evil.m3u8"
-        good_bak = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/55/index.m3u8?t=1"
+        good_bak = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/55/index.m3u8?t=backup"
         redis_map = {
             "miku_live_hls_55_10000": primary.encode(),
             "miku_live_hls_55_10000_bak": json.dumps([unsafe_bak, good_bak]).encode(),
@@ -376,10 +415,11 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
                 self.closed = True
 
         attempted = []
+        checked = []
 
         async def fake_establish(target_url, headers, proxy_url, label=""):
             attempted.append(target_url)
-            if target_url == primary:
+            if target_url != good_bak:
                 return None, None
             rh = CdnResponse()
             rh.status_code = 200
@@ -387,12 +427,14 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             return _FakeConn(b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"), rh
 
         async def fake_safe(target_url):
+            checked.append(target_url)
             return target_url != unsafe_bak
 
         async def fake_redis_get(key):
             return redis_map.get(key)
 
         with (
+            patch.dict(proxy.appconf["live"], {"cdn_route": "auto"}),
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
             patch.object(proxy, "is_safe_proxy_url", side_effect=fake_safe),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
@@ -407,10 +449,12 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/proxy/live_hls?sig=", text)
         self.assertEqual(attempted[0], primary)
         self.assertIn(good_bak, attempted)
+        self.assertIn(unsafe_bak, checked)
         self.assertNotIn(unsafe_bak, attempted)
 
         # Now test HTTP 403 -> ticket refresh 403 -> backup rotation succeeds
         attempted.clear()
+        checked.clear()
         bad_conn = _FakeConn()
 
         async def fake_403_then_200(target_url, headers, proxy_url, label="handshake"):
@@ -420,14 +464,17 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
                 rh.status_code = 403
                 rh.headers = {}
                 return bad_conn, rh
+            if target_url != good_bak:
+                return None, None
             rh.status_code = 200
             rh.headers = {"content-type": "application/vnd.apple.mpegurl"}
             return _FakeConn(b"#EXTM3U\n#EXTINF:1.0,\nseg2.m4s\n"), rh
 
         with (
+            patch.dict(proxy.appconf["live"], {"cdn_route": "auto"}),
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
             patch.object(proxy, "is_safe_proxy_url", side_effect=fake_safe),
-            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")) as get_ticket,
             patch.object(proxy, "_establish_cdn_connection", side_effect=fake_403_then_200),
             patch.object(proxy, "_cdn_handshake", side_effect=fake_403_then_200),
         ):
@@ -438,7 +485,10 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp2.status_code, 200)
         self.assertIn("seg2.m4s", text2)
         self.assertTrue(bad_conn.closed)
-        self.assertIn(good_bak, attempted)
+        get_ticket.assert_any_await(force_refresh=True)
+        self.assertEqual(attempted, [primary, primary, good_bak])
+        self.assertIn(unsafe_bak, checked)
+        self.assertNotIn(unsafe_bak, attempted)
 
     def test_synthesize_progressive_mirrors_excludes_akamaized_and_mcdn(self):
         from miku.media.proxy import _synthesize_progressive_mirrors
@@ -468,7 +518,8 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         primary_80 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
         bak_80 = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4?e=1"
         primary_64 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/64.mp4?e=1"
-        mirror_80 = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/80.mp4?e=1"
+        missing_mirror_80 = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/80.mp4?e=1"
+        mirror_80 = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/80.mp4?e=1"
 
         redis_map = {
             "mikuinv_BV1xx411c7xx_0_80": primary_80.encode(),
@@ -493,7 +544,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
                     rh.status_code = 200
                     rh.headers = {"content-type": "video/mp4", "content-length": "4"}
                 else:
-                    rh.status_code = 403
+                    rh.status_code = 404 if self.url == missing_mirror_80 else 403
                     rh.headers = {}
                 return rh
 
@@ -540,8 +591,13 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(data, b"MP4!")
-        self.assertIn(mirror_80, tried_urls)
+        self.assertLess(tried_urls.index(bak_80), tried_urls.index(missing_mirror_80))
+        self.assertLess(tried_urls.index(missing_mirror_80), tried_urls.index(mirror_80))
         self.assertNotIn(primary_64, tried_urls)
+
+        async def fail_connect(url, headers, proxy_url):
+            tried_urls.append(url)
+            return None, None
 
         # Case 2: connect failure (conn is None) on primary + _bak -> synthesized mirror succeeds
         tried_urls.clear()
@@ -549,7 +605,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
-            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(None, None))),
+            patch.object(proxy, "_establish_cdn_connection", side_effect=fail_connect),
             patch.object(proxy, "CdnConnection", _TrackingVodConn),
         ):
             async with app.test_request_context(
@@ -561,7 +617,8 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(resp2.status_code, 200)
         self.assertEqual(data2, b"MP4!")
-        self.assertIn(mirror_80, tried_urls)
+        self.assertLess(tried_urls.index(bak_80), tried_urls.index(missing_mirror_80))
+        self.assertLess(tried_urls.index(missing_mirror_80), tried_urls.index(mirror_80))
 
 
 if __name__ == "__main__":

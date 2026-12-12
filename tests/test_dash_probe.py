@@ -223,7 +223,9 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
             calls.append((url, proxy_url))
             started.set()
             await release.wait()
-            return {"upos-sz-mirroraliov.bilivideo.com": {"status": 206, "latency_ms": 20.0, "bps": 1000000.0}}
+            return {
+                "upos-sz-mirroraliov.bilivideo.com": {"status": 206, "bytes": 100, "latency_ms": 20.0, "bps": 1000000.0}
+            }
 
         with (
             patch.dict(dash_common.appconf, {"dash": {"cdn_region": "auto"}}),
@@ -251,11 +253,26 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(calls), 2)
             self.assertEqual(calls[1][1], "socks5://127.0.0.1:1080")
 
+    async def test_empty_probe_response_uses_retry_cooldown(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s"
+        with (
+            patch.object(dash_probe, "probe_dash_pools", AsyncMock(return_value={"host": {"status": 206, "bytes": 0}})),
+            patch.object(dash_probe.time, "monotonic", return_value=10000.0),
+        ):
+            await dash_probe._run_background_probe(sample, None)
+        self.assertEqual(
+            10000.0 - dash_probe._last_probe_at,
+            dash_probe._PROBE_COOLDOWN_SEC - dash_probe._PROBE_RETRY_COOLDOWN_SEC,
+        )
+
     async def test_proxy_dash_triggers_probe_in_auto_mode(self):
         from miku.app import app
         from miku.dash import stream as dash_stream
 
         url = f"https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?deadline={int(time.time()) + 3600}"
+
+        synthesized = url.replace("mirroraliov", "mirrorcosov")
+        expired = url.replace(url.split("deadline=")[1], "1")
 
         class OkConn:
             async def iter_chunks(self):
@@ -271,8 +288,8 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
-            patch.object(dash_stream, "_lookup_track", return_value={"id": 80}),
-            patch.object(dash_stream, "_dash_candidate_urls", return_value=[url]),
+            patch.object(dash_stream, "_lookup_track", return_value={"id": 80, "baseUrl": expired, "backupUrl": [url]}),
+            patch.object(dash_stream, "_dash_candidate_urls", return_value=[synthesized, expired, url]),
             patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
             patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
             patch.object(dash_stream, "_fetch_dash_attempt", AsyncMock(return_value=(OkConn(), resp_206))),

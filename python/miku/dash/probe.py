@@ -243,7 +243,7 @@ async def _run_background_probe(sample_url: str, proxy_url: str | None) -> None:
     global _last_probe_at
     try:
         results = await probe_dash_pools(sample_url, proxy_url=proxy_url)
-        has_ok = any(r.get("status") in (200, 206) for r in results.values())
+        has_ok = any(r.get("status") in (200, 206) and r.get("bytes", 0) > 0 for r in results.values())
         if not has_ok:
             _last_probe_at = time.monotonic() - _PROBE_COOLDOWN_SEC + _PROBE_RETRY_COOLDOWN_SEC
     except asyncio.CancelledError:

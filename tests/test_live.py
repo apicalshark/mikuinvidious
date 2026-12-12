@@ -1344,7 +1344,13 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(payload["live_format"], "hls")
         self.assertEqual(cached_writes, [(400, "https://hls.example.com/400.m3u8", "hls")])
-        setex_mock.assert_awaited_once_with("miku_live_hls_4366430", 1800, "https://hls.example.com/400.m3u8")
+        self.assertEqual(
+            [call.args for call in setex_mock.await_args_list],
+            [
+                ("miku_live_hls_4366430", 1800, "https://hls.example.com/400.m3u8"),
+                ("miku_live_hls_4366430_bak", 1800, "[]"),
+            ],
+        )
 
     async def test_proxy_live_without_format_checks_scoped_keys_in_preference_order(self):
         import miku.media.proxy as media_proxy

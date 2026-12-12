@@ -47,10 +47,8 @@ async def _cache_live_quality(
         pipe = appredis.pipeline(transaction=True)
         pipe.setex(f"{prefix}_{quality}", 1800, url)
         pipe.setex(prefix, 1800, default_url)
-        if backup_urls:
-            pipe.setex(f"{prefix}_{quality}_bak", 1800, orjson.dumps(backup_urls).decode("utf-8"))
-        if default_backup_urls:
-            pipe.setex(f"{prefix}_bak", 1800, orjson.dumps(default_backup_urls).decode("utf-8"))
+        pipe.setex(f"{prefix}_{quality}_bak", 1800, orjson.dumps(backup_urls or []).decode("utf-8"))
+        pipe.setex(f"{prefix}_bak", 1800, orjson.dumps(default_backup_urls or []).decode("utf-8"))
         await pipe.execute()
     except Exception as e:
         print(f"[Live] Redis error caching quality for room {room_id}: {e}")
@@ -660,10 +658,9 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
         # Default entry is first; keep the default key in sync.
         try:
             await appredis.setex(f"miku_live_{live_format}_{room_id}", 1800, supported_src[0]["url"])
-            if default_backups:
-                await appredis.setex(
-                    f"miku_live_{live_format}_{room_id}_bak", 1800, orjson.dumps(default_backups).decode("utf-8")
-                )
+            await appredis.setex(
+                f"miku_live_{live_format}_{room_id}_bak", 1800, orjson.dumps(default_backups).decode("utf-8")
+            )
         except Exception:
             pass
     else:
@@ -677,10 +674,9 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
                     u = fb_cands[0]
                     live_format = "flv"
                     await appredis.setex(f"miku_live_flv_{room_id}", 1800, u)
-                    if fb_cands[1:]:
-                        await appredis.setex(
-                            f"miku_live_flv_{room_id}_bak", 1800, orjson.dumps(fb_cands[1:]).decode("utf-8")
-                        )
+                    await appredis.setex(
+                        f"miku_live_flv_{room_id}_bak", 1800, orjson.dumps(fb_cands[1:]).decode("utf-8")
+                    )
                     supported_src = [{"quality": "default", "new_description": "Default", "url": u}]
         except Exception:
             pass

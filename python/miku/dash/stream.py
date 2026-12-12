@@ -31,7 +31,6 @@ from miku.dash.common import (
     _is_dead_dash_url,
     _is_direct_cdn_url,
     _is_mcdn_url,
-    _is_rewritable_bilivideo_host,
     _is_safe_dash_url,
     _is_safe_dash_url_async,
     _is_tier2_dash_url,
@@ -60,7 +59,7 @@ from miku.dash.fetch import (
     _refresh_dash_data,
     has_valid_dash_tracks,
 )
-from miku.dash.probe import maybe_schedule_dash_probe
+from miku.dash.probe import _is_valid_probe_sample, maybe_schedule_dash_probe
 from miku.media.stream import CdnConnectError, CdnConnection, CdnProtocolError, CdnTimeoutError
 from miku.state import UPSTREAM_RESPONSE_BLACKLIST, Network, TicketManager
 
@@ -1113,6 +1112,8 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         urls = [u for u, ok in zip(urls, verdicts, strict=False) if ok]
         if not urls:
             return Response("Forbidden: Invalid proxy target", status=403)
+        probe_sample = next((u for u in upstream_urls.intersection(urls) if _is_valid_probe_sample(u)), None)
+
         # Fail fast, not heroically: dash.js abandons slow fragments itself
         # (~7s, with 5 retries + ABR downshift), so the sweep is bounded by a
         # wall-clock budget instead of a mirror count — every candidate gets a
@@ -1132,10 +1133,6 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         headers["range"] = f"bytes={parsed_range[0]}-{parsed_range[1]}"
 
         proxy_url = Network.get_media_proxy()
-        probe_sample = next(
-            (u for u in urls if _is_rewritable_bilivideo_host(urlparse(u).hostname) and not _is_mcdn_url(u)),
-            None,
-        )
         if probe_sample is not None:
             maybe_schedule_dash_probe(probe_sample, proxy_url=proxy_url)
         label = f"{vid}:{idx} {media_type}/{qn}/{cid}"

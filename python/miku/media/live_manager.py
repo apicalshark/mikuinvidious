@@ -228,7 +228,6 @@ class LiveStream:
         retry_count = 0
         max_retries = 5
         stream_ended_naturally = False
-        has_backups = len(self._candidates) > 1
 
         try:
             while self.is_running:
@@ -271,7 +270,7 @@ class LiveStream:
 
                     current_url = candidate_url
                     redirects = 0
-                    need_retry_sleep = False
+                    retry_delay = 0
                     while self.is_running:
                         redirect_next: str | None = None
                         async with client.stream(
@@ -281,7 +280,7 @@ class LiveStream:
                                 if redirects >= MAX_LIVE_REDIRECTS:
                                     print(f"[LiveManager] Too many redirects: {current_url[:50]}")
                                     self.status_code = 502
-                                    if has_backups:
+                                    if len(self._candidates) > 1:
                                         self._dead_urls.add(candidate_url)
                                         if self._next_candidate() is not None:
                                             break
@@ -292,7 +291,7 @@ class LiveStream:
                                 if not await media_proxy.is_safe_proxy_url(next_url):
                                     print(f"[LiveManager] Unsafe redirect blocked: {next_url[:80]}")
                                     self.status_code = 403
-                                    if has_backups:
+                                    if len(self._candidates) > 1:
                                         self._dead_urls.add(candidate_url)
                                         if self._next_candidate() is not None:
                                             break
@@ -319,17 +318,23 @@ class LiveStream:
 
                                 if self.status_code >= 400:
                                     print(f"[LiveManager] Origin returned {self.status_code}: {current_url[:50]}")
-                                    if has_backups:
+                                    if len(self._candidates) > 1:
                                         self._dead_urls.add(candidate_url)
                                         if self._next_candidate() is not None:
                                             break
-                                        self.header_ready.set()
-                                        return
+                                        if not self._has_connected_once:
+                                            return
+                                        retry_count += 1
+                                        if retry_count >= max_retries:
+                                            return
+                                        self._dead_urls.clear()
+                                        retry_delay = min(retry_count * 2, 10)
+                                        break
                                     self.header_ready.set()
                                     retry_count += 1
                                     if retry_count >= max_retries:
                                         return
-                                    need_retry_sleep = True
+                                    retry_delay = 5
                                     break
 
                                 print(f"[LiveManager] Stream connected (Attempt {retry_count + 1}): {current_url[:50]}")
@@ -352,7 +357,7 @@ class LiveStream:
                                         if not self.clients and (time.time() - last_signal_time > 5.0):
                                             print("[LiveManager] No clients for 5s during silence. Killing upstream.")
                                             return
-                                        if has_backups and not self.header_ready.is_set():
+                                        if len(self._candidates) > 1 and not self.header_ready.is_set():
                                             self._dead_urls.add(candidate_url)
                                             if self._next_candidate() is not None:
                                                 break
@@ -392,12 +397,12 @@ class LiveStream:
                             continue
                         break
 
-                    if need_retry_sleep:
-                        await asyncio.sleep(5)
+                    if retry_delay:
+                        await asyncio.sleep(retry_delay)
                         continue
 
                 except Exception as e:
-                    if has_backups and candidate_url is not None:
+                    if len(self._candidates) > 1 and candidate_url is not None:
                         self._dead_urls.add(candidate_url)
                         print(f"[LiveManager] Candidate failed ({candidate_url[:50]}): {e}")
                         if self._next_candidate() is not None:

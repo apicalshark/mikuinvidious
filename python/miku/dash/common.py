@@ -1033,13 +1033,12 @@ def _order_urls_by_health(urls: list) -> list:
                 if ms is not None and ms > threshold:
                     slow_healthy.append((ms, u))
                 elif ms is not None and _is_fresh_calibrated(h, now):
-                    calibrated_fast.append((ms, u))
+                    calibrated_fast.append(u)
                 else:
                     fast_or_unknown.append(u)
             if calibrated_fast or slow_healthy:
-                calibrated_fast.sort(key=lambda pair: pair[0])
                 slow_healthy.sort(key=lambda pair: pair[0])
-                healthy = [u for _, u in calibrated_fast] + fast_or_unknown + [u for _, u in slow_healthy]
+                healthy = calibrated_fast + fast_or_unknown + [u for _, u in slow_healthy]
     return healthy + sick
 
 

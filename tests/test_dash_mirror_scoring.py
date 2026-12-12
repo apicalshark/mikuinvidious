@@ -142,22 +142,27 @@ class TestMirrorExpectedMs(unittest.TestCase):
 
     def test_calibrated_fast_mirror_outranks_unmeasured_mirrors(self):
         fast = "upos-sz-mirroraliov.bilivideo.com"
+        other_fast = "upos-sz-mirrorcosov.bilivideo.com"
         slow = "cn-sdjn-fx-01-01.bilivideo.com"
         unmeasured = "upos-sz-mirrorcf1ov.bilivideo.com"
         _note_mirror_calibrated(fast, 40.0)
         _note_mirror_ok(fast, 4 * 1024 * 1024, 1.0)
+        _note_mirror_calibrated(other_fast, 70.0)
+        _note_mirror_ok(other_fast, 4 * 1024 * 1024, 1.0)
         _note_mirror_calibrated(slow, 800.0)
         _note_mirror_ok(slow, 128 * 1024, 1.0)
         ordered = _order_urls_by_health(
             [
                 f"https://{unmeasured}/a.m4s",
                 f"https://{slow}/a.m4s",
+                f"https://{other_fast}/a.m4s",
                 f"https://{fast}/a.m4s",
             ]
         )
         self.assertEqual(
             ordered,
             [
+                f"https://{other_fast}/a.m4s",
                 f"https://{fast}/a.m4s",
                 f"https://{unmeasured}/a.m4s",
                 f"https://{slow}/a.m4s",
