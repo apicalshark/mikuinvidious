@@ -504,12 +504,17 @@ async def _fetch_range_into_cache(
             if conn is None or resp_headers.status_code not in (200, 206):
                 return None
 
-            cr_start, _, cr_total = _parse_content_range_full(
+            cr_start, cr_end, cr_total = _parse_content_range_full(
                 content_range or resp_headers.headers.get("content-range")
             )
-            if resp_headers.status_code == 206 and cr_start is not None and cr_start != start:
-                return None
+            if resp_headers.status_code == 206:
+                if cr_start is not None and cr_start != start:
+                    return None
+                if cr_end is not None and cr_end < end:
+                    return None
             if resp_headers.status_code == 200 and start != 0:
+                return None
+            if cr_total is not None and cr_total <= end:
                 return None
 
             buf = bytearray()

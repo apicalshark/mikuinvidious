@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import struct
 import time
@@ -570,12 +571,136 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
                 verified_safe_urls={url1, url2},
                 hedge_delay=0.02,
             )
-            self.assertIs(conn, c1)
-            self.assertEqual(used, url1)
+            self.assertIs(conn, c2)
+            self.assertEqual(used, url2)
             self.assertEqual(resp.status_code, 206)
             if dash_stream._discard_close_tasks:
                 await asyncio.gather(*list(dash_stream._discard_close_tasks), return_exceptions=True)
-            self.assertTrue(c2.closed)
+            self.assertTrue(c1.closed)
+            await conn.close()
+
+    async def test_race_cancellation_at_yield_does_not_recancel_transferred_loser(self):
+        url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
+        url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
+        cancel_count = 0
+        teardown_completed = False
+        winner_conn = _FakeConn([b"ok"])
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            nonlocal cancel_count, teardown_completed
+            if url == url1:
+                try:
+                    await asyncio.sleep(5.0)
+                except asyncio.CancelledError:
+                    cancel_count += 1
+                    try:
+                        await asyncio.sleep(0.03)
+                        teardown_completed = True
+                    except asyncio.CancelledError:
+                        cancel_count += 1
+                        raise
+                    raise
+            return winner_conn, _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+
+        real_schedule = dash_stream._schedule_cancel_and_close_dash_tasks
+        race_task: asyncio.Task | None = None
+
+        def schedule_then_cancel_race(tasks):
+            real_schedule(tasks)
+            assert race_task is not None
+            race_task.cancel()
+
+        with (
+            patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+            patch.object(dash_stream, "_schedule_cancel_and_close_dash_tasks", side_effect=schedule_then_cancel_race),
+        ):
+            race_task = asyncio.create_task(
+                dash_stream._race_dash_pair(
+                    url1,
+                    url2,
+                    {"range": "bytes=0-1"},
+                    "",
+                    timeout=1.0,
+                    hedge_delay=0.02,
+                )
+            )
+            with self.assertRaises(asyncio.CancelledError):
+                await race_task
+            if dash_stream._discard_close_tasks:
+                await asyncio.gather(*list(dash_stream._discard_close_tasks), return_exceptions=True)
+            self.assertEqual(cancel_count, 1)
+            self.assertTrue(teardown_completed)
+            self.assertTrue(winner_conn.closed)
+
+    async def test_speculative_hedge_eof_416_does_not_skip_ordered_fallback(self):
+        url_a = "https://upos-sz-mirrorcos.bilivideo.com/a.m4s"
+        url_b = "https://upos-sz-mirrorcoso1.bilivideo.com/a.m4s"
+        url_c = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
+        c_conn = _FakeConn()
+        b_conn = _FakeConn([b"ok"])
+        called: list[str] = []
+
+        async def fake_attempt_b_ok(url, headers, proxy_url, timeout=None):
+            called.append(url)
+            if url == url_a:
+                await asyncio.sleep(0.06)
+                raise TimeoutError("primary timed out")
+            if url == url_c:
+                return c_conn, _fake_resp(416, {"content-range": "bytes */100"})
+            return b_conn, _fake_resp(206, {"content-length": "2", "content-range": "bytes 100-101/200"})
+
+        with (
+            patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt_b_ok),
+            patch.object(dash_stream, "_order_urls_by_health", side_effect=lambda u: list(u)),
+            patch.object(dash_stream, "_note_mirror_bad"),
+        ):
+            conn, resp, used, _, _ = await dash_stream._fetch_dash_track(
+                [url_a, url_b, url_c],
+                {"range": "bytes=100-101"},
+                "",
+                "test",
+                attempt_timeout=0.08,
+                mirror_budget=0.04,
+                verified_safe_urls={url_a, url_b, url_c},
+                hedge_delay=0.01,
+            )
+            self.assertIs(conn, b_conn)
+            self.assertEqual(used, url_b)
+            self.assertEqual(resp.status_code, 206)
+            self.assertEqual(called, [url_a, url_c, url_b])
+            if dash_stream._discard_close_tasks:
+                await asyncio.gather(*list(dash_stream._discard_close_tasks), return_exceptions=True)
+            self.assertTrue(c_conn.closed)
+            await conn.close()
+
+        c_conn2 = _FakeConn()
+
+        async def fake_attempt_b_fails(url, headers, proxy_url, timeout=None):
+            if url == url_a:
+                await asyncio.sleep(0.06)
+                raise TimeoutError("primary timed out")
+            if url == url_c:
+                return c_conn2, _fake_resp(416, {"content-range": "bytes */100"})
+            return _FakeConn(), _fake_resp(404, {})
+
+        with (
+            patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt_b_fails),
+            patch.object(dash_stream, "_order_urls_by_health", side_effect=lambda u: list(u)),
+            patch.object(dash_stream, "_note_mirror_bad"),
+        ):
+            conn, resp, used, _, _ = await dash_stream._fetch_dash_track(
+                [url_a, url_b, url_c],
+                {"range": "bytes=100-101"},
+                "",
+                "test",
+                attempt_timeout=0.08,
+                mirror_budget=0.04,
+                verified_safe_urls={url_a, url_b, url_c},
+                hedge_delay=0.01,
+            )
+            self.assertIs(conn, c_conn2)
+            self.assertEqual(used, url_c)
+            self.assertEqual(resp.status_code, 416)
             await conn.close()
 
     async def test_failed_speculative_hedge_preserves_skipped_next_mirror_fallback(self):
@@ -1097,6 +1222,8 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
         sem = dash_warmup._get_warmup_semaphore()
         before_value = sem._value
 
+        task: asyncio.Task | None = None
+        close_waiter: asyncio.Task | None = None
         try:
             with (
                 patch.object(dash_stream, "_filter_eager_safe_dash_urls", AsyncMock(return_value=([url], {url}))),
@@ -1108,11 +1235,58 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
                 ),
             ):
                 task = asyncio.create_task(dash_warmup._fetch_range_into_cache(tk, track, 0, 9, allow_wait=True))
-                await close_started.wait()
+                close_waiter = asyncio.create_task(close_started.wait())
+                done, _ = await asyncio.wait({close_waiter, task}, timeout=2.0, return_when=asyncio.FIRST_COMPLETED)
+                self.assertIn(close_waiter, done, "worker exited or timed out before entering conn.close()")
                 task.cancel()
                 with self.assertRaises(asyncio.CancelledError):
                     await task
             self.assertEqual(sem._value, before_value)
             self.assertFalse(dash_warmup.dash_warmup_cache.is_cached_or_pending(tk, 0, 9))
         finally:
+            for pending_task in (close_waiter, task):
+                if pending_task is not None and not pending_task.done():
+                    pending_task.cancel()
+                    with contextlib.suppress(BaseException):
+                        await pending_task
             dash_warmup.dash_warmup_cache.invalidate_video("BV1semleak", 0)
+
+    async def test_warmup_rejects_short_or_oob_206_content_range(self):
+        tk = ("BV1badcr", 0, "video", 80, 7)
+        url = "https://upos-sz-mirroraliov.bilivideo.com/v80.m4s"
+        track = {"id": 80, "codecid": 7, "baseUrl": url}
+
+        try:
+            for bad_cr in ("bytes 100-104/105", "bytes 100-109/105"):
+                conn = _FakeConn([b"0123456789"])
+                resp = _fake_resp(206, {"content-length": "10", "content-range": bad_cr})
+                with (
+                    patch.object(dash_stream, "_filter_eager_safe_dash_urls", AsyncMock(return_value=([url], {url}))),
+                    patch.object(dash_warmup, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                    patch.object(
+                        dash_stream,
+                        "_fetch_dash_track",
+                        AsyncMock(return_value=(conn, resp, url, "10", bad_cr)),
+                    ),
+                ):
+                    result = await dash_warmup._fetch_range_into_cache(tk, track, 100, 109, allow_wait=True)
+                    self.assertIsNone(result)
+                    self.assertIsNone(dash_warmup.dash_warmup_cache.get(tk, 100, 109))
+
+            ok_cr = "bytes 100-200/1000"
+            ok_conn = _FakeConn([b"ABCDEFGHIJ" + b"X" * 91])
+            ok_resp = _fake_resp(206, {"content-length": "101", "content-range": ok_cr})
+            with (
+                patch.object(dash_stream, "_filter_eager_safe_dash_urls", AsyncMock(return_value=([url], {url}))),
+                patch.object(dash_warmup, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(
+                    dash_stream,
+                    "_fetch_dash_track",
+                    AsyncMock(return_value=(ok_conn, ok_resp, url, "101", ok_cr)),
+                ),
+            ):
+                result = await dash_warmup._fetch_range_into_cache(tk, track, 100, 109, allow_wait=True)
+                self.assertEqual(result, b"ABCDEFGHIJ")
+                self.assertEqual(dash_warmup.dash_warmup_cache.get(tk, 100, 109), (b"ABCDEFGHIJ", 1000))
+        finally:
+            dash_warmup.dash_warmup_cache.invalidate_video("BV1badcr", 0)
