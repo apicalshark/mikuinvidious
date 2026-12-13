@@ -12,6 +12,7 @@ from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.url_signing import sign_dash_track_url, verify_dash_manifest_sig
 from miku.dash.common import _is_valid_vid
 from miku.dash.fetch import _load_dash_data, _normalize_track_urls, _refresh_dash_data
+from miku.dash.warmup import dash_warmup_cache, schedule_dash_warmup
 from miku.state import app
 
 
@@ -234,6 +235,7 @@ async def _video_dash_manifest_impl(vid, idx):
                 try:
                     dash_data = await _refresh_dash_data(vid, idx)
                     if dash_data:
+                        dash_warmup_cache.invalidate_video(vid, idx)
                         _manifest_fresh_at[key] = time.monotonic()
                         _manifest_failed_at.pop(key, None)
                     else:
@@ -253,6 +255,7 @@ async def _video_dash_manifest_impl(vid, idx):
     )
     if not mpd_content:
         return Response("Not Found", status=404)
+    schedule_dash_warmup(vid, idx, dash_data, audio_only=audio_only, preferred_codec=preferred_codec)
     return Response(mpd_content, content_type="application/dash+xml")
 
 

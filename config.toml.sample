@@ -144,6 +144,20 @@ cdn_region = 'overseas_hk_tw'
 # Only allowed Bilibili CDN domains (e.g. *.bilivideo.com, *.akamaized.net) are accepted.
 # custom_cdn_mirrors = ['upos-sz-mirroraliov.bilivideo.com']
 
+# Delay in milliseconds before launching a hedged request to a second CDN mirror on cold DASH playback opens.
+# Set to 0 to disable hedged opens (also DASH_HEDGE_DELAY_MS env).
+hedge_delay_ms = 350
+
+# Number of overlapping trailing bytes verified when failing over mid-body to another CDN mirror.
+# Set to 0 to disable overlap verification (also DASH_OVERLAP_VERIFY_BYTES env).
+overlap_verify_bytes = 16384
+
+# Pre-warm init+sidx headers and the first media segment in RAM when an MPD manifest is generated
+# (also DASH_WARMUP_ENABLED, DASH_WARMUP_CACHE_MB, DASH_WARMUP_MAX_CONCURRENT envs).
+warmup_enabled = true
+warmup_cache_mb = 32
+warmup_max_concurrent = 4
+
 [display]
 # The default theme for new visitors. Currently only 'modern' is officially supported.
 default_theme = 'modern'

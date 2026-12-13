@@ -69,6 +69,11 @@ DASH CDN mirror synthesis and regional selection.
 | :--- | :--- | :--- | :--- |
 | `cdn_region` | `DASH_CDN_REGION` | `overseas_hk_tw` | Pool-diverse regional mirror preset for `.bilivideo.{com,cn}` DASH host-rewriting (never synthesizes `akamaized.net`): `overseas_hk_tw`, `overseas`, `hk_tw`, `mainland`, `auto` (self-calibrating background pool prober in `probe.py` + passive EWMA throughput/latency), or `none` (disable synthesis). |
 | `custom_cdn_mirrors` | `DASH_CUSTOM_CDN_MIRRORS` | `[]` | Optional list of allowed Bilibili CDN hostnames prepended to Tier 1 (TOML array in `config.toml`, comma-separated string in env). Non-allowlisted domains are ignored. |
+| `hedge_delay_ms` | `DASH_HEDGE_DELAY_MS` | `350` | Milliseconds to wait before launching a hedged request to a second CDN mirror on cold DASH playback opens. Set to `0` to disable hedged opens. |
+| `overlap_verify_bytes` | `DASH_OVERLAP_VERIFY_BYTES` | `16384` | Trailing bytes overlapped and verified byte-for-byte when failing over mid-body to another CDN mirror. Set to `0` to disable overlap verification. |
+| `warmup_enabled` | `DASH_WARMUP_ENABLED` | `true` | Enable bounded in-memory pre-warming of `init+sidx` headers and the first media segment when serving a DASH MPD manifest. |
+| `warmup_cache_mb` | `DASH_WARMUP_CACHE_MB` | `32` | Maximum in-memory LRU budget (in MiB) for the DASH startup warmup cache. Set to `0` to disable caching. |
+| `warmup_max_concurrent` | `DASH_WARMUP_MAX_CONCURRENT` | `4` | Maximum concurrent background warmup/prefetch upstream fetches (clamped to `1..16`). |
 
 ---
 

@@ -158,6 +158,11 @@ def get_default_config() -> dict[str, Any]:
             "custom_cdn_mirrors": [
                 h.strip() for h in os.environ.get("DASH_CUSTOM_CDN_MIRRORS", "").split(",") if h.strip()
             ],
+            "hedge_delay_ms": _int_env("DASH_HEDGE_DELAY_MS", 350),
+            "overlap_verify_bytes": _int_env("DASH_OVERLAP_VERIFY_BYTES", 16384),
+            "warmup_enabled": os.environ.get("DASH_WARMUP_ENABLED", "true").strip().lower() == "true",
+            "warmup_cache_mb": _int_env("DASH_WARMUP_CACHE_MB", 32),
+            "warmup_max_concurrent": _int_env("DASH_WARMUP_MAX_CONCURRENT", 4),
         },
         "credential": {
             "use_cred": os.environ.get("USE_CRED", "false").lower() == "true",
@@ -285,6 +290,19 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
         conf["proxy"]["media_proxy_url"] = os.environ["MEDIA_PROXY_URL"].strip() or None
     if "MEDIA_DIRECT" in os.environ:
         conf["proxy"]["media_direct"] = os.environ["MEDIA_DIRECT"].strip().lower() == "true"
+
+    if not isinstance(conf.get("dash"), dict):
+        conf["dash"] = {}
+    if "DASH_HEDGE_DELAY_MS" in os.environ:
+        conf["dash"]["hedge_delay_ms"] = _int_env("DASH_HEDGE_DELAY_MS", 350)
+    if "DASH_OVERLAP_VERIFY_BYTES" in os.environ:
+        conf["dash"]["overlap_verify_bytes"] = _int_env("DASH_OVERLAP_VERIFY_BYTES", 16384)
+    if "DASH_WARMUP_ENABLED" in os.environ:
+        conf["dash"]["warmup_enabled"] = os.environ["DASH_WARMUP_ENABLED"].strip().lower() == "true"
+    if "DASH_WARMUP_CACHE_MB" in os.environ:
+        conf["dash"]["warmup_cache_mb"] = _int_env("DASH_WARMUP_CACHE_MB", 32)
+    if "DASH_WARMUP_MAX_CONCURRENT" in os.environ:
+        conf["dash"]["warmup_max_concurrent"] = _int_env("DASH_WARMUP_MAX_CONCURRENT", 4)
 
     # Initialize locale allowlist
     from miku.ui.i18n import set_supported_locales

@@ -16,6 +16,7 @@ import miku.dash.fetch as dash_fetch
 import miku.dash.mpd as dash_mpd
 import miku.dash.probe as dash_probe
 import miku.dash.stream as dash_stream
+import miku.dash.warmup as dash_warmup
 from miku.dash.common import (
     dash_proxy_bp,
 )
@@ -49,6 +50,7 @@ __all__ = [
     "dash_probe",
     "dash_proxy_bp",
     "dash_stream",
+    "dash_warmup",
     "extract_download_options",
     "fetch_durl_supported_src",
     "generate_vod_mpd",
