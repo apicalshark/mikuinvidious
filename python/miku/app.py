@@ -65,6 +65,7 @@ async def shutdown_cleanup():
     from miku.core import dns_cache
     from miku.dash.download_job import shutdown_download_jobs
     from miku.dash.stream import playback_pool
+    from miku.dash.warmup import dash_warmup_cache
     from miku.media.image_cache import image_cache
     from miku.media.proxy import close_pic_proxy
 
@@ -72,6 +73,7 @@ async def shutdown_cleanup():
         ("close_pic_proxy", close_pic_proxy),
         ("close_global_client", close_global_client),
         ("close_bili_client", close_bili_client),
+        ("dash_warmup_cache.close", dash_warmup_cache.close),
         ("playback_pool.close_all", playback_pool.close_all),
         ("shutdown_download_jobs", shutdown_download_jobs),
         ("image_cache.close", image_cache.close),

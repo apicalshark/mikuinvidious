@@ -79,7 +79,8 @@ npm run build:i18n
   - `fetch.py`: Playurl retrieval, Redis caching, signature freshness.
   - `mpd.py`: Dynamic ISO/IEC 23009-1 MPD manifest generation.
   - `probe.py`: Self-calibrating background pool prober when `cdn_region = "auto"`.
-  - `stream.py`: HTTP Range track proxying (`Network.get_media_proxy()`), multi-mirror failover, watchdog.
+  - `stream.py`: HTTP Range track proxying (`Network.get_media_proxy()`), hedged opens, overlap-verified multi-mirror failover, watchdog.
+  - `warmup.py`: Bounded in-memory `init+sidx` & first-segment startup pre-warming cache and opportunistic next-segment prefetch.
   - `download_track.py`: Segmented downloading, adaptive pacing, ffmpeg muxing.
   - `download_job.py`: Background job registry, queue concurrency, REST API.
 - `python/miku/media/`: Progressive media & HLS backup proxy (`proxy.py`), live FLV raw-socket buffering & `gotcha` failover (`live_manager.py`, `stream.py`), danmaku (`danmaku.py`), image cache (`image_cache.py`), transformers (`transformers.py`), and resolvers (`b23_resolver.py`, `nyaa.py`, `extra.py`, `res.py`, `refresher.py`).

@@ -1490,7 +1490,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
 
         class TailConn:
             async def iter_chunks(self):
-                yield b"B" * 50
+                yield (b"A" * 50) + (b"B" * 50)
 
             async def close(self):
                 pass
@@ -1515,7 +1515,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 )
             return TailConn(), SimpleNamespace(
                 status_code=206,
-                headers={"content-length": "50", "content-range": "bytes 50-99/1000"},
+                headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
             )
 
         try:
@@ -1633,6 +1633,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
                 patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
                 patch.object(dash_stream.playback_pool, "give", AsyncMock()),
+                patch.object(dash_stream, "_get_dash_overlap_verify_bytes", return_value=0),
             ):
                 async with app.test_request_context(
                     "/proxy/dash/BV1tG4y1R79c/0/video/16/12",

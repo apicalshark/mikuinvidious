@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, quote, urlparse, urlunparse
 from quart import Blueprint
 
 from miku import state as shared
+from miku.core.config import parse_bool
 from miku.core.dns_cache import is_allowed_url_host, is_safe_public_url
 from miku.media.stream import CdnConnectError, CdnProtocolError, CdnTimeoutError
 from miku.services.credential import apply_cdn_cred_headers
@@ -71,6 +72,14 @@ _SAME_MIRROR_MAX_RESUMES = 2
 # playback and downloads; both resume byte-exact, so tripping early only
 # costs a handshake.
 DASH_BODY_IDLE_TIMEOUT = 5.0
+
+DASH_HEDGE_DELAY_SEC = 0.35
+DASH_OVERLAP_VERIFY_BYTES = 16 * 1024
+DASH_WARMUP_CACHE_MAX_BYTES = 32 * 1024 * 1024
+DASH_WARMUP_TTL_SEC = 120.0
+DASH_WARMUP_MAX_HEADER_BYTES = 64 * 1024
+DASH_WARMUP_MAX_SEGMENT_BYTES = 4 * 1024 * 1024
+DASH_WARMUP_MAX_CONCURRENT = 4
 
 # Anti-abuse bounds for the DASH playback proxy (/proxy/dash/...).
 # Every representation in generate_vod_mpd uses SegmentBase (indexRange +
@@ -411,10 +420,53 @@ def _validated_custom_cdn_mirrors(raw) -> tuple[str, ...]:
     return tuple(hosts)
 
 
-def _get_dash_cdn_region() -> str:
+def _get_dash_conf() -> dict:
     dash_conf = appconf.get("dash") if isinstance(appconf, dict) else None
-    dash_conf = dash_conf if isinstance(dash_conf, dict) else {}
-    return _normalize_cdn_region(dash_conf.get("cdn_region"))
+    return dash_conf if isinstance(dash_conf, dict) else {}
+
+
+def _get_dash_cdn_region() -> str:
+    return _normalize_cdn_region(_get_dash_conf().get("cdn_region"))
+
+
+def _get_dash_hedge_delay() -> float:
+    raw = _get_dash_conf().get("hedge_delay_ms", int(DASH_HEDGE_DELAY_SEC * 1000))
+    try:
+        ms = int(raw)
+    except TypeError, ValueError, OverflowError:
+        return DASH_HEDGE_DELAY_SEC
+    return max(0, min(ms, 60_000)) / 1000.0
+
+
+def _get_dash_overlap_verify_bytes() -> int:
+    raw = _get_dash_conf().get("overlap_verify_bytes", DASH_OVERLAP_VERIFY_BYTES)
+    try:
+        n = int(raw)
+    except TypeError, ValueError, OverflowError:
+        return DASH_OVERLAP_VERIFY_BYTES
+    return max(0, min(n, 256 * 1024))
+
+
+def _get_dash_warmup_enabled() -> bool:
+    return parse_bool(_get_dash_conf().get("warmup_enabled"), True)
+
+
+def _get_dash_warmup_cache_bytes() -> int:
+    raw = _get_dash_conf().get("warmup_cache_mb", DASH_WARMUP_CACHE_MAX_BYTES // (1024 * 1024))
+    try:
+        mb = int(raw)
+    except TypeError, ValueError, OverflowError:
+        return DASH_WARMUP_CACHE_MAX_BYTES
+    return max(mb, 0) * 1024 * 1024
+
+
+def _get_dash_warmup_max_concurrent() -> int:
+    raw = _get_dash_conf().get("warmup_max_concurrent", DASH_WARMUP_MAX_CONCURRENT)
+    try:
+        limit = int(raw)
+    except TypeError, ValueError, OverflowError:
+        return DASH_WARMUP_MAX_CONCURRENT
+    return max(1, min(limit, 16))
 
 
 def _get_dash_cdn_tiers() -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -725,6 +777,25 @@ def _shift_dash_range(orig_range: str | None, yielded: int) -> str | None:
     if end_raw and new_start > int(end_raw):
         return None
     return f"bytes={new_start}-{end_raw}"
+
+
+def _shift_dash_range_with_overlap(
+    orig_range: str | None, yielded: int, overlap: int
+) -> tuple[str | None, int]:
+    if not yielded:
+        return None, 0
+    clamped_overlap = max(0, min(overlap, yielded))
+    m = re.match(r"bytes=(\d+)-(\d*)$", (orig_range or "").strip())
+    if not m:
+        req_start = yielded - clamped_overlap
+        return f"bytes={req_start}-", clamped_overlap
+    new_start = int(m.group(1)) + yielded
+    end_raw = m.group(2)
+    if end_raw and new_start > int(end_raw):
+        return None, 0
+    actual_overlap = min(clamped_overlap, new_start)
+    req_start = new_start - actual_overlap
+    return f"bytes={req_start}-{end_raw}", actual_overlap
 
 
 def _expected_resume_start(orig_range: str | None, yielded: int) -> int | None:
