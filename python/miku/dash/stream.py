@@ -609,15 +609,26 @@ async def _read_and_verify_overlap(
     if need_overlap <= 0:
         return True, b"", None
     skip_left = max(int(pre_skip or 0), 0)
+    overall_budget = max(timeout, min(15.0, timeout + skip_left / (DASH_BODY_FLOOR_KBPS * 1024)))
+    started = time.monotonic()
+    deadline = started + overall_budget
+    total_read = 0
     overlap_buf = bytearray()
     leftover = b""
     iterator = conn.iter_chunks()
     try:
         while len(overlap_buf) < need_overlap:
-            async with asyncio.timeout(timeout):
+            remaining_overall = deadline - time.monotonic()
+            if remaining_overall <= 0:
+                return False, b"", None
+            async with asyncio.timeout(min(timeout, remaining_overall)):
                 chunk = await iterator.__anext__()
             if not chunk:
                 continue
+            total_read += len(chunk)
+            elapsed = time.monotonic() - started
+            if elapsed > DASH_BODY_GRACE and total_read / elapsed < DASH_BODY_FLOOR_KBPS * 1024:
+                return False, b"", None
             if skip_left > 0:
                 if len(chunk) <= skip_left:
                     skip_left -= len(chunk)
@@ -747,7 +758,13 @@ async def _failover_dash_conn(
                             overlap_len = min(len(verify_tail), skip)
                             pre_skip = skip - overlap_len
                             want_tail = verify_tail[-overlap_len:]
-                            ok, leftover, it = await _read_and_verify_overlap(conn, pre_skip, want_tail, verify_timeout)
+                            try:
+                                ok, leftover, it = await _read_and_verify_overlap(
+                                    conn, pre_skip, want_tail, verify_timeout
+                                )
+                            except BaseException:
+                                await _quiet_close(conn)
+                                raise
                             if not ok:
                                 _take(used)
                                 _note_mirror_bad(used_host)
@@ -775,9 +792,6 @@ async def _failover_dash_conn(
                     await _quiet_close(conn)
                     last_error = RuntimeError(f"resume overlap too large ({skip} bytes) on {used}")
                     continue
-                if start == expected and verify_tail:
-                    _take(used)
-                    return conn, used, resp_headers
                 print(
                     f"[DashProxy] {label} {used_host} resume mismatch "
                     f"(want start={expected}, got status={status} "
@@ -814,7 +828,13 @@ async def _failover_dash_conn(
                         overlap_len = min(len(verify_tail), expected)
                         pre_skip = expected - overlap_len
                         want_tail = verify_tail[-overlap_len:]
-                        ok, leftover, it = await _read_and_verify_overlap(conn, pre_skip, want_tail, verify_timeout)
+                        try:
+                            ok, leftover, it = await _read_and_verify_overlap(
+                                conn, pre_skip, want_tail, verify_timeout
+                            )
+                        except BaseException:
+                            await _quiet_close(conn)
+                            raise
                         if not ok:
                             _take(used)
                             _note_mirror_bad(used_host)
@@ -895,7 +915,6 @@ def _pick_hedge_candidate(
     verified_safe_urls: set[str] | None,
 ) -> str | None:
     primary_pool = _dash_host_pool(primary_host)
-    fallback_url: str | None = None
     for cand in remaining_urls:
         if cand in hedged_urls:
             continue
@@ -907,9 +926,7 @@ def _pick_hedge_candidate(
         cand_pool = _dash_host_pool(cand_host)
         if primary_pool and cand_pool and cand_pool != primary_pool:
             return cand
-        if fallback_url is None:
-            fallback_url = cand
-    return fallback_url
+    return None
 
 
 async def _run_dash_attempt_outcome(url: str, headers: dict, proxy_url: str, timeout: float):
@@ -932,6 +949,17 @@ async def _cancel_and_close_dash_tasks(tasks: set[asyncio.Task]) -> None:
     for res in results:
         if isinstance(res, tuple) and len(res) >= 2 and res[1] is not None:
             await _quiet_close(res[1])
+
+
+def _schedule_cancel_and_close_dash_tasks(tasks: set[asyncio.Task]) -> None:
+    if not tasks:
+        return
+    for t in tasks:
+        if not t.done():
+            t.cancel()
+    cleanup = asyncio.get_running_loop().create_task(_cancel_and_close_dash_tasks(set(tasks)))
+    _discard_close_tasks.add(cleanup)
+    cleanup.add_done_callback(_discard_close_tasks.discard)
 
 
 async def _race_dash_pair(
@@ -963,11 +991,11 @@ async def _race_dash_pair(
                 outcomes.append(outcome)
 
         if winner is not None:
-            for extra in outcomes:
-                if extra[1] is not None:
-                    await _quiet_close(extra[1])
-            await _cancel_and_close_dash_tasks(pending)
-            return [winner], True
+            if pending:
+                _schedule_cancel_and_close_dash_tasks(pending)
+                await asyncio.sleep(0)
+            outcomes.append(winner)
+            return outcomes, True
 
         if pending:
             more_done, _ = await asyncio.wait(pending)
@@ -1056,10 +1084,11 @@ async def _fetch_dash_track(
                     conn = resp_headers = None
 
         outcomes: list[tuple] = []
+        hedge_url = None
+        hedge_started = False
         if conn is not None:
             outcomes = [(url, conn, resp_headers, None, 0.0)]
         else:
-            hedge_url = None
             if hedge_delay > 0 and not hedged_used:
                 hedge_url = _pick_hedge_candidate(
                     urls[index + 1 :],
@@ -1069,7 +1098,6 @@ async def _fetch_dash_track(
                     verified_safe_urls,
                 )
             if hedge_url is not None:
-                hedged_used = True
                 outcomes, hedge_started = await _race_dash_pair(
                     url,
                     hedge_url,
@@ -1079,96 +1107,139 @@ async def _fetch_dash_track(
                     hedge_delay=hedge_delay,
                 )
                 if hedge_started:
+                    hedged_used = True
                     hedged_urls.add(hedge_url)
                     tried += 1
             else:
                 outcomes = [await _run_dash_attempt_outcome(url, headers, proxy_url, handshake_timeout)]
 
-        for cand_url, cand_conn, cand_resp, cand_exc, fresh_handshake_ms in outcomes:
-            cand_host = urlparse(cand_url).hostname or cand_url
-            if cand_exc is not None:
-                if isinstance(cand_exc, TimeoutError):
-                    last_error = cand_exc if str(cand_exc) else TimeoutError(f"{cand_host} stalled")
-                    _note_mirror_bad(urlparse(cand_url).hostname or "")
+        has_usable_outcome = any(o[3] is None and _is_usable_dash_response(o[2], headers) for o in outcomes)
+        ticket_was_refreshed = ticket_refreshed
+        prev_403_hosts = set(seen_403_hosts) if hedge_started else None
+        prev_rewrite_403_pools = set(rewrite_403_pools) if hedge_started else None
+        hedge_got_forbidden = False
+        unclaimed_conns = {out_idx: o[1] for out_idx, o in enumerate(outcomes) if o[1] is not None}
+        try:
+            for out_idx, (cand_url, cand_conn, cand_resp, cand_exc, fresh_handshake_ms) in enumerate(outcomes):
+                cand_host = urlparse(cand_url).hostname or cand_url
+                if cand_exc is not None:
+                    if isinstance(cand_exc, TimeoutError):
+                        last_error = cand_exc if str(cand_exc) else TimeoutError(f"{cand_host} stalled")
+                        _note_mirror_bad(urlparse(cand_url).hostname or "")
+                        if failed_urls is not None:
+                            failed_urls.add(cand_url)
+                        print(f"[DashProxy] {label} {cand_host} stalled, trying next mirror")
+                    else:
+                        last_error = cand_exc
+                        _note_mirror_bad(urlparse(cand_url).hostname or "")
+                        if failed_urls is not None:
+                            failed_urls.add(cand_url)
+                        print(f"[DashProxy] {label} {cand_host} failed ({cand_exc}), trying next mirror")
+                    continue
+                if cand_resp.status_code in [403, 412, 514, 567, 959]:
+                    unclaimed_conns.pop(out_idx, None)
+                    await cand_conn.close()
+                    forbidden_seen = True
+                    if hedge_started and cand_url == hedge_url:
+                        hedge_got_forbidden = True
                     if failed_urls is not None:
                         failed_urls.add(cand_url)
-                    print(f"[DashProxy] {label} {cand_host} stalled, trying next mirror")
+                    if cand_resp.status_code == 403:
+                        seen_403_hosts.add(cand_host)
+                        if upstream_urls is not None and cand_url not in upstream_urls:
+                            pool = _dash_host_pool(cand_host)
+                            if pool and pool != "akamai":
+                                rewrite_403_pools.add(pool)
+                    elif cand_resp.status_code in (514, 959):
+                        _note_mirror_bad(cand_host, cooldown=300.0)
+                    last_error = RuntimeError(f"CDN returned {cand_resp.status_code}")
+                    if not ticket_refreshed and not has_usable_outcome:
+                        headers = await _refresh_dash_ticket(headers)
+                        ticket_refreshed = True
+                    print(f"[DashProxy] {label} {cand_host} -> {cand_resp.status_code}, trying next mirror")
+                    continue
+                if cand_resp.status_code == 416:
+                    total = _parse_416_total(cand_resp.headers.get("content-range"))
+                    if not has_usable_outcome and want is not None and total is not None and want >= total:
+                        unclaimed_conns.pop(out_idx, None)
+                        return cand_conn, cand_resp, cand_url, None, None
+                    if want is not None:
+                        _note_mirror_range_shy(urlparse(cand_url).hostname or "", want)
+                        print(
+                            f"[DashProxy] {label} {cand_host} lacks range at {want} (416, total={total}), trying next mirror"
+                        )
+                    else:
+                        print(f"[DashProxy] {label} {cand_host} -> 416, trying next mirror")
+                    unclaimed_conns.pop(out_idx, None)
+                    await _quiet_close(cand_conn)
+                    if range_shy_urls is not None:
+                        range_shy_urls.add(cand_url)
+                    last_error = RuntimeError(f"CDN returned 416 for {cand_url}")
+                    continue
+                if cand_resp.status_code in (200, 206):
+                    content_length, content_range = _dash_response_lengths(cand_resp)
+                    if content_length is None:
+                        unclaimed_conns.pop(out_idx, None)
+                        await cand_conn.close()
+                        _note_mirror_bad(urlparse(cand_url).hostname or "")
+                        if failed_urls is not None:
+                            failed_urls.add(cand_url)
+                        last_error = RuntimeError("CDN response has no computable length")
+                        print(f"[DashProxy] {label} {cand_host} has no computable length, trying next mirror")
+                        continue
+                    if seen_403_hosts:
+                        if (
+                            upstream_urls is not None
+                            and cand_url in upstream_urls
+                            and cand_host not in seen_403_hosts
+                            and len(rewrite_403_pools) >= _HOST_LOCK_MIN_REWRITE_403
+                        ):
+                            _note_host_locked(cand_url)
+                        for bad_host in seen_403_hosts:
+                            if bad_host != cand_host:
+                                _note_mirror_bad(bad_host)
+                    if fresh_handshake_ms > 0:
+                        _note_mirror_latency(cand_host, fresh_handshake_ms)
+                elif cand_resp.status_code == 304 and (headers.get("if-modified-since") or headers.get("if-none-match")):
+                    content_length, content_range = None, None
                 else:
-                    last_error = cand_exc
-                    _note_mirror_bad(urlparse(cand_url).hostname or "")
-                    if failed_urls is not None:
-                        failed_urls.add(cand_url)
-                    print(f"[DashProxy] {label} {cand_host} failed ({cand_exc}), trying next mirror")
-                continue
-            if cand_resp.status_code in [403, 412, 514, 567, 959]:
-                await cand_conn.close()
-                forbidden_seen = True
-                if failed_urls is not None:
-                    failed_urls.add(cand_url)
-                if cand_resp.status_code == 403:
-                    seen_403_hosts.add(cand_host)
-                    if upstream_urls is not None and cand_url not in upstream_urls:
-                        pool = _dash_host_pool(cand_host)
-                        if pool and pool != "akamai":
-                            rewrite_403_pools.add(pool)
-                elif cand_resp.status_code in (514, 959):
-                    _note_mirror_bad(cand_host, cooldown=300.0)
-                last_error = RuntimeError(f"CDN returned {cand_resp.status_code}")
-                if not ticket_refreshed:
-                    headers = await _refresh_dash_ticket(headers)
-                    ticket_refreshed = True
-                print(f"[DashProxy] {label} {cand_host} -> {cand_resp.status_code}, trying next mirror")
-                continue
-            if cand_resp.status_code == 416:
-                total = _parse_416_total(cand_resp.headers.get("content-range"))
-                if want is not None and total is not None and want >= total:
-                    return cand_conn, cand_resp, cand_url, None, None
-                if want is not None:
-                    _note_mirror_range_shy(urlparse(cand_url).hostname or "", want)
-                    print(
-                        f"[DashProxy] {label} {cand_host} lacks range at {want} (416, total={total}), trying next mirror"
-                    )
-                else:
-                    print(f"[DashProxy] {label} {cand_host} -> 416, trying next mirror")
-                await _quiet_close(cand_conn)
-                if range_shy_urls is not None:
-                    range_shy_urls.add(cand_url)
-                last_error = RuntimeError(f"CDN returned 416 for {cand_url}")
-                continue
-            if cand_resp.status_code in (200, 206):
-                content_length, content_range = _dash_response_lengths(cand_resp)
-                if content_length is None:
+                    unclaimed_conns.pop(out_idx, None)
                     await cand_conn.close()
                     _note_mirror_bad(urlparse(cand_url).hostname or "")
                     if failed_urls is not None:
                         failed_urls.add(cand_url)
-                    last_error = RuntimeError("CDN response has no computable length")
-                    print(f"[DashProxy] {label} {cand_host} has no computable length, trying next mirror")
+                    last_error = RuntimeError(f"CDN returned {cand_resp.status_code}")
+                    print(f"[DashProxy] {label} {cand_host} -> {cand_resp.status_code}, trying next mirror")
                     continue
-                if seen_403_hosts:
-                    if (
-                        upstream_urls is not None
-                        and cand_url in upstream_urls
-                        and cand_host not in seen_403_hosts
-                        and len(rewrite_403_pools) >= _HOST_LOCK_MIN_REWRITE_403
-                    ):
-                        _note_host_locked(cand_url)
-                    for bad_host in seen_403_hosts:
-                        if bad_host != cand_host:
-                            _note_mirror_bad(bad_host)
-                if fresh_handshake_ms > 0:
-                    _note_mirror_latency(cand_host, fresh_handshake_ms)
-            elif cand_resp.status_code == 304 and (headers.get("if-modified-since") or headers.get("if-none-match")):
-                content_length, content_range = None, None
-            else:
-                await cand_conn.close()
-                _note_mirror_bad(urlparse(cand_url).hostname or "")
-                if failed_urls is not None:
-                    failed_urls.add(cand_url)
-                last_error = RuntimeError(f"CDN returned {cand_resp.status_code}")
-                print(f"[DashProxy] {label} {cand_host} -> {cand_resp.status_code}, trying next mirror")
-                continue
-            return cand_conn, cand_resp, cand_url, content_length, content_range
+                unclaimed_conns.pop(out_idx, None)
+                return cand_conn, cand_resp, cand_url, content_length, content_range
+        finally:
+            for leftover_conn in unclaimed_conns.values():
+                await _quiet_close(leftover_conn)
+
+        if (
+            hedge_started
+            and hedge_url is not None
+            and not ticket_was_refreshed
+            and ticket_refreshed
+            and hedge_got_forbidden
+        ):
+            hedge_host = urlparse(hedge_url).hostname or hedge_url
+            hedged_urls.discard(hedge_url)
+            tried = max(tried - 1, 0)
+            if failed_urls is not None:
+                failed_urls.discard(hedge_url)
+            if prev_403_hosts is not None and hedge_host not in prev_403_hosts:
+                seen_403_hosts.discard(hedge_host)
+            hedge_pool = _dash_host_pool(hedge_host)
+            primary_pool = _dash_host_pool(host)
+            if (
+                prev_rewrite_403_pools is not None
+                and hedge_pool
+                and hedge_pool != primary_pool
+                and hedge_pool not in prev_rewrite_403_pools
+            ):
+                rewrite_403_pools.discard(hedge_pool)
     raise _DashUpstreamError(
         f"all mirrors failed for {label}: {last_error}",
         forbidden=forbidden_seen,
@@ -1235,7 +1306,7 @@ async def _retry_proxy_with_fresh_playurl(
     except _DashUpstreamError as exc:
         print(f"[DashProxy] {label} fresh playurl also failed: {exc}")
         return None
-    return fetched, new_urls
+    return fetched, new_urls, track
 
 
 async def _dash_ip_key(req) -> str:
@@ -1333,7 +1404,11 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         if not track:
             return Response("Not Found", status=404)
 
-        if _get_dash_warmup_enabled():
+        has_conditional = any(
+            k.lower() in ("if-none-match", "if-modified-since", "if-range")
+            for k, _ in request.headers.items()
+        )
+        if _get_dash_warmup_enabled() and not has_conditional:
             track_key = (str(vid), int(idx), str(media_type), int(qn), int(cid))
             warm_hit = await dash_warmup_cache.get_or_wait(track_key, parsed_range[0], parsed_range[1])
             if warm_hit is not None:
@@ -1428,7 +1503,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
             )
             if retry is None:
                 return Response("Upstream error", status=502)
-            (conn, resp_headers, used_url, content_length, content_range), urls = retry
+            (conn, resp_headers, used_url, content_length, content_range), urls, track = retry
 
         host = urlparse(used_url).hostname or "-"
         pending = [u for u in urls if u != used_url]

@@ -90,6 +90,32 @@ class TestDashTransportConfig(unittest.TestCase):
             self.assertEqual(conf["warmup_cache_mb"], 16)
             self.assertEqual(conf["warmup_max_concurrent"], 2)
 
+        for truthy in ("yes", "on", "1", "TRUE"):
+            with patch.dict(os.environ, {"DASH_WARMUP_ENABLED": truthy}, clear=False):
+                self.assertTrue(get_default_config()["dash"]["warmup_enabled"])
+                self.assertTrue(load_config("/nonexistent/config.toml")["dash"]["warmup_enabled"])
+
+    def test_dash_int_readers_bound_overflow_and_inf(self):
+        with patch.object(
+            dash_common,
+            "appconf",
+            {
+                "dash": {
+                    "hedge_delay_ms": 10**309,
+                    "overlap_verify_bytes": float("inf"),
+                    "warmup_cache_mb": float("inf"),
+                    "warmup_max_concurrent": float("inf"),
+                }
+            },
+        ):
+            self.assertEqual(dash_common._get_dash_hedge_delay(), 60.0)
+            self.assertEqual(dash_common._get_dash_overlap_verify_bytes(), dash_common.DASH_OVERLAP_VERIFY_BYTES)
+            self.assertEqual(dash_common._get_dash_warmup_cache_bytes(), dash_common.DASH_WARMUP_CACHE_MAX_BYTES)
+            self.assertEqual(dash_common._get_dash_warmup_max_concurrent(), dash_common.DASH_WARMUP_MAX_CONCURRENT)
+
+        with patch.object(dash_common, "appconf", {"dash": {"hedge_delay_ms": float("inf")}}):
+            self.assertEqual(dash_common._get_dash_hedge_delay(), dash_common.DASH_HEDGE_DELAY_SEC)
+
     def test_shift_dash_range_with_overlap(self):
         self.assertEqual(
             dash_common._shift_dash_range_with_overlap("bytes=100-500", 50, 16),
@@ -238,6 +264,151 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             {u_same, u_diff},
         )
         self.assertEqual(picked, u_diff)
+        picked_same_only = dash_stream._pick_hedge_candidate(
+            [u_same],
+            "upos-sz-mirroraliov.bilivideo.com",
+            set(),
+            set(),
+            {u_same},
+        )
+        self.assertIsNone(picked_same_only)
+
+    async def test_hedge_winner_returns_without_blocking_on_slow_loser_close(self):
+        url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
+        url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
+        close_release = asyncio.Event()
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            if url == url1:
+                try:
+                    await asyncio.sleep(5.0)
+                except asyncio.CancelledError:
+                    await close_release.wait()
+                    raise
+            await asyncio.sleep(0.01)
+            return _FakeConn([b"hi"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+
+        with (
+            patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+            patch.object(dash_stream, "_order_urls_by_health", side_effect=lambda u: list(u)),
+        ):
+            started = time.monotonic()
+            conn, _, used, _, _ = await dash_stream._fetch_dash_track(
+                [url1, url2],
+                {"range": "bytes=0-1"},
+                "",
+                "test",
+                verified_safe_urls={url1, url2},
+                hedge_delay=0.02,
+            )
+            elapsed = time.monotonic() - started
+            self.assertEqual(used, url2)
+            self.assertLess(elapsed, 0.5)
+            await conn.close()
+            close_release.set()
+            await asyncio.sleep(0)
+
+    async def test_hedge_preserves_completed_403_and_consumes_hedge_only_when_started(self):
+        url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
+        url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
+        url3 = "https://upos-sz-mirrorhwov.bilivideo.com/a.m4s"
+        called: list[str] = []
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            called.append(url)
+            if url == url1:
+                return _FakeConn(), _fake_resp(403, {})
+            if url == url2:
+                await asyncio.sleep(5.0)
+            await asyncio.sleep(0.01)
+            return _FakeConn([b"ok"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+
+        with (
+            patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+            patch.object(dash_stream, "_order_urls_by_health", side_effect=lambda u: list(u)),
+            patch.object(dash_stream, "_refresh_dash_ticket", AsyncMock(side_effect=lambda h: h)),
+            patch.object(dash_stream, "_note_mirror_bad") as note_bad,
+        ):
+            conn, _, used, _, _ = await dash_stream._fetch_dash_track(
+                [url1, url2, url3],
+                {"range": "bytes=0-1"},
+                "",
+                "test",
+                verified_safe_urls={url1, url2, url3},
+                hedge_delay=0.03,
+            )
+            self.assertEqual(used, url3)
+            self.assertEqual(called, [url1, url2, url3])
+            note_bad.assert_called()
+            await conn.close()
+
+    async def test_raced_403_pair_retries_hedge_with_refreshed_ticket(self):
+        url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
+        url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
+        tickets_seen: list[tuple[str, str | None]] = []
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            tok = headers.get("x-bili-ticket")
+            tickets_seen.append((url, tok))
+            if url == url1:
+                await asyncio.sleep(0.05)
+                return _FakeConn(), _fake_resp(403, {})
+            if tok != "fresh":
+                return _FakeConn(), _fake_resp(403, {})
+            return _FakeConn([b"ok"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+
+        async def fake_refresh(headers):
+            out = dict(headers)
+            out["x-bili-ticket"] = "fresh"
+            return out
+
+        with (
+            patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+            patch.object(dash_stream, "_order_urls_by_health", side_effect=lambda u: list(u)),
+            patch.object(dash_stream, "_refresh_dash_ticket", side_effect=fake_refresh),
+            patch.object(dash_stream, "_note_mirror_bad"),
+        ):
+            conn, _, used, _, _ = await dash_stream._fetch_dash_track(
+                [url1, url2],
+                {"range": "bytes=0-1", "x-bili-ticket": "old"},
+                "",
+                "test",
+                verified_safe_urls={url1, url2},
+                hedge_delay=0.02,
+            )
+            self.assertEqual(used, url2)
+            self.assertIn((url2, "fresh"), tickets_seen)
+            await conn.close()
+
+    async def test_terminal_416_closes_other_raced_connection(self):
+        url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
+        url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
+        c1 = _FakeConn()
+        c2 = _FakeConn()
+
+        async def fake_race(*args, **kwargs):
+            return [
+                (url1, c1, _fake_resp(416, {"content-range": "bytes */100"}), None, 5.0),
+                (url2, c2, _fake_resp(403, {}), None, 6.0),
+            ], True
+
+        with (
+            patch.object(dash_stream, "_race_dash_pair", side_effect=fake_race),
+            patch.object(dash_stream, "_order_urls_by_health", side_effect=lambda u: list(u)),
+        ):
+            conn, resp, used, _, _ = await dash_stream._fetch_dash_track(
+                [url1, url2],
+                {"range": "bytes=100-199"},
+                "",
+                "test",
+                verified_safe_urls={url1, url2},
+                hedge_delay=0.02,
+            )
+            self.assertIs(conn, c1)
+            self.assertEqual(resp.status_code, 416)
+            self.assertEqual(used, url1)
+            self.assertTrue(c2.closed)
+            await conn.close()
 
 
 class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
@@ -341,6 +512,78 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(used, url_ok)
             self.assertEqual(seen_ranges, ["bytes=100-199"])
             await conn.close()
+
+    async def test_overlap_rejects_zero_overlap_and_bounds_trickle_and_closes_on_cancel(self):
+        class _TrickleConn(_FakeConn):
+            async def iter_chunks(self):
+                for _ in range(20):
+                    await asyncio.sleep(0.02)
+                    yield b"x"
+
+        ok, _, _ = await dash_stream._read_and_verify_overlap(_TrickleConn(), 0, b"x" * 16, timeout=0.06)
+        self.assertFalse(ok)
+
+        url_no_overlap = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
+        no_overlap_conn = _FakeConn([b"DATA"])
+
+        async def fake_fetch_no_overlap(candidates, headers, *args, **kwargs):
+            resp = _fake_resp(206, {"content-length": "100", "content-range": "bytes 100-199/200"})
+            return no_overlap_conn, resp, url_no_overlap, "100", "bytes 100-199/200"
+
+        with (
+            patch.object(dash_stream, "_fetch_dash_track", side_effect=fake_fetch_no_overlap),
+            patch.object(dash_stream, "_get_dash_overlap_verify_bytes", return_value=16),
+        ):
+            with self.assertRaises(dash_stream._DashUpstreamError):
+                await dash_stream._failover_dash_conn(
+                    [url_no_overlap],
+                    {"range": "bytes=0-199"},
+                    "",
+                    "test",
+                    "bytes=0-199",
+                    100,
+                    downstream_total=200,
+                    tail=b"0123456789ABCDEF",
+                )
+            self.assertTrue(no_overlap_conn.closed)
+
+        class _BlockingConn(_FakeConn):
+            def __init__(self):
+                super().__init__()
+                self.started = asyncio.Event()
+
+            async def iter_chunks(self):
+                self.started.set()
+                await asyncio.sleep(5.0)
+                yield b"never"
+
+        blocking_conn = _BlockingConn()
+
+        async def fake_fetch_blocking(candidates, headers, *args, **kwargs):
+            resp = _fake_resp(206, {"content-length": "116", "content-range": "bytes 84-199/200"})
+            return blocking_conn, resp, url_no_overlap, "116", "bytes 84-199/200"
+
+        with (
+            patch.object(dash_stream, "_fetch_dash_track", side_effect=fake_fetch_blocking),
+            patch.object(dash_stream, "_get_dash_overlap_verify_bytes", return_value=16),
+        ):
+            task = asyncio.create_task(
+                dash_stream._failover_dash_conn(
+                    [url_no_overlap],
+                    {"range": "bytes=0-199"},
+                    "",
+                    "test",
+                    "bytes=0-199",
+                    100,
+                    downstream_total=200,
+                    tail=b"0123456789ABCDEF",
+                )
+            )
+            await blocking_conn.started.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertTrue(blocking_conn.closed)
 
 
 class TestParseSidx(unittest.TestCase):
@@ -455,6 +698,84 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
 
         audio_only = dash_warmup.select_warmup_tracks(dash_data, audio_only=True)
         self.assertEqual([(t[0], t[1], t[2]) for t in audio_only], [("audio", 30280, 0)])
+
+        uncapped_av1_only = {
+            "dash": {
+                "video": [
+                    {
+                        "id": 120,
+                        "codecid": 13,
+                        "bandwidth": 8000000,
+                        "baseUrl": "https://upos-sz-mirroraliov.bilivideo.com/v120.m4s",
+                        "SegmentBase": {"indexRange": "800-1200"},
+                    },
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "bandwidth": 2500000,
+                        "baseUrl": "https://upos-sz-mirroraliov.bilivideo.com/v80avc.m4s",
+                        "SegmentBase": {"indexRange": "800-1200"},
+                    },
+                ],
+                "audio": [],
+            }
+        }
+        picked = dash_warmup.select_warmup_tracks(uncapped_av1_only, preferred_codec="av1")
+        self.assertEqual([(t[0], t[1], t[2]) for t in picked], [("video", 80, 7)])
+
+    async def test_warmup_queued_pending_not_waited_and_invalidate_retires_pending(self):
+        cache = dash_warmup.DashWarmupCache()
+        tk = ("BV1queue", 0, "video", 80, 7)
+
+        old_token = cache.begin_pending(tk, 0, 9, active=False)
+        self.assertIsNotNone(old_token)
+        started = time.monotonic()
+        self.assertIsNone(await cache.get_or_wait(tk, 0, 9, wait_timeout=1.0))
+        self.assertLess(time.monotonic() - started, 0.2)
+
+        cache.invalidate_video("BV1queue", 0)
+        new_token = cache.begin_pending(tk, 0, 9, active=True)
+        self.assertIsNotNone(new_token)
+        cache.end_pending(tk, 0, 9, token=old_token)
+        self.assertTrue(cache.is_cached_or_pending(tk, 0, 9))
+        cache.end_pending(tk, 0, 9, token=new_token)
+        self.assertFalse(cache.is_cached_or_pending(tk, 0, 9))
+        await cache.close()
+
+    async def test_proxy_dash_bypasses_warmup_on_conditional_request(self):
+        vid = "BV1xx411c7mD"
+        track = {
+            "id": 80,
+            "codecid": 7,
+            "baseUrl": "https://upos-sz-mirroraliov.bilivideo.com/v80.m4s",
+            "SegmentBase": {"indexRange": "800-1200"},
+        }
+        dash_data = {"dash": {"video": [track], "audio": []}}
+        tk = (vid, 0, "video", 80, 7)
+        dash_warmup.dash_warmup_cache.put(tk, 0, 99, b"A" * 100, total_size=1000, max_bytes=1024 * 1024)
+        signed = sign_dash_track_url(vid, 0, "video", 80, 7)
+        sig = signed.split("/")[4]
+        url = track["baseUrl"]
+        fetch_mock = AsyncMock(
+            return_value=(_FakeConn(), _fake_resp(304, {"etag": '"v1"'}), url, None, None)
+        )
+        try:
+            with (
+                patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value=dash_data)),
+                patch.object(dash_stream, "_filter_eager_safe_dash_urls", AsyncMock(return_value=([url], {url}))),
+                patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(dash_stream, "_fetch_dash_track", fetch_mock),
+                patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=True),
+            ):
+                async with app.test_request_context(
+                    signed, headers={"Range": "bytes=10-19", "If-None-Match": '"v1"'}
+                ):
+                    resp = await dash_stream.proxy_dash(vid, 0, "video", 80, 7, sig=sig)
+                    self.assertEqual(resp.status_code, 304)
+                    self.assertIsNone(resp.headers.get("X-Dash-Warmup"))
+                    fetch_mock.assert_awaited_once()
+        finally:
+            dash_warmup.dash_warmup_cache.invalidate_video(vid, 0)
 
     async def test_proxy_dash_serves_warmup_hit_from_ram(self):
         vid = "BV1xx411c7mD"

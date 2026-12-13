@@ -57,6 +57,19 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
+def parse_bool(raw: Any, default: bool = False) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    if raw is None:
+        return default
+    if isinstance(raw, str):
+        val = raw.strip().lower()
+        if not val:
+            return default
+        return val in {"1", "true", "yes", "on"}
+    return bool(raw)
+
+
 def privacy_file_path(conf: dict[str, Any]) -> Path | None:
     privacy_conf = conf.get("privacy") if isinstance(conf.get("privacy"), dict) else {}
     raw = str(privacy_conf.get("custom_file") or "").strip()
@@ -160,7 +173,7 @@ def get_default_config() -> dict[str, Any]:
             ],
             "hedge_delay_ms": _int_env("DASH_HEDGE_DELAY_MS", 350),
             "overlap_verify_bytes": _int_env("DASH_OVERLAP_VERIFY_BYTES", 16384),
-            "warmup_enabled": os.environ.get("DASH_WARMUP_ENABLED", "true").strip().lower() == "true",
+            "warmup_enabled": parse_bool(os.environ.get("DASH_WARMUP_ENABLED"), True),
             "warmup_cache_mb": _int_env("DASH_WARMUP_CACHE_MB", 32),
             "warmup_max_concurrent": _int_env("DASH_WARMUP_MAX_CONCURRENT", 4),
         },
@@ -298,7 +311,7 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
     if "DASH_OVERLAP_VERIFY_BYTES" in os.environ:
         conf["dash"]["overlap_verify_bytes"] = _int_env("DASH_OVERLAP_VERIFY_BYTES", 16384)
     if "DASH_WARMUP_ENABLED" in os.environ:
-        conf["dash"]["warmup_enabled"] = os.environ["DASH_WARMUP_ENABLED"].strip().lower() == "true"
+        conf["dash"]["warmup_enabled"] = parse_bool(os.environ["DASH_WARMUP_ENABLED"], True)
     if "DASH_WARMUP_CACHE_MB" in os.environ:
         conf["dash"]["warmup_cache_mb"] = _int_env("DASH_WARMUP_CACHE_MB", 32)
     if "DASH_WARMUP_MAX_CONCURRENT" in os.environ:

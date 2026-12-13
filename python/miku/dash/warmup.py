@@ -36,6 +36,8 @@ _WARMUP_VIDEO_CODEC_PRIORITIES: dict[str, dict[int, int]] = {
 _WARMUP_MAX_VIDEO_QN = 80
 _WARMUP_SIDX_TABLE_MAX = 256
 _WARMUP_WAIT_TIMEOUT = 1.5
+_WARMUP_ACQUIRE_TIMEOUT = 1.0
+_WARMUP_FILL_TIMEOUT = 12.0
 
 _loop_semaphores: WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]] = WeakKeyDictionary()
 
@@ -173,7 +175,7 @@ def select_warmup_tracks(
                 continue
             qn = _coerce_nonneg_int(track.get("id"))
             cid = _coerce_nonneg_int(track.get("codecid", 0))
-            if qn is None or qn <= 0 or cid is None or _parse_index_range(track) is None:
+            if qn is None or qn <= 0 or qn > _WARMUP_MAX_VIDEO_QN or cid is None or _parse_index_range(track) is None:
                 continue
             bw = _coerce_nonneg_int(track.get("bandwidth", 0)) or 0
             codec_groups.setdefault(cid, []).append((qn, cid, bw, track))
@@ -186,11 +188,7 @@ def select_warmup_tracks(
             codec_groups.items(),
             key=lambda pair: (priority.get(pair[0], 99), pair[0]),
         ):
-            capped = [t for t in tracks if t[0] <= _WARMUP_MAX_VIDEO_QN]
-            if capped:
-                best = max(capped, key=lambda t: (t[0], t[2]))
-            else:
-                best = min(tracks, key=lambda t: (t[0], -t[2]))
+            best = max(tracks, key=lambda t: (t[0], t[2]))
             selected.append(("video", best[0], best[1], best[3]))
             break
 
@@ -222,7 +220,7 @@ class DashWarmupCache:
     def __init__(self) -> None:
         self._entries: OrderedDict[RangeKey, tuple[bytes, int | None, float]] = OrderedDict()
         self._total_bytes: int = 0
-        self._pending: dict[RangeKey, asyncio.Event] = {}
+        self._pending: dict[RangeKey, tuple[asyncio.Event, list[bool]]] = {}
         self._sidx_tables: OrderedDict[TrackKey, tuple[list[tuple[int, int]], float]] = OrderedDict()
         self._tasks: dict[asyncio.Task, tuple[str, int]] = {}
 
@@ -322,17 +320,40 @@ class DashWarmupCache:
                 return True
         return False
 
-    def begin_pending(self, track_key: TrackKey, start: int, end: int) -> asyncio.Event | None:
+    def begin_pending(
+        self,
+        track_key: TrackKey,
+        start: int,
+        end: int,
+        *,
+        active: bool = True,
+    ) -> asyncio.Event | None:
         if self.is_cached_or_pending(track_key, start, end):
             return None
         ev = asyncio.Event()
-        self._pending[(track_key, start, end)] = ev
+        self._pending[(track_key, start, end)] = (ev, [active])
         return ev
 
-    def end_pending(self, track_key: TrackKey, start: int, end: int) -> None:
-        ev = self._pending.pop((track_key, start, end), None)
-        if ev is not None:
-            ev.set()
+    def mark_pending_active(self, track_key: TrackKey, start: int, end: int, token: asyncio.Event) -> None:
+        entry = self._pending.get((track_key, start, end))
+        if entry is not None and entry[0] is token:
+            entry[1][0] = True
+
+    def end_pending(
+        self,
+        track_key: TrackKey,
+        start: int,
+        end: int,
+        *,
+        token: asyncio.Event | None = None,
+    ) -> None:
+        key: RangeKey = (track_key, start, end)
+        entry = self._pending.get(key)
+        if entry is not None and (token is None or entry[0] is token):
+            self._pending.pop(key, None)
+            entry[0].set()
+        elif token is not None:
+            token.set()
 
     async def get_or_wait(
         self,
@@ -347,9 +368,10 @@ class DashWarmupCache:
             return hit
 
         wait_ev: asyncio.Event | None = None
-        for (p_track, p_start, p_end), ev in self._pending.items():
+        for (p_track, p_start, p_end), (ev, active) in self._pending.items():
             if p_track == track_key and p_start <= req_start and req_end <= p_end:
-                wait_ev = ev
+                if active[0]:
+                    wait_ev = ev
                 break
         if wait_ev is None or wait_timeout <= 0:
             return None
@@ -394,6 +416,9 @@ class DashWarmupCache:
             self._total_bytes -= len(data)
         for key in [k for k in self._sidx_tables if k[:2] == target]:
             self._sidx_tables.pop(key, None)
+        for key in [k for k in self._pending if k[0][:2] == target]:
+            ev, _ = self._pending.pop(key)
+            ev.set()
         for task, task_target in list(self._tasks.items()):
             if task_target == target and not task.done():
                 task.cancel()
@@ -406,7 +431,7 @@ class DashWarmupCache:
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._tasks.clear()
-        for ev in list(self._pending.values()):
+        for ev, _ in list(self._pending.values()):
             ev.set()
         self._pending.clear()
         self._entries.clear()
@@ -428,86 +453,90 @@ async def _fetch_range_into_cache(
     expected_len = end - start + 1
     if expected_len <= 0:
         return None
-    if dash_warmup_cache.begin_pending(track_key, start, end) is None:
+    token = dash_warmup_cache.begin_pending(track_key, start, end, active=False)
+    if token is None:
         return None
 
     sem = _get_warmup_semaphore()
     acquired = False
     conn = None
     try:
-        if not allow_wait and sem.locked():
-            return None
-        await sem.acquire()
-        acquired = True
+        async with asyncio.timeout(_WARMUP_FILL_TIMEOUT):
+            if not allow_wait and sem.locked():
+                return None
+            async with asyncio.timeout(_WARMUP_ACQUIRE_TIMEOUT):
+                await sem.acquire()
+            acquired = True
+            dash_warmup_cache.mark_pending_active(track_key, start, end, token)
 
-        from miku.dash.stream import (
-            _dash_candidate_urls,
-            _dash_conn_bankable,
-            _dash_upstream_urls,
-            _fetch_dash_track,
-            _filter_eager_safe_dash_urls,
-            playback_pool,
-        )
+            from miku.dash.stream import (
+                _dash_candidate_urls,
+                _dash_conn_bankable,
+                _dash_upstream_urls,
+                _fetch_dash_track,
+                _filter_eager_safe_dash_urls,
+                playback_pool,
+            )
 
-        upstream_urls = _dash_upstream_urls(track)
-        candidate_urls = _order_urls_by_health(_dash_candidate_urls(track))
-        urls, verified_safe = await _filter_eager_safe_dash_urls(candidate_urls, upstream_urls=upstream_urls)
-        if not urls:
-            return None
+            upstream_urls = _dash_upstream_urls(track)
+            candidate_urls = _order_urls_by_health(_dash_candidate_urls(track))
+            urls, verified_safe = await _filter_eager_safe_dash_urls(candidate_urls, upstream_urls=upstream_urls)
+            if not urls:
+                return None
 
-        headers = await _build_dash_cdn_headers()
-        headers["range"] = f"bytes={start}-{end}"
-        proxy_url = Network.get_media_proxy()
-        label = f"warmup:{track_key[0]}:{track_key[1]} {track_key[2]}/{track_key[3]}/{track_key[4]}"
+            headers = await _build_dash_cdn_headers()
+            headers["range"] = f"bytes={start}-{end}"
+            proxy_url = Network.get_media_proxy()
+            label = f"warmup:{track_key[0]}:{track_key[1]} {track_key[2]}/{track_key[3]}/{track_key[4]}"
 
-        conn, resp_headers, used_url, _, content_range = await _fetch_dash_track(
-            urls,
-            headers,
-            proxy_url,
-            label,
-            attempt_timeout=DASH_PLAYBACK_ATTEMPT_TIMEOUT,
-            reuse_pool=playback_pool,
-            mirror_budget=DASH_PLAYBACK_MIRROR_BUDGET,
-            upstream_urls=upstream_urls,
-            verified_safe_urls=verified_safe,
-            hedge_delay=0.0,
-        )
-        if conn is None or resp_headers.status_code not in (200, 206):
-            return None
+            conn, resp_headers, used_url, _, content_range = await _fetch_dash_track(
+                urls,
+                headers,
+                proxy_url,
+                label,
+                attempt_timeout=DASH_PLAYBACK_ATTEMPT_TIMEOUT,
+                reuse_pool=playback_pool,
+                mirror_budget=DASH_PLAYBACK_MIRROR_BUDGET,
+                upstream_urls=upstream_urls,
+                verified_safe_urls=verified_safe,
+                hedge_delay=0.0,
+            )
+            if conn is None or resp_headers.status_code not in (200, 206):
+                return None
 
-        cr_start, _, cr_total = _parse_content_range_full(
-            content_range or resp_headers.headers.get("content-range")
-        )
-        if resp_headers.status_code == 206 and cr_start is not None and cr_start != start:
-            return None
-        if resp_headers.status_code == 200 and start != 0:
-            return None
+            cr_start, _, cr_total = _parse_content_range_full(
+                content_range or resp_headers.headers.get("content-range")
+            )
+            if resp_headers.status_code == 206 and cr_start is not None and cr_start != start:
+                return None
+            if resp_headers.status_code == 200 and start != 0:
+                return None
 
-        buf = bytearray()
-        chunks = conn.iter_chunks()
-        while len(buf) < expected_len:
-            try:
-                chunk = await asyncio.wait_for(chunks.__anext__(), timeout=DASH_BODY_IDLE_TIMEOUT)
-            except StopAsyncIteration:
-                break
-            if not chunk:
-                continue
-            remaining = expected_len - len(buf)
-            if len(chunk) > remaining:
-                buf.extend(chunk[:remaining])
-                break
-            buf.extend(chunk)
+            buf = bytearray()
+            chunks = conn.iter_chunks()
+            while len(buf) < expected_len:
+                try:
+                    chunk = await asyncio.wait_for(chunks.__anext__(), timeout=DASH_BODY_IDLE_TIMEOUT)
+                except StopAsyncIteration:
+                    break
+                if not chunk:
+                    continue
+                remaining = expected_len - len(buf)
+                if len(chunk) > remaining:
+                    buf.extend(chunk[:remaining])
+                    break
+                buf.extend(chunk)
 
-        if len(buf) != expected_len:
-            return None
+            if len(buf) != expected_len:
+                return None
 
-        if _dash_conn_bankable(conn, resp_headers, len(buf)):
-            await playback_pool.give(used_url, proxy_url, conn)
-            conn = None
+            if _dash_conn_bankable(conn, resp_headers, len(buf)):
+                await playback_pool.give(used_url, proxy_url, conn)
+                conn = None
 
-        payload = bytes(buf)
-        dash_warmup_cache.put(track_key, start, end, payload, total_size=cr_total)
-        return payload
+            payload = bytes(buf)
+            dash_warmup_cache.put(track_key, start, end, payload, total_size=cr_total)
+            return payload
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -518,7 +547,7 @@ async def _fetch_range_into_cache(
                 await conn.close()
         if acquired:
             sem.release()
-        dash_warmup_cache.end_pending(track_key, start, end)
+        dash_warmup_cache.end_pending(track_key, start, end, token=token)
 
 
 async def _warmup_track_worker(track_key: TrackKey, track: dict) -> None:

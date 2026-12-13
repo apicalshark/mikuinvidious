@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, quote, urlparse, urlunparse
 from quart import Blueprint
 
 from miku import state as shared
+from miku.core.config import parse_bool
 from miku.core.dns_cache import is_allowed_url_host, is_safe_public_url
 from miku.media.stream import CdnConnectError, CdnProtocolError, CdnTimeoutError
 from miku.services.credential import apply_cdn_cred_headers
@@ -432,34 +433,29 @@ def _get_dash_hedge_delay() -> float:
     raw = _get_dash_conf().get("hedge_delay_ms", int(DASH_HEDGE_DELAY_SEC * 1000))
     try:
         ms = int(raw)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return DASH_HEDGE_DELAY_SEC
-    return max(ms, 0) / 1000.0
+    return max(0, min(ms, 60_000)) / 1000.0
 
 
 def _get_dash_overlap_verify_bytes() -> int:
     raw = _get_dash_conf().get("overlap_verify_bytes", DASH_OVERLAP_VERIFY_BYTES)
     try:
         n = int(raw)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return DASH_OVERLAP_VERIFY_BYTES
     return max(0, min(n, 256 * 1024))
 
 
 def _get_dash_warmup_enabled() -> bool:
-    raw = _get_dash_conf().get("warmup_enabled", True)
-    if isinstance(raw, bool):
-        return raw
-    if isinstance(raw, str):
-        return raw.strip().lower() in {"1", "true", "yes", "on"}
-    return bool(raw)
+    return parse_bool(_get_dash_conf().get("warmup_enabled"), True)
 
 
 def _get_dash_warmup_cache_bytes() -> int:
     raw = _get_dash_conf().get("warmup_cache_mb", DASH_WARMUP_CACHE_MAX_BYTES // (1024 * 1024))
     try:
         mb = int(raw)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return DASH_WARMUP_CACHE_MAX_BYTES
     return max(mb, 0) * 1024 * 1024
 
@@ -468,7 +464,7 @@ def _get_dash_warmup_max_concurrent() -> int:
     raw = _get_dash_conf().get("warmup_max_concurrent", DASH_WARMUP_MAX_CONCURRENT)
     try:
         limit = int(raw)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return DASH_WARMUP_MAX_CONCURRENT
     return max(1, min(limit, 16))
 
