@@ -604,6 +604,8 @@ async def _read_and_verify_overlap(
     pre_skip: int,
     expected_tail: bytes,
     timeout: float,
+    *,
+    floor_watchdog: bool = True,
 ) -> tuple[bool, bytes, object | None]:
     need_overlap = len(expected_tail)
     if need_overlap <= 0:
@@ -627,7 +629,7 @@ async def _read_and_verify_overlap(
                 continue
             total_read += len(chunk)
             elapsed = time.monotonic() - started
-            if elapsed > DASH_BODY_GRACE and total_read / elapsed < DASH_BODY_FLOOR_KBPS * 1024:
+            if floor_watchdog and elapsed > DASH_BODY_GRACE and total_read / elapsed < DASH_BODY_FLOOR_KBPS * 1024:
                 return False, b"", None
             if skip_left > 0:
                 if len(chunk) <= skip_left:
@@ -665,6 +667,7 @@ async def _failover_dash_conn(
     forbidden_403_hosts: set[str] | None = None,
     verified_safe_urls: set[str] | None = None,
     tail: bytes = b"",
+    floor_watchdog: bool = True,
 ):
     overlap_cap = _get_dash_overlap_verify_bytes()
     verify_tail = tail[-overlap_cap:] if (yielded and tail and overlap_cap > 0) else b""
@@ -720,6 +723,7 @@ async def _failover_dash_conn(
                 range_shy_urls=range_shy_urls,
                 forbidden_403_hosts=seen_403_hosts,
                 verified_safe_urls=verified_safe_urls,
+                allow_earlier_206_start=True,
             )
         except _DashUpstreamError as exc:
             for bad_url in failed_urls:
@@ -755,12 +759,23 @@ async def _failover_dash_conn(
                     skip = expected - start
                     if skip <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
                         if verify_tail:
-                            overlap_len = min(len(verify_tail), skip)
-                            pre_skip = skip - overlap_len
-                            want_tail = verify_tail[-overlap_len:]
+                            if skip < len(verify_tail):
+                                print(
+                                    f"[DashProxy] {label} {used_host} resume overlap too short "
+                                    f"(got {start}-{end}, want {len(verify_tail)}B before {expected}), trying next mirror"
+                                )
+                                _take(used)
+                                await _quiet_close(conn)
+                                last_error = RuntimeError(f"resume overlap too short ({skip} bytes) on {used}")
+                                continue
+                            pre_skip = skip - len(verify_tail)
                             try:
                                 ok, leftover, it = await _read_and_verify_overlap(
-                                    conn, pre_skip, want_tail, verify_timeout
+                                    conn,
+                                    pre_skip,
+                                    verify_tail,
+                                    verify_timeout,
+                                    floor_watchdog=floor_watchdog,
                                 )
                             except BaseException:
                                 await _quiet_close(conn)
@@ -771,7 +786,7 @@ async def _failover_dash_conn(
                                 await _quiet_close(conn)
                                 print(
                                     f"[DashProxy] {label} {used_host} resume overlap byte mismatch "
-                                    f"({overlap_len}B at {expected}), trying next mirror"
+                                    f"({len(verify_tail)}B at {expected}), trying next mirror"
                                 )
                                 last_error = RuntimeError(f"resume overlap byte mismatch on {used}")
                                 continue
@@ -825,12 +840,19 @@ async def _failover_dash_conn(
                 if total is not None and total > expected and expected <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
                     limit = total - expected if remaining is None else min(remaining, total - expected)
                     if verify_tail:
-                        overlap_len = min(len(verify_tail), expected)
-                        pre_skip = expected - overlap_len
-                        want_tail = verify_tail[-overlap_len:]
+                        if expected < len(verify_tail):
+                            _take(used)
+                            await _quiet_close(conn)
+                            last_error = RuntimeError(f"resume overlap too short ({expected} bytes) on {used}")
+                            continue
+                        pre_skip = expected - len(verify_tail)
                         try:
                             ok, leftover, it = await _read_and_verify_overlap(
-                                conn, pre_skip, want_tail, verify_timeout
+                                conn,
+                                pre_skip,
+                                verify_tail,
+                                verify_timeout,
+                                floor_watchdog=floor_watchdog,
                             )
                         except BaseException:
                             await _quiet_close(conn)
@@ -841,7 +863,7 @@ async def _failover_dash_conn(
                             await _quiet_close(conn)
                             print(
                                 f"[DashProxy] {label} {used_host} 200 resume overlap byte mismatch "
-                                f"({overlap_len}B at {expected}), trying next mirror"
+                                f"({len(verify_tail)}B at {expected}), trying next mirror"
                             )
                             last_error = RuntimeError(f"resume overlap byte mismatch on {used}")
                             continue
@@ -897,13 +919,68 @@ async def _failover_dash_conn(
 # after _MIRROR_SICK_COOLDOWN so recovered edges rejoin automatically.
 
 
-def _is_usable_dash_response(resp_headers, headers: dict) -> bool:
+def _parse_requested_byte_range(range_hdr: str | None) -> tuple[int, int | None] | None:
+    if not range_hdr:
+        return None
+    s = str(range_hdr).strip()
+    if not s.lower().startswith("bytes="):
+        return None
+    spec = s[6:].strip()
+    if "," in spec or "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    start_s = start_s.strip()
+    end_s = end_s.strip()
+    if not start_s:
+        return None
+    try:
+        req_start = int(start_s)
+        req_end = int(end_s) if end_s else None
+    except ValueError:
+        return None
+    if req_start < 0 or (req_end is not None and req_end < req_start):
+        return None
+    return req_start, req_end
+
+
+def _dash_206_matches_requested_range(
+    content_range: str | None,
+    headers: dict,
+    *,
+    allow_earlier_start: bool = False,
+) -> bool:
+    req_range = _parse_requested_byte_range(headers.get("range"))
+    if req_range is None:
+        return True
+    cr_start, cr_end, cr_total = _parse_content_range_full(content_range)
+    if cr_start is None or cr_end is None or cr_end < cr_start:
+        return False
+    if cr_total is not None and cr_end >= cr_total:
+        return False
+    req_start, req_end = req_range
+    if allow_earlier_start:
+        return cr_start <= req_start <= cr_end
+    if cr_start != req_start:
+        return False
+    if req_end is not None and cr_end < req_end:
+        return cr_total is not None and cr_end == cr_total - 1 and req_end >= cr_total - 1
+    return True
+
+
+def _is_usable_dash_response(resp_headers, headers: dict, *, allow_earlier_start: bool = False) -> bool:
     if resp_headers is None:
         return False
     status = resp_headers.status_code
-    if status in (200, 206):
+    if status == 200:
         content_length, _ = _dash_response_lengths(resp_headers)
         return content_length is not None
+    if status == 206:
+        content_length, content_range = _dash_response_lengths(resp_headers)
+        return content_length is not None and _dash_206_matches_requested_range(
+            content_range,
+            headers,
+            allow_earlier_start=allow_earlier_start,
+        )
     return status == 304 and bool(headers.get("if-modified-since") or headers.get("if-none-match"))
 
 
@@ -974,6 +1051,7 @@ async def _race_dash_pair(
     *,
     timeout: float,
     hedge_delay: float,
+    allow_earlier_206_start: bool = False,
 ) -> tuple[list[tuple], bool]:
     done_order: list[asyncio.Task] = []
     primary_task = asyncio.create_task(_run_dash_attempt_outcome(primary_url, headers, proxy_url, timeout))
@@ -997,7 +1075,11 @@ async def _race_dash_pair(
         winner: tuple | None = None
         for task in ordered_done:
             outcome = task.result()
-            if outcome[3] is None and _is_usable_dash_response(outcome[2], headers):
+            if outcome[3] is None and _is_usable_dash_response(
+                outcome[2],
+                headers,
+                allow_earlier_start=allow_earlier_206_start,
+            ):
                 if winner is None:
                     winner = outcome
                 else:
@@ -1017,7 +1099,7 @@ async def _race_dash_pair(
             for task in more_done:
                 non_usable.append(task.result())
         return non_usable, True
-    except asyncio.CancelledError:
+    except BaseException:
         active = {primary_task}
         if hedge_task is not None:
             active.add(hedge_task)
@@ -1041,6 +1123,7 @@ async def _fetch_dash_track(
     upstream_urls: frozenset[str] | None = None,
     verified_safe_urls: set[str] | None = None,
     hedge_delay: float = 0.0,
+    allow_earlier_206_start: bool = False,
 ):
     ticket_refreshed = False
     last_error: Exception | None = None
@@ -1062,8 +1145,19 @@ async def _fetch_dash_track(
     deferred_eof_416: tuple | None = None
     try:
         for index, url in enumerate(urls):
+            budget_spent = (
+                mirror_budget is not None
+                and tried >= DASH_PLAYBACK_MIN_MIRRORS
+                and time.monotonic() - started >= mirror_budget
+            )
             if url in hedged_urls:
                 if deferred_eof_416 is not None and deferred_eof_416[2] == url:
+                    if budget_spent:
+                        print(
+                            f"[DashProxy] {label} mirror budget {mirror_budget:.1f}s spent,"
+                            f" {len(urls) - index} mirror(s) left untried"
+                        )
+                        break
                     eof_conn, eof_resp, eof_url = deferred_eof_416
                     deferred_eof_416 = None
                     return eof_conn, eof_resp, eof_url, None, None
@@ -1073,11 +1167,7 @@ async def _fetch_dash_track(
                 if failed_urls is not None:
                     failed_urls.add(url)
                 continue
-            if (
-                mirror_budget is not None
-                and tried >= DASH_PLAYBACK_MIN_MIRRORS
-                and time.monotonic() - started >= mirror_budget
-            ):
+            if budget_spent:
                 print(
                     f"[DashProxy] {label} mirror budget {mirror_budget:.1f}s spent,"
                     f" {len(urls) - index} mirror(s) left untried"
@@ -1129,6 +1219,7 @@ async def _fetch_dash_track(
                         proxy_url,
                         timeout=handshake_timeout,
                         hedge_delay=hedge_delay,
+                        allow_earlier_206_start=allow_earlier_206_start,
                     )
                     if hedge_started:
                         hedge_index = urls.index(hedge_url, index + 1)
@@ -1144,7 +1235,11 @@ async def _fetch_dash_track(
                 else:
                     outcomes = [await _run_dash_attempt_outcome(url, headers, proxy_url, handshake_timeout)]
 
-            has_usable_outcome = any(o[3] is None and _is_usable_dash_response(o[2], headers) for o in outcomes)
+            has_usable_outcome = any(
+                o[3] is None
+                and _is_usable_dash_response(o[2], headers, allow_earlier_start=allow_earlier_206_start)
+                for o in outcomes
+            )
             ticket_was_refreshed = ticket_refreshed
             prev_403_hosts = set(seen_403_hosts) if hedge_started else None
             prev_rewrite_403_pools = set(rewrite_403_pools) if hedge_started else None
@@ -1234,6 +1329,22 @@ async def _fetch_dash_track(
                             last_error = RuntimeError("CDN response has no computable length")
                             print(f"[DashProxy] {label} {cand_host} has no computable length, trying next mirror")
                             continue
+                        if cand_resp.status_code == 206 and not _dash_206_matches_requested_range(
+                            content_range,
+                            headers,
+                            allow_earlier_start=allow_earlier_206_start,
+                        ):
+                            unclaimed_conns.pop(out_idx, None)
+                            await _close_loser(cand_conn)
+                            _note_mirror_bad(urlparse(cand_url).hostname or "")
+                            if failed_urls is not None:
+                                failed_urls.add(cand_url)
+                            last_error = RuntimeError(f"CDN returned mismatched 206 range ({content_range})")
+                            print(
+                                f"[DashProxy] {label} {cand_host} returned mismatched 206 range "
+                                f"({content_range} for {headers.get('range')}), trying next mirror"
+                            )
+                            continue
                         if seen_403_hosts:
                             if (
                                 upstream_urls is not None
@@ -1288,10 +1399,6 @@ async def _fetch_dash_track(
                     and hedge_pool not in prev_rewrite_403_pools
                 ):
                     rewrite_403_pools.discard(hedge_pool)
-        if deferred_eof_416 is not None:
-            eof_conn, eof_resp, eof_url = deferred_eof_416
-            deferred_eof_416 = None
-            return eof_conn, eof_resp, eof_url, None, None
     finally:
         if deferred_eof_416 is not None:
             _schedule_discarded_conn_close(asyncio.get_running_loop(), deferred_eof_416[0])
@@ -1645,6 +1752,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                                 forbidden_403_hosts=seen_403_hosts,
                                 verified_safe_urls=verified_safe_urls,
                                 tail=bytes(tail),
+                                floor_watchdog=(media_type == "video"),
                             )
                         except _DashUpstreamError as exc2:
                             print(f"[DashProxy] {label} body failover failed: {exc2}")
