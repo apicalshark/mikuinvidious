@@ -1119,6 +1119,13 @@ async def _fetch_dash_track(
         prev_rewrite_403_pools = set(rewrite_403_pools) if hedge_started else None
         hedge_got_forbidden = False
         unclaimed_conns = {out_idx: o[1] for out_idx, o in enumerate(outcomes) if o[1] is not None}
+
+        async def _close_loser(loser_conn, *, defer: bool = has_usable_outcome) -> None:
+            if defer:
+                _schedule_discarded_conn_close(asyncio.get_running_loop(), loser_conn)
+            else:
+                await _quiet_close(loser_conn)
+
         try:
             for out_idx, (cand_url, cand_conn, cand_resp, cand_exc, fresh_handshake_ms) in enumerate(outcomes):
                 cand_host = urlparse(cand_url).hostname or cand_url
@@ -1138,7 +1145,7 @@ async def _fetch_dash_track(
                     continue
                 if cand_resp.status_code in [403, 412, 514, 567, 959]:
                     unclaimed_conns.pop(out_idx, None)
-                    await cand_conn.close()
+                    await _close_loser(cand_conn)
                     forbidden_seen = True
                     if hedge_started and cand_url == hedge_url:
                         hedge_got_forbidden = True
@@ -1171,7 +1178,7 @@ async def _fetch_dash_track(
                     else:
                         print(f"[DashProxy] {label} {cand_host} -> 416, trying next mirror")
                     unclaimed_conns.pop(out_idx, None)
-                    await _quiet_close(cand_conn)
+                    await _close_loser(cand_conn)
                     if range_shy_urls is not None:
                         range_shy_urls.add(cand_url)
                     last_error = RuntimeError(f"CDN returned 416 for {cand_url}")
@@ -1180,7 +1187,7 @@ async def _fetch_dash_track(
                     content_length, content_range = _dash_response_lengths(cand_resp)
                     if content_length is None:
                         unclaimed_conns.pop(out_idx, None)
-                        await cand_conn.close()
+                        await _close_loser(cand_conn)
                         _note_mirror_bad(urlparse(cand_url).hostname or "")
                         if failed_urls is not None:
                             failed_urls.add(cand_url)
@@ -1204,7 +1211,7 @@ async def _fetch_dash_track(
                     content_length, content_range = None, None
                 else:
                     unclaimed_conns.pop(out_idx, None)
-                    await cand_conn.close()
+                    await _close_loser(cand_conn)
                     _note_mirror_bad(urlparse(cand_url).hostname or "")
                     if failed_urls is not None:
                         failed_urls.add(cand_url)
