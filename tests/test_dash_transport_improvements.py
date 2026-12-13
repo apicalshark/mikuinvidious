@@ -1172,12 +1172,35 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
                 100,
                 downstream_total=200,
                 tail=tail,
+                require_full_coverage=True,
             )
             self.assertEqual(used, url_full)
             self.assertTrue(short_conn.closed)
             chunks = [c async for c in resumed.iter_chunks()]
             self.assertEqual(b"".join(chunks), b"Y" * 100)
             await resumed.close()
+
+        dl_short_conn = _FakeConn([b"Z" * 100])
+
+        async def fake_fetch_dl(candidates, headers, *args, **kwargs):
+            resp = _fake_resp(206, {"content-length": "100", "content-range": "bytes 84-183/200"})
+            return dl_short_conn, resp, url_short, "100", "bytes 84-183/200"
+
+        with patch.object(dash_stream, "_fetch_dash_track", side_effect=fake_fetch_dl):
+            resumed_dl, used_dl, _ = await dash_stream._failover_dash_conn(
+                [url_short],
+                {"range": "bytes=0-199"},
+                "",
+                "test-dl",
+                "bytes=0-199",
+                100,
+                downstream_total=200,
+            )
+            self.assertEqual(used_dl, url_short)
+            self.assertFalse(dl_short_conn.closed)
+            dl_chunks = [c async for c in resumed_dl.iter_chunks()]
+            self.assertEqual(len(b"".join(dl_chunks)), 84)
+            await resumed_dl.close()
 
 
 class TestParseSidx(unittest.TestCase):

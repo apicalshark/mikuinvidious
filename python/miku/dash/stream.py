@@ -672,6 +672,7 @@ async def _failover_dash_conn(
     verified_safe_urls: set[str] | None = None,
     tail: bytes = b"",
     floor_watchdog: bool = True,
+    require_full_coverage: bool = False,
 ):
     overlap_cap = _get_dash_overlap_verify_bytes()
     verify_tail = tail[-overlap_cap:] if (yielded and tail and overlap_cap > 0) else b""
@@ -758,7 +759,7 @@ async def _failover_dash_conn(
                 start, end, _ = _parse_content_range_full(resp_headers.headers.get("content-range"))
                 required_end = (
                     expected + remaining - 1
-                    if expected is not None and remaining is not None and remaining > 0
+                    if require_full_coverage and expected is not None and remaining is not None and remaining > 0
                     else None
                 )
                 if required_end is not None and (end is None or end < required_end):
@@ -1779,6 +1780,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                                 verified_safe_urls=verified_safe_urls,
                                 tail=bytes(tail),
                                 floor_watchdog=(media_type == "video"),
+                                require_full_coverage=True,
                             )
                         except _DashUpstreamError as exc2:
                             print(f"[DashProxy] {label} body failover failed: {exc2}")
