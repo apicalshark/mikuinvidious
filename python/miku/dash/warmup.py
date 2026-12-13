@@ -531,8 +531,9 @@ async def _fetch_range_into_cache(
                 return None
 
             if _dash_conn_bankable(conn, resp_headers, len(buf)):
-                await playback_pool.give(used_url, proxy_url, conn)
+                handed_off = conn
                 conn = None
+                await playback_pool.give(used_url, proxy_url, handed_off)
 
             payload = bytes(buf)
             dash_warmup_cache.put(track_key, start, end, payload, total_size=cr_total)
@@ -542,12 +543,14 @@ async def _fetch_range_into_cache(
     except Exception:
         return None
     finally:
-        if conn is not None:
-            with contextlib.suppress(Exception):
-                await conn.close()
-        if acquired:
-            sem.release()
-        dash_warmup_cache.end_pending(track_key, start, end, token=token)
+        try:
+            if conn is not None:
+                with contextlib.suppress(Exception):
+                    await conn.close()
+        finally:
+            if acquired:
+                sem.release()
+            dash_warmup_cache.end_pending(track_key, start, end, token=token)
 
 
 async def _warmup_track_worker(track_key: TrackKey, track: dict) -> None:

@@ -939,10 +939,7 @@ async def _run_dash_attempt_outcome(url: str, headers: dict, proxy_url: str, tim
         return url, None, None, exc, 0.0
 
 
-async def _cancel_and_close_dash_tasks(tasks: set[asyncio.Task]) -> None:
-    for t in tasks:
-        if not t.done():
-            t.cancel()
+async def _collect_and_close_dash_tasks(tasks: set[asyncio.Task]) -> None:
     if not tasks:
         return
     results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -951,13 +948,20 @@ async def _cancel_and_close_dash_tasks(tasks: set[asyncio.Task]) -> None:
             await _quiet_close(res[1])
 
 
+async def _cancel_and_close_dash_tasks(tasks: set[asyncio.Task]) -> None:
+    for t in tasks:
+        if not t.done():
+            t.cancel()
+    await _collect_and_close_dash_tasks(tasks)
+
+
 def _schedule_cancel_and_close_dash_tasks(tasks: set[asyncio.Task]) -> None:
     if not tasks:
         return
     for t in tasks:
         if not t.done():
             t.cancel()
-    cleanup = asyncio.get_running_loop().create_task(_cancel_and_close_dash_tasks(set(tasks)))
+    cleanup = asyncio.get_running_loop().create_task(_collect_and_close_dash_tasks(set(tasks)))
     _discard_close_tasks.add(cleanup)
     cleanup.add_done_callback(_discard_close_tasks.discard)
 
@@ -981,27 +985,32 @@ async def _race_dash_pair(
         hedge_task = asyncio.create_task(_run_dash_attempt_outcome(hedge_url, headers, proxy_url, timeout))
         done, pending = await asyncio.wait({primary_task, hedge_task}, return_when=asyncio.FIRST_COMPLETED)
 
-        outcomes: list[tuple] = []
+        non_usable: list[tuple] = []
+        extra_usable: list[tuple] = []
         winner: tuple | None = None
-        for task in done:
+        for task in (primary_task, hedge_task):
+            if task not in done:
+                continue
             outcome = task.result()
-            if winner is None and outcome[3] is None and _is_usable_dash_response(outcome[2], headers):
-                winner = outcome
+            if outcome[3] is None and _is_usable_dash_response(outcome[2], headers):
+                if winner is None:
+                    winner = outcome
+                else:
+                    extra_usable.append(outcome)
             else:
-                outcomes.append(outcome)
+                non_usable.append(outcome)
 
         if winner is not None:
             if pending:
                 _schedule_cancel_and_close_dash_tasks(pending)
                 await asyncio.sleep(0)
-            outcomes.append(winner)
-            return outcomes, True
+            return [*non_usable, winner, *extra_usable], True
 
         if pending:
             more_done, _ = await asyncio.wait(pending)
             for task in more_done:
-                outcomes.append(task.result())
-        return outcomes, True
+                non_usable.append(task.result())
+        return non_usable, True
     except asyncio.CancelledError:
         active = {primary_task}
         if hedge_task is not None:
@@ -1086,6 +1095,7 @@ async def _fetch_dash_track(
         outcomes: list[tuple] = []
         hedge_url = None
         hedge_started = False
+        hedge_counted_in_tried = False
         if conn is not None:
             outcomes = [(url, conn, resp_headers, None, 0.0)]
         else:
@@ -1107,9 +1117,16 @@ async def _fetch_dash_track(
                     hedge_delay=hedge_delay,
                 )
                 if hedge_started:
+                    hedge_index = urls.index(hedge_url, index + 1)
+                    hedge_skipped_mirror = any(
+                        u not in hedged_urls and (urlparse(u).hostname or u) not in seen_403_hosts
+                        for u in urls[index + 1 : hedge_index]
+                    )
                     hedged_used = True
                     hedged_urls.add(hedge_url)
-                    tried += 1
+                    if not hedge_skipped_mirror:
+                        tried += 1
+                        hedge_counted_in_tried = True
             else:
                 outcomes = [await _run_dash_attempt_outcome(url, headers, proxy_url, handshake_timeout)]
 
@@ -1167,9 +1184,12 @@ async def _fetch_dash_track(
                     continue
                 if cand_resp.status_code == 416:
                     total = _parse_416_total(cand_resp.headers.get("content-range"))
-                    if not has_usable_outcome and want is not None and total is not None and want >= total:
+                    if want is not None and total is not None and want >= total:
                         unclaimed_conns.pop(out_idx, None)
-                        return cand_conn, cand_resp, cand_url, None, None
+                        if not has_usable_outcome:
+                            return cand_conn, cand_resp, cand_url, None, None
+                        await _close_loser(cand_conn)
+                        continue
                     if want is not None:
                         _note_mirror_range_shy(urlparse(cand_url).hostname or "", want)
                         print(
@@ -1233,7 +1253,8 @@ async def _fetch_dash_track(
         ):
             hedge_host = urlparse(hedge_url).hostname or hedge_url
             hedged_urls.discard(hedge_url)
-            tried = max(tried - 1, 0)
+            if hedge_counted_in_tried:
+                tried = max(tried - 1, 0)
             if failed_urls is not None:
                 failed_urls.discard(hedge_url)
             if prev_403_hosts is not None and hedge_host not in prev_403_hosts:
