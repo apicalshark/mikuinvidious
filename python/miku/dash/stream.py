@@ -1222,7 +1222,7 @@ async def _fetch_dash_track(
                 return cand_conn, cand_resp, cand_url, content_length, content_range
         finally:
             for leftover_conn in unclaimed_conns.values():
-                await _quiet_close(leftover_conn)
+                await _close_loser(leftover_conn)
 
         if (
             hedge_started

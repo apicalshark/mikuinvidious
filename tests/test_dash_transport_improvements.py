@@ -355,6 +355,51 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(c_403.closed)
             await conn.close()
 
+    async def test_two_completed_206_responses_defer_losing_close(self):
+        url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
+        url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
+        close_release = asyncio.Event()
+        close_started = asyncio.Event()
+
+        class _SlowCloseConn(_FakeConn):
+            async def close(self):
+                close_started.set()
+                await close_release.wait()
+                self.closed = True
+
+        c_win = _FakeConn([b"ok"])
+        c_lose = _SlowCloseConn([b"ok"])
+
+        async def fake_race(*args, **kwargs):
+            return [
+                (url1, c_win, _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"}), None, 5.0),
+                (url2, c_lose, _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"}), None, 6.0),
+            ], True
+
+        with (
+            patch.object(dash_stream, "_race_dash_pair", side_effect=fake_race),
+            patch.object(dash_stream, "_order_urls_by_health", side_effect=lambda u: list(u)),
+        ):
+            started = time.monotonic()
+            conn, _, used, _, _ = await dash_stream._fetch_dash_track(
+                [url1, url2],
+                {"range": "bytes=0-1"},
+                "",
+                "test",
+                verified_safe_urls={url1, url2},
+                hedge_delay=0.02,
+            )
+            elapsed = time.monotonic() - started
+            self.assertIs(conn, c_win)
+            self.assertEqual(used, url1)
+            self.assertLess(elapsed, 0.5)
+            await asyncio.sleep(0)
+            self.assertTrue(close_started.is_set())
+            close_release.set()
+            await asyncio.sleep(0)
+            self.assertTrue(c_lose.closed)
+            await conn.close()
+
     async def test_hedge_preserves_completed_403_and_consumes_hedge_only_when_started(self):
         url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
