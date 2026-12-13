@@ -412,7 +412,10 @@ def _dash_response_lengths(resp_headers) -> tuple[str | None, str | None]:
         m = _CONTENT_RANGE_RE.match(cr_raw)
         if not m:
             return None, None
-        start, end = int(m.group(1)), int(m.group(2))
+        try:
+            start, end = int(m.group(1)), int(m.group(2))
+        except ValueError:
+            return None, None
         if end < start:
             return None, None
         total = m.group(3) or "*"
@@ -611,7 +614,8 @@ async def _read_and_verify_overlap(
     if need_overlap <= 0:
         return True, b"", None
     skip_left = max(int(pre_skip or 0), 0)
-    overall_budget = max(timeout, min(15.0, timeout + skip_left / (DASH_BODY_FLOOR_KBPS * 1024)))
+    discard_rate_bps = (DASH_BODY_FLOOR_KBPS if floor_watchdog else 16) * 1024
+    overall_budget = max(timeout, min(15.0, timeout + skip_left / discard_rate_bps))
     started = time.monotonic()
     deadline = started + overall_budget
     total_read = 0
@@ -752,6 +756,20 @@ async def _failover_dash_conn(
             used_host = urlparse(used).hostname or ""
             if status == 206:
                 start, end, _ = _parse_content_range_full(resp_headers.headers.get("content-range"))
+                required_end = (
+                    expected + remaining - 1
+                    if expected is not None and remaining is not None and remaining > 0
+                    else None
+                )
+                if required_end is not None and (end is None or end < required_end):
+                    print(
+                        f"[DashProxy] {label} {used_host} resume range too short "
+                        f"(got {start}-{end}, need through {required_end}), trying next mirror"
+                    )
+                    _take(used)
+                    await _quiet_close(conn)
+                    last_error = RuntimeError(f"resume range too short on {used}")
+                    continue
                 if expected is None or (start == expected and not verify_tail):
                     _take(used)
                     return conn, used, resp_headers
@@ -958,6 +976,8 @@ def _dash_206_matches_requested_range(
     if cr_total is not None and cr_end >= cr_total:
         return False
     req_start, req_end = req_range
+    if req_end is not None and cr_end > req_end:
+        return False
     if allow_earlier_start:
         return cr_start <= req_start <= cr_end
     if cr_start != req_start:
@@ -1235,24 +1255,27 @@ async def _fetch_dash_track(
                 else:
                     outcomes = [await _run_dash_attempt_outcome(url, headers, proxy_url, handshake_timeout)]
 
-            has_usable_outcome = any(
-                o[3] is None
-                and _is_usable_dash_response(o[2], headers, allow_earlier_start=allow_earlier_206_start)
-                for o in outcomes
-            )
             ticket_was_refreshed = ticket_refreshed
             prev_403_hosts = set(seen_403_hosts) if hedge_started else None
             prev_rewrite_403_pools = set(rewrite_403_pools) if hedge_started else None
             hedge_got_forbidden = False
             unclaimed_conns = {out_idx: o[1] for out_idx, o in enumerate(outcomes) if o[1] is not None}
-
-            async def _close_loser(loser_conn, *, defer: bool = has_usable_outcome) -> None:
-                if defer:
-                    _schedule_discarded_conn_close(asyncio.get_running_loop(), loser_conn)
-                else:
-                    await _quiet_close(loser_conn)
+            defer_loser_close = False
 
             try:
+                has_usable_outcome = any(
+                    o[3] is None
+                    and _is_usable_dash_response(o[2], headers, allow_earlier_start=allow_earlier_206_start)
+                    for o in outcomes
+                )
+                defer_loser_close = has_usable_outcome
+
+                async def _close_loser(loser_conn, *, defer: bool = has_usable_outcome) -> None:
+                    if defer:
+                        _schedule_discarded_conn_close(asyncio.get_running_loop(), loser_conn)
+                    else:
+                        await _quiet_close(loser_conn)
+
                 for out_idx, (cand_url, cand_conn, cand_resp, cand_exc, fresh_handshake_ms) in enumerate(outcomes):
                     cand_host = urlparse(cand_url).hostname or cand_url
                     if cand_exc is not None:
@@ -1373,7 +1396,10 @@ async def _fetch_dash_track(
                     return cand_conn, cand_resp, cand_url, content_length, content_range
             finally:
                 for leftover_conn in unclaimed_conns.values():
-                    await _close_loser(leftover_conn)
+                    if defer_loser_close:
+                        _schedule_discarded_conn_close(asyncio.get_running_loop(), leftover_conn)
+                    else:
+                        await _quiet_close(leftover_conn)
 
             if (
                 hedge_started
