@@ -100,7 +100,7 @@ async def cache_set(redis_client, key: str, payload: dict[str, Any], ttl_seconds
     try:
         payload = dict(payload)
         payload["fetched_at"] = time.time()
-        raw = pydantic_core.to_json(payload)
+        raw = pydantic_core.to_json(payload, inf_nan_mode="null")
         await redis_client.set(
             versioned_key(key),
             raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),
