@@ -21,7 +21,7 @@ def safe_json_loads(data: str | bytes, default: Any = None) -> Any:
     if not data:
         return default
     try:
-        parsed = pydantic_core.from_json(data)
+        parsed = pydantic_core.from_json(data, allow_inf_nan=False)
         if not isinstance(parsed, (dict, list)):
             return default
         return parsed

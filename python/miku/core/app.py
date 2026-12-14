@@ -37,6 +37,7 @@ class PydanticCoreJSONProvider(JSONProvider):
             obj,
             indent=indent if isinstance(indent, int) and not isinstance(indent, bool) else None,
             ensure_ascii=bool(ensure_ascii),
+            inf_nan_mode="null",
             fallback=fallback,
         ).decode("utf-8")
 

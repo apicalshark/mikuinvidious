@@ -26,6 +26,8 @@ class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(safe_json_loads('{"k": "値"}'), {"k": "値"})
         self.assertEqual(safe_json_loads(b"[1, 2, 3]"), [1, 2, 3])
         self.assertEqual(safe_json_loads("{bad json", default={"fallback": True}), {"fallback": True})
+        self.assertIsNone(safe_json_loads('{"fetched_at":NaN,"title":"cached"}'))
+        self.assertIsNone(safe_json_loads('{"fetched_at":Infinity}'))
         self.assertIsNone(safe_json_loads('"scalar"'))
         self.assertIsNone(safe_json_loads(b"123"))
         self.assertIsNone(safe_json_loads(""))
@@ -50,6 +52,17 @@ class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(loaded["title"], "初音ミク")
         self.assertEqual(loaded["items"], [1, 2])
         self.assertIn("fetched_at", loaded)
+
+    async def test_cache_get_rejects_nonfinite_fetched_at(self):
+        from miku.services.cache import cache_get, cache_get_stale
+
+        class CorruptRedis:
+            async def get(self, key: str) -> str:
+                return '{"fetched_at":NaN,"title":"cached"}'
+
+        redis_client = CorruptRedis()
+        self.assertIsNone(await cache_get(redis_client, "video:corrupt", max_age_seconds=60))
+        self.assertEqual(await cache_get_stale(redis_client, "video:corrupt", max_age_seconds=60), (None, False))
 
 
 class BoundedScan(unittest.IsolatedAsyncioTestCase):

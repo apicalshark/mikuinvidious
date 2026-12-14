@@ -186,6 +186,31 @@ class TestPydanticCoreJSONProvider(unittest.IsolatedAsyncioTestCase):
         rendered = app.json.dumps({"b": 1, "a": 2}, sort_keys=True, indent=2)
         self.assertEqual(app.json.loads(rendered), {"a": 2, "b": 1})
 
+    async def test_jsonify_serializes_nonfinite_floats_as_null(self):
+        app = create_app(get_default_config())
+
+        @app.route("/floats")
+        async def floats():
+            return jsonify(
+                {
+                    "pos_inf": float("inf"),
+                    "neg_inf": float("-inf"),
+                    "nan": float("nan"),
+                    "finite": 1.5,
+                }
+            )
+
+        client = app.test_client()
+        resp = await client.get("/floats")
+        self.assertEqual(resp.status_code, 200)
+        raw = await resp.get_data(as_text=True)
+        self.assertNotIn("Infinity", raw)
+        self.assertNotIn("NaN", raw)
+        self.assertEqual(
+            await resp.get_json(),
+            {"pos_inf": None, "neg_inf": None, "nan": None, "finite": 1.5},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
