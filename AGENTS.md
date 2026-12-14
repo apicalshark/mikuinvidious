@@ -95,6 +95,7 @@ npm run build:i18n
 - **Theming:** Jinja2 templates in `templates/themes/`. Active theme is `modern` (Tailwind CSS, mobile-first, light/dark).
 - **No Shims or Flat-File Sprawl:** Place new Python modules in the appropriate `python/miku/*` package; never leave flat files in `python/` or backward-compatibility re-export shims—update callers and tests directly.
 - **Clean Frontend Assets:** Keep JS/CSS out of Jinja2 templates (use `static/themes/modern/js/` and `tailwind-input.css`); remove dead CSS/JS rather than leaving unused rules.
+- **Test-Driven Development (TDD):** Follow Red-Green-Refactor for Python bug fixes and new logic—write a failing test first, implement the minimal change to make it pass, then refactor while keeping tests green.
 - **Focused Tests & Code:** Organize tests by module/feature in `tests/` (never grab-bag files like `test_review_fixes.py`); avoid speculative single-use wrappers, dead fallbacks, and swallowed exceptions.
 - **No Comments Unless Requested & Synced Docs:** Do not add comments in code unless explicitly instructed by the user—write clear, self-explanatory code and encourage reading the code itself; update `AGENTS.md` and `doc/*.md` whenever module paths or architecture change.
 - **Strict URL Host Validation:** Never check URLs via substring matching (e.g., `"example.com" in url`); always parse with `urlparse(url).hostname` and verify exact host or `.domain` suffix.
