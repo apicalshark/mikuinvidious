@@ -648,7 +648,7 @@ async def _read_and_verify_overlap(
                 overlap_buf.extend(chunk[:want])
                 leftover = chunk[want:]
                 break
-    except (StopAsyncIteration, CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError, TimeoutError):
+    except StopAsyncIteration, CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError, TimeoutError:
         return False, b"", None
     if len(overlap_buf) != need_overlap or bytes(overlap_buf) != expected_tail:
         return False, b"", None
@@ -810,7 +810,11 @@ async def _failover_dash_conn(
                                 last_error = RuntimeError(f"resume overlap byte mismatch on {used}")
                                 continue
                             _take(used)
-                            return _ResumedDashConn(conn, 0, remaining, prefix=leftover, iterator=it), used, resp_headers
+                            return (
+                                _ResumedDashConn(conn, 0, remaining, prefix=leftover, iterator=it),
+                                used,
+                                resp_headers,
+                            )
                         _take(used)
                         print(
                             f"[DashProxy] {label} {used_host} resume overlap "
@@ -1382,7 +1386,9 @@ async def _fetch_dash_track(
                                     _note_mirror_bad(bad_host)
                         if fresh_handshake_ms > 0:
                             _note_mirror_latency(cand_host, fresh_handshake_ms)
-                    elif cand_resp.status_code == 304 and (headers.get("if-modified-since") or headers.get("if-none-match")):
+                    elif cand_resp.status_code == 304 and (
+                        headers.get("if-modified-since") or headers.get("if-none-match")
+                    ):
                         content_length, content_range = None, None
                     else:
                         unclaimed_conns.pop(out_idx, None)
@@ -1594,8 +1600,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
             return Response("Not Found", status=404)
 
         has_conditional = any(
-            k.lower() in ("if-none-match", "if-modified-since", "if-range")
-            for k, _ in request.headers.items()
+            k.lower() in ("if-none-match", "if-modified-since", "if-range") for k, _ in request.headers.items()
         )
         if _get_dash_warmup_enabled() and not has_conditional:
             track_key = (str(vid), int(idx), str(media_type), int(qn), int(cid))

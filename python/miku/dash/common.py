@@ -779,9 +779,7 @@ def _shift_dash_range(orig_range: str | None, yielded: int) -> str | None:
     return f"bytes={new_start}-{end_raw}"
 
 
-def _shift_dash_range_with_overlap(
-    orig_range: str | None, yielded: int, overlap: int
-) -> tuple[str | None, int]:
+def _shift_dash_range_with_overlap(orig_range: str | None, yielded: int, overlap: int) -> tuple[str | None, int]:
     if not yielded:
         return None, 0
     clamped_overlap = max(0, min(overlap, yielded))
