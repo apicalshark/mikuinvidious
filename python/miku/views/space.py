@@ -8,7 +8,7 @@ import re
 import urllib.parse
 import uuid
 
-import meteorjson as orjson
+import pydantic_core
 from quart import Response, redirect, request, url_for
 
 from miku.api import article, comment, opus, user
@@ -237,7 +237,7 @@ async def space_view(mid):
                         local_degraded = True
                 return local_uinfo, local_uvids, False, local_degraded, local_load_failed, local_stale
 
-            sf_key = orjson.dumps([mid, pn, search_query, bili_locale]).decode()
+            sf_key = pydantic_core.to_json([mid, pn, search_query, bili_locale]).decode()
             uinfo, uvids, cache_hit, degraded, load_failed, stale = await _space_sf.do(sf_key, _load_space_page)
     if not isinstance(uinfo, dict) or not uinfo:
         return await render_template_with_theme(
@@ -322,7 +322,7 @@ async def space_tab_redirect(mid, tab):
 async def space_json_feed(mid):
     if not _is_valid_mid(mid):
         return Response(
-            orjson.dumps({"error": "Invalid user ID"}),
+            pydantic_core.to_json({"error": "Invalid user ID"}),
             status=404,
             content_type="application/json",
         )
@@ -346,7 +346,7 @@ async def space_json_feed(mid):
         except Exception as e:
             print(f"[Space] Error fetching space data for {mid}: {e}")
             return Response(
-                orjson.dumps({"error": str(e)}),
+                pydantic_core.to_json({"error": str(e)}),
                 status=502,
                 content_type="application/json",
             )
@@ -354,7 +354,7 @@ async def space_json_feed(mid):
         degraded = False
     if not isinstance(uinfo, dict) or not isinstance(uvids, dict):
         return Response(
-            orjson.dumps({"error": "Unexpected response format from Bilibili API"}),
+            pydantic_core.to_json({"error": "Unexpected response format from Bilibili API"}),
             status=502,
             content_type="application/json",
         )
@@ -395,7 +395,7 @@ async def space_json_feed(mid):
         # "no videos". (Underscore prefix = JSON Feed custom extension.)
         feed["_degraded"] = "risk-control"
 
-    raw = orjson.dumps(feed)
+    raw = pydantic_core.to_json(feed)
     # Payload caching already happened via _write_space_data above (healthy
     # payloads only); the feed itself is cheaply rebuilt from cached data.
     feed_headers = {"X-Degraded": "risk-control"} if degraded and not items else {}
@@ -571,7 +571,7 @@ async def _resolve_cv_opus_id(client, cvid: str, cookie_header: str) -> str | No
     for attempt in range(2):
         try:
             api_req = await client.send(client.build_request("GET", target_url, headers=api_headers))
-            api_json = orjson.loads(api_req.text) if api_req.status_code == 200 else None
+            api_json = pydantic_core.from_json(api_req.text) if api_req.status_code == 200 else None
             await api_req.aclose()
             if isinstance(api_json, dict):
                 data = api_json.get("data")

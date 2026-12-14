@@ -5,7 +5,7 @@ import asyncio
 import re
 import sys
 
-import meteorjson as orjson
+import pydantic_core
 from quart import Response, g, request
 
 from miku.api import comment, user, video
@@ -190,7 +190,7 @@ async def api_component_player(vid, idx):
         if _is_final_play_data(data):
             if isinstance(data, dict) and data.get("dash"):
                 try:
-                    await appredis.setex(f"miku_dash_{vid}_{idx}", 1800, orjson.dumps(data))
+                    await appredis.setex(f"miku_dash_{vid}_{idx}", 1800, pydantic_core.to_json(data))
                 except Exception as e:
                     print(f"[Player] dash cache write failed for {vid}:{idx}: {e}")
             return data
@@ -597,7 +597,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                 async with asyncio.timeout(8.0):
                     data = await video_get_dash_for_qn(v, effective_idx)
                 if has_valid_dash_tracks(data):
-                    await appredis.setex(f"miku_dash_{vid}_{effective_idx}", 1800, orjson.dumps(data))
+                    await appredis.setex(f"miku_dash_{vid}_{effective_idx}", 1800, pydantic_core.to_json(data))
                 elif data and data.get("durl"):
                     try:
                         async with asyncio.timeout(25.0):

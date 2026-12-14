@@ -10,7 +10,7 @@ import re
 import time
 from typing import Any
 
-import meteorjson as orjson
+import pydantic_core
 from quart import request
 
 from miku.core.config import CACHE_SCHEMA_VERSION, CACHE_STALE_GRACE_SECONDS
@@ -21,11 +21,11 @@ def safe_json_loads(data: str | bytes, default: Any = None) -> Any:
     if not data:
         return default
     try:
-        parsed = orjson.loads(data)
+        parsed = pydantic_core.from_json(data)
         if not isinstance(parsed, (dict, list)):
             return default
         return parsed
-    except orjson.JSONDecodeError, UnicodeDecodeError, ValueError:
+    except UnicodeDecodeError, ValueError:
         return default
 
 
@@ -100,7 +100,7 @@ async def cache_set(redis_client, key: str, payload: dict[str, Any], ttl_seconds
     try:
         payload = dict(payload)
         payload["fetched_at"] = time.time()
-        raw = orjson.dumps(payload)
+        raw = pydantic_core.to_json(payload)
         await redis_client.set(
             versioned_key(key),
             raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),

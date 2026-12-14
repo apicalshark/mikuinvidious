@@ -5,7 +5,7 @@ import asyncio
 import time
 from urllib.parse import parse_qs, urlparse
 
-import meteorjson as orjson
+import pydantic_core
 
 from miku import state as shared
 from miku.api import video
@@ -506,7 +506,7 @@ async def fetch_durl_supported_src(
         reverse=True,
     )
     if supported:
-        await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, orjson.dumps(supported))
+        await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
     return supported
 
 
@@ -652,7 +652,7 @@ async def _fetch_and_cache_dash_data(vid, idx, key):
         return None
     _dash_mem_put(key, data)
     try:
-        await appredis.setex(key, DASH_CACHE_TTL, orjson.dumps(data))
+        await appredis.setex(key, DASH_CACHE_TTL, pydantic_core.to_json(data))
     except Exception as exc:
         # The payload is already in process memory; a cold Redis only costs
         # the next process a refetch.

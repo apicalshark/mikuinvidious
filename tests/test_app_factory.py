@@ -1,9 +1,11 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import unittest
+from decimal import Decimal
 
-from miku.core.app import create_app
+from miku.core.app import PydanticCoreJSONProvider, create_app
 from miku.core.config import get_default_config
+from quart import jsonify, request
 from quart.sessions import SecureCookieSessionInterface
 
 
@@ -13,6 +15,7 @@ class TestAppFactory(unittest.TestCase):
         app = create_app(conf)
         self.assertIsNotNone(app)
         self.assertEqual(app.name, "miku")
+        self.assertIsInstance(app.json, PydanticCoreJSONProvider)
         self.assertIsInstance(app.session_interface, SecureCookieSessionInterface)
         self.assertTrue(len(app.secret_key) > 0)
         self.assertEqual(app.config["RESPONSE_TIMEOUT"], 10800)
@@ -114,6 +117,74 @@ class TestSecurityHeaders(unittest.IsolatedAsyncioTestCase):
         await app.asgi_app(scope, receive, send)
         start = next(m for m in sent if m["type"] == "http.response.start")
         self.assertEqual(start["status"], 413)
+
+
+class TestPydanticCoreJSONProvider(unittest.IsolatedAsyncioTestCase):
+    async def test_jsonify_and_get_json_roundtrip(self):
+        class HtmlBox:
+            def __html__(self) -> str:
+                return "<span>safe</span>"
+
+        app = create_app(get_default_config())
+
+        @app.route("/echo", methods=["POST"])
+        async def echo():
+            payload = await request.get_json()
+            return jsonify(
+                {
+                    "received": payload,
+                    "price": Decimal("12.34"),
+                    "html": HtmlBox(),
+                }
+            )
+
+        client = app.test_client()
+        resp = await client.post("/echo", json={"title": "初音ミク", "count": 3})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.mimetype, "application/json")
+        data = await resp.get_json()
+        self.assertEqual(
+            data,
+            {
+                "received": {"title": "初音ミク", "count": 3},
+                "price": "12.34",
+                "html": "<span>safe</span>",
+            },
+        )
+
+    async def test_get_json_malformed_handling(self):
+        app = create_app(get_default_config())
+
+        @app.route("/strict", methods=["POST"])
+        async def strict_json():
+            data = await request.get_json()
+            return jsonify(data)
+
+        @app.route("/silent", methods=["POST"])
+        async def silent_json():
+            data = await request.get_json(silent=True)
+            return jsonify({"data": data})
+
+        client = app.test_client()
+        bad_resp = await client.post(
+            "/strict",
+            data=b"{not valid json",
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(bad_resp.status_code, 400)
+
+        silent_resp = await client.post(
+            "/silent",
+            data=b"{not valid json",
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(silent_resp.status_code, 200)
+        self.assertEqual(await silent_resp.get_json(), {"data": None})
+
+    def test_dumps_ignores_jinja_sort_keys_kwarg(self):
+        app = create_app(get_default_config())
+        rendered = app.json.dumps({"b": 1, "a": 2}, sort_keys=True, indent=2)
+        self.assertEqual(app.json.loads(rendered), {"a": 2, "b": 1})
 
 
 if __name__ == "__main__":

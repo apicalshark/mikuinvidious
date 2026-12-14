@@ -19,6 +19,39 @@ class CacheKeyNamespace(unittest.TestCase):
                 self.assertEqual(versioned_key(key, version=2), key)
 
 
+class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
+    def test_safe_json_loads_valid_and_malformed(self):
+        from miku.services.cache import safe_json_loads
+
+        self.assertEqual(safe_json_loads('{"k": "値"}'), {"k": "値"})
+        self.assertEqual(safe_json_loads(b"[1, 2, 3]"), [1, 2, 3])
+        self.assertEqual(safe_json_loads("{bad json", default={"fallback": True}), {"fallback": True})
+        self.assertIsNone(safe_json_loads('"scalar"'))
+        self.assertIsNone(safe_json_loads(b"123"))
+        self.assertIsNone(safe_json_loads(""))
+
+    async def test_cache_set_and_get_roundtrip(self):
+        from miku.services.cache import cache_get, cache_set
+
+        store: dict[str, str] = {}
+
+        class FakeRedis:
+            async def set(self, key: str, value: str, ex: int | None = None) -> None:
+                store[key] = value
+
+            async def get(self, key: str) -> str | None:
+                return store.get(key)
+
+        redis_client = FakeRedis()
+        await cache_set(redis_client, "video:test", {"title": "初音ミク", "items": [1, 2]}, ttl_seconds=60)
+        loaded = await cache_get(redis_client, "video:test", max_age_seconds=60)
+        self.assertIsNotNone(loaded)
+        assert loaded is not None
+        self.assertEqual(loaded["title"], "初音ミク")
+        self.assertEqual(loaded["items"], [1, 2])
+        self.assertIn("fetched_at", loaded)
+
+
 class BoundedScan(unittest.IsolatedAsyncioTestCase):
     async def test_limits_empty_scan_rounds_and_finds_urls(self):
         import miku.media.proxy as proxy
