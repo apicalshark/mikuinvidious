@@ -15,7 +15,7 @@ from urllib.parse import ParseResult, parse_qs, urljoin, urlparse, urlunparse
 
 import httpcore
 import httpx
-import meteorjson as orjson
+import pydantic_core
 from quart import Blueprint, Response, has_request_context, request
 
 from miku import state as shared
@@ -1135,7 +1135,7 @@ async def _load_live_backup_urls(bak_key: str | None, primary_url: str) -> list[
             raw_str = raw_bak.strip()
             if raw_str.startswith("["):
                 try:
-                    loaded = orjson.loads(raw_str)
+                    loaded = pydantic_core.from_json(raw_str)
                     if isinstance(loaded, list):
                         parsed_bak = [u for u in loaded if isinstance(u, str) and u]
                 except Exception:

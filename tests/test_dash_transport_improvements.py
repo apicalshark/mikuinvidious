@@ -1373,9 +1373,7 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
         signed = sign_dash_track_url(vid, 0, "video", 80, 7)
         sig = signed.split("/")[4]
         url = track["baseUrl"]
-        fetch_mock = AsyncMock(
-            return_value=(_FakeConn(), _fake_resp(304, {"etag": '"v1"'}), url, None, None)
-        )
+        fetch_mock = AsyncMock(return_value=(_FakeConn(), _fake_resp(304, {"etag": '"v1"'}), url, None, None))
         try:
             with (
                 patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value=dash_data)),
@@ -1384,9 +1382,7 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
                 patch.object(dash_stream, "_fetch_dash_track", fetch_mock),
                 patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=True),
             ):
-                async with app.test_request_context(
-                    signed, headers={"Range": "bytes=10-19", "If-None-Match": '"v1"'}
-                ):
+                async with app.test_request_context(signed, headers={"Range": "bytes=10-19", "If-None-Match": '"v1"'}):
                     resp = await dash_stream.proxy_dash(vid, 0, "video", 80, 7, sig=sig)
                     self.assertEqual(resp.status_code, 304)
                     self.assertIsNone(resp.headers.get("X-Dash-Warmup"))

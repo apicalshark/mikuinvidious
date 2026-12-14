@@ -5,15 +5,44 @@
 from __future__ import annotations
 
 import os
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from flask_orjson import OrjsonProvider
+import pydantic_core
 from quart import Quart
+from quart.json.provider import JSONProvider
 from quart.sessions import SecureCookieSessionInterface
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from miku.core.config import load_config
+
+
+class PydanticCoreJSONProvider(JSONProvider):
+    """JSON provider backed by pydantic-core."""
+
+    @staticmethod
+    def _fallback(obj: Any) -> Any:
+        if isinstance(obj, Decimal):
+            return str(obj)
+        if hasattr(obj, "__html__"):
+            return str(obj.__html__())
+        raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+    def dumps(self, obj: Any, **kwargs: Any) -> str:
+        fallback = kwargs.get("fallback") or kwargs.get("default") or self._fallback
+        indent = kwargs.get("indent")
+        ensure_ascii = kwargs.get("ensure_ascii", False)
+        return pydantic_core.to_json(
+            obj,
+            indent=indent if isinstance(indent, int) and not isinstance(indent, bool) else None,
+            ensure_ascii=bool(ensure_ascii),
+            inf_nan_mode="null",
+            fallback=fallback,
+        ).decode("utf-8")
+
+    def loads(self, s: str | bytes, **kwargs: Any) -> Any:
+        return pydantic_core.from_json(s)
 
 
 class _BodySizeLimitMiddleware:
@@ -98,7 +127,7 @@ def create_app(config: dict[str, Any] | None = None) -> Quart:
     )
 
     app.debug = appconf.get("server", {}).get("debug", False)
-    app.json = OrjsonProvider(app)
+    app.json = PydanticCoreJSONProvider(app)
     quart_conf = appconf.get("quart", {})
     app.config.from_mapping(quart_conf)
     if "RESPONSE_TIMEOUT" not in quart_conf:

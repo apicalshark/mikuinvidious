@@ -8,7 +8,7 @@ import html as html_lib
 import re
 from urllib.parse import urlparse
 
-import meteorjson as orjson
+import pydantic_core
 from bs4 import BeautifulSoup
 
 from miku.api.bvid import av2bv, bv2av  # noqa: F401
@@ -233,7 +233,7 @@ def get_article_info(article_text, cid):
     pattern = re.compile(r"window\.__INITIAL_STATE__\s*=\s*({.*?});", re.DOTALL)
     match = pattern.search(article_text)
     if match:
-        state = orjson.loads(match.group(1))
+        state = pydantic_core.from_json(match.group(1))
         return opus_detail_to_arinfo(state.get("detail", {}))
     return opus_detail_to_arinfo({})
 
@@ -365,7 +365,7 @@ def article_to_html(article_text):
         match = pattern.search(article_text)
         if match:
             try:
-                state = orjson.loads(match.group(1))
+                state = pydantic_core.from_json(match.group(1))
                 detail = state.get("detail", {})
                 modules = detail.get("modules", [])
                 if not modules and "item" in detail:

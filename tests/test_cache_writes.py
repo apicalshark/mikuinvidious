@@ -19,6 +19,92 @@ class CacheKeyNamespace(unittest.TestCase):
                 self.assertEqual(versioned_key(key, version=2), key)
 
 
+class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
+    def test_safe_json_loads_valid_and_malformed(self):
+        from miku.services.cache import safe_json_loads
+
+        self.assertEqual(safe_json_loads('{"k": "値"}'), {"k": "値"})
+        self.assertEqual(safe_json_loads(b"[1, 2, 3]"), [1, 2, 3])
+        self.assertEqual(safe_json_loads("{bad json", default={"fallback": True}), {"fallback": True})
+        self.assertIsNone(safe_json_loads('{"fetched_at":NaN,"title":"cached"}'))
+        self.assertIsNone(safe_json_loads('{"fetched_at":Infinity}'))
+        self.assertIsNone(safe_json_loads('"scalar"'))
+        self.assertIsNone(safe_json_loads(b"123"))
+        self.assertIsNone(safe_json_loads(""))
+
+    async def test_cache_set_and_get_roundtrip(self):
+        from miku.services.cache import cache_get, cache_set
+
+        store: dict[str, str] = {}
+
+        class FakeRedis:
+            async def set(self, key: str, value: str, ex: int | None = None) -> None:
+                store[key] = value
+
+            async def get(self, key: str) -> str | None:
+                return store.get(key)
+
+        redis_client = FakeRedis()
+        await cache_set(redis_client, "video:test", {"title": "初音ミク", "items": [1, 2]}, ttl_seconds=60)
+        loaded = await cache_get(redis_client, "video:test", max_age_seconds=60)
+        self.assertIsNotNone(loaded)
+        assert loaded is not None
+        self.assertEqual(loaded["title"], "初音ミク")
+        self.assertEqual(loaded["items"], [1, 2])
+        self.assertIn("fetched_at", loaded)
+
+    async def test_cache_get_rejects_nonfinite_fetched_at(self):
+        from miku.services.cache import cache_get, cache_get_stale
+
+        class CorruptRedis:
+            async def get(self, key: str) -> str:
+                return '{"fetched_at":NaN,"title":"cached"}'
+
+        redis_client = CorruptRedis()
+        self.assertIsNone(await cache_get(redis_client, "video:corrupt", max_age_seconds=60))
+        self.assertEqual(await cache_get_stale(redis_client, "video:corrupt", max_age_seconds=60), (None, False))
+
+    async def test_cache_set_and_get_roundtrip_with_nonfinite_floats(self):
+        from miku.services.cache import cache_get, cache_get_stale, cache_set
+
+        store: dict[str, str] = {}
+
+        class FakeRedis:
+            async def set(self, key: str, value: str, ex: int | None = None) -> None:
+                store[key] = value
+
+            async def get(self, key: str) -> str | None:
+                return store.get(key)
+
+        redis_client = FakeRedis()
+        await cache_set(
+            redis_client,
+            "space:nonfinite",
+            {
+                "pos_inf": float("inf"),
+                "neg_inf": float("-inf"),
+                "nan": float("nan"),
+                "finite": 1.5,
+            },
+            ttl_seconds=60,
+        )
+        stored_raw = next(iter(store.values()))
+        self.assertNotIn("Infinity", stored_raw)
+        self.assertNotIn("NaN", stored_raw)
+
+        loaded = await cache_get(redis_client, "space:nonfinite", max_age_seconds=60)
+        self.assertIsNotNone(loaded)
+        assert loaded is not None
+        self.assertIsNone(loaded["pos_inf"])
+        self.assertIsNone(loaded["neg_inf"])
+        self.assertIsNone(loaded["nan"])
+        self.assertEqual(loaded["finite"], 1.5)
+
+        stale_loaded, is_stale = await cache_get_stale(redis_client, "space:nonfinite", max_age_seconds=60)
+        self.assertIsNotNone(stale_loaded)
+        self.assertFalse(is_stale)
+
+
 class BoundedScan(unittest.IsolatedAsyncioTestCase):
     async def test_limits_empty_scan_rounds_and_finds_urls(self):
         import miku.media.proxy as proxy

@@ -4,7 +4,7 @@
 import asyncio
 import weakref
 
-import meteorjson as orjson
+import pydantic_core
 from quart import Response, request
 
 import miku.media.transformers as transformers
@@ -45,7 +45,7 @@ async def _cache_live_default(
     prefix = _live_cache_prefix(room_id, live_format)
     pipe = appredis.pipeline(transaction=True)
     pipe.setex(prefix, 1800, url)
-    pipe.setex(f"{prefix}_bak", 1800, orjson.dumps(backup_urls or []).decode("utf-8"))
+    pipe.setex(f"{prefix}_bak", 1800, pydantic_core.to_json(backup_urls or []).decode("utf-8"))
     await pipe.execute()
 
 
@@ -65,8 +65,8 @@ async def _cache_live_quality(
         pipe = appredis.pipeline(transaction=True)
         pipe.setex(f"{prefix}_{quality}", 1800, url)
         pipe.setex(prefix, 1800, default_url)
-        pipe.setex(f"{prefix}_{quality}_bak", 1800, orjson.dumps(backup_urls or []).decode("utf-8"))
-        pipe.setex(f"{prefix}_bak", 1800, orjson.dumps(default_backup_urls or []).decode("utf-8"))
+        pipe.setex(f"{prefix}_{quality}_bak", 1800, pydantic_core.to_json(backup_urls or []).decode("utf-8"))
+        pipe.setex(f"{prefix}_bak", 1800, pydantic_core.to_json(default_backup_urls or []).decode("utf-8"))
         await pipe.execute()
     except Exception as e:
         print(f"[Live] Redis error caching quality for room {room_id}: {e}")
@@ -290,7 +290,7 @@ async def live_chat_sse(room_id):
     async def event_stream():
         queue = None
         try:
-            yield f"data: {orjson.dumps({'user': 'SYSTEM', 'text': 'Chat connected'}).decode('utf-8')}\n\n"
+            yield f"data: {pydantic_core.to_json({'user': 'SYSTEM', 'text': 'Chat connected'}).decode('utf-8')}\n\n"
 
             # Layer 1: Handshake gate — drop instant scanner/probe disconnects
             # before allocating room state or opening an upstream Bilibili WebSocket.
@@ -301,13 +301,13 @@ async def live_chat_sse(room_id):
             try:
                 queue = await live_chat_manager.subscribe(room_id)
             except LiveChatCapacityError:
-                yield f"data: {orjson.dumps({'user': 'SYSTEM', 'text': 'Chat capacity reached, please try again later'}).decode('utf-8')}\n\n"
+                yield f"data: {pydantic_core.to_json({'user': 'SYSTEM', 'text': 'Chat capacity reached, please try again later'}).decode('utf-8')}\n\n"
                 return
 
             while True:
                 try:
                     msg = await asyncio.wait_for(queue.get(), timeout=LIVE_CHAT_HEARTBEAT_INTERVAL)
-                    yield f"data: {orjson.dumps(msg).decode('utf-8')}\n\n"
+                    yield f"data: {pydantic_core.to_json(msg).decode('utf-8')}\n\n"
                 except TimeoutError:
                     yield ": heartbeat\n\n"
         except asyncio.CancelledError, GeneratorExit:

@@ -648,7 +648,5 @@ def schedule_next_segment_prefetch(
     if sem.locked():
         return
 
-    task = loop.create_task(
-        _fetch_range_into_cache(track_key, track, next_start, next_end, allow_wait=False)
-    )
+    task = loop.create_task(_fetch_range_into_cache(track_key, track, next_start, next_end, allow_wait=False))
     dash_warmup_cache.track_task(task, str(vid), int(idx))

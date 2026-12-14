@@ -3,7 +3,7 @@
 
 import re
 
-import meteorjson as orjson
+import pydantic_core
 from quart import Response, jsonify, request
 
 from miku import state as shared
@@ -106,7 +106,7 @@ async def _danmaku_res_impl(vid, idx=0):
         try:
             cached_json = await appredis.get(pb_cache_key)
             if cached_json:
-                loaded = orjson.loads(cached_json)
+                loaded = pydantic_core.from_json(cached_json)
                 if isinstance(loaded, list):
                     return jsonify(loaded)
         except Exception:
@@ -124,7 +124,7 @@ async def _danmaku_res_impl(vid, idx=0):
                     pb_complete = True
                     if parsed:
                         try:
-                            await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, orjson.dumps(parsed))
+                            await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, pydantic_core.to_json(parsed))
                         except Exception:
                             pass
                         return parsed
@@ -136,7 +136,7 @@ async def _danmaku_res_impl(vid, idx=0):
             if cached_xml_parsed is not None:
                 if cache_xml_under_pb and cached_xml_parsed:
                     try:
-                        await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, orjson.dumps(cached_xml_parsed))
+                        await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, pydantic_core.to_json(cached_xml_parsed))
                     except Exception:
                         pass
                 elif pb_complete and not cached_xml_parsed:
@@ -155,7 +155,7 @@ async def _danmaku_res_impl(vid, idx=0):
                             pass
                     if cache_xml_under_pb and parsed_xml:
                         try:
-                            await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, orjson.dumps(parsed_xml))
+                            await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, pydantic_core.to_json(parsed_xml))
                         except Exception:
                             pass
                     elif (
@@ -346,9 +346,7 @@ async def _subtitle_list_res_impl(vid, idx=0):
             v = make_video(vid, cred)
             subs = await v.get_subtitle_meta(page_index=idx_int)
             entries = _subtitle_entries(subs)
-            import meteorjson as orjson
-
-            await appredis.setex(key, 1800, orjson.dumps(entries).decode())
+            await appredis.setex(key, 1800, pydantic_core.to_json(entries).decode())
             return entries
         except Exception as e:
             print(f"Subtitle list error for {vid}:{idx}: {e}")
@@ -430,9 +428,7 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
                 return 404, ""
             if resp.status_code != 200:
                 return 502, ""
-            import meteorjson as _orjson
-
-            vtt = bcc_to_vtt(_orjson.loads(resp.content))
+            vtt = bcc_to_vtt(pydantic_core.from_json(resp.content))
             await appredis.setex(key, 86400, vtt)
             return 200, vtt
         except Exception as e:
