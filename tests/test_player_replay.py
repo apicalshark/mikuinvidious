@@ -1274,5 +1274,213 @@ for (const evName of ["playing", "seeking", "timeupdate", "ended"]) {{
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
+    def test_dash_resign_fetches_player_component_endpoint(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const start = src.indexOf("class DashPlayerManager {{");
+const end = src.indexOf("\\nclass ", start + 1);
+const classSrc = end > start ? src.slice(start, end) : src.slice(start);
+
+const fetchCalls = [];
+let nextFetchImpl = null;
+
+class FakeDOMParser {{
+  parseFromString(html) {{
+    const match = String(html).match(/data-dash-url="([^"]+)"/);
+    return {{
+      querySelector(sel) {{
+        if (sel === "[data-dash-url]" && match) {{
+          return {{ getAttribute: (k) => (k === "data-dash-url" ? match[1] : null) }};
+        }}
+        return null;
+      }},
+    }};
+  }}
+}}
+
+const ctx = {{
+  console,
+  URL,
+  Date,
+  DOMParser: FakeDOMParser,
+  document: {{ cookie: "" }},
+  window: {{
+    location: {{ href: "https://miku.test/video/BV1xx411c7mD" }},
+    current_vid: "BV1xx411c7mD",
+    idx: 0,
+    ep_id: "",
+    is_audio: false,
+  }},
+  fetch: (url, opts) => {{
+    fetchCalls.push({{ url, opts }});
+    return nextFetchImpl(url, opts);
+  }},
+}};
+vm.runInNewContext(classSrc + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+(async () => {{
+  const makeMgr = (mpdUrl = "/video/dash/s/oldsig/BV1xx411c7mD/0/manifest.mpd") => {{
+    const attrs = new Map();
+    const video = {{
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+    }};
+    const mgr = new ctx.DashPlayerManager(video, mpdUrl);
+    mgr.reconnectCount = 0;
+    mgr.reconnect = () => {{ mgr.reconnectCount += 1; }};
+    return {{ mgr, video }};
+  }};
+
+  // 1. UGC URL construction & successful resign without fresh=1
+  const {{ mgr: ugcMgr, video: ugcVideo }} = makeMgr();
+  if (ugcMgr._buildResignUrl() !== "/api/component/player/BV1xx411c7mD/0?ep_id=") {{
+    throw new Error("Unexpected UGC resign URL: " + ugcMgr._buildResignUrl());
+  }}
+  nextFetchImpl = () =>
+    Promise.resolve({{
+      ok: true,
+      text: () => Promise.resolve('<video id="player" data-dash-url="/video/dash/s/newsig/BV1xx411c7mD/0/manifest.mpd"></video>'),
+    }});
+  if (!ugcMgr._resignMpdUrlAndReconnect(false)) {{
+    throw new Error("Expected first resign call to return true");
+  }}
+  // Cooldown blocks immediate second call
+  if (ugcMgr._resignMpdUrlAndReconnect(false)) {{
+    throw new Error("Expected cooldown to block immediate second resign call");
+  }}
+  await flush();
+  if (fetchCalls[0].url !== "/api/component/player/BV1xx411c7mD/0?ep_id=") {{
+    throw new Error("Expected fetch to UGC component URL, got: " + fetchCalls[0].url);
+  }}
+  if (fetchCalls[0].opts.credentials !== "same-origin") {{
+    throw new Error("Expected credentials: same-origin");
+  }}
+  if (ctx.window.dash_url !== "/video/dash/s/newsig/BV1xx411c7mD/0/manifest.mpd") {{
+    throw new Error("Expected window.dash_url to update, got: " + ctx.window.dash_url);
+  }}
+  if (ugcVideo.getAttribute("data-dash-url") !== "/video/dash/s/newsig/BV1xx411c7mD/0/manifest.mpd") {{
+    throw new Error("Expected video data-dash-url to update, got: " + ugcVideo.getAttribute("data-dash-url"));
+  }}
+  if (ugcMgr.mpdUrl !== "/video/dash/s/newsig/BV1xx411c7mD/0/manifest.mpd" || ugcMgr.reconnectCount !== 1) {{
+    throw new Error("Expected mpdUrl update and 1 reconnect");
+  }}
+
+  // 2. Bangumi URL construction with ep_id and wantFresh=true
+  ctx.window.ep_id = "12345";
+  ctx.window.idx = 1;
+  ctx.window.is_audio = false;
+  const {{ mgr: bgmMgr, video: bgmVideo }} = makeMgr("/video/dash/s/oldsig/BV1xx411c7mD/1/manifest.mpd");
+  if (bgmMgr._buildResignUrl() !== "/api/component/player/BV1xx411c7mD/1?ep_id=12345") {{
+    throw new Error("Unexpected Bangumi resign URL: " + bgmMgr._buildResignUrl());
+  }}
+  nextFetchImpl = () =>
+    Promise.resolve({{
+      ok: true,
+      text: () => Promise.resolve('<div id="player-wrapper"><video data-dash-url="/video/dash/s/bgmsig/BV1xx411c7mD/1/manifest.mpd"></video></div>'),
+    }});
+  bgmMgr._resignMpdUrlAndReconnect(true);
+  await flush();
+  if (bgmMgr.mpdUrl !== "/video/dash/s/bgmsig/BV1xx411c7mD/1/manifest.mpd?fresh=1") {{
+    throw new Error("Expected fresh=1 appended to resigned URL, got: " + bgmMgr.mpdUrl);
+  }}
+  if (bgmVideo.getAttribute("data-dash-url") !== "/video/dash/s/bgmsig/BV1xx411c7mD/1/manifest.mpd") {{
+    throw new Error("Expected video data-dash-url to store base resigned URL");
+  }}
+
+  // 3. Audio-only URL construction and fresh=1 preserving existing query param
+  ctx.window.ep_id = "";
+  ctx.window.idx = 0;
+  ctx.window.is_audio = true;
+  const {{ mgr: audioMgr }} = makeMgr("/video/dash/s/oldsig/BV1xx411c7mD/0/manifest.mpd?audio_only=1");
+  if (audioMgr._buildResignUrl() !== "/api/component/player/BV1xx411c7mD/0?ep_id=&audio_only=1") {{
+    throw new Error("Unexpected audio-only resign URL: " + audioMgr._buildResignUrl());
+  }}
+  nextFetchImpl = () =>
+    Promise.resolve({{
+      ok: true,
+      text: () => Promise.resolve('<video data-dash-url="/video/dash/s/audsig/BV1xx411c7mD/0/manifest.mpd?audio_only=1"></video>'),
+    }});
+  audioMgr._resignMpdUrlAndReconnect(true);
+  await flush();
+  if (audioMgr.mpdUrl !== "/video/dash/s/audsig/BV1xx411c7mD/0/manifest.mpd?audio_only=1&fresh=1") {{
+    throw new Error("Expected audio_only=1&fresh=1, got: " + audioMgr.mpdUrl);
+  }}
+
+  // 4. Fallback to window.location.href when current_vid is missing or idx is null/undefined
+  ctx.window.current_vid = "";
+  ctx.window.idx = 0;
+  ctx.window.is_audio = false;
+  const {{ mgr: fallbackVidMgr }} = makeMgr();
+  if (fallbackVidMgr._buildResignUrl() !== "https://miku.test/video/BV1xx411c7mD") {{
+    throw new Error("Expected fallback to window.location.href when current_vid is missing");
+  }}
+  ctx.window.current_vid = "BV1xx411c7mD";
+  ctx.window.idx = null;
+  if (fallbackVidMgr._buildResignUrl() !== "https://miku.test/video/BV1xx411c7mD") {{
+    throw new Error("Expected fallback to window.location.href when idx is null");
+  }}
+  ctx.window.idx = undefined;
+  if (fallbackVidMgr._buildResignUrl() !== "https://miku.test/video/BV1xx411c7mD") {{
+    throw new Error("Expected fallback to window.location.href when idx is undefined");
+  }}
+
+  // 5. fallbackReconnect on non-OK response (e.g. HTTP 429)
+  ctx.window.current_vid = "BV1xx411c7mD";
+  ctx.window.idx = 0;
+  const {{ mgr: nonOkMgr }} = makeMgr("/video/dash/s/oldsig/BV1xx411c7mD/0/manifest.mpd");
+  nextFetchImpl = () => Promise.resolve({{ ok: false, status: 429, text: () => Promise.resolve("rate limited") }});
+  nonOkMgr._resignMpdUrlAndReconnect(true);
+  await flush();
+  if (nonOkMgr.mpdUrl !== "/video/dash/s/oldsig/BV1xx411c7mD/0/manifest.mpd?fresh=1" || nonOkMgr.reconnectCount !== 1) {{
+    throw new Error("Expected fallbackReconnect with fresh=1 on non-OK response, got: " + nonOkMgr.mpdUrl);
+  }}
+
+  // 6. fallbackReconnect on empty response
+  const {{ mgr: emptyMgr }} = makeMgr("/video/dash/s/oldsig/BV1xx411c7mD/0/manifest.mpd");
+  nextFetchImpl = () => Promise.resolve({{ ok: true, text: () => Promise.resolve("") }});
+  emptyMgr._resignMpdUrlAndReconnect(false);
+  await flush();
+  if (emptyMgr.mpdUrl !== "/video/dash/s/oldsig/BV1xx411c7mD/0/manifest.mpd" || emptyMgr.reconnectCount !== 1) {{
+    throw new Error("Expected fallbackReconnect on empty response");
+  }}
+
+  // 7. fallbackReconnect when HTML lacks [data-dash-url] (progressive HTML)
+  const {{ mgr: progMgr }} = makeMgr("/video/dash/s/oldsig/BV1xx411c7mD/0/manifest.mpd");
+  nextFetchImpl = () => Promise.resolve({{ ok: true, text: () => Promise.resolve('<video src="/proxy/video/BV1xx411c7mD_0_80.mp4"></video>') }});
+  progMgr._resignMpdUrlAndReconnect(false);
+  await flush();
+  if (progMgr.mpdUrl !== "/video/dash/s/oldsig/BV1xx411c7mD/0/manifest.mpd" || progMgr.reconnectCount !== 1) {{
+    throw new Error("Expected fallbackReconnect when data-dash-url is absent");
+  }}
+
+  // 8. fallbackReconnect on fetch rejection
+  const {{ mgr: rejMgr }} = makeMgr("/video/dash/s/oldsig/BV1xx411c7mD/0/manifest.mpd");
+  nextFetchImpl = () => Promise.reject(new Error("network error"));
+  rejMgr._resignMpdUrlAndReconnect(true);
+  await flush();
+  if (rejMgr.mpdUrl !== "/video/dash/s/oldsig/BV1xx411c7mD/0/manifest.mpd?fresh=1" || rejMgr.reconnectCount !== 1) {{
+    throw new Error("Expected fallbackReconnect with fresh=1 on fetch rejection");
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
