@@ -1,0 +1,539 @@
+# Copyright (c) 2023-2026 MikuInvidious Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+import os
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+BANGUMI_JS = ROOT / "static" / "themes" / "modern" / "js" / "bangumi.js"
+VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
+BANGUMI_HTML = ROOT / "templates" / "themes" / "modern" / "bangumi_view.html"
+MACROS_HTML = ROOT / "templates" / "macros.html"
+
+
+def _find_node() -> str | None:
+    node_bin = shutil.which("node") or shutil.which("nodejs")
+    if not node_bin:
+        brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+        if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+            node_bin = brew_node
+    return node_bin
+
+
+class MobilePlayerControlsTests(unittest.TestCase):
+    def test_templates_mobile_ergonomics_and_drawers(self):
+        video_src = VIDEO_HTML.read_text(encoding="utf-8")
+        self.assertIn("-mx-4 md:mx-0", video_src)
+        self.assertIn("data-desc-toggle", video_src)
+        self.assertIn('aria-expanded="false"', video_src)
+        self.assertNotIn("hover:max-h-[50vh]", video_src)
+
+        bangumi_src = BANGUMI_HTML.read_text(encoding="utf-8")
+        self.assertIn("data-ep-drawer-toggle", bangumi_src)
+        self.assertIn('aria-expanded="false"', bangumi_src)
+        self.assertNotIn("group-hover:grid-rows-[1fr]", bangumi_src)
+
+        macros_src = MACROS_HTML.read_text(encoding="utf-8")
+        self.assertIn("h-11", macros_src)
+        self.assertIn("data-lock-btn", macros_src)
+        self.assertIn("data-mobile-sheet", macros_src)
+        self.assertIn("max-h-[60vh]", macros_src)
+        self.assertIn("data-mobile-volume-slider", macros_src)
+        self.assertIn("data-mobile-speed-pills", macros_src)
+        self.assertIn("data-mobile-quality-row", macros_src)
+        self.assertIn("data-mobile-danmaku-switch", macros_src)
+
+    def test_mobile_gestures_fullscreen_lock_and_bottom_sheet_in_node(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockClassList {{
+  constructor() {{ this._set = new Set(); }}
+  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
+  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
+  toggle(c, force) {{
+    if (force === undefined) {{
+      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+    }} else if (force) {{
+      this._set.add(c);
+    }} else {{
+      this._set.delete(c);
+    }}
+  }}
+  contains(c) {{ return this._set.has(c); }}
+}}
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div") {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{
+      _props: new Map(),
+      setProperty(k, v) {{ this._props.set(k, v); this[k] = v; }},
+    }};
+    this.children = [];
+    this.textContent = "";
+    this._innerHTML = "";
+    this.scrollTop = 0;
+    this.offsetWidth = 40;
+    this.offsetHeight = 40;
+    this.inert = false;
+    this.classList = new MockClassList();
+    this._rect = {{ left: 0, right: 400, top: 0, bottom: 225, width: 400, height: 225 }};
+  }}
+  get innerHTML() {{ return this._innerHTML; }}
+  set innerHTML(v) {{
+    this._innerHTML = String(v);
+    if (this._innerHTML === "") this.children = [];
+  }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  removeAttribute(k) {{ this.attrs.delete(k); }}
+  hasAttribute(k) {{ return this.attrs.has(k); }}
+  getBoundingClientRect() {{ return this._rect; }}
+  setPointerCapture() {{}}
+  releasePointerCapture() {{}}
+  hasPointerCapture() {{ return false; }}
+  appendChild(child) {{
+    if (child && child.isFragment) {{
+      child.children.forEach((c) => this.appendChild(c));
+      return child;
+    }}
+    this.children.push(child);
+    return child;
+  }}
+  click() {{
+    const e = new Event("click");
+    e.stopPropagation = () => {{}};
+    this.dispatchEvent(e);
+  }}
+  contains(target) {{
+    if (target === this) return true;
+    return this.children.some((c) => c && typeof c.contains === "function" && c.contains(target));
+  }}
+  closest(sel) {{
+    if (sel.includes("[data-mobile-volume-slider]") && this._isMobileVolSlider) return this;
+    return null;
+  }}
+  querySelectorAll(sel) {{
+    const out = [];
+    const match = (el) => {{
+      if (sel.includes("button[data-video-qn]") && el.tagName === "BUTTON" && el.dataset.videoQn !== undefined) return true;
+      if (sel.includes("button[data-live-qn]") && el.tagName === "BUTTON" && el.dataset.liveQn !== undefined) return true;
+      if (sel.includes("button[data-speed-rate]") && el.tagName === "BUTTON" && el.dataset.speedRate !== undefined) return true;
+      if (sel === "[data-resolution-value]" && el.getAttribute("data-resolution-value") !== null) return true;
+      if (sel === "span" && el.tagName === "SPAN") return true;
+      return false;
+    }};
+    const walk = (node) => {{
+      for (const c of node.children || []) {{
+        if (match(c)) out.push(c);
+        walk(c);
+      }}
+    }};
+    walk(this);
+    return out;
+  }}
+  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+}}
+
+const gestureLayer = new MockEl();
+const hudPill = new MockEl();
+const hudIcon = new MockEl();
+const hudText = new MockEl();
+const bottomBar = new MockEl();
+bottomBar.setAttribute("data-visible", "");
+const scrubber = new MockEl();
+const scrubberFill = new MockEl();
+const scrubberThumb = new MockEl();
+const scrubberBuffer = new MockEl();
+const scrubberTooltip = new MockEl();
+const muteBtn = new MockEl("button");
+const settingsBtn = new MockEl("button");
+const settingsMenu = new MockEl();
+settingsMenu.inert = true;
+const settingsList = new MockEl();
+const fullscreenBtn = new MockEl("button");
+const lockBtn = new MockEl("button");
+lockBtn.classList.add("hidden");
+const iconLocked = new MockEl("svg");
+iconLocked.classList.add("hidden");
+const iconUnlocked = new MockEl("svg");
+const danmakuBtn = new MockEl("button");
+
+const mobileSheet = new MockEl();
+mobileSheet.classList.add("hidden");
+mobileSheet.inert = true;
+const mobileSheetBackdrop = new MockEl();
+const mobileSheetPanel = new MockEl();
+const mobileSheetHandle = new MockEl();
+const mobileSheetClose = new MockEl("button");
+const mobileMuteBtn = new MockEl("button");
+const mobileVolumeSlider = new MockEl();
+mobileVolumeSlider._isMobileVolSlider = true;
+mobileVolumeSlider._rect = {{ left: 0, right: 200, top: 0, bottom: 48, width: 200, height: 48 }};
+const mobileVolumeFill = new MockEl();
+const mobileVolumeThumb = new MockEl();
+const mobileVolumeReadout = new MockEl();
+const mobileQualityRow = new MockEl("button");
+mobileQualityRow.setAttribute("aria-expanded", "false");
+const mobileQualityValue = new MockEl("span");
+const mobileQualityChevron = new MockEl("svg");
+const mobileQualityOptions = new MockEl();
+mobileQualityOptions.classList.add("hidden");
+const mobileDanmakuSwitch = new MockEl("button");
+mobileDanmakuSwitch.setAttribute("aria-checked", "true");
+const mobileDanmakuKnob = new MockEl("span");
+const mobileDanmakuCheck = new MockEl("svg");
+
+const speedPills = ["0.75", "1", "1.25", "1.5", "2"].map((rate) => {{
+  const b = new MockEl("button");
+  b.dataset.mobileSpeedRate = rate;
+  return b;
+}});
+
+const root = new MockEl();
+const qMap = {{
+  "[data-player-gesture-layer]": gestureLayer,
+  "[data-player-hud-pill]": hudPill,
+  "[data-player-hud-icon]": hudIcon,
+  "[data-player-hud-text]": hudText,
+  "[data-skin-bottom]": bottomBar,
+  "[data-scrubber]": scrubber,
+  "[data-scrubber-fill]": scrubberFill,
+  "[data-scrubber-thumb]": scrubberThumb,
+  "[data-scrubber-buffer]": scrubberBuffer,
+  "[data-scrubber-tooltip]": scrubberTooltip,
+  "[data-mute-btn]": muteBtn,
+  "#quality-btn": settingsBtn,
+  "#quality-menu": settingsMenu,
+  "#quality-list": settingsList,
+  "[data-fullscreen-btn]": fullscreenBtn,
+  "[data-lock-btn]": lockBtn,
+  "[data-icon-locked]": iconLocked,
+  "[data-icon-unlocked]": iconUnlocked,
+  "#danmaku-toggle": danmakuBtn,
+  "[data-mobile-sheet]": mobileSheet,
+  "[data-mobile-sheet-backdrop]": mobileSheetBackdrop,
+  "[data-mobile-sheet-panel]": mobileSheetPanel,
+  "[data-mobile-sheet-handle]": mobileSheetHandle,
+  "[data-mobile-sheet-close]": mobileSheetClose,
+  "[data-mobile-mute-btn]": mobileMuteBtn,
+  "[data-mobile-volume-slider]": mobileVolumeSlider,
+  "[data-mobile-volume-fill]": mobileVolumeFill,
+  "[data-mobile-volume-thumb]": mobileVolumeThumb,
+  "[data-mobile-volume-readout]": mobileVolumeReadout,
+  "[data-mobile-quality-row]": mobileQualityRow,
+  "[data-mobile-quality-value]": mobileQualityValue,
+  "[data-mobile-quality-chevron]": mobileQualityChevron,
+  "[data-mobile-quality-options]": mobileQualityOptions,
+  "[data-mobile-danmaku-switch]": mobileDanmakuSwitch,
+  "[data-mobile-danmaku-knob]": mobileDanmakuKnob,
+  "[data-mobile-danmaku-check]": mobileDanmakuCheck,
+}};
+root.querySelector = (sel) => qMap[sel] || null;
+root.querySelectorAll = (sel) => (sel === "[data-mobile-speed-rate]" ? speedPills : []);
+
+const docEl = new MockEl("html");
+const doc = new EventTarget();
+doc.documentElement = docEl;
+doc.getElementById = () => null;
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
+doc.fullscreenElement = null;
+doc.pictureInPictureEnabled = false;
+globalThis.document = doc;
+globalThis.Element = MockEl;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
+
+let isMobile = true;
+globalThis.window = {{
+  I18n: {{ t: (k) => k }},
+  matchMedia: () => ({{ matches: isMobile }}),
+  getComputedStyle: () => ({{ paddingTop: "6px", paddingBottom: "6px" }}),
+  dm_status: true,
+}};
+
+const video = new MockEl("video");
+video.currentTime = 50;
+video.duration = 200;
+video.paused = false;
+video.ended = false;
+video.volume = 0.8;
+video.muted = false;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+video.play = () => {{ video.paused = false; return Promise.resolve(); }};
+video.pause = () => {{ video.paused = true; }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+let selectedQn = null;
+window.MikuPlayerUI.setupVodMenu({{
+  sources: [
+    {{ quality: 80, new_description: "1080P" }},
+    {{ quality: 64, new_description: "720P" }},
+  ],
+  isDash: false,
+  onSelectVideo: (src) => {{ selectedQn = src.quality; }},
+}});
+
+const mkPointer = (type, clientX, clientY, pointerId = 1, pointerType = "touch") => {{
+  const e = new Event(type, {{ cancelable: true }});
+  e.clientX = clientX;
+  e.clientY = clientY;
+  e.pointerId = pointerId;
+  e.pointerType = pointerType;
+  e.button = 0;
+  e.stopPropagation = () => {{}};
+  return e;
+}};
+
+(async () => {{
+  // 1. Portrait vertical drag does NOT preventDefault, does NOT seek/change volume/brightness
+  const pd1 = mkPointer("pointerdown", 300, 100, 1);
+  gestureLayer.dispatchEvent(pd1);
+  const pm1 = mkPointer("pointermove", 300, 160, 1);
+  gestureLayer.dispatchEvent(pm1);
+  gestureLayer.dispatchEvent(mkPointer("pointerup", 300, 160, 1));
+  if (pm1.defaultPrevented) throw new Error("Portrait vertical drag must not preventDefault");
+  if (video.volume !== 0.8 || video.currentTime !== 50) {{
+    throw new Error("Portrait vertical drag must not alter volume or seek");
+  }}
+
+  // 2. Portrait long-press activates 2x speed and restores on release
+  gestureLayer.dispatchEvent(mkPointer("pointerdown", 200, 100, 2));
+  await new Promise((r) => setTimeout(r, 400));
+  if (video.playbackRate !== 2) throw new Error("Expected 2x rate on long-press, got: " + video.playbackRate);
+  if (!hudPill.hasAttribute("data-hud-persistent") || hudText.textContent !== "2x") {{
+    throw new Error("Expected persistent 2x HUD during long-press");
+  }}
+  gestureLayer.dispatchEvent(mkPointer("pointerup", 200, 100, 2));
+  if (video.playbackRate !== 1) throw new Error("Expected rate restored to 1x on release, got: " + video.playbackRate);
+  if (hudPill.hasAttribute("data-hud-persistent")) throw new Error("Expected persistent HUD cleared");
+
+  // 3. CSS fullscreen fallback (iOS Safari: requestFullscreen absent)
+  fullscreenBtn.click();
+  if (root.getAttribute("data-css-fullscreen") !== "true") {{
+    throw new Error("Expected CSS fullscreen fallback attribute on root");
+  }}
+  if (lockBtn.classList.contains("hidden")) {{
+    throw new Error("Expected screen-lock button visible in fullscreen");
+  }}
+
+  // 4. Fullscreen horizontal swipe-to-seek
+  gestureLayer.dispatchEvent(mkPointer("pointerdown", 100, 100, 3));
+  gestureLayer.dispatchEvent(mkPointer("pointermove", 200, 102, 3));
+  if (!hudPill.hasAttribute("data-hud-persistent")) throw new Error("Expected persistent HUD during swipe-seek");
+  if (video.currentTime !== 50) throw new Error("Swipe-seek should defer commit until pointerup");
+  gestureLayer.dispatchEvent(mkPointer("pointerup", 200, 102, 3));
+  if (video.currentTime <= 50) throw new Error("Expected currentTime to advance after swipe right, got: " + video.currentTime);
+  const timeAfterSeek = video.currentTime;
+
+  // 5. Fullscreen left-half vertical swipe -> brightness
+  gestureLayer.dispatchEvent(mkPointer("pointerdown", 80, 150, 4));
+  gestureLayer.dispatchEvent(mkPointer("pointermove", 80, 200, 4));
+  gestureLayer.dispatchEvent(mkPointer("pointerup", 80, 200, 4));
+  if (Number(root.dataset.brightness) >= 100) {{
+    throw new Error("Expected brightness < 100 after downward left swipe, got: " + root.dataset.brightness);
+  }}
+
+  // 6. Fullscreen right-half vertical swipe -> volume
+  gestureLayer.dispatchEvent(mkPointer("pointerdown", 320, 150, 5));
+  gestureLayer.dispatchEvent(mkPointer("pointermove", 320, 220, 5));
+  gestureLayer.dispatchEvent(mkPointer("pointerup", 320, 220, 5));
+  if (video.volume >= 0.8) {{
+    throw new Error("Expected volume < 0.8 after downward right swipe, got: " + video.volume);
+  }}
+  const volAfterSwipe = video.volume;
+
+  // 7. Screen lock hides bottom bar and blocks gestures
+  lockBtn.click();
+  if (root.getAttribute("data-screen-locked") !== "true") throw new Error("Expected screen locked");
+  if (bottomBar.hasAttribute("data-visible")) throw new Error("Expected bottom bar hidden when locked");
+  gestureLayer.dispatchEvent(mkPointer("pointerdown", 100, 100, 6));
+  gestureLayer.dispatchEvent(mkPointer("pointermove", 250, 100, 6));
+  gestureLayer.dispatchEvent(mkPointer("pointerup", 250, 100, 6));
+  if (video.currentTime !== timeAfterSeek || video.volume !== volAfterSwipe) {{
+    throw new Error("Locked screen must block swipe gestures");
+  }}
+
+  // Unlock and exit fullscreen
+  lockBtn.click();
+  if (root.hasAttribute("data-screen-locked")) throw new Error("Expected screen unlocked");
+  fullscreenBtn.click();
+  if (root.hasAttribute("data-css-fullscreen")) throw new Error("Expected CSS fullscreen exited");
+  if (!lockBtn.classList.contains("hidden")) throw new Error("Expected lock button hidden outside fullscreen");
+
+  // 8. Mobile bottom sheet opens on settings click (< md), not desktop popover
+  settingsBtn.click();
+  if (mobileSheet.classList.contains("hidden") || mobileSheet.inert) {{
+    throw new Error("Expected mobile bottom sheet open on mobile viewport");
+  }}
+  if (!settingsMenu.inert) {{
+    throw new Error("Desktop #quality-menu must stay closed on mobile viewport");
+  }}
+
+  // Volume slider inside mobile sheet
+  mobileVolumeSlider.dispatchEvent(mkPointer("pointerdown", 100, 24, 7));
+  mobileVolumeSlider.dispatchEvent(mkPointer("pointerup", 100, 24, 7));
+  if (Math.abs(video.volume - 0.5) > 0.01 || mobileVolumeReadout.textContent !== "50%") {{
+    throw new Error("Expected 50% volume from mobile sheet slider, got: " + video.volume + " / " + mobileVolumeReadout.textContent);
+  }}
+
+  // Speed pill inside mobile sheet
+  speedPills[4].click();
+  if (video.playbackRate !== 2) throw new Error("Expected 2x speed from pill, got: " + video.playbackRate);
+
+  // Danmaku switch inside mobile sheet
+  mobileDanmakuSwitch.click();
+  if (mobileDanmakuSwitch.getAttribute("aria-checked") !== "false" || danmakuBtn.getAttribute("aria-pressed") !== "false") {{
+    throw new Error("Expected danmaku switch to sync with danmaku button");
+  }}
+
+  // Quality selector inside mobile sheet
+  mobileQualityRow.click();
+  if (mobileQualityRow.getAttribute("aria-expanded") !== "true" || mobileQualityOptions.classList.contains("hidden")) {{
+    throw new Error("Expected mobile quality options expanded");
+  }}
+  const qualPills = mobileQualityOptions.children;
+  if (qualPills.length !== 2) throw new Error("Expected 2 quality options, got: " + qualPills.length);
+  qualPills[1].click();
+  if (selectedQn !== 64) throw new Error("Expected quality 64 selected, got: " + selectedQn);
+  if (!mobileSheet.classList.contains("hidden")) throw new Error("Expected sheet closed after quality selection");
+
+  // Mute button on mobile opens sheet; swipe-down dismisses sheet
+  muteBtn.click();
+  if (mobileSheet.classList.contains("hidden")) throw new Error("Expected mute button to open sheet on mobile");
+  mobileSheetPanel.dispatchEvent(mkPointer("pointerdown", 100, 200, 8));
+  mobileSheetPanel.dispatchEvent(mkPointer("pointermove", 100, 280, 8));
+  mobileSheetPanel.dispatchEvent(mkPointer("pointerup", 100, 280, 8));
+  if (!mobileSheet.classList.contains("hidden")) throw new Error("Expected swipe-down to dismiss mobile sheet");
+
+  // Backdrop click dismisses sheet
+  settingsBtn.click();
+  mobileSheetBackdrop.click();
+  if (!mobileSheet.classList.contains("hidden")) throw new Error("Expected backdrop tap to dismiss mobile sheet");
+
+  // 9. Desktop viewport preserves #quality-menu popover
+  isMobile = false;
+  settingsBtn.click();
+  if (settingsMenu.inert) throw new Error("Expected desktop #quality-menu to open on >= md");
+  if (!mobileSheet.classList.contains("hidden")) throw new Error("Mobile sheet must stay hidden on desktop");
+  window.MikuPlayerUI.closeSettings();
+  window.MikuPlayerUI.destroy();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_description_and_bangumi_drawers_toggle_in_node(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockClassList {{
+  constructor(init = []) {{ this._set = new Set(init); }}
+  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
+  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
+  toggle(c, force) {{
+    if (force === undefined) {{
+      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+    }} else if (force) {{
+      this._set.add(c);
+    }} else {{
+      this._set.delete(c);
+    }}
+  }}
+  contains(c) {{ return this._set.has(c); }}
+}}
+
+class MockEl extends EventTarget {{
+  constructor(classes = []) {{
+    super();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.textContent = "";
+    this.classList = new MockClassList(classes);
+    this._children = {{}};
+  }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  querySelector(sel) {{ return this._children[sel] || null; }}
+}}
+
+const descContent = new MockEl(["max-h-36", "overflow-hidden"]);
+const descToggle = new MockEl();
+descToggle.setAttribute("aria-expanded", "false");
+descToggle.setAttribute("aria-controls", "video-desc-content");
+descToggle.dataset.labelMore = "Show more";
+descToggle.dataset.labelLess = "Show less";
+const descLabel = new MockEl();
+descLabel.textContent = "Show more";
+const descChevron = new MockEl();
+descToggle._children["[data-desc-toggle-label]"] = descLabel;
+descToggle._children["[data-desc-chevron]"] = descChevron;
+
+const epPanel = new MockEl(["grid", "grid-rows-[0fr]"]);
+const epToggle = new MockEl();
+epToggle.setAttribute("aria-expanded", "false");
+epToggle.setAttribute("aria-controls", "ep-torrents-1");
+const epChevron = new MockEl();
+epToggle._children["[data-ep-drawer-chevron]"] = epChevron;
+
+const doc = new EventTarget();
+doc.getElementById = (id) => {{
+  if (id === "video-desc-content") return descContent;
+  if (id === "ep-torrents-1") return epPanel;
+  return null;
+}};
+doc.querySelectorAll = (sel) => {{
+  if (sel === "[data-desc-toggle]") return [descToggle];
+  if (sel === "[data-ep-drawer-toggle]") return [epToggle];
+  return [];
+}};
+globalThis.document = doc;
+globalThis.window = {{ I18n: {{ t: (k) => k }} }};
+globalThis.I18n = globalThis.window.I18n;
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(BANGUMI_JS)!r}, "utf8"));
+doc.dispatchEvent(new Event("DOMContentLoaded"));
+
+descToggle.dispatchEvent(new Event("click"));
+if (descToggle.getAttribute("aria-expanded") !== "true") throw new Error("Expected desc aria-expanded true");
+if (!descContent.classList.contains("max-h-[50vh]")) throw new Error("Expected desc expanded max-h-[50vh]");
+if (descLabel.textContent !== "Show less") throw new Error("Expected Show less label");
+if (!descChevron.classList.contains("rotate-180")) throw new Error("Expected chevron rotated");
+
+epToggle.dispatchEvent(new Event("click"));
+if (epToggle.getAttribute("aria-expanded") !== "true") throw new Error("Expected bangumi drawer aria-expanded true");
+if (!epPanel.classList.contains("grid-rows-[1fr]")) throw new Error("Expected bangumi drawer expanded grid-rows-[1fr]");
+if (!epChevron.classList.contains("rotate-180")) throw new Error("Expected bangumi chevron rotated");
+
+epToggle.dispatchEvent(new Event("click"));
+if (epToggle.getAttribute("aria-expanded") !== "false" || !epPanel.classList.contains("grid-rows-[0fr]")) {{
+  throw new Error("Expected bangumi drawer collapsed on second click");
+}}
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)

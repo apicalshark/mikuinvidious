@@ -113,7 +113,25 @@
       });
   }
 
+  function initEpisodeDrawers() {
+    document.querySelectorAll("[data-ep-drawer-toggle]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var targetId = btn.getAttribute("aria-controls");
+        var panel = targetId ? document.getElementById(targetId) : null;
+        if (!panel) return;
+        var expanded = btn.getAttribute("aria-expanded") === "true";
+        var next = !expanded;
+        btn.setAttribute("aria-expanded", next ? "true" : "false");
+        panel.classList.toggle("grid-rows-[1fr]", next);
+        panel.classList.toggle("grid-rows-[0fr]", !next);
+        var chevron = btn.querySelector("[data-ep-drawer-chevron]");
+        if (chevron) chevron.classList.toggle("rotate-180", next);
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
+    initEpisodeDrawers();
     initBangumiNyaa();
   });
 })();
