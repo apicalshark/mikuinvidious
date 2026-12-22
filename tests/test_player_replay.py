@@ -843,6 +843,222 @@ if (!removed) {{
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_danmaku_teardown_abort_and_listener_cleanup(self):
+        self.assertIn("function destroyDanmaku()", self.src)
+        self.assertIn("destroyDanmaku();", self.src)
+
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const {{ EventTarget }} = globalThis;
+
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const initStart = src.indexOf("async function initMikuPlayer() {{");
+const initEnd = src.indexOf("\\nfunction setupLivePlayer(", initStart);
+if (initStart < 0 || initEnd < 0) {{
+  throw new Error("Could not locate initMikuPlayer / initDanmaku slice");
+}}
+const slice = src.slice(initStart, initEnd);
+
+const dmInstances = [];
+class FakeDanmaku {{
+  constructor(opts) {{
+    this.opts = opts;
+    this.destroyed = 0;
+    this.resizes = 0;
+    this.shown = 0;
+    dmInstances.push(this);
+  }}
+  show() {{ this.shown += 1; }}
+  resize() {{ this.resizes += 1; }}
+  destroy() {{ this.destroyed += 1; }}
+}}
+
+const observers = [];
+class FakeResizeObserver {{
+  constructor(cb) {{
+    this.cb = cb;
+    this.observed = [];
+    this.disconnected = 0;
+    observers.push(this);
+  }}
+  observe(el) {{ this.observed.push(el); }}
+  disconnect() {{ this.disconnected += 1; }}
+}}
+
+function makeTrackedTarget() {{
+  const target = new EventTarget();
+  const active = new Map();
+  const origAdd = target.addEventListener.bind(target);
+  target.addEventListener = (type, listener, opts) => {{
+    const count = active.get(type) || 0;
+    active.set(type, count + 1);
+    if (opts && opts.signal) {{
+      opts.signal.addEventListener("abort", () => {{
+        active.set(type, Math.max(0, (active.get(type) || 1) - 1));
+      }}, {{ once: true }});
+    }}
+    return origAdd(type, listener, opts);
+  }};
+  target._activeCount = (type) => active.get(type) || 0;
+  return target;
+}}
+
+const doc = makeTrackedTarget();
+const win = makeTrackedTarget();
+const elements = new Map();
+doc.getElementById = (id) => elements.get(id) || null;
+
+let mountCalls = 0;
+win.MikuPlayerUI = {{
+  mount() {{ mountCalls += 1; }},
+  applyDanmakuScale() {{}},
+}};
+win.is_live = false;
+win.is_audio = false;
+win.is_dash = false;
+
+const fetches = [];
+const fakeFetch = (url, opts = {{}}) => {{
+  let resolveFetch;
+  const promise = new Promise((resolve) => {{ resolveFetch = resolve; }});
+  const entry = {{ url, signal: opts.signal, resolveFetch }};
+  fetches.push(entry);
+  return promise;
+}};
+
+const ctx = {{
+  console,
+  document: doc,
+  window: win,
+  AbortController,
+  Danmaku: FakeDanmaku,
+  ResizeObserver: FakeResizeObserver,
+  fetch: fakeFetch,
+  requestAnimationFrame: (cb) => cb(),
+  setTimeout,
+  clearTimeout,
+  performance: {{ now: () => 0 }},
+  HTMLMediaElement: {{ prototype: {{}} }},
+  VodBufferController: class {{ start() {{}} stop() {{}} }},
+  setupVodQuality: () => {{}},
+  setupAutoNext: () => {{}},
+  toggleDanmaku: () => {{}},
+}};
+
+vm.runInNewContext(
+  slice + "\\nthis.initMikuPlayer = initMikuPlayer; this.initDanmaku = initDanmaku; this.destroyDanmaku = destroyDanmaku;",
+  ctx
+);
+
+(async () => {{
+  await ctx.initMikuPlayer();
+  if (mountCalls !== 0 || fetches.length !== 0 || dmInstances.length !== 0) {{
+    throw new Error("Expected initMikuPlayer to exit early when #player is absent");
+  }}
+
+  const video = makeTrackedTarget();
+  video.dataset = {{ danmakuUrl: "/res/danmaku/s/test/BV1:0" }};
+  video.src = "/proxy/video/BV1_0_80.mp4";
+  video.paused = false;
+  video.play = () => Promise.resolve();
+  const container = {{ style: {{}} }};
+  const controller = {{ getBoundingClientRect: () => ({{ width: 912, height: 513 }}) }};
+
+  ctx.initDanmaku(video, container, controller);
+  ctx.initDanmaku(video, container, controller);
+
+  if (fetches.length !== 2) {{
+    throw new Error("Expected 2 fetch attempts, got: " + fetches.length);
+  }}
+  if (!fetches[0].signal || !fetches[0].signal.aborted) {{
+    throw new Error("Expected first danmaku fetch signal to be aborted by second initDanmaku");
+  }}
+  if (fetches[1].signal.aborted) {{
+    throw new Error("Expected second danmaku fetch signal to remain active");
+  }}
+
+  fetches[1].resolveFetch({{ ok: true, json: async () => [{{ text: "fresh" }}] }});
+  await new Promise((r) => setTimeout(r, 10));
+
+  if (dmInstances.length !== 1 || win.dm !== dmInstances[0]) {{
+    throw new Error("Expected active window.dm from second fetch");
+  }}
+  if (win.dm.opts.comments[0].text !== "fresh") {{
+    throw new Error("Expected fresh comments on window.dm");
+  }}
+
+  fetches[0].resolveFetch({{ ok: true, json: async () => [{{ text: "stale" }}] }});
+  await new Promise((r) => setTimeout(r, 10));
+
+  if (dmInstances.length !== 1 || win.dm.opts.comments[0].text !== "fresh") {{
+    throw new Error("Expected stale danmaku response not to overwrite window.dm");
+  }}
+
+  ctx.initDanmaku(video, container, controller);
+  if (dmInstances[0].destroyed !== 1) {{
+    throw new Error("Expected previous Danmaku instance to be destroyed");
+  }}
+  if (observers[0].disconnected !== 1) {{
+    throw new Error("Expected previous ResizeObserver to be disconnected");
+  }}
+  if (
+    doc._activeCount("fullscreenchange") !== 0 ||
+    doc._activeCount("webkitfullscreenchange") !== 0 ||
+    win._activeCount("resize") !== 0 ||
+    video._activeCount("loadedmetadata") !== 0 ||
+    video._activeCount("resize") !== 0
+  ) {{
+    throw new Error("Expected all previous listeners to be removed on teardown");
+  }}
+
+  fetches[2].resolveFetch({{ ok: true, json: async () => [{{ text: "third" }}] }});
+  await new Promise((r) => setTimeout(r, 10));
+
+  if (dmInstances.length !== 2 || win.dm !== dmInstances[1]) {{
+    throw new Error("Expected new Danmaku instance after third initDanmaku");
+  }}
+  if (
+    doc._activeCount("fullscreenchange") !== 1 ||
+    doc._activeCount("webkitfullscreenchange") !== 1 ||
+    win._activeCount("resize") !== 1 ||
+    video._activeCount("loadedmetadata") !== 1 ||
+    video._activeCount("resize") !== 1
+  ) {{
+    throw new Error("Expected exactly 1 active listener per event type");
+  }}
+
+  const beforeOldResizes = dmInstances[0].resizes;
+  const beforeNewResizes = dmInstances[1].resizes;
+  win.dispatchEvent(new Event("resize"));
+  if (dmInstances[0].resizes !== beforeOldResizes || dmInstances[1].resizes !== beforeNewResizes + 1) {{
+    throw new Error("Expected resize event to notify only the active Danmaku instance");
+  }}
+
+  elements.set("player", video);
+  elements.set("danmaku-container", container);
+  elements.set("miku-player", controller);
+  win.is_audio = true;
+  await ctx.initMikuPlayer();
+  if (dmInstances[1].destroyed !== 1 || observers[1].disconnected !== 1 || win.dm !== null) {{
+    throw new Error("Expected audio-mode initMikuPlayer to destroy existing danmaku resources");
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
