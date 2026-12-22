@@ -164,7 +164,7 @@
             {% endif %}
             <div data-skin-bottom
                  data-visible
-                 class="{% if is_audio %}@container relative z-30 flex flex-col gap-2.5{% else %}@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/80 to-transparent px-2 pt-10 pb-1.5 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden{% endif %}">
+                 class="{% if is_audio %}@container relative z-30 flex flex-col gap-2.5{% else %}@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/75 via-black/35 to-transparent px-2 pt-4 pb-1.5 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden{% endif %}">
                 {% if not is_live %}
                     <div class="flex items-center gap-3 {{ 'px-0' if is_audio else 'px-2' }} text-white text-xs tabular-nums">
                         <span data-time-current-compact
@@ -177,7 +177,7 @@
                                  aria-valuemin="0"
                                  aria-valuemax="0"
                                  aria-valuenow="0"
-                                 class="group/slider relative flex h-11 w-full cursor-pointer touch-none items-center outline-none">
+                                 class="group/slider relative flex {{ 'h-11' if is_audio else 'h-5 before:absolute before:-top-5 before:-bottom-1 before:inset-x-0' }} w-full cursor-pointer touch-none items-center outline-none">
                                 <div data-scrubber-track
                                      class="relative {{ 'h-1.5' if is_audio else 'h-1' }} w-full origin-center overflow-hidden rounded-full bg-white/25 transition-transform duration-150 ease-out motion-reduce:transition-none group-data-[pointing]/slider:scale-y-150 group-data-[dragging]/slider:scale-y-150">
                                     <div data-scrubber-buffer
@@ -191,7 +191,7 @@
                                      class="absolute left-0 size-3.5 -translate-x-1/2 rounded-full bg-[var(--player-primary,#ff97b5)] outline-none transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'scale-100 opacity-100 shadow-sm group-hover/slider:scale-125' if is_audio else 'scale-50 opacity-0 @max-md:scale-100 @max-md:opacity-100 group-focus-visible/slider:scale-100 group-focus-visible/slider:opacity-100 group-focus-visible/slider:ring-2 group-focus-visible/slider:ring-white/70 group-data-[pointing]/slider:scale-100 group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:scale-125 group-data-[dragging]/slider:opacity-100' }}">
                                 </div>
                                 <div data-scrubber-tooltip
-                                     class="pointer-events-none absolute bottom-full left-0 mb-2 -translate-x-1/2 rounded bg-black/85 px-2 py-0.5 text-xs text-white tabular-nums opacity-0 transition-opacity duration-100 motion-reduce:transition-none group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:opacity-100">
+                                     class="pointer-events-none absolute bottom-full left-0 {{ 'mb-2' if is_audio else 'mb-1.5' }} -translate-x-1/2 rounded bg-black/85 px-2 py-0.5 text-xs text-white tabular-nums opacity-0 transition-opacity duration-100 motion-reduce:transition-none group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:opacity-100">
                                     <div data-scrubber-preview
                                          class="hidden overflow-hidden rounded-lg bg-black/90 mb-1.5"></div>
                                     <div data-scrubber-chapter
@@ -209,7 +209,7 @@
                         </button>
                     </div>
                 {% endif %}
-                <div class="flex items-center justify-between gap-1.5 @max-md:gap-1 {{ 'pt-0.5' if is_audio else 'pt-1' }}">
+                <div class="flex items-center justify-between gap-1.5 @max-md:gap-1 {{ 'pt-0.5' if is_audio else 'pt-0' }}">
                     <div class="flex shrink-0 items-center gap-2 @max-md:gap-1">
                         <span data-transport-pill
                               class="flex h-10 {{ '' if is_audio else '@max-md:h-9 bg-black/30' }} items-center rounded-full">

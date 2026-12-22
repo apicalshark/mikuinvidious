@@ -1122,9 +1122,9 @@ live_stream_slots = PerIpSlotLimiter(PROXY_MAX_LIVE_STREAMS_PER_IP)
 _PROGRESSIVE_PATH_RE = re.compile(
     r"^(BV[A-Za-z0-9]{10}|(?:av|au|am)?\d{1,20})_(\d{1,4})_(\d{1,6})(?:\.[A-Za-z0-9]{1,5})?$"
 )
-# /proxy/live/<room_id>[_<qn>] — digits only. room_id used to reach an
-# appredis.keys() glob unvalidated ("*" scanned the whole keyspace).
-_LIVE_PATH_RE = re.compile(r"^(\d{1,20})(?:_(\d{1,6}))?$")
+# /proxy/live/<room_id>[_<qn>] — digits only (or "_default"). room_id used to
+# reach an appredis.keys() glob unvalidated ("*" scanned the whole keyspace).
+_LIVE_PATH_RE = re.compile(r"^(\d{1,20})(?:_(\d{1,6}|default))?$")
 # Exactly one byte-range: ``bytes=N-``, ``bytes=N-M`` or suffix ``bytes=-N``.
 # Multi-range lists are the CVE-2011-3192 ("Apache Killer") amplification
 # shape and no player sends them. Open-ended ranges stay legal: native
@@ -1192,8 +1192,19 @@ def _is_live_hls_url(url: str) -> bool:
     return "master" in path or "hls" in path
 
 
+_HLS_SEGMENT_EXTS = (".ts", ".m4s", ".mp4", ".m4a", ".aac", ".cmfv", ".cmfa")
+
+
+def _is_hls_playlist_url(url: str) -> bool:
+    path = urlparse(url).path.lower()
+    if ".m3u8" in path:
+        return True
+    if path.endswith(_HLS_SEGMENT_EXTS) or ".flv" in path:
+        return False
+    return "master" in path or "hls" in path
+
+
 _MAX_HLS_PLAYLIST_BYTES = 2 * 1024 * 1024
-_HLS_DNS_CHECK_CONCURRENCY = 4
 _HLS_URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 
 
@@ -1238,83 +1249,46 @@ async def _read_hls_playlist(conn) -> str:
 
 
 async def _rewrite_hls_playlist(playlist_text: str, base_url: str) -> str:
-    parsed_lines: list[tuple] = []
-    host_candidates: dict[str, str] = {}
+    rewritten: list[str] = []
 
     for raw_line in playlist_text.splitlines():
         line = raw_line.rstrip("\r")
         stripped = line.strip()
         if not stripped:
-            parsed_lines.append(("raw", line))
+            rewritten.append(line)
             continue
         if stripped.startswith("#"):
             if 'URI="' in line:
-                segments: list[str | tuple[str, str, str]] = []
+                is_content_steering = stripped.startswith("#EXT-X-CONTENT-STEERING:")
+                parts: list[str] = []
                 last_end = 0
                 for match in _HLS_URI_ATTR_RE.finditer(line):
-                    segments.append(line[last_end : match.start(1)])
+                    parts.append(line[last_end : match.start(1)])
                     raw_uri = match.group(1)
-                    try:
-                        abs_uri = urljoin(base_url, raw_uri)
-                    except ValueError:
-                        segments.append(raw_uri)
+                    if is_content_steering and raw_uri.strip().lower() == "reserved":
+                        parts.append(raw_uri)
                     else:
-                        host = is_allowed_url_host(abs_uri, _ALLOWED_PROXY_DOMAINS)
-                        if host is None:
-                            segments.append(raw_uri)
+                        try:
+                            abs_uri = urljoin(base_url, raw_uri)
+                        except ValueError:
+                            parts.append(raw_uri)
                         else:
-                            host_candidates.setdefault(host, abs_uri)
-                            segments.append((raw_uri, abs_uri, host))
+                            host = is_allowed_url_host(abs_uri, _ALLOWED_PROXY_DOMAINS)
+                            parts.append(sign_live_hls_url(abs_uri) if host is not None else raw_uri)
                     last_end = match.end(1)
-                segments.append(line[last_end:])
-                parsed_lines.append(("attrs", segments))
+                parts.append(line[last_end:])
+                rewritten.append("".join(parts))
             else:
-                parsed_lines.append(("raw", line))
+                rewritten.append(line)
             continue
 
         try:
             abs_uri = urljoin(base_url, stripped)
         except ValueError:
-            parsed_lines.append(("raw", line))
+            rewritten.append(line)
             continue
         host = is_allowed_url_host(abs_uri, _ALLOWED_PROXY_DOMAINS)
-        if host is None:
-            parsed_lines.append(("raw", line))
-        else:
-            host_candidates.setdefault(host, abs_uri)
-            parsed_lines.append(("line", line, abs_uri, host))
-
-    host_safe: dict[str, bool] = {}
-    if len(host_candidates) == 1:
-        host, sample_url = next(iter(host_candidates.items()))
-        host_safe[host] = bool(await is_safe_proxy_url(sample_url))
-    elif host_candidates:
-        sem = asyncio.Semaphore(_HLS_DNS_CHECK_CONCURRENCY)
-
-        async def _check_host(host: str, sample_url: str) -> tuple[str, bool]:
-            async with sem:
-                return host, bool(await is_safe_proxy_url(sample_url))
-
-        results = await asyncio.gather(*(_check_host(h, u) for h, u in host_candidates.items()))
-        host_safe = dict(results)
-
-    rewritten: list[str] = []
-    for entry in parsed_lines:
-        kind = entry[0]
-        if kind == "raw":
-            rewritten.append(entry[1])
-        elif kind == "line":
-            _, line, abs_uri, host = entry
-            rewritten.append(sign_live_hls_url(abs_uri) if host_safe.get(host) else line)
-        else:
-            parts: list[str] = []
-            for segment in entry[1]:
-                if isinstance(segment, str):
-                    parts.append(segment)
-                else:
-                    raw_uri, abs_uri, host = segment
-                    parts.append(sign_live_hls_url(abs_uri) if host_safe.get(host) else raw_uri)
-            rewritten.append("".join(parts))
+        rewritten.append(sign_live_hls_url(abs_uri) if host is not None else line)
 
     return "\n".join(rewritten) + "\n"
 
@@ -1352,7 +1326,7 @@ async def _load_live_backup_urls(bak_key: str | None, primary_url: str) -> list[
 
 
 def _is_hls_retryable_status(status_code: int) -> bool:
-    return status_code in (403, 404, 412, 514) or status_code >= 500
+    return status_code in (400, 403, 404, 412, 514) or status_code >= 500
 
 
 async def _connect_hls_with_failover(
@@ -1361,7 +1335,7 @@ async def _connect_hls_with_failover(
     headers: dict[str, str],
     proxy_url: str | None,
 ):
-    """Connect to an HLS live URL, rotating backup URLs on failure or 403/404/412/514/5xx."""
+    """Connect to an HLS live URL, rotating backup URLs on failure or 400/403/404/412/514/5xx."""
     final_url = primary_url
     tried: set[str] = {primary_url}
     conn, resp_headers = await _establish_cdn_connection(primary_url, headers, proxy_url)
@@ -1450,8 +1424,13 @@ async def proxy_live_hls():
         headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
         apply_cdn_cred_headers(headers, shared.appcred, ticket)
 
+        forward_headers = (
+            ("x-playback-session-id",)
+            if _is_hls_playlist_url(target_url)
+            else ("range", "if-range", "x-playback-session-id")
+        )
         for k, v in request.headers.items():
-            if k.lower() in ["range", "if-range", "x-playback-session-id"]:
+            if k.lower() in forward_headers:
                 headers[k.lower()] = v
 
         proxy_url = Network.get_media_proxy()
@@ -1589,17 +1568,18 @@ async def proxy_main(subpath):
         headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
         apply_cdn_cred_headers(headers, shared.appcred, ticket)
 
+        is_hls_live = is_live and (_is_live_hls_url(url) or request.args.get("format") == "hls")
+
         # Forward headers from client
-        forward_headers = (
-            ("range", "if-range", "x-playback-session-id")
-            if is_live
-            else ("range", "if-range", "x-playback-session-id", "if-modified-since", "if-none-match")
-        )
+        if is_hls_live:
+            forward_headers = ("x-playback-session-id",)
+        elif is_live:
+            forward_headers = ("range", "if-range", "x-playback-session-id")
+        else:
+            forward_headers = ("range", "if-range", "x-playback-session-id", "if-modified-since", "if-none-match")
         for k, v in request.headers.items():
             if k.lower() in forward_headers:
                 headers[k.lower()] = v
-
-        is_hls_live = is_live and (_is_live_hls_url(url) or request.args.get("format") == "hls")
 
         if is_live and not is_hls_live:
             live_slot = live_stream_slots.try_acquire(get_client_ip(request))

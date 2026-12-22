@@ -35,7 +35,7 @@ video#player::-webkit-media-text-track-container {
 
 #miku-player:has([data-skin-bottom][data-visible])
   video#player::-webkit-media-text-track-container {
-  transform: translateY(calc(-4.5rem + var(--miku-cue-offset, 0rem)));
+  transform: translateY(calc(-4.25rem + var(--miku-cue-offset, 0rem)));
 }
 
 audio#player {

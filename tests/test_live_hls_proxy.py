@@ -1,7 +1,6 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -73,42 +72,29 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(lines[7].startswith("/proxy/live_hls?sig="))
         self.assertEqual(lines[9], "http://127.0.0.1/evil.m4s")
 
-    async def test_rewrite_hls_playlist_deduplicates_single_host_dns_checks(self):
-        base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8?token=abc"
-        lines = [
-            "#EXTM3U",
-            "#EXT-X-VERSION:7",
-            '#EXT-X-MAP:URI="init.m4s"',
-            '#EXT-X-KEY:METHOD=AES-128,URI="HTTPS://D1--OV-GOTCHA207.BILIVIDEO.COM./key.bin"',
-        ]
-        for i in range(18):
-            lines.append("#EXTINF:2.000,")
-            lines.append(f"seg{i:03d}.m4s?seq={i}")
-        playlist = "\n".join(lines) + "\n"
+    async def test_rewrite_hls_playlist_preserves_content_steering_reserved_and_rewrites_real_uris(self):
+        base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/master/url?token=abc"
+        playlist = (
+            "#EXTM3U\n"
+            "#EXT-X-VERSION:7\n"
+            '#EXT-X-CONTENT-STEERING:SERVER-URI="reserved",PATHWAY-ID="0"\n'
+            '#EXT-X-CONTENT-STEERING:SERVER-URI="https://d1--ov-gotcha207.bilivideo.com/steering.json",PATHWAY-ID="1"\n'
+            '#EXT-X-MAP:URI="init.m4s"\n'
+            "#EXTINF:2.000,\n"
+            "seg001.m4s\n"
+        )
 
-        checked_urls: list[str] = []
+        rewritten = await _rewrite_hls_playlist(playlist, base)
+        lines = rewritten.splitlines()
+        self.assertEqual(lines[2], '#EXT-X-CONTENT-STEERING:SERVER-URI="reserved",PATHWAY-ID="0"')
+        self.assertIn('SERVER-URI="/proxy/live_hls?sig=', lines[3])
+        self.assertIn("steering.json", lines[3])
+        self.assertIn("/proxy/live_hls?sig=", lines[4])
+        self.assertTrue(lines[6].startswith("/proxy/live_hls?sig="))
 
-        async def fake_safe(url: str) -> bool:
-            checked_urls.append(url)
-            return True
-
-        with patch("miku.media.proxy.is_safe_proxy_url", side_effect=fake_safe):
-            first = await _rewrite_hls_playlist(playlist, base)
-            second = await _rewrite_hls_playlist(playlist, base)
-
-        self.assertEqual(len(checked_urls), 2)
-        self.assertEqual(first, second)
-        out_lines = first.splitlines()
-        self.assertIn("/proxy/live_hls?sig=", out_lines[2])
-        self.assertIn("/proxy/live_hls?sig=", out_lines[3])
-        segment_lines = [ln for ln in out_lines if ln and not ln.startswith("#")]
-        self.assertEqual(len(segment_lines), 18)
-        self.assertTrue(all(ln.startswith("/proxy/live_hls?sig=") for ln in segment_lines))
-
-    async def test_rewrite_hls_playlist_validates_multiple_hosts_concurrently_with_cap(self):
+    async def test_rewrite_hls_playlist_never_leaks_allowlisted_upstream_urls_on_transient_dns_failure(self):
         base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/master.m3u8"
         hosts = [f"d{i}--ov-gotcha207.bilivideo.com" for i in range(1, 7)]
-        unsafe_host = hosts[-1]
         playlist = "\n".join(
             [
                 "#EXTM3U",
@@ -123,37 +109,19 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
             ]
         )
 
-        checked_hosts: list[str] = []
-        in_flight = 0
-        max_in_flight = 0
-
-        async def fake_safe(url: str) -> bool:
-            nonlocal in_flight, max_in_flight
-            host = urlparse(url).hostname
-            checked_hosts.append(host)
-            in_flight += 1
-            max_in_flight = max(max_in_flight, in_flight)
-            try:
-                await asyncio.sleep(0.02)
-            finally:
-                in_flight -= 1
-            return host != unsafe_host
-
-        with patch("miku.media.proxy.is_safe_proxy_url", side_effect=fake_safe):
+        # Even if is_safe_proxy_url would transiently fail, allowlisted variant hosts
+        # must still be rewritten through /proxy/live_hls (which runs _resolve_safe_proxy_ips
+        # before dialing) instead of leaking raw upstream URLs to the browser.
+        with patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=False)):
             rewritten = await _rewrite_hls_playlist(playlist, base)
 
-        self.assertEqual(checked_hosts, hosts)
-        self.assertGreater(max_in_flight, 1)
-        self.assertLessEqual(max_in_flight, 4)
         self.assertTrue(rewritten.endswith("\n"))
 
         out_lines = rewritten.splitlines()
         self.assertEqual(out_lines[0], "#EXTM3U")
         self.assertEqual(out_lines[1], "")
-        for idx in range(2, 7):
+        for idx in range(2, 9):
             self.assertTrue(out_lines[idx].startswith("/proxy/live_hls?sig="))
-        self.assertEqual(out_lines[7], f"https://{unsafe_host}/live-bvc/variant_5.m3u8")
-        self.assertTrue(out_lines[8].startswith("/proxy/live_hls?sig="))
         self.assertEqual(out_lines[9], "http://127.0.0.1/private.m3u8")
         self.assertEqual(out_lines[10], "https://evil.example.com/blocked.m3u8")
         self.assertEqual(out_lines[11], f"https://user:pass@{hosts[1]}/creds.m3u8")
@@ -194,6 +162,159 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         for line in data.splitlines():
             if line and not line.startswith("#"):
                 self.assertTrue(line.startswith("/proxy/live_hls?sig="))
+
+    async def test_proxy_live_default_quality_suffix_succeeds_and_strips_range_headers(self):
+        cdn_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8?expires=1795091193"
+        playlist_body = b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"
+        captured_headers: dict[str, str] = {}
+
+        async def fake_establish(url, headers, proxy_url):
+            captured_headers.update(headers)
+            return _FakeCdnConn([playlist_body]), SimpleNamespace(
+                status_code=200,
+                headers={"content-type": "application/vnd.apple.mpegurl"},
+            )
+
+        async def fake_redis_get(key):
+            if key == "miku_live_hls_12345":
+                return cdn_url
+            return None
+
+        client = app.test_client()
+        with (
+            patch("miku.media.proxy.appredis.get", side_effect=fake_redis_get),
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_establish),
+        ):
+            resp = await client.get(
+                "/proxy/live/12345_default?format=hls",
+                headers={
+                    "Range": "bytes=0-100",
+                    "If-Range": '"etag-1"',
+                    "X-Playback-Session-Id": "sess-1",
+                },
+            )
+            data = await resp.get_data(as_text=True)
+
+            bad_resp = await client.get("/proxy/live/12345_invalid?format=hls")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("/proxy/live_hls?sig=", data)
+        self.assertNotIn("range", captured_headers)
+        self.assertNotIn("if-range", captured_headers)
+        self.assertEqual(captured_headers.get("x-playback-session-id"), "sess-1")
+        self.assertEqual(bad_resp.status_code, 400)
+
+    async def test_proxy_live_hls_upstream_400_rotates_backup_and_returns_502_if_all_400(self):
+        seg_url = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s?t=1"
+        ov_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s?t=1"
+        signed = sign_live_hls_url(seg_url)
+        bad_conn = _FakeCdnConn([b"bad request"])
+        good_conn = _FakeCdnConn([b"\x00\x00\x00\x18ftyp"])
+        attempted: list[str] = []
+
+        async def fake_400_then_200(url, headers, proxy_url, label=""):
+            attempted.append(url)
+            if url == ov_url:
+                return good_conn, SimpleNamespace(
+                    status_code=200,
+                    headers={"content-type": "video/mp4", "content-length": "8"},
+                )
+            return bad_conn, SimpleNamespace(status_code=400, headers={})
+
+        client = app.test_client()
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_400_then_200),
+            patch("miku.media.proxy._cdn_handshake", side_effect=fake_400_then_200),
+        ):
+            resp = await client.get(signed)
+            body = await resp.get_data()
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(body, b"\x00\x00\x00\x18ftyp")
+        self.assertEqual(attempted[0], seg_url)
+        self.assertIn(ov_url, attempted)
+        self.assertTrue(bad_conn.closed)
+        self.assertTrue(good_conn.closed)
+
+        # If every candidate returns HTTP 400, return 502 instead of leaking 400.
+        all_400_conns: list[_FakeCdnConn] = []
+
+        async def fake_all_400(url, headers, proxy_url, label=""):
+            c = _FakeCdnConn([b"bad request"])
+            all_400_conns.append(c)
+            return c, SimpleNamespace(status_code=400, headers={})
+
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_all_400),
+            patch("miku.media.proxy._cdn_handshake", side_effect=fake_all_400),
+        ):
+            resp_502 = await client.get(signed)
+
+        self.assertEqual(resp_502.status_code, 502)
+        self.assertGreater(len(all_400_conns), 1)
+        self.assertTrue(all(c.closed for c in all_400_conns))
+
+    async def test_proxy_live_hls_strips_range_for_playlists_but_forwards_for_segments(self):
+        playlist_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+        seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/hls/525756/seg1.m4s"
+        client = app.test_client()
+
+        playlist_headers: dict[str, str] = {}
+
+        async def fake_playlist_connect(url, headers, proxy_url):
+            playlist_headers.update(headers)
+            return _FakeCdnConn([b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"]), SimpleNamespace(
+                status_code=200,
+                headers={"content-type": "application/vnd.apple.mpegurl"},
+            )
+
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_playlist_connect),
+        ):
+            resp_pl = await client.get(
+                sign_live_hls_url(playlist_url),
+                headers={"Range": "bytes=0-128", "If-Range": '"v1"', "X-Playback-Session-Id": "p1"},
+            )
+            pl_text = await resp_pl.get_data(as_text=True)
+
+        self.assertEqual(resp_pl.status_code, 200)
+        self.assertIn("/proxy/live_hls?sig=", pl_text)
+        self.assertNotIn("range", playlist_headers)
+        self.assertNotIn("if-range", playlist_headers)
+        self.assertEqual(playlist_headers.get("x-playback-session-id"), "p1")
+
+        seg_headers: dict[str, str] = {}
+
+        async def fake_seg_connect(url, headers, proxy_url):
+            seg_headers.update(headers)
+            return _FakeCdnConn([b"partial"]), SimpleNamespace(
+                status_code=206,
+                headers={"content-type": "video/mp4", "content-length": "7"},
+            )
+
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_seg_connect),
+        ):
+            resp_seg = await client.get(
+                sign_live_hls_url(seg_url),
+                headers={"Range": "bytes=0-6", "If-Range": '"v2"', "X-Playback-Session-Id": "p2"},
+            )
+            await resp_seg.get_data()
+
+        self.assertEqual(resp_seg.status_code, 206)
+        self.assertEqual(seg_headers.get("range"), "bytes=0-6")
+        self.assertEqual(seg_headers.get("if-range"), '"v2"')
+        self.assertEqual(seg_headers.get("x-playback-session-id"), "p2")
 
     async def test_proxy_live_hls_endpoint_rejects_bad_sig_and_unsafe_url(self):
         client = app.test_client()
