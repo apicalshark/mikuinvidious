@@ -714,6 +714,17 @@ class DashPlayerManager {
     return !this._lastFreshMpdAt || Date.now() - this._lastFreshMpdAt > 10 * 60 * 1000;
   }
 
+  _buildResignUrl() {
+    if (!window.current_vid || window.idx == null || window.idx === "") {
+      return window.location.href;
+    }
+    const vid = encodeURIComponent(window.current_vid);
+    const idx = encodeURIComponent(window.idx);
+    const ep = encodeURIComponent(window.ep_id || "");
+    const audioParam = window.is_audio ? "&audio_only=1" : "";
+    return `/api/component/player/${vid}/${idx}?ep_id=${ep}${audioParam}`;
+  }
+
   _resignMpdUrlAndReconnect(wantFresh = false) {
     if (this._lastResignAt && Date.now() - this._lastResignAt < 30 * 1000) {
       return false;
@@ -732,7 +743,7 @@ class DashPlayerManager {
       }
       this.reconnect();
     };
-    fetch(window.location.href, { credentials: "same-origin" })
+    fetch(this._buildResignUrl(), { credentials: "same-origin" })
       .then((res) => (res.ok ? res.text() : ""))
       .then((html) => {
         if (this.destroyed) return;
@@ -748,6 +759,9 @@ class DashPlayerManager {
           return;
         }
         window.dash_url = freshUrl;
+        if (this.video && typeof this.video.setAttribute === "function") {
+          this.video.setAttribute("data-dash-url", freshUrl);
+        }
         let targetUrl = freshUrl;
         if (wantFresh) {
           try {
