@@ -49,25 +49,36 @@
                 {% for ep in episodes %}
                     <div class="group bg-surface-variant/10 hover:bg-surface-variant/20 rounded-xl transition-colors duration-300">
                         <!-- Header (Always Visible) -->
-                        <div class="p-3 flex items-center gap-4 cursor-pointer">
+                        <div class="p-3 flex items-center gap-3">
                             <a href="/bangumi/play/ep{{ ep['ep_id'] }}"
                                class="md3-button md3-button-filled h-9! px-4! min-w-[3.5rem]! rounded-lg! text-sm!">
                                 {{ ep['title'] }}
                             </a>
-                            <div class="min-w-0 grow">
-                                <p class="font-bold text-on-surface text-sm truncate">{{ ep['long_title'] or (_("Episode ") ~ ep['title']) }}</p>
-                                <p class="text-[9px] text-on-surface-variant opacity-50 uppercase tracking-tighter">BVID: {{ ep['bvid'] }}</p>
-                            </div>
-                            <!-- Nyaa Placeholder for this episode -->
-                            <div id="ep-nyaa-{{ ep['title'] }}"
-                                 class="hidden ep-nyaa-container shrink-0">
-                                <i class="icon ion-md-magnet text-primary animate-pulse"></i>
-                            </div>
+                            <button type="button"
+                                    data-ep-drawer-toggle
+                                    aria-expanded="false"
+                                    aria-controls="ep-torrents-{{ ep['title'] }}"
+                                    aria-label="{{ _('Toggle episode details') }}"
+                                    class="min-w-0 grow flex items-center gap-3 text-left cursor-pointer rounded-lg py-1 px-1 outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                <div class="min-w-0 grow">
+                                    <p class="font-bold text-on-surface text-sm truncate">{{ ep['long_title'] or (_("Episode ") ~ ep['title']) }}</p>
+                                    <p class="text-[9px] text-on-surface-variant opacity-50 uppercase tracking-tighter">BVID: {{ ep['bvid'] }}</p>
+                                </div>
+                                <!-- Nyaa Placeholder for this episode -->
+                                <div id="ep-nyaa-{{ ep['title'] }}"
+                                     class="hidden ep-nyaa-container shrink-0">
+                                    <i class="icon ion-md-magnet text-primary animate-pulse"></i>
+                                </div>
+                                <i class="icon ion-ios-arrow-down text-on-surface-variant shrink-0 transition-transform duration-200"
+                                   data-ep-drawer-chevron
+                                   aria-hidden="true"></i>
+                            </button>
                         </div>
 
                         <!-- Expandable Content (Torrents - Loaded via JS) -->
                         <div id="ep-torrents-{{ ep['title'] }}"
-                             class="grid grid-rows-[0fr] group-hover:grid-rows-[1fr] transition-[grid-template-rows] duration-300 ease-in-out">
+                             data-ep-drawer-panel
+                             class="grid grid-rows-[0fr] transition-[grid-template-rows] duration-300 ease-in-out">
                             <div class="overflow-hidden">
                                 <div class="px-3 pb-3 ep-torrents-content">
                                     <!-- Dynamic content goes here -->
@@ -92,7 +103,5 @@
         </div>
     </div>
 
-    {% if nyaa_enabled %}
-        <script defer src="/static/themes/modern/js/bangumi.js?v={{ asset_version }}"></script>
-    {% endif %}
+    <script defer src="/static/themes/modern/js/bangumi.js?v={{ asset_version }}"></script>
 {% endblock %}

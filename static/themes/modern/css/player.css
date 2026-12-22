@@ -18,6 +18,7 @@ video#player {
   object-position: center center;
   background: #000;
   accent-color: var(--player-primary, var(--theme-primary, #ff97b5));
+  filter: brightness(var(--player-brightness, 1));
 }
 
 video#player::-webkit-media-text-track-container {
@@ -45,6 +46,25 @@ audio#player {
 [data-player-hud-pill][data-hud-active] {
   display: inline-flex;
   animation: miku-hud-pop 650ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+[data-player-hud-pill][data-hud-persistent] {
+  display: inline-flex;
+  opacity: 1;
+  transform: scale(1);
+}
+
+[data-player-gesture-layer] {
+  touch-action: pan-y;
+}
+
+#miku-player:fullscreen [data-player-gesture-layer],
+#miku-player[data-css-fullscreen="true"] [data-player-gesture-layer] {
+  touch-action: none;
+}
+
+#miku-player[data-screen-locked="true"] [data-skin-bottom] {
+  display: none !important;
 }
 
 @keyframes miku-hud-pop {
@@ -203,13 +223,27 @@ audio#player {
   transform: rotate(180deg);
 }
 
-#miku-player:fullscreen {
+#miku-player:fullscreen,
+#miku-player[data-css-fullscreen="true"] {
   width: 100%;
   height: 100%;
   border-radius: 0;
 }
 
-#miku-player:fullscreen #danmaku-container {
+#miku-player[data-css-fullscreen="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100vw;
+  height: 100dvh;
+}
+
+html[data-miku-css-fullscreen="true"] {
+  overflow: hidden;
+}
+
+#miku-player:fullscreen #danmaku-container,
+#miku-player[data-css-fullscreen="true"] #danmaku-container {
   z-index: 10;
 }
 
