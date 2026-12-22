@@ -348,7 +348,7 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             self.assertIs(conn, c_win)
             self.assertEqual(used, url2)
             self.assertLess(elapsed, 0.5)
-            note_bad.assert_called_with("upos-sz-mirroraliov.bilivideo.com")
+            note_bad.assert_called_with("upos-sz-mirroraliov.bilivideo.com", cooldown=dash_common._MIRROR_403_COOLDOWN)
             await asyncio.sleep(0)
             self.assertTrue(close_started.is_set())
             close_release.set()

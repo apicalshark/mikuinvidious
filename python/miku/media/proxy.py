@@ -119,7 +119,6 @@ _MCDN_HOST_SUFFIXES = (
 )
 _MCDN_HOSTS = frozenset(h.lstrip(".") for h in _MCDN_HOST_SUFFIXES)
 _PROGRESSIVE_MIRROR_HOSTS = (
-    "upos-sz-mirroraliov.bilivideo.com",
     "cn-hk-eq-01-03.bilivideo.com",
     "cn-hk-eq-01-05.bilivideo.com",
     "cn-hk-eq-01-01.bilivideo.com",
