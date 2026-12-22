@@ -66,6 +66,11 @@
                  class="hidden pointer-events-none absolute inset-0 z-20 items-center justify-center">
                 {{ m3_spinner() }}
             </div>
+            <div data-speed-pill
+                 aria-live="polite"
+                 class="hidden pointer-events-none absolute top-3 left-1/2 z-25 -translate-x-1/2 items-center gap-1 rounded-full bg-black/65 px-3 py-1 text-xs font-medium text-white backdrop-blur-md tabular-nums">
+                <span>2x &gt;&gt;</span>
+            </div>
             <div data-player-hud
                  aria-live="polite"
                  class="pointer-events-none absolute inset-0 z-25 flex items-center justify-center">
@@ -78,7 +83,7 @@
             </div>
             <div data-skin-bottom
                  data-visible
-                 class="@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/80 to-transparent px-2 pt-10 pb-1.5 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden">
+                 class="@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/80 to-transparent px-2 pt-6 pb-2 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden">
                 {% if not is_live %}
                     <div class="flex items-center gap-3 px-2 text-white text-xs tabular-nums">
                         <span data-time-current-compact class="hidden shrink-0 @max-md:inline">0:00</span>
@@ -90,7 +95,7 @@
                                  aria-valuemin="0"
                                  aria-valuemax="0"
                                  aria-valuenow="0"
-                                 class="group/slider relative flex h-5 w-full cursor-pointer touch-none items-center outline-none">
+                                 class="group/slider relative flex h-11 w-full cursor-pointer touch-none items-center outline-none">
                                 <div class="relative h-1 w-full origin-center overflow-hidden rounded-full bg-white/25 transition-transform duration-150 ease-out motion-reduce:transition-none group-data-[pointing]/slider:scale-y-150 group-data-[dragging]/slider:scale-y-150">
                                     <div data-scrubber-buffer
                                          class="absolute inset-y-0 left-0 w-0 bg-white/40"></div>
@@ -150,7 +155,7 @@
                             </button>
                         </span>
                         <div data-volume-group
-                             class="group/volume flex h-10 items-center rounded-full bg-black/30 transition-[padding] duration-200 ease-out @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
+                             class="group/volume flex h-10 items-center rounded-full bg-black/30 transition-[padding] duration-200 ease-out data-[volume-open]:pr-3 @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
                             <button type="button"
                                     data-mute-btn
                                     aria-label="{{ _('Mute') }}"
@@ -202,7 +207,7 @@
                                  aria-valuemin="0"
                                  aria-valuemax="100"
                                  aria-valuenow="100"
-                                 class="relative flex h-10 w-0 @max-md:hidden cursor-pointer touch-none items-center overflow-hidden opacity-0 outline-none transition-[width,opacity] duration-200 ease-out group-focus-within/volume:w-16 group-focus-within/volume:opacity-100 group-hover/volume:w-16 group-hover/volume:opacity-100 motion-reduce:transition-none">
+                                 class="relative flex h-10 w-0 cursor-pointer touch-none items-center overflow-hidden opacity-0 outline-none transition-[width,opacity] duration-200 ease-out group-data-[volume-open]/volume:w-16 group-data-[volume-open]/volume:opacity-100 @md:group-focus-within/volume:w-16 @md:group-focus-within/volume:opacity-100 @md:group-hover/volume:w-16 @md:group-hover/volume:opacity-100 motion-reduce:transition-none">
                                 <div class="relative mx-1.5 flex h-full flex-1 items-center">
                                     <div class="relative h-0.5 w-full rounded-full bg-white/25">
                                         <div data-volume-fill

@@ -135,8 +135,28 @@
       });
   }
 
+  function initBangumiEpisodeToggles() {
+    document.querySelectorAll("[data-ep-toggle]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var expanded = btn.getAttribute("aria-expanded") === "true";
+        var next = !expanded;
+        btn.setAttribute("aria-expanded", next ? "true" : "false");
+        var drawerId = btn.getAttribute("aria-controls");
+        var drawer = drawerId ? document.getElementById(drawerId) : null;
+        if (drawer) {
+          drawer.setAttribute("data-expanded", next ? "true" : "false");
+        }
+        var chevron = btn.querySelector("[data-ep-chevron]");
+        if (chevron) {
+          chevron.classList.toggle("rotate-180", next);
+        }
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initBangumiIndex();
+    initBangumiEpisodeToggles();
     initBangumiNyaa();
   });
 })();

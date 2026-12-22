@@ -7,6 +7,9 @@
   const RAPID_SEEK_WINDOW_MS = 1000;
   const MOUSE_CLICK_DELAY_MS = 220;
   const TOUCH_DOUBLE_TAP_MS = 280;
+  const LONG_PRESS_MS = 350;
+  const LONG_PRESS_MOVE_PX = 10;
+  const COMPACT_PLAYER_MAX_PX = 448;
   const VOLUME_STORAGE_KEY = "miku_player_volume";
   const MUTED_STORAGE_KEY = "miku_player_muted";
   const THEATER_STORAGE_KEY = "miku_player_theater";
@@ -219,6 +222,7 @@
 
     const gestureLayer = root.querySelector("[data-player-gesture-layer]");
     const spinner = root.querySelector("[data-player-spinner]");
+    const speedPill = root.querySelector("[data-speed-pill]");
     const hudPill = root.querySelector("[data-player-hud-pill]");
     const hudIcon = root.querySelector("[data-player-hud-icon]");
     const hudText = root.querySelector("[data-player-hud-text]");
@@ -270,6 +274,13 @@
     let stallTimer = null;
     let hudTimer = null;
     let clickTimer = null;
+    let longPressTimer = null;
+    let longPressPointerId = null;
+    let longPressStartX = 0;
+    let longPressStartY = 0;
+    let longPressActive = false;
+    let longPressMoved = false;
+    let longPressPriorRate = 1;
     let lastTapAt = 0;
     let lastTapRegion = null;
     let pointerInBar = false;
@@ -355,6 +366,12 @@
         return;
       }
       bottomBar.removeAttribute("data-visible");
+      if (volumeGroup) {
+        volumeGroup.removeAttribute("data-volume-open");
+      }
+      if (muteBtn) {
+        muteBtn.setAttribute("aria-expanded", "false");
+      }
       root.setAttribute("data-idle", "");
     }
 
@@ -1265,12 +1282,48 @@
       );
     }
 
+    function isCompactVolume() {
+      return Boolean(
+        bottomBar && bottomBar.clientWidth > 0 && bottomBar.clientWidth < COMPACT_PLAYER_MAX_PX
+      );
+    }
+
+    function setVolumeExpanded(open) {
+      if (!volumeGroup) return;
+      if (open) {
+        volumeGroup.setAttribute("data-volume-open", "");
+      } else {
+        volumeGroup.removeAttribute("data-volume-open");
+      }
+      if (muteBtn) {
+        muteBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      }
+    }
+
     if (muteBtn) {
       muteBtn.addEventListener(
         "click",
         (e) => {
           e.stopPropagation();
+          if (volumeGroup && isCompactVolume() && !volumeGroup.hasAttribute("data-volume-open")) {
+            setVolumeExpanded(true);
+            showControls(true);
+            return;
+          }
           toggleMute(false);
+        },
+        { signal }
+      );
+    }
+
+    if (volumeGroup) {
+      document.addEventListener(
+        "pointerdown",
+        (e) => {
+          if (!volumeGroup.hasAttribute("data-volume-open")) return;
+          if (!volumeGroup.contains(e.target)) {
+            setVolumeExpanded(false);
+          }
         },
         { signal }
       );
@@ -1611,10 +1664,141 @@
       { signal }
     );
 
+    function setSpeedPillVisible(visible) {
+      if (!speedPill) return;
+      speedPill.classList.toggle("hidden", !visible);
+      speedPill.classList.toggle("inline-flex", visible);
+      if (visible) {
+        speedPill.setAttribute("data-active", "");
+      } else {
+        speedPill.removeAttribute("data-active");
+      }
+    }
+
+    function clearLongPressTimer() {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    }
+
+    function endLongPress() {
+      clearLongPressTimer();
+      if (longPressActive) {
+        longPressActive = false;
+        video.playbackRate = longPressPriorRate;
+        setSpeedPillVisible(false);
+      }
+      longPressPointerId = null;
+      longPressMoved = false;
+    }
+
     if (gestureLayer) {
+      gestureLayer.addEventListener(
+        "pointerdown",
+        (e) => {
+          if (isLive || window.is_live || settingsOpen) return;
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          if (longPressPointerId !== null) {
+            endLongPress();
+            return;
+          }
+          longPressPointerId = e.pointerId;
+          longPressStartX = e.clientX;
+          longPressStartY = e.clientY;
+          longPressMoved = false;
+          longPressTimer = setTimeout(() => {
+            longPressTimer = null;
+            if (isLive || window.is_live) {
+              longPressPointerId = null;
+              return;
+            }
+            if (clickTimer) {
+              clearTimeout(clickTimer);
+              clickTimer = null;
+            }
+            longPressPriorRate =
+              Number.isFinite(video.playbackRate) && video.playbackRate > 0
+                ? video.playbackRate
+                : 1;
+            longPressActive = true;
+            video.playbackRate = 2;
+            setSpeedPillVisible(true);
+          }, LONG_PRESS_MS);
+        },
+        { signal }
+      );
+
+      gestureLayer.addEventListener(
+        "pointermove",
+        (e) => {
+          if (longPressPointerId !== e.pointerId || longPressActive) return;
+          if (
+            Math.hypot(e.clientX - longPressStartX, e.clientY - longPressStartY) >
+            LONG_PRESS_MOVE_PX
+          ) {
+            clearLongPressTimer();
+            longPressMoved = true;
+          }
+        },
+        { signal }
+      );
+
+      gestureLayer.addEventListener(
+        "pointercancel",
+        (e) => {
+          if (longPressPointerId === e.pointerId) {
+            endLongPress();
+          }
+        },
+        { signal }
+      );
+
+      gestureLayer.addEventListener(
+        "contextmenu",
+        (e) => {
+          if (longPressActive || longPressTimer !== null) {
+            e.preventDefault();
+          }
+        },
+        { signal }
+      );
+
+      window.addEventListener(
+        "pointerup",
+        (e) => {
+          if (longPressPointerId === e.pointerId && !gestureLayer.contains(e.target)) {
+            endLongPress();
+          }
+        },
+        { signal }
+      );
+
+      window.addEventListener(
+        "pointercancel",
+        (e) => {
+          if (longPressPointerId === e.pointerId) {
+            endLongPress();
+          }
+        },
+        { signal }
+      );
+
+      window.addEventListener("blur", endLongPress, { signal });
+
       gestureLayer.addEventListener(
         "pointerup",
         (e) => {
+          if (longPressPointerId === e.pointerId) {
+            const wasLongPress = longPressActive;
+            const wasMoved = longPressMoved;
+            endLongPress();
+            if (wasLongPress || wasMoved) {
+              lastTapAt = 0;
+              lastTapRegion = null;
+              return;
+            }
+          }
           if (settingsOpen) {
             closeSettings();
             return;
@@ -1875,6 +2059,7 @@
 
     return {
       destroy() {
+        endLongPress();
         ac.abort();
         if (idleTimer) clearTimeout(idleTimer);
         if (stallTimer) clearTimeout(stallTimer);
@@ -1967,6 +2152,38 @@
   };
 
   document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-desc-container]").forEach((container) => {
+      const content = container.querySelector("[data-desc-content]");
+      const btn = container.querySelector("[data-desc-toggle]");
+      const label = container.querySelector("[data-desc-toggle-label]");
+      const icon = container.querySelector("[data-desc-toggle-icon]");
+      if (!content || !btn) return;
+
+      const labelMore = btn.dataset.labelMore || t("Show more");
+      const labelLess = btn.dataset.labelLess || t("Show less");
+
+      const updateVisibility = () => {
+        if (btn.getAttribute("aria-expanded") === "true") return;
+        if (content.clientHeight > 0 && content.scrollHeight <= content.clientHeight + 2) {
+          btn.classList.add("hidden");
+        } else {
+          btn.classList.remove("hidden");
+        }
+      };
+
+      updateVisibility();
+
+      btn.addEventListener("click", () => {
+        const expanded = btn.getAttribute("aria-expanded") === "true";
+        const next = !expanded;
+        btn.setAttribute("aria-expanded", next ? "true" : "false");
+        content.classList.toggle("max-h-40", !next);
+        content.classList.toggle("overflow-hidden", !next);
+        if (label) label.textContent = next ? labelLess : labelMore;
+        if (icon) icon.classList.toggle("rotate-180", next);
+      });
+    });
+
     document.querySelectorAll("[data-playlist-tabs]").forEach((root) => {
       const tabs = Array.from(root.querySelectorAll("[data-playlist-tab]"));
       const panels = Array.from(root.querySelectorAll("[data-playlist-panel]"));
