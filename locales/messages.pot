@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-22 11:39+0000\n"
+"POT-Creation-Date: 2026-12-22 12:01+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -255,8 +255,8 @@ msgstr ""
 msgid "LIVE"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:1770
-#: static/themes/modern/js/player_ui.js:2357 templates/macros.html:375
+#: static/themes/modern/js/player_ui.js:1773
+#: static/themes/modern/js/player_ui.js:2362 templates/macros.html:375
 #: templates/macros.html:376 templates/macros.html:695
 msgid "Loop"
 msgstr ""
@@ -266,8 +266,8 @@ msgstr ""
 msgid "Toggle danmaku"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:1847
-#: static/themes/modern/js/player_ui.js:2342 templates/macros.html:418
+#: static/themes/modern/js/player_ui.js:1850
+#: static/themes/modern/js/player_ui.js:2347 templates/macros.html:418
 #: templates/macros.html:419 templates/macros.html:654
 #: templates/macros.html:894
 msgid "Playback speed"
@@ -297,17 +297,17 @@ msgstr ""
 msgid "Episodes"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:3289 templates/macros.html:507
+#: static/themes/modern/js/player_ui.js:3294 templates/macros.html:507
 #: templates/macros.html:508 templates/macros.html:731
 msgid "Picture-in-Picture"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:3328 templates/macros.html:525
+#: static/themes/modern/js/player_ui.js:3333 templates/macros.html:525
 #: templates/macros.html:526 templates/macros.html:727
 msgid "Theater mode"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:3246 templates/macros.html:554
+#: static/themes/modern/js/player_ui.js:3251 templates/macros.html:554
 #: templates/macros.html:555 templates/macros.html:723
 msgid "Fullscreen"
 msgstr ""
@@ -389,10 +389,10 @@ msgstr ""
 msgid "Danmaku"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2292
-#: static/themes/modern/js/player_ui.js:2305
-#: static/themes/modern/js/player_ui.js:2348
-#: static/themes/modern/js/player_ui.js:2609 templates/macros.html:1004
+#: static/themes/modern/js/player_ui.js:2297
+#: static/themes/modern/js/player_ui.js:2310
+#: static/themes/modern/js/player_ui.js:2353
+#: static/themes/modern/js/player_ui.js:2614 templates/macros.html:1004
 msgid "Danmaku settings"
 msgstr ""
 
@@ -676,7 +676,7 @@ msgstr ""
 msgid "Go back"
 msgstr ""
 
-#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:413
+#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:416
 msgid "Back to home"
 msgstr ""
 
@@ -684,7 +684,7 @@ msgstr ""
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:57
-#: templates/themes/modern/pref.html:382
+#: templates/themes/modern/pref.html:385
 msgid "Subscriptions"
 msgstr ""
 
@@ -723,7 +723,7 @@ msgstr ""
 
 #: templates/themes/modern/history.html:89
 #: templates/themes/modern/history.html:179
-#: templates/themes/modern/pref.html:349
+#: templates/themes/modern/pref.html:352
 msgid "Clear all"
 msgstr ""
 
@@ -791,7 +791,7 @@ msgid "Refresh"
 msgstr ""
 
 #: templates/themes/modern/history.html:210
-#: templates/themes/modern/pref.html:403
+#: templates/themes/modern/pref.html:406
 msgid "Export JSON"
 msgstr ""
 
@@ -818,7 +818,7 @@ msgid "Browse home"
 msgstr ""
 
 #: templates/themes/modern/history.html:251
-#: templates/themes/modern/pref.html:393
+#: templates/themes/modern/pref.html:396
 msgid "Import JSON"
 msgstr ""
 
@@ -909,8 +909,8 @@ msgstr ""
 
 #: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:145
 #: templates/themes/modern/pref.html:161 templates/themes/modern/pref.html:176
-#: templates/themes/modern/pref.html:191 templates/themes/modern/pref.html:287
-#: templates/themes/modern/pref.html:301
+#: templates/themes/modern/pref.html:191 templates/themes/modern/pref.html:288
+#: templates/themes/modern/pref.html:304
 msgid "Loading..."
 msgstr ""
 
@@ -999,104 +999,104 @@ msgstr ""
 msgid "Save watch history"
 msgstr ""
 
-#: templates/themes/modern/pref.html:279
+#: templates/themes/modern/pref.html:280
 msgid "Record watched videos and playback positions locally in IndexedDB"
 msgstr ""
 
-#: templates/themes/modern/pref.html:292
+#: templates/themes/modern/pref.html:294
 msgid "Automatic resume"
 msgstr ""
 
-#: templates/themes/modern/pref.html:293
+#: templates/themes/modern/pref.html:296
 msgid "Resume unfinished videos automatically where you left off (below 90%)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/pref.html:310
 msgid "Auto-delete watch history"
 msgstr ""
 
-#: templates/themes/modern/pref.html:309
+#: templates/themes/modern/pref.html:312
 msgid "Automatically remove local entries older than the selected window"
 msgstr ""
 
 #: static/themes/modern/js/history_page.js:15
-#: templates/themes/modern/pref.html:315
+#: templates/themes/modern/pref.html:318
 msgid "1 hour"
 msgstr ""
 
 #: static/themes/modern/js/history_page.js:16
-#: templates/themes/modern/pref.html:316
+#: templates/themes/modern/pref.html:319
 msgid "6 hours"
 msgstr ""
 
 #: static/themes/modern/js/history_page.js:17
-#: templates/themes/modern/pref.html:317
+#: templates/themes/modern/pref.html:320
 msgid "12 hours"
 msgstr ""
 
 #: static/themes/modern/js/history_page.js:18
-#: templates/themes/modern/pref.html:318
+#: templates/themes/modern/pref.html:321
 msgid "24 hours"
 msgstr ""
 
 #: static/themes/modern/js/history_page.js:19
-#: templates/themes/modern/pref.html:319
+#: templates/themes/modern/pref.html:322
 msgid "3 days"
 msgstr ""
 
 #: static/themes/modern/js/history_page.js:20
-#: templates/themes/modern/pref.html:320
+#: templates/themes/modern/pref.html:323
 msgid "7 days"
 msgstr ""
 
 #: static/themes/modern/js/history_page.js:21
-#: templates/themes/modern/pref.html:321
+#: templates/themes/modern/pref.html:324
 msgid "14 days"
 msgstr ""
 
 #: static/themes/modern/js/history_page.js:22
-#: templates/themes/modern/pref.html:322
+#: templates/themes/modern/pref.html:325
 msgid "30 days"
 msgstr ""
 
 #: static/themes/modern/js/history_page.js:23
-#: templates/themes/modern/pref.html:323
+#: templates/themes/modern/pref.html:326
 msgid "2 months"
 msgstr ""
 
 #: static/themes/modern/js/history_page.js:24
-#: templates/themes/modern/pref.html:324
+#: templates/themes/modern/pref.html:327
 msgid "Never"
 msgstr ""
 
-#: templates/themes/modern/pref.html:340
+#: templates/themes/modern/pref.html:343
 msgid "Danmaku Filters"
 msgstr ""
 
-#: templates/themes/modern/pref.html:343
+#: templates/themes/modern/pref.html:346
 msgid ""
 "Hide danmaku comments containing any of these keywords across videos and "
 "live streams (case-insensitive)."
 msgstr ""
 
-#: templates/themes/modern/pref.html:354
+#: templates/themes/modern/pref.html:357
 msgid "Add blocked keyword"
 msgstr ""
 
-#: templates/themes/modern/pref.html:359
+#: templates/themes/modern/pref.html:362
 msgid "Add blocked keyword..."
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2235
-#: templates/themes/modern/pref.html:363
+#: static/themes/modern/js/player_ui.js:2240
+#: templates/themes/modern/pref.html:366
 msgid "Add"
 msgstr ""
 
-#: templates/themes/modern/pref.html:375
+#: templates/themes/modern/pref.html:378
 msgid "No blocked keywords yet."
 msgstr ""
 
-#: templates/themes/modern/pref.html:385
+#: templates/themes/modern/pref.html:388
 msgid "Import or export your browser-local creator subscriptions as JSON."
 msgstr ""
 
@@ -1297,15 +1297,15 @@ msgid "Video description"
 msgstr ""
 
 #: static/themes/modern/js/comments.js:32
-#: static/themes/modern/js/player_ui.js:5053
-#: static/themes/modern/js/player_ui.js:5090
+#: static/themes/modern/js/player_ui.js:5069
+#: static/themes/modern/js/player_ui.js:5106
 #: templates/themes/modern/video.html:261
 #: templates/themes/modern/video.html:264
 msgid "Show more"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:5052
-#: static/themes/modern/js/player_ui.js:5089
+#: static/themes/modern/js/player_ui.js:5068
+#: static/themes/modern/js/player_ui.js:5105
 #: templates/themes/modern/video.html:262
 msgid "Show less"
 msgstr ""
@@ -1568,7 +1568,7 @@ msgid "If the download does not start automatically, click here to retry"
 msgstr ""
 
 #: static/themes/modern/js/download.js:420
-#: static/themes/modern/js/player_ui.js:1682
+#: static/themes/modern/js/player_ui.js:1685
 msgid "Back"
 msgstr ""
 
@@ -1803,17 +1803,17 @@ msgid "Default"
 msgstr ""
 
 #: static/themes/modern/js/player_ui.js:101
-#: static/themes/modern/js/player_ui.js:2136
+#: static/themes/modern/js/player_ui.js:2141
 msgid "Small"
 msgstr ""
 
 #: static/themes/modern/js/player_ui.js:102
-#: static/themes/modern/js/player_ui.js:2138
+#: static/themes/modern/js/player_ui.js:2143
 msgid "Large"
 msgstr ""
 
 #: static/themes/modern/js/player_ui.js:103
-#: static/themes/modern/js/player_ui.js:2137
+#: static/themes/modern/js/player_ui.js:2142
 msgid "Medium"
 msgstr ""
 
@@ -1839,155 +1839,155 @@ msgid "Unmute"
 msgstr ""
 
 #: static/themes/modern/js/player_ui.js:1544
-#: static/themes/modern/js/player_ui.js:1785
-#: static/themes/modern/js/player_ui.js:1798
-#: static/themes/modern/js/player_ui.js:4587
+#: static/themes/modern/js/player_ui.js:1788
+#: static/themes/modern/js/player_ui.js:1801
+#: static/themes/modern/js/player_ui.js:4603
 #: static/themes/modern/js/themes.js:236 static/themes/modern/js/themes.js:384
 msgid "On"
 msgstr ""
 
 #: static/themes/modern/js/player_ui.js:1544
-#: static/themes/modern/js/player_ui.js:1785
-#: static/themes/modern/js/player_ui.js:1798
-#: static/themes/modern/js/player_ui.js:1938
-#: static/themes/modern/js/player_ui.js:2762
-#: static/themes/modern/js/player_ui.js:4587
+#: static/themes/modern/js/player_ui.js:1788
+#: static/themes/modern/js/player_ui.js:1801
+#: static/themes/modern/js/player_ui.js:1941
+#: static/themes/modern/js/player_ui.js:2767
+#: static/themes/modern/js/player_ui.js:4603
 #: static/themes/modern/js/themes.js:236 static/themes/modern/js/themes.js:384
 msgid "Off"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:1770
+#: static/themes/modern/js/player_ui.js:1773
 msgid "Loop: On"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:1905
+#: static/themes/modern/js/player_ui.js:1908
 msgid "Remove"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2026
-#: static/themes/modern/js/player_ui.js:2036
+#: static/themes/modern/js/player_ui.js:2031
+#: static/themes/modern/js/player_ui.js:2041
 msgid "Show danmaku"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2029
+#: static/themes/modern/js/player_ui.js:2034
 msgid "Preference saved"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2061
-#: static/themes/modern/js/player_ui.js:2077
+#: static/themes/modern/js/player_ui.js:2066
+#: static/themes/modern/js/player_ui.js:2082
 msgid "Opacity"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2120
+#: static/themes/modern/js/player_ui.js:2125
 msgid "Display area"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2133
-#: static/themes/modern/js/player_ui.js:2875
+#: static/themes/modern/js/player_ui.js:2138
+#: static/themes/modern/js/player_ui.js:2880
 msgid "Font size"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2150
+#: static/themes/modern/js/player_ui.js:2155
 msgid "Scroll speed"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2153
+#: static/themes/modern/js/player_ui.js:2158
 msgid "Slow"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2154
+#: static/themes/modern/js/player_ui.js:2159
 msgid "Normal"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2155
+#: static/themes/modern/js/player_ui.js:2160
 msgid "Fast"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2173
-#: static/themes/modern/js/player_ui.js:2177
+#: static/themes/modern/js/player_ui.js:2178
+#: static/themes/modern/js/player_ui.js:2182
 msgid "Filter types"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2179
+#: static/themes/modern/js/player_ui.js:2184
 msgid "Scrolling"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2180
+#: static/themes/modern/js/player_ui.js:2185
 msgid "Top"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2181
+#: static/themes/modern/js/player_ui.js:2186
 msgid "Bottom"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2182
+#: static/themes/modern/js/player_ui.js:2187
 msgid "Colored"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2211
+#: static/themes/modern/js/player_ui.js:2216
 msgid "Keyword blocklist"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2216
+#: static/themes/modern/js/player_ui.js:2221
 msgid "Manage on Preferences →"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2227
+#: static/themes/modern/js/player_ui.js:2232
 msgid "Add keyword..."
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2274
+#: static/themes/modern/js/player_ui.js:2279
 msgid "Reset defaults"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2335
-#: static/themes/modern/js/player_ui.js:2373
-#: static/themes/modern/js/player_ui.js:2602
-#: static/themes/modern/js/player_ui.js:2623
+#: static/themes/modern/js/player_ui.js:2340
+#: static/themes/modern/js/player_ui.js:2378
+#: static/themes/modern/js/player_ui.js:2607
+#: static/themes/modern/js/player_ui.js:2628
 msgid "Resolution"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2339
-#: static/themes/modern/js/player_ui.js:2438
+#: static/themes/modern/js/player_ui.js:2344
+#: static/themes/modern/js/player_ui.js:2443
 msgid "Audio"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2378
-#: static/themes/modern/js/player_ui.js:2424
+#: static/themes/modern/js/player_ui.js:2383
+#: static/themes/modern/js/player_ui.js:2429
 msgid "Codec"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2797
-#: static/themes/modern/js/player_ui.js:2828
+#: static/themes/modern/js/player_ui.js:2802
+#: static/themes/modern/js/player_ui.js:2833
 msgid "Caption settings"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2888
+#: static/themes/modern/js/player_ui.js:2893
 msgid "Background opacity"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2901
+#: static/themes/modern/js/player_ui.js:2906
 msgid "Position"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:2924
+#: static/themes/modern/js/player_ui.js:2929
 msgid "Reset to defaults"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:3246
+#: static/themes/modern/js/player_ui.js:3251
 msgid "Exit fullscreen"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:3328
+#: static/themes/modern/js/player_ui.js:3333
 msgid "Exit theater mode"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:4632
+#: static/themes/modern/js/player_ui.js:4648
 #, python-format
 msgid "Resumed at %(time)s"
 msgstr ""
 
-#: static/themes/modern/js/player_ui.js:4641
+#: static/themes/modern/js/player_ui.js:4657
 msgid "Start over"
 msgstr ""
 

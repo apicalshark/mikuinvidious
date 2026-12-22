@@ -3898,8 +3898,19 @@
         "keydown",
         (e) => {
           if (!settingsOpen || e.altKey || e.ctrlKey || e.metaKey) return;
+          const activeView = settingsList?.querySelector("[data-menu-view]:not([hidden])");
+          const isDanmakuView = activeView?.dataset?.menuView === "danmaku-settings";
           if (e.key === "Tab") {
-            closeSettings();
+            if (!isDanmakuView) closeSettings();
+            return;
+          }
+          if (
+            isDanmakuView ||
+            (e.target &&
+              (e.target.tagName === "INPUT" ||
+                e.target.tagName === "TEXTAREA" ||
+                e.target.tagName === "SELECT"))
+          ) {
             return;
           }
           const items = visibleMenuItems();

@@ -265,6 +265,22 @@ if (dmToggled || dKey.defaultPrevented) {{
   throw new Error("Expected D shortcut to be blocked while focus is inside settings menu");
 }}
 
+const tabKey = new Event("keydown", {{ cancelable: true }});
+tabKey.key = "Tab";
+Object.defineProperty(tabKey, "target", {{ value: opacitySlider }});
+settingsMenu.dispatchEvent(tabKey);
+if (settingsBtn.getAttribute("aria-expanded") !== "true") {{
+  throw new Error("Expected Tab inside danmaku-settings submenu not to close settings menu");
+}}
+
+const arrowKey = new Event("keydown", {{ cancelable: true }});
+arrowKey.key = "ArrowDown";
+Object.defineProperty(arrowKey, "target", {{ value: opacitySlider }});
+settingsMenu.dispatchEvent(arrowKey);
+if (arrowKey.defaultPrevented) {{
+  throw new Error("Expected ArrowDown inside danmaku-settings submenu not to be hijacked");
+}}
+
 const events = [];
 window.MikuPlayerUI.onDanmakuSettingsChange((cfg, reason) => events.push({{ reason, cfg }}));
 
