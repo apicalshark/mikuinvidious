@@ -10,6 +10,7 @@ import pydantic_core
 from miku import state as shared
 from miku.api import video
 from miku.core.fingerprints import FIXED_CHROME_UA
+from miku.core.singleflight import Singleflight
 from miku.dash.common import (
     DASH_CACHE_TTL,
     DASH_FETCH_TIMEOUT,
@@ -91,8 +92,7 @@ def _paywall_short_circuit(exc: Exception, ep_id) -> dict | None:
 # playurl ~immediately after; without coalescing every first view costs two
 # upstream playurl calls (double risk-control exposure). Entries live only
 # for the fetch duration — result caching stays in Redis (miku_dash_*).
-_dash_fetch_inflight: dict[tuple, list] = {}
-_dash_fetch_lock = asyncio.Lock()
+_dash_fetch_sf: Singleflight[dict] = Singleflight()
 
 
 async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
@@ -115,48 +115,10 @@ async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
     get_bvid = getattr(vi, "get_bvid", None)
     bvid = get_bvid() if callable(get_bvid) else vi
     key = (bvid, idx, ep_id, cid)
-
-    fut, owner = await _dash_fetch_join(key)
-    if not owner:
-        return await asyncio.shield(fut)
-
-    try:
-        data = await _video_get_dash_for_qn_uncached(vi, idx, ep_id=ep_id, cid=cid)
-    except asyncio.CancelledError:
-        # wait_for timeouts on the owner must not hang joiners: hand them a
-        # plain error (their own except-Exception paths degrade to the
-        # progressive fallback) and let the cancellation propagate.
-        _dash_fetch_settle(key, ok=False, payload=RuntimeError("dash playurl fetch cancelled"))
-        raise
-    except Exception as e:
-        _dash_fetch_settle(key, ok=False, payload=e)
-        raise
-    _dash_fetch_settle(key, ok=True, payload=data)
-    return data
-
-
-async def _dash_fetch_join(key: tuple):
-    """Register on the in-flight fetch for *key*; returns (future, is_owner)."""
-    async with _dash_fetch_lock:
-        entry = _dash_fetch_inflight.get(key)
-        if entry is None:
-            fut = asyncio.get_running_loop().create_future()
-            _dash_fetch_inflight[key] = [fut, 0]
-            return fut, True
-        entry[1] += 1
-        return entry[0], False
-
-
-def _dash_fetch_settle(key: tuple, ok: bool, payload):
-    """Settle joiners of *key*; no-op when nobody joined (avoids unretrieved-exception noise)."""
-    entry = _dash_fetch_inflight.pop(key, None)
-    if entry is not None:
-        fut, waiters = entry
-        if waiters and not fut.done():
-            if ok:
-                fut.set_result(payload)
-            else:
-                fut.set_exception(payload)
+    return await _dash_fetch_sf.execute(
+        key,
+        lambda: _video_get_dash_for_qn_uncached(vi, idx, ep_id=ep_id, cid=cid),
+    )
 
 
 async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict:

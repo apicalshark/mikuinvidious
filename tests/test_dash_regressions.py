@@ -532,6 +532,79 @@ class DashSingleflightCancellationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await asyncio.wait_for(stayer, 5), payload)
             self.assertEqual(await asyncio.wait_for(owner, 5), payload)
 
+    async def test_video_get_dash_for_qn_joiner_cancel_decrements_waiters_and_avoids_unretrieved_exception(self):
+        import gc
+
+        dash_fetch._dash_fetch_sf.clear()
+        self.addCleanup(dash_fetch._dash_fetch_sf.clear)
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        loop_errors: list[dict] = []
+        old_handler = loop.get_exception_handler()
+        loop.set_exception_handler(lambda _loop, ctx: loop_errors.append(ctx))
+
+        class UpstreamError(Exception):
+            pass
+
+        async def failing_fetch(vi, idx, ep_id=None, cid=None):
+            started.set()
+            await release.wait()
+            raise UpstreamError("upstream playurl failed")
+
+        key = (self.vid, 0, None, None)
+        try:
+            with patch.object(dash_fetch, "_video_get_dash_for_qn_uncached", failing_fetch):
+                owner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
+                await started.wait()
+                joiner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
+                await asyncio.sleep(0)
+
+                entry = dash_fetch._dash_fetch_sf._inflight[key]
+                self.assertEqual(entry[1], 1)
+
+                joiner.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await joiner
+
+                self.assertEqual(entry[1], 0)
+                release.set()
+                with self.assertRaises(UpstreamError):
+                    await owner
+
+            del entry
+            await asyncio.sleep(0)
+            gc.collect()
+            self.assertEqual(loop_errors, [])
+            self.assertFalse(dash_fetch._dash_fetch_sf.is_in_flight(key))
+        finally:
+            loop.set_exception_handler(old_handler)
+
+    async def test_video_get_dash_for_qn_owner_cancel_settles_joiners_with_runtime_error(self):
+        dash_fetch._dash_fetch_sf.clear()
+        self.addCleanup(dash_fetch._dash_fetch_sf.clear)
+
+        started = asyncio.Event()
+
+        async def hanging_fetch(vi, idx, ep_id=None, cid=None):
+            started.set()
+            await asyncio.sleep(3600)
+
+        key = (self.vid, 0, None, None)
+        with patch.object(dash_fetch, "_video_get_dash_for_qn_uncached", hanging_fetch):
+            owner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
+            await started.wait()
+            joiner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
+            await asyncio.sleep(0)
+
+            owner.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await owner
+            with self.assertRaises(RuntimeError):
+                await asyncio.wait_for(joiner, 5)
+            self.assertFalse(dash_fetch._dash_fetch_sf.is_in_flight(key))
+
 
 class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
     def test_dash_candidate_urls_prioritizes_direct_cdn_over_akamai_and_mcdn(self):

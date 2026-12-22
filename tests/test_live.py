@@ -633,7 +633,7 @@ class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
             # Upstream get_room_info was called only once despite 3 concurrent requests
             self.assertEqual(mock_get_room_info.await_count, 1)
             # In-flight map is completely cleared after completion
-            self.assertEqual(views_live._live_room_inflight, {})
+            self.assertEqual(views_live._live_room_sf.in_flight_count, 0)
 
     async def test_concurrent_live_room_cache_misses_cleared_on_failure(self):
         import asyncio
@@ -663,7 +663,7 @@ class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp.status_code, 500)
 
             # In-flight map is cleared even on failure
-            self.assertEqual(views_live._live_room_inflight, {})
+            self.assertEqual(views_live._live_room_sf.in_flight_count, 0)
 
     async def test_video_listen_view_reuses_cached_video_data(self):
         from unittest.mock import AsyncMock, patch

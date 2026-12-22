@@ -3,7 +3,7 @@
 import asyncio
 import unittest
 
-from miku.services.concurrency import Singleflight
+from miku.core.singleflight import Singleflight
 
 
 class TestSingleflight(unittest.IsolatedAsyncioTestCase):
@@ -216,6 +216,40 @@ class TestSingleflight(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(CustomBaseError):
             await waiter_task
         self.assertFalse(self.sf.is_in_flight("k_base_exc"))
+
+    async def test_precheck_short_circuits_inside_lock(self):
+        calls = 0
+
+        async def work():
+            nonlocal calls
+            calls += 1
+            return "fresh"
+
+        res = await self.sf.execute("k_pre", work, precheck=lambda: (True, "cached"))
+        self.assertEqual(res, "cached")
+        self.assertEqual(calls, 0)
+        self.assertFalse(self.sf.is_in_flight("k_pre"))
+
+    async def test_on_result_skipped_after_clear(self):
+        started = asyncio.Event()
+        release = asyncio.Event()
+        stored: list[str] = []
+
+        async def slow_work():
+            started.set()
+            await release.wait()
+            return "stale"
+
+        owner = asyncio.create_task(self.sf.execute("k_clear", slow_work, on_result=stored.append))
+        await started.wait()
+        self.sf.clear()
+        release.set()
+        self.assertEqual(await owner, "stale")
+        self.assertEqual(stored, [])
+
+        res = await self.sf.execute("k_clear", lambda: asyncio.sleep(0, result="live"), on_result=stored.append)
+        self.assertEqual(res, "live")
+        self.assertEqual(stored, ["live"])
 
 
 if __name__ == "__main__":
