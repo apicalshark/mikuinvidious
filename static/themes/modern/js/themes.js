@@ -274,6 +274,7 @@ function initPreferences() {
     storageKey,
     allowedValues,
     defaultValue,
+    localOnly = false,
   }) {
     const dropdown = document.getElementById(dropdownId);
     const btn = document.getElementById(btnId);
@@ -281,6 +282,22 @@ function initPreferences() {
     const chevron = document.getElementById(chevronId);
     const menu = document.getElementById(menuId);
     if (!dropdown || !btn || !label || !menu) return;
+
+    function readRawLocal(key) {
+      try {
+        return localStorage.getItem(key) || "";
+      } catch {
+        return "";
+      }
+    }
+
+    function writeRawLocal(key, val) {
+      try {
+        localStorage.setItem(key, val);
+      } catch {
+        /* ignore */
+      }
+    }
 
     function writePreferenceCookie(val) {
       const secureFlag = location.protocol === "https:" ? "; Secure" : "";
@@ -295,14 +312,20 @@ function initPreferences() {
     }
 
     const options = Array.from(menu.querySelectorAll(`[${attrName}]`));
-    const cookieVal = (getCookie(storageKey) || "").toLowerCase();
-    const storageVal = (helpers.storage.get(storageKey) || "").toLowerCase();
-    const hasValidCookie = allowedValues.includes(cookieVal);
-    const hasValidStorage = allowedValues.includes(storageVal);
-    let currentValue = hasValidCookie ? cookieVal : hasValidStorage ? storageVal : defaultValue;
+    let currentValue = defaultValue;
+    if (localOnly) {
+      const rawLocalVal = readRawLocal(storageKey).toLowerCase();
+      currentValue = allowedValues.includes(rawLocalVal) ? rawLocalVal : defaultValue;
+    } else {
+      const cookieVal = (getCookie(storageKey) || "").toLowerCase();
+      const storageVal = (helpers.storage.get(storageKey) || "").toLowerCase();
+      const hasValidCookie = allowedValues.includes(cookieVal);
+      const hasValidStorage = allowedValues.includes(storageVal);
+      currentValue = hasValidCookie ? cookieVal : hasValidStorage ? storageVal : defaultValue;
 
-    if (!hasValidCookie && hasValidStorage) {
-      writePreferenceCookie(currentValue);
+      if (!hasValidCookie && hasValidStorage) {
+        writePreferenceCookie(currentValue);
+      }
     }
 
     function syncDropdown(val) {
@@ -352,8 +375,12 @@ function initPreferences() {
         const raw = opt.dataset[datasetKey];
         const val = allowedValues.includes(raw) ? raw : defaultValue;
         syncDropdown(val);
-        helpers.storage.set(storageKey, val);
-        writePreferenceCookie(val);
+        if (localOnly) {
+          writeRawLocal(storageKey, val);
+        } else {
+          helpers.storage.set(storageKey, val);
+          writePreferenceCookie(val);
+        }
         closeMenu();
       });
     });
@@ -433,6 +460,53 @@ function initPreferences() {
     storageKey: "bili_locale",
     allowedValues: biliLocaleAllowed,
     defaultValue: defaultBiliLocale,
+  });
+
+  function initLocalToggle(elementId, storageKey, defaultEnabled) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    const readEnabled = () => {
+      try {
+        const val = localStorage.getItem(storageKey);
+        if (val === "0") return false;
+        if (val === "1") return true;
+      } catch {
+        /* ignore */
+      }
+      return defaultEnabled;
+    };
+    const renderBtn = (enabled) => {
+      el.classList.toggle("is-on", enabled);
+      el.setAttribute("aria-pressed", enabled ? "true" : "false");
+      el.innerText = enabled ? I18n.t("On") : I18n.t("Off");
+    };
+    renderBtn(readEnabled());
+    el.addEventListener("click", () => {
+      const next = !readEnabled();
+      try {
+        localStorage.setItem(storageKey, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      renderBtn(next);
+    });
+  }
+
+  initLocalToggle("toggle_watch_history", "miku_watch_history_enabled", true);
+  initLocalToggle("toggle_auto_resume", "miku_watch_history_auto_resume", true);
+
+  initPrefDropdown({
+    dropdownId: "history_retention_dropdown",
+    btnId: "select_history_retention_btn",
+    labelId: "select_history_retention_label",
+    chevronId: "select_history_retention_chevron",
+    menuId: "select_history_retention_menu",
+    attrName: "data-history-retention-value",
+    datasetKey: "historyRetentionValue",
+    storageKey: "miku_watch_history_retention",
+    allowedValues: ["1h", "6h", "12h", "24h", "3d", "7d", "14d", "30d", "60d", "never"],
+    defaultValue: "never",
+    localOnly: true,
   });
 
   // Material You Palette Picker

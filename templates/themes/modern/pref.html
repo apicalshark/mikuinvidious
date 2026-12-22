@@ -279,6 +279,144 @@
                 {% endif %}
             </div>
 
+            <div id="watch-history-settings"
+                 class="space-y-3 pt-2 border-t border-outline-variant/20">
+                <div class="flex items-center justify-between pt-2">
+                    <div class="font-bold text-on-surface text-base flex items-center gap-2">
+                        <i class="icon ion-md-time text-primary text-lg" aria-hidden="true"></i>
+                        {{ _("Watch History (Local)") }}
+                    </div>
+                    <a href="/history"
+                       class="text-xs font-medium text-primary hover:underline">{{ _("View history") }}</a>
+                </div>
+                <p class="text-xs text-on-surface-variant">
+                    {{ _("Stored only in your browser. Never sent to the server or saved in cookies.") }}
+                </p>
+
+                <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left pr-3">
+                        <div class="font-bold text-sm text-on-surface">{{ _("Save watch history") }}</div>
+                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Record watched videos and playback positions locally in IndexedDB") }}</div>
+                    </div>
+                    <button type="button"
+                            id="toggle_watch_history"
+                            class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
+                </div>
+
+                <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left pr-3">
+                        <div class="font-bold text-sm text-on-surface">{{ _("Automatic resume") }}</div>
+                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Resume unfinished videos automatically where you left off (below 90%)") }}</div>
+                    </div>
+                    <button type="button"
+                            id="toggle_auto_resume"
+                            class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left pr-3">
+                        <div class="font-bold text-sm text-on-surface">{{ _("Auto-delete watch history") }}</div>
+                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically remove local entries older than the selected window") }}</div>
+                    </div>
+                    <div id="history_retention_dropdown" class="relative shrink-0">
+                        <button type="button"
+                                id="select_history_retention_btn"
+                                aria-label="{{ _('Auto-delete watch history') }}"
+                                aria-haspopup="listbox"
+                                aria-expanded="false"
+                                class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
+                            <span id="select_history_retention_label" class="truncate">{{ _("Never") }}</span>
+                            <i id="select_history_retention_chevron"
+                               class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"></i>
+                        </button>
+                        <div id="select_history_retention_menu"
+                             role="listbox"
+                             class="hidden absolute right-0 top-full mt-2 z-30 min-w-48 max-h-64 overflow-y-auto rounded-2xl bg-surface-container-high p-1.5 shadow-xl space-y-0.5">
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-history-retention-value="1h"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("1 hour") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-history-retention-value="6h"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("6 hours") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-history-retention-value="12h"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("12 hours") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-history-retention-value="24h"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("24 hours") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-history-retention-value="3d"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("3 days") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-history-retention-value="7d"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("7 days") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-history-retention-value="14d"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("14 days") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-history-retention-value="30d"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("30 days") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-history-retention-value="60d"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("2 months") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="false"
+                                    data-history-retention-value="never"
+                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
+                                <span>{{ _("Never") }}</span>
+                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div class="pt-2 text-center">
                 <a href="/"
                    class="md3-button md3-button-filled inline-flex items-center gap-2">

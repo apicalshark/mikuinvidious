@@ -48,6 +48,15 @@
         window.comment_type = {{ comment_type | default(1) }};
         window.live_format = '{{ live_format if is_live else "" }}';
         window.ep_id = '{{ ep_id if ep_id else "" }}';
+        window.video_meta = {{ {
+            "title": vinfo.get("title", ""),
+            "author": vinfo.get("owner", {}).get("name", ""),
+            "authorId": vinfo.get("owner", {}).get("mid", ""),
+            "authorAvatar": ((vinfo.get("owner", {}).get("face", "") ~ "@48w_48h.webp") | pic) if vinfo.get("owner", {}).get("face") else "",
+            "thumbnail": ((vinfo.get("pic", "") ~ "@320w") | pic) if vinfo.get("pic") else "",
+            "duration": vinfo.get("duration", 0),
+            "partTitle": ("P" ~ vset[idx]["page"] ~ ": " ~ vset[idx]["part"]) if (vset|length > 1 and not is_live and idx < vset|length) else "",
+        } | tojson }};
     </script>
 {% endblock %}
 
@@ -450,6 +459,8 @@
         <script defer src="/static/danmakujs/danmaku.min.js?v={{ asset_version }}"></script>
     {% endif %}
 
+    <script defer
+            src="/static/themes/modern/js/watch_history.js?v={{ asset_version }}"></script>
     <script defer
             src="/static/themes/modern/js/player_ui.js?v={{ asset_version }}"></script>
     <script defer src="/static/themes/modern/js/player.js?v={{ asset_version }}"></script>

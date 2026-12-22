@@ -4,6 +4,8 @@
   const IDLE_MS = 2500;
   const STALL_DELAY_MS = 400;
   const HUD_DURATION_MS = 650;
+  const RESUME_TOAST_DURATION_MS = 6000;
+  const PROGRESS_SAVE_INTERVAL_MS = 5000;
   const RAPID_SEEK_WINDOW_MS = 1000;
   const MOUSE_CLICK_DELAY_MS = 220;
   const TOUCH_DOUBLE_TAP_MS = 280;
@@ -269,6 +271,9 @@
     let idleTimer = null;
     let stallTimer = null;
     let hudTimer = null;
+    let resumeToastTimer = null;
+    let resumeToastEl = null;
+    let lastProgressSaveAt = 0;
     let clickTimer = null;
     let lastTapAt = 0;
     let lastTapRegion = null;
@@ -1764,6 +1769,59 @@
       { signal }
     );
 
+    function reportProgress(force, completed) {
+      if (isLive || typeof opts?.onSaveProgress !== "function") return;
+      const now = Date.now();
+      if (!force && now - lastProgressSaveAt < PROGRESS_SAVE_INTERVAL_MS) return;
+      lastProgressSaveAt = now;
+      opts.onSaveProgress(Boolean(completed));
+    }
+
+    function hideResumeToast() {
+      if (resumeToastTimer) {
+        clearTimeout(resumeToastTimer);
+        resumeToastTimer = null;
+      }
+      if (resumeToastEl) {
+        resumeToastEl.remove();
+        resumeToastEl = null;
+      }
+    }
+
+    function showResumeToast(positionSeconds, onRestart) {
+      if (isLive || !root || !Number.isFinite(positionSeconds) || positionSeconds <= 0) return;
+      hideResumeToast();
+      const toast = document.createElement("div");
+      toast.setAttribute("data-resume-toast", "1");
+      toast.setAttribute("role", "status");
+      toast.setAttribute("aria-live", "polite");
+      toast.className =
+        "absolute left-3 bottom-16 z-35 inline-flex items-center gap-2.5 rounded-full bg-black/80 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-white shadow-lg border border-white/10";
+      const labelSpan = document.createElement("span");
+      labelSpan.className = "tabular-nums";
+      labelSpan.textContent = t("Resumed at %(time)s", { time: formatTime(positionSeconds) });
+      toast.appendChild(labelSpan);
+
+      if (typeof onRestart === "function") {
+        const restartBtn = document.createElement("button");
+        restartBtn.type = "button";
+        restartBtn.setAttribute("data-resume-restart", "1");
+        restartBtn.className =
+          "text-[var(--player-primary,#ff97b5)] hover:underline font-semibold cursor-pointer";
+        restartBtn.textContent = t("Start over");
+        restartBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          hideResumeToast();
+          onRestart();
+        });
+        toast.appendChild(restartBtn);
+      }
+
+      root.appendChild(toast);
+      resumeToastEl = toast;
+      resumeToastTimer = setTimeout(hideResumeToast, RESUME_TOAST_DURATION_MS);
+    }
+
     video.addEventListener("play", syncPlayState, { signal });
     video.addEventListener(
       "pause",
@@ -1771,10 +1829,18 @@
         clearStallTimer();
         setSpinnerVisible(false);
         syncPlayState();
+        reportProgress(true, false);
       },
       { signal }
     );
-    video.addEventListener("ended", syncPlayState, { signal });
+    video.addEventListener(
+      "ended",
+      () => {
+        syncPlayState();
+        reportProgress(true, true);
+      },
+      { signal }
+    );
     video.addEventListener("volumechange", syncVolumeState, { signal });
     video.addEventListener("ratechange", syncSpeedMenu, { signal });
     video.addEventListener(
@@ -1801,6 +1867,7 @@
           updateScrubberVisual(video.currentTime, video.duration);
         }
         syncBufferBar();
+        reportProgress(false, false);
       },
       { signal }
     );
@@ -1880,6 +1947,7 @@
         if (stallTimer) clearTimeout(stallTimer);
         if (hudTimer) clearTimeout(hudTimer);
         if (clickTimer) clearTimeout(clickTimer);
+        hideResumeToast();
         idleTimer = null;
         stallTimer = null;
         hudTimer = null;
@@ -1890,6 +1958,7 @@
       toggleSettings,
       setDanmakuActive,
       showHud,
+      showResumeToast,
       setupVodMenu,
       setVideoCodecs,
       syncVideoCodec,
@@ -1932,6 +2001,9 @@
     },
     showHud(iconName, text) {
       activeInstance?.showHud(iconName, text);
+    },
+    showResumeToast(positionSeconds, onRestart) {
+      activeInstance?.showResumeToast(positionSeconds, onRestart);
     },
     setupVodMenu(options) {
       activeInstance?.setupVodMenu(options);

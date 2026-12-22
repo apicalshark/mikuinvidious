@@ -177,6 +177,19 @@
                         <a title="{{ _('Bangumi') }}" href="/bangumi" class="md3-icon-button">
                             <i class="icon ion-ios-film"></i>
                         </a>
+                        <a title="{{ _('Watch History') }}"
+                           href="/history"
+                           {% if request is defined and request.path == '/history' %}aria-current="page"{% endif %}
+                           class="md3-icon-button{% if request is defined and request.path == '/history' %} bg-secondary-container/50 text-primary{% endif %}">
+                            <svg xmlns="http://www.w3.org/2000/svg"
+                                 width="22"
+                                 height="22"
+                                 viewBox="0 0 24 24"
+                                 fill="currentColor"
+                                 aria-hidden="true">
+                                <path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z" />
+                            </svg>
+                        </a>
                         <button type="button"
                                 id="toggle_theme_mobile"
                                 title="{{ _('Toggle theme') }}"
@@ -233,6 +246,19 @@
                 <div class="hidden md:flex items-center gap-1 md:gap-2 user-field shrink-0">
                     <a title="{{ _('Bangumi') }}" href="/bangumi" class="md3-icon-button">
                         <i class="icon ion-ios-film"></i>
+                    </a>
+                    <a title="{{ _('Watch History') }}"
+                       href="/history"
+                       {% if request is defined and request.path == '/history' %}aria-current="page"{% endif %}
+                       class="md3-icon-button{% if request is defined and request.path == '/history' %} bg-secondary-container/50 text-primary{% endif %}">
+                        <svg xmlns="http://www.w3.org/2000/svg"
+                             width="22"
+                             height="22"
+                             viewBox="0 0 24 24"
+                             fill="currentColor"
+                             aria-hidden="true">
+                            <path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z" />
+                        </svg>
                     </a>
                     <button type="button"
                             id="toggle_theme"
