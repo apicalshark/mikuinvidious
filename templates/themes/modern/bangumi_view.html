@@ -47,9 +47,10 @@
             </h2>
             <div class="space-y-2">
                 {% for ep in episodes %}
-                    <div class="group bg-surface-variant/10 hover:bg-surface-variant/20 rounded-xl transition-colors duration-300">
+                    <div data-ep-card
+                         class="bg-surface-variant/10 hover:bg-surface-variant/20 rounded-xl transition-colors duration-300 motion-reduce:transition-none">
                         <!-- Header (Always Visible) -->
-                        <div class="p-3 flex items-center gap-4 cursor-pointer">
+                        <div data-ep-header class="p-3 flex items-center gap-4 cursor-pointer">
                             <a href="/bangumi/play/ep{{ ep['ep_id'] }}"
                                class="md3-button md3-button-filled h-9! px-4! min-w-[3.5rem]! rounded-lg! text-sm!">
                                 {{ ep['title'] }}
@@ -63,11 +64,22 @@
                                  class="hidden ep-nyaa-container shrink-0">
                                 <i class="icon ion-md-magnet text-primary animate-pulse"></i>
                             </div>
+                            <button type="button"
+                                    data-ep-toggle
+                                    aria-expanded="false"
+                                    aria-controls="ep-torrents-{{ ep['title'] }}"
+                                    aria-label="{{ _('Toggle episode torrents') }}"
+                                    class="inline-flex size-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-variant/30 hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none">
+                                <i data-ep-toggle-icon
+                                   class="icon ion-ios-arrow-down text-base transition-transform duration-200 motion-reduce:transition-none"
+                                   aria-hidden="true"></i>
+                            </button>
                         </div>
 
                         <!-- Expandable Content (Torrents - Loaded via JS) -->
                         <div id="ep-torrents-{{ ep['title'] }}"
-                             class="grid grid-rows-[0fr] group-hover:grid-rows-[1fr] transition-[grid-template-rows] duration-300 ease-in-out">
+                             data-ep-drawer
+                             class="grid grid-rows-[0fr] data-[open]:grid-rows-[1fr] transition-[grid-template-rows] duration-300 ease-in-out motion-reduce:transition-none">
                             <div class="overflow-hidden">
                                 <div class="px-3 pb-3 ep-torrents-content">
                                     <!-- Dynamic content goes here -->
@@ -92,7 +104,5 @@
         </div>
     </div>
 
-    {% if nyaa_enabled %}
-        <script defer src="/static/themes/modern/js/bangumi.js?v={{ asset_version }}"></script>
-    {% endif %}
+    <script defer src="/static/themes/modern/js/bangumi.js?v={{ asset_version }}"></script>
 {% endblock %}

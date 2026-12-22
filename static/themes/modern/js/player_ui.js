@@ -7,6 +7,12 @@
   const RAPID_SEEK_WINDOW_MS = 1000;
   const MOUSE_CLICK_DELAY_MS = 220;
   const TOUCH_DOUBLE_TAP_MS = 280;
+  const LONG_PRESS_MS = 350;
+  const GESTURE_DEADZONE_PX = 12;
+  const EDGE_GUARD_PX = 24;
+  const LOCK_REVEAL_MS = 3000;
+  const BRIGHTNESS_MIN = 0.2;
+  const BRIGHTNESS_MAX = 1;
   const VOLUME_STORAGE_KEY = "miku_player_volume";
   const MUTED_STORAGE_KEY = "miku_player_muted";
   const THEATER_STORAGE_KEY = "miku_player_theater";
@@ -217,8 +223,15 @@
     const ac = new AbortController();
     const signal = ac.signal;
 
+    const brightnessOverlay = root.querySelector("[data-brightness-overlay]");
     const gestureLayer = root.querySelector("[data-player-gesture-layer]");
     const spinner = root.querySelector("[data-player-spinner]");
+    const speedPill = root.querySelector("[data-speed-pill]");
+    const brightnessMeter = root.querySelector("[data-gesture-meter='brightness']");
+    const volumeMeter = root.querySelector("[data-gesture-meter='volume']");
+    const lockBtn = root.querySelector("[data-lock-btn]");
+    const iconLockOpen = root.querySelector("[data-icon-lock-open]");
+    const iconLockClosed = root.querySelector("[data-icon-lock-closed]");
     const hudPill = root.querySelector("[data-player-hud-pill]");
     const hudIcon = root.querySelector("[data-player-hud-icon]");
     const hudText = root.querySelector("[data-player-hud-text]");
@@ -270,12 +283,18 @@
     let stallTimer = null;
     let hudTimer = null;
     let clickTimer = null;
+    let lockRevealTimer = null;
+    let longPressTimer = null;
     let lastTapAt = 0;
     let lastTapRegion = null;
     let pointerInBar = false;
     let scrubPointerId = null;
     let pendingSeekTime = null;
     let volumePointerId = null;
+    let touchGesture = null;
+    let brightness = 1;
+    let screenLocked = false;
+    let lastMutePointerType = "";
     let hasPlayedOnce = false;
     let settingsOpen = false;
     let menuInvoker = null;
@@ -305,6 +324,7 @@
     function showHud(iconName, text) {
       if (!hudPill || !hudIcon || !hudText) return;
       if (hudTimer) clearTimeout(hudTimer);
+      hudPill.removeAttribute("data-hud-sticky");
       hudIcon.innerHTML = HUD_ICONS[iconName] || "";
       hudIcon.classList.toggle("hidden", !HUD_ICONS[iconName]);
       hudText.textContent = text || "";
@@ -316,6 +336,121 @@
         hudPill.removeAttribute("data-hud-active");
         hudTimer = null;
       }, HUD_DURATION_MS);
+    }
+
+    function showStickyHud(iconName, text) {
+      if (!hudPill || !hudIcon || !hudText) return;
+      if (hudTimer) {
+        clearTimeout(hudTimer);
+        hudTimer = null;
+      }
+      hudPill.removeAttribute("data-hud-active");
+      hudIcon.innerHTML = HUD_ICONS[iconName] || "";
+      hudIcon.classList.toggle("hidden", !HUD_ICONS[iconName]);
+      hudText.textContent = text || "";
+      hudText.classList.toggle("hidden", !text);
+      hudPill.setAttribute("data-hud-sticky", "");
+    }
+
+    function hideStickyHud() {
+      if (!hudPill) return;
+      hudPill.removeAttribute("data-hud-sticky");
+    }
+
+    function setSpeedPillVisible(visible) {
+      if (!speedPill) return;
+      speedPill.classList.toggle("hidden", !visible);
+      speedPill.classList.toggle("inline-flex", visible);
+    }
+
+    function updateGestureMeter(meterEl, ratio) {
+      if (!meterEl) return;
+      const pct = Math.round(clamp(ratio, 0, 1) * 100);
+      meterEl.classList.remove("hidden");
+      meterEl.classList.add("flex");
+      const fill = meterEl.querySelector("[data-gesture-meter-fill]");
+      const val = meterEl.querySelector("[data-gesture-meter-value]");
+      if (fill) fill.style.height = pct + "%";
+      if (val) val.textContent = pct + "%";
+    }
+
+    function hideGestureMeters() {
+      if (brightnessMeter) {
+        brightnessMeter.classList.add("hidden");
+        brightnessMeter.classList.remove("flex");
+      }
+      if (volumeMeter) {
+        volumeMeter.classList.add("hidden");
+        volumeMeter.classList.remove("flex");
+      }
+    }
+
+    function setBrightness(next) {
+      brightness = clamp(next, BRIGHTNESS_MIN, BRIGHTNESS_MAX);
+      if (brightnessOverlay) {
+        brightnessOverlay.style.opacity = String(1 - brightness);
+      }
+      updateGestureMeter(brightnessMeter, brightness);
+    }
+
+    function isFullscreenActive() {
+      return Boolean(
+        document.fullscreenElement === root ||
+        document.webkitFullscreenElement === root ||
+        root.hasAttribute("data-fullscreen")
+      );
+    }
+
+    function syncLockBtn() {
+      if (!lockBtn) return;
+      const isFs = isFullscreenActive();
+      if (!isFs && screenLocked) {
+        screenLocked = false;
+        root.removeAttribute("data-screen-locked");
+        if (lockRevealTimer) {
+          clearTimeout(lockRevealTimer);
+          lockRevealTimer = null;
+        }
+      }
+      if (iconLockOpen) iconLockOpen.classList.toggle("hidden", screenLocked);
+      if (iconLockClosed) iconLockClosed.classList.toggle("hidden", !screenLocked);
+      lockBtn.setAttribute("aria-pressed", screenLocked ? "true" : "false");
+      setBtnLabel(lockBtn, screenLocked ? t("Unlock screen") : t("Lock screen"));
+      const controlsVisible = Boolean(bottomBar && bottomBar.hasAttribute("data-visible"));
+      const shouldShow = isFs && (screenLocked ? lockRevealTimer !== null : controlsVisible);
+      lockBtn.classList.toggle("hidden", !shouldShow);
+      lockBtn.classList.toggle("inline-flex", shouldShow);
+    }
+
+    function revealLockButton() {
+      if (!lockBtn || !screenLocked || !isFullscreenActive()) return;
+      if (lockRevealTimer) clearTimeout(lockRevealTimer);
+      lockRevealTimer = setTimeout(() => {
+        lockRevealTimer = null;
+        syncLockBtn();
+      }, LOCK_REVEAL_MS);
+      syncLockBtn();
+    }
+
+    function setScreenLocked(locked) {
+      if (locked && !isFullscreenActive()) return;
+      screenLocked = Boolean(locked);
+      if (lockRevealTimer) {
+        clearTimeout(lockRevealTimer);
+        lockRevealTimer = null;
+      }
+      if (screenLocked) {
+        root.setAttribute("data-screen-locked", "true");
+        if (settingsOpen) closeSettings();
+        if (bottomBar) bottomBar.removeAttribute("data-visible");
+        if (volumeGroup) volumeGroup.removeAttribute("data-volume-open");
+        root.setAttribute("data-idle", "");
+        syncLockBtn();
+      } else {
+        root.removeAttribute("data-screen-locked");
+        showControls(true);
+        syncLockBtn();
+      }
     }
 
     function setSpinnerVisible(visible) {
@@ -332,9 +467,10 @@
     }
 
     function showControls(resetTimer) {
-      if (!bottomBar) return;
+      if (!bottomBar || screenLocked) return;
       bottomBar.setAttribute("data-visible", "");
       root.removeAttribute("data-idle");
+      syncLockBtn();
       if (resetTimer !== false) scheduleIdle();
     }
 
@@ -350,12 +486,15 @@
         settingsOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
+        touchGesture !== null ||
         pointerInBar
       ) {
         return;
       }
       bottomBar.removeAttribute("data-visible");
+      if (volumeGroup) volumeGroup.removeAttribute("data-volume-open");
       root.setAttribute("data-idle", "");
+      syncLockBtn();
     }
 
     function scheduleIdle() {
@@ -369,6 +508,7 @@
         settingsOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
+        touchGesture !== null ||
         pointerInBar
       ) {
         return;
@@ -1173,12 +1313,11 @@
     }
 
     function syncFullscreenState() {
-      const isFs = Boolean(
-        document.fullscreenElement === root || document.webkitFullscreenElement === root
-      );
+      const isFs = isFullscreenActive();
       if (iconFsEnter) iconFsEnter.classList.toggle("hidden", isFs);
       if (iconFsExit) iconFsExit.classList.toggle("hidden", !isFs);
       setBtnLabel(fullscreenBtn, isFs ? t("Exit fullscreen") : t("Fullscreen"));
+      syncLockBtn();
       if (window.dm && typeof window.dm.resize === "function") {
         setTimeout(() => window.dm && window.dm.resize(), 120);
       }
@@ -1267,10 +1406,54 @@
 
     if (muteBtn) {
       muteBtn.addEventListener(
+        "pointerdown",
+        (e) => {
+          lastMutePointerType = e.pointerType || "";
+        },
+        { signal }
+      );
+      muteBtn.addEventListener(
         "click",
         (e) => {
           e.stopPropagation();
+          const isTouchOrCompact =
+            lastMutePointerType === "touch" || (root.clientWidth > 0 && root.clientWidth < 768);
+          lastMutePointerType = "";
+          if (volumeGroup && volumeSlider && isTouchOrCompact) {
+            if (!volumeGroup.hasAttribute("data-volume-open")) {
+              volumeGroup.setAttribute("data-volume-open", "");
+              showControls(true);
+              return;
+            }
+          }
           toggleMute(false);
+        },
+        { signal }
+      );
+    }
+
+    if (volumeGroup) {
+      document.addEventListener(
+        "click",
+        (e) => {
+          if (
+            volumeGroup.hasAttribute("data-volume-open") &&
+            typeof volumeGroup.contains === "function" &&
+            !volumeGroup.contains(e.target)
+          ) {
+            volumeGroup.removeAttribute("data-volume-open");
+          }
+        },
+        { signal }
+      );
+    }
+
+    if (lockBtn) {
+      lockBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          setScreenLocked(!screenLocked);
         },
         { signal }
       );
@@ -1612,14 +1795,172 @@
     );
 
     if (gestureLayer) {
+      const clearLongPress = () => {
+        if (longPressTimer) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+      };
+
+      const resetTouchGesture = (commit) => {
+        clearLongPress();
+        if (!touchGesture) return;
+        const g = touchGesture;
+        touchGesture = null;
+        if (
+          typeof gestureLayer.releasePointerCapture === "function" &&
+          gestureLayer.hasPointerCapture?.(g.pointerId)
+        ) {
+          gestureLayer.releasePointerCapture(g.pointerId);
+        }
+        if (g.mode === "longpress") {
+          video.playbackRate = g.prevRate;
+          setSpeedPillVisible(false);
+        } else if (g.mode === "seek") {
+          hideStickyHud();
+          if (commit && g.targetTime !== null && Number.isFinite(g.targetTime)) {
+            video.currentTime = g.targetTime;
+          } else {
+            updateScrubberVisual(video.currentTime, video.duration);
+          }
+        } else if (g.mode === "volume" || g.mode === "brightness") {
+          hideGestureMeters();
+        }
+        scheduleIdle();
+      };
+
+      gestureLayer.addEventListener(
+        "contextmenu",
+        (e) => {
+          if (touchGesture) e.preventDefault();
+        },
+        { signal }
+      );
+
+      gestureLayer.addEventListener(
+        "pointerdown",
+        (e) => {
+          if (e.pointerType !== "touch") return;
+          if (touchGesture !== null) return;
+          const rect = gestureLayer.getBoundingClientRect();
+          const vw = window.innerWidth || rect.right || 0;
+          if (
+            vw > EDGE_GUARD_PX * 2 &&
+            (e.clientX < EDGE_GUARD_PX || e.clientX > vw - EDGE_GUARD_PX)
+          ) {
+            return;
+          }
+          const relX = rect.width ? clamp((e.clientX - rect.left) / rect.width, 0, 1) : 0.5;
+          touchGesture = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            startRelX: relX,
+            mode: "pending",
+            prevRate: video.playbackRate || 1,
+            startTime: Number.isFinite(video.currentTime) ? video.currentTime : 0,
+            targetTime: null,
+            startVolume: video.muted ? 0 : clamp(video.volume, 0, 1),
+            startBrightness: brightness,
+            rect,
+          };
+          if (typeof gestureLayer.setPointerCapture === "function") {
+            gestureLayer.setPointerCapture(e.pointerId);
+          }
+          if (!screenLocked && !isLive && !isAudio) {
+            longPressTimer = setTimeout(() => {
+              longPressTimer = null;
+              if (!touchGesture || touchGesture.mode !== "pending") return;
+              touchGesture.mode = "longpress";
+              touchGesture.prevRate = video.playbackRate || 1;
+              video.playbackRate = 2;
+              setSpeedPillVisible(true);
+            }, LONG_PRESS_MS);
+          }
+        },
+        { signal }
+      );
+
+      gestureLayer.addEventListener(
+        "pointermove",
+        (e) => {
+          if (e.pointerType !== "touch") return;
+          if (!touchGesture || touchGesture.pointerId !== e.pointerId) return;
+          if (screenLocked) return;
+          const dx = e.clientX - touchGesture.startX;
+          const dy = e.clientY - touchGesture.startY;
+          if (touchGesture.mode === "pending") {
+            if (Math.hypot(dx, dy) < GESTURE_DEADZONE_PX) return;
+            clearLongPress();
+            if (Math.abs(dx) >= Math.abs(dy)) {
+              if (!isLive && !isAudio && canSeek()) {
+                touchGesture.mode = "seek";
+              } else {
+                touchGesture.mode = "ignored";
+                return;
+              }
+            } else {
+              touchGesture.mode = touchGesture.startRelX < 0.5 ? "brightness" : "volume";
+            }
+          }
+          if (touchGesture.mode === "seek") {
+            const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+            const width = Math.max(touchGesture.rect.width || 300, 120);
+            const span = Math.min(dur, Math.max(30, Math.min(120, dur * 0.5)));
+            const delta = (dx / width) * span;
+            const target = clamp(touchGesture.startTime + delta, 0, dur);
+            touchGesture.targetTime = target;
+            updateScrubberVisual(target, dur);
+            const roundedDelta = Math.round(target - touchGesture.startTime);
+            const sign = roundedDelta >= 0 ? "+" : "";
+            showStickyHud(
+              roundedDelta < 0 ? "seekBack" : "seekForward",
+              formatTime(target) + " (" + sign + roundedDelta + "s)"
+            );
+          } else if (touchGesture.mode === "volume") {
+            const height = Math.max((touchGesture.rect.height || 200) * 0.75, 120);
+            const nextVol = clamp(touchGesture.startVolume - dy / height, 0, 1);
+            setVolume(nextVol, false);
+            updateGestureMeter(volumeMeter, video.muted ? 0 : video.volume);
+          } else if (touchGesture.mode === "brightness") {
+            const height = Math.max((touchGesture.rect.height || 200) * 0.75, 120);
+            const nextBrightness = clamp(
+              touchGesture.startBrightness - dy / height,
+              BRIGHTNESS_MIN,
+              BRIGHTNESS_MAX
+            );
+            setBrightness(nextBrightness);
+          }
+        },
+        { signal }
+      );
+
+      gestureLayer.addEventListener(
+        "pointercancel",
+        (e) => {
+          if (touchGesture && touchGesture.pointerId === e.pointerId) {
+            resetTouchGesture(false);
+          }
+        },
+        { signal }
+      );
+
       gestureLayer.addEventListener(
         "pointerup",
         (e) => {
-          if (settingsOpen) {
-            closeSettings();
-            return;
-          }
           if (e.pointerType === "touch") {
+            if (touchGesture && touchGesture.pointerId !== e.pointerId) return;
+            const activeMode = touchGesture ? touchGesture.mode : "pending";
+            if (touchGesture) resetTouchGesture(true);
+            if (activeMode !== "pending") return;
+            if (screenLocked) {
+              revealLockButton();
+              return;
+            }
+            if (settingsOpen) {
+              closeSettings();
+              return;
+            }
             const rect = gestureLayer.getBoundingClientRect();
             const relX = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
             const region = relX < 0.3 ? "left" : relX > 0.7 ? "right" : "center";
@@ -1654,6 +1995,14 @@
             }, TOUCH_DOUBLE_TAP_MS);
             return;
           }
+          if (screenLocked) {
+            revealLockButton();
+            return;
+          }
+          if (settingsOpen) {
+            closeSettings();
+            return;
+          }
           if (e.button !== 0) return;
           if (clickTimer) {
             clearTimeout(clickTimer);
@@ -1680,6 +2029,7 @@
           return;
         }
         if (e.key === "Tab" && e.target === root) showControls(false);
+        if (screenLocked) return;
         if (blocksPlayerShortcut(e, root)) return;
         const key = e.key;
         if (key === " " || key === "k" || key === "K") {
@@ -1797,7 +2147,7 @@
     video.addEventListener(
       "timeupdate",
       () => {
-        if (scrubPointerId === null) {
+        if (scrubPointerId === null && !(touchGesture && touchGesture.mode === "seek")) {
           updateScrubberVisual(video.currentTime, video.duration);
         }
         syncBufferBar();
@@ -1880,10 +2230,19 @@
         if (stallTimer) clearTimeout(stallTimer);
         if (hudTimer) clearTimeout(hudTimer);
         if (clickTimer) clearTimeout(clickTimer);
+        if (lockRevealTimer) clearTimeout(lockRevealTimer);
+        if (longPressTimer) clearTimeout(longPressTimer);
+        if (touchGesture && touchGesture.mode === "longpress") {
+          video.playbackRate = touchGesture.prevRate;
+          setSpeedPillVisible(false);
+        }
         idleTimer = null;
         stallTimer = null;
         hudTimer = null;
         clickTimer = null;
+        lockRevealTimer = null;
+        longPressTimer = null;
+        touchGesture = null;
       },
       openSettings,
       closeSettings,
@@ -1967,6 +2326,24 @@
   };
 
   document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-desc-card]").forEach((card) => {
+      const content = card.querySelector("[data-desc-content]");
+      const btn = card.querySelector("[data-desc-toggle]");
+      if (!content || !btn) return;
+      const label = btn.querySelector("[data-desc-toggle-label]");
+      btn.addEventListener("click", () => {
+        const expanded = btn.getAttribute("aria-expanded") === "true";
+        const next = !expanded;
+        btn.setAttribute("aria-expanded", next ? "true" : "false");
+        content.classList.toggle("line-clamp-3", !next);
+        if (label) {
+          label.textContent = next
+            ? btn.dataset.labelLess || t("Show less")
+            : btn.dataset.labelMore || t("Show more");
+        }
+      });
+    });
+
     document.querySelectorAll("[data-playlist-tabs]").forEach((root) => {
       const tabs = Array.from(root.querySelectorAll("[data-playlist-tab]"));
       const panels = Array.from(root.querySelectorAll("[data-playlist-panel]"));

@@ -135,8 +135,39 @@
       });
   }
 
+  function initBangumiDrawers() {
+    document.querySelectorAll("[data-ep-card]").forEach(function (card) {
+      var header = card.querySelector("[data-ep-header]");
+      var toggleBtn = card.querySelector("[data-ep-toggle]");
+      var drawer = card.querySelector("[data-ep-drawer]");
+      if (!toggleBtn || !drawer) return;
+
+      var setExpanded = function (open) {
+        toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) {
+          drawer.setAttribute("data-open", "");
+        } else {
+          drawer.removeAttribute("data-open");
+        }
+      };
+
+      toggleBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        setExpanded(toggleBtn.getAttribute("aria-expanded") !== "true");
+      });
+
+      if (header) {
+        header.addEventListener("click", function (e) {
+          if (e.target.closest("a, button")) return;
+          setExpanded(toggleBtn.getAttribute("aria-expanded") !== "true");
+        });
+      }
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initBangumiIndex();
+    initBangumiDrawers();
     initBangumiNyaa();
   });
 })();

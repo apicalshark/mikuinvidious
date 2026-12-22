@@ -47,6 +47,17 @@ audio#player {
   animation: miku-hud-pop 650ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
+[data-player-hud-pill][data-hud-sticky] {
+  display: inline-flex;
+  opacity: 1;
+  animation: none;
+}
+
+[data-desc-toggle][aria-expanded="true"] [data-desc-toggle-icon],
+[data-ep-toggle][aria-expanded="true"] [data-ep-toggle-icon] {
+  transform: rotate(180deg);
+}
+
 @keyframes miku-hud-pop {
   0% {
     opacity: 0;

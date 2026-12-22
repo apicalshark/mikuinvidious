@@ -58,7 +58,7 @@
         <div class="lg:col-span-3 space-y-6">
 
             <!-- Player Card -->
-            <div class="bg-surface-container-low text-on-surface md:rounded-3xl rounded-none overflow-hidden shadow-xs">
+            <div class="-mx-4 -mt-4 md:mx-0 md:mt-0 bg-surface-container-low text-on-surface md:rounded-3xl rounded-none overflow-hidden shadow-xs">
                 <!-- Player Wrapper: Force Dark Background -->
                 <div id="player-placeholder-wrapper">
                     {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False)) }}
@@ -175,8 +175,26 @@
                     </div>
 
                     <!-- Description -->
-                    <div class="bg-surface-container rounded-2xl p-4 space-y-3 text-sm text-on-surface leading-relaxed wrap-break-word max-h-40 overflow-y-auto hover:max-h-[50vh] transition-all duration-500 custom-scrollbar">
-                        {{ vinfo['desc']|format_desc }}
+                    <div class="bg-surface-container rounded-2xl p-4 space-y-2" data-desc-card>
+                        <div id="video-description-content"
+                             data-desc-content
+                             class="text-sm text-on-surface leading-relaxed wrap-break-word line-clamp-3">
+                            {{ vinfo['desc']|format_desc }}
+                        </div>
+                        {% if vinfo["desc"] %}
+                            <button type="button"
+                                    data-desc-toggle
+                                    aria-expanded="false"
+                                    aria-controls="video-description-content"
+                                    data-label-more="{{ _('Show more') }}"
+                                    data-label-less="{{ _('Show less') }}"
+                                    class="inline-flex h-10 items-center gap-1 rounded-lg px-1 text-sm font-medium text-primary transition-colors hover:text-primary/80 active:scale-95 focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none">
+                                <span data-desc-toggle-label>{{ _("Show more") }}</span>
+                                <i data-desc-toggle-icon
+                                   class="icon ion-ios-arrow-down text-base transition-transform duration-200 motion-reduce:transition-none"
+                                   aria-hidden="true"></i>
+                            </button>
+                        {% endif %}
                     </div>
                 </div>
             </div>
