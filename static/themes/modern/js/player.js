@@ -1497,6 +1497,8 @@ async function initMikuPlayer() {
 
   if (!video) return;
 
+  destroyDanmaku();
+
   if (!window.is_live && !video._zeroSeekClamped) {
     try {
       const protoDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
@@ -1624,10 +1626,47 @@ async function initMikuPlayer() {
   }
 }
 
+let danmakuFetchController = null;
+let danmakuListenerController = null;
+let danmakuResizeObserver = null;
+let danmakuFullscreenTimer = null;
+let danmakuGeneration = 0;
+
+function destroyDanmaku() {
+  danmakuGeneration += 1;
+  if (danmakuFetchController) {
+    danmakuFetchController.abort();
+    danmakuFetchController = null;
+  }
+  if (danmakuListenerController) {
+    danmakuListenerController.abort();
+    danmakuListenerController = null;
+  }
+  if (danmakuFullscreenTimer) {
+    clearTimeout(danmakuFullscreenTimer);
+    danmakuFullscreenTimer = null;
+  }
+  if (danmakuResizeObserver) {
+    danmakuResizeObserver.disconnect();
+    danmakuResizeObserver = null;
+  }
+  if (window.dm) {
+    if (typeof window.dm.destroy === "function") {
+      window.dm.destroy();
+    }
+    window.dm = null;
+  }
+}
+
 function initDanmaku(video, container, controller) {
+  destroyDanmaku();
   if (!container || !video || !controller) return;
 
+  const generation = danmakuGeneration;
+
   const startDanmaku = (ds) => {
+    if (generation !== danmakuGeneration) return;
+
     window.dm = new Danmaku({
       container: container,
       media: video,
@@ -1638,20 +1677,16 @@ function initDanmaku(video, container, controller) {
     window.dm_status = true;
     window.MikuPlayerUI?.applyDanmakuScale(window.dm);
 
-    // Explicitly start danmaku if media is not paused
     if (!video.paused) {
       window.dm.show();
     }
 
     const updateSize = () => {
-      if (!window.dm || !video || !container) return;
+      if (generation !== danmakuGeneration || !window.dm || !video || !container) return;
 
-      // Get dimensions of the player controller
       const rect = controller.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
 
-      // UNIVERSAL FIX: Always use 100% of the player container.
-      // This allows danmaku to flow over black bars for ANY aspect ratio (4:3, 16:9, 21:9, vertical, etc.)
       Object.assign(container.style, {
         width: "100%",
         height: "100%",
@@ -1662,21 +1697,31 @@ function initDanmaku(video, container, controller) {
       window.dm.resize();
     };
 
+    const listenerAc = new AbortController();
+    danmakuListenerController = listenerAc;
+    const { signal } = listenerAc;
+
     const ro = new ResizeObserver(() => requestAnimationFrame(updateSize));
     ro.observe(controller);
+    danmakuResizeObserver = ro;
 
-    video.addEventListener("loadedmetadata", updateSize);
-    video.addEventListener("resize", updateSize);
+    video.addEventListener("loadedmetadata", updateSize, { signal });
+    video.addEventListener("resize", updateSize, { signal });
 
-    // Fullscreen and window resize triggers
-    ["fullscreenchange", "webkitfullscreenchange"].forEach((evt) => {
-      document.addEventListener(evt, () => {
+    const onFullscreenChange = () => {
+      updateSize();
+      if (danmakuFullscreenTimer) clearTimeout(danmakuFullscreenTimer);
+      danmakuFullscreenTimer = setTimeout(() => {
+        danmakuFullscreenTimer = null;
         updateSize();
-        setTimeout(updateSize, 100);
-      });
+      }, 100);
+    };
+
+    ["fullscreenchange", "webkitfullscreenchange"].forEach((evt) => {
+      document.addEventListener(evt, onFullscreenChange, { signal });
     });
 
-    window.addEventListener("resize", updateSize);
+    window.addEventListener("resize", updateSize, { signal });
     updateSize();
   };
 
@@ -1687,15 +1732,27 @@ function initDanmaku(video, container, controller) {
     if (!danmakuUrl) {
       startDanmaku([]);
     } else {
-      fetch(danmakuUrl)
+      const fetchAc = new AbortController();
+      danmakuFetchController = fetchAc;
+      fetch(danmakuUrl, { signal: fetchAc.signal })
         .then((r) => {
           if (!r.ok) throw new Error("Danmaku HTTP " + r.status);
           return r.json();
         })
         .then((ds) => {
+          if (generation !== danmakuGeneration || fetchAc.signal.aborted) return;
+          if (danmakuFetchController === fetchAc) danmakuFetchController = null;
           startDanmaku(Array.isArray(ds) ? ds : []);
         })
         .catch((err) => {
+          if (danmakuFetchController === fetchAc) danmakuFetchController = null;
+          if (
+            err?.name === "AbortError" ||
+            generation !== danmakuGeneration ||
+            fetchAc.signal.aborted
+          ) {
+            return;
+          }
           console.warn("Failed to load danmaku:", err);
           startDanmaku([]);
         });
@@ -1989,6 +2046,7 @@ function setupAutoNext(video) {
 }
 
 window.initMikuPlayer = initMikuPlayer;
+window.destroyDanmaku = destroyDanmaku;
 window.toggleDanmaku = toggleDanmaku;
 document.addEventListener("DOMContentLoaded", initMikuPlayer);
 

@@ -61,7 +61,18 @@
             <div class="bg-surface-container-low text-on-surface md:rounded-3xl rounded-none overflow-hidden shadow-xs">
                 <!-- Player Wrapper: Force Dark Background -->
                 <div id="player-placeholder-wrapper">
-                    {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False)) }}
+                    {% if not is_live and not is_progressive_audio and not supported_src %}
+                        <div id="player-wrapper"
+                             class="relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video"
+                             style="max-height: 85vh">
+                            <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 bg-black">
+                                {{ m3_spinner() }}
+                                <p class="text-white/50 text-sm tracking-widest uppercase">{{ _("Resolving video URL...") }}</p>
+                            </div>
+                        </div>
+                    {% else %}
+                        {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False)) }}
+                    {% endif %}
                 </div>
 
                 <!-- Title & Basic Actions -->

@@ -198,6 +198,75 @@ class TestM3Video(unittest.TestCase):
         self.assertNotIn("danmaku-toggle", rendered_player)
         self.assertNotIn("data-fullscreen-btn", rendered_player)
 
+    def test_video_template_renders_lightweight_ssr_placeholder_for_async_vod(self):
+        template = self.env.get_template("themes/modern/video.html")
+        base_ctx = {
+            "vid": "BV1test",
+            "vinfo": {
+                "bvid": "BV1test",
+                "title": "Async VOD Test",
+                "pic": "http://example.com/pic.jpg",
+                "desc": "Desc",
+                "pubdate": 1600000000,
+                "tid": 1,
+                "tname": "Animation",
+                "stat": {"view": 100, "like": 10, "coin": 5, "favorite": 3, "share": 1},
+                "owner": {"mid": 123, "name": "Creator", "face": "http://example.com/f.jpg"},
+            },
+            "vset": [{"page": 1, "part": "P1"}],
+            "idx": 0,
+            "is_live": False,
+            "is_audio": False,
+            "is_progressive_audio": False,
+            "supported_src": [],
+            "vtags": [],
+            "vrelated": [],
+            "ato": False,
+            "site_allow_download": True,
+            "csrf_token": "tok",
+            "asset_version": "1",
+            "i18n_catalog": {},
+            "locale": "en",
+            "csp_nonce": "nonce",
+            "vcomments": {"page": {"count": 0}, "replies": []},
+        }
+        rendered = template.render(**base_ctx)
+        self.assertIn('id="player-placeholder-wrapper"', rendered)
+        self.assertIn('id="player-wrapper"', rendered)
+        self.assertIn("aspect-video", rendered)
+        self.assertIn("max-height: 85vh", rendered)
+        self.assertIn("miku-m3-spinner", rendered)
+        self.assertIn("Resolving video URL...", rendered)
+        self.assertNotIn('<video id="player"', rendered)
+        self.assertNotIn("data-danmaku-url", rendered)
+        self.assertNotIn("data-skin-bottom", rendered)
+        self.assertNotIn('id="danmaku-container"', rendered)
+
+        live_ctx = dict(
+            base_ctx,
+            vid="777",
+            is_live=True,
+            live_format="flv",
+            supported_src=[{"quality": 10000, "new_description": "Original", "url": "https://example.test/live.flv"}],
+        )
+        rendered_live = template.render(**live_ctx)
+        self.assertIn('<video id="player"', rendered_live)
+        self.assertIn('id="miku-player"', rendered_live)
+        self.assertNotIn("Resolving video URL...", rendered_live)
+
+        prog_ctx = dict(
+            base_ctx,
+            vid="au999",
+            is_audio=True,
+            is_progressive_audio=True,
+            supported_src=[{"quality": 0, "new_description": "Audio", "ext": ""}],
+            direct_download_url="/proxy/video/au999_0_0?dl=1",
+        )
+        rendered_prog = template.render(**prog_ctx)
+        self.assertIn('<video id="player"', rendered_prog)
+        self.assertIn('id="miku-player"', rendered_prog)
+        self.assertIn('src="/proxy/video/au999_0_0"', rendered_prog)
+
 
 class TestAudioAndListenViews(unittest.IsolatedAsyncioTestCase):
     async def test_video_listen_and_audio_views_render_unified_video_template(self):
