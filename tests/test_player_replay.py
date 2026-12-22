@@ -2967,7 +2967,7 @@ window.MikuPlayerUI.destroy();
     def test_mediasession_registration_handlers_and_loop_autonext_guard(self):
         self.assertIn("navigator.mediaSession", self.src)
         self.assertIn("setPositionState", self.src)
-        self.assertIn("if (video.loop) return;", self.src)
+        self.assertIn("if (video.loop)", self.src)
 
         node_bin = shutil.which("node") or shutil.which("nodejs")
         if not node_bin:

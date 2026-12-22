@@ -5,6 +5,7 @@ import asyncio
 import re
 import sys
 
+import pydantic_core
 from curl_cffi.requests import exceptions as curl_exceptions
 from quart import Response, g, request
 
@@ -13,7 +14,7 @@ from miku.api.bvid import av2bv
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
-from miku.core.url_signing import sign_dash_manifest_url
+from miku.core.url_signing import build_signed_pic_url, resign_pic_url, sign_dash_manifest_url
 from miku.dash.common import _is_valid_vid
 from miku.state import (
     app,
@@ -341,6 +342,138 @@ async def _get_subtitles(v, idx, vid: str | None = None) -> list:
     except Exception as e:
         print(f"[Player] subtitle list failed: {e}")
         return []
+
+
+def _normalize_storyboard(raw) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    raw_images = raw.get("image")
+    if not isinstance(raw_images, list) or not raw_images:
+        return None
+    images = [build_signed_pic_url(u) for u in raw_images if isinstance(u, str) and u.strip()]
+    images = [u for u in images if u]
+    if not images:
+        return None
+    raw_index = raw.get("index")
+    index = (
+        [int(t) for t in raw_index if isinstance(t, (int, float)) and not isinstance(t, bool) and t >= 0]
+        if isinstance(raw_index, list)
+        else []
+    )
+    img_x_len = raw.get("img_x_len")
+    img_y_len = raw.get("img_y_len")
+    img_x_size = raw.get("img_x_size")
+    img_y_size = raw.get("img_y_size")
+    x_len = int(img_x_len) if isinstance(img_x_len, int) and not isinstance(img_x_len, bool) and img_x_len > 0 else 10
+    y_len = int(img_y_len) if isinstance(img_y_len, int) and not isinstance(img_y_len, bool) and img_y_len > 0 else 10
+    x_size = (
+        int(img_x_size) if isinstance(img_x_size, int) and not isinstance(img_x_size, bool) and img_x_size > 0 else 160
+    )
+    y_size = (
+        int(img_y_size) if isinstance(img_y_size, int) and not isinstance(img_y_size, bool) and img_y_size > 0 else 90
+    )
+    return {
+        "images": images,
+        "index": index,
+        "img_x_len": x_len,
+        "img_y_len": y_len,
+        "img_x_size": x_size,
+        "img_y_size": y_size,
+    }
+
+
+def _normalize_chapters(raw_points) -> list[dict]:
+    if not isinstance(raw_points, list):
+        return []
+    chapters = []
+    for vp in raw_points:
+        if not isinstance(vp, dict):
+            continue
+        start = vp.get("from")
+        end = vp.get("to")
+        title = vp.get("content")
+        if (
+            not isinstance(start, (int, float))
+            or isinstance(start, bool)
+            or not isinstance(end, (int, float))
+            or isinstance(end, bool)
+            or end <= start
+            or start < 0
+            or not isinstance(title, str)
+            or not title.strip()
+        ):
+            continue
+        chapters.append({"from": float(start), "to": float(end), "title": title.strip()})
+    chapters.sort(key=lambda c: c["from"])
+    return chapters
+
+
+def _resign_timeline_payload(payload: dict) -> dict:
+    storyboard = payload.get("storyboard")
+    if isinstance(storyboard, dict) and isinstance(storyboard.get("images"), list):
+        storyboard = dict(storyboard)
+        storyboard["images"] = [resign_pic_url(u) for u in storyboard["images"] if isinstance(u, str) and u]
+        return {"storyboard": storyboard, "chapters": payload.get("chapters") or []}
+    return {"storyboard": None, "chapters": payload.get("chapters") or []}
+
+
+@app.route("/api/component/timeline/<vid>/<int:idx>")
+@rate_limit(**RATE_LIMITS["loose"], key_func=_component_ip_key)
+async def api_component_timeline(vid, idx):
+    if not _is_valid_vid(vid):
+        return _bad_vid_response()
+    cache_key = f"video:timeline:{vid}:{idx}"
+    ttl = max(cache_minutes("video_minutes"), 30) * 60
+    cached = await cache_get(cache_key, ttl)
+    if isinstance(cached, dict) and "chapters" in cached:
+        body = pydantic_core.to_json(_resign_timeline_payload(cached))
+        return Response(
+            body,
+            status=200,
+            content_type="application/json",
+            headers={"Cache-Control": "private, max-age=300", "X-Cache": "HIT"},
+        )
+
+    v = video.Video(bvid=vid, credential=appcred)
+    cid = None
+    try:
+        async with asyncio.timeout(4.0):
+            cid = await v.get_cid(page_index=idx)
+    except Exception:
+        cid = None
+
+    if not cid:
+        empty = {"storyboard": None, "chapters": []}
+        return Response(
+            pydantic_core.to_json(empty),
+            status=200,
+            content_type="application/json",
+            headers={"Cache-Control": "private, max-age=60"},
+        )
+
+    async def _safe_fetch(coro):
+        try:
+            async with asyncio.timeout(4.0):
+                return await coro
+        except Exception:
+            return None
+
+    raw_shot, raw_points = await asyncio.gather(
+        _safe_fetch(v.get_videoshot(cid=cid)),
+        _safe_fetch(v.get_view_points(cid=cid)),
+    )
+    payload = {
+        "storyboard": _normalize_storyboard(raw_shot),
+        "chapters": _normalize_chapters(raw_points),
+    }
+    if payload["storyboard"] is not None or payload["chapters"]:
+        await cache_set(cache_key, payload, ttl)
+    return Response(
+        pydantic_core.to_json(payload),
+        status=200,
+        content_type="application/json",
+        headers={"Cache-Control": "private, max-age=300", "X-Cache": "MISS"},
+    )
 
 
 @app.route("/api/component/meta/<vid>/<int:idx>")

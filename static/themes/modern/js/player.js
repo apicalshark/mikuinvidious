@@ -2099,6 +2099,14 @@ async function initMikuPlayer() {
 
     setupVodQuality(video, qualityList, label);
     setupAutoNext(video);
+    if (!window.is_progressive_audio && window.current_vid && typeof fetch === "function") {
+      fetch(`/api/component/timeline/${encodeURIComponent(window.current_vid)}/${window.idx || 0}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data) window.MikuPlayerUI?.setTimelineData(data);
+        })
+        .catch(() => {});
+    }
 
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
@@ -2896,17 +2904,22 @@ function setupMediaSession(video) {
 function setupAutoNext(video) {
   const continueCb = document.getElementById("continue");
   const colContinueCb = document.getElementById("collection-continue");
-  const syncAvSwitch = (checked) => {
-    const avswitch = document.getElementById("avswitch");
-    if (!avswitch) return;
-    try {
-      const u = new URL(avswitch.getAttribute("href"), window.location.origin);
-      if (checked) u.searchParams.set("ato", "1");
-      else u.searchParams.delete("ato");
-      avswitch.setAttribute("href", u.pathname + u.search);
-    } catch {
-      /* ignore */
-    }
+  const syncAutoplayLinks = (checked) => {
+    const partLinks =
+      typeof document.querySelectorAll === "function"
+        ? document.querySelectorAll("[data-prev-part], [data-next-part]")
+        : [];
+    const links = [document.getElementById("avswitch"), ...partLinks].filter(Boolean);
+    links.forEach((link) => {
+      try {
+        const u = new URL(link.getAttribute("href"), window.location.origin);
+        if (checked) u.searchParams.set("ato", "1");
+        else u.searchParams.delete("ato");
+        link.setAttribute("href", u.pathname + u.search);
+      } catch {
+        /* ignore */
+      }
+    });
   };
   let atoParam = null;
   try {
@@ -2920,7 +2933,8 @@ function setupAutoNext(video) {
   } else if (atoParam === "0") {
     initialAutoplay = false;
   } else {
-    const storedAutoplay = playerStorageGet(AUTOPLAY_STORAGE_KEY);
+    const storedAutoplay =
+      typeof playerStorageGet === "function" ? playerStorageGet(AUTOPLAY_STORAGE_KEY) : null;
     if (storedAutoplay === "1") {
       initialAutoplay = true;
     } else if (storedAutoplay === "0") {
@@ -2930,10 +2944,12 @@ function setupAutoNext(video) {
     }
   }
   const onAutoplayChange = (checked) => {
-    playerStorageSet(AUTOPLAY_STORAGE_KEY, checked ? "1" : "0");
+    if (typeof playerStorageSet === "function") {
+      playerStorageSet(AUTOPLAY_STORAGE_KEY, checked ? "1" : "0");
+    }
     if (continueCb && continueCb.checked !== checked) continueCb.checked = checked;
     if (colContinueCb && colContinueCb.checked !== checked) colContinueCb.checked = checked;
-    syncAvSwitch(checked);
+    syncAutoplayLinks(checked);
   };
   if (continueCb && !continueCb.dataset.atoInit) {
     continueCb.checked = initialAutoplay;
@@ -2946,13 +2962,18 @@ function setupAutoNext(video) {
     colContinueCb.addEventListener("change", () => onAutoplayChange(colContinueCb.checked));
   }
   if (continueCb || colContinueCb) {
-    syncAvSwitch(initialAutoplay);
+    syncAutoplayLinks(initialAutoplay);
   }
   if (continueCb?.checked || colContinueCb?.checked || window.ato) {
-    syncAvSwitch(true);
+    syncAutoplayLinks(true);
   }
   video.addEventListener("ended", function () {
-    if (video.loop) return;
+    if (video.loop) {
+      video.currentTime = 0;
+      const p = video.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+      return;
+    }
     const vid = String(window.current_vid || "");
     if (continueCb?.checked && window.idx + 1 < window.total_pages) {
       window.idx += 1;

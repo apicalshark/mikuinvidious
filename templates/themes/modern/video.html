@@ -1,6 +1,10 @@
 {% extends "themes/modern/base.html" %}
 {% from 'macros.html' import video_player, m3_spinner with context %}
 {% from 'themes/modern/components/m3_components.html' import m3_chip, m3_button, m3_icon_button with context %}
+{% set _nav_season = vinfo|ugc_season if not is_live else None %}
+{% set _nav_qs = '?listen=1&ato=1' if (is_audio and not is_progressive_audio and ato) else ('?listen=1' if (is_audio and not is_progressive_audio) else ('?ato=1' if ato else '')) %}
+{% set _prev_url = ((('/audio_list/' ~ vid ~ ':' ~ (idx - 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (idx - 1))) ~ _nav_qs) if (not is_live and vset|length > 1 and idx > 0) else (('/video/' ~ _nav_season['prev_bvid'] ~ _nav_qs) if (not is_live and _nav_season and _nav_season.get('prev_bvid')) else '') %}
+{% set _next_url = ((('/audio_list/' ~ vid ~ ':' ~ (idx + 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (idx + 1))) ~ _nav_qs) if (not is_live and vset|length > 1 and (idx + 1) < (vset|length)) else (('/video/' ~ _nav_season['next_bvid'] ~ _nav_qs) if (not is_live and _nav_season and _nav_season.get('next_bvid')) else '') %}
 
 {% block head %}
     <meta name="description" content="{{ vinfo['desc'] }}" />
@@ -66,6 +70,7 @@
             'album': _head_album,
             'artwork': (vinfo['pic']|pic) if vinfo.get('pic') else '',
         } | tojson }};
+        window.player_nav = {{ {'prevUrl': _prev_url, 'nextUrl': _next_url} | tojson }};
     </script>
 {% endblock %}
 
@@ -97,7 +102,7 @@
                             </div>
                         </div>
                     {% else %}
-                        {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False), is_progressive_audio=is_progressive_audio|default(False), vset=vset, ato=ato|default(False)) }}
+                        {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False), is_progressive_audio=is_progressive_audio|default(False), vset=vset, ato=ato|default(False), prev_url=_prev_url, next_url=_next_url) }}
                     {% endif %}
                 </div>
             </div>
@@ -315,7 +320,8 @@
             {% if is_live %}
                 <!-- Live Chat Box -->
                 <!-- UPDATED: Fixed height (h-500px), shrink-0 header, break-words handling -->
-                <div class="bg-surface dark:bg-background rounded-2xl shadow-xs flex flex-col h-[80svh] border-[3px] border-primary sticky top-6 overflow-hidden z-10">
+                <div data-live-chat-home
+                     class="bg-surface dark:bg-background rounded-2xl shadow-xs flex flex-col h-[80svh] border-[3px] border-primary sticky top-6 overflow-hidden z-10">
                     <!-- Header: shrink-0 added so it doesn't collapse -->
                     <div class="shrink-0 p-3 border-b border-primary/30 flex items-center justify-between gap-2 bg-surface dark:bg-black/10"
                          title="{{ _('Live chat') }}">
@@ -356,140 +362,143 @@
             {% set season = vinfo|ugc_season %}
             {% set has_season = season and not is_live %}
             {% if has_parts or has_season %}
-                <div class="bg-surface dark:bg-background rounded-2xl p-4 shadow-xs"
-                     {% if has_parts and has_season %}data-playlist-tabs{% endif %}>
-                    {% if has_parts and has_season %}
-                        <div role="tablist"
-                             class="grid grid-cols-2 gap-1 p-1 mb-3 rounded-xl bg-surface-container/50">
-                            <button type="button"
-                                    id="playlist-tab-parts"
-                                    role="tab"
-                                    tabindex="0"
-                                    aria-selected="true"
-                                    aria-controls="playlist-panel-parts"
-                                    data-playlist-tab="parts"
-                                    class="px-3 py-2 rounded-lg text-xs font-semibold truncate transition-colors cursor-pointer bg-surface text-primary shadow-xs">
-                                {{ _("Episodes") }} ({{ vset|length }})
-                            </button>
-                            <button type="button"
-                                    id="playlist-tab-collection"
-                                    role="tab"
-                                    tabindex="-1"
-                                    aria-selected="false"
-                                    aria-controls="playlist-panel-collection"
-                                    data-playlist-tab="collection"
-                                    title="{{ season['title'] }}"
-                                    class="px-3 py-2 rounded-lg text-xs font-semibold truncate transition-colors cursor-pointer text-on-surface-variant hover:text-primary">
-                                {{ season['title'] or _("Collection") }} ({{ season['ep_count'] }})
-                            </button>
-                        </div>
-                    {% endif %}
-                    {% if has_parts %}
-                        <div data-playlist-panel="parts"
-                             {% if has_season %}id="playlist-panel-parts" role="tabpanel" aria-labelledby="playlist-tab-parts"{% endif %}>
-                            <div class="flex items-center justify-between mb-3">
-                                {% if not has_season %}
-                                    <h2 class="text-lg font-bold text-on-surface">{{ _("Episodes") }} ({{ vset|length }})</h2>
-                                {% else %}
-                                    <span class="text-xs font-medium text-on-surface-variant">{{ _("Episodes") }} ({{ vset|length }})</span>
-                                {% endif %}
-                                <label class="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer hover:text-primary transition-colors">
-                                    <input name="continue"
-                                           id="continue"
-                                           type="checkbox"
-                                           class="accent-primary rounded" />
-                                    {{ _("Autoplay next") }}
-                                </label>
+                <div data-playlist-home
+                     class="bg-surface dark:bg-background rounded-2xl p-4 shadow-xs">
+                    <div data-playlist-content
+                         {% if has_parts and has_season %}data-playlist-tabs{% endif %}>
+                        {% if has_parts and has_season %}
+                            <div role="tablist"
+                                 class="grid grid-cols-2 gap-1 p-1 mb-3 rounded-xl bg-surface-container/50">
+                                <button type="button"
+                                        id="playlist-tab-parts"
+                                        role="tab"
+                                        tabindex="0"
+                                        aria-selected="true"
+                                        aria-controls="playlist-panel-parts"
+                                        data-playlist-tab="parts"
+                                        class="px-3 py-2 rounded-lg text-xs font-semibold truncate transition-colors cursor-pointer bg-surface text-primary shadow-xs">
+                                    {{ _("Episodes") }} ({{ vset|length }})
+                                </button>
+                                <button type="button"
+                                        id="playlist-tab-collection"
+                                        role="tab"
+                                        tabindex="-1"
+                                        aria-selected="false"
+                                        aria-controls="playlist-panel-collection"
+                                        data-playlist-tab="collection"
+                                        title="{{ season['title'] }}"
+                                        class="px-3 py-2 rounded-lg text-xs font-semibold truncate transition-colors cursor-pointer text-on-surface-variant hover:text-primary">
+                                    {{ season['title'] or _("Collection") }} ({{ season['ep_count'] }})
+                                </button>
                             </div>
-                            <div class="max-h-[60vh] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
-                                {% for v in vset %}
-                                    {% set part_href = ('/audio_list/' ~ vid ~ ':' ~ (v['page'] - 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (v['page'] - 1) ~ ('?listen=1' if is_audio else '')) %}
-                                    {% set is_curr_part = idx == (v['page'] - 1) %}
-                                    <a href="{{ part_href }}"
-                                       data-playlist-item
-                                       {% if is_curr_part %}aria-current="page"{% endif %}
-                                       class="flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if is_curr_part else '' }}">
-                                        {% if v["first_frame"] %}
-                                            <div class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
-                                                <img loading="lazy"
-                                                     class="w-full h-full object-cover"
-                                                     src="{{ "{}@320w".format(v['first_frame']) |pic }}"
-                                                     alt="" />
-                                                <span class="absolute bottom-1 right-1 bg-black/70 text-white text-[10px] px-1 rounded">{{ v['duration']|secdur }}</span>
-                                            </div>
-                                        {% endif %}
-                                        <div class="grow min-w-0 flex flex-col justify-center">
-                                            <p class="text-sm font-medium text-on-surface line-clamp-2 leading-tight {{ 'text-primary' if idx == (v['page']-1) else '' }}">
-                                                P{{ v['page'] }} {{ v['part'] }}
-                                            </p>
-                                        </div>
-                                    </a>
-                                {% endfor %}
-                            </div>
-                        </div>
-                    {% endif %}
-                    {% if has_season %}
-                        <div data-playlist-panel="collection"
-                             {% if season.get("prev_bvid") %}data-prev-bvid="{{ season['prev_bvid'] }}"{% endif %}
-                             {% if season.get("next_bvid") %}data-next-bvid="{{ season['next_bvid'] }}"{% endif %}
-                             {% if has_parts %}id="playlist-panel-collection" role="tabpanel" aria-labelledby="playlist-tab-collection" class="hidden"{% endif %}>
-                            <div class="flex items-center justify-between gap-2 mb-3">
-                                {% if not has_parts %}
-                                    <h2 class="text-lg font-bold text-on-surface truncate"
-                                        title="{{ season['title'] }}">
-                                        {{ season['title'] or _("Collection") }} ({{ season['ep_count'] }})
-                                    </h2>
-                                {% else %}
-                                    <span class="text-xs font-medium text-on-surface-variant truncate"
-                                          title="{{ season['title'] }}">
-                                        {{ season['title'] or _("Collection") }} ({{ season['ep_count'] }})
-                                    </span>
-                                {% endif %}
-                                {% if season["next_bvid"] %}
-                                    <label class="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer hover:text-primary transition-colors shrink-0">
-                                        <input id="collection-continue"
+                        {% endif %}
+                        {% if has_parts %}
+                            <div data-playlist-panel="parts"
+                                 {% if has_season %}id="playlist-panel-parts" role="tabpanel" aria-labelledby="playlist-tab-parts"{% endif %}>
+                                <div class="flex items-center justify-between mb-3">
+                                    {% if not has_season %}
+                                        <h2 class="text-lg font-bold text-on-surface">{{ _("Episodes") }} ({{ vset|length }})</h2>
+                                    {% else %}
+                                        <span class="text-xs font-medium text-on-surface-variant">{{ _("Episodes") }} ({{ vset|length }})</span>
+                                    {% endif %}
+                                    <label class="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer hover:text-primary transition-colors">
+                                        <input name="continue"
+                                               id="continue"
                                                type="checkbox"
-                                               data-next-bvid="{{ season['next_bvid'] }}"
                                                class="accent-primary rounded" />
                                         {{ _("Autoplay next") }}
                                     </label>
-                                {% endif %}
-                            </div>
-                            <div class="max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
-                                {% for sec in season['sections'] %}
-                                    <div class="space-y-1.5">
-                                        {% if season["sections"]|length > 1 and sec["title"] %}
-                                            <p class="text-xs font-semibold text-on-surface-variant px-2">{{ sec['title'] }}</p>
-                                        {% endif %}
-                                        {% for ep in sec['episodes'] %}
-                                            {% set is_curr = ep['bvid'] == vid %}
-                                            <a href="/video/{{ ep['bvid'] }}{{ '?listen=1' if is_audio else '' }}"
-                                               data-playlist-item
-                                               {% if is_curr %}aria-current="page"{% endif %}
-                                               class="flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if is_curr else '' }}">
-                                                {% if ep["pic"] %}
-                                                    <div class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
-                                                        <img loading="lazy"
-                                                             class="w-full h-full object-cover"
-                                                             src="{{ "{}@320w".format(ep['pic']) |pic }}"
-                                                             alt="" />
-                                                        {% if ep["duration"] %}
-                                                            <span class="absolute bottom-1 right-1 bg-black/70 text-white text-[10px] px-1 rounded">{{ ep['duration']|secdur }}</span>
-                                                        {% endif %}
-                                                    </div>
-                                                {% endif %}
-                                                <div class="grow min-w-0 flex flex-col justify-center">
-                                                    <p class="text-sm font-medium text-on-surface line-clamp-2 leading-tight {{ 'text-primary' if is_curr else '' }}">
-                                                        {{ ep['title'] }}
-                                                    </p>
+                                </div>
+                                <div class="max-h-[60vh] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
+                                    {% for v in vset %}
+                                        {% set part_href = ('/audio_list/' ~ vid ~ ':' ~ (v['page'] - 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (v['page'] - 1) ~ ('?listen=1' if is_audio else '')) %}
+                                        {% set is_curr_part = idx == (v['page'] - 1) %}
+                                        <a href="{{ part_href }}"
+                                           data-playlist-item
+                                           {% if is_curr_part %}aria-current="page"{% endif %}
+                                           class="flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if is_curr_part else '' }}">
+                                            {% if v["first_frame"] %}
+                                                <div class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
+                                                    <img loading="lazy"
+                                                         class="w-full h-full object-cover"
+                                                         src="{{ "{}@320w".format(v['first_frame']) |pic }}"
+                                                         alt="" />
+                                                    <span class="absolute bottom-1 right-1 bg-black/70 text-white text-[10px] px-1 rounded">{{ v['duration']|secdur }}</span>
                                                 </div>
-                                            </a>
-                                        {% endfor %}
-                                    </div>
-                                {% endfor %}
+                                            {% endif %}
+                                            <div class="grow min-w-0 flex flex-col justify-center">
+                                                <p class="text-sm font-medium text-on-surface line-clamp-2 leading-tight {{ 'text-primary' if is_curr_part else '' }}">
+                                                    P{{ v['page'] }} {{ v['part'] }}
+                                                </p>
+                                            </div>
+                                        </a>
+                                    {% endfor %}
+                                </div>
                             </div>
-                        </div>
-                    {% endif %}
+                        {% endif %}
+                        {% if has_season %}
+                            <div data-playlist-panel="collection"
+                                 {% if season.get("prev_bvid") %}data-prev-bvid="{{ season['prev_bvid'] }}"{% endif %}
+                                 {% if season.get("next_bvid") %}data-next-bvid="{{ season['next_bvid'] }}"{% endif %}
+                                 {% if has_parts %}id="playlist-panel-collection" role="tabpanel" aria-labelledby="playlist-tab-collection" class="hidden"{% endif %}>
+                                <div class="flex items-center justify-between gap-2 mb-3">
+                                    {% if not has_parts %}
+                                        <h2 class="text-lg font-bold text-on-surface truncate"
+                                            title="{{ season['title'] }}">
+                                            {{ season['title'] or _("Collection") }} ({{ season['ep_count'] }})
+                                        </h2>
+                                    {% else %}
+                                        <span class="text-xs font-medium text-on-surface-variant truncate"
+                                              title="{{ season['title'] }}">
+                                            {{ season['title'] or _("Collection") }} ({{ season['ep_count'] }})
+                                        </span>
+                                    {% endif %}
+                                    {% if season["next_bvid"] %}
+                                        <label class="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer hover:text-primary transition-colors shrink-0">
+                                            <input id="collection-continue"
+                                                   type="checkbox"
+                                                   data-next-bvid="{{ season['next_bvid'] }}"
+                                                   class="accent-primary rounded" />
+                                            {{ _("Autoplay next") }}
+                                        </label>
+                                    {% endif %}
+                                </div>
+                                <div class="max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
+                                    {% for sec in season['sections'] %}
+                                        <div class="space-y-1.5">
+                                            {% if season["sections"]|length > 1 and sec["title"] %}
+                                                <p class="text-xs font-semibold text-on-surface-variant px-2">{{ sec['title'] }}</p>
+                                            {% endif %}
+                                            {% for ep in sec['episodes'] %}
+                                                {% set is_curr = ep['bvid'] == vid %}
+                                                <a href="/video/{{ ep['bvid'] }}{{ '?listen=1' if is_audio else '' }}"
+                                                   data-playlist-item
+                                                   {% if is_curr %}aria-current="page"{% endif %}
+                                                   class="flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if is_curr else '' }}">
+                                                    {% if ep["pic"] %}
+                                                        <div class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
+                                                            <img loading="lazy"
+                                                                 class="w-full h-full object-cover"
+                                                                 src="{{ "{}@320w".format(ep['pic']) |pic }}"
+                                                                 alt="" />
+                                                            {% if ep["duration"] %}
+                                                                <span class="absolute bottom-1 right-1 bg-black/70 text-white text-[10px] px-1 rounded">{{ ep['duration']|secdur }}</span>
+                                                            {% endif %}
+                                                        </div>
+                                                    {% endif %}
+                                                    <div class="grow min-w-0 flex flex-col justify-center">
+                                                        <p class="text-sm font-medium text-on-surface line-clamp-2 leading-tight {{ 'text-primary' if is_curr else '' }}">
+                                                            {{ ep['title'] }}
+                                                        </p>
+                                                    </div>
+                                                </a>
+                                            {% endfor %}
+                                        </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        {% endif %}
+                    </div>
                 </div>
             {% endif %}
 
