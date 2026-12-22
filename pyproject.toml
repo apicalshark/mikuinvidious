@@ -68,10 +68,16 @@ preserve_blank_lines = true
 close_void_tags = true
 format_js = false
 format_css = true
+ignore = "J004,J018"
 
 [dependency-groups]
 dev = [
     "djlint>=1.47.1",
+    "pre-commit>=4.7.0",
     "ruff>=0.17.3",
+]
+security = [
+    "bandit>=1.9.4",
+    "pip-audit>=2.10.1",
 ]
 
