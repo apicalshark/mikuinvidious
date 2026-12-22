@@ -11,7 +11,7 @@ budget, so stacking a second one outlives the client's ~7s abandonment.
 
 import asyncio
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import miku.dash.common as dash_common
 import miku.dash.stream as dash_stream
@@ -163,22 +163,23 @@ class MirrorBudgetEndToEndTests(unittest.IsolatedAsyncioTestCase):
         try:
             dead = [f"http://127.0.0.1:1/dead{i}.m4s" for i in range(3)]
             urls = [*dead, server.url]
-            conn, _resp, used, length, _ = await dash_stream._fetch_dash_track(
-                urls, {"range": "bytes=0-99"}, "", "test", mirror_budget=3.0
-            )
-            await conn.close()
-            self.assertEqual(used, server.url)
-            self.assertEqual(length, "100")
-
-            # Old behaviour: the sweep stopped after two candidates.
-            with self.assertRaises(dash_stream._DashUpstreamError):
-                await dash_stream._fetch_dash_track(
-                    urls[:2],
-                    {"range": "bytes=0-99"},
-                    "",
-                    "test",
-                    mirror_budget=3.0,
+            with patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)):
+                conn, _resp, used, length, _ = await dash_stream._fetch_dash_track(
+                    urls, {"range": "bytes=0-99"}, "", "test", mirror_budget=3.0
                 )
+                await conn.close()
+                self.assertEqual(used, server.url)
+                self.assertEqual(length, "100")
+
+                # Old behaviour: the sweep stopped after two candidates.
+                with self.assertRaises(dash_stream._DashUpstreamError):
+                    await dash_stream._fetch_dash_track(
+                        urls[:2],
+                        {"range": "bytes=0-99"},
+                        "",
+                        "test",
+                        mirror_budget=3.0,
+                    )
         finally:
             await server.close()
 
