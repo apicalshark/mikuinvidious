@@ -86,7 +86,7 @@ def __jinja2_filter_subtitle_url(target):
 # Safely format descriptions with paragraphs and breaks.
 @app.template_filter("format_desc")
 def __jinja2_filter_format_desc(desc):
-    return Markup(transformers.format_description(desc))
+    return Markup(transformers.format_description(desc))  # nosec B704
 
 
 # Render a comment content dict: escaped text with Bilibili [emote]
@@ -95,7 +95,7 @@ def __jinja2_filter_format_desc(desc):
 # reach the client), so Markup is safe here.
 @app.template_filter("reply_content")
 def __jinja2_filter_reply_content(content):
-    return Markup(transformers.render_reply_content(content))
+    return Markup(transformers.render_reply_content(content))  # nosec B704
 
 
 @app.template_filter("reply_pictures")
