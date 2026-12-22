@@ -310,9 +310,11 @@ class TestPerLoopClientRegistry(unittest.IsolatedAsyncioTestCase):
 class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         bili_client.recalculate_wbi()
+        bili_client.refresh_bili_ticket()
 
     async def asyncTearDown(self):
         bili_client.recalculate_wbi()
+        bili_client.refresh_bili_ticket()
         await bili_client.close_bili_client()
 
     async def test_json_body_single_encoded(self):
@@ -492,6 +494,156 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(NetworkException) as ticket_ctx:
                 await bili_client._get_bili_ticket()
             self.assertEqual(ticket_ctx.exception.code, 412)
+
+    async def test_get_bili_ticket_uses_single_timestamp_across_second_boundary(self):
+        captured_params: list[dict[str, str]] = []
+
+        def handler(*, params=None, **kwargs):
+            captured_params.append(dict(params or {}))
+            return _FakeResponse(
+                200,
+                json_data={
+                    "code": 0,
+                    "message": "",
+                    "data": {"ticket": "jwt_ticket_1", "created_at": 1700000000, "ttl": 259200},
+                },
+            )
+
+        fake_client = _FakeAsyncSession(handler)
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch("miku.api.client.time.time", side_effect=[1700000000.99, 1700000001.01]),
+        ):
+            ticket, expires_ts = await bili_client._get_bili_ticket()
+
+        self.assertEqual(ticket, "jwt_ticket_1")
+        self.assertEqual(expires_ts, 1700000000 + 259200)
+        self.assertIsInstance(expires_ts, int)
+        self.assertEqual(len(captured_params), 1)
+        params = captured_params[0]
+        self.assertEqual(params["context[ts]"], "1700000000")
+        self.assertEqual(params["hexsign"], bili_client._hmac_sha256("XgwSnGZ1p", "ts1700000000"))
+
+    async def test_get_bili_ticket_validates_response_code_and_payload(self):
+        cases = [
+            (
+                "code_-400",
+                _FakeResponse(200, json_data={"code": -400, "message": "invalid sign", "ttl": 1}),
+                ResponseCodeException,
+                -400,
+            ),
+            (
+                "missing_code",
+                _FakeResponse(200, json_data={"data": {"ticket": "abc", "ttl": 60}}),
+                ResponseCodeException,
+                -1,
+            ),
+            (
+                "bool_code",
+                _FakeResponse(200, json_data={"code": False, "data": {"ticket": "abc", "ttl": 60}}),
+                ResponseCodeException,
+                -1,
+            ),
+            (
+                "non_dict_root",
+                _FakeResponse(200, json_data=["unexpected"]),
+                ResponseCodeException,
+                -1,
+            ),
+            (
+                "non_dict_data",
+                _FakeResponse(200, json_data={"code": 0, "data": "not-a-dict"}),
+                ResponseCodeException,
+                -1,
+            ),
+            (
+                "empty_ticket",
+                _FakeResponse(200, json_data={"code": 0, "data": {"ticket": "", "ttl": 60}}),
+                ResponseCodeException,
+                -1,
+            ),
+            (
+                "missing_ticket",
+                _FakeResponse(200, json_data={"code": 0, "data": {"ttl": 60}}),
+                ResponseCodeException,
+                -1,
+            ),
+            (
+                "non_json_body",
+                _FakeResponse(200, text="<html>not json</html>"),
+                NetworkException,
+                200,
+            ),
+        ]
+
+        for label, resp, expected_exc, expected_code in cases:
+            with self.subTest(case=label):
+                fake_client = _FakeAsyncSession(lambda _resp=resp, **kwargs: _resp)
+                with (
+                    patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+                    patch("miku.api.client.time.time", return_value=1700000000.0),
+                ):
+                    with self.assertRaises(expected_exc) as ctx:
+                        await bili_client._get_bili_ticket()
+                self.assertEqual(ctx.exception.code, expected_code)
+
+    async def test_get_bili_ticket_honors_upstream_ttl_and_caches_integer_expiry(self):
+        call_count = 0
+
+        def handler(**kwargs):
+            nonlocal call_count
+            call_count += 1
+            return _FakeResponse(
+                200,
+                json_data={
+                    "code": 0,
+                    "data": {"ticket": f"ticket_{call_count}", "ttl": 3600},
+                },
+            )
+
+        fake_client = _FakeAsyncSession(handler)
+        with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)):
+            with patch("miku.api.client.time.time", return_value=1700000000.0):
+                ticket1, expires1 = await bili_client.get_bili_ticket()
+            self.assertEqual(ticket1, "ticket_1")
+            self.assertEqual(expires1, 1700003600)
+            self.assertIsInstance(expires1, int)
+            self.assertEqual(call_count, 1)
+
+            with patch("miku.api.client.time.time", return_value=1700001800.0):
+                ticket2, expires2 = await bili_client.get_bili_ticket()
+            self.assertEqual(ticket2, "ticket_1")
+            self.assertEqual(expires2, 1700003600)
+            self.assertIsInstance(expires2, int)
+            self.assertEqual(call_count, 1)
+
+            with patch("miku.api.client.time.time", return_value=1700003601.0):
+                ticket3, expires3 = await bili_client.get_bili_ticket()
+            self.assertEqual(ticket3, "ticket_2")
+            self.assertEqual(expires3, 1700007201)
+            self.assertIsInstance(expires3, int)
+            self.assertEqual(call_count, 2)
+
+    async def test_get_bili_ticket_invalid_ttl_falls_back_to_default(self):
+        invalid_ttls = [None, True, False, 0, -10, "-5", "not-a-number", [], {}]
+
+        for raw_ttl in invalid_ttls:
+            with self.subTest(ttl=raw_ttl):
+                bili_client.refresh_bili_ticket()
+                data = {"ticket": "fallback_ticket"}
+                if raw_ttl is not None:
+                    data["ttl"] = raw_ttl
+                fake_client = _FakeAsyncSession(
+                    lambda _data=data, **kwargs: _FakeResponse(200, json_data={"code": 0, "data": _data})
+                )
+                with (
+                    patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+                    patch("miku.api.client.time.time", return_value=1700000000.0),
+                ):
+                    ticket, expires_ts = await bili_client.get_bili_ticket()
+                self.assertEqual(ticket, "fallback_ticket")
+                self.assertEqual(expires_ts, 1700000000 + 259200)
+                self.assertIsInstance(expires_ts, int)
 
     async def test_get_mixin_key_fetches_anon_cookies_when_cred_empty(self):
         seen_cookie_headers: list[str | None] = []
