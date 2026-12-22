@@ -495,7 +495,7 @@ class DashPlayerManager {
         if (!Array.isArray(tracks) || tracks.length <= 1 || tracks[0]?.type !== "video") {
           return tracks;
         }
-        const order = this._codecPriorityOrder(this._preferredCodec());
+        const order = window.helpers.codecPriorityOrder(window.helpers.getPreferredCodec());
         for (const wanted of order) {
           const match = tracks.find((t) => this._trackCodecLabel(t) === wanted);
           if (match) return [match];
@@ -1048,27 +1048,6 @@ class DashPlayerManager {
     }
   }
 
-  _preferredCodec() {
-    const m = (document.cookie || "").match(/(?:^|;\s*)preferred_codec=([^;]+)/);
-    const cv = m ? String(m[1]).toLowerCase() : "";
-    if (cv === "av1" || cv === "hevc" || cv === "avc" || cv === "auto") return cv;
-    try {
-      if (typeof helpers !== "undefined" && helpers.storage) {
-        const v = String(helpers.storage.get("preferred_codec") || "").toLowerCase();
-        if (v === "av1" || v === "hevc" || v === "avc" || v === "auto") return v;
-      }
-    } catch (e) {
-      void e;
-    }
-    return "auto";
-  }
-
-  _codecPriorityOrder(pref) {
-    if (pref === "hevc") return ["HEVC", "AVC", "AV1"];
-    if (pref === "avc") return ["AVC", "HEVC", "AV1"];
-    return ["AV1", "HEVC", "AVC"];
-  }
-
   _trackKey(track, fallbackIdx) {
     return String(track?.id ?? track?.index ?? fallbackIdx);
   }
@@ -1152,17 +1131,6 @@ class DashPlayerManager {
     return "";
   }
 
-  _cleanQualityLabel(text) {
-    if (!text) return "";
-    return String(text)
-      .replace(
-        /\s*(?:超高清|超清|高清|清晰|流畅|流暢|标清|標清|极速|極速|高码率|高碼率|高帧率|高幀率)/g,
-        ""
-      )
-      .replace(/(\d+)P\b/g, "$1p")
-      .trim();
-  }
-
   _parseFrameRate(raw) {
     if (raw == null || raw === "") return 0;
     const str = String(raw).trim();
@@ -1182,13 +1150,9 @@ class DashPlayerManager {
     const qnStr = qn != null ? String(qn) : "";
     const src = (window.supported_src || []).find((s) => String(s.quality) === qnStr);
     let base =
-      rep.height >= 4320
-        ? "8K"
-        : rep.height >= 2160
-          ? "4K"
-          : rep.height > 0
-            ? `${rep.height}p`
-            : this._cleanQualityLabel(src?.new_description) || qnStr;
+      window.helpers.formatResolutionTier(rep.height) ||
+      window.helpers.cleanQualityLabel(src?.new_description) ||
+      qnStr;
     const fps = this._parseFrameRate(rep.frameRate);
     if (fps > 30) base += ` ${Math.round(fps)}fps`;
     const codec = this._videoCodecLabel(rep);
