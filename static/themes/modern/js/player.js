@@ -1764,12 +1764,6 @@ function setupLivePlayer(video, list, label) {
     window.liveManager.destroy();
     window.liveManager = null;
   }
-  // Backward compatibility cleanup
-  if (window.flvPlayer) {
-    window.flvPlayer.detachMediaElement();
-    window.flvPlayer.destroy();
-    window.flvPlayer = null;
-  }
 
   if (isHls) {
     const hlsUrl = `${liveUrl}${liveUrl.includes("?") ? "&" : "?"}format=hls`;
