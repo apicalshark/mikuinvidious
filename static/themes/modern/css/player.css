@@ -69,6 +69,11 @@ audio#player {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
 }
 
+[data-scrubber-preview] {
+  width: 160px;
+  height: 90px;
+}
+
 [data-player-drawer] [data-in-drawer] {
   color: rgba(255, 255, 255, 0.92);
 }
@@ -223,6 +228,12 @@ audio#player {
   height: var(--miku-spinner-size, 48px);
   vertical-align: -0.125em;
   animation: miku-m3-rotate 1.4s linear infinite;
+}
+.miku-m3-spinner-24 {
+  --miku-spinner-size: 24px;
+}
+.miku-m3-spinner-32 {
+  --miku-spinner-size: 32px;
 }
 .miku-m3-spinner circle {
   fill: none;
