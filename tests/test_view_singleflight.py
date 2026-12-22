@@ -196,6 +196,108 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovered.status_code, 200)
         self.assertEqual(recovered.headers.get("X-Cache"), "HIT")
 
+    async def test_video_view_retries_get_info_once_on_timeout_and_caches_result(self):
+        fake_vinfo = {
+            "bvid": "BV1JLUEzREP1",
+            "title": "Recovered Video",
+            "owner": {"mid": 1, "name": "Up"},
+        }
+        flaky_video = MagicMock()
+        flaky_video.get_info = AsyncMock(side_effect=[TimeoutError(), dict(fake_vinfo)])
+        flaky_video.get_tags = AsyncMock(return_value=[{"tag_name": "miku"}])
+        flaky_video.get_related = AsyncMock(return_value=[])
+        flaky_video.get_pages = AsyncMock(return_value=[{"page": 1, "part": "P1", "cid": 100}])
+
+        cache_set_mock = AsyncMock()
+        sleep_mock = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", cache_set_mock),
+            patch.object(views_video.video, "Video", return_value=flaky_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>ok</html>")),
+            patch.object(views_video.asyncio, "sleep", sleep_mock),
+            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+        ):
+            async with app.test_request_context("/video/BV1JLUEzREP1"):
+                resp = await views_video.video_view("BV1JLUEzREP1")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("X-Cache"), "MISS")
+        self.assertEqual(flaky_video.get_info.await_count, 2)
+        sleep_mock.assert_awaited_once()
+        cache_set_mock.assert_awaited_once()
+
+    async def test_video_view_timeout_exhaustion_uses_stale_cache_or_returns_500_uncached(self):
+        fake_vinfo = {
+            "bvid": "BV1JLUEzREP1",
+            "title": "Stale Video",
+            "owner": {"mid": 1, "name": "Up"},
+        }
+        stale_cached = {
+            "vinfo": dict(fake_vinfo),
+            "vtags": [],
+            "vrelated": [],
+            "vset": [{"page": 1, "part": "P1"}],
+        }
+
+        stale_video = MagicMock()
+        stale_video.get_info = AsyncMock(side_effect=[TimeoutError(), TimeoutError()])
+        stale_video.get_tags = AsyncMock(return_value=[])
+        stale_video.get_related = AsyncMock(return_value=[])
+        stale_video.get_pages = AsyncMock(return_value=[])
+
+        cache_set_stale = AsyncMock()
+        sleep_stale = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(stale_cached, True))),
+            patch.object(views_video, "cache_set", cache_set_stale),
+            patch.object(views_video.video, "Video", return_value=stale_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>stale</html>")),
+            patch.object(views_video.asyncio, "sleep", sleep_stale),
+        ):
+            async with app.test_request_context("/video/BV1JLUEzREP1"):
+                stale_resp = await views_video.video_view("BV1JLUEzREP1")
+
+        self.assertEqual(stale_resp.status_code, 200)
+        self.assertEqual(stale_resp.headers.get("X-Cache"), "STALE")
+        self.assertEqual(stale_video.get_info.await_count, 2)
+        sleep_stale.assert_awaited_once()
+        cache_set_stale.assert_not_awaited()
+
+        err_video = MagicMock()
+        err_video.get_info = AsyncMock(side_effect=[TimeoutError(), TimeoutError()])
+        err_video.get_tags = AsyncMock(return_value=[])
+        err_video.get_related = AsyncMock(return_value=[])
+        err_video.get_pages = AsyncMock(return_value=[])
+
+        cache_set_err = AsyncMock()
+        sleep_err = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(views_video, "cache_set", cache_set_err),
+            patch.object(views_video.video, "Video", return_value=err_video),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>err</html>")),
+            patch.object(views_video.asyncio, "sleep", sleep_err),
+        ):
+            async with app.test_request_context("/video/BV1JLUEzREP1"):
+                err_resp = await views_video.video_view("BV1JLUEzREP1")
+
+        self.assertIsInstance(err_resp, tuple)
+        self.assertEqual(err_resp[1], 500)
+        self.assertEqual(err_video.get_info.await_count, 2)
+        sleep_err.assert_awaited_once()
+        cache_set_err.assert_not_awaited()
+
     async def test_space_and_author_views_coalesce_cold_misses(self):
         space_gate = _SlowGate()
 
@@ -509,6 +611,128 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(e1[1], 502)
         self.assertEqual(e2[1], 502)
         self.assertEqual(error_client.send.await_count, 10)
+
+    async def test_read_view_pandoc_exports_return_safe_headers_and_media_types(self):
+        class _Resp:
+            def __init__(self, status_code, text):
+                self.status_code = status_code
+                self.text = text
+
+            async def aclose(self):
+                return None
+
+        upstream_html = (
+            '<div id="read-article-holder">'
+            '<p>&lt;div data-miku-marker="pandoc-unescaped"&gt;hello&lt;/div&gt;</p>'
+            "</div>"
+        )
+        ok_client = MagicMock()
+        ok_client.build_request = MagicMock(return_value=object())
+        ok_client.send = AsyncMock(return_value=_Resp(200, upstream_html))
+
+        async def fake_article_to_any(_text, fmt):
+            if fmt == "plain":
+                return '<div data-miku-marker="pandoc-unescaped">hello</div>\n'
+            if fmt == "markdown":
+                return "# Title\n\nhello\n"
+            if fmt == "html":
+                return "<p>hello</p>"
+            if fmt == "docx":
+                return b"PK\x03\x04\xff\xfedocx"
+            return ""
+
+        client = app.test_client()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.dict(
+                views_space.appconf["render"],
+                {"use_pandoc": True, "article_allowed_formats": ["plain", "markdown", "html", "docx"]},
+            ),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=ok_client)),
+            patch.object(views_space, "article_to_any", side_effect=fake_article_to_any),
+            patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="<html>err</html>")),
+        ):
+            resp_plain = await client.get("/read/cv12345?format=plain")
+            body_plain = await resp_plain.get_data(as_text=True)
+            self.assertEqual(resp_plain.status_code, 200)
+            self.assertFalse(resp_plain.headers.get("Content-Type", "").lower().startswith("text/html"))
+            self.assertEqual(resp_plain.headers.get("Content-Type"), "text/plain; charset=utf-8")
+            self.assertEqual(resp_plain.headers.get("Content-Disposition"), 'attachment; filename="article-12345.txt"')
+            self.assertEqual(resp_plain.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(resp_plain.headers.get("Content-Security-Policy"), "sandbox")
+            self.assertIn('data-miku-marker="pandoc-unescaped"', body_plain)
+
+            resp_md = await client.get("/read/cv12345?format=markdown")
+            self.assertEqual(resp_md.status_code, 200)
+            self.assertEqual(resp_md.headers.get("Content-Type"), "text/markdown; charset=utf-8")
+            self.assertEqual(resp_md.headers.get("Content-Disposition"), 'attachment; filename="article-12345.md"')
+            self.assertEqual(resp_md.headers.get("Content-Security-Policy"), "sandbox")
+
+            resp_html = await client.get("/read/cv12345?format=html")
+            self.assertEqual(resp_html.status_code, 200)
+            self.assertEqual(resp_html.headers.get("Content-Type"), "text/html; charset=utf-8")
+            self.assertEqual(resp_html.headers.get("Content-Disposition"), 'attachment; filename="article-12345.html"')
+            self.assertEqual(resp_html.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(resp_html.headers.get("Content-Security-Policy"), "sandbox")
+
+            resp_opus = await client.get("/opus/987654?format=plain")
+            self.assertEqual(resp_opus.status_code, 200)
+            self.assertFalse(resp_opus.headers.get("Content-Type", "").lower().startswith("text/html"))
+            self.assertEqual(resp_opus.headers.get("Content-Disposition"), 'attachment; filename="article-987654.txt"')
+            self.assertEqual(resp_opus.headers.get("Content-Security-Policy"), "sandbox")
+
+            resp_docx = await client.get("/read/cv12345?format=docx")
+            self.assertEqual(resp_docx.status_code, 200)
+            self.assertEqual(resp_docx.headers.get("Content-Type"), "application/octet-stream")
+            self.assertEqual(resp_docx.headers.get("Content-Disposition"), 'attachment; filename="article-12345.docx"')
+            self.assertEqual(await resp_docx.get_data(as_text=False), b"PK\x03\x04\xff\xfedocx")
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.dict(views_space.appconf["render"], {"use_pandoc": True, "article_allowed_formats": ["plain"]}),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=ok_client)),
+            patch.object(views_space, "article_to_any", AsyncMock(return_value="")),
+            patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="<html>err</html>")),
+        ):
+            resp_err = await client.get("/read/cv12345?format=plain")
+            self.assertEqual(resp_err.status_code, 502)
+
+    async def test_read_view_pandoc_export_returns_400_for_disallowed_format(self):
+        class _Resp:
+            def __init__(self, status_code, text):
+                self.status_code = status_code
+                self.text = text
+
+            async def aclose(self):
+                return None
+
+        ok_client = MagicMock()
+        ok_client.build_request = MagicMock(return_value=object())
+        ok_client.send = AsyncMock(return_value=_Resp(200, '<div id="read-article-holder"><p>hello</p></div>'))
+        render_mock = AsyncMock(return_value="<html>err</html>")
+
+        client = app.test_client()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.dict(views_space.appconf["render"], {"use_pandoc": True, "article_allowed_formats": ["svg"]}),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=ok_client)),
+            patch.object(views_space, "render_template_with_theme", render_mock),
+        ):
+            resp = await client.get("/read/cv12345?format=svg")
+
+        self.assertEqual(resp.status_code, 400)
+        render_mock.assert_awaited_once_with(
+            "error.html",
+            status="Invalid format",
+            desc="Unsupported export format",
+            suggest=None,
+        )
 
     async def test_bangumi_view_coalesces_concurrent_cold_misses(self):
         gate = _SlowGate()
