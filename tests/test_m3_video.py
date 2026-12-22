@@ -271,6 +271,22 @@ class TestOwnerMeta(unittest.IsolatedAsyncioTestCase):
 
 
 class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import miku.dash.fetch as dash_fetch
+
+        dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
+        dash_fetch._dash_inflight.clear()
+        dash_fetch._dash_redis_until = 0.0
+
+    async def asyncTearDown(self):
+        import miku.dash.fetch as dash_fetch
+
+        dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
+        dash_fetch._dash_inflight.clear()
+        dash_fetch._dash_redis_until = 0.0
+
     def _sample_dash(self):
         return {
             "dash": {
@@ -303,12 +319,14 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         fake_video.get_subtitle_meta = AsyncMock(return_value=[])
         render_mock = AsyncMock(return_value="<html>player</html>")
 
+        import miku.dash.fetch as dash_fetch
+
         with (
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "cache_minutes", return_value=10),
             patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
             patch.object(
-                views_video.appredis, "get", AsyncMock(return_value=pydantic_core.to_json(self._sample_dash()))
+                dash_fetch.appredis, "get", AsyncMock(return_value=pydantic_core.to_json(self._sample_dash()))
             ),
             patch.object(shared_state, "appcred", None),
             patch.object(views_video, "render_template_with_theme", render_mock),
@@ -375,6 +393,8 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         render_bangumi = AsyncMock(return_value="<html>bangumi</html>")
         render_player = AsyncMock(return_value="<html>player</html>")
 
+        import miku.dash.fetch as dash_fetch
+
         with (
             patch("miku.api.client.Api", FakeApi),
             patch.object(views_bangumi.shared, "cache_minutes", return_value=60),
@@ -383,9 +403,9 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
             patch.object(views_video, "cache_minutes", return_value=60),
             patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
             patch.object(views_video, "cache_set", AsyncMock(side_effect=fake_cache_set)),
-            patch.object(views_video.appredis, "get", AsyncMock(return_value=None)),
-            patch.object(views_video.appredis, "setex", AsyncMock(return_value=True)),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(side_effect=fake_dash_fetch)),
+            patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(side_effect=fake_dash_fetch)),
             patch.object(shared_state, "appcred", None),
             patch.object(views_video, "render_template_with_theme", render_player),
         ):
@@ -461,17 +481,19 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         )
         render_mock = AsyncMock(return_value="<html>ok</html>")
 
+        import miku.dash.fetch as dash_fetch
+
         with (
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "cache_minutes", return_value=10),
             patch.object(views_video, "cache_get", AsyncMock(side_effect=RuntimeError("redis down"))),
-            patch.object(views_video.appredis, "get", AsyncMock(side_effect=RuntimeError("redis down"))),
-            patch.object(views_video.appredis, "setex", AsyncMock(side_effect=RuntimeError("redis down"))),
+            patch.object(dash_fetch.appredis, "get", AsyncMock(side_effect=RuntimeError("redis down"))),
+            patch.object(dash_fetch.appredis, "setex", AsyncMock(side_effect=RuntimeError("redis down"))),
             patch.object(media_res.appredis, "get", AsyncMock(side_effect=RuntimeError("redis down"))),
             patch.object(media_res.appredis, "setex", AsyncMock(side_effect=RuntimeError("redis down"))),
             patch.object(shared_state, "appcred", fake_cred),
             patch.object(media_res.shared, "appcred", fake_cred),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=self._sample_dash())),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=self._sample_dash())),
             patch.object(views_video, "render_template_with_theme", render_mock),
         ):
             client = app.test_client()
@@ -482,15 +504,17 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         self.assertEqual(len(render_mock.await_args.kwargs["subtitles"]), 1)
 
         fake_video.get_info.reset_mock()
+        dash_fetch._dash_mem.clear()
+        dash_fetch._dash_redis_until = 0.0
         cache_get_mock = AsyncMock(return_value={"vinfo": {"title": "Should Not Read", "pic": ""}})
         with (
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "cache_minutes", return_value=0),
             patch.object(views_video, "cache_get", cache_get_mock),
-            patch.object(views_video.appredis, "get", AsyncMock(return_value=None)),
-            patch.object(views_video.appredis, "setex", AsyncMock(return_value=True)),
+            patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
             patch.object(shared_state, "appcred", None),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=self._sample_dash())),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=self._sample_dash())),
             patch.object(views_video, "render_template_with_theme", render_mock),
         ):
             client = app.test_client()
@@ -550,17 +574,19 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         fake_video.get_subtitle_meta = AsyncMock(side_effect=delayed_subs)
         render_mock = AsyncMock(return_value="<html>ok</html>")
 
+        import miku.dash.fetch as dash_fetch
+
         with (
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "cache_minutes", return_value=10),
             patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
-            patch.object(views_video.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
-            patch.object(views_video.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
+            patch.object(dash_fetch.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
+            patch.object(dash_fetch.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
             patch.object(media_res.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
             patch.object(media_res.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
             patch.object(shared_state, "appcred", fake_cred),
             patch.object(media_res.shared, "appcred", fake_cred),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(side_effect=delayed_dash)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(side_effect=delayed_dash)),
             patch.object(views_video, "render_template_with_theme", render_mock),
         ):
             client = app.test_client()
@@ -646,19 +672,21 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         fake_video.get_subtitle_meta = AsyncMock(side_effect=delayed_subs)
         render_mock = AsyncMock(return_value="<html>ok</html>")
 
+        import miku.dash.fetch as dash_fetch
+
         with (
             patch("miku.api.client.Api", FakeApi),
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "cache_minutes", return_value=60),
             patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
             patch.object(views_video, "cache_set", AsyncMock(side_effect=fake_cache_set)),
-            patch.object(views_video.appredis, "get", AsyncMock(return_value=None)),
-            patch.object(views_video.appredis, "setex", AsyncMock(return_value=True)),
+            patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
             patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
             patch.object(media_res.appredis, "setex", AsyncMock(return_value=True)),
             patch.object(shared_state, "appcred", fake_cred),
             patch.object(media_res.shared, "appcred", fake_cred),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(side_effect=delayed_dash)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(side_effect=delayed_dash)),
             patch.object(views_video, "render_template_with_theme", render_mock),
         ):
             client = app.test_client()

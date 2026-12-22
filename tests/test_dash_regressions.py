@@ -390,7 +390,7 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video, "cache_minutes", return_value=0),
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "_fetch_owner_meta", new=AsyncMock(return_value={})),
-            patch("miku.dash.video_get_dash_for_qn", new=AsyncMock(return_value=None)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", new=AsyncMock(return_value=None)),
             patch.object(
                 views_video, "render_template_with_theme", new=AsyncMock(return_value="<html>OK</html>")
             ) as mock_render,

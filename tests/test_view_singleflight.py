@@ -219,7 +219,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>ok</html>")),
             patch.object(views_video.asyncio, "sleep", sleep_mock),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
         ):
             async with app.test_request_context("/video/BV1JLUEzREP1"):
                 resp = await views_video.video_view("BV1JLUEzREP1")
@@ -952,7 +952,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video, "cache_minutes", return_value=0),
             patch.object(views_video, "_fetch_owner_meta", side_effect=fake_owner_meta),
             patch.object(views_video, "render_template_with_theme", render_mock),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
         ):
             async with app.test_request_context("/video/BV17x411w7KC"):
                 await views_video.video_view("BV17x411w7KC")

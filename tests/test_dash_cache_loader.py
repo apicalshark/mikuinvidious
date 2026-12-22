@@ -23,7 +23,8 @@ def _dash_payload(
     host: str = "upos-sz-mirrorcosov.bilivideo.com",
 ) -> dict:
     stamp = int(time.time()) + expiry_offset
-    url = f"https://{host}/stream.m4s?{expiry_param}={stamp}"
+    raw_stamp = f"{stamp:x}" if expiry_param in ("wsTime", "txTime") else str(stamp)
+    url = f"https://{host}/stream.m4s?{expiry_param}={raw_stamp}"
     return {
         "code": 0,
         "dash": {

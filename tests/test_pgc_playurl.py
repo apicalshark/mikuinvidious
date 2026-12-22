@@ -355,10 +355,13 @@ class TestPgcPlayurlApiTransport(unittest.IsolatedAsyncioTestCase):
         fake_video = MagicMock()
         fake_video.get_info = AsyncMock(return_value={"pic": "", "title": "PGC Title"})
 
+        dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
+        dash_fetch._dash_redis_until = 0.0
         with (
-            patch.object(views_video, "appredis", fake_redis),
+            patch.object(dash_fetch, "appredis", fake_redis),
             patch.object(views_video.video, "Video", return_value=fake_video),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=v2_parsed)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=v2_parsed)),
             patch.object(views_video, "_get_subtitles", AsyncMock(return_value=[])),
             patch.object(views_video, "render_template_with_theme", AsyncMock(side_effect=fake_render)),
         ):
