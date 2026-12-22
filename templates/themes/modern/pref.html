@@ -442,6 +442,43 @@
                    class="text-xs text-on-surface-variant/75 m-0">{{ _("No blocked keywords yet.") }}</p>
             </section>
 
+            <div class="p-5 rounded-2xl bg-surface-container space-y-4">
+                <div>
+                    <div class="font-bold text-on-surface text-base flex items-center gap-2">
+                        <i class="icon ion-ios-albums text-primary text-lg"></i>
+                        {{ _("Subscriptions") }}
+                    </div>
+                    <div class="text-xs text-on-surface-variant mt-1">
+                        {{ _("Import or export your browser-local creator subscriptions as OPML 2.0 (Atom feeds) or JSON.") }}
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button type="button"
+                            data-sub-import-trigger="pref-subs-import-file"
+                            class="md3-button md3-button-tonal">
+                        <i class="icon ion-ios-cloud-upload text-base"></i>
+                        <span>{{ _("Import OPML / JSON") }}</span>
+                    </button>
+                    <input type="file"
+                           id="pref-subs-import-file"
+                           accept=".opml,.xml,.json,text/xml,application/xml,application/json"
+                           class="hidden" />
+                    <button type="button"
+                            data-sub-export-opml
+                            class="md3-button md3-button-filled">
+                        <i class="icon ion-md-download text-base"></i>
+                        <span>{{ _("Export OPML") }}</span>
+                    </button>
+                    <button type="button"
+                            data-sub-export-json
+                            class="md3-button md3-button-outlined">
+                        <i class="icon ion-ios-code-download text-base"></i>
+                        <span>{{ _("Export JSON") }}</span>
+                    </button>
+                </div>
+                <p data-sub-io-status class="hidden text-xs text-on-surface-variant"></p>
+            </div>
+
             <div class="pt-2 text-center">
                 <a href="/"
                    class="md3-button md3-button-filled inline-flex items-center gap-2">
