@@ -76,10 +76,10 @@ npm run check:i18n
 npm run build:i18n
 
 # Security Audit Parity (matches .github/workflows/review.yml)
-uv export --frozen --no-dev --no-emit-project -o /tmp/requirements-frozen.txt && uvx pip-audit --disable-pip -r /tmp/requirements-frozen.txt --desc on
+uv export --frozen --no-dev --all-extras --no-emit-project -o /tmp/requirements-frozen.txt && uvx pip-audit --disable-pip -r /tmp/requirements-frozen.txt --desc on
 npm audit --omit=dev --audit-level=high
 npm audit signatures
-uvx bandit -r python/miku -ll -ii -s B104,B413,B704
+uvx --python 3.15 bandit -r python tools -ll -ii
 docker run --rm -w /repo -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir --redact -v .
 ```
 
