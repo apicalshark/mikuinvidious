@@ -291,8 +291,8 @@ class TestDnsRebindingDefense(unittest.IsolatedAsyncioTestCase):
 
             target_url = f"http://upos-sz-mirrorali.bilivideo.com:{port}/video.mp4"
 
-            async def fake_redis_get(key):
-                if key == "mikuinv_BV1xx411c7mD_0_80":
+            async def fake_redis_get(cache_name):
+                if cache_name == "mikuinv_BV1xx411c7mD_0_80":
                     return target_url
                 return None
 

@@ -1239,6 +1239,7 @@ async def _fetch_dash_track(
                 verified_safe_urls is not None
                 and _is_safe_dash_url_async is _DEFAULT_IS_SAFE_DASH_URL_ASYNC
                 and _fetch_dash_attempt is _DEFAULT_FETCH_DASH_ATTEMPT
+                and _race_dash_pair is _DEFAULT_RACE_DASH_PAIR
             )
             url_pinned_ips: tuple[str, ...] | None = None
             if need_pin:
