@@ -48,9 +48,9 @@ Do not run tests indiscriminately. Evaluate the scope of your changes first:
 The repository ships a `.pre-commit-config.yaml` managed via `uv` (`pre-commit` in `[dependency-groups] dev`) that mirrors `.github/workflows/ci.yml` and `.github/workflows/review.yml` on staged files only (matching the Verification Decision Matrix above; `npm test` is intentionally excluded from hooks to keep commits fast):
 
 - **Python (`python/`, `tests/`, `tools/`):** `ruff check`, `ruff format --check`, and `python -m compileall -q`.
-- **Frontend (`static/themes/modern/js/*.js`, `static/themes/modern/css/*.css`, `templates/*.html`):** `prettier --check` (excluding `static/themes/modern/css/main.css` and `*.min.{js,css}` per `.prettierignore`) and `djlint --check`.
+- **Frontend (`static/themes/modern/js/*.js`, `static/themes/modern/css/*.css`, `tools/*.js`, `eslint.config.js`, `templates/*.html`):** `eslint .`, `prettier --check` (excluding `static/themes/modern/css/main.css` and `*.min.{js,css}` per `.prettierignore`), and `djlint templates --check --lint`.
 - **i18n (`locales/`, `babel.cfg`, `tools/pomerge.py`, `tools/po2json.py`):** `npm run check:i18n`.
-- **Security:** Gitleaks `v8.30.1` against `.gitleaks.toml` on staged changes (requires a local Go toolchain for `pre-commit install --install-hooks`), and Bandit (`uvx --python 3.15 bandit -r python/miku -ll -ii -s B104,B413,B704`) when `python/miku/` Python files change.
+- **Security:** Gitleaks `v8.30.1` against `.gitleaks.toml` on staged changes (requires a local Go toolchain for `pre-commit install --install-hooks`), and Bandit (`uv run --locked --only-group security bandit -r python tools -ll -ii`) when `python/` or `tools/` Python files change.
 
 ```bash
 # One-time setup (installs git hooks and builds hook environments)

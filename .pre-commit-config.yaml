@@ -27,18 +27,26 @@ repos:
         types: [python]
         files: ^(python|tests|tools)/
 
+      - id: eslint
+        name: eslint
+        entry: npx --no-install eslint .
+        language: system
+        files: ^(static/themes/modern/js/.*\.js|tools/.*\.js|eslint\.config\.js)$
+        pass_filenames: false
+
       - id: prettier-check
         name: prettier --check
         entry: npx --no-install prettier --check
         language: system
-        files: ^static/themes/modern/(js/.*\.js|css/.*\.css)$
+        files: ^(static/themes/modern/(js/.*\.js|css/.*\.css)|tools/.*\.js|eslint\.config\.js)$
         exclude: (^static/themes/modern/css/main\.css$|\.min\.(js|css)$)
 
       - id: djlint-check
-        name: djlint --check
-        entry: uv run djlint --check
+        name: djlint --check --lint
+        entry: uv run djlint templates --check --lint
         language: system
         files: ^templates/.*\.html$
+        pass_filenames: false
 
       - id: check-i18n
         name: check i18n catalogs
@@ -49,8 +57,8 @@ repos:
 
       - id: bandit
         name: bandit (Python SAST)
-        entry: uvx --python 3.15 bandit -r python/miku -ll -ii -s B104,B413,B704
+        entry: uv run --locked --only-group security bandit -r python tools -ll -ii
         language: system
         types: [python]
-        files: ^python/miku/
+        files: ^(python|tools)/
         pass_filenames: false
