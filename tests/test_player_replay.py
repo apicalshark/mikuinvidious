@@ -843,6 +843,209 @@ if (!removed) {{
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_seek_caps_restored_on_quality_codec_near_eof_and_ended(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const start = src.indexOf("class DashPlayerManager {{");
+const end = src.indexOf("\\nclass ", start + 1);
+const classSrc = end > start ? src.slice(start, end) : src.slice(start);
+
+const tracks = [
+  {{ id: "avc", codec: "avc1.640028", mimeType: "video/mp4" }},
+  {{ id: "hevc", codec: "hev1.1.6.L120.90", mimeType: "video/mp4" }},
+];
+let currentTrack = tracks[0];
+const reps = [
+  {{ id: "video_80_7", height: 1080, bandwidth: 2000000 }},
+  {{ id: "video_64_7", height: 720, bandwidth: 1000000 }},
+];
+const events = [];
+const fakePlayer = {{
+  initialize: () => {{}},
+  on: () => {{}},
+  off: () => {{}},
+  reset: () => {{}},
+  updateSettings: (settings) => {{
+    events.push({{ type: "settings", settings }});
+  }},
+  getTracksFor: (type) => (type === "video" ? tracks : []),
+  getCurrentTrackFor: (type) => (type === "video" ? currentTrack : null),
+  setCurrentTrack: (track) => {{
+    currentTrack = track;
+    events.push({{ type: "track", id: track.id }});
+  }},
+  getRepresentationsByType: (type) => (type === "video" ? reps : []),
+  getCurrentRepresentationForType: (type) => (type === "video" ? reps[0] : null),
+  setRepresentationForTypeById: (type, id, force) => {{
+    events.push({{ type: "rep", mediaType: type, id, force }});
+  }},
+  getActiveStream: () => null,
+}};
+
+const listeners = new Map();
+const fakeVideo = {{
+  currentTime: 0,
+  duration: 100,
+  paused: false,
+  seeking: false,
+  addEventListener: (type, fn) => {{
+    if (!listeners.has(type)) listeners.set(type, new Set());
+    listeners.get(type).add(fn);
+  }},
+  removeEventListener: (type, fn) => {{
+    if (listeners.has(type)) listeners.get(type).delete(fn);
+  }},
+  emit: (type) => {{
+    for (const fn of listeners.get(type) || []) fn();
+  }},
+  play: () => Promise.resolve(),
+}};
+
+const ctx = {{
+  console,
+  URL,
+  document: {{ cookie: "", getElementById: () => null }},
+  window: {{ location: {{ href: "http://localhost:8000/video/BV1test" }} }},
+  dashjs: {{
+    MediaPlayer: Object.assign(
+      () => ({{ create: () => fakePlayer }}),
+      {{
+        events: {{
+          ERROR: "error",
+          STREAM_INITIALIZED: "streamInitialized",
+          QUALITY_CHANGE_RENDERED: "qualityChangeRendered",
+          TRACK_CHANGE_RENDERED: "trackChangeRendered",
+        }},
+      }}
+    ),
+  }},
+}};
+vm.runInNewContext(classSrc + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+
+const assert = (cond, msg) => {{
+  if (!cond) throw new Error(msg);
+}};
+
+const isRestoreSettings = (ev) =>
+  ev &&
+  ev.type === "settings" &&
+  ev.settings.streaming?.buffer?.bufferTimeDefault === 18 &&
+  ev.settings.streaming?.buffer?.bufferTimeAtTopQuality === 30 &&
+  ev.settings.streaming?.buffer?.bufferTimeAtTopQualityLongForm === 60 &&
+  ev.settings.streaming?.abr?.maxBitrate?.video === -1;
+
+const isSeekCapSettings = (ev, maxBitrate) =>
+  ev &&
+  ev.type === "settings" &&
+  ev.settings.streaming?.buffer?.bufferTimeDefault === 2 &&
+  ev.settings.streaming?.buffer?.bufferTimeAtTopQuality === 2 &&
+  ev.settings.streaming?.buffer?.bufferTimeAtTopQualityLongForm === 2 &&
+  ev.settings.streaming?.abr?.maxBitrate?.video === maxBitrate;
+
+const mgr = new ctx.DashPlayerManager(fakeVideo, "/manifest.mpd");
+mgr.init();
+events.length = 0;
+
+fakeVideo.emit("playing");
+
+fakeVideo.paused = true;
+fakeVideo.currentTime = 40;
+fakeVideo.emit("seeking");
+assert(mgr._pendingSeekTime === 40, "Expected _pendingSeekTime to be 40 after paused seek");
+assert(events.length === 1 && isSeekCapSettings(events[0], 1500), "Expected seek cap settings on paused seek");
+
+events.length = 0;
+mgr.setQuality({{ quality: 999 }});
+assert(mgr._pendingSeekTime === 40, "Expected invalid setQuality to preserve _pendingSeekTime");
+assert(events.length === 0, "Expected invalid setQuality not to emit settings");
+
+mgr.setQuality({{ quality: 80 }});
+assert(mgr._pendingSeekTime === null, "Expected valid setQuality to clear _pendingSeekTime");
+assert(mgr._manualVideoLock === true, "Expected setQuality to enable _manualVideoLock");
+const restoreIdx = events.findIndex(isRestoreSettings);
+const repIdx = events.findIndex((ev) => ev.type === "rep" && ev.id === "video_80_7" && ev.force === true);
+assert(restoreIdx !== -1 && repIdx !== -1 && restoreIdx < repIdx, "Expected _restoreSeekCaps before setRepresentationForTypeById");
+
+mgr._manualVideoLock = false;
+events.length = 0;
+fakeVideo.currentTime = 30;
+fakeVideo.emit("seeking");
+assert(mgr._pendingSeekTime === 30, "Expected _pendingSeekTime to be 30 before unlocked codec switch");
+events.length = 0;
+const hevcKey = mgr._trackKey(tracks[1], 1);
+mgr.setVideoCodec(hevcKey);
+assert(mgr._pendingSeekTime === null, "Expected unlocked setVideoCodec to clear _pendingSeekTime");
+assert(events.some(isRestoreSettings), "Expected unlocked setVideoCodec to restore seek caps");
+assert(events.some((ev) => ev.type === "track" && ev.id === "hevc"), "Expected setCurrentTrack for HEVC");
+assert(!events.some((ev) => ev.type === "rep"), "Expected unlocked setVideoCodec not to call setQuality");
+
+mgr._manualVideoLock = true;
+events.length = 0;
+fakeVideo.currentTime = 50;
+fakeVideo.emit("seeking");
+assert(mgr._pendingSeekTime === 50, "Expected _pendingSeekTime to be 50 before locked codec switch");
+assert(isSeekCapSettings(events[0], -1), "Expected locked seek to keep maxBitrate -1 and 2s buffer");
+events.length = 0;
+const avcKey = mgr._trackKey(tracks[0], 0);
+mgr.setVideoCodec(avcKey);
+assert(mgr._pendingSeekTime === null, "Expected locked setVideoCodec to clear _pendingSeekTime");
+assert(events.some(isRestoreSettings), "Expected locked setVideoCodec to restore seek caps");
+assert(events.some((ev) => ev.type === "track" && ev.id === "avc"), "Expected setCurrentTrack for AVC");
+assert(events.some((ev) => ev.type === "rep" && ev.id === "video_80_7"), "Expected locked setVideoCodec to call setQuality");
+
+mgr._manualVideoLock = false;
+fakeVideo.duration = 100;
+fakeVideo.currentTime = 20;
+events.length = 0;
+fakeVideo.emit("seeking");
+assert(mgr._pendingSeekTime === 20, "Expected mid-video seek to set _pendingSeekTime");
+events.length = 0;
+fakeVideo.currentTime = 98.5;
+fakeVideo.emit("seeking");
+assert(mgr._pendingSeekTime === null, "Expected near-EOF seek to clear _pendingSeekTime");
+assert(events.length === 1 && isRestoreSettings(events[0]), "Expected near-EOF seek to restore caps without re-applying seek caps");
+
+events.length = 0;
+fakeVideo.currentTime = 99.2;
+fakeVideo.emit("seeking");
+assert(mgr._pendingSeekTime === null, "Expected subsequent near-EOF seek to keep _pendingSeekTime null");
+assert(events.length === 0, "Expected subsequent near-EOF seek to be a no-op");
+
+for (const badDuration of [NaN, 0, Infinity]) {{
+  fakeVideo.duration = badDuration;
+  fakeVideo.currentTime = 0;
+  events.length = 0;
+  fakeVideo.emit("seeking");
+  assert(mgr._pendingSeekTime === 0, "Expected seek caps for duration=" + String(badDuration));
+  assert(events.length === 1 && isSeekCapSettings(events[0], 1500), "Expected 2s/1500 caps for duration=" + String(badDuration));
+  mgr._restoreSeekCaps();
+}}
+
+fakeVideo.duration = 100;
+fakeVideo.paused = false;
+fakeVideo.currentTime = 95;
+events.length = 0;
+fakeVideo.emit("seeking");
+assert(mgr._pendingSeekTime === 95, "Expected _pendingSeekTime to be 95 before ended");
+events.length = 0;
+fakeVideo.emit("ended");
+assert(mgr._pendingSeekTime === null, "Expected ended event to clear _pendingSeekTime");
+assert(events.length === 1 && isRestoreSettings(events[0]), "Expected ended event to restore seek caps");
+
+mgr.destroy(true);
+for (const evName of ["playing", "seeking", "timeupdate", "ended"]) {{
+  const set = listeners.get(evName);
+  assert(!set || set.size === 0, "Expected destroy() to remove " + evName + " listener");
+}}
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

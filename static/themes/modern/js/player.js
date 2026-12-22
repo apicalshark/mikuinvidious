@@ -472,6 +472,7 @@ class DashPlayerManager {
     this._onVideoPlaying = null;
     this._onVideoSeeking = null;
     this._onVideoTimeUpdate = null;
+    this._onVideoEnded = null;
   }
 
   init() {
@@ -654,6 +655,14 @@ class DashPlayerManager {
       if (!this._seekPlaybackStarted) {
         return;
       }
+      if (
+        Number.isFinite(this.video.duration) &&
+        this.video.duration > 0 &&
+        this.video.duration - this.video.currentTime <= 1.5
+      ) {
+        this._restoreSeekCaps();
+        return;
+      }
       this._pendingSeekTime = this.video.currentTime;
       const keepLocked = this._lockVideo() || this._manualVideoLock;
       this.player.updateSettings({
@@ -680,29 +689,40 @@ class DashPlayerManager {
       ) {
         return;
       }
-      this._pendingSeekTime = null;
-      this.player.updateSettings({
-        streaming: {
-          buffer: {
-            fastSwitchEnabled: true,
-            bufferToKeep: 3600,
-            bufferPruningInterval: 60,
-            bufferTimeDefault: 18,
-            bufferTimeAtTopQuality: 30,
-            bufferTimeAtTopQualityLongForm: 60,
-          },
-          abr: { maxBitrate: { video: -1 } },
-        },
-      });
+      this._restoreSeekCaps();
+    };
+    this._onVideoEnded = () => {
+      this._restoreSeekCaps();
     };
     this.video.addEventListener("playing", this._onVideoPlaying);
     this.video.addEventListener("seeking", this._onVideoSeeking);
     this.video.addEventListener("timeupdate", this._onVideoTimeUpdate);
+    this.video.addEventListener("ended", this._onVideoEnded);
 
     this.video.play().catch((error) => {
       if (error.name === "NotAllowedError") {
         showAutoplayOverlay(this.video);
       }
+    });
+  }
+
+  _restoreSeekCaps() {
+    if (this._pendingSeekTime === null || !this.player) {
+      return;
+    }
+    this._pendingSeekTime = null;
+    this.player.updateSettings({
+      streaming: {
+        buffer: {
+          fastSwitchEnabled: true,
+          bufferToKeep: 3600,
+          bufferPruningInterval: 60,
+          bufferTimeDefault: 18,
+          bufferTimeAtTopQuality: 30,
+          bufferTimeAtTopQualityLongForm: 60,
+        },
+        abr: { maxBitrate: { video: -1 } },
+      },
     });
   }
 
@@ -1130,6 +1150,7 @@ class DashPlayerManager {
       const cur = this.player.getCurrentTrackFor("video");
       if (cur && this._trackKey(cur, Math.max(tracks.indexOf(cur), 0)) === String(trackKey)) return;
       const qn = this._repQn(this.player.getCurrentRepresentationForType("video"));
+      this._restoreSeekCaps();
       this.player.setCurrentTrack(target);
       this._buildVideoMenu();
       this._syncCodecMenu();
@@ -1242,6 +1263,7 @@ class DashPlayerManager {
         return;
       }
       this._manualVideoLock = true;
+      this._restoreSeekCaps();
       this.player.updateSettings({
         streaming: { abr: { autoSwitchBitrate: { video: false } } },
       });
@@ -1333,10 +1355,12 @@ class DashPlayerManager {
       if (this._onVideoSeeking) this.video.removeEventListener("seeking", this._onVideoSeeking);
       if (this._onVideoTimeUpdate)
         this.video.removeEventListener("timeupdate", this._onVideoTimeUpdate);
+      if (this._onVideoEnded) this.video.removeEventListener("ended", this._onVideoEnded);
     }
     this._onVideoPlaying = null;
     this._onVideoSeeking = null;
     this._onVideoTimeUpdate = null;
+    this._onVideoEnded = null;
     this._seekPlaybackStarted = false;
     this._pendingSeekTime = null;
     if (this.player) {
