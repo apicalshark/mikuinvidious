@@ -40,12 +40,14 @@ class _DashCase(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_redis_until = 0.0
         self.redis_gets = 0
         self.fetches = 0
 
     async def asyncTearDown(self):
         dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_redis_until = 0.0
 
     def _redis(self, value=None, error=None):
@@ -123,7 +125,7 @@ class DashMemoryCacheTests(_DashCase):
 
             dash_fetch._dash_redis_until = 0.0
             await dash_fetch._load_dash_data("BV1TxxC6vEo5", 0)
-        self.assertEqual(self.redis_gets, 2, "a live Redis is used again")
+        self.assertEqual(self.redis_gets, 3, "a live Redis is used again")
 
     async def test_refresh_drops_the_memory_copy(self):
         old = _payload()

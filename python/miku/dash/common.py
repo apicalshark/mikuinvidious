@@ -18,6 +18,7 @@ from miku.state import TicketManager, appconf
 dash_proxy_bp = Blueprint("dash_proxy", __name__)
 
 DASH_CACHE_TTL = 1800
+DASH_PGC_CTX_TTL = 21600
 DASH_FETCH_TIMEOUT = 8.0
 
 # Per-attempt deadline for reaching a DASH CDN URL (connect + request +
