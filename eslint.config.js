@@ -34,7 +34,7 @@ module.exports = [
     },
   },
   {
-    files: ["tools/sync-static.js", "eslint.config.js"],
+    files: ["tools/*.js", "eslint.config.js"],
     ...js.configs.recommended,
     languageOptions: {
       ecmaVersion: "latest",

@@ -406,8 +406,9 @@
         <script nonce="{{ csp_nonce }}">window.supported_src = {{ supported_src | tojson if supported_src else '[]' }}; window.is_dash = {{ 'true' if is_dash else 'false' }}; window.dash_url = {{ dash_url | tojson }}; window.download_options = {{ download_options | tojson if download_options else 'null' }};</script>
     </div>
 {% endmacro %}
-{% macro m3_spinner(size='48px', slot='', cls='') %}
-    {% set size_cls = 'miku-m3-spinner-24' if size == '24px' else ('miku-m3-spinner-32' if size == '32px' else '') %}
+{% macro m3_spinner(size='lg', slot='', cls='') %}
+    {% set size_classes = {"sm": "miku-m3-spinner-24", "md": "miku-m3-spinner-32", "lg": ""} %}
+    {% set size_cls = size_classes[size] %}
     <svg {% if slot %} slot="{{ slot }}"{% endif %}
          class="miku-m3-spinner{% if size_cls %} {{ size_cls }}{% endif %}{% if cls %} {{ cls }}{% endif %}"
          viewBox="0 0 44 44"
