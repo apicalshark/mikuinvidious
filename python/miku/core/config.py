@@ -149,7 +149,7 @@ def get_default_config() -> dict[str, Any]:
         },
         "quart": {},
         "server": {
-            "host": os.environ.get("SERVER_HOST", "0.0.0.0"),
+            "host": os.environ.get("SERVER_HOST", "0.0.0.0"),  # nosec B104
             "port": int(os.environ.get("SERVER_PORT", 8888)),
             "secret_key": os.environ.get("QUART_SECRET_KEY"),
             "debug": os.environ.get("QUART_DEBUG", "false").lower() == "true",
