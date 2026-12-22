@@ -56,11 +56,60 @@ class MobilePlayerControlsTests(unittest.TestCase):
         self.assertIn("overflow-x: hidden;", css_src)
         self.assertIn("overflow-y: visible;", css_src)
         self.assertIn("[data-mobile-sheet-panel] > *", css_src)
+        sheet_child_block = css_src.split("[data-mobile-sheet-panel] > * {")[1].split("}")[0]
+        self.assertIn("min-width: 0;", sheet_child_block)
         menu_view_block = css_src.split("#quality-list [data-menu-view],\n#captions-list [data-menu-view] {")[1].split(
             "}"
         )[0]
         self.assertNotIn("overflow: hidden;", menu_view_block)
         self.assertIn("flex-shrink: 0;", menu_view_block)
+
+    def test_mobile_sheet_overflow_safety_compact_layout_and_oled_dark_theme(self):
+        macros_src = MACROS_HTML.read_text(encoding="utf-8")
+        sheet_idx = macros_src.index("data-mobile-sheet-panel")
+        sheet_snippet = macros_src[sheet_idx : sheet_idx + 12000]
+
+        # Narrow-width horizontal overflow prevention
+        self.assertIn("overflow-x-hidden", sheet_snippet)
+        self.assertIn("max-w-full", sheet_snippet)
+        self.assertIn("box-border", sheet_snippet)
+        self.assertIn("grid min-w-0 grid-cols-5 gap-1", sheet_snippet)
+        self.assertIn("min-w-0 flex-1", sheet_snippet)
+        self.assertIn("truncate", sheet_snippet)
+
+        # Compact, grouped layout and sleeker switches
+        self.assertIn("gap-2.5", sheet_snippet)
+        self.assertIn("rounded-xl border border-white/10 bg-white/[0.04]", sheet_snippet)
+        self.assertIn("divide-y divide-white/[0.08]", sheet_snippet)
+        self.assertIn("h-6 w-11", sheet_snippet)
+        self.assertNotIn("w-[52px]", sheet_snippet)
+
+        # True OLED dark mode surfaces in templates
+        self.assertIn("dark:bg-black", sheet_snippet)
+        self.assertIn("dark:border-white/15", sheet_snippet)
+        self.assertNotIn("bg-[#1f1f22]", sheet_snippet)
+        for menu_id in ('id="captions-menu"', 'id="quality-menu"', "data-shortcuts-panel"):
+            idx = macros_src.index(menu_id)
+            menu_snippet = macros_src[idx : idx + 600]
+            self.assertIn("dark:bg-black", menu_snippet, f"{menu_id} should use OLED black in dark mode")
+            if menu_id != "data-shortcuts-panel":
+                self.assertIn("overflow-x-hidden", menu_snippet, f"{menu_id} should prevent horizontal overflow")
+
+        # True OLED dark mode overrides in player.css
+        css_src = PLAYER_CSS.read_text(encoding="utf-8")
+        self.assertIn(".dark #quality-menu,", css_src)
+        self.assertIn(".dark #captions-menu,", css_src)
+        self.assertIn(".dark [data-shortcuts-panel]", css_src)
+        dark_menu_block = css_src.split(".dark [data-shortcuts-panel] {")[1].split("}")[0]
+        self.assertIn("background: #000;", dark_menu_block)
+        self.assertIn(".dark .miku-dm-slider::-webkit-slider-thumb", css_src)
+        self.assertIn(".dark .miku-dm-slider::-moz-range-thumb", css_src)
+
+        # Narrow-width guards in player_ui.js buildDanmakuSettingsBody & syncMobileQualityOptions
+        js_src = PLAYER_UI_JS.read_text(encoding="utf-8")
+        self.assertIn("flex min-w-0 flex-wrap items-center justify-between", js_src)
+        self.assertIn("danmaku-seg-btn miku-dm-seg min-w-0 truncate", js_src)
+        self.assertIn("h-7 rounded-full", js_src)
 
     def test_mobile_control_bar_responsive_classes_prevent_overlap(self):
         import jinja2
@@ -792,6 +841,17 @@ settingsBtn.click();
 if (settingsList.style.maxHeight !== "82px") {{
   throw new Error("Expected settingsList maxHeight 82px on short viewport, got: " + settingsList.style.maxHeight);
 }}
+
+// Horizontal clamping on narrow 320px viewport keeps #quality-menu within bounds
+root._rect = {{ left: 0, right: 320, top: 0, bottom: 160, width: 320, height: 160 }};
+settingsBtn._rect = {{ left: 114, right: 150, top: 112, bottom: 148, width: 36, height: 36 }};
+window.dispatchEvent(new Event("resize"));
+if (settingsMenu.style.right !== "80px") {{
+  throw new Error("Expected settingsMenu right clamped to 80px on 320px viewport, got: " + settingsMenu.style.right);
+}}
+root._rect = {{ left: 0, right: 390, top: 0, bottom: 160, width: 390, height: 160 }};
+settingsBtn._rect = {{ left: 310, right: 346, top: 112, bottom: 148, width: 36, height: 36 }};
+window.dispatchEvent(new Event("resize"));
 
 settingsList.scrollTop = 95;
 const mainView = settingsList.querySelector("[data-menu-view]:not([hidden])");

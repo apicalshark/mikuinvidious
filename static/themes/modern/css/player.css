@@ -267,11 +267,20 @@ audio#player {
 #captions-menu {
   background: rgb(24 24 24 / 0.94);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
+  overflow-x: hidden;
 }
 
 [data-shortcuts-panel] {
   background: rgb(24 24 24 / 0.94);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
+}
+
+.dark #quality-menu,
+.dark #captions-menu,
+.dark [data-shortcuts-panel] {
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.9);
 }
 
 [data-shortcuts-modal] kbd {
@@ -335,6 +344,14 @@ audio#player {
   background: var(--player-primary, var(--theme-primary, #ff97b5));
   border: 2px solid rgb(16 16 18);
   transition: transform 0.15s ease;
+}
+
+.dark .miku-dm-slider::-webkit-slider-thumb {
+  border-color: #000;
+}
+
+.dark .miku-dm-slider::-moz-range-thumb {
+  border-color: #000;
 }
 
 .miku-dm-slider:hover::-webkit-slider-thumb,
@@ -501,6 +518,7 @@ html[data-miku-css-fullscreen="true"] {
 }
 [data-mobile-sheet-panel] > * {
   flex-shrink: 0;
+  min-width: 0;
 }
 #quality-list [data-menu-view] button,
 #captions-list [data-menu-view] button {

@@ -1600,7 +1600,18 @@
       const isDanmakuView = viewName === "danmaku-settings";
       const brect = settingsBtn.getBoundingClientRect();
       const crect = root.getBoundingClientRect();
-      settingsMenu.style.right = Math.max(8, crect.right - brect.right) + "px";
+      const cs = window.getComputedStyle(settingsMenu);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const activeView = settingsList?.querySelector("[data-menu-view]:not([hidden])");
+      const minWidth = isDanmakuView ? 288 : 224;
+      const menuWidth = Math.max(
+        settingsMenu.offsetWidth || 0,
+        (activeView?.scrollWidth || 0) + padX,
+        minWidth
+      );
+      const containerWidth = crect.width || crect.right || 0;
+      const maxRight = Math.max(8, containerWidth - menuWidth - 8);
+      settingsMenu.style.right = clamp(crect.right - brect.right, 8, maxRight) + "px";
       if (isAudio) {
         settingsMenu.style.bottom = "auto";
         settingsMenu.style.top = Math.max(48, brect.bottom - crect.top + 8) + "px";
@@ -1614,12 +1625,11 @@
       settingsMenu.style.bottom = bottom + "px";
       if (settingsList && crect.height > 0) {
         const maxCap = isDanmakuView ? 420 : 320;
-        const { paddingTop, paddingBottom } = window.getComputedStyle(settingsMenu);
         const available =
           crect.height -
           bottom -
-          (parseFloat(paddingTop) || 0) -
-          (parseFloat(paddingBottom) || 0) -
+          (parseFloat(cs.paddingTop) || 0) -
+          (parseFloat(cs.paddingBottom) || 0) -
           8;
         settingsList.style.maxHeight = Math.max(0, Math.min(available, maxCap)) + "px";
       }
@@ -1862,8 +1872,9 @@
           pill.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
           pill.classList.toggle("text-[var(--player-on-primary,#000)]", active);
           pill.classList.toggle("font-semibold", active);
-          pill.classList.toggle("bg-white/10", !active);
-          pill.classList.toggle("text-white", !active);
+          pill.classList.toggle("shadow-xs", active);
+          pill.classList.toggle("bg-transparent", !active);
+          pill.classList.toggle("text-white/80", !active);
         });
       }
     }
@@ -2046,9 +2057,11 @@
     function buildDanmakuSettingsBody(idPrefix) {
       const body = document.createElement("div");
       body.dataset.danmakuSettingsBody = "1";
-      body.className = "flex flex-col gap-3 px-2 py-1.5 text-xs text-white";
-
       const isPrimary = !idPrefix;
+      const isMobile = idPrefix === "mobile";
+      body.className = isMobile
+        ? "flex min-w-0 flex-col gap-2 px-3 pt-1 pb-2.5 text-xs text-white"
+        : "flex min-w-0 flex-col gap-3 px-2 py-1.5 text-xs text-white";
       const opacityId = isPrimary ? "danmaku-opacity-slider" : `${idPrefix}-danmaku-opacity-slider`;
       const opacityValId = isPrimary
         ? "danmaku-opacity-value"
@@ -2129,12 +2142,12 @@
 
       const makeSegGroup = (labelText, colsClass, items, onPick) => {
         const wrap = document.createElement("div");
-        wrap.className = "flex flex-col gap-1.5";
+        wrap.className = "flex min-w-0 flex-col gap-1.5";
         const heading = document.createElement("span");
         heading.className = "text-xs font-medium text-white/75";
         heading.textContent = labelText;
         const grid = document.createElement("div");
-        grid.className = `grid ${colsClass} gap-1 rounded-full bg-black/45 p-1 ring-1 ring-white/10`;
+        grid.className = `grid ${colsClass} min-w-0 gap-1 rounded-full bg-black/45 dark:bg-white/[0.06] p-1 ring-1 ring-white/10`;
         grid.setAttribute("role", "group");
         grid.setAttribute("aria-label", labelText);
         items.forEach((item) => {
@@ -2143,7 +2156,7 @@
           Object.entries(item.attrs).forEach(([k, v]) => btn.setAttribute(k, v));
           btn.setAttribute("aria-pressed", "false");
           btn.className =
-            "danmaku-seg-btn miku-dm-seg cursor-pointer rounded-full py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+            "danmaku-seg-btn miku-dm-seg min-w-0 truncate cursor-pointer rounded-full px-1.5 py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
           btn.textContent = item.label;
           btn.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -2243,23 +2256,23 @@
       body.appendChild(typesWrap);
 
       const kwWrap = document.createElement("div");
-      kwWrap.className = "flex flex-col gap-2 pt-2 border-t border-white/10";
+      kwWrap.className = "flex min-w-0 flex-col gap-2 pt-2 border-t border-white/10";
       const kwHeader = document.createElement("div");
-      kwHeader.className = "flex items-center justify-between gap-2";
+      kwHeader.className = "flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1";
       const kwLabel = document.createElement("label");
       kwLabel.setAttribute("for", kwInputId);
-      kwLabel.className = "text-xs font-medium text-white/75";
+      kwLabel.className = "min-w-0 text-xs font-medium text-white/75";
       kwLabel.textContent = t("Keyword blocklist");
       const kwLink = document.createElement("a");
       kwLink.href = "/preferences#danmaku-blocklist";
       kwLink.className =
-        "danmaku-pref-link text-[11px] font-medium hover:underline outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded";
+        "danmaku-pref-link shrink-0 text-[11px] font-medium hover:underline outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded";
       kwLink.textContent = t("Manage on Preferences →");
       kwHeader.appendChild(kwLabel);
       kwHeader.appendChild(kwLink);
 
       const kwInputRow = document.createElement("div");
-      kwInputRow.className = "flex items-center gap-1.5";
+      kwInputRow.className = "flex min-w-0 items-center gap-1.5";
       const kwInput = document.createElement("input");
       kwInput.id = kwInputId;
       kwInput.setAttribute("data-danmaku-keyword-input", "");
@@ -2267,7 +2280,7 @@
       kwInput.autocomplete = "off";
       kwInput.placeholder = t("Add keyword...");
       kwInput.className =
-        "min-w-0 flex-1 rounded-lg border border-white/15 bg-black/45 px-2.5 py-1.5 text-xs text-white placeholder:text-white/45 outline-none focus:border-white/45 focus:ring-1 focus:ring-white/45";
+        "min-w-0 flex-1 rounded-lg border border-white/15 bg-black/45 dark:bg-white/[0.06] px-2.5 py-1.5 text-xs text-white placeholder:text-white/45 outline-none focus:border-white/45 focus:ring-1 focus:ring-white/45";
       const kwAddBtn = document.createElement("button");
       kwAddBtn.type = "button";
       kwAddBtn.setAttribute("data-danmaku-keyword-add", "");
@@ -2719,6 +2732,9 @@
         ? Array.from(settingsList.querySelectorAll("button[data-video-qn], button[data-live-qn]"))
         : [];
       mobileQualityRow.classList.toggle("hidden", sourceButtons.length === 0);
+      if (mobileQualityRow.parentElement?.hasAttribute?.("data-mobile-quality-section")) {
+        mobileQualityRow.parentElement.classList.toggle("hidden", sourceButtons.length === 0);
+      }
       if (sourceButtons.length === 0) {
         mobileQualityOptions.classList.add("hidden");
         mobileQualityOptions.classList.remove("flex");
@@ -2732,8 +2748,8 @@
         pill.type = "button";
         pill.setAttribute("aria-pressed", active ? "true" : "false");
         pill.className = active
-          ? "h-9 rounded-full bg-[var(--player-primary,#ff97b5)] px-3.5 text-xs font-semibold text-[var(--player-on-primary,#000)] transition-colors"
-          : "h-9 rounded-full bg-white/10 px-3.5 text-xs font-medium text-white hover:bg-white/20 transition-colors";
+          ? "h-7 rounded-full bg-[var(--player-primary,#ff97b5)] px-2.5 text-xs font-semibold text-[var(--player-on-primary,#000)] transition-colors"
+          : "h-7 rounded-full bg-white/10 px-2.5 text-xs font-medium text-white/85 hover:bg-white/20 transition-colors";
         pill.textContent = label;
         pill.addEventListener("click", (e) => {
           e.stopPropagation();
