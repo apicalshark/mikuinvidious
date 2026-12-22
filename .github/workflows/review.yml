@@ -27,7 +27,7 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
 
       - name: Export frozen requirements from uv.lock
-        run: uv export --frozen --no-dev --no-emit-project -o /tmp/requirements-frozen.txt
+        run: uv export --frozen --no-dev --all-extras --no-emit-project -o /tmp/requirements-frozen.txt
 
       - name: Install pip-audit
         run: pip install --no-cache-dir pip-audit
@@ -66,9 +66,17 @@ jobs:
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.15"
 
       - name: Run Bandit static security analysis
-        run: uvx bandit -r python/miku -ll -ii -s B104,B413,B704
+        run: |
+          set -o pipefail
+          uvx bandit -r python tools -ll -ii | tee /tmp/bandit.out
+          if ! grep -q '^Files skipped (0):$' /tmp/bandit.out; then
+            echo "::error::Bandit skipped one or more files (possible Python version / AST mismatch)."
+            exit 1
+          fi
 
   gitleaks:
     name: gitleaks (secret scan)
