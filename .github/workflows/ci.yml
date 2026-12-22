@@ -2,13 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main, master, ng, stable]
+    branches: [exp, ng]
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -19,16 +19,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv & Python
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           python-version: "3.15"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -36,16 +36,28 @@ jobs:
       - name: Install dependencies
         run: |
           uv sync --locked
-          npm ci
+          npm ci --ignore-scripts
+
+      - name: Install Redis server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends redis-server
+          sudo systemctl stop redis-server || sudo service redis-server stop || true
 
       - name: Run lint checks
         run: npm run lint
 
+      - name: Check Tailwind CSS bundle
+        run: npm run check:css
+
       - name: Check i18n catalogs
         run: npm run check:i18n
+
+      - name: Check vendored static assets
+        run: npm run check:static
 
       - name: Check bytecode compilation
         run: npm run check:compile
 
       - name: Run unit test suite
-        run: npm test
+        run: npm test -- --fail-on-skip
