@@ -89,24 +89,92 @@
 
     const playerWrapper = document.getElementById("player-placeholder-wrapper");
     if (playerWrapper && window.current_vid && !window.is_progressive_audio) {
+      const initialPlaceholderHtml = playerWrapper.innerHTML;
       const ep = encodeURIComponent(window.ep_id || "");
       const audioParam = window.is_audio ? "&audio_only=1" : "";
-      fetch(`/api/component/player/${window.current_vid}/${window.idx}?ep_id=${ep}${audioParam}`, {
-        headers,
-      })
-        .then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.text();
-        })
-        .then((html) => {
-          playerWrapper.innerHTML = "";
-          const range = document.createRange();
-          playerWrapper.appendChild(range.createContextualFragment(html));
-          setTimeout(updateDownloadDropdown, 100);
-        })
-        .catch((err) => {
-          console.error("[player] refresh failed:", err);
+      const playerUrl = `/api/component/player/${window.current_vid}/${window.idx}?ep_id=${ep}${audioParam}`;
+
+      function renderPlayerLoadError() {
+        playerWrapper.innerHTML = "";
+        const frame = document.createElement("div");
+        frame.id = "player-wrapper";
+        frame.className =
+          "relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video";
+        frame.style.maxHeight = "85vh";
+
+        const overlay = document.createElement("div");
+        overlay.dataset.playerLoadError = "1";
+        overlay.className =
+          "absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/90 px-6 text-center";
+
+        const iconWrap = document.createElement("div");
+        iconWrap.className =
+          "w-14 h-14 rounded-full bg-red-900/30 text-red-400 flex items-center justify-center";
+        const warnIcon = document.createElement("i");
+        warnIcon.className = "icon ion-ios-warning text-2xl";
+        warnIcon.setAttribute("aria-hidden", "true");
+        iconWrap.appendChild(warnIcon);
+
+        const title = document.createElement("p");
+        title.className = "text-base font-semibold text-white";
+        title.textContent = MSG_LOAD_FAILED;
+
+        const actions = document.createElement("div");
+        actions.className = "flex flex-wrap items-center justify-center gap-3";
+
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.className = "md3-button md3-button-filled";
+        const retryIcon = document.createElement("i");
+        retryIcon.className = "icon ion-md-refresh";
+        retryIcon.setAttribute("aria-hidden", "true");
+        const retryLabel = document.createElement("span");
+        retryLabel.textContent = I18n.t("Retry");
+        retryBtn.append(retryIcon, retryLabel);
+        retryBtn.addEventListener("click", () => {
+          playerWrapper.innerHTML = initialPlaceholderHtml;
+          loadPlayer();
         });
+
+        const originLink = document.createElement("a");
+        originLink.href = `https://www.bilibili.com/video/${encodeURIComponent(window.current_vid)}`;
+        originLink.target = "_blank";
+        originLink.rel = "noopener noreferrer";
+        originLink.className = "md3-button md3-button-tonal";
+        const originIcon = document.createElement("i");
+        originIcon.className = "icon ion-md-open";
+        originIcon.setAttribute("aria-hidden", "true");
+        const originLabel = document.createElement("span");
+        originLabel.textContent = I18n.t("Watch on Bilibili");
+        originLink.append(originIcon, originLabel);
+
+        actions.append(retryBtn, originLink);
+        overlay.append(iconWrap, title, actions);
+        frame.appendChild(overlay);
+        playerWrapper.appendChild(frame);
+      }
+
+      function loadPlayer() {
+        fetch(playerUrl, {
+          headers,
+        })
+          .then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.text();
+          })
+          .then((html) => {
+            playerWrapper.innerHTML = "";
+            const range = document.createRange();
+            playerWrapper.appendChild(range.createContextualFragment(html));
+            setTimeout(updateDownloadDropdown, 100);
+          })
+          .catch((err) => {
+            console.error("[player] refresh failed:", err);
+            renderPlayerLoadError();
+          });
+      }
+
+      loadPlayer();
     }
 
     const commentsContainer = document.getElementById("comments-loader-container");

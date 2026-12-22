@@ -648,4 +648,19 @@ document.querySelectorAll("[popover]").forEach((popover) => {
   });
 });
 
+document.querySelectorAll("[data-error-action]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const action = btn.dataset.errorAction;
+    if (action === "retry") {
+      window.location.reload();
+    } else if (action === "back") {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.location.href = "/";
+      }
+    }
+  });
+});
+
 /* @license-end */

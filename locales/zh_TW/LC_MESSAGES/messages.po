@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:19+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_TW\n"
@@ -181,7 +181,7 @@ msgstr "該影片可能已被刪除、審核中，或是受到地區限制。"
 msgid "Video load failed"
 msgstr "影片載入失敗"
 
-#: templates/macros.html:13
+#: templates/macros.html:20
 msgid "Resolving video URL..."
 msgstr "正在解析影片網址..."
 
@@ -192,23 +192,23 @@ msgstr "正在解析影片網址..."
 msgid "Resolution"
 msgstr "解析度"
 
-#: templates/macros.html:401
+#: templates/macros.html:408
 msgid "Click to play"
 msgstr "點擊以開始播放"
 
-#: templates/macros.html:402
+#: templates/macros.html:409
 msgid "Browser blocked autoplay"
 msgstr "瀏覽器已封鎖自動播放"
 
-#: templates/macros.html:201
+#: templates/macros.html:208
 msgid "Volume"
 msgstr "音量"
 
-#: templates/macros.html:220 templates/macros.html:224
+#: templates/macros.html:227 templates/macros.html:231
 msgid "LIVE"
 msgstr "直播"
 
-#: templates/macros.html:241 templates/macros.html:242
+#: templates/macros.html:248 templates/macros.html:249
 msgid "Toggle danmaku"
 msgstr "切換彈幕"
 
@@ -245,7 +245,7 @@ msgstr "在嗶哩嗶哩上閱讀"
 msgid "reads"
 msgstr "次閱讀"
 
-#: static/themes/modern/js/comments.js:317
+#: static/themes/modern/js/comments.js:385
 #: templates/themes/modern/author.html:112
 #: templates/themes/modern/bangumi_index.html:101
 #: templates/themes/modern/search.html:67
@@ -255,7 +255,7 @@ msgstr "次閱讀"
 msgid "Previous page"
 msgstr "上一頁"
 
-#: static/themes/modern/js/comments.js:324
+#: static/themes/modern/js/comments.js:392
 #: templates/themes/modern/author.html:118
 #: templates/themes/modern/bangumi_index.html:108
 #: templates/themes/modern/search.html:73
@@ -472,7 +472,7 @@ msgid ""
 "the source code link below."
 msgstr "請檢查您的請求。如果您認為這是網站問題，請聯繫管理員。如果您是管理員，請考慮透過下面的程式碼連結回報。"
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "返回首頁"
 
@@ -518,6 +518,8 @@ msgstr "之後的數字接在實例網域 +"
 msgid "suffix."
 msgstr "後綴。"
 
+#: static/themes/modern/js/comments.js:148
+#: static/themes/modern/js/player.js:1436 templates/macros.html:14
 #: templates/themes/modern/components/m3_components.html:127
 #: templates/themes/modern/video.html:144
 msgid "Watch on Bilibili"
@@ -746,7 +748,7 @@ msgstr "分享"
 msgid "Download"
 msgstr "下載"
 
-#: static/themes/modern/js/comments.js:125
+#: static/themes/modern/js/comments.js:193
 #: templates/themes/modern/components/meta_part.html:8
 #: templates/themes/modern/video.html:193
 msgid "Comments"
@@ -781,8 +783,8 @@ msgstr "自動連播"
 msgid "Recommended"
 msgstr "推薦影片"
 
-#: static/themes/modern/js/player_ui.js:390 templates/macros.html:123
-#: templates/macros.html:124
+#: static/themes/modern/js/player_ui.js:390 templates/macros.html:130
+#: templates/macros.html:131
 msgid "Play"
 msgstr "播放"
 
@@ -800,6 +802,7 @@ msgid "Load more comments"
 msgstr "載入更多留言"
 
 #: static/themes/modern/js/comments.js:35 static/themes/modern/js/player.js:779
+#: static/themes/modern/js/player.js:1403
 msgid "Load failed"
 msgstr "載入失敗"
 
@@ -876,7 +879,7 @@ msgstr "找不到合輯資源"
 msgid "Download video"
 msgstr "下載影片"
 
-#: static/themes/modern/js/comments.js:310
+#: static/themes/modern/js/comments.js:378
 #: static/themes/modern/js/download.js:299
 #: static/themes/modern/js/download.js:302
 #: static/themes/modern/js/download.js:480
@@ -937,12 +940,12 @@ msgstr "直播流已結束"
 msgid "Live stream has ended"
 msgstr "直播已結束"
 
-#: static/themes/modern/js/player.js:1831
+#: static/themes/modern/js/player.js:1940
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "自動 (%(height)sp)"
 
-#: static/themes/modern/js/player.js:1885
+#: static/themes/modern/js/player.js:1994
 msgid "Auto"
 msgstr "自動"
 
@@ -967,7 +970,7 @@ msgstr "已開啟"
 #: static/themes/modern/js/player_ui.js:1752
 #: static/themes/modern/js/themes.js:222 static/themes/modern/js/themes.js:234
 #: static/themes/modern/js/themes.js:244 static/themes/modern/js/themes.js:260
-#: templates/macros.html:276
+#: templates/macros.html:283
 msgid "Off"
 msgstr "已關閉"
 
@@ -988,7 +991,7 @@ msgstr "自訂顏色"
 msgid "%(count)s replies"
 msgstr "%(count)s 則回覆"
 
-#: static/themes/modern/js/comments.js:126
+#: static/themes/modern/js/comments.js:194
 msgid "Failed to load comments, please try again later"
 msgstr "留言載入失敗，請稍後再試"
 
@@ -1014,7 +1017,7 @@ msgstr "置頂"
 msgid "Show more"
 msgstr "展開"
 
-#: static/themes/modern/js/comments.js:304
+#: static/themes/modern/js/comments.js:372
 msgid "Comment images"
 msgstr "留言圖片"
 
@@ -1023,31 +1026,31 @@ msgstr "留言圖片"
 msgid "Open image %(index)s of %(total)s"
 msgstr "開啟第 %(index)s 張圖片，共 %(total)s 張"
 
-#: templates/macros.html:89
+#: templates/macros.html:96
 msgid "Seek"
 msgstr "進度條"
 
-#: static/themes/modern/js/player_ui.js:415 templates/macros.html:156
-#: templates/macros.html:157
+#: static/themes/modern/js/player_ui.js:415 templates/macros.html:163
+#: templates/macros.html:164
 msgid "Mute"
 msgstr "靜音"
 
-#: templates/macros.html:285 templates/macros.html:286
+#: templates/macros.html:292 templates/macros.html:293
 msgid "Settings"
 msgstr "設定"
 
-#: static/themes/modern/js/player_ui.js:1211 templates/macros.html:305
-#: templates/macros.html:306
+#: static/themes/modern/js/player_ui.js:1211 templates/macros.html:312
+#: templates/macros.html:313
 msgid "Picture-in-Picture"
 msgstr "子母畫面"
 
-#: static/themes/modern/js/player_ui.js:1237 templates/macros.html:322
-#: templates/macros.html:323
+#: static/themes/modern/js/player_ui.js:1237 templates/macros.html:329
+#: templates/macros.html:330
 msgid "Theater mode"
 msgstr "寬螢幕模式"
 
-#: static/themes/modern/js/player_ui.js:1181 templates/macros.html:351
-#: templates/macros.html:352
+#: static/themes/modern/js/player_ui.js:1181 templates/macros.html:358
+#: templates/macros.html:359
 msgid "Fullscreen"
 msgstr "全螢幕"
 
@@ -1093,7 +1096,7 @@ msgstr "大"
 msgid "Medium"
 msgstr "中"
 
-#: templates/macros.html:273 templates/macros.html:274
+#: templates/macros.html:280 templates/macros.html:281
 msgid "Captions"
 msgstr "\\\"字幕\\\""
 
@@ -1220,21 +1223,35 @@ msgstr "自動（預設：%(backend)s）"
 msgid "Use video title as filename"
 msgstr "使用影片標題作為檔名"
 
-#: static/themes/modern/js/player.js:783
+#: static/themes/modern/js/comments.js:132
+#: static/themes/modern/js/player.js:783 static/themes/modern/js/player.js:1415
+#: templates/themes/modern/error.html:21
 msgid "Retry"
 msgstr "重試"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr "Bilibili 內容翻譯語系"
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr "關閉（原文）"
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "向 Bilibili 請求影片標題、簡介與分集翻譯"
+
+#: templates/macros.html:7
+msgid "Restricted video"
+msgstr ""
+
+#: templates/macros.html:8
+msgid "This video is restricted content and cannot be played anonymously."
+msgstr ""
+
+#: templates/themes/modern/error.html:27
+msgid "Go back"
+msgstr ""
 
 #~ msgid "Personalization settings"
 #~ msgstr "個性化設置"
