@@ -1,6 +1,7 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -70,6 +71,94 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(lines[5].startswith("/proxy/live_hls?sig="))
         self.assertTrue(lines[7].startswith("/proxy/live_hls?sig="))
         self.assertEqual(lines[9], "http://127.0.0.1/evil.m4s")
+
+    async def test_rewrite_hls_playlist_deduplicates_single_host_dns_checks(self):
+        base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8?token=abc"
+        lines = [
+            "#EXTM3U",
+            "#EXT-X-VERSION:7",
+            '#EXT-X-MAP:URI="init.m4s"',
+            '#EXT-X-KEY:METHOD=AES-128,URI="HTTPS://D1--OV-GOTCHA207.BILIVIDEO.COM./key.bin"',
+        ]
+        for i in range(18):
+            lines.append("#EXTINF:2.000,")
+            lines.append(f"seg{i:03d}.m4s?seq={i}")
+        playlist = "\n".join(lines) + "\n"
+
+        checked_urls: list[str] = []
+
+        async def fake_safe(url: str) -> bool:
+            checked_urls.append(url)
+            return True
+
+        with patch("miku.media.proxy.is_safe_proxy_url", side_effect=fake_safe):
+            first = await _rewrite_hls_playlist(playlist, base)
+            second = await _rewrite_hls_playlist(playlist, base)
+
+        self.assertEqual(len(checked_urls), 2)
+        self.assertEqual(first, second)
+        out_lines = first.splitlines()
+        self.assertIn("/proxy/live_hls?sig=", out_lines[2])
+        self.assertIn("/proxy/live_hls?sig=", out_lines[3])
+        segment_lines = [ln for ln in out_lines if ln and not ln.startswith("#")]
+        self.assertEqual(len(segment_lines), 18)
+        self.assertTrue(all(ln.startswith("/proxy/live_hls?sig=") for ln in segment_lines))
+
+    async def test_rewrite_hls_playlist_validates_multiple_hosts_concurrently_with_cap(self):
+        base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/master.m3u8"
+        hosts = [f"d{i}--ov-gotcha207.bilivideo.com" for i in range(1, 7)]
+        unsafe_host = hosts[-1]
+        playlist = "\n".join(
+            [
+                "#EXTM3U",
+                "",
+                *(f"https://{h}/live-bvc/variant_{i}.m3u8" for i, h in enumerate(hosts)),
+                f"https://{hosts[0]}/live-bvc/variant_dup.m3u8",
+                "http://127.0.0.1/private.m3u8",
+                "https://evil.example.com/blocked.m3u8",
+                f"https://user:pass@{hosts[1]}/creds.m3u8",
+                f"ftp://{hosts[2]}/badscheme.m3u8",
+                '#EXT-X-MEDIA:TYPE=AUDIO,URI="https://evil.example.com/a.m3u8",URI="https://d2--ov-gotcha207.bilivideo.com/b.m3u8"',
+            ]
+        )
+
+        checked_hosts: list[str] = []
+        in_flight = 0
+        max_in_flight = 0
+
+        async def fake_safe(url: str) -> bool:
+            nonlocal in_flight, max_in_flight
+            host = urlparse(url).hostname
+            checked_hosts.append(host)
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            try:
+                await asyncio.sleep(0.02)
+            finally:
+                in_flight -= 1
+            return host != unsafe_host
+
+        with patch("miku.media.proxy.is_safe_proxy_url", side_effect=fake_safe):
+            rewritten = await _rewrite_hls_playlist(playlist, base)
+
+        self.assertEqual(checked_hosts, hosts)
+        self.assertGreater(max_in_flight, 1)
+        self.assertLessEqual(max_in_flight, 4)
+        self.assertTrue(rewritten.endswith("\n"))
+
+        out_lines = rewritten.splitlines()
+        self.assertEqual(out_lines[0], "#EXTM3U")
+        self.assertEqual(out_lines[1], "")
+        for idx in range(2, 7):
+            self.assertTrue(out_lines[idx].startswith("/proxy/live_hls?sig="))
+        self.assertEqual(out_lines[7], f"https://{unsafe_host}/live-bvc/variant_5.m3u8")
+        self.assertTrue(out_lines[8].startswith("/proxy/live_hls?sig="))
+        self.assertEqual(out_lines[9], "http://127.0.0.1/private.m3u8")
+        self.assertEqual(out_lines[10], "https://evil.example.com/blocked.m3u8")
+        self.assertEqual(out_lines[11], f"https://user:pass@{hosts[1]}/creds.m3u8")
+        self.assertEqual(out_lines[12], f"ftp://{hosts[2]}/badscheme.m3u8")
+        self.assertIn('URI="https://evil.example.com/a.m3u8"', out_lines[13])
+        self.assertIn('URI="/proxy/live_hls?sig=', out_lines[13])
 
 
 class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):

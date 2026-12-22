@@ -20,7 +20,7 @@ from quart import Blueprint, Response, has_request_context, request
 
 from miku import state as shared
 from miku.api.live import ScreenResolution
-from miku.core.dns_cache import is_safe_public_url
+from miku.core.dns_cache import is_allowed_url_host, is_safe_public_url
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
@@ -1033,6 +1033,7 @@ def _is_live_hls_url(url: str) -> bool:
 
 
 _MAX_HLS_PLAYLIST_BYTES = 2 * 1024 * 1024
+_HLS_DNS_CHECK_CONCURRENCY = 4
 _HLS_URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 
 
@@ -1075,44 +1076,84 @@ async def _read_hls_playlist(conn) -> str:
 
 
 async def _rewrite_hls_playlist(playlist_text: str, base_url: str) -> str:
-    rewritten: list[str] = []
+    parsed_lines: list[tuple] = []
+    host_candidates: dict[str, str] = {}
+
     for raw_line in playlist_text.splitlines():
         line = raw_line.rstrip("\r")
         stripped = line.strip()
         if not stripped:
-            rewritten.append(line)
+            parsed_lines.append(("raw", line))
             continue
         if stripped.startswith("#"):
             if 'URI="' in line:
-                parts: list[str] = []
+                segments: list[str | tuple[str, str, str]] = []
                 last_end = 0
                 for match in _HLS_URI_ATTR_RE.finditer(line):
-                    parts.append(line[last_end : match.start(1)])
+                    segments.append(line[last_end : match.start(1)])
                     raw_uri = match.group(1)
                     try:
                         abs_uri = urljoin(base_url, raw_uri)
                     except ValueError:
-                        parts.append(raw_uri)
+                        segments.append(raw_uri)
                     else:
-                        if await is_safe_proxy_url(abs_uri):
-                            parts.append(sign_live_hls_url(abs_uri))
+                        host = is_allowed_url_host(abs_uri, _ALLOWED_PROXY_DOMAINS)
+                        if host is None:
+                            segments.append(raw_uri)
                         else:
-                            parts.append(raw_uri)
+                            host_candidates.setdefault(host, abs_uri)
+                            segments.append((raw_uri, abs_uri, host))
                     last_end = match.end(1)
-                parts.append(line[last_end:])
-                line = "".join(parts)
-            rewritten.append(line)
+                segments.append(line[last_end:])
+                parsed_lines.append(("attrs", segments))
+            else:
+                parsed_lines.append(("raw", line))
             continue
 
         try:
             abs_uri = urljoin(base_url, stripped)
         except ValueError:
-            rewritten.append(line)
+            parsed_lines.append(("raw", line))
             continue
-        if await is_safe_proxy_url(abs_uri):
-            rewritten.append(sign_live_hls_url(abs_uri))
+        host = is_allowed_url_host(abs_uri, _ALLOWED_PROXY_DOMAINS)
+        if host is None:
+            parsed_lines.append(("raw", line))
         else:
-            rewritten.append(line)
+            host_candidates.setdefault(host, abs_uri)
+            parsed_lines.append(("line", line, abs_uri, host))
+
+    host_safe: dict[str, bool] = {}
+    if len(host_candidates) == 1:
+        host, sample_url = next(iter(host_candidates.items()))
+        host_safe[host] = bool(await is_safe_proxy_url(sample_url))
+    elif host_candidates:
+        sem = asyncio.Semaphore(_HLS_DNS_CHECK_CONCURRENCY)
+
+        async def _check_host(host: str, sample_url: str) -> tuple[str, bool]:
+            async with sem:
+                return host, bool(await is_safe_proxy_url(sample_url))
+
+        results = await asyncio.gather(*(_check_host(h, u) for h, u in host_candidates.items()))
+        host_safe = dict(results)
+
+    rewritten: list[str] = []
+    for entry in parsed_lines:
+        kind = entry[0]
+        if kind == "raw":
+            rewritten.append(entry[1])
+        elif kind == "line":
+            _, line, abs_uri, host = entry
+            rewritten.append(sign_live_hls_url(abs_uri) if host_safe.get(host) else line)
+        else:
+            parts: list[str] = []
+            for segment in entry[1]:
+                if isinstance(segment, str):
+                    parts.append(segment)
+                else:
+                    raw_uri, abs_uri, host = segment
+                    parts.append(sign_live_hls_url(abs_uri) if host_safe.get(host) else raw_uri)
+            rewritten.append("".join(parts))
+
     return "\n".join(rewritten) + "\n"
 
 
