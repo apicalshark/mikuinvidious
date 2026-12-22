@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:20+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -351,7 +351,6 @@ msgid "Preferences"
 msgstr "偏好设置"
 
 #: templates/themes/modern/base.html:225
-#: templates/themes/modern/components/m3_components.html:177
 msgid "Search for something?"
 msgstr "想要搜索点什么？"
 
@@ -472,7 +471,7 @@ msgid ""
 "the source code link below."
 msgstr "请检查您的请求。如果您认为这是网站问题，请联系管理员。如果您是管理员，请考虑通过下方源代码链接反馈。"
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "返回首页"
 
@@ -827,30 +826,9 @@ msgstr "暂无评论或评论加载失败"
 msgid "Comments are closed by the uploader."
 msgstr "UP主已关闭评论区。"
 
-#: templates/themes/modern/components/nyaa_part.html:6
-msgid "Nyaa resources"
-msgstr "Nyaa 资源"
-
-#: templates/themes/modern/components/nyaa_part.html:8
-msgid "Expanded search scope"
-msgstr "已扩展搜索范围"
-
-#: templates/themes/modern/components/nyaa_part.html:17
 #: templates/themes/modern/components/nyaa_sidebar.html:4
 msgid "Collection resources"
 msgstr "合集资源"
-
-#: templates/themes/modern/components/nyaa_part.html:48
-msgid "Resources for episode "
-msgstr "第"
-
-#: templates/themes/modern/components/nyaa_part.html:50
-msgid "resources"
-msgstr "个资源"
-
-#: templates/themes/modern/components/nyaa_part.html:79
-msgid "No related resources found on Nyaa"
-msgstr "未在 Nyaa 找到相关资源"
 
 #: templates/themes/modern/components/nyaa_sidebar.html:7
 msgid "Nyaa"
@@ -1224,15 +1202,15 @@ msgstr "使用视频标题作为文件名"
 msgid "Retry"
 msgstr "重试"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr "Bilibili 内容翻译语言"
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr "关闭（原文）"
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "向 Bilibili 请求视频标题、简介与分集翻译"
 
@@ -1346,3 +1324,18 @@ msgstr "向 Bilibili 请求视频标题、简介与分集翻译"
 
 #~ msgid "Request Bilibili's translated titles on the homepage feed"
 #~ msgstr "向 Bilibili 请求首页推荐视频的翻译标题"
+
+#~ msgid "Nyaa resources"
+#~ msgstr "Nyaa 资源"
+
+#~ msgid "Expanded search scope"
+#~ msgstr "已扩展搜索范围"
+
+#~ msgid "Resources for episode "
+#~ msgstr "第"
+
+#~ msgid "resources"
+#~ msgstr "个资源"
+
+#~ msgid "No related resources found on Nyaa"
+#~ msgstr "未在 Nyaa 找到相关资源"

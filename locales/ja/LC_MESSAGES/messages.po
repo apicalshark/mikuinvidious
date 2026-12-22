@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:20+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ja\n"
@@ -351,7 +351,6 @@ msgid "Preferences"
 msgstr "設定"
 
 #: templates/themes/modern/base.html:225
-#: templates/themes/modern/components/m3_components.html:177
 msgid "Search for something?"
 msgstr "何か検索してみよう"
 
@@ -472,7 +471,7 @@ msgid ""
 "the source code link below."
 msgstr "リクエストを確認してください。サイトの問題だと思われる場合は管理者に連絡してください。管理者の方は下のソースコードリンクから報告を検討してください。"
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "ホームに戻る"
 
@@ -827,30 +826,9 @@ msgstr "まだコメントがないか読み込みに失敗しました"
 msgid "Comments are closed by the uploader."
 msgstr "投稿者がコメントを閉じています。"
 
-#: templates/themes/modern/components/nyaa_part.html:6
-msgid "Nyaa resources"
-msgstr "Nyaaリソース"
-
-#: templates/themes/modern/components/nyaa_part.html:8
-msgid "Expanded search scope"
-msgstr "検索範囲を拡大しました"
-
-#: templates/themes/modern/components/nyaa_part.html:17
 #: templates/themes/modern/components/nyaa_sidebar.html:4
 msgid "Collection resources"
 msgstr "コレクションリソース"
-
-#: templates/themes/modern/components/nyaa_part.html:48
-msgid "Resources for episode "
-msgstr "エピソード"
-
-#: templates/themes/modern/components/nyaa_part.html:50
-msgid "resources"
-msgstr "件のリソース"
-
-#: templates/themes/modern/components/nyaa_part.html:79
-msgid "No related resources found on Nyaa"
-msgstr "Nyaaに関連リソースが見つかりません"
 
 #: templates/themes/modern/components/nyaa_sidebar.html:7
 msgid "Nyaa"
@@ -1224,15 +1202,15 @@ msgstr "動画タイトルをファイル名にする"
 msgid "Retry"
 msgstr "再試行"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr ""
 
@@ -1346,3 +1324,18 @@ msgstr ""
 
 #~ msgid "Request Bilibili's translated titles on the homepage feed"
 #~ msgstr ""
+
+#~ msgid "Nyaa resources"
+#~ msgstr "Nyaaリソース"
+
+#~ msgid "Expanded search scope"
+#~ msgstr "検索範囲を拡大しました"
+
+#~ msgid "Resources for episode "
+#~ msgstr "エピソード"
+
+#~ msgid "resources"
+#~ msgstr "件のリソース"
+
+#~ msgid "No related resources found on Nyaa"
+#~ msgstr "Nyaaに関連リソースが見つかりません"

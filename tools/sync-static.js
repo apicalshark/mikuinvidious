@@ -26,15 +26,12 @@ const NM = path.join(ROOT, "node_modules");
 const MANIFEST = [
   { pkg: "hls.js", src: "hls.js/dist/hls.min.js", dest: "vjs/hls.min.js", map: "hls.min.js.map" },
   { pkg: "mpegts.js", src: "mpegts.js/dist/mpegts.js", dest: "vjs/mpegts.js", map: "mpegts.js.map" },
-  { pkg: "hls-video-element", src: "hls-video-element/dist/hls-video-element.js", dest: "vjs/hls-video-element.js" },
   { pkg: "opencc-js", src: "opencc-js/dist/umd/full.js", dest: "opencc-js/opencc.js" },
   // dashjs v5 ships legacy (UMD global `dashjs`, used by player.js) and
   // modern (ESM) builds; plain <script> tags need the legacy UMD bundle.
   { pkg: "dashjs", src: "dashjs/dist/legacy/umd/dash.all.min.js", dest: "vjs/dash.min.js", map: "dash.all.min.js.map" },
   { pkg: "dashjs", src: "dashjs/dist/legacy/umd/dash.all.min.js.LICENSE.txt", dest: "vjs/dash.all.min.js.LICENSE.txt" },
   { pkg: "danmaku", src: "danmaku/dist/danmaku.min.js", dest: "danmakujs/danmaku.min.js" },
-  { pkg: "danmaku", src: "danmaku/dist/danmaku.dom.min.js", dest: "danmakujs/danmaku.dom.min.js" },
-  { pkg: "danmaku", src: "danmaku/dist/danmaku.canvas.min.js", dest: "danmakujs/danmaku.canvas.min.js" },
 ];
 
 function pkgVersion(pkg) {

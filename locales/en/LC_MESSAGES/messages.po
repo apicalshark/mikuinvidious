@@ -861,29 +861,8 @@ msgstr ""
 msgid "Comments are closed by the uploader."
 msgstr ""
 
-#: templates/themes/modern/components/nyaa_part.html:6
-msgid "Nyaa resources"
-msgstr ""
-
-#: templates/themes/modern/components/nyaa_part.html:8
-msgid "Expanded search scope"
-msgstr ""
-
-#: templates/themes/modern/components/nyaa_part.html:17
 #: templates/themes/modern/components/nyaa_sidebar.html:4
 msgid "Collection resources"
-msgstr ""
-
-#: templates/themes/modern/components/nyaa_part.html:48
-msgid "Resources for episode "
-msgstr ""
-
-#: templates/themes/modern/components/nyaa_part.html:50
-msgid "resources"
-msgstr ""
-
-#: templates/themes/modern/components/nyaa_part.html:77
-msgid "No related resources found on Nyaa"
 msgstr ""
 
 #: templates/themes/modern/components/nyaa_sidebar.html:8
