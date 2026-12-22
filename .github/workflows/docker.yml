@@ -3,7 +3,7 @@ name: Build and push Docker image
 on:
   push:
     tags:
-      - "v*"
+      - "v[0-9]*"
   pull_request:
     paths:
       - "Dockerfile"
@@ -162,7 +162,7 @@ jobs:
           tags: |
             type=ref,event=tag
             type=semver,pattern={{version}},enable=${{ !contains(github.ref_name, '-') }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+            type=match,pattern=^v(\d+\.\d+)\.\d+(?:\.\d+)?$,group=1,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
             type=sha,prefix=
             type=raw,value=latest,enable=${{ (github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-')) || inputs.push_latest == true }}
 
