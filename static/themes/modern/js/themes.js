@@ -446,6 +446,13 @@ function initPreferences() {
       const isDef = !seed || (window.M3Theme && window.M3Theme.isDefault(seed));
       swatches.forEach((sw) => {
         const swSeed = sw.dataset.seed;
+        const checkmark = sw.querySelector(".ion-md-checkmark");
+        if (checkmark && swSeed && window.M3Theme.getContrastingInk && window.M3Theme.hexToRgb) {
+          checkmark.style.color = window.M3Theme.getContrastingInk(
+            window.M3Theme.hexToRgb(swSeed),
+            3
+          );
+        }
         const match = isDef
           ? window.M3Theme && window.M3Theme.isDefault(swSeed)
           : swSeed.toLowerCase() === seed.toLowerCase();
