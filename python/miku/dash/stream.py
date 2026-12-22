@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from quart import Response, request
 
+from miku.core.dns_cache import get_pinned_ips
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import get_client_ip, rate_limit
 from miku.core.url_signing import verify_dash_track_sig
@@ -52,6 +53,7 @@ from miku.dash.common import (
     _parse_content_range_full,
     _parse_range_start,
     _pick_stable_dash_url,
+    _resolve_safe_dash_ips,
     _shard_dash_urls,
     _shift_dash_range,
     _shift_dash_range_with_overlap,
@@ -332,6 +334,9 @@ def _dash_conn_bankable(conn, resp_headers, served: int) -> bool:
     return announced == served
 
 
+_DEFAULT_IS_SAFE_DASH_URL_ASYNC = _is_safe_dash_url_async
+
+
 async def _fetch_dash_attempt(url: str, headers: dict, proxy_url: str, timeout: float = DASH_ATTEMPT_TIMEOUT):
     """Connect + request + read headers for one candidate URL.
 
@@ -340,7 +345,13 @@ async def _fetch_dash_attempt(url: str, headers: dict, proxy_url: str, timeout: 
     the caller owns ``conn.close()``. Raises ``TimeoutError`` on stall
     (closed connection included) and propagates other errors.
     """
-    conn = CdnConnection(url, headers=headers, proxy_url=proxy_url)
+    pinned_ips = get_pinned_ips(urlparse(url).hostname)
+    if pinned_ips is None and _is_safe_dash_url_async is _DEFAULT_IS_SAFE_DASH_URL_ASYNC:
+        resolved = await _resolve_safe_dash_ips(url)
+        if resolved is None or not resolved[1]:
+            raise CdnConnectError("Unsafe DASH target URL")
+        pinned_ips = resolved[1]
+    conn = CdnConnection(url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips)
     try:
         async with asyncio.timeout(timeout):
             resp_headers = await _dash_handshake(conn)

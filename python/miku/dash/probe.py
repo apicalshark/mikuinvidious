@@ -9,6 +9,7 @@ import time
 from collections.abc import Sequence
 from urllib.parse import urlparse, urlunparse
 
+from miku.core.dns_cache import pinned_dns_context
 from miku.dash.common import (
     _DASH_CDN_PRESETS,
     _build_dash_cdn_headers,
@@ -24,6 +25,7 @@ from miku.dash.common import (
     _note_mirror_bad,
     _note_mirror_calibrated,
     _note_mirror_ok,
+    _resolve_safe_dash_ips,
 )
 from miku.dash.fetch import _playurl_url_expiry
 from miku.media.stream import CdnConnectError, CdnConnection, CdnProtocolError, CdnTimeoutError
@@ -141,6 +143,18 @@ def _pick_extra_probe_urls(
     return picked
 
 
+_DEFAULT_IS_SAFE_DASH_URL_ASYNC = _is_safe_dash_url_async
+
+
+async def _resolve_probe_url_ips(url: str) -> tuple[bool, str | None, tuple[str, ...] | None]:
+    if _is_safe_dash_url_async is _DEFAULT_IS_SAFE_DASH_URL_ASYNC:
+        resolved = await _resolve_safe_dash_ips(url)
+        if resolved is None:
+            return False, None, None
+        return True, resolved[0], resolved[1]
+    return bool(await _is_safe_dash_url_async(url)), None, None
+
+
 async def _probe_single_url(
     host: str,
     probe_url: str,
@@ -150,7 +164,10 @@ async def _probe_single_url(
     timeout: float,
     sem: asyncio.Semaphore,
 ) -> tuple[str, dict]:
-    if _is_dead_dash_url(probe_url) or not await _is_safe_dash_url_async(probe_url):
+    if _is_dead_dash_url(probe_url):
+        return host, {"skipped": True}
+    ok, pinned_host, pinned_ips = await _resolve_probe_url_ips(probe_url)
+    if not ok:
         return host, {"skipped": True}
 
     host_headers = dict(base_headers)
@@ -164,13 +181,14 @@ async def _probe_single_url(
         conn = None
         t0 = time.monotonic()
         try:
-            conn = CdnConnection(
-                probe_url,
-                headers=host_headers,
-                proxy_url=proxy_url,
-                connect_timeout=timeout,
-                read_timeout=timeout,
-            )
+            with pinned_dns_context(pinned_host, pinned_ips):
+                conn = CdnConnection(
+                    probe_url,
+                    headers=host_headers,
+                    proxy_url=proxy_url,
+                    connect_timeout=timeout,
+                    read_timeout=timeout,
+                )
             async with asyncio.timeout(timeout):
                 await conn.connect()
                 await conn.send_request()
