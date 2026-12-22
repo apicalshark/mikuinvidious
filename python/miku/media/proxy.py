@@ -20,7 +20,7 @@ from quart import Blueprint, Response, has_request_context, request
 
 from miku import state as shared
 from miku.api.live import ScreenResolution
-from miku.core.dns_cache import is_safe_public_url
+from miku.core.dns_cache import is_allowed_url_host, is_safe_public_url
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
@@ -810,6 +810,9 @@ async def _run_singleflight_fetch(url: str, state: _LoopImageState) -> _ImageRes
             neg_expires_at=neg.neg_expires_at,
         )
 
+    if not await is_safe_proxy_url(url):
+        return _ImageResult(403, b"Forbidden", "text/plain; charset=utf-8")
+
     headers = get_common_headers(appconf["bili"]).copy()
     client = await Network.get_image_client()
     parsed = urlparse(url)
@@ -882,7 +885,7 @@ def _verify_pic_request_url(req_path: str) -> str | None:
 
 
 async def _serve_verified_pic(url: str):
-    if not await is_safe_proxy_url(url):
+    if is_allowed_url_host(url, _ALLOWED_PROXY_DOMAINS) is None:
         return Response("Forbidden", status=403)
 
     # 1. Check local disk cache (fast path, bypasses semaphore and network)
