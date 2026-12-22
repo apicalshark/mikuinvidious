@@ -224,8 +224,11 @@ class FragmentReuseTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         self.server = await _Server().start()
+        self._safe_patch = patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True))
+        self._safe_patch.start()
 
     async def asyncTearDown(self):
+        self._safe_patch.stop()
         await self.server.close()
 
     async def test_second_fragment_reuses_the_banked_socket(self):

@@ -230,3 +230,223 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(resp.status_code, 502)
         self.assertTrue(conn.closed)
+
+    async def test_proxy_live_hls_blocks_non_media_content_types(self):
+        seg_url = "https://tenant.akamaized.net/live-bvc/525756/seg1.m4s"
+        signed = sign_live_hls_url(seg_url)
+        client = app.test_client()
+
+        for status_code in (200, 404, 410):
+            for bad_ct in (
+                "text/html; charset=utf-8",
+                "application/xhtml+xml",
+                "image/svg+xml",
+                "application/javascript",
+            ):
+                with self.subTest(status_code=status_code, bad_ct=bad_ct):
+                    conn = _FakeCdnConn([b"<script>alert(1)</script>"])
+                    rh = SimpleNamespace(
+                        status_code=status_code,
+                        headers={"content-type": bad_ct, "content-length": "25"},
+                    )
+                    with (
+                        patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                        patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+                        patch(
+                            "miku.media.proxy._connect_hls_with_failover",
+                            new=AsyncMock(return_value=(conn, rh, seg_url, None)),
+                        ),
+                    ):
+                        resp = await client.get(signed)
+                        await resp.get_data()
+
+                    self.assertEqual(resp.status_code, status_code)
+                    self.assertEqual(resp.headers.get("Content-Type"), "application/octet-stream")
+                    self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                    self.assertTrue(conn.closed)
+
+    async def test_proxy_live_hls_preserves_allowlisted_media_types_and_infers_on_200_206(self):
+        client = app.test_client()
+        cases = [
+            (
+                "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s",
+                200,
+                {"content-type": 'video/mp4; codecs="avc1"'},
+                "video/mp4",
+            ),
+            (
+                "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.ts",
+                200,
+                {"content-type": "video/mp2t"},
+                "video/mp2t",
+            ),
+            (
+                "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.ts",
+                206,
+                {},
+                "video/mp2t",
+            ),
+            (
+                "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s",
+                200,
+                {"Content-Type": "VIDEO/MP4; charset=utf-8"},
+                "video/mp4",
+            ),
+            (
+                "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s",
+                404,
+                {},
+                "application/octet-stream",
+            ),
+        ]
+        for seg_url, status_code, headers, expected_ct in cases:
+            with self.subTest(seg_url=seg_url, status_code=status_code, headers=headers):
+                signed = sign_live_hls_url(seg_url)
+                conn = _FakeCdnConn([b"data"])
+                rh = SimpleNamespace(status_code=status_code, headers=headers)
+                with (
+                    patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                    patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+                    patch(
+                        "miku.media.proxy._connect_hls_with_failover",
+                        new=AsyncMock(return_value=(conn, rh, seg_url, None)),
+                    ),
+                ):
+                    resp = await client.get(signed)
+                    await resp.get_data()
+
+                self.assertEqual(resp.status_code, status_code)
+                self.assertEqual(resp.headers.get("Content-Type"), expected_ct)
+                self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                self.assertTrue(conn.closed)
+
+    async def test_proxy_video_blocks_non_media_content_types(self):
+        vod_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1"
+        client = app.test_client()
+
+        for status_code in (200, 404):
+            for bad_ct in (
+                "text/html; charset=utf-8",
+                "application/xhtml+xml",
+                "image/svg+xml",
+                "application/javascript",
+            ):
+                with self.subTest(status_code=status_code, bad_ct=bad_ct):
+                    conn = _FakeCdnConn([b"<script>alert(1)</script>"])
+                    rh = SimpleNamespace(
+                        status_code=status_code,
+                        headers={"content-type": bad_ct, "content-length": "25"},
+                    )
+                    with (
+                        patch("miku.media.proxy.appredis.get", new=AsyncMock(return_value=vod_url)),
+                        patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                        patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+                        patch("miku.media.proxy._establish_cdn_connection", new=AsyncMock(return_value=(conn, rh))),
+                    ):
+                        resp = await client.get("/proxy/video/BV1xx411c7mD_1_64")
+                        await resp.get_data()
+
+                    self.assertEqual(resp.status_code, status_code)
+                    self.assertEqual(resp.headers.get("Content-Type"), "application/octet-stream")
+                    self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                    self.assertTrue(conn.closed)
+
+    async def test_proxy_video_preserves_allowlisted_media_types_and_infers_on_200_206(self):
+        client = app.test_client()
+        cases = [
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1",
+                200,
+                {"content-type": "video/mp4"},
+                "video/mp4",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.m4s?e=1",
+                200,
+                {"content-type": "audio/mp4"},
+                "audio/mp4",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.flv?e=1",
+                200,
+                {"content-type": "video/x-flv"},
+                "video/x-flv",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.flv?e=1",
+                206,
+                {"content-type": "application/octet-stream"},
+                "video/x-flv",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1",
+                200,
+                {"Content-Type": "VIDEO/MP4; charset=utf-8"},
+                "video/mp4",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.flac?e=1",
+                200,
+                {"content-type": "audio/flac"},
+                "audio/flac",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.flac?e=1",
+                200,
+                {"content-type": "audio/x-flac"},
+                "audio/x-flac",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.m4a?e=1",
+                200,
+                {"content-type": "audio/x-m4a"},
+                "audio/x-m4a",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.m4a?e=1",
+                200,
+                {},
+                "audio/mp4",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.m4a?e=1",
+                206,
+                {"content-type": "application/octet-stream"},
+                "audio/mp4",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.flac?e=1",
+                200,
+                {},
+                "audio/flac",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.flac?e=1",
+                206,
+                {"content-type": "application/octet-stream"},
+                "audio/flac",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1",
+                404,
+                {},
+                "application/octet-stream",
+            ),
+        ]
+        for vod_url, status_code, headers, expected_ct in cases:
+            with self.subTest(vod_url=vod_url, status_code=status_code, headers=headers):
+                conn = _FakeCdnConn([b"data"])
+                rh = SimpleNamespace(status_code=status_code, headers=headers)
+                with (
+                    patch("miku.media.proxy.appredis.get", new=AsyncMock(return_value=vod_url)),
+                    patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                    patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+                    patch("miku.media.proxy._establish_cdn_connection", new=AsyncMock(return_value=(conn, rh))),
+                ):
+                    resp = await client.get("/proxy/video/BV1xx411c7mD_1_64")
+                    await resp.get_data()
+
+                self.assertEqual(resp.status_code, status_code)
+                self.assertEqual(resp.headers.get("Content-Type"), expected_ct)
+                self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                self.assertTrue(conn.closed)
