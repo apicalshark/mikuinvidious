@@ -114,6 +114,48 @@ def _audio_output_meta(track: dict) -> tuple[bool, str, str, str, int, int]:
     return is_flac, ext, mime, codec_label, a_qn, a_cid
 
 
+async def _refresh_track_urls(
+    vid: str,
+    idx: int,
+    media_type: str,
+    qn: int,
+    cid: int,
+    max_qn: int,
+    job_id: str | None = None,
+):
+    """Fresh-playurl mirrors for the *same* track (byte-identical content).
+
+    Returns a safety-checked candidate list, or None. A refreshed
+    response that no longer carries this exact track id is declined:
+    switching qualities mid-file would corrupt the download.
+    """
+    fresh = await _refresh_dash_data(vid, idx)
+    if not has_valid_dash_tracks(fresh):
+        return None
+    track = _lookup_track(fresh, media_type, qn, cid)
+    if track is None:
+        if media_type == "audio":
+            track = _pick_audio_track(fresh, audio_qn=qn, audio_cid=cid)
+        else:
+            track = _pick_download_tracks(fresh, max_qn, video_cid=cid)[0]
+    if track is None:
+        return None
+    try:
+        if int(track.get("id") or -1) != qn or int(track.get("codecid") or 0) != cid:
+            if job_id is not None:
+                print(
+                    f"[DashProxy] job {job_id} refresh changed track id "
+                    f"(want {qn}/{cid}, got {track.get('id')}/{track.get('codecid')}), declining"
+                )
+            return None
+    except TypeError, ValueError:
+        return None
+    urls = _dash_candidate_urls(track)
+    checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in urls))
+    urls = [u for u, ok in zip(urls, checks, strict=False) if ok]
+    return urls or None
+
+
 @dash_proxy_bp.route("/proxy/download/<vid>/<int:idx>/<int:qual>")
 @rate_limit(**RATE_LIMITS["strict"], key_func=ip_family_key("dash_download"))
 async def proxy_download(vid, idx, qual):
@@ -221,33 +263,11 @@ async def proxy_download(vid, idx, qual):
         except TypeError, ValueError:
             v_cid_picked = 0
 
-        async def _refresh_legacy_track_urls(media_type: str, qn: int, cid: int):
-            fresh = await _refresh_dash_data(vid, idx)
-            if not has_valid_dash_tracks(fresh):
-                return None
-            track = _lookup_track(fresh, media_type, qn, cid)
-            if track is None:
-                if media_type == "audio":
-                    track = _pick_audio_track(fresh, audio_qn=qn, audio_cid=cid)
-                else:
-                    track = _pick_download_tracks(fresh, max_qn, video_cid=cid)[0]
-            if track is None:
-                return None
-            try:
-                if int(track.get("id") or -1) != qn or int(track.get("codecid") or 0) != cid:
-                    return None
-            except TypeError, ValueError:
-                return None
-            urls = _dash_candidate_urls(track)
-            checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in urls))
-            urls = [u for u, ok in zip(urls, checks, strict=False) if ok]
-            return urls or None
-
         async def _refresh_legacy_video_urls():
-            return await _refresh_legacy_track_urls("video", v_qn, v_cid_picked)
+            return await _refresh_track_urls(vid, idx, "video", v_qn, v_cid_picked, max_qn)
 
         async def _refresh_legacy_audio_urls():
-            return await _refresh_legacy_track_urls("audio", a_qn, a_cid)
+            return await _refresh_track_urls(vid, idx, "audio", a_qn, a_cid, max_qn)
 
         async with _job_slots:
             if mode == "audio":
@@ -750,6 +770,53 @@ async def _peek_content_length(
     return 0
 
 
+async def _download_job_track(
+    job: _DownloadJob,
+    urls: list[str],
+    headers: dict,
+    proxy_url: str | None,
+    dest_path: str,
+    expected_size: int,
+    label: str,
+    refresh_cb,
+) -> int:
+    return await _download_track_file(
+        urls,
+        headers,
+        proxy_url,
+        dest_path,
+        expected_size,
+        f"{job.vid}:{job.idx} {label}",
+        progress_cb=job.add_progress,
+        cancel_event=job.cancel_event,
+        note_cb=job.set_note,
+        rewind_cb=job.rewind_progress,
+        refresh_cb=refresh_cb,
+    )
+
+
+def _check_job_download_results(job: _DownloadJob, *results: tuple[int, str]):
+    if any(n == _DOWNLOAD_CANCELLED for n, _ in results):
+        raise _JobCancelled()
+    job.throw_if_cancelled()
+    for n, label in results:
+        if n < 0:
+            raise RuntimeError(f"{label} download failed")
+
+
+async def _mux_and_cleanup_job(job: _DownloadJob, mux_cb, *temp_paths: str):
+    job.state = "muxing"
+    job.set_note(None)
+    job.speed_bps = 0.0
+    job.touch()
+    await mux_cb()
+    for p in temp_paths:
+        try:
+            await asyncio.to_thread(os.remove, p)
+        except Exception:
+            pass
+
+
 async def _run_dash_job(job: _DownloadJob, dash_data: dict):
     """Download video + audio tracks, audio-only, or video-only, then ffmpeg remux."""
     max_qn = min(job.qual, _FREE_DOWNLOAD_MAX_QN) if job.qual > 0 else _FREE_DOWNLOAD_MAX_QN
@@ -898,102 +965,28 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
     except TypeError, ValueError:
         v_cid = 0
 
-    async def _refresh_job_track_urls(media_type: str, qn: int, cid: int):
-        """Fresh-playurl mirrors for the *same* track (byte-identical content).
-
-        Returns a safety-checked candidate list, or None. A refreshed
-        response that no longer carries this exact track id is declined:
-        switching qualities mid-file would corrupt the download.
-        """
-        fresh = await _refresh_dash_data(job.vid, job.idx)
-        if not has_valid_dash_tracks(fresh):
-            return None
-        track = _lookup_track(fresh, media_type, qn, cid)
-        if track is None:
-            if media_type == "audio":
-                track = _pick_audio_track(fresh, audio_qn=qn, audio_cid=cid)
-            else:
-                track = _pick_download_tracks(fresh, max_qn, video_cid=cid)[0]
-        if track is None:
-            return None
-        try:
-            if int(track.get("id") or -1) != qn or int(track.get("codecid") or 0) != cid:
-                print(
-                    f"[DashProxy] job {job.job_id} refresh changed track id "
-                    f"(want {qn}/{cid}, got {track.get('id')}/{track.get('codecid')}), declining"
-                )
-                return None
-        except TypeError, ValueError:
-            return None
-        urls = _dash_candidate_urls(track)
-        checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in urls))
-        urls = [u for u, ok in zip(urls, checks, strict=False) if ok]
-        return urls or None
-
     async def _refresh_video_urls():
-        return await _refresh_job_track_urls("video", v_qn, v_cid)
+        return await _refresh_track_urls(job.vid, job.idx, "video", v_qn, v_cid, max_qn, job_id=job.job_id)
 
     async def _refresh_audio_urls():
-        return await _refresh_job_track_urls("audio", a_qn, a_cid)
+        return await _refresh_track_urls(job.vid, job.idx, "audio", a_qn, a_cid, max_qn, job_id=job.job_id)
 
     if job.mode == "audio":
-        an = await _download_track_file(
-            aurls,
-            headers,
-            proxy_url,
+        an = await _download_job_track(job, aurls, headers, proxy_url, apath, asize, "audio", _refresh_audio_urls)
+        _check_job_download_results(job, (an, "audio track"))
+        await _mux_and_cleanup_job(
+            job,
+            lambda: _remux_audio_track(apath, outpath, is_flac=is_flac, job=job),
             apath,
-            asize,
-            f"{job.vid}:{job.idx} audio",
-            progress_cb=job.add_progress,
-            cancel_event=job.cancel_event,
-            note_cb=job.set_note,
-            rewind_cb=job.rewind_progress,
-            refresh_cb=_refresh_audio_urls,
         )
-        if an == _DOWNLOAD_CANCELLED:
-            raise _JobCancelled()
-        job.throw_if_cancelled()
-        if an < 0:
-            raise RuntimeError("audio track download failed")
-
-        job.state = "muxing"
-        job.set_note(None)
-        job.speed_bps = 0.0
-        job.touch()
-        await _remux_audio_track(apath, outpath, is_flac=is_flac, job=job)
-        try:
-            await asyncio.to_thread(os.remove, apath)
-        except Exception:
-            pass
     elif job.mode == "video_only":
-        vn = await _download_track_file(
-            vurls,
-            headers,
-            proxy_url,
+        vn = await _download_job_track(job, vurls, headers, proxy_url, vpath, vsize, "video", _refresh_video_urls)
+        _check_job_download_results(job, (vn, "video track"))
+        await _mux_and_cleanup_job(
+            job,
+            lambda: _remux_video_track(vpath, outpath, job=job),
             vpath,
-            vsize,
-            f"{job.vid}:{job.idx} video",
-            progress_cb=job.add_progress,
-            cancel_event=job.cancel_event,
-            note_cb=job.set_note,
-            rewind_cb=job.rewind_progress,
-            refresh_cb=_refresh_video_urls,
         )
-        if vn == _DOWNLOAD_CANCELLED:
-            raise _JobCancelled()
-        job.throw_if_cancelled()
-        if vn < 0:
-            raise RuntimeError("video track download failed")
-
-        job.state = "muxing"
-        job.set_note(None)
-        job.speed_bps = 0.0
-        job.touch()
-        await _remux_video_track(vpath, outpath, job=job)
-        try:
-            await asyncio.to_thread(os.remove, vpath)
-        except Exception:
-            pass
     else:
         # Video + audio fetch concurrently (like dash.js's two adaptation sets):
         # independent files, shared progress/cancel accounting. All shared-state
@@ -1001,51 +994,16 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
         # interleave mid-update on the single event loop. Callees never raise
         # (they return byte counts / _DOWNLOAD_CANCELLED), so gather is safe.
         vn, an = await asyncio.gather(
-            _download_track_file(
-                vurls,
-                headers,
-                proxy_url,
-                vpath,
-                vsize,
-                f"{job.vid}:{job.idx} video",
-                progress_cb=job.add_progress,
-                cancel_event=job.cancel_event,
-                note_cb=job.set_note,
-                rewind_cb=job.rewind_progress,
-                refresh_cb=_refresh_video_urls,
-            ),
-            _download_track_file(
-                aurls,
-                headers,
-                proxy_url,
-                apath,
-                asize,
-                f"{job.vid}:{job.idx} audio",
-                progress_cb=job.add_progress,
-                cancel_event=job.cancel_event,
-                note_cb=job.set_note,
-                rewind_cb=job.rewind_progress,
-                refresh_cb=_refresh_audio_urls,
-            ),
+            _download_job_track(job, vurls, headers, proxy_url, vpath, vsize, "video", _refresh_video_urls),
+            _download_job_track(job, aurls, headers, proxy_url, apath, asize, "audio", _refresh_audio_urls),
         )
-        if vn == _DOWNLOAD_CANCELLED or an == _DOWNLOAD_CANCELLED:
-            raise _JobCancelled()
-        job.throw_if_cancelled()
-        if vn < 0:
-            raise RuntimeError("video track download failed")
-        if an < 0:
-            raise RuntimeError("audio track download failed")
-
-        job.state = "muxing"
-        job.set_note(None)
-        job.speed_bps = 0.0
-        job.touch()
-        await _mux_tracks(vpath, apath, outpath, is_mkv=is_flac, job=job)
-        for p in (vpath, apath):
-            try:
-                await asyncio.to_thread(os.remove, p)
-            except Exception:
-                pass
+        _check_job_download_results(job, (vn, "video track"), (an, "audio track"))
+        await _mux_and_cleanup_job(
+            job,
+            lambda: _mux_tracks(vpath, apath, outpath, is_mkv=is_flac, job=job),
+            vpath,
+            apath,
+        )
 
 
 async def _run_durl_job(job: _DownloadJob):

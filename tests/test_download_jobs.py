@@ -1054,6 +1054,310 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         finally:
             download_job._remove_job_tmpdir(job)
 
+    async def test_refresh_track_urls_identity_mismatch_and_non_integer_guards(self):
+        mismatch_id_dash = {
+            "dash": {
+                "video": [
+                    {
+                        "id": 64,
+                        "codecid": 7,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v64.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+                "audio": [],
+            }
+        }
+        mismatch_cid_dash = {
+            "dash": {
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 12,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v80_hevc.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+                "audio": [],
+            }
+        }
+        bad_id_dash = {
+            "dash": {
+                "video": [
+                    {
+                        "id": "not-an-int",
+                        "codecid": 7,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v_bad.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+                "audio": [],
+            }
+        }
+        bad_cid_dash = {
+            "dash": {
+                "audio": [
+                    {
+                        "id": 30280,
+                        "codecid": object(),
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/a_bad.m4s",
+                    }
+                ],
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v80.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+            }
+        }
+
+        with (
+            patch.object(download_job, "_refresh_dash_data", AsyncMock(return_value=mismatch_id_dash)),
+            patch("builtins.print") as print_mock,
+        ):
+            res = await download_job._refresh_track_urls("BV1xx411c7mD", 0, "video", 80, 7, 80)
+        self.assertIsNone(res)
+        print_mock.assert_not_called()
+
+        with (
+            patch.object(download_job, "_refresh_dash_data", AsyncMock(return_value=mismatch_cid_dash)),
+            patch("builtins.print") as print_mock,
+        ):
+            res = await download_job._refresh_track_urls("BV1xx411c7mD", 0, "video", 80, 7, 80, job_id="job-42")
+        self.assertIsNone(res)
+        print_mock.assert_called_once()
+        self.assertIn("job-42", print_mock.call_args.args[0])
+
+        with (
+            patch.object(download_job, "_refresh_dash_data", AsyncMock(return_value=bad_id_dash)),
+            patch.object(download_job, "_lookup_track", return_value=bad_id_dash["dash"]["video"][0]),
+        ):
+            self.assertIsNone(await download_job._refresh_track_urls("BV1xx411c7mD", 0, "video", 80, 7, 80))
+
+        with (
+            patch.object(download_job, "_refresh_dash_data", AsyncMock(return_value=bad_cid_dash)),
+            patch.object(download_job, "_lookup_track", return_value=None),
+            patch.object(download_job, "_pick_audio_track", return_value=bad_cid_dash["dash"]["audio"][0]),
+        ):
+            self.assertIsNone(await download_job._refresh_track_urls("BV1xx411c7mD", 0, "audio", 30280, 0, 80))
+
+    async def test_refresh_track_urls_filters_unsafe_ssrf_urls(self):
+        dash_data = {
+            "dash": {
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v_safe.m4s",
+                        "backupUrl": [
+                            "http://127.0.0.1/internal.m4s",
+                            "https://upos-sz-mirrorhw.bilivideo.com/v_safe2.m4s",
+                        ],
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+                "audio": [],
+            }
+        }
+
+        async def fake_ssrf_check(url: str) -> bool:
+            return "127.0.0.1" not in url
+
+        with (
+            patch.object(download_job, "_refresh_dash_data", AsyncMock(return_value=dash_data)),
+            patch.object(download_job, "_is_safe_dash_url_async", side_effect=fake_ssrf_check),
+        ):
+            urls = await download_job._refresh_track_urls("BV1xx411c7mD", 0, "video", 80, 7, 80)
+        self.assertIsNotNone(urls)
+        self.assertTrue(all("127.0.0.1" not in u for u in urls))
+        self.assertTrue(any(u.endswith("/v_safe.m4s") for u in urls))
+
+        with (
+            patch.object(download_job, "_refresh_dash_data", AsyncMock(return_value=dash_data)),
+            patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=False)),
+        ):
+            self.assertIsNone(await download_job._refresh_track_urls("BV1xx411c7mD", 0, "video", 80, 7, 80))
+
+    async def test_run_dash_job_cancellation_across_all_modes(self):
+        dash_data = {
+            "dash": {
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "height": 1080,
+                        "codecs": "avc1.640032",
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+                "audio": [
+                    {
+                        "id": 30280,
+                        "codecid": 0,
+                        "bandwidth": 192000,
+                        "codecs": "mp4a.40.2",
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/a.m4s",
+                    }
+                ],
+            }
+        }
+
+        async def assert_cancel_event_stops_before_mux(mode: str):
+            job = download_job._DownloadJob("BV1xx411c7mD", 0, 80, mode=mode)
+
+            async def cancel_during_download(*args, **kwargs):
+                job.cancel_event.set()
+                return 128
+
+            try:
+                with (
+                    patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                    patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                    patch.object(download_job, "_peek_content_length", AsyncMock(return_value=128)),
+                    patch.object(download_job, "_download_track_file", side_effect=cancel_during_download),
+                    patch.object(download_job, "_remux_audio_track", AsyncMock()) as remux_a,
+                    patch.object(download_job, "_remux_video_track", AsyncMock()) as remux_v,
+                    patch.object(download_job, "_mux_tracks", AsyncMock()) as mux_va,
+                ):
+                    with self.assertRaises(download_job._JobCancelled):
+                        await download_job._run_dash_job(job, dash_data)
+                remux_a.assert_not_awaited()
+                remux_v.assert_not_awaited()
+                mux_va.assert_not_awaited()
+            finally:
+                download_job._remove_job_tmpdir(job)
+
+        for mode in ("audio", "video_only", "video"):
+            with self.subTest(mode=mode, case="download_cancelled_sentinel"):
+                job = download_job._DownloadJob("BV1xx411c7mD", 0, 80, mode=mode)
+                throw_spy = MagicMock(wraps=job.throw_if_cancelled)
+                job.throw_if_cancelled = throw_spy
+                try:
+                    with (
+                        patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                        patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                        patch.object(download_job, "_peek_content_length", AsyncMock(return_value=128)),
+                        patch.object(
+                            download_job,
+                            "_download_track_file",
+                            AsyncMock(return_value=download_job._DOWNLOAD_CANCELLED),
+                        ),
+                    ):
+                        with self.assertRaises(download_job._JobCancelled):
+                            await download_job._run_dash_job(job, dash_data)
+                    self.assertFalse(job.cancel_event.is_set())
+                finally:
+                    download_job._remove_job_tmpdir(job)
+
+            with self.subTest(mode=mode, case="cancel_event_set_during_download"):
+                await assert_cancel_event_stops_before_mux(mode)
+
+    async def test_run_dash_job_muxing_transitions_and_temp_cleanup_across_all_modes(self):
+        dash_data = {
+            "dash": {
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "height": 1080,
+                        "codecs": "avc1.640032",
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+                "audio": [
+                    {
+                        "id": 30280,
+                        "codecid": 0,
+                        "bandwidth": 192000,
+                        "codecs": "mp4a.40.2",
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/a.m4s",
+                    }
+                ],
+            }
+        }
+
+        async def run_mode_check(mode: str, expected_files: tuple[str, ...]):
+            job = download_job._DownloadJob("BV1xx411c7mD", 0, 80, mode=mode)
+            captured_kwargs = []
+            mux_observations = {}
+
+            async def fake_download(urls, headers, proxy_url, dest_path, expected_size, label, **kwargs):
+                captured_kwargs.append(kwargs)
+                job.set_note("retrying mirror")
+                job.speed_bps = 98765.0
+                job.updated_at = 1.0
+                with open(dest_path, "wb") as f:
+                    f.write(b"track-bytes")
+                return 11
+
+            async def fake_mux(*args, **kwargs):
+                mux_observations["state"] = job.state
+                mux_observations["note"] = job.status_note
+                mux_observations["speed_bps"] = job.speed_bps
+                mux_observations["updated_at"] = job.updated_at
+                mux_observations["files_present"] = [
+                    os.path.exists(os.path.join(job.tmpdir, name)) for name in expected_files
+                ]
+
+            try:
+                with (
+                    patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                    patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                    patch.object(download_job, "_peek_content_length", AsyncMock(return_value=11)),
+                    patch.object(download_job, "_download_track_file", side_effect=fake_download),
+                    patch.object(download_job, "_remux_audio_track", side_effect=fake_mux),
+                    patch.object(download_job, "_remux_video_track", side_effect=fake_mux),
+                    patch.object(download_job, "_mux_tracks", side_effect=fake_mux),
+                ):
+                    await download_job._run_dash_job(job, dash_data)
+
+                self.assertEqual(len(captured_kwargs), len(expected_files))
+                for kw in captured_kwargs:
+                    self.assertEqual(kw["progress_cb"], job.add_progress)
+                    self.assertIs(kw["cancel_event"], job.cancel_event)
+                    self.assertEqual(kw["note_cb"], job.set_note)
+                    self.assertEqual(kw["rewind_cb"], job.rewind_progress)
+                    self.assertIsNotNone(kw["refresh_cb"])
+
+                self.assertEqual(mux_observations["state"], "muxing")
+                self.assertIsNone(mux_observations["note"])
+                self.assertEqual(mux_observations["speed_bps"], 0.0)
+                self.assertGreater(mux_observations["updated_at"], 1.0)
+                self.assertEqual(mux_observations["files_present"], [True] * len(expected_files))
+
+                for name in expected_files:
+                    self.assertFalse(os.path.exists(os.path.join(job.tmpdir, name)))
+            finally:
+                download_job._remove_job_tmpdir(job)
+
+        for mode, expected_files in (
+            ("audio", ("audio.m4s",)),
+            ("video_only", ("video.m4s",)),
+            ("video", ("video.m4s", "audio.m4s")),
+        ):
+            with self.subTest(mode=mode):
+                await run_mode_check(mode, expected_files)
+
+        job_err = download_job._DownloadJob("BV1xx411c7mD", 0, 80, mode="audio")
+        try:
+            with (
+                patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                patch.object(download_job, "_peek_content_length", AsyncMock(return_value=11)),
+                patch.object(download_job, "_download_track_file", AsyncMock(return_value=11)),
+                patch.object(download_job, "_remux_audio_track", AsyncMock()),
+                patch.object(download_job.os, "remove", side_effect=OSError("locked")),
+            ):
+                await download_job._run_dash_job(job_err, dash_data)
+            self.assertEqual(job_err.state, "muxing")
+        finally:
+            download_job._remove_job_tmpdir(job_err)
+
 
 class TestDownloadsAllowed(unittest.TestCase):
     def test_downloads_allowed_variants(self):
