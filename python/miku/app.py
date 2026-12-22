@@ -19,7 +19,7 @@ import miku.views as views  # noqa: F401
 from miku.api import exceptions
 from miku.core.config import downloads_allowed
 from miku.core.csrf import csrf_protect, inject_csrf_token
-from miku.core.rate_limit import RATE_LIMITS, add_rate_limit_headers, get_client_ip, rate_limit
+from miku.core.rate_limit import RATE_LIMITS, add_rate_limit_headers, get_client_ip, is_request_secure, rate_limit
 from miku.dash import dash_proxy_bp
 from miku.media.b23_resolver import resolve_b23_target
 from miku.media.proxy import proxy_bp
@@ -123,8 +123,9 @@ def inject_csp_nonce():
 async def set_lang_cookie(response):
     lang = getattr(g, "set_lang_cookie", None)
     if lang:
-        is_secure = request.is_secure or request.headers.get("X-Forwarded-Proto") == "https"
-        response.set_cookie("lang", lang, path="/", max_age=3600 * 24 * 30, samesite="Lax", secure=is_secure)
+        response.set_cookie(
+            "lang", lang, path="/", max_age=3600 * 24 * 30, samesite="Lax", secure=is_request_secure(request)
+        )
     return response
 
 
@@ -138,11 +139,7 @@ async def add_security_headers(response):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-    # L3: the app sits behind Caddy (plain HTTP app:8080), so
-    # request.is_secure is always false in production. Honor the
-    # X-Forwarded-Proto header like the lang cookie already does.
-    forwarded_proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
-    if request.is_secure or forwarded_proto == "https":
+    if is_request_secure(request):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
 
     # Skip CSP for AJAX/fragment requests (they have different nonces)
@@ -212,9 +209,7 @@ async def set_lang_api():
             clean_query = urlencode(q)
             redirect_to = urlunparse(parsed._replace(scheme="", netloc="", path=path, query=clean_query))
     resp = redirect(redirect_to)
-    forwarded = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
-    is_secure = request.is_secure or forwarded == "https"
-    resp.set_cookie("lang", lang, path="/", max_age=3600 * 24 * 30, samesite="Lax", secure=is_secure)
+    resp.set_cookie("lang", lang, path="/", max_age=3600 * 24 * 30, samesite="Lax", secure=is_request_secure(request))
     return resp
 
 

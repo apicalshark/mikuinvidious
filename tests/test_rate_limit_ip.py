@@ -10,12 +10,18 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import miku.core.rate_limit as rate_limit
+from miku.app import app
 from miku.core.config import get_default_config
+from miku.core.csrf import CSRF_TOKEN_KEY
 from werkzeug.datastructures import Headers
 
 
-def _req(remote_addr: str | None, headers: Headers | dict[str, str] | None = None):
-    return SimpleNamespace(remote_addr=remote_addr, headers=headers if headers is not None else {})
+def _req(remote_addr: str | None, headers: Headers | dict[str, str] | None = None, *, is_secure: bool = False):
+    return SimpleNamespace(
+        remote_addr=remote_addr,
+        headers=headers if headers is not None else {},
+        is_secure=is_secure,
+    )
 
 
 class TestRateLimitClientIP(unittest.TestCase):
@@ -88,6 +94,119 @@ class TestMappedTrustedNetworks(unittest.TestCase):
         self.assertEqual(
             tuple(map(str, nets)), ("10.0.0.5/32", "192.168.1.0/24", "0.0.0.0/0", "::/80", "::1/128", "127.0.0.0/8")
         )
+
+
+class TestIsRequestSecure(unittest.TestCase):
+    def test_direct_https_returns_true_even_for_untrusted_peer(self):
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": "10.0.0.1/32"}):
+            req = _req("198.51.100.25", {}, is_secure=True)
+            self.assertTrue(rate_limit.is_request_secure(req))
+
+    def test_direct_http_from_untrusted_peer_ignores_x_forwarded_proto(self):
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": "10.0.0.1/32"}):
+            for peer in ("127.0.0.1", "198.51.100.25", "192.168.1.10", None, ""):
+                req = _req(peer, {"X-Forwarded-Proto": "https"})
+                self.assertFalse(rate_limit.is_request_secure(req))
+
+    def test_proxied_https_from_trusted_peer_returns_true(self):
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": "127.0.0.1/8,10.0.0.0/8"}):
+            self.assertTrue(rate_limit.is_request_secure(_req("127.0.0.1", {"X-Forwarded-Proto": "https"})))
+            self.assertTrue(rate_limit.is_request_secure(_req("::ffff:10.0.0.5", {"X-Forwarded-Proto": "https"})))
+            self.assertFalse(rate_limit.is_request_secure(_req("127.0.0.1", {"X-Forwarded-Proto": "http"})))
+            self.assertFalse(rate_limit.is_request_secure(_req("127.0.0.1", {})))
+
+    def test_uppercase_x_forwarded_proto_from_trusted_peer(self):
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": "127.0.0.1/8"}):
+            self.assertTrue(rate_limit.is_request_secure(_req("127.0.0.1", {"X-Forwarded-Proto": "HTTPS"})))
+            self.assertTrue(rate_limit.is_request_secure(_req("127.0.0.1", {"X-Forwarded-Proto": " HtTpS "})))
+
+    def test_comma_separated_x_forwarded_proto_uses_rightmost_non_empty_token(self):
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": "127.0.0.1/8"}):
+            self.assertTrue(rate_limit.is_request_secure(_req("127.0.0.1", {"X-Forwarded-Proto": "http, https"})))
+            self.assertFalse(rate_limit.is_request_secure(_req("127.0.0.1", {"X-Forwarded-Proto": "https, http"})))
+            self.assertTrue(rate_limit.is_request_secure(_req("127.0.0.1", {"X-Forwarded-Proto": "http, HTTPS, , "})))
+            self.assertFalse(rate_limit.is_request_secure(_req("127.0.0.1", {"X-Forwarded-Proto": " , , "})))
+
+            headers_spoofed = Headers([("X-Forwarded-Proto", "https"), ("X-Forwarded-Proto", "http")])
+            self.assertFalse(rate_limit.is_request_secure(_req("127.0.0.1", headers_spoofed)))
+
+            headers_proxied = Headers([("X-Forwarded-Proto", "http"), ("X-Forwarded-Proto", "https")])
+            self.assertTrue(rate_limit.is_request_secure(_req("127.0.0.1", headers_proxied)))
+
+
+class TestTrustedProxyHttpsEndpoints(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def _lang_cookie_header(resp) -> str:
+        cookies = resp.headers.getlist("Set-Cookie")
+        lang_cookies = [c for c in cookies if c.startswith("lang=")]
+        assert lang_cookies, f"Expected lang Set-Cookie header, got {cookies!r}"
+        return lang_cookies[-1]
+
+    async def test_untrusted_peer_spoofed_proto_omits_hsts_and_secure_cookie(self):
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": "10.0.0.1/32"}):
+            client = app.test_client()
+            scope_base = {"client": ("127.0.0.1", 12345)}
+            resp = await client.get(
+                "/preferences?lang=zh-CN",
+                headers={"X-Forwarded-Proto": "https"},
+                scope_base=scope_base,
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotIn("Strict-Transport-Security", resp.headers)
+            lang_cookie = self._lang_cookie_header(resp)
+            self.assertNotIn("; Secure", lang_cookie)
+            self.assertIn("SameSite=Lax", lang_cookie)
+            self.assertIn("Path=/", lang_cookie)
+            self.assertIn("Max-Age=2592000", lang_cookie)
+
+            tok = "e" * 64
+            async with client.session_transaction() as sess:
+                sess[CSRF_TOKEN_KEY] = tok
+            post_resp = await client.post(
+                "/set_lang",
+                headers={"X-Forwarded-Proto": "https", "X-CSRF-Token": tok},
+                form={"lang": "zh-CN"},
+                scope_base=scope_base,
+            )
+            self.assertEqual(post_resp.status_code, 302)
+            self.assertNotIn("Strict-Transport-Security", post_resp.headers)
+            post_cookie = self._lang_cookie_header(post_resp)
+            self.assertNotIn("; Secure", post_cookie)
+            self.assertIn("SameSite=Lax", post_cookie)
+            self.assertIn("Path=/", post_cookie)
+            self.assertIn("Max-Age=2592000", post_cookie)
+
+    async def test_trusted_peer_https_proto_sets_hsts_and_secure_cookie(self):
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": "127.0.0.1/8"}):
+            client = app.test_client()
+            scope_base = {"client": ("127.0.0.1", 12345)}
+            resp = await client.get(
+                "/preferences?lang=zh-CN",
+                headers={"X-Forwarded-Proto": "http, HTTPS"},
+                scope_base=scope_base,
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn("Strict-Transport-Security", resp.headers)
+            lang_cookie = self._lang_cookie_header(resp)
+            self.assertIn("; Secure", lang_cookie)
+            self.assertIn("SameSite=Lax", lang_cookie)
+            self.assertIn("Path=/", lang_cookie)
+
+            tok = "f" * 64
+            async with client.session_transaction() as sess:
+                sess[CSRF_TOKEN_KEY] = tok
+            post_resp = await client.post(
+                "/set_lang",
+                headers={"X-Forwarded-Proto": "http, HTTPS", "X-CSRF-Token": tok},
+                form={"lang": "zh-CN"},
+                scope_base=scope_base,
+            )
+            self.assertEqual(post_resp.status_code, 302)
+            self.assertIn("Strict-Transport-Security", post_resp.headers)
+            post_cookie = self._lang_cookie_header(post_resp)
+            self.assertIn("; Secure", post_cookie)
+            self.assertIn("SameSite=Lax", post_cookie)
+            self.assertIn("Path=/", post_cookie)
 
 
 if __name__ == "__main__":

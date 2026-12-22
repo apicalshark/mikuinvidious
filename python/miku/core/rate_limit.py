@@ -92,6 +92,29 @@ def get_client_ip(req=None) -> str:
     return str(addr) if addr is not None else "127.0.0.1"
 
 
+def is_request_secure(req=None) -> bool:
+    req = req or request
+    if getattr(req, "is_secure", False):
+        return True
+    peer = req.remote_addr or ""
+    if not _peer_is_trusted_proxy(peer):
+        return False
+    raw_proto_headers = (
+        req.headers.getlist("X-Forwarded-Proto")
+        if hasattr(req.headers, "getlist")
+        else [req.headers.get("X-Forwarded-Proto", "")]
+    )
+    proto_tokens: list[str] = []
+    for header_val in raw_proto_headers:
+        if header_val:
+            proto_tokens.extend(header_val.split(","))
+    for token in reversed(proto_tokens):
+        stripped = token.strip()
+        if stripped:
+            return stripped.lower() == "https"
+    return False
+
+
 def ip_family_key(family: str):
     """Build a shared per-client bucket for all paths in a route family."""
 
