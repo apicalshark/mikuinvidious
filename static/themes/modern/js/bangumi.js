@@ -1,23 +1,11 @@
 /* @license magnet:?xt=urn:btih:0b31508aeb0634b347b8270c7bee4d411b5d4109&dn=agpl-3.0.txt AGPL-3.0 */
 
 (function () {
-  function initBangumiIndex() {
-    document.querySelectorAll(".bangumi-filter").forEach(function (el) {
-      el.addEventListener("change", function () {
-        var url = new URL(window.location.href);
-        url.searchParams.set(el.dataset.key, el.value);
-        if (url.searchParams.has("page")) url.searchParams.delete("page");
-        window.location.href = url.toString();
-      });
-    });
-  }
-
   function initBangumiNyaa() {
     var sidebarContainer = document.getElementById("nyaa-sidebar-container");
     if (!sidebarContainer || !sidebarContainer.dataset.nyaaSsid) return;
 
     var ssid = sidebarContainer.dataset.nyaaSsid;
-    var msgNyaaMagnet = I18n.t("Nyaa Magnet Resources");
 
     fetch("/bangumi/api/nyaa/" + encodeURIComponent(ssid))
       .then(function (response) {
@@ -34,31 +22,19 @@
         }
         sidebarContainer.innerHTML = data.sidebar_html;
         Object.keys(epTorrents).forEach(function (epNum) {
-          var iconPlaceholder = document.getElementById("ep-nyaa-" + epNum);
-          var contentPlaceholder = document.querySelector(
-            "#ep-torrents-" + epNum + " .ep-torrents-content"
-          );
+          var drawer = document.getElementById("ep-torrents-" + epNum);
+          var countBadge = document.getElementById("ep-nyaa-" + epNum);
+          var contentPlaceholder = drawer ? drawer.querySelector(".ep-torrents-content") : null;
           var torrents = epTorrents[epNum];
-          if (!iconPlaceholder || !contentPlaceholder || !torrents.length) return;
+          if (!drawer || !contentPlaceholder || !torrents.length) return;
 
-          iconPlaceholder.classList.remove("hidden");
-          var badge = document.createElement("span");
-          badge.className =
-            "text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded font-mono";
-          badge.textContent = String(torrents.length);
-          iconPlaceholder.replaceChildren(badge);
-
-          var wrapper = document.createElement("div");
-          wrapper.className = "pt-3";
-
-          var label = document.createElement("p");
-          label.className =
-            "text-[9px] font-bold text-primary/60 uppercase tracking-widest mb-2 px-1";
-          label.textContent = msgNyaaMagnet;
-          wrapper.appendChild(label);
+          drawer.classList.remove("hidden");
+          if (countBadge) {
+            countBadge.textContent = String(torrents.length);
+          }
 
           var grid = document.createElement("div");
-          grid.className = "grid grid-cols-1 gap-1.5";
+          grid.className = "grid grid-cols-1 gap-1.5 pt-1";
 
           torrents.forEach(function (t) {
             var a = document.createElement("a");
@@ -115,8 +91,7 @@
             grid.appendChild(a);
           });
 
-          wrapper.appendChild(grid);
-          contentPlaceholder.replaceChildren(wrapper);
+          contentPlaceholder.replaceChildren(grid);
         });
       })
       .catch(function (err) {
@@ -129,7 +104,6 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
-    initBangumiIndex();
     initBangumiNyaa();
   });
 })();

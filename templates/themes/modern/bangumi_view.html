@@ -47,9 +47,8 @@
             </h2>
             <div class="space-y-2">
                 {% for ep in episodes %}
-                    <div class="group bg-surface-variant/10 hover:bg-surface-variant/20 rounded-xl transition-colors duration-300">
-                        <!-- Header (Always Visible) -->
-                        <div class="p-3 flex items-center gap-4 cursor-pointer">
+                    <div class="bg-surface-variant/10 hover:bg-surface-variant/20 rounded-xl transition-colors duration-300">
+                        <div class="p-3 flex items-center gap-4">
                             <a href="/bangumi/play/ep{{ ep['ep_id'] }}"
                                class="md3-button md3-button-filled h-9! px-4! min-w-[3.5rem]! rounded-lg! text-sm!">
                                 {{ ep['title'] }}
@@ -58,22 +57,24 @@
                                 <p class="font-bold text-on-surface text-sm truncate">{{ ep['long_title'] or (_("Episode ") ~ ep['title']) }}</p>
                                 <p class="text-[9px] text-on-surface-variant opacity-50 uppercase tracking-tighter">BVID: {{ ep['bvid'] }}</p>
                             </div>
-                            <!-- Nyaa Placeholder for this episode -->
-                            <div id="ep-nyaa-{{ ep['title'] }}"
-                                 class="hidden ep-nyaa-container shrink-0">
-                                <i class="icon ion-md-magnet text-primary animate-pulse"></i>
-                            </div>
                         </div>
 
-                        <!-- Expandable Content (Torrents - Loaded via JS) -->
-                        <div id="ep-torrents-{{ ep['title'] }}"
-                             class="grid grid-rows-[0fr] group-hover:grid-rows-[1fr] transition-[grid-template-rows] duration-300 ease-in-out">
-                            <div class="overflow-hidden">
-                                <div class="px-3 pb-3 ep-torrents-content">
-                                    <!-- Dynamic content goes here -->
-                                </div>
-                            </div>
-                        </div>
+                        <details id="ep-torrents-{{ ep['title'] }}"
+                                 class="hidden group/drawer border-t border-outline-variant/20">
+                            <summary class="px-3 py-2 flex items-center justify-between gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden text-xs font-medium text-on-surface-variant hover:text-primary focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-[-2px] rounded-b-xl group-open/drawer:rounded-b-none transition-colors">
+                                <span class="flex items-center gap-2">
+                                    <i class="icon ion-md-magnet text-primary" aria-hidden="true"></i>
+                                    <span>{{ _("Nyaa Magnet Resources") }}</span>
+                                </span>
+                                <span class="flex items-center gap-2 shrink-0">
+                                    <span id="ep-nyaa-{{ ep['title'] }}"
+                                          class="ep-nyaa-container text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded font-mono"></span>
+                                    <i class="icon ion-ios-arrow-down text-sm transition-transform duration-200 group-open/drawer:rotate-180"
+                                       aria-hidden="true"></i>
+                                </span>
+                            </summary>
+                            <div class="px-3 pb-3 ep-torrents-content"></div>
+                        </details>
                     </div>
                 {% endfor %}
             </div>
