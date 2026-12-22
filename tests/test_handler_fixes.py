@@ -230,6 +230,8 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
             " /video/BV1xx411c7mD",
             "\t/video/BV1xx411c7mD",
             "/\x00/example.invalid",
+            "/\t/example.invalid",
+            "https://localhost//evil.com",
             "javascript:/preferences",
         ]
 
@@ -237,7 +239,7 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
             with self.subTest(referer=referer):
                 resp = await client.post(
                     "/set_lang",
-                    headers={"Referer": referer, "X-CSRF-Token": tok},
+                    headers={"Host": "localhost", "Referer": referer, "X-CSRF-Token": tok},
                     form={"lang": "en"},
                 )
                 self.assertEqual(resp.status_code, 302)

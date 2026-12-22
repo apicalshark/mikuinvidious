@@ -213,7 +213,7 @@ async def set_lang_api():
             (not parsed.scheme or parsed.scheme in ("http", "https"))
             and (not parsed.netloc or parsed.netloc == request.host)
             and path.startswith("/")
-            and not path.startswith(("//", "/\\"))
+            and not path.startswith("//")
             and "\\" not in path
         ):
             q = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k != "lang"]
