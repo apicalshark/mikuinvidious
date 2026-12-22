@@ -29,50 +29,43 @@
                     <button type="button"
                             data-seed="#a85383"
                             title="Sakura Pink"
-                            class="m3-seed-swatch group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent"
-                            style="background-color: #a85383">
+                            class="m3-seed-swatch bg-[#a85383] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
                         <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"></i>
                     </button>
                     <button type="button"
                             data-seed="#fb7299"
                             title="Bilibili Pink"
-                            class="m3-seed-swatch group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent"
-                            style="background-color: #fb7299">
+                            class="m3-seed-swatch bg-[#fb7299] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
                         <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"></i>
                     </button>
                     <button type="button"
                             data-seed="#00aeec"
                             title="Bilibili Cyan"
-                            class="m3-seed-swatch group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent"
-                            style="background-color: #00aeec">
+                            class="m3-seed-swatch bg-[#00aeec] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
                         <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"></i>
                     </button>
                     <button type="button"
                             data-seed="#39c5bb"
                             title="Miku Cyan"
-                            class="m3-seed-swatch group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent"
-                            style="background-color: #39c5bb">
+                            class="m3-seed-swatch bg-[#39c5bb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
                         <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"></i>
                     </button>
                     <button type="button"
                             data-seed="#ff7a00"
                             title="Orange"
-                            class="m3-seed-swatch group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent"
-                            style="background-color: #ff7a00">
+                            class="m3-seed-swatch bg-[#ff7a00] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
                         <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"></i>
                     </button>
                     <button type="button"
                             data-seed="#795290"
                             title="Lavender"
-                            class="m3-seed-swatch group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent"
-                            style="background-color: #795290">
+                            class="m3-seed-swatch bg-[#795290] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
                         <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"></i>
                     </button>
                     <button type="button"
                             data-seed="#2563eb"
                             title="Ocean Blue"
-                            class="m3-seed-swatch group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent"
-                            style="background-color: #2563eb">
+                            class="m3-seed-swatch bg-[#2563eb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
                         <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"></i>
                     </button>
                     <button type="button"
@@ -98,7 +91,8 @@
                         <div class="font-bold text-sm text-on-surface">{{ _("Traditional Chinese conversion") }}</div>
                         <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Convert content to Traditional Chinese with OpenCC") }}</div>
                     </div>
-                    <button id="toggle_opencc"
+                    <button type="button"
+                            id="toggle_opencc"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
@@ -107,7 +101,8 @@
                         <div class="font-bold text-sm text-on-surface">{{ _("Auto-convert search to Simplified Chinese") }}</div>
                         <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically convert keywords to Simplified Chinese when searching") }}</div>
                     </div>
-                    <button id="toggle_search_opencc"
+                    <button type="button"
+                            id="toggle_search_opencc"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
@@ -116,7 +111,8 @@
                         <div class="font-bold text-sm text-on-surface">{{ _("Pin best audio quality") }}</div>
                         <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Always play the highest available audio track instead of following video quality") }}</div>
                     </div>
-                    <button id="toggle_best_audio"
+                    <button type="button"
+                            id="toggle_best_audio"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
@@ -125,7 +121,8 @@
                         <div class="font-bold text-sm text-on-surface">{{ _("Lock video resolution") }}</div>
                         <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Always play the highest available video track instead of auto-switching quality") }}</div>
                     </div>
-                    <button id="toggle_lock_video"
+                    <button type="button"
+                            id="toggle_lock_video"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
