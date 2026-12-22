@@ -1939,6 +1939,23 @@ async function initMikuPlayer() {
     setupWatchHistoryAndResume(video);
   }
 
+  if (window.is_audio && controller && window.media_meta) {
+    const titleEl = controller.querySelector("[data-audio-title]");
+    if (titleEl && !titleEl.textContent.trim() && window.media_meta.title) {
+      titleEl.textContent = window.media_meta.title;
+    }
+    const artistEl = controller.querySelector("[data-audio-artist]");
+    if (artistEl && !artistEl.textContent.trim() && window.media_meta.artist) {
+      artistEl.textContent = window.media_meta.artist;
+    }
+    const partEl = controller.querySelector("[data-audio-part]");
+    if (partEl && !partEl.textContent.trim() && window.media_meta.album) {
+      partEl.textContent = window.media_meta.album;
+      partEl.classList.remove("hidden");
+    }
+  }
+
+  setupMediaSession(video);
   if (window.vodBufferController) {
     window.vodBufferController.stop();
     window.vodBufferController = null;
@@ -2430,6 +2447,208 @@ function toggleDanmaku() {
   window.MikuPlayerUI?.setDanmakuActive(window.dm_status);
 }
 
+function getAdjacentTrackUrls() {
+  const vid = String(window.current_vid || "");
+  const isAudio = Boolean(window.is_audio);
+  const continueCb = document.getElementById("continue");
+  const colContinueCb = document.getElementById("collection-continue");
+  const colPanel = document.querySelector('[data-playlist-panel="collection"]');
+
+  const buildQuery = (atoEnabled, includeListen) => {
+    const params = [];
+    if (includeListen && isAudio) params.push("listen=1");
+    if (atoEnabled) params.push("ato=1");
+    return params.length ? `?${params.join("&")}` : "";
+  };
+
+  const totalPages = Number(window.total_pages) || 0;
+  const idx = Number(window.idx) || 0;
+  if (totalPages > 1 && vid) {
+    const atoEnabled = Boolean(continueCb?.checked || window.ato);
+    const buildPartUrl = (targetIdx) => {
+      if (vid.startsWith("am")) {
+        return `/audio_list/${vid}:${targetIdx}${buildQuery(atoEnabled, false)}`;
+      }
+      return `/video/${vid}:${targetIdx}${buildQuery(atoEnabled, true)}`;
+    };
+    return {
+      prevUrl: idx > 0 ? buildPartUrl(idx - 1) : null,
+      nextUrl: idx + 1 < totalPages ? buildPartUrl(idx + 1) : null,
+    };
+  }
+
+  const prevBvid = colPanel?.dataset?.prevBvid || "";
+  const nextBvid = colContinueCb?.dataset?.nextBvid || colPanel?.dataset?.nextBvid || "";
+  if (prevBvid || nextBvid) {
+    const atoEnabled = Boolean(colContinueCb?.checked || window.ato);
+    const qs = buildQuery(atoEnabled, true);
+    return {
+      prevUrl: prevBvid ? `/video/${prevBvid}${qs}` : null,
+      nextUrl: nextBvid ? `/video/${nextBvid}${qs}` : null,
+    };
+  }
+
+  return { prevUrl: null, nextUrl: null };
+}
+
+function setupMediaSession(video) {
+  if (
+    typeof navigator === "undefined" ||
+    !("mediaSession" in navigator) ||
+    !navigator.mediaSession
+  ) {
+    return;
+  }
+  const session = navigator.mediaSession;
+  const isLive = Boolean(window.is_live);
+
+  if (typeof window.MediaMetadata === "function") {
+    const meta = window.media_meta || {};
+    const title = meta.title || document.title || "";
+    const artist = meta.artist || "";
+    const album = meta.album || "";
+    const artwork = [];
+    if (meta.artwork) {
+      try {
+        const resolved = new URL(meta.artwork, window.location.origin).href;
+        artwork.push({ src: resolved });
+      } catch {
+        artwork.push({ src: meta.artwork });
+      }
+    }
+    try {
+      session.metadata = new window.MediaMetadata({
+        title,
+        artist,
+        album,
+        artwork,
+      });
+    } catch {
+      /* ignore unsupported metadata fields */
+    }
+  }
+
+  const updatePositionState = () => {
+    if (window.is_live || typeof session.setPositionState !== "function") return;
+    const duration = video.duration;
+    const position = video.currentTime;
+    if (
+      !Number.isFinite(duration) ||
+      duration <= 0 ||
+      !Number.isFinite(position) ||
+      position < 0 ||
+      position > duration
+    ) {
+      return;
+    }
+    const playbackRate =
+      Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1;
+    try {
+      session.setPositionState({ duration, playbackRate, position });
+    } catch {
+      /* ignore unsupported or out-of-range position state */
+    }
+  };
+
+  const updatePlaybackState = () => {
+    try {
+      session.playbackState = video.paused ? "paused" : "playing";
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const setHandler = (action, handler) => {
+    if (typeof session.setActionHandler !== "function") return;
+    try {
+      session.setActionHandler(action, handler);
+    } catch {
+      /* ignore unsupported action */
+    }
+  };
+
+  setHandler("play", () => {
+    const p = video.play();
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  });
+  setHandler("pause", () => {
+    video.pause();
+  });
+
+  if (!isLive) {
+    const seekByDelta = (delta) => {
+      const duration = video.duration;
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      const target = Math.min(duration, Math.max(0, (video.currentTime || 0) + delta));
+      video.currentTime = target;
+      updatePositionState();
+    };
+    setHandler("seekbackward", (details) => {
+      const offset = Number(details?.seekOffset) || 10;
+      seekByDelta(-offset);
+    });
+    setHandler("seekforward", (details) => {
+      const offset = Number(details?.seekOffset) || 10;
+      seekByDelta(offset);
+    });
+    setHandler("seekto", (details) => {
+      if (!details || !Number.isFinite(details.seekTime)) return;
+      const duration = video.duration;
+      const target =
+        Number.isFinite(duration) && duration > 0
+          ? Math.min(duration, Math.max(0, details.seekTime))
+          : Math.max(0, details.seekTime);
+      if (details.fastSeek && typeof video.fastSeek === "function") {
+        video.fastSeek(target);
+      } else {
+        video.currentTime = target;
+      }
+      updatePositionState();
+    });
+  } else {
+    setHandler("seekbackward", null);
+    setHandler("seekforward", null);
+    setHandler("seekto", null);
+  }
+
+  const adjacent = getAdjacentTrackUrls();
+  setHandler(
+    "previoustrack",
+    adjacent.prevUrl
+      ? () => {
+          const { prevUrl } = getAdjacentTrackUrls();
+          if (prevUrl) window.location.href = prevUrl;
+        }
+      : null
+  );
+  setHandler(
+    "nexttrack",
+    adjacent.nextUrl
+      ? () => {
+          const { nextUrl } = getAdjacentTrackUrls();
+          if (nextUrl) window.location.href = nextUrl;
+        }
+      : null
+  );
+
+  if (!video._mediaSessionBound) {
+    video._mediaSessionBound = true;
+    const syncAll = () => {
+      updatePlaybackState();
+      updatePositionState();
+    };
+    video.addEventListener("play", syncAll);
+    video.addEventListener("pause", syncAll);
+    video.addEventListener("loadedmetadata", updatePositionState);
+    video.addEventListener("ratechange", updatePositionState);
+    video.addEventListener("durationchange", updatePositionState);
+    video.addEventListener("seeked", updatePositionState);
+  }
+
+  updatePlaybackState();
+  updatePositionState();
+}
+
 function setupAutoNext(video) {
   const continueCb = document.getElementById("continue");
   const colContinueCb = document.getElementById("collection-continue");
@@ -2485,7 +2704,11 @@ function setupAutoNext(video) {
   if (continueCb || colContinueCb) {
     syncAvSwitch(initialAutoplay);
   }
+  if (continueCb?.checked || colContinueCb?.checked || window.ato) {
+    syncAvSwitch(true);
+  }
   video.addEventListener("ended", function () {
+    if (video.loop) return;
     const vid = String(window.current_vid || "");
     if (continueCb?.checked && window.idx + 1 < window.total_pages) {
       window.idx += 1;

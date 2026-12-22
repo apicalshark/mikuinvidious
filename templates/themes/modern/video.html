@@ -37,6 +37,9 @@
     <link rel="stylesheet"
           href="/static/themes/modern/css/player.css?v={{ asset_version }}" />
 
+    {% set _head_season = vinfo|ugc_season %}
+    {% set _head_part_label = ('P' ~ vset[idx]['page'] ~ ': ' ~ vset[idx]['part']) if (vset and vset|length > 1 and not is_live and idx < vset|length) else '' %}
+    {% set _head_album = _head_part_label or (_head_season['title'] if _head_season and _head_season.get('title') else '') %}
     <script nonce="{{ csp_nonce }}">
         window.current_vid = '{{ vid }}';
         window.idx = {{ idx }};
@@ -57,6 +60,12 @@
             "duration": vinfo.get("duration", 0),
             "partTitle": ("P" ~ vset[idx]["page"] ~ ": " ~ vset[idx]["part"]) if (vset|length > 1 and not is_live and idx < vset|length) else "",
         } | tojson }};
+        window.media_meta = {{ {
+            'title': vinfo.get('title', ''),
+            'artist': (vinfo.get('owner') or {}).get('name', ''),
+            'album': _head_album,
+            'artwork': (vinfo['pic']|pic) if vinfo.get('pic') else '',
+        } | tojson }};
     </script>
 {% endblock %}
 
@@ -70,14 +79,25 @@
                 <div id="player-placeholder-wrapper">
                     {% if not is_live and not is_progressive_audio and not supported_src %}
                         <div id="player-wrapper"
-                             class="relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video max-h-[85vh]">
-                            <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 bg-black">
+                             {% if is_audio %}data-audio-mode="true"{% endif %}
+                             class="{% if is_audio %}miku-audio-card relative w-full bg-[#24272a] text-white md:rounded-xl rounded-none shadow-lg min-h-48{% else %}relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video max-h-[85vh]{% endif %}">
+                            {% if is_audio %}
+                                <a id="avswitch"
+                                   title="{{ _('Video mode') }}"
+                                   aria-label="{{ _('Video mode') }}"
+                                   href="/video/{{ vid }}{{ ':' ~ idx if idx else '' }}?listen=0{{ '&ato=1' if ato else '' }}"
+                                   class="md3-icon-button absolute top-3 right-3 z-60 text-white">
+                                    <i class="icon ion-md-videocam" aria-hidden="true"></i>
+                                </a>
+                            {% endif %}
+                            <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 bg-black/80 rounded-[inherit]"
+                                 role="status">
                                 {{ m3_spinner() }}
                                 <p class="text-white/50 text-sm tracking-widest uppercase">{{ _("Resolving video URL...") }}</p>
                             </div>
                         </div>
                     {% else %}
-                        {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False)) }}
+                        {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False), is_progressive_audio=is_progressive_audio|default(False), vset=vset, ato=ato|default(False)) }}
                     {% endif %}
                 </div>
             </div>
@@ -90,28 +110,30 @@
             <div class="bg-surface-container-low text-on-surface md:rounded-3xl rounded-none overflow-hidden shadow-xs">
                 <!-- Title & Basic Actions -->
                 <div class="p-4 md:p-6 space-y-4">
-                    <div class="flex items-start justify-between gap-4">
-                        <h1 class="text-xl md:text-2xl font-bold text-on-surface leading-tight wrap-break-word line-clamp-2">
-                            {{ vinfo['title'] }}
-                        </h1>
-                        {% if not is_live and not is_progressive_audio %}
-                            <a id="avswitch"
-                               title="{{ _('Video mode') if is_audio else _('Audio mode') }}"
-                               aria-label="{{ _('Video mode') if is_audio else _('Audio mode') }}"
-                               href="/video/{{ vid }}{{ ':' ~ idx if idx else '' }}?listen={{ '0' if is_audio else '1' }}{{ '&ato=1' if ato else '' }}"
-                               class="md3-icon-button">
-                                <i class="icon {{ 'ion-md-videocam' if is_audio else 'ion-md-headset' }}"
-                                   aria-hidden="true"></i>
-                            </a>
-                        {% elif is_live %}
-                            <span class="inline-block px-3 py-1 rounded-full bg-red-600 text-white text-sm font-bold animate-pulse motion-reduce:animate-none uppercase tracking-wider">LIVE</span>
-                        {% endif %}
-                    </div>
-
-                    {% if vset|length > 1 and not is_live %}
-                        <div class="inline-block px-3 py-1 rounded-full bg-primary/10 text-primary text-sm font-medium">
-                            P{{ vset[idx]['page'] }}: {{ vset[idx]['part'] }}
+                    {% if not is_audio %}
+                        <div class="flex items-start justify-between gap-4">
+                            <h1 class="text-xl md:text-2xl font-bold text-on-surface leading-tight wrap-break-word line-clamp-2">
+                                {{ vinfo['title'] }}
+                            </h1>
+                            {% if not is_live and not is_progressive_audio %}
+                                <a id="avswitch"
+                                   title="{{ _('Video mode') if is_audio else _('Audio mode') }}"
+                                   aria-label="{{ _('Video mode') if is_audio else _('Audio mode') }}"
+                                   href="/video/{{ vid }}{{ ':' ~ idx if idx else '' }}?listen={{ '0' if is_audio else '1' }}{{ '&ato=1' if ato else '' }}"
+                                   class="md3-icon-button">
+                                    <i class="icon {{ 'ion-md-videocam' if is_audio else 'ion-md-headset' }}"
+                                       aria-hidden="true"></i>
+                                </a>
+                            {% elif is_live %}
+                                <span class="inline-block px-3 py-1 rounded-full bg-red-600 text-white text-sm font-bold animate-pulse motion-reduce:animate-none uppercase tracking-wider">LIVE</span>
+                            {% endif %}
                         </div>
+
+                        {% if vset|length > 1 and not is_live %}
+                            <div class="inline-block px-3 py-1 rounded-full bg-primary/10 text-primary text-sm font-medium">
+                                P{{ vset[idx]['page'] }}: {{ vset[idx]['part'] }}
+                            </div>
+                        {% endif %}
                     {% endif %}
 
                     <!-- M3 Action Chips Bar -->
@@ -406,6 +428,8 @@
                     {% endif %}
                     {% if has_season %}
                         <div data-playlist-panel="collection"
+                             {% if season.get("prev_bvid") %}data-prev-bvid="{{ season['prev_bvid'] }}"{% endif %}
+                             {% if season.get("next_bvid") %}data-next-bvid="{{ season['next_bvid'] }}"{% endif %}
                              {% if has_parts %}id="playlist-panel-collection" role="tabpanel" aria-labelledby="playlist-tab-collection" class="hidden"{% endif %}>
                             <div class="flex items-center justify-between gap-2 mb-3">
                                 {% if not has_parts %}
