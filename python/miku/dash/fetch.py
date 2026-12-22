@@ -704,8 +704,8 @@ async def _dash_redis_get(key: str):
     return value
 
 
-async def _fetch_and_cache_dash_data(vid, idx, key, *, ep_id=None, cid=None, include_non_dash: bool = False):
-    """Fetch dash play info and cache it. Returns the dash dict or None."""
+async def _fetch_and_cache_dash_data(vid, idx, key, *, ep_id=None, cid=None):
+    """Fetch dash play info and cache it. Returns the play data dict or None."""
     resolved_ep_id, resolved_cid = await _resolve_dash_pgc_context(vid, idx, ep_id=ep_id, cid=cid)
     cred = shared.appcred if is_cred_active(shared.appcred) else None
     v = _make_video(vid, cred)
@@ -725,7 +725,7 @@ async def _fetch_and_cache_dash_data(vid, idx, key, *, ep_id=None, cid=None, inc
             await appredis.setex(f"{key}:miss", _DASH_MISS_TTL, "1")
         except Exception:
             pass
-        if include_non_dash and _is_final_play_data(data):
+        if _is_final_play_data(data):
             return data
         return None
     await cache_dash_data(vid, idx, data)
@@ -791,8 +791,6 @@ async def _load_dash_data(vid, idx, *, ep_id=None, cid=None, include_non_dash: b
             fetch_kwargs["ep_id"] = ep_id
         if cid is not None:
             fetch_kwargs["cid"] = cid
-        if include_non_dash:
-            fetch_kwargs["include_non_dash"] = True
         result = await _fetch_and_cache_dash_data(vid, idx, key, **fetch_kwargs)
     except Exception as exc:
         print(f"[DashProxy] dash fetch failed for {vid}:{idx}: {exc}")
@@ -805,6 +803,8 @@ async def _load_dash_data(vid, idx, *, ep_id=None, cid=None, include_non_dash: b
         _dash_inflight.pop(key, None)
         if not fut.done():
             fut.set_result(result)
+    if not include_non_dash and isinstance(result, dict) and not result.get("dash"):
+        return None
     return result
 
 

@@ -149,7 +149,7 @@ async def api_component_player(vid, idx):
     passed_nonce = request.headers.get("X-CSP-Nonce")
     if passed_nonce and re.match(r"^[A-Za-z0-9_-]{16,40}$", passed_nonce):
         g.csp_nonce = passed_nonce
-    v = video.Video(bvid=vid, credential=appcred)
+    v = video.make_video(vid, credential=appcred)
     ep_id = request.args.get("ep_id")
     if ep_id and ep_id.isascii() and ep_id.isdigit():
         ep_id = int(ep_id)
@@ -434,7 +434,7 @@ async def api_component_timeline(vid, idx):
             headers={"Cache-Control": "private, max-age=300", "X-Cache": "HIT"},
         )
 
-    v = video.Video(bvid=vid, credential=appcred)
+    v = video.make_video(vid, credential=appcred)
     cid = None
     try:
         async with asyncio.timeout(4.0):

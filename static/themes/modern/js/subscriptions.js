@@ -162,76 +162,6 @@
     return true;
   }
 
-  function escapeXmlAttr(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&apos;");
-  }
-
-  function exportOPML(channels, origin) {
-    const base = (origin || window.location.origin).replace(/\/+$/, "");
-    const clean = dedupeChannels(channels || loadSubscriptions());
-    const dateStr = new Date().toUTCString();
-    const ungrouped = [];
-    const grouped = new Map();
-
-    clean.forEach(function (ch) {
-      if (ch.group) {
-        if (!grouped.has(ch.group)) grouped.set(ch.group, []);
-        grouped.get(ch.group).push(ch);
-      } else {
-        ungrouped.push(ch);
-      }
-    });
-
-    function outlineLine(ch, indent) {
-      const name = escapeXmlAttr(ch.name);
-      const xmlUrl = escapeXmlAttr(base + "/space/" + ch.mid + "/atom");
-      const htmlUrl = escapeXmlAttr(base + "/space/" + ch.mid);
-      return (
-        indent +
-        '<outline text="' +
-        name +
-        '" title="' +
-        name +
-        '" type="rss" xmlUrl="' +
-        xmlUrl +
-        '" htmlUrl="' +
-        htmlUrl +
-        '"/>'
-      );
-    }
-
-    const lines = [
-      '<?xml version="1.0" encoding="UTF-8"?>',
-      '<opml version="2.0">',
-      "  <head>",
-      "    <title>MikuInvidious Subscriptions</title>",
-      "    <dateCreated>" + escapeXmlAttr(dateStr) + "</dateCreated>",
-      "  </head>",
-      "  <body>",
-    ];
-
-    ungrouped.forEach(function (ch) {
-      lines.push(outlineLine(ch, "    "));
-    });
-
-    grouped.forEach(function (items, groupName) {
-      const g = escapeXmlAttr(groupName);
-      lines.push('    <outline text="' + g + '" title="' + g + '">');
-      items.forEach(function (ch) {
-        lines.push(outlineLine(ch, "      "));
-      });
-      lines.push("    </outline>");
-    });
-
-    lines.push("  </body>", "</opml>");
-    return lines.join("\n") + "\n";
-  }
-
   function exportJSON(channels, origin) {
     const base = (origin || window.location.origin).replace(/\/+$/, "");
     const clean = dedupeChannels(channels || loadSubscriptions());
@@ -243,7 +173,6 @@
           mid: ch.mid,
           name: ch.name,
           group: ch.group || "",
-          atomUrl: base + "/space/" + ch.mid + "/atom",
           htmlUrl: base + "/space/" + ch.mid,
         };
       }),
@@ -255,45 +184,11 @@
     if (typeof url !== "string") return "";
     const trimmed = url.trim();
     if (!trimmed) return "";
-    const spaceMatch = trimmed.match(/\/space\/([1-9]\d{0,19})(?:\/(?:atom|json))?(?:[/?#]|$)/i);
+    const spaceMatch = trimmed.match(/\/space\/([1-9]\d{0,19})(?:\/json)?(?:[/?#]|$)/i);
     if (spaceMatch) return spaceMatch[1];
     const biliMatch = trimmed.match(/space\.bilibili\.com\/([1-9]\d{0,19})(?:[/?#]|$)/i);
     if (biliMatch) return biliMatch[1];
     return "";
-  }
-
-  function parseOPML(text) {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(text, "application/xml");
-    if (doc.querySelector("parsererror")) {
-      return { channels: [], error: t("Invalid OPML/XML file.") };
-    }
-    const found = [];
-    const outlines = doc.querySelectorAll("outline");
-    outlines.forEach(function (node) {
-      const xmlUrl = node.getAttribute("xmlUrl") || node.getAttribute("xmlurl") || "";
-      const htmlUrl = node.getAttribute("htmlUrl") || node.getAttribute("htmlurl") || "";
-      const mid = extractMidFromUrl(xmlUrl) || extractMidFromUrl(htmlUrl);
-      if (!isValidMid(mid)) return;
-      const name = sanitizeText(
-        node.getAttribute("title") || node.getAttribute("text") || "UID " + mid,
-        100
-      );
-      let group = "";
-      if (node.parentElement && node.parentElement.tagName.toLowerCase() === "outline") {
-        group = sanitizeText(
-          node.parentElement.getAttribute("title") || node.parentElement.getAttribute("text") || "",
-          60
-        );
-      }
-      found.push({
-        mid: mid,
-        name: name,
-        avatar: "",
-        group: group,
-      });
-    });
-    return { channels: dedupeChannels(found), error: null };
   }
 
   function parseJSONImport(text) {
@@ -321,11 +216,7 @@
       if (entry.mid !== undefined && isValidMid(String(entry.mid).trim())) {
         mid = String(entry.mid).trim();
       } else {
-        mid =
-          extractMidFromUrl(entry.atomUrl || "") ||
-          extractMidFromUrl(entry.htmlUrl || "") ||
-          extractMidFromUrl(entry.url || "") ||
-          extractMidFromUrl(entry.xmlUrl || "");
+        mid = extractMidFromUrl(entry.htmlUrl || "") || extractMidFromUrl(entry.url || "");
       }
       if (!isValidMid(mid)) return;
       found.push({
@@ -338,16 +229,12 @@
     return { channels: dedupeChannels(found), error: null };
   }
 
-  function parseImportText(text, filename) {
+  function parseImportText(text) {
     const trimmed = String(text || "").trim();
     if (!trimmed) {
       return { channels: [], error: t("The selected file is empty.") };
     }
-    const lowerName = String(filename || "").toLowerCase();
-    if (lowerName.endsWith(".json") || trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      return parseJSONImport(trimmed);
-    }
-    return parseOPML(trimmed);
+    return parseJSONImport(trimmed);
   }
 
   function importChannels(imported) {
@@ -468,22 +355,6 @@
       }
       showToast(msg);
     }
-
-    document.querySelectorAll("[data-sub-export-opml]").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        const channels = loadSubscriptions();
-        if (!channels.length) {
-          setStatus(t("No subscriptions to export."), true);
-          return;
-        }
-        triggerDownload(
-          "mikuinvidious-subscriptions.opml",
-          exportOPML(channels),
-          "text/x-opml+xml;charset=utf-8"
-        );
-        setStatus(t("Exported OPML 2.0 subscriptions."), false);
-      });
-    });
 
     document.querySelectorAll("[data-sub-export-json]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -628,6 +499,7 @@
     if (!pageRoot) return;
 
     const countEl = document.getElementById("subs-creator-count");
+    const tabCountEl = document.getElementById("subs-tab-count");
     const stripEl = document.getElementById("subs-creator-strip");
     const degradedEl = document.getElementById("subs-degraded-banner");
     const degradedTextEl = document.getElementById("subs-degraded-text");
@@ -635,16 +507,28 @@
     const emptyEl = document.getElementById("subs-empty-state");
     const gridEl = document.getElementById("subs-video-grid");
     const refreshBtn = document.getElementById("subs-refresh-btn");
+    const subsPanel = document.getElementById("panel-subscriptions");
 
     let selectedCreator = "all";
     let allVideos = [];
     let degradedCreators = [];
     let loadGeneration = 0;
+    let feedsLoadedOnce = false;
 
     function updateCreatorCount(channels) {
-      if (!countEl) return;
       const n = channels.length;
-      countEl.textContent = n === 1 ? t("1 creator") : t("%(count)s creators", { count: n });
+      if (countEl) {
+        countEl.textContent = n === 1 ? t("1 creator") : t("%(count)s creators", { count: n });
+      }
+      if (tabCountEl) {
+        if (n > 0) {
+          tabCountEl.textContent = String(n);
+          tabCountEl.classList.remove("hidden");
+        } else {
+          tabCountEl.textContent = "";
+          tabCountEl.classList.add("hidden");
+        }
+      }
     }
 
     function renderDegradedBanner() {
@@ -734,33 +618,6 @@
           renderVideoGrid();
         });
         chip.appendChild(filterBtn);
-
-        const rssBtn = document.createElement("button");
-        rssBtn.type = "button";
-        rssBtn.className =
-          "w-6 h-6 rounded-full inline-flex items-center justify-center text-amber-600 dark:text-amber-400 hover:bg-amber-500/15 transition-colors";
-        rssBtn.title = t("Copy Atom feed URL");
-        rssBtn.setAttribute("aria-label", t("Copy Atom feed URL"));
-        const rssIcon = document.createElement("i");
-        rssIcon.className = "icon ion-logo-rss text-sm";
-        rssBtn.appendChild(rssIcon);
-        rssBtn.addEventListener("click", function (e) {
-          e.stopPropagation();
-          const atomUrl = window.location.origin + "/space/" + ch.mid + "/atom";
-          if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-            navigator.clipboard.writeText(atomUrl).then(
-              function () {
-                showToast(t("Copied %(name)s Atom feed URL", { name: ch.name }));
-              },
-              function () {
-                window.open(atomUrl, "_blank", "noopener");
-              }
-            );
-          } else {
-            window.open(atomUrl, "_blank", "noopener");
-          }
-        });
-        chip.appendChild(rssBtn);
 
         const removeBtn = document.createElement("button");
         removeBtn.type = "button";
@@ -1063,7 +920,20 @@
       }
     });
 
-    loadFeeds(false);
+    updateCreatorCount(loadSubscriptions());
+    if (!subsPanel || !subsPanel.hidden) {
+      feedsLoadedOnce = true;
+      loadFeeds(false);
+    }
+
+    document.addEventListener("miku:subscriptions-tab-shown", function () {
+      if (!feedsLoadedOnce) {
+        feedsLoadedOnce = true;
+        loadFeeds(false);
+      } else {
+        updateCreatorCount(loadSubscriptions());
+      }
+    });
   }
 
   window.MikuSubscriptions = {
@@ -1076,7 +946,6 @@
     add: addSubscription,
     remove: removeSubscription,
     toggle: toggleSubscription,
-    exportOPML: exportOPML,
     exportJSON: exportJSON,
     parseImportText: parseImportText,
     importChannels: importChannels,

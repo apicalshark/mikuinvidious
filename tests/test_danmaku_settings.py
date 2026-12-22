@@ -26,26 +26,22 @@ def _find_node():
 
 
 class DanmakuPopoverAndBlocklistTests(unittest.TestCase):
-    def test_templates_contain_danmaku_popover_and_preferences_blocklist(self):
+    def test_templates_contain_danmaku_settings_and_preferences_blocklist(self):
         macros = MACROS_HTML.read_text(encoding="utf-8")
-        self.assertIn('id="danmaku-settings-btn"', macros)
-        self.assertIn('id="danmaku-popover"', macros)
-        self.assertIn('id="danmaku-opacity-slider"', macros)
-        self.assertIn('data-dm-area="25"', macros)
-        self.assertIn('data-dm-area="50"', macros)
-        self.assertIn('data-dm-area="75"', macros)
-        self.assertIn('data-dm-area="100"', macros)
-        self.assertIn('data-dm-speed="slow"', macros)
-        self.assertIn('data-dm-speed="normal"', macros)
-        self.assertIn('data-dm-speed="fast"', macros)
-        self.assertIn('data-dm-size="0.8"', macros)
-        self.assertIn('data-dm-size="1"', macros)
-        self.assertIn('data-dm-size="1.25"', macros)
-        self.assertIn('data-dm-type="scrolling"', macros)
-        self.assertIn('data-dm-type="top"', macros)
-        self.assertIn('data-dm-type="bottom"', macros)
-        self.assertIn('data-dm-type="colored"', macros)
-        self.assertIn('href="/preferences#danmaku-blocklist"', macros)
+        self.assertNotIn('id="danmaku-settings-btn"', macros)
+        self.assertNotIn('id="danmaku-popover"', macros)
+        self.assertIn('id="danmaku-toggle"', macros)
+        self.assertIn('id="quality-menu"', macros)
+        self.assertIn("data-mobile-danmaku-settings-row", macros)
+
+        player_ui = PLAYER_UI_JS.read_text(encoding="utf-8")
+        self.assertIn("danmaku-settings", player_ui)
+        self.assertIn("danmaku-opacity-slider", player_ui)
+        self.assertIn("data-dm-area", player_ui)
+        self.assertIn("data-dm-speed", player_ui)
+        self.assertIn("data-dm-size", player_ui)
+        self.assertIn("data-dm-type", player_ui)
+        self.assertIn("/preferences#danmaku-blocklist", player_ui)
 
         pref = PREF_HTML.read_text(encoding="utf-8")
         self.assertIn('id="danmaku-blocklist"', pref)
@@ -106,7 +102,12 @@ class MockEl extends EventTarget {{
   hasAttribute(k) {{ return this.attrs.has(k); }}
   focus() {{ document.activeElement = this; }}
   appendChild(child) {{
-    if (child) {{
+    if (child && child.isFragment) {{
+      child.children.forEach((c) => {{
+        c.parentElement = this;
+        this.children.push(c);
+      }});
+    }} else if (child) {{
       child.parentElement = this;
       this.children.push(child);
     }}
@@ -127,7 +128,7 @@ class MockEl extends EventTarget {{
   closest(sel) {{
     let cur = this;
     while (cur) {{
-      if (sel.includes("#danmaku-popover") && cur.attrs.get("id") === "danmaku-popover") return cur;
+      if (sel.includes("[role='menu']") && cur.attrs.get("role") === "menu") return cur;
       if (sel.includes("[role='dialog']") && cur.attrs.get("role") === "dialog") return cur;
       if (sel.includes("input") && cur.tagName === "INPUT") return cur;
       if (sel.includes("button") && cur.tagName === "BUTTON") return cur;
@@ -139,12 +140,22 @@ class MockEl extends EventTarget {{
   querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
   querySelectorAll(sel) {{
     return this._all().filter((el) => {{
-      if (sel === "#danmaku-opacity-slider") return el.attrs.get("id") === "danmaku-opacity-slider";
-      if (sel === "#danmaku-opacity-value") return el.attrs.get("id") === "danmaku-opacity-value";
+      if (sel === "[data-danmaku-settings-body]") return el.dataset.danmakuSettingsBody != null;
+      if (sel === "[data-danmaku-settings-value]") return el.hasAttribute("data-danmaku-settings-value");
+      if (sel === "[data-danmaku-enabled-switch]") return el.hasAttribute("data-danmaku-enabled-switch");
+      if (sel === "[data-danmaku-opacity-slider]") return el.hasAttribute("data-danmaku-opacity-slider");
+      if (sel === "[data-danmaku-opacity-value]") return el.hasAttribute("data-danmaku-opacity-value");
+      if (sel === "[data-danmaku-keyword-chips]") return el.hasAttribute("data-danmaku-keyword-chips");
+      if (sel === "#danmaku-opacity-slider") return el.id === "danmaku-opacity-slider" || el.attrs.get("id") === "danmaku-opacity-slider";
+      if (sel === "#danmaku-opacity-value") return el.id === "danmaku-opacity-value" || el.attrs.get("id") === "danmaku-opacity-value";
       if (sel === "button[data-dm-area]") return el.tagName === "BUTTON" && el.dataset.dmArea != null;
+      if (sel === "button[data-danmaku-area]") return el.tagName === "BUTTON" && el.dataset.danmakuArea != null;
       if (sel === "button[data-dm-speed]") return el.tagName === "BUTTON" && el.dataset.dmSpeed != null;
+      if (sel === "button[data-danmaku-speed]") return el.tagName === "BUTTON" && el.dataset.danmakuSpeed != null;
       if (sel === "button[data-dm-size]") return el.tagName === "BUTTON" && el.dataset.dmSize != null;
+      if (sel === "button[data-danmaku-size]") return el.tagName === "BUTTON" && el.dataset.danmakuSize != null;
       if (sel === "button[data-dm-type]") return el.tagName === "BUTTON" && el.dataset.dmType != null;
+      if (sel === "button[data-danmaku-type]") return el.tagName === "BUTTON" && el.dataset.danmakuType != null;
       if (sel === "[data-menu-view]") return el.dataset.menuView != null;
       if (sel === "[data-menu-view]:not([hidden])") return el.dataset.menuView != null && !el.hidden;
       if (sel === "button:not(:disabled)") return el.tagName === "BUTTON" && !el.disabled;
@@ -180,55 +191,14 @@ scrubber.getBoundingClientRect = () => ({{ left: 10, right: 630, top: 292, botto
 const settingsBtn = new MockEl("button");
 settingsBtn.getBoundingClientRect = () => ({{ left: 520, right: 560, top: 316, bottom: 356, width: 40, height: 40 }});
 const settingsMenu = new MockEl("div");
+settingsMenu.setAttribute("role", "menu");
 const settingsList = new MockEl("div");
 settingsMenu.appendChild(settingsList);
-
-const dmSettingsBtn = new MockEl("button");
-dmSettingsBtn.getBoundingClientRect = () => ({{ left: 480, right: 520, top: 316, bottom: 356, width: 40, height: 40 }});
-const dmPopover = new MockEl("div");
-dmPopover.setAttribute("id", "danmaku-popover");
-dmPopover.setAttribute("role", "dialog");
-dmPopover.inert = true;
-
-const opacitySlider = new MockEl("input");
-opacitySlider.setAttribute("id", "danmaku-opacity-slider");
-opacitySlider.value = "100";
-const opacityValue = new MockEl("span");
-opacityValue.setAttribute("id", "danmaku-opacity-value");
-dmPopover.appendChild(opacitySlider);
-dmPopover.appendChild(opacityValue);
-
-const areaBtns = ["25", "50", "75", "100"].map((v) => {{
-  const b = new MockEl("button");
-  b.setAttribute("data-dm-area", v);
-  dmPopover.appendChild(b);
-  return b;
-}});
-const speedBtns = ["slow", "normal", "fast"].map((v) => {{
-  const b = new MockEl("button");
-  b.setAttribute("data-dm-speed", v);
-  dmPopover.appendChild(b);
-  return b;
-}});
-const sizeBtns = ["0.8", "1", "1.25"].map((v) => {{
-  const b = new MockEl("button");
-  b.setAttribute("data-dm-size", v);
-  dmPopover.appendChild(b);
-  return b;
-}});
-const typeBtns = ["scrolling", "top", "bottom", "colored"].map((v) => {{
-  const b = new MockEl("button");
-  b.setAttribute("data-dm-type", v);
-  dmPopover.appendChild(b);
-  return b;
-}});
 
 root.appendChild(bottomBar);
 root.appendChild(scrubber);
 root.appendChild(settingsBtn);
 root.appendChild(settingsMenu);
-root.appendChild(dmSettingsBtn);
-root.appendChild(dmPopover);
 
 const rootMap = {{
   "[data-skin-bottom]": bottomBar,
@@ -236,8 +206,6 @@ const rootMap = {{
   "#quality-btn": settingsBtn,
   "#quality-menu": settingsMenu,
   "#quality-list": settingsList,
-  "#danmaku-settings-btn": dmSettingsBtn,
-  "#danmaku-popover": dmPopover,
 }};
 root.querySelector = (sel) => rootMap[sel] || null;
 root.querySelectorAll = () => [];
@@ -272,19 +240,19 @@ settingsBtn.dispatchEvent(clickEvt());
 if (settingsBtn.getAttribute("aria-expanded") !== "true") {{
   throw new Error("Expected settings menu to open");
 }}
-dmSettingsBtn.dispatchEvent(clickEvt());
-if (settingsBtn.getAttribute("aria-expanded") !== "false") {{
-  throw new Error("Expected opening danmaku popover to close #quality-menu");
+const mainView = settingsList.querySelector("[data-menu-view]:not([hidden])");
+const dmNavBtn = mainView.querySelectorAll("button:not(:disabled)")[0];
+dmNavBtn.dispatchEvent(clickEvt());
+const dmView = settingsList.querySelector("[data-menu-view]:not([hidden])");
+if (!dmView || dmView.dataset.menuView !== "danmaku-settings") {{
+  throw new Error("Expected danmaku-settings submenu to open inside #quality-menu");
 }}
-if (dmSettingsBtn.getAttribute("aria-expanded") !== "true" || dmPopover.inert !== false) {{
-  throw new Error("Expected danmaku popover to open");
-}}
-if (doc.activeElement !== opacitySlider) {{
-  throw new Error("Expected focus to move to opacity slider when popover opens");
-}}
-if (parseInt(dmPopover.style.bottom, 10) < 68) {{
-  throw new Error("Expected popover to sit above the seek bar, got bottom=" + dmPopover.style.bottom);
-}}
+
+const opacitySlider = dmView.querySelector("[data-danmaku-opacity-slider]");
+const opacityValue = dmView.querySelector("[data-danmaku-opacity-value]");
+const areaBtns = dmView.querySelectorAll("button[data-dm-area]");
+const speedBtns = dmView.querySelectorAll("button[data-dm-speed]");
+const typeBtns = dmView.querySelectorAll("button[data-dm-type]");
 
 let dmToggled = false;
 window.dm = {{}};
@@ -294,7 +262,7 @@ dKey.key = "d";
 Object.defineProperty(dKey, "target", {{ value: opacitySlider }});
 doc.dispatchEvent(dKey);
 if (dmToggled || dKey.defaultPrevented) {{
-  throw new Error("Expected D shortcut to be blocked while focus is inside danmaku popover");
+  throw new Error("Expected D shortcut to be blocked while focus is inside settings menu");
 }}
 
 const events = [];
@@ -348,12 +316,13 @@ if (window.dm.comments.length !== 1 || window.dm.comments[0].text !== "allowed l
   throw new Error("Expected wrapped Danmaku.emit to filter blocked live comments, got: " + JSON.stringify(window.dm.comments));
 }}
 
+opacitySlider.focus();
 const escEvt = new Event("keydown", {{ cancelable: true }});
 escEvt.key = "Escape";
 Object.defineProperty(escEvt, "target", {{ value: opacitySlider }});
 doc.dispatchEvent(escEvt);
-if (dmSettingsBtn.getAttribute("aria-expanded") !== "false" || doc.activeElement !== dmSettingsBtn) {{
-  throw new Error("Expected Escape to close popover and restore focus to trigger button");
+if (settingsBtn.getAttribute("aria-expanded") !== "false" || doc.activeElement !== settingsBtn) {{
+  throw new Error("Expected Escape to close settings menu and restore focus to trigger button");
 }}
 
 window.MikuPlayerUI.destroy();

@@ -1,10 +1,9 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Unit tests for Atom 1.0 channel feeds and local subscriptions UI/routes."""
+"""Unit tests for JSON channel feeds and local subscriptions UI/routes."""
 
 import asyncio
 import unittest
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -14,17 +13,16 @@ import miku.ui.filters as filters  # noqa: F401
 import miku.views.space as views_space
 from miku.state import app, render_template_with_theme
 
-ATOM_NS = {"atom": "http://www.w3.org/2005/Atom"}
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "templates" / "themes" / "modern"
 
 
-class SpaceAtomFeedTests(unittest.IsolatedAsyncioTestCase):
-    async def test_atom_feed_returns_valid_escaped_xml_and_headers(self):
+class SpaceJsonFeedTests(unittest.IsolatedAsyncioTestCase):
+    async def test_json_feed_returns_valid_payload_and_headers(self):
         uinfo = {
             "mid": 177291194,
             "name": "DECO*27 & Friends <Official>",
-            "sign": "Music & PVs\x00\x07",
+            "sign": "Music & PVs",
             "face": "https://i0.hdslb.com/face.jpg",
         }
         uvids = {
@@ -33,7 +31,7 @@ class SpaceAtomFeedTests(unittest.IsolatedAsyncioTestCase):
                     {
                         "bvid": "BV1xx411c7mD",
                         "title": 'Rabbit Hole <MV> & "Mix"',
-                        "description": "Official video\x0b description",
+                        "description": "Official video description",
                         "pic": "https://i0.hdslb.com/thumb.jpg",
                         "created": 1700000000,
                         "duration": "03:24",
@@ -65,40 +63,30 @@ class SpaceAtomFeedTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "cache_set", side_effect=fake_cache_set),
             patch.object(views_space.user, "User", return_value=fake_user),
         ):
-            async with app.test_request_context("/space/177291194/atom"):
-                resp1 = await views_space.space_atom_feed("177291194")
-            body1 = await resp1.get_data()
+            async with app.test_request_context("/space/177291194/json"):
+                resp1 = await views_space.space_json_feed("177291194")
+            payload1 = await resp1.get_json()
 
-            async with app.test_request_context("/space/177291194/atom"):
-                resp2 = await views_space.space_atom_feed("177291194")
+            async with app.test_request_context("/space/177291194/json"):
+                resp2 = await views_space.space_json_feed("177291194")
 
         self.assertEqual(resp1.status_code, 200)
-        self.assertIn("application/atom+xml", resp1.content_type)
+        self.assertIn("application/feed+json", resp1.content_type)
         self.assertEqual(resp1.headers.get("X-Cache"), "MISS")
         self.assertIsNone(resp1.headers.get("X-Degraded"))
         self.assertEqual(resp2.headers.get("X-Cache"), "HIT")
         self.assertEqual(fake_user.get_user_info.await_count, 1)
         self.assertEqual(fake_user.get_videos.await_count, 1)
+        self.assertEqual(payload1["title"], "DECO*27 & Friends <Official>")
+        self.assertEqual(payload1["items"][0]["title"], 'Rabbit Hole <MV> & "Mix"')
 
-        root = ET.fromstring(body1)
-        self.assertEqual(root.tag, "{http://www.w3.org/2005/Atom}feed")
-        self.assertEqual(root.findtext("atom:title", namespaces=ATOM_NS), "DECO*27 & Friends <Official>")
-        self.assertEqual(root.findtext("atom:subtitle", namespaces=ATOM_NS), "Music & PVs")
-        self.assertEqual(root.findtext("atom:icon", namespaces=ATOM_NS), "https://i0.hdslb.com/face.jpg")
-        entries = root.findall("atom:entry", namespaces=ATOM_NS)
-        self.assertEqual(len(entries), 1)
-        entry = entries[0]
-        self.assertEqual(entry.findtext("atom:title", namespaces=ATOM_NS), 'Rabbit Hole <MV> & "Mix"')
-        self.assertIn("/video/BV1xx411c7mD", entry.findtext("atom:id", namespaces=ATOM_NS))
-        self.assertEqual(entry.findtext("atom:summary", namespaces=ATOM_NS), "Official video description")
-
-    async def test_atom_feed_rejects_invalid_mid(self):
+    async def test_json_feed_rejects_invalid_mid(self):
         with patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}):
-            async with app.test_request_context("/space/notanumber/atom"):
-                resp = await views_space.space_atom_feed("notanumber")
+            async with app.test_request_context("/space/notanumber/json"):
+                resp = await views_space.space_json_feed("notanumber")
         self.assertEqual(resp.status_code, 404)
 
-    async def test_atom_feed_sets_degraded_header_when_throttled(self):
+    async def test_json_feed_sets_degraded_header_when_throttled(self):
         uinfo = {"mid": 12345, "name": "Creator", "sign": "", "face": ""}
         uvids = {"list": {"vlist": []}, "page": {"count": 0, "pn": 1, "ps": 30}}
 
@@ -112,14 +100,14 @@ class SpaceAtomFeedTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(return_value=(uinfo, uvids, True, False)),
             ),
         ):
-            async with app.test_request_context("/space/12345/atom"):
-                resp = await views_space.space_atom_feed("12345")
+            async with app.test_request_context("/space/12345/json"):
+                resp = await views_space.space_json_feed("12345")
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.headers.get("X-Degraded"), "risk-control")
         self.assertEqual(resp.headers.get("X-Cache"), "MISS")
 
-    async def test_atom_feed_serves_stale_cache_on_upstream_error(self):
+    async def test_json_feed_serves_stale_cache_on_upstream_error(self):
         stale_data = {
             "uinfo": {"mid": 12345, "name": "StaleCreator", "sign": "", "face": ""},
             "uvids": {
@@ -138,17 +126,16 @@ class SpaceAtomFeedTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(side_effect=RuntimeError("412 blocked")),
             ),
         ):
-            async with app.test_request_context("/space/12345/atom"):
-                resp = await views_space.space_atom_feed("12345")
-            body = await resp.get_data()
+            async with app.test_request_context("/space/12345/json"):
+                resp = await views_space.space_json_feed("12345")
+            payload = await resp.get_json()
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.headers.get("X-Cache"), "STALE")
         self.assertEqual(resp.headers.get("X-Degraded"), "risk-control")
-        root = ET.fromstring(body)
-        self.assertEqual(root.findtext("atom:title", namespaces=ATOM_NS), "StaleCreator")
+        self.assertEqual(payload["title"], "StaleCreator")
 
-    async def test_space_html_json_and_atom_share_singleflight_and_cache(self):
+    async def test_space_html_and_json_share_singleflight_and_cache(self):
         started = asyncio.Event()
         release = asyncio.Event()
         fetch_calls = 0
@@ -206,20 +193,15 @@ class SpaceAtomFeedTests(unittest.IsolatedAsyncioTestCase):
                 async with app.test_request_context("/space/55555/json"):
                     return await views_space.space_json_feed("55555")
 
-            async def hit_atom():
-                async with app.test_request_context("/space/55555/atom"):
-                    return await views_space.space_atom_feed("55555")
-
-            tasks = [asyncio.create_task(hit_html()), asyncio.create_task(hit_json()), asyncio.create_task(hit_atom())]
+            tasks = [asyncio.create_task(hit_html()), asyncio.create_task(hit_json())]
             await asyncio.wait_for(started.wait(), timeout=2.0)
             await asyncio.sleep(0.05)
             release.set()
-            r_html, r_json, r_atom = await asyncio.gather(*tasks)
+            r_html, r_json = await asyncio.gather(*tasks)
 
         self.assertEqual(fetch_calls, 1)
         self.assertEqual(r_html.status_code, 200)
         self.assertEqual(r_json.status_code, 200)
-        self.assertEqual(r_atom.status_code, 200)
         self.assertIn("space:data:55555", stored_cache)
         json_payload = await r_json.get_json()
         self.assertEqual(json_payload["_mid"], "55555")
@@ -230,45 +212,48 @@ class SpaceAtomFeedTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
-    async def test_subscriptions_route_renders_200(self):
+    async def test_subscriptions_route_renders_unified_history_page_with_subscriptions_tab(self):
         client = miku.app.app.test_client()
         with patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}):
             resp = await client.get("/subscriptions")
         self.assertEqual(resp.status_code, 200)
         html = await resp.get_data(as_text=True)
         self.assertIn('id="subscriptions-page"', html)
-        self.assertIn("data-sub-export-opml", html)
+        self.assertIn('id="tab-subscriptions"', html)
+        self.assertIn('id="tab-history"', html)
+        self.assertNotIn("data-sub-export-opml", html)
         self.assertIn("data-sub-export-json", html)
         self.assertIn("data-sub-import-trigger", html)
         self.assertIn('id="subs-degraded-banner"', html)
         self.assertIn('id="subs-video-grid"', html)
 
-    async def test_space_template_has_atom_discovery_and_subscribe_button(self):
+    async def test_space_template_has_json_discovery_and_subscribe_button(self):
         uinfo = {"mid": 177291194, "name": "DECO*27", "sign": "Bio", "face": "https://i0.hdslb.com/f.jpg"}
         uvids = {"list": {"vlist": []}, "page": {"count": 0, "pn": 1, "ps": 28}}
         async with app.test_request_context("/space/177291194"):
             html = await render_template_with_theme(
                 "space.html", uinfo=uinfo, uvids=uvids, degraded=False, load_failed=False
             )
-        self.assertIn('type="application/atom+xml"', html)
+        self.assertNotIn('type="application/atom+xml"', html)
+        self.assertNotIn("/space/177291194/atom", html)
         self.assertIn('type="application/feed+json"', html)
-        self.assertIn("/space/177291194/atom", html)
         self.assertIn("/space/177291194/json", html)
         self.assertIn("data-subscribe-btn", html)
         self.assertIn('data-mid="177291194"', html)
 
     def test_video_base_and_pref_templates_include_subscription_controls(self):
         base_html = (TEMPLATES / "base.html").read_text(encoding="utf-8")
-        self.assertEqual(base_html.count('href="/subscriptions"'), 2)
+        self.assertNotIn('href="/subscriptions"', base_html)
+        self.assertGreaterEqual(base_html.count('href="/history"'), 2)
         self.assertIn("/static/themes/modern/js/subscriptions.js", base_html)
 
         video_html = (TEMPLATES / "video.html").read_text(encoding="utf-8")
-        self.assertIn('type="application/atom+xml"', video_html)
+        self.assertNotIn('type="application/atom+xml"', video_html)
+        self.assertNotIn("/atom", video_html)
         self.assertIn("data-subscribe-btn", video_html)
-        self.assertIn("/space/{{ vinfo['owner']['mid'] }}/atom", video_html)
 
         pref_html = (TEMPLATES / "pref.html").read_text(encoding="utf-8")
-        self.assertIn("data-sub-export-opml", pref_html)
+        self.assertNotIn("data-sub-export-opml", pref_html)
         self.assertIn("data-sub-export-json", pref_html)
         self.assertIn("data-sub-import-trigger", pref_html)
 

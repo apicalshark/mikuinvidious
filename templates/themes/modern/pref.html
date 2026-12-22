@@ -274,124 +274,60 @@
 
                 <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
                     <div class="text-left pr-3">
-                        <div class="font-bold text-sm text-on-surface">{{ _("Save watch history") }}</div>
-                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Record watched videos and playback positions locally in IndexedDB") }}</div>
+                        <div id="label_watch_history"
+                             class="font-bold text-sm text-on-surface">{{ _("Save watch history") }}</div>
+                        <div id="desc_watch_history"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Record watched videos and playback positions locally in IndexedDB") }}</div>
                     </div>
                     <button type="button"
                             id="toggle_watch_history"
+                            role="switch"
+                            aria-checked="true"
+                            aria-labelledby="label_watch_history"
+                            aria-describedby="desc_watch_history"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
                 <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
                     <div class="text-left pr-3">
-                        <div class="font-bold text-sm text-on-surface">{{ _("Automatic resume") }}</div>
-                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Resume unfinished videos automatically where you left off (below 90%)") }}</div>
+                        <div id="label_auto_resume"
+                             class="font-bold text-sm text-on-surface">{{ _("Automatic resume") }}</div>
+                        <div id="desc_auto_resume"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Resume unfinished videos automatically where you left off (below 90%)") }}</div>
                     </div>
                     <button type="button"
                             id="toggle_auto_resume"
+                            role="switch"
+                            aria-checked="true"
+                            aria-labelledby="label_auto_resume"
+                            aria-describedby="desc_auto_resume"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
                 <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
                     <div class="text-left pr-3">
-                        <div class="font-bold text-sm text-on-surface">{{ _("Auto-delete watch history") }}</div>
-                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically remove local entries older than the selected window") }}</div>
+                        <label for="select_history_retention"
+                               class="block font-bold text-sm text-on-surface">{{ _("Auto-delete watch history") }}</label>
+                        <div id="desc_history_retention"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically remove local entries older than the selected window") }}</div>
                     </div>
                     <div id="history_retention_dropdown" class="relative shrink-0">
-                        <button type="button"
-                                id="select_history_retention_btn"
-                                aria-label="{{ _('Auto-delete watch history') }}"
-                                aria-haspopup="listbox"
-                                aria-expanded="false"
-                                class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
-                            <span id="select_history_retention_label" class="truncate">{{ _("Never") }}</span>
-                            <i id="select_history_retention_chevron"
-                               class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"></i>
-                        </button>
-                        <div id="select_history_retention_menu"
-                             role="listbox"
-                             class="hidden absolute right-0 top-full mt-2 z-30 min-w-48 max-h-64 overflow-y-auto rounded-2xl bg-surface-container-high p-1.5 shadow-xl space-y-0.5">
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-history-retention-value="1h"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("1 hour") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-history-retention-value="6h"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("6 hours") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-history-retention-value="12h"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("12 hours") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-history-retention-value="24h"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("24 hours") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-history-retention-value="3d"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("3 days") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-history-retention-value="7d"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("7 days") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-history-retention-value="14d"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("14 days") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-history-retention-value="30d"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("30 days") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-history-retention-value="60d"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("2 months") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-history-retention-value="never"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("Never") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                        </div>
+                        <select id="select_history_retention"
+                                aria-describedby="desc_history_retention"
+                                class="appearance-none min-w-44 max-w-56 truncate rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface pl-4 pr-10 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer">
+                            <option value="1h" data-history-retention-value="1h">{{ _("1 hour") }}</option>
+                            <option value="6h" data-history-retention-value="6h">{{ _("6 hours") }}</option>
+                            <option value="12h" data-history-retention-value="12h">{{ _("12 hours") }}</option>
+                            <option value="24h" data-history-retention-value="24h">{{ _("24 hours") }}</option>
+                            <option value="3d" data-history-retention-value="3d">{{ _("3 days") }}</option>
+                            <option value="7d" data-history-retention-value="7d">{{ _("7 days") }}</option>
+                            <option value="14d" data-history-retention-value="14d">{{ _("14 days") }}</option>
+                            <option value="30d" data-history-retention-value="30d">{{ _("30 days") }}</option>
+                            <option value="60d" data-history-retention-value="60d">{{ _("2 months") }}</option>
+                            <option value="never" data-history-retention-value="never">{{ _("Never") }}</option>
+                        </select>
+                        <i aria-hidden="true"
+                           class="icon ion-ios-arrow-down pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant"></i>
                     </div>
                 </div>
             </div>
@@ -445,34 +381,28 @@
             <div class="p-5 rounded-2xl bg-surface-container space-y-4">
                 <div>
                     <div class="font-bold text-on-surface text-base flex items-center gap-2">
-                        <i class="icon ion-ios-albums text-primary text-lg"></i>
+                        <i class="icon ion-ios-albums text-primary text-lg" aria-hidden="true"></i>
                         {{ _("Subscriptions") }}
                     </div>
                     <div class="text-xs text-on-surface-variant mt-1">
-                        {{ _("Import or export your browser-local creator subscriptions as OPML 2.0 (Atom feeds) or JSON.") }}
+                        {{ _("Import or export your browser-local creator subscriptions as JSON.") }}
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2.5">
                     <button type="button"
                             data-sub-import-trigger="pref-subs-import-file"
                             class="md3-button md3-button-tonal">
-                        <i class="icon ion-ios-cloud-upload text-base"></i>
-                        <span>{{ _("Import OPML / JSON") }}</span>
+                        <i class="icon ion-ios-cloud-upload text-base" aria-hidden="true"></i>
+                        <span>{{ _("Import JSON") }}</span>
                     </button>
                     <input type="file"
                            id="pref-subs-import-file"
-                           accept=".opml,.xml,.json,text/xml,application/xml,application/json"
+                           accept=".json,application/json"
                            class="hidden" />
                     <button type="button"
-                            data-sub-export-opml
-                            class="md3-button md3-button-filled">
-                        <i class="icon ion-md-download text-base"></i>
-                        <span>{{ _("Export OPML") }}</span>
-                    </button>
-                    <button type="button"
                             data-sub-export-json
-                            class="md3-button md3-button-outlined">
-                        <i class="icon ion-ios-code-download text-base"></i>
+                            class="md3-button md3-button-filled">
+                        <i class="icon ion-ios-code-download text-base" aria-hidden="true"></i>
                         <span>{{ _("Export JSON") }}</span>
                     </button>
                 </div>

@@ -442,7 +442,7 @@ class Harness {{
 
     def test_settings_menu_danmaku_size_and_clickable_remaining_time(self):
         self.assertIn("setupVodMenu", self.ui_src)
-        self.assertIn("danmaku-popover", self.ui_src)
+        self.assertIn("danmaku-settings", self.ui_src)
         self.assertIn("toggleTimeDisplayMode", self.ui_src)
         self.assertNotIn("ion-ios-arrow-forward", self.src)
 
@@ -543,10 +543,17 @@ class MockEl extends EventTarget {{
     return this._all().filter((el) => {{
       if (sel === "[data-menu-view]") return el.dataset && el.dataset.menuView != null;
       if (sel === "[data-menu-view]:not([hidden])") return el.dataset.menuView != null && !el.hidden;
+      if (sel === "[data-danmaku-settings-body]") return el.dataset && el.dataset.danmakuSettingsBody != null;
+      if (sel === "[data-danmaku-settings-value]") return el.hasAttribute("data-danmaku-settings-value");
+      if (sel === "[data-danmaku-enabled-switch]") return el.hasAttribute("data-danmaku-enabled-switch");
+      if (sel === "[data-danmaku-opacity-slider]") return el.hasAttribute("data-danmaku-opacity-slider");
+      if (sel === "[data-danmaku-opacity-value]") return el.hasAttribute("data-danmaku-opacity-value");
+      if (sel === "[data-danmaku-keyword-chips]") return el.hasAttribute("data-danmaku-keyword-chips");
       if (sel === "button:not(:disabled)") return el.tagName === "BUTTON" && !el.disabled;
       if (sel === "[data-resolution-value]") return el.hasAttribute("data-resolution-value");
       if (sel === "[data-speed-value]") return el.hasAttribute("data-speed-value");
       if (sel === "button[data-danmaku-size]") return el.tagName === "BUTTON" && el.dataset.danmakuSize != null;
+      if (sel === "button[data-dm-size]") return el.tagName === "BUTTON" && el.dataset.dmSize != null;
       if (sel === "button[data-video-qn]") return el.tagName === "BUTTON" && el.dataset.videoQn != null;
       if (sel === "button[data-video-qn].active") return el.tagName === "BUTTON" && el.dataset.videoQn != null && el.classList.contains("active");
       if (sel === "button[data-speed-rate]") return el.tagName === "BUTTON" && el.dataset.speedRate != null;
@@ -562,17 +569,6 @@ const timeBtn = new MockEl("button");
 const settingsBtn = new MockEl("button");
 const settingsMenu = new MockEl("div");
 const settingsList = new MockEl("div");
-const danmakuSettingsBtn = new MockEl("button");
-const danmakuPopover = new MockEl("div");
-const smallBtn = new MockEl("button");
-smallBtn.setAttribute("data-danmaku-size", "0.8");
-const mediumBtn = new MockEl("button");
-mediumBtn.setAttribute("data-danmaku-size", "1");
-const largeBtn = new MockEl("button");
-largeBtn.setAttribute("data-danmaku-size", "1.25");
-danmakuPopover.appendChild(smallBtn);
-danmakuPopover.appendChild(mediumBtn);
-danmakuPopover.appendChild(largeBtn);
 const bottomBar = new MockEl("div");
 const root = new MockEl("div");
 
@@ -582,20 +578,15 @@ const rootMap = {{
   "#quality-btn": settingsBtn,
   "#quality-menu": settingsMenu,
   "#quality-list": settingsList,
-  "#danmaku-settings-btn": danmakuSettingsBtn,
-  "#danmaku-popover": danmakuPopover,
   "[data-skin-bottom]": bottomBar,
 }};
 root.querySelector = (sel) => rootMap[sel] || null;
 root.querySelectorAll = (sel) => (sel === "[data-time-toggle]" ? [timeBtn] : []);
 root.appendChild(settingsBtn);
 root.appendChild(settingsMenu);
-root.appendChild(danmakuSettingsBtn);
-root.appendChild(danmakuPopover);
 settingsMenu.appendChild(settingsList);
 root.getBoundingClientRect = () => ({{ right: 600, bottom: 220, top: 0, height: 220, width: 600 }});
 settingsBtn.getBoundingClientRect = () => ({{ right: 590, top: 170 }});
-danmakuSettingsBtn.getBoundingClientRect = () => ({{ right: 540, top: 170 }});
 
 const store = new Map();
 let failWrites = false;
@@ -732,8 +723,10 @@ if (checkedQualities.length !== 1 || checkedQualities[0].dataset.videoQn !== "80
   throw new Error("Expected only quality 80 to match the selected source");
 }}
 
+const sizeBtns = settingsList.querySelectorAll("button[data-danmaku-size]");
+const [smallBtn, mediumBtn, largeBtn] = sizeBtns;
 if (smallBtn.getAttribute("aria-pressed") !== "true") {{
-  throw new Error("Expected default danmaku size Small to be pressed in popover");
+  throw new Error("Expected default danmaku size Small to be pressed in settings submenu");
 }}
 if (activeComment.style.fontSize !== "20px" || activeComment.width !== 150) {{
   throw new Error("Expected Small initial load to scale active comment to 20px and remeasure");
@@ -785,8 +778,8 @@ window.MikuPlayerUI.setupLiveMenu({{ items: [] }});
 if (settingsList.querySelector("[data-resolution-value]")) {{
   throw new Error("Expected Resolution row to be omitted when no live qualities are available");
 }}
-if (!settingsBtn.classList.contains("hidden")) {{
-  throw new Error("Expected settings button to hide when live menu has no quality items");
+if (settingsBtn.classList.contains("hidden") || !settingsList.querySelector("[data-danmaku-settings-value]")) {{
+  throw new Error("Expected settings button to remain visible for Danmaku settings when live menu has no quality items");
 }}
 window.MikuPlayerUI.destroy();
 """
@@ -863,7 +856,12 @@ class MockEl extends EventTarget {{
     return null;
   }}
   appendChild(child) {{
-    if (child) {{
+    if (child && child.isFragment) {{
+      child.children.forEach((c) => {{
+        c.parentNode = this;
+        this.children.push(c);
+      }});
+    }} else if (child) {{
       child.parentNode = this;
       this.children.push(child);
     }}
@@ -890,6 +888,8 @@ class MockEl extends EventTarget {{
   querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
   querySelectorAll(sel) {{
     return this._all().filter((el) => {{
+      if (sel === "[data-danmaku-settings-body]") return el.dataset.danmakuSettingsBody != null;
+      if (sel === "[data-danmaku-settings-value]") return el.hasAttribute("data-danmaku-settings-value");
       if (sel === "[data-danmaku-reset]") return el.hasAttribute("data-danmaku-reset");
       if (sel === "[data-danmaku-enabled-switch]") return el.hasAttribute("data-danmaku-enabled-switch");
       if (sel === "[data-danmaku-opacity-slider]") return el.hasAttribute("data-danmaku-opacity-slider");
@@ -898,9 +898,13 @@ class MockEl extends EventTarget {{
       if (sel === "[data-danmaku-keyword-add]") return el.hasAttribute("data-danmaku-keyword-add");
       if (sel === "[data-danmaku-keyword-chips]") return el.hasAttribute("data-danmaku-keyword-chips");
       if (sel === "button[data-danmaku-area]") return el.tagName === "BUTTON" && el.dataset.danmakuArea != null;
+      if (sel === "button[data-dm-area]") return el.tagName === "BUTTON" && el.dataset.dmArea != null;
       if (sel === "button[data-danmaku-size]") return el.tagName === "BUTTON" && el.dataset.danmakuSize != null;
+      if (sel === "button[data-dm-size]") return el.tagName === "BUTTON" && el.dataset.dmSize != null;
       if (sel === "button[data-danmaku-speed]") return el.tagName === "BUTTON" && el.dataset.danmakuSpeed != null;
+      if (sel === "button[data-dm-speed]") return el.tagName === "BUTTON" && el.dataset.dmSpeed != null;
       if (sel === "button[data-danmaku-type]") return el.tagName === "BUTTON" && el.dataset.danmakuType != null;
+      if (sel === "button[data-dm-type]") return el.tagName === "BUTTON" && el.dataset.dmType != null;
       if (sel === "button[data-danmaku-keyword-remove]") return el.tagName === "BUTTON" && el.dataset.danmakuKeywordRemove != null;
       return false;
     }});
@@ -910,56 +914,18 @@ class MockEl extends EventTarget {{
 const root = new MockEl("div");
 const dmContainer = new MockEl("div");
 const dmToggle = new MockEl("button");
-const dmSettingsBtn = new MockEl("button");
-const dmPopover = new MockEl("div");
-const resetBtn = new MockEl("button");
-resetBtn.setAttribute("data-danmaku-reset", "");
-const enabledSwitch = new MockEl("button");
-enabledSwitch.setAttribute("role", "switch");
-enabledSwitch.setAttribute("data-danmaku-enabled-switch", "");
-const opacitySlider = new MockEl("input");
-opacitySlider.setAttribute("data-danmaku-opacity-slider", "");
-const opacityValue = new MockEl("span");
-opacityValue.setAttribute("data-danmaku-opacity-value", "");
-const kwInput = new MockEl("input");
-kwInput.setAttribute("data-danmaku-keyword-input", "");
-const kwAdd = new MockEl("button");
-kwAdd.setAttribute("data-danmaku-keyword-add", "");
-const kwChips = new MockEl("div");
-kwChips.setAttribute("data-danmaku-keyword-chips", "");
-
-const areaBtns = [25, 50, 75, 100].map((v) => {{
-  const b = new MockEl("button");
-  b.setAttribute("data-danmaku-area", String(v));
-  return b;
-}});
-const sizeBtns = ["0.8", "1", "1.25"].map((v) => {{
-  const b = new MockEl("button");
-  b.setAttribute("data-danmaku-size", v);
-  return b;
-}});
-const speedBtns = ["slow", "normal", "fast"].map((v) => {{
-  const b = new MockEl("button");
-  b.setAttribute("data-danmaku-speed", v);
-  return b;
-}});
-const typeBtns = ["scroll", "top", "bottom", "colored"].map((v) => {{
-  const b = new MockEl("button");
-  b.setAttribute("data-danmaku-type", v);
-  return b;
-}});
-
-[resetBtn, enabledSwitch, opacitySlider, opacityValue, kwInput, kwAdd, kwChips, ...areaBtns, ...sizeBtns, ...speedBtns, ...typeBtns].forEach((el) => dmPopover.appendChild(el));
+const settingsMenu = new MockEl("div");
+const settingsList = new MockEl("div");
+settingsMenu.appendChild(settingsList);
 root.appendChild(dmContainer);
 root.appendChild(dmToggle);
-root.appendChild(dmSettingsBtn);
-root.appendChild(dmPopover);
+root.appendChild(settingsMenu);
 
 const rootMap = {{
   "#danmaku-container": dmContainer,
   "#danmaku-toggle": dmToggle,
-  "#danmaku-settings-btn": dmSettingsBtn,
-  "#danmaku-popover": dmPopover,
+  "#quality-menu": settingsMenu,
+  "#quality-list": settingsList,
 }};
 root.querySelector = (sel) => rootMap[sel] || null;
 root.querySelectorAll = () => [];
@@ -973,9 +939,10 @@ globalThis.localStorage = {{
 const doc = new EventTarget();
 doc.getElementById = (id) => (id === "danmaku-container" ? dmContainer : null);
 doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
 globalThis.document = doc;
 globalThis.Element = MockEl;
-globalThis.window = {{ I18n: {{ t: (k) => k }} }};
+globalThis.window = {{ I18n: {{ t: (k) => k }}, getComputedStyle: () => ({{ paddingTop: "6px", paddingBottom: "6px" }}) }};
 
 const video = new MockEl("video");
 video.currentTime = 15;
@@ -988,6 +955,15 @@ video.buffered = {{ length: 0 }};
 
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+const resetBtn = settingsList.querySelector("[data-danmaku-reset]");
+const enabledSwitch = settingsList.querySelector("[data-danmaku-enabled-switch]");
+const opacitySlider = settingsList.querySelector("[data-danmaku-opacity-slider]");
+const opacityValue = settingsList.querySelector("[data-danmaku-opacity-value]");
+const kwInput = settingsList.querySelector("[data-danmaku-keyword-input]");
+const areaBtns = settingsList.querySelectorAll("button[data-danmaku-area]");
+const speedBtns = settingsList.querySelectorAll("button[data-danmaku-speed]");
+const typeBtns = settingsList.querySelectorAll("button[data-danmaku-type]");
 
 // 1. Legacy miku_danmaku_size migration
 const migrated = JSON.parse(store.get("miku_danmaku_prefs"));

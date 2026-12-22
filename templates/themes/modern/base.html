@@ -181,24 +181,18 @@
                                 aria-controls="search_container">
                             <i class="icon ion-ios-search" aria-hidden="true"></i>
                         </button>
-                        {% set is_subs_page = request is defined and request.path.startswith('/subscriptions') %}
-                        <a title="{{ _('Subscriptions') }}"
-                           aria-label="{{ _('Subscriptions') }}"
-                           href="/subscriptions"
-                           {% if is_subs_page %}aria-current="page"{% endif %}
-                           class="md3-icon-button{% if is_subs_page %} bg-primary-container text-primary{% endif %}">
-                            <i class="icon ion-ios-albums" aria-hidden="true"></i>
-                        </a>
+                        {% set is_library_page = request is defined and (request.path == '/history' or request.path.startswith('/subscriptions')) %}
                         <a title="{{ _('Bangumi') }}"
                            aria-label="{{ _('Bangumi') }}"
                            href="/bangumi"
                            class="md3-icon-button">
                             <i class="icon ion-ios-film" aria-hidden="true"></i>
                         </a>
-                        <a title="{{ _('Watch History') }}"
+                        <a title="{{ _('History & Subscriptions') }}"
+                           aria-label="{{ _('History & Subscriptions') }}"
                            href="/history"
-                           {% if request is defined and request.path == '/history' %}aria-current="page"{% endif %}
-                           class="md3-icon-button{% if request is defined and request.path == '/history' %} bg-secondary-container/50 text-primary{% endif %}">
+                           {% if is_library_page %}aria-current="page"{% endif %}
+                           class="md3-icon-button{% if is_library_page %} bg-secondary-container/50 text-primary{% endif %}">
                             <svg xmlns="http://www.w3.org/2000/svg"
                                  width="22"
                                  height="22"
@@ -271,23 +265,17 @@
                 <!-- Desktop Action Buttons Row -->
                 <nav aria-label="{{ _('Primary navigation') }}"
                      class="hidden md:flex items-center gap-1 md:gap-2 user-field shrink-0">
-                    <a title="{{ _('Subscriptions') }}"
-                       aria-label="{{ _('Subscriptions') }}"
-                       href="/subscriptions"
-                       {% if is_subs_page %}aria-current="page"{% endif %}
-                       class="md3-icon-button{% if is_subs_page %} bg-primary-container text-primary{% endif %}">
-                        <i class="icon ion-ios-albums" aria-hidden="true"></i>
-                    </a>
                     <a title="{{ _('Bangumi') }}"
                        aria-label="{{ _('Bangumi') }}"
                        href="/bangumi"
                        class="md3-icon-button">
                         <i class="icon ion-ios-film" aria-hidden="true"></i>
                     </a>
-                    <a title="{{ _('Watch History') }}"
+                    <a title="{{ _('History & Subscriptions') }}"
+                       aria-label="{{ _('History & Subscriptions') }}"
                        href="/history"
-                       {% if request is defined and request.path == '/history' %}aria-current="page"{% endif %}
-                       class="md3-icon-button{% if request is defined and request.path == '/history' %} bg-secondary-container/50 text-primary{% endif %}">
+                       {% if is_library_page %}aria-current="page"{% endif %}
+                       class="md3-icon-button{% if is_library_page %} bg-secondary-container/50 text-primary{% endif %}">
                         <svg xmlns="http://www.w3.org/2000/svg"
                              width="22"
                              height="22"

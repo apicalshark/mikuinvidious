@@ -264,8 +264,7 @@ audio#player {
 }
 
 #quality-menu,
-#captions-menu,
-#danmaku-popover {
+#captions-menu {
   background: rgb(24 24 24 / 0.94);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
 }
@@ -292,19 +291,8 @@ audio#player {
   white-space: nowrap;
 }
 
-.miku-bar-btn[aria-expanded="true"],
-#danmaku-settings-btn[aria-expanded="true"] {
+.miku-bar-btn[aria-expanded="true"] {
   color: var(--player-primary, var(--theme-primary, #ff97b5));
-}
-
-#danmaku-settings-btn[aria-expanded="true"]::before {
-  background-color: color-mix(
-    in srgb,
-    var(--player-primary, var(--theme-primary, #ff97b5)),
-    transparent 80%
-  );
-  box-shadow: inset 0 0 0 1px
-    color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)), transparent 60%);
 }
 
 .miku-dm-switch[aria-checked="true"] {
@@ -312,11 +300,11 @@ audio#player {
 }
 
 .miku-dm-switch[aria-checked="true"] .miku-dm-switch-knob {
-  transform: translateX(1.125rem);
+  transform: translateX(1.375rem);
   background: var(--player-on-primary, #000);
 }
 
-#danmaku-popover .danmaku-range {
+.danmaku-range {
   accent-color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
@@ -354,24 +342,24 @@ audio#player {
   transform: scale(1.12);
 }
 
-#danmaku-popover .danmaku-seg-btn[aria-pressed="true"],
+.danmaku-seg-btn[aria-pressed="true"],
 .miku-dm-seg[aria-pressed="true"] {
   background-color: var(--player-primary, var(--theme-primary, #ff97b5));
   color: var(--player-on-primary, #000);
   font-weight: 600;
 }
 
-#danmaku-popover .danmaku-chip-btn {
+.danmaku-chip-btn {
   background-color: rgba(255, 255, 255, 0.1);
   color: rgba(255, 255, 255, 0.75);
   border-color: transparent;
 }
 
-#danmaku-popover .danmaku-chip-btn:hover {
+.danmaku-chip-btn:hover {
   color: #fff;
 }
 
-#danmaku-popover .danmaku-chip-btn[aria-pressed="true"],
+.danmaku-chip-btn[aria-pressed="true"],
 .miku-dm-pill[aria-pressed="true"] {
   background-color: color-mix(
     in srgb,
@@ -386,7 +374,7 @@ audio#player {
   );
 }
 
-#danmaku-popover .danmaku-pref-link {
+.danmaku-pref-link {
   color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
@@ -398,7 +386,12 @@ audio#player {
   border-radius: 10px;
 }
 
-#quality-list button,
+#quality-list [data-menu-view="main"] button,
+#quality-list [data-menu-view="video"] button,
+#quality-list [data-menu-view="video-codec"] button,
+#quality-list [data-menu-view="audio"] button,
+#quality-list [data-menu-view="speed"] button,
+#quality-list [data-menu-view="danmaku-settings"] > button[data-menu-back],
 #captions-list button {
   background: transparent;
   width: 100%;
@@ -410,7 +403,12 @@ audio#player {
   cursor: pointer;
 }
 
-#quality-list button:hover,
+#quality-list [data-menu-view="main"] button:hover,
+#quality-list [data-menu-view="video"] button:hover,
+#quality-list [data-menu-view="video-codec"] button:hover,
+#quality-list [data-menu-view="audio"] button:hover,
+#quality-list [data-menu-view="speed"] button:hover,
+#quality-list [data-menu-view="danmaku-settings"] > button[data-menu-back]:hover,
 #captions-list button:hover {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
@@ -450,53 +448,6 @@ audio#player {
 #captions-list [data-caption-reset]:hover {
   background: rgba(255, 255, 255, 0.08);
   color: var(--player-primary, var(--theme-primary, #ff97b5));
-}
-
-.miku-m3-spinner {
-  width: var(--miku-spinner-size, 48px);
-  height: var(--miku-spinner-size, 48px);
-  vertical-align: -0.125em;
-  animation: miku-m3-rotate 1.4s linear infinite;
-}
-.miku-m3-spinner-24 {
-  --miku-spinner-size: 24px;
-}
-.miku-m3-spinner-32 {
-  --miku-spinner-size: 32px;
-}
-.miku-m3-spinner circle {
-  fill: none;
-  stroke: var(--player-primary, var(--theme-primary, #ff97b5));
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-dasharray: 80px, 200px;
-  stroke-dashoffset: 0;
-  animation: miku-m3-dash 1.4s ease-in-out infinite;
-}
-@keyframes miku-m3-rotate {
-  100% {
-    transform: rotate(360deg);
-  }
-}
-@keyframes miku-m3-dash {
-  0% {
-    stroke-dasharray: 1px, 200px;
-    stroke-dashoffset: 0;
-  }
-  50% {
-    stroke-dasharray: 100px, 200px;
-    stroke-dashoffset: -15px;
-  }
-  100% {
-    stroke-dasharray: 100px, 200px;
-    stroke-dashoffset: -125px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .miku-m3-spinner,
-  .miku-m3-spinner circle {
-    animation: none;
-  }
 }
 
 .sub-comment-toggle .sub-toggle-chevron {

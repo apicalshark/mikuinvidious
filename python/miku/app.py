@@ -363,7 +363,8 @@ async def webmanifest():
 
 @app.route("/history")
 async def history_view():
-    return await render_template_with_theme("history.html")
+    tab = "subscriptions" if request.args.get("tab") == "subscriptions" else "history"
+    return await render_template_with_theme("history.html", active_tab=tab)
 
 
 @app.route("/preferences")

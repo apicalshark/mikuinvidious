@@ -18,10 +18,6 @@
     <meta name="twitter:image" content="{{ uinfo['face']|pic }}" />
     <link rel="alternate" href="https://space.bilibili.com/{{ uinfo['mid'] }}" />
     <link rel="alternate"
-          type="application/atom+xml"
-          title="{{ uinfo['name'] }} (Atom)"
-          href="{{ site_url }}/space/{{ uinfo['mid'] }}/atom" />
-    <link rel="alternate"
           type="application/feed+json"
           title="{{ uinfo['name'] }} (JSON Feed)"
           href="{{ site_url }}/space/{{ uinfo['mid'] }}/json" />
@@ -85,11 +81,6 @@
                        class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
                         <i class="icon ion-ios-paper text-primary"></i>
                         <span>{{ _("Articles") }}</span>
-                    </a>
-                    <a href="/space/{{ uinfo['mid'] }}/atom"
-                       class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
-                        <i class="icon ion-logo-rss text-amber-500"></i>
-                        <span>{{ _("Atom Feed") }}</span>
                     </a>
                     <a href="/space/{{ uinfo['mid'] }}/json"
                        class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors text-sm font-medium flex items-center gap-2">

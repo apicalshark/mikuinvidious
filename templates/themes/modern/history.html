@@ -1,19 +1,71 @@
 {% extends "themes/modern/base.html" %}
-{% block head %}<title>{{ _("Watch History") }} - MikuInvidious</title>{% endblock %}
+{% from 'macros.html' import m3_spinner with context %}
+{% set initial_tab = active_tab|default('history') %}
+{% block head %}
+    <title>{{ _("Subscriptions") if initial_tab == 'subscriptions' else _("Watch History") }} - MikuInvidious</title>
+    <meta name="referrer" content="never" />
+{% endblock %}
 {% block content %}
-    <div class="max-w-7xl mx-auto py-4 md:py-6">
-        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+    <div id="library-page"
+         data-initial-tab="{{ initial_tab }}"
+         class="max-w-7xl mx-auto py-4 md:py-6">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
             <div>
-                <h1 class="text-2xl md:text-3xl font-bold tracking-tight text-on-surface mb-1">
-                    {{ _("Watch History") }}
+                <h1 id="library-page-heading"
+                    class="text-2xl md:text-3xl font-bold tracking-tight text-on-surface mb-1">
+                    {{ _("Subscriptions") if initial_tab == 'subscriptions' else _("Watch History") }}
                 </h1>
-                <p class="text-sm text-on-surface-variant flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p id="history-subtitle"
+                   class="text-sm text-on-surface-variant flex flex-wrap items-center gap-x-2 gap-y-1{% if initial_tab == 'subscriptions' %} hidden{% endif %}">
                     <span id="history-retention-notice">{{ _("Stored locally in this browser only") }}</span>
                     <a class="text-primary hover:underline text-xs font-medium"
                        href="/preferences#watch-history-settings">{{ _("Privacy settings") }}</a>
                 </p>
+                <p id="subs-subtitle"
+                   class="text-sm text-on-surface-variant flex flex-wrap items-center gap-x-2 gap-y-1{% if initial_tab != 'subscriptions' %} hidden{% endif %}">
+                    <span>{{ _("Followed creators stored locally in this browser") }}</span>
+                    <span id="subs-creator-count" class="text-xs font-medium text-primary"></span>
+                </p>
             </div>
-            <div class="flex items-center gap-2.5 flex-wrap">
+
+            <div id="library-tablist"
+                 role="tablist"
+                 aria-label="{{ _('Library sections') }}"
+                 class="inline-flex items-center self-start md:self-auto p-1 rounded-full bg-surface-container-low border border-outline-variant/25 shadow-xs">
+                <button id="tab-history"
+                        type="button"
+                        role="tab"
+                        data-library-tab="history"
+                        aria-controls="panel-history"
+                        aria-selected="{{ 'true' if initial_tab != 'subscriptions' else 'false' }}"
+                        tabindex="{{ '0' if initial_tab != 'subscriptions' else '-1' }}"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary {{ 'bg-secondary-container text-on-secondary-container shadow-xs' if initial_tab != 'subscriptions' else 'text-on-surface-variant hover:text-on-surface' }}">
+                    <i class="icon ion-md-time text-base" aria-hidden="true"></i>
+                    <span>{{ _("Watch History") }}</span>
+                    <span id="history-tab-count"
+                          class="hidden px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums bg-on-secondary-container/10"></span>
+                </button>
+                <button id="tab-subscriptions"
+                        type="button"
+                        role="tab"
+                        data-library-tab="subscriptions"
+                        aria-controls="panel-subscriptions"
+                        aria-selected="{{ 'true' if initial_tab == 'subscriptions' else 'false' }}"
+                        tabindex="{{ '0' if initial_tab == 'subscriptions' else '-1' }}"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary {{ 'bg-secondary-container text-on-secondary-container shadow-xs' if initial_tab == 'subscriptions' else 'text-on-surface-variant hover:text-on-surface' }}">
+                    <i class="icon ion-ios-albums text-base" aria-hidden="true"></i>
+                    <span>{{ _("Subscriptions") }}</span>
+                    <span id="subs-tab-count"
+                          class="hidden px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums bg-on-secondary-container/10"></span>
+                </button>
+            </div>
+        </div>
+
+        <section id="panel-history"
+                 role="tabpanel"
+                 aria-labelledby="tab-history"
+                 {% if initial_tab == 'subscriptions' %}hidden{% endif %}>
+            <div class="flex items-center justify-end gap-2.5 flex-wrap mb-5">
                 <button id="history-export-btn"
                         type="button"
                         class="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-surface-container-high text-primary hover:bg-surface-container-highest text-sm font-medium active:scale-95 transition-all duration-200 cursor-pointer">
@@ -37,134 +89,183 @@
                     <span>{{ _("Clear all") }}</span>
                 </button>
             </div>
-        </div>
 
-        <div id="history-status-banner"
-             role="status"
-             aria-live="polite"
-             class="hidden mb-5 px-4 py-3 rounded-2xl bg-surface-container text-sm text-on-surface flex items-center justify-between gap-3">
-            <span id="history-status-text"></span>
-            <button id="history-status-close"
-                    type="button"
-                    aria-label="{{ _('Dismiss') }}"
-                    class="w-7 h-7 rounded-full hover:bg-surface-container-high inline-flex items-center justify-center text-on-surface-variant cursor-pointer">
-                <i class="icon ion-md-close text-base" aria-hidden="true"></i>
-            </button>
-        </div>
-
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-7">
-            <div class="relative w-full sm:w-80">
-                <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none flex items-center">
-                    <i class="icon ion-ios-search text-lg" aria-hidden="true"></i>
-                </span>
-                <input id="history-filter-input"
-                       type="search"
-                       autocomplete="off"
-                       placeholder="{{ _('Filter watched videos...') }}"
-                       aria-label="{{ _('Filter watched videos...') }}"
-                       class="w-full bg-surface-container-low text-on-surface placeholder-on-surface-variant/75 text-sm rounded-full pl-10 pr-4 py-2.5 border-0 focus:bg-surface-container-high focus:ring-1 focus:ring-primary/50 transition-all duration-200 outline-none" />
+            <div id="history-status-banner"
+                 role="status"
+                 aria-live="polite"
+                 class="hidden mb-5 px-4 py-3 rounded-2xl bg-surface-container text-sm text-on-surface flex items-center justify-between gap-3">
+                <span id="history-status-text"></span>
+                <button id="history-status-close"
+                        type="button"
+                        aria-label="{{ _('Dismiss') }}"
+                        class="w-7 h-7 rounded-full hover:bg-surface-container-high inline-flex items-center justify-center text-on-surface-variant cursor-pointer">
+                    <i class="icon ion-md-close text-base" aria-hidden="true"></i>
+                </button>
             </div>
-            <div class="flex items-center gap-2.5 flex-wrap">
-                <div id="history-sort-dropdown" class="relative">
-                    <button id="history-sort-btn"
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-7">
+                <div class="relative w-full sm:w-80">
+                    <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none flex items-center">
+                        <i class="icon ion-ios-search text-lg" aria-hidden="true"></i>
+                    </span>
+                    <input id="history-filter-input"
+                           type="search"
+                           autocomplete="off"
+                           placeholder="{{ _('Filter watched videos...') }}"
+                           aria-label="{{ _('Filter watched videos...') }}"
+                           class="w-full bg-surface-container-low text-on-surface placeholder-on-surface-variant/75 text-sm rounded-full pl-10 pr-4 py-2.5 border-0 focus:bg-surface-container-high focus:ring-1 focus:ring-primary/50 transition-all duration-200 outline-none" />
+                </div>
+                <div class="flex items-center gap-2.5 flex-wrap">
+                    <div class="relative shrink-0">
+                        <label for="history-sort-select" class="sr-only">{{ _("Sort by") }}</label>
+                        <select id="history-sort-select"
+                                aria-label="{{ _('Sort by') }}"
+                                class="appearance-none rounded-full bg-surface-container-low hover:bg-surface-container-high text-on-surface pl-4 pr-10 py-2 text-sm font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer">
+                            <option value="recent">{{ _("Recently watched") }}</option>
+                            <option value="oldest">{{ _("Oldest first") }}</option>
+                            <option value="title">{{ _("Title (A–Z)") }}</option>
+                            <option value="progress">{{ _("Progress") }}</option>
+                        </select>
+                        <i aria-hidden="true"
+                           class="icon ion-ios-arrow-down pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant"></i>
+                    </div>
+                    <button id="history-unfinished-toggle"
                             type="button"
-                            aria-haspopup="listbox"
-                            aria-expanded="false"
-                            class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container-low hover:bg-surface-container-high text-on-surface text-sm font-medium transition-colors duration-200 cursor-pointer">
-                        <span id="history-sort-label">{{ _("Recently watched") }}</span>
-                        <i id="history-sort-chevron"
-                           class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200"
-                           aria-hidden="true"></i>
+                            aria-pressed="false"
+                            class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant text-sm font-medium transition-all duration-200 cursor-pointer">
+                        <i class="icon ion-md-time text-base" aria-hidden="true"></i>
+                        <span>{{ _("Unfinished only") }}</span>
                     </button>
-                    <div id="history-sort-menu"
-                         role="listbox"
-                         class="hidden absolute right-0 top-full mt-2 z-30 min-w-48 rounded-2xl bg-surface-container-high p-1.5 shadow-xl space-y-0.5">
+                </div>
+            </div>
+
+            <div id="history-grid"
+                 class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+
+            <div id="history-empty-state"
+                 class="hidden flex-col items-center justify-center py-20 text-center">
+                <div class="w-16 h-16 rounded-full bg-surface-container-low flex items-center justify-center mb-4 text-primary">
+                    <svg xmlns="http://www.w3.org/2000/svg"
+                         width="32"
+                         height="32"
+                         viewBox="0 0 24 24"
+                         fill="currentColor"
+                         aria-hidden="true">
+                        <path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z" />
+                    </svg>
+                </div>
+                <h2 id="history-empty-title"
+                    class="text-xl font-bold text-on-surface mb-1">{{ _("No watch history") }}</h2>
+                <p id="history-empty-desc"
+                   class="text-sm text-on-surface-variant max-w-sm">
+                    {{ _("Videos you watch will appear here, stored privately in your browser.") }}
+                </p>
+            </div>
+
+            <dialog id="history-clear-dialog"
+                    aria-labelledby="history-clear-dialog-title"
+                    class="m-auto rounded-3xl bg-surface-container-high text-on-surface p-6 max-w-sm w-[calc(100%-2rem)] shadow-2xl border border-outline-variant/20 backdrop:bg-black/60 backdrop:backdrop-blur-xs">
+                <h2 id="history-clear-dialog-title"
+                    class="text-lg font-bold text-on-surface mb-2">{{ _("Clear watch history?") }}</h2>
+                <p class="text-sm text-on-surface-variant mb-6">
+                    {{ _("This removes all locally saved watch history and resume positions from this browser. This action cannot be undone.") }}
+                </p>
+                <div class="flex items-center justify-end gap-2">
+                    <button id="history-clear-cancel"
+                            type="button"
+                            class="md3-button md3-button-tonal">{{ _("Cancel") }}</button>
+                    <button id="history-clear-confirm"
+                            type="button"
+                            class="md3-button bg-red-600 hover:bg-red-500 text-white">{{ _("Clear all") }}</button>
+                </div>
+            </dialog>
+        </section>
+
+        <section id="panel-subscriptions"
+                 role="tabpanel"
+                 aria-labelledby="tab-subscriptions"
+                 {% if initial_tab != 'subscriptions' %}hidden{% endif %}>
+            <div id="subscriptions-page" class="space-y-6">
+                <div class="flex items-center justify-end gap-2.5 flex-wrap">
+                    <button type="button"
+                            id="subs-refresh-btn"
+                            class="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-surface-container-high text-primary hover:bg-surface-container-highest text-sm font-medium active:scale-95 transition-all duration-200 cursor-pointer">
+                        <i class="icon ion-ios-refresh text-base" aria-hidden="true"></i>
+                        <span>{{ _("Refresh") }}</span>
+                    </button>
+                    <button type="button"
+                            data-sub-import-trigger="subs-import-file"
+                            class="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-surface-container-high text-primary hover:bg-surface-container-highest text-sm font-medium active:scale-95 transition-all duration-200 cursor-pointer">
+                        <i class="icon ion-ios-cloud-upload text-base" aria-hidden="true"></i>
+                        <span>{{ _("Import") }}</span>
+                    </button>
+                    <input type="file"
+                           id="subs-import-file"
+                           accept=".json,application/json"
+                           class="hidden" />
+                    <button type="button"
+                            data-sub-export-json
+                            class="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-primary text-on-primary hover:opacity-95 text-sm font-medium active:scale-95 transition-all duration-200 shadow-xs cursor-pointer">
+                        <i class="icon ion-ios-code-download text-base" aria-hidden="true"></i>
+                        <span>{{ _("Export JSON") }}</span>
+                    </button>
+                </div>
+
+                <div id="subs-creator-strip"
+                     aria-label="{{ _('Creator filter') }}"
+                     class="hidden flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1"></div>
+
+                <div id="subs-degraded-banner"
+                     role="status"
+                     class="hidden flex items-center gap-3 px-4 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm">
+                    <i class="icon ion-ios-warning text-amber-600 dark:text-amber-400 text-lg shrink-0"
+                       aria-hidden="true"></i>
+                    <p id="subs-degraded-text"></p>
+                </div>
+
+                <div id="subs-loading"
+                     class="hidden flex flex-col items-center justify-center py-14 space-y-3">
+                    {{ m3_spinner("md") }}
+                    <p class="text-sm text-on-surface-variant">{{ _("Loading subscriptions...") }}</p>
+                </div>
+
+                <div id="subs-empty-state"
+                     class="hidden flex-col items-center justify-center py-16 text-center max-w-md mx-auto space-y-4">
+                    <div class="w-16 h-16 rounded-full bg-surface-container-low text-primary inline-flex items-center justify-center mx-auto">
+                        <i class="icon ion-ios-albums text-3xl" aria-hidden="true"></i>
+                    </div>
+                    <h2 class="text-xl font-bold text-on-surface">{{ _("No subscriptions yet") }}</h2>
+                    <p class="text-sm text-on-surface-variant leading-relaxed">
+                        {{ _("Click Subscribe on any creator's channel or video page to follow their uploads locally in your browser, or import a JSON subscription list.") }}
+                    </p>
+                    <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+                        <a href="/"
+                           class="md3-button md3-button-filled inline-flex items-center gap-2">
+                            <i class="icon ion-ios-home text-lg" aria-hidden="true"></i>
+                            <span>{{ _("Browse home") }}</span>
+                        </a>
                         <button type="button"
-                                role="option"
-                                aria-selected="true"
-                                data-sort-value="recent"
-                                class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium bg-primary/15 text-primary transition-colors cursor-pointer">
-                            <span>{{ _("Recently watched") }}</span>
-                            <i class="icon ion-md-checkmark text-primary shrink-0"
-                               aria-hidden="true"></i>
-                        </button>
-                        <button type="button"
-                                role="option"
-                                aria-selected="false"
-                                data-sort-value="oldest"
-                                class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                            <span>{{ _("Oldest first") }}</span>
-                            <i class="icon ion-md-checkmark text-primary hidden shrink-0"
-                               aria-hidden="true"></i>
-                        </button>
-                        <button type="button"
-                                role="option"
-                                aria-selected="false"
-                                data-sort-value="title"
-                                class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                            <span>{{ _("Title (A–Z)") }}</span>
-                            <i class="icon ion-md-checkmark text-primary hidden shrink-0"
-                               aria-hidden="true"></i>
-                        </button>
-                        <button type="button"
-                                role="option"
-                                aria-selected="false"
-                                data-sort-value="progress"
-                                class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                            <span>{{ _("Progress") }}</span>
-                            <i class="icon ion-md-checkmark text-primary hidden shrink-0"
-                               aria-hidden="true"></i>
+                                data-sub-import-trigger="subs-import-file"
+                                class="md3-button md3-button-tonal inline-flex items-center gap-2">
+                            <i class="icon ion-ios-cloud-upload text-lg" aria-hidden="true"></i>
+                            <span>{{ _("Import JSON") }}</span>
                         </button>
                     </div>
                 </div>
-                <button id="history-unfinished-toggle"
-                        type="button"
-                        aria-pressed="false"
-                        class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant text-sm font-medium transition-all duration-200 cursor-pointer">
-                    <i class="icon ion-md-time text-base" aria-hidden="true"></i>
-                    <span>{{ _("Unfinished only") }}</span>
-                </button>
-            </div>
-        </div>
 
-        <div id="history-grid"
-             class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
-
-        <div id="history-empty-state"
-             class="hidden flex-col items-center justify-center py-20 text-center">
-            <div class="w-16 h-16 rounded-full bg-surface-container-low flex items-center justify-center mb-4 text-primary">
-                <svg xmlns="http://www.w3.org/2000/svg"
-                     width="32"
-                     height="32"
-                     viewBox="0 0 24 24"
-                     fill="currentColor"
-                     aria-hidden="true">
-                    <path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z" />
-                </svg>
+                <div id="subs-video-grid"
+                     aria-label="{{ _('Subscribed videos') }}"
+                     class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
             </div>
-            <h2 id="history-empty-title"
-                class="text-xl font-bold text-on-surface mb-1">{{ _("No watch history") }}</h2>
-            <p id="history-empty-desc"
-               class="text-sm text-on-surface-variant max-w-sm">
-                {{ _("Videos you watch will appear here, stored privately in your browser.") }}
-            </p>
-        </div>
+        </section>
+    </div>
 
-        <dialog id="history-clear-dialog"
-                class="m-auto rounded-3xl bg-surface-container-high text-on-surface p-6 max-w-sm w-[calc(100%-2rem)] shadow-2xl border border-outline-variant/20 backdrop:bg-black/60 backdrop:backdrop-blur-xs">
-            <h2 class="text-lg font-bold text-on-surface mb-2">{{ _("Clear watch history?") }}</h2>
-            <p class="text-sm text-on-surface-variant mb-6">
-                {{ _("This removes all locally saved watch history and resume positions from this browser. This action cannot be undone.") }}
-            </p>
-            <div class="flex items-center justify-end gap-2">
-                <button id="history-clear-cancel"
-                        type="button"
-                        class="md3-button md3-button-tonal">{{ _("Cancel") }}</button>
-                <button id="history-clear-confirm"
-                        type="button"
-                        class="md3-button bg-red-600 hover:bg-red-500 text-white">{{ _("Clear all") }}</button>
-            </div>
-        </dialog>
+    <div id="subs-toast"
+         role="status"
+         aria-live="polite"
+         class="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-full bg-on-surface text-surface text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-200 flex items-center gap-2 shadow-lg">
+        <i class="icon ion-ios-albums text-primary text-base" aria-hidden="true"></i>
+        <span id="subs-toast-text"></span>
     </div>
 {% endblock %}
 {% block lowerbody %}

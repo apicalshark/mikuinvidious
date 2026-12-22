@@ -34,12 +34,6 @@
     <meta name="twitter:player:height" content="720" />
 
     <link rel="alternate" href="https://www.bilibili.com/video/{{ vid }}" />
-    {% if vinfo.get("owner") and vinfo["owner"].get("mid") %}
-        <link rel="alternate"
-              type="application/atom+xml"
-              title="{{ vinfo['owner']['name'] }} (Atom)"
-              href="{{ site_url }}/space/{{ vinfo['owner']['mid'] }}/atom" />
-    {% endif %}
     <title>{{ vinfo['title'] }} - MikuInvidious</title>
 
     <meta name="referrer" content="never" />
@@ -209,12 +203,6 @@
                                     <i data-sub-icon class="icon ion-ios-notifications"></i>
                                     <span data-sub-label>{{ _("Subscribe") }}</span>
                                 </button>
-                                <a href="/space/{{ vinfo['owner']['mid'] }}/atom"
-                                   title="{{ _('Atom Feed') }}"
-                                   aria-label="{{ _('Atom Feed') }}"
-                                   class="md3-icon-button">
-                                    <i class="icon ion-logo-rss text-amber-500"></i>
-                                </a>
                             {% endif %}
                             <a href="https://{% if is_live %}live{% else %}www{% endif %}.bilibili.com/{% if is_live %}{% elif is_progressive_audio %}audio/{% else %}video/{% endif %}{{ vinfo['bvid'] }}"
                                target="_blank"

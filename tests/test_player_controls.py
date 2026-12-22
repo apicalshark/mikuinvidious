@@ -394,12 +394,21 @@ if (!loopVal || loopVal.textContent !== "On") {{
   throw new Error("Expected Loop row in settings menu to display On");
 }}
 
-const lKey = new Event("keydown", {{ cancelable: true }});
-lKey.key = "L";
-Object.defineProperty(lKey, "target", {{ value: root }});
-doc.dispatchEvent(lKey);
+const seekForwardKey = new Event("keydown", {{ cancelable: true }});
+seekForwardKey.key = "l";
+Object.defineProperty(seekForwardKey, "target", {{ value: root }});
+doc.dispatchEvent(seekForwardKey);
+if (video.currentTime !== 20 || !video.loop) {{
+  throw new Error("Expected unmodified l shortcut to seek +10s without toggling loop");
+}}
+
+const shiftLKey = new Event("keydown", {{ cancelable: true }});
+shiftLKey.key = "L";
+shiftLKey.shiftKey = true;
+Object.defineProperty(shiftLKey, "target", {{ value: root }});
+doc.dispatchEvent(shiftLKey);
 if (video.loop || loopBtn.getAttribute("aria-pressed") !== "false" || store.get("miku_player_loop") !== "0") {{
-  throw new Error("Expected L shortcut to toggle loop off");
+  throw new Error("Expected Shift+L shortcut to toggle loop off");
 }}
 
 // Re-enable loop and verify persistence across remount

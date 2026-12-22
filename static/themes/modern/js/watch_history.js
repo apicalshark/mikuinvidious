@@ -110,6 +110,15 @@
     const safeVid = String(vid || "").trim();
     if (!VALID_VID_RE.test(safeVid)) return "";
     const safeIdx = Number.isFinite(Number(idx)) && Number(idx) >= 0 ? Math.floor(Number(idx)) : 0;
+    if (safeVid.startsWith("au")) {
+      return `/audio/${safeVid}`;
+    }
+    if (safeVid.startsWith("am")) {
+      return safeIdx > 0 ? `/audio_list/${safeVid}:${safeIdx}` : `/audio_list/${safeVid}`;
+    }
+    if (safeVid.startsWith("ep")) {
+      return `/bangumi/play/${safeVid}`;
+    }
     return safeIdx > 0 ? `/video/${safeVid}:${safeIdx}` : `/video/${safeVid}`;
   }
 

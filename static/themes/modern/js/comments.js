@@ -210,7 +210,7 @@
           const commentsFailed = I18n.t("Failed to load comments, please try again later");
           commentsContainer.innerHTML =
             '<div class="bg-surface dark:bg-background rounded-2xl p-4 md:p-6 shadow-xs">' +
-            `<h3 class="text-lg font-bold mb-4 text-on-surface flex items-center gap-2"><i class="icon ion-ios-chatbubbles"></i> ${commentsTitle}</h3>` +
+            `<h2 class="text-lg font-bold mb-4 text-on-surface flex items-center gap-2"><i class="icon ion-ios-chatbubbles"></i> ${commentsTitle}</h2>` +
             `<p role="alert" aria-live="off" class="text-center text-on-surface-variant py-8">${commentsFailed}</p>` +
             "</div>";
           announce(commentsFailed, "assertive");

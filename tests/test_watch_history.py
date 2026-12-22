@@ -54,7 +54,8 @@ class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('id="watch-history-settings"', html)
         self.assertIn('id="toggle_watch_history"', html)
         self.assertIn('id="toggle_auto_resume"', html)
-        self.assertIn('id="history_retention_dropdown"', html)
+        self.assertIn('role="switch"', html)
+        self.assertIn('id="select_history_retention"', html)
         for val in ("1h", "6h", "12h", "24h", "3d", "7d", "14d", "30d", "60d", "never"):
             self.assertIn(f'data-history-retention-value="{val}"', html)
 
@@ -213,6 +214,28 @@ const H = window.MikuWatchHistory;
   }}
   if (H.hasExplicitTimestamp("http://localhost:8000/video/BV1xx411c7mD?listen=1")) {{
     throw new Error("Expected URL without timestamp to return false");
+  }}
+
+  if (H.buildVideoUrl("BV1xx411c7mD", 0) !== "/video/BV1xx411c7mD") {{
+    throw new Error("Unexpected BV url: " + H.buildVideoUrl("BV1xx411c7mD", 0));
+  }}
+  if (H.buildVideoUrl("BV1xx411c7mD", 2) !== "/video/BV1xx411c7mD:2") {{
+    throw new Error("Unexpected multi-part BV url: " + H.buildVideoUrl("BV1xx411c7mD", 2));
+  }}
+  if (H.buildVideoUrl("av170001", 0) !== "/video/av170001") {{
+    throw new Error("Unexpected av url: " + H.buildVideoUrl("av170001", 0));
+  }}
+  if (H.buildVideoUrl("au12345", 0) !== "/audio/au12345") {{
+    throw new Error("Unexpected au url: " + H.buildVideoUrl("au12345", 0));
+  }}
+  if (H.buildVideoUrl("am999", 0) !== "/audio_list/am999") {{
+    throw new Error("Unexpected am url: " + H.buildVideoUrl("am999", 0));
+  }}
+  if (H.buildVideoUrl("am999", 3) !== "/audio_list/am999:3") {{
+    throw new Error("Unexpected multi-track am url: " + H.buildVideoUrl("am999", 3));
+  }}
+  if (H.buildVideoUrl("ep54321", 0) !== "/bangumi/play/ep54321") {{
+    throw new Error("Unexpected ep url: " + H.buildVideoUrl("ep54321", 0));
   }}
 
   const liveRes = await H.saveProgress({{

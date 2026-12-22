@@ -45,6 +45,93 @@
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
+    const libraryPage = document.getElementById("library-page");
+    const tabList = document.getElementById("library-tablist");
+    const tabHistory = document.getElementById("tab-history");
+    const tabSubs = document.getElementById("tab-subscriptions");
+    const panelHistory = document.getElementById("panel-history");
+    const panelSubs = document.getElementById("panel-subscriptions");
+    const pageHeading = document.getElementById("library-page-heading");
+    const historySubtitle = document.getElementById("history-subtitle");
+    const subsSubtitle = document.getElementById("subs-subtitle");
+    const historyTabCount = document.getElementById("history-tab-count");
+
+    if (tabList && tabHistory && tabSubs && panelHistory && panelSubs) {
+      const tabs = [tabHistory, tabSubs];
+      const setActiveTab = (tabName, updateUrl) => {
+        const isSubs = tabName === "subscriptions";
+        tabHistory.setAttribute("aria-selected", isSubs ? "false" : "true");
+        tabHistory.tabIndex = isSubs ? -1 : 0;
+        tabSubs.setAttribute("aria-selected", isSubs ? "true" : "false");
+        tabSubs.tabIndex = isSubs ? 0 : -1;
+
+        [
+          [tabHistory, !isSubs],
+          [tabSubs, isSubs],
+        ].forEach(([btn, active]) => {
+          btn.classList.toggle("bg-secondary-container", active);
+          btn.classList.toggle("text-on-secondary-container", active);
+          btn.classList.toggle("shadow-xs", active);
+          btn.classList.toggle("text-on-surface-variant", !active);
+          btn.classList.toggle("hover:text-on-surface", !active);
+        });
+
+        panelHistory.hidden = isSubs;
+        panelSubs.hidden = !isSubs;
+        if (historySubtitle) historySubtitle.classList.toggle("hidden", isSubs);
+        if (subsSubtitle) subsSubtitle.classList.toggle("hidden", !isSubs);
+        if (pageHeading) {
+          pageHeading.textContent = isSubs ? t("Subscriptions") : t("Watch History");
+        }
+        document.title = `${isSubs ? t("Subscriptions") : t("Watch History")} - MikuInvidious`;
+
+        if (updateUrl && window.history && typeof window.history.replaceState === "function") {
+          const nextUrl = isSubs ? "/history?tab=subscriptions" : "/history";
+          if (window.location.pathname + window.location.search !== nextUrl) {
+            window.history.replaceState(null, "", nextUrl);
+          }
+        }
+        if (isSubs) {
+          document.dispatchEvent(new CustomEvent("miku:subscriptions-tab-shown"));
+        }
+      };
+
+      const params = new URLSearchParams(window.location.search);
+      const initialTab =
+        params.get("tab") === "subscriptions" ||
+        window.location.hash === "#subscriptions" ||
+        libraryPage?.dataset.initialTab === "subscriptions"
+          ? "subscriptions"
+          : "history";
+      setActiveTab(initialTab, false);
+
+      tabs.forEach((tabBtn, idx) => {
+        tabBtn.addEventListener("click", () => {
+          setActiveTab(tabBtn.dataset.libraryTab || "history", true);
+        });
+        tabBtn.addEventListener("keydown", (e) => {
+          let nextIdx = -1;
+          if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+          else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+          else if (e.key === "Home") nextIdx = 0;
+          else if (e.key === "End") nextIdx = tabs.length - 1;
+          if (nextIdx >= 0) {
+            e.preventDefault();
+            tabs[nextIdx].focus();
+            setActiveTab(tabs[nextIdx].dataset.libraryTab || "history", true);
+          }
+        });
+      });
+
+      window.addEventListener("hashchange", () => {
+        if (window.location.hash === "#subscriptions") {
+          setActiveTab("subscriptions", false);
+        } else if (window.location.hash === "#history") {
+          setActiveTab("history", false);
+        }
+      });
+    }
+
     const H = window.MikuWatchHistory;
     if (!H) return;
 
@@ -54,11 +141,7 @@
     const emptyDesc = document.getElementById("history-empty-desc");
     const filterInput = document.getElementById("history-filter-input");
     const unfinishedToggle = document.getElementById("history-unfinished-toggle");
-    const sortDropdown = document.getElementById("history-sort-dropdown");
-    const sortBtn = document.getElementById("history-sort-btn");
-    const sortLabel = document.getElementById("history-sort-label");
-    const sortChevron = document.getElementById("history-sort-chevron");
-    const sortMenu = document.getElementById("history-sort-menu");
+    const sortSelect = document.getElementById("history-sort-select");
     const exportBtn = document.getElementById("history-export-btn");
     const importBtn = document.getElementById("history-import-btn");
     const importInput = document.getElementById("history-import-input");
@@ -113,7 +196,8 @@
         retention === "never"
           ? t("Auto-delete: Never")
           : t("Auto-delete: %(window)s", { window: retentionLabel(retention) });
-      const trackingSuffix = H.isEnabled() ? "" : ` · ${t("Tracking paused")}`;
+      const pausedLabel = t("Tracking paused");
+      const trackingSuffix = H.isEnabled() ? "" : ` · ${pausedLabel}`;
       retentionNotice.textContent = `${baseText} · ${retentionPart}${trackingSuffix}`;
     }
 
@@ -277,6 +361,15 @@
     }
 
     function render() {
+      if (historyTabCount) {
+        if (allEntries.length > 0) {
+          historyTabCount.textContent = String(allEntries.length);
+          historyTabCount.classList.remove("hidden");
+        } else {
+          historyTabCount.textContent = "";
+          historyTabCount.classList.add("hidden");
+        }
+      }
       const query = (filterInput?.value || "").trim().toLowerCase();
       const filtered = sortEntries(allEntries).filter((entry) => {
         if (showUnfinishedOnly && entry.completed) return false;
@@ -351,49 +444,11 @@
       });
     }
 
-    if (sortDropdown && sortBtn && sortMenu && sortLabel) {
-      const sortOptions = Array.from(sortMenu.querySelectorAll("[data-sort-value]"));
-      const setSortMenuOpen = (open) => {
-        sortMenu.classList.toggle("hidden", !open);
-        sortBtn.setAttribute("aria-expanded", open ? "true" : "false");
-        if (sortChevron) sortChevron.classList.toggle("rotate-180", open);
-      };
-
-      sortBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        setSortMenuOpen(sortMenu.classList.contains("hidden"));
-      });
-
-      sortOptions.forEach((opt) => {
-        opt.addEventListener("click", (e) => {
-          e.stopPropagation();
-          sortMode = opt.dataset.sortValue || "recent";
-          sortOptions.forEach((o) => {
-            const active = o === opt;
-            o.setAttribute("aria-selected", active ? "true" : "false");
-            o.classList.toggle("bg-primary/15", active);
-            o.classList.toggle("text-primary", active);
-            o.classList.toggle("text-on-surface", !active);
-            o.classList.toggle("hover:bg-surface-container-highest", !active);
-            const icon = o.querySelector(".ion-md-checkmark");
-            if (icon) icon.classList.toggle("hidden", !active);
-          });
-          const labelSpan = opt.querySelector("span");
-          if (labelSpan) sortLabel.textContent = labelSpan.textContent;
-          setSortMenuOpen(false);
-          render();
-        });
-      });
-
-      document.addEventListener("click", (e) => {
-        if (!sortDropdown.contains(e.target)) setSortMenuOpen(false);
-      });
-
-      document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && !sortMenu.classList.contains("hidden")) {
-          setSortMenuOpen(false);
-          sortBtn.focus();
-        }
+    if (sortSelect) {
+      sortSelect.value = sortMode;
+      sortSelect.addEventListener("change", () => {
+        sortMode = sortSelect.value || "recent";
+        render();
       });
     }
 

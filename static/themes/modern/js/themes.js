@@ -251,64 +251,15 @@ function initPreferences() {
   const btnLockVideo = document.getElementById("toggle_lock_video");
   syncToggleButton(btnLockVideo, lockVideoPref === "1");
 
-  function initPrefSelect({ selectId, storageKey, allowedValues, defaultValue }) {
-    const select = document.getElementById(selectId);
-    if (!select) return;
-
-    function writePreferenceCookie(val) {
-      const secureFlag = location.protocol === "https:" ? "; Secure" : "";
-      document.cookie =
-        storageKey +
-        "=" +
-        val +
-        "; path=/; max-age=" +
-        3600 * 24 * 30 +
-        "; SameSite=Lax" +
-        secureFlag;
-    }
-
-    const cookieVal = (getCookie(storageKey) || "").toLowerCase();
-    const storageVal = (helpers.storage.get(storageKey) || "").toLowerCase();
-    const hasValidCookie = allowedValues.includes(cookieVal);
-    const hasValidStorage = allowedValues.includes(storageVal);
-    const currentValue = hasValidCookie ? cookieVal : hasValidStorage ? storageVal : defaultValue;
-
-    if (!hasValidCookie && hasValidStorage) {
-      writePreferenceCookie(currentValue);
-    }
-
-    select.value = currentValue;
-
-    select.addEventListener("change", function () {
-      const raw = (select.value || "").toLowerCase();
-      const val = allowedValues.includes(raw) ? raw : defaultValue;
-      select.value = val;
-      helpers.storage.set(storageKey, val);
-      writePreferenceCookie(val);
-    });
-  }
-
-  const prefDropdownClosers = [];
-
-  function initPrefDropdown({
-    dropdownId,
-    btnId,
-    labelId,
-    chevronId,
-    menuId,
-    attrName,
-    datasetKey,
+  function initPrefSelect({
+    selectId,
     storageKey,
     allowedValues,
     defaultValue,
     localOnly = false,
   }) {
-    const dropdown = document.getElementById(dropdownId);
-    const btn = document.getElementById(btnId);
-    const label = document.getElementById(labelId);
-    const chevron = document.getElementById(chevronId);
-    const menu = document.getElementById(menuId);
-    if (!dropdown || !btn || !label || !menu) return;
+    const select = document.getElementById(selectId);
+    if (!select) return;
 
     function readRawLocal(key) {
       try {
@@ -338,8 +289,7 @@ function initPreferences() {
         secureFlag;
     }
 
-    const options = Array.from(menu.querySelectorAll(`[${attrName}]`));
-    let currentValue = defaultValue;
+    let currentValue;
     if (localOnly) {
       const rawLocalVal = readRawLocal(storageKey).toLowerCase();
       currentValue = allowedValues.includes(rawLocalVal) ? rawLocalVal : defaultValue;
@@ -355,73 +305,17 @@ function initPreferences() {
       }
     }
 
-    function syncDropdown(val) {
-      currentValue = allowedValues.includes(val) ? val : defaultValue;
-      options.forEach((opt) => {
-        const active = opt.dataset[datasetKey] === currentValue;
-        opt.setAttribute("aria-selected", active ? "true" : "false");
-        opt.classList.toggle("bg-primary/15", active);
-        opt.classList.toggle("text-primary", active);
-        opt.classList.toggle("text-on-surface", !active);
-        opt.classList.toggle("hover:bg-surface-container-highest", !active);
-        const icon = opt.querySelector(".ion-md-checkmark");
-        if (icon) icon.classList.toggle("hidden", !active);
-        if (active) {
-          const txt = opt.querySelector("span");
-          if (txt) label.textContent = txt.textContent;
-        }
-      });
-    }
+    select.value = currentValue;
 
-    function setMenuOpen(open) {
-      if (open) {
-        prefDropdownClosers.forEach((close) => {
-          if (close !== closeMenu) close();
-        });
-      }
-      menu.classList.toggle("hidden", !open);
-      btn.setAttribute("aria-expanded", open ? "true" : "false");
-      if (chevron) chevron.classList.toggle("rotate-180", open);
-    }
-
-    function closeMenu() {
-      setMenuOpen(false);
-    }
-
-    prefDropdownClosers.push(closeMenu);
-    syncDropdown(currentValue);
-
-    btn.addEventListener("click", function (e) {
-      e.stopPropagation();
-      setMenuOpen(menu.classList.contains("hidden"));
-    });
-
-    options.forEach((opt) => {
-      opt.addEventListener("click", function (e) {
-        e.stopPropagation();
-        const raw = opt.dataset[datasetKey];
-        const val = allowedValues.includes(raw) ? raw : defaultValue;
-        syncDropdown(val);
-        if (localOnly) {
-          writeRawLocal(storageKey, val);
-        } else {
-          helpers.storage.set(storageKey, val);
-          writePreferenceCookie(val);
-        }
-        closeMenu();
-      });
-    });
-
-    document.addEventListener("click", function (e) {
-      if (!dropdown.contains(e.target)) {
-        closeMenu();
-      }
-    });
-
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && !menu.classList.contains("hidden")) {
-        closeMenu();
-        btn.focus();
+    select.addEventListener("change", function () {
+      const raw = (select.value || "").toLowerCase();
+      const val = allowedValues.includes(raw) ? raw : defaultValue;
+      select.value = val;
+      if (localOnly) {
+        writeRawLocal(storageKey, val);
+      } else {
+        helpers.storage.set(storageKey, val);
+        writePreferenceCookie(val);
       }
     });
   }
@@ -486,7 +380,7 @@ function initPreferences() {
     };
     const renderBtn = (enabled) => {
       el.classList.toggle("is-on", enabled);
-      el.setAttribute("aria-pressed", enabled ? "true" : "false");
+      el.setAttribute("aria-checked", enabled ? "true" : "false");
       el.innerText = enabled ? I18n.t("On") : I18n.t("Off");
     };
     renderBtn(readEnabled());
@@ -504,14 +398,8 @@ function initPreferences() {
   initLocalToggle("toggle_watch_history", "miku_watch_history_enabled", true);
   initLocalToggle("toggle_auto_resume", "miku_watch_history_auto_resume", true);
 
-  initPrefDropdown({
-    dropdownId: "history_retention_dropdown",
-    btnId: "select_history_retention_btn",
-    labelId: "select_history_retention_label",
-    chevronId: "select_history_retention_chevron",
-    menuId: "select_history_retention_menu",
-    attrName: "data-history-retention-value",
-    datasetKey: "historyRetentionValue",
+  initPrefSelect({
+    selectId: "select_history_retention",
     storageKey: "miku_watch_history_retention",
     allowedValues: ["1h", "6h", "12h", "24h", "3d", "7d", "14d", "30d", "60d", "never"],
     defaultValue: "never",
@@ -708,7 +596,7 @@ function initPreferences() {
         const removeBtn = document.createElement("button");
         removeBtn.type = "button";
         removeBtn.className =
-          "inline-flex items-center justify-center size-5 rounded-full hover:bg-on-secondary-container/15 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+          "inline-flex items-center justify-center size-6 rounded-full hover:bg-on-secondary-container/15 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
         removeBtn.setAttribute("aria-label", I18n.t("Remove %(keyword)s", { keyword: kw }));
         removeBtn.setAttribute("data-remove-keyword", kw);
         const icon = document.createElement("i");

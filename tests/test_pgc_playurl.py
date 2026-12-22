@@ -378,6 +378,31 @@ class TestPgcPlayurlApiTransport(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_api_component_player_and_timeline_accept_av_id(self):
+        fake_video = MagicMock()
+        fake_video.get_info = AsyncMock(return_value={"pic": "", "title": "AV Title"})
+        fake_video.get_pages = AsyncMock(return_value=[{"cid": 12345}])
+        fake_video.get_pbp = AsyncMock(return_value={})
+        fake_video.get_videoshot = AsyncMock(return_value={})
+        fake_video.get_player_info = AsyncMock(return_value={})
+
+        with (
+            patch.object(views_video.video, "make_video", return_value=fake_video) as mock_make_video,
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value={})),
+            patch.object(views_video, "_get_subtitles", AsyncMock(return_value=[])),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="ok")),
+        ):
+            async with app.test_request_context("/api/component/player/av170001/0"):
+                player_resp = await views_video.api_component_player("av170001", 0)
+            async with app.test_request_context("/api/component/timeline/av170001/0"):
+                timeline_resp = await views_video.api_component_timeline("av170001", 0)
+
+        self.assertEqual(player_resp, "ok")
+        self.assertEqual(timeline_resp.status_code, 200)
+        self.assertEqual(mock_make_video.call_count, 2)
+        for call in mock_make_video.call_args_list:
+            self.assertEqual(call.args[0], "av170001")
+
 
 if __name__ == "__main__":
     unittest.main()

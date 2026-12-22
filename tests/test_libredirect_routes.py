@@ -147,12 +147,6 @@ class SpaceTabRedirectTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(endpoint, "space_json_feed")
         self.assertEqual(values, {"mid": "12345"})
 
-    async def test_space_atom_route_is_not_shadowed(self):
-        adapter = miku.app.app.url_map.bind("localhost")
-        endpoint, values = adapter.match("/space/12345/atom")
-        self.assertEqual(endpoint, "space_atom_feed")
-        self.assertEqual(values, {"mid": "12345"})
-
 
 if __name__ == "__main__":
     unittest.main()

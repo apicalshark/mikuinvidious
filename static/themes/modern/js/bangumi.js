@@ -34,8 +34,15 @@
           if (!drawer || !contentPlaceholder || !torrents.length) return;
 
           drawer.classList.remove("hidden");
+          var toggleBtn = document.querySelector(
+            '[data-ep-drawer-toggle][aria-controls="ep-torrents-' + epNum + '"]'
+          );
+          if (toggleBtn) {
+            toggleBtn.classList.remove("hidden");
+          }
           if (countBadge) {
             countBadge.textContent = String(torrents.length);
+            countBadge.classList.remove("hidden");
           }
 
           var grid = document.createElement("div");

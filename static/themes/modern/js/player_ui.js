@@ -552,7 +552,7 @@
       }
       if (
         target.closest(
-          "[role='menu'], [role='menuitem'], [role='dialog'], #danmaku-popover, [data-volume-slider], [data-player-drawer]"
+          "[role='menu'], [role='menuitem'], [role='dialog'], [data-volume-slider], [data-player-drawer]"
         )
       ) {
         return true;
@@ -614,33 +614,8 @@
     const captionsList = root.querySelector("#captions-list");
     const repeatBtn = root.querySelector("[data-repeat-btn]");
     const speedBtn = root.querySelector("[data-speed-btn]");
-    const danmakuSettingsBtn = root.querySelector("#danmaku-settings-btn");
-    const danmakuPopover = root.querySelector("#danmaku-popover");
     const danmakuContainer =
       root.querySelector("#danmaku-container") || document.getElementById("danmaku-container");
-    const danmakuResetBtn = danmakuPopover
-      ? danmakuPopover.querySelector("[data-danmaku-reset]")
-      : null;
-    const danmakuEnabledSwitch = danmakuPopover
-      ? danmakuPopover.querySelector("[data-danmaku-enabled-switch]")
-      : null;
-    const danmakuOpacitySlider = danmakuPopover
-      ? danmakuPopover.querySelector("#danmaku-opacity-slider") ||
-        danmakuPopover.querySelector("[data-danmaku-opacity-slider]")
-      : null;
-    const danmakuOpacityValue = danmakuPopover
-      ? danmakuPopover.querySelector("#danmaku-opacity-value") ||
-        danmakuPopover.querySelector("[data-danmaku-opacity-value]")
-      : null;
-    const danmakuKeywordInput = danmakuPopover
-      ? danmakuPopover.querySelector("[data-danmaku-keyword-input]")
-      : null;
-    const danmakuKeywordAddBtn = danmakuPopover
-      ? danmakuPopover.querySelector("[data-danmaku-keyword-add]")
-      : null;
-    const danmakuKeywordChips = danmakuPopover
-      ? danmakuPopover.querySelector("[data-danmaku-keyword-chips]")
-      : null;
     const captionsSelect = root.querySelector("[data-captions-select]");
     const subtitleEntries =
       (captionsBtn || captionsSelect) && typeof video.querySelectorAll === "function"
@@ -709,6 +684,11 @@
     const mobileDanmakuSwitch = root.querySelector("[data-mobile-danmaku-switch]");
     const mobileDanmakuKnob = root.querySelector("[data-mobile-danmaku-knob]");
     const mobileDanmakuCheck = root.querySelector("[data-mobile-danmaku-check]");
+    const mobileDanmakuSettingsRow = root.querySelector("[data-mobile-danmaku-settings-row]");
+    const mobileDanmakuSettingsChevron = root.querySelector(
+      "[data-mobile-danmaku-settings-chevron]"
+    );
+    const mobileDanmakuSettingsPanel = root.querySelector("[data-mobile-danmaku-settings-panel]");
 
     let idleTimer = null;
     let stallTimer = null;
@@ -727,7 +707,6 @@
     let mobileVolumePointerId = null;
     let hasPlayedOnce = false;
     let settingsOpen = false;
-    let danmakuPopoverOpen = false;
     let drawerOpen = false;
     let reparentedEl = null;
     let reparentHomeEl = null;
@@ -977,7 +956,6 @@
         settingsOpen ||
         shortcutsOpen ||
         captionsOpen ||
-        danmakuPopoverOpen ||
         drawerOpen ||
         mobileSheetOpen ||
         scrubPointerId !== null ||
@@ -1006,7 +984,6 @@
         settingsOpen ||
         shortcutsOpen ||
         captionsOpen ||
-        danmakuPopoverOpen ||
         drawerOpen ||
         mobileSheetOpen ||
         scrubPointerId !== null ||
@@ -1615,6 +1592,25 @@
     }
 
     function switchMenuView(name, dir) {
+      if (settingsMenu) {
+        const isDanmakuView = name === "danmaku-settings";
+        settingsMenu.classList.toggle("w-72", isDanmakuView);
+        if (settingsList && !isAudio) {
+          const maxCap = isDanmakuView ? 420 : 320;
+          const brect = settingsBtn ? settingsBtn.getBoundingClientRect() : null;
+          const crect = root.getBoundingClientRect();
+          if (brect && crect.height > 0) {
+            const bottom = Math.max(48, crect.bottom - brect.top + 10);
+            const { paddingTop, paddingBottom } = window.getComputedStyle(settingsMenu);
+            const available =
+              crect.height -
+              bottom -
+              parseFloat(paddingTop || "0") -
+              parseFloat(paddingBottom || "0");
+            settingsList.style.maxHeight = clamp(available, 120, maxCap) + "px";
+          }
+        }
+      }
       switchMenuViewIn(
         settingsList,
         name,
@@ -1684,8 +1680,10 @@
       const frag = document.createDocumentFragment();
       const btn = document.createElement("button");
       btn.type = "button";
+      btn.dataset.menuBack = "1";
       btn.setAttribute("role", "menuitem");
-      btn.setAttribute("aria-label", `${t("Back")}: ${titleText}`);
+      const backLabel = t("Back");
+      btn.setAttribute("aria-label", `${backLabel}: ${titleText}`);
       btn.className =
         "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
       const chev = document.createElement("span");
@@ -1874,13 +1872,26 @@
       if (dv) dv.textContent = getDanmakuSizeLabel(key);
     }
 
-    function queryPopoverButtons(attrA, attrB) {
-      if (!danmakuPopover) return [];
+    function getDanmakuSettingsPanels() {
+      const panels = [];
+      if (settingsList) {
+        const p = settingsList.querySelector("[data-danmaku-settings-body]");
+        if (p) panels.push(p);
+      }
+      if (mobileDanmakuSettingsPanel) {
+        const p = mobileDanmakuSettingsPanel.querySelector("[data-danmaku-settings-body]");
+        if (p) panels.push(p);
+      }
+      return panels;
+    }
+
+    function queryDanmakuButtons(panel, attrA, attrB) {
+      if (!panel) return [];
       const seen = new Set();
       const out = [];
       [attrA, attrB].forEach((sel) => {
         if (!sel) return;
-        danmakuPopover.querySelectorAll(sel).forEach((el) => {
+        panel.querySelectorAll(sel).forEach((el) => {
           if (!seen.has(el)) {
             seen.add(el);
             out.push(el);
@@ -1890,10 +1901,11 @@
       return out;
     }
 
-    function renderDanmakuKeywordChips(cfg) {
-      if (!danmakuKeywordChips) return;
-      danmakuKeywordChips.innerHTML = "";
+    function renderDanmakuKeywordChips(container, cfg) {
+      if (!container) return;
+      container.innerHTML = "";
       const list = Array.isArray(cfg.keywords) ? cfg.keywords : [];
+      const removeLabel = t("Remove");
       list.forEach((kw) => {
         const chip = document.createElement("span");
         chip.className =
@@ -1903,7 +1915,7 @@
         const removeBtn = document.createElement("button");
         removeBtn.type = "button";
         removeBtn.setAttribute("data-danmaku-keyword-remove", kw);
-        removeBtn.setAttribute("aria-label", `${t("Remove")} ${kw}`);
+        removeBtn.setAttribute("aria-label", `${removeLabel} ${kw}`);
         removeBtn.className =
           "inline-flex items-center justify-center rounded-full px-1 text-white/70 hover:text-white";
         removeBtn.textContent = "×";
@@ -1917,41 +1929,55 @@
         });
         chip.appendChild(label);
         chip.appendChild(removeBtn);
-        danmakuKeywordChips.appendChild(chip);
+        container.appendChild(chip);
       });
     }
 
-    function syncDanmakuPopover() {
+    function syncDanmakuSettingsPanels() {
       const cfg = getDanmakuSettings();
       applyDanmakuContainerStyle(cfg, danmakuContainer);
-      if (!danmakuPopover) return;
-      if (danmakuEnabledSwitch) {
-        danmakuEnabledSwitch.setAttribute("aria-checked", cfg.enabled !== false ? "true" : "false");
+      const summaryVal = settingsList?.querySelector("[data-danmaku-settings-value]");
+      if (summaryVal) {
+        summaryVal.textContent = cfg.enabled === false ? t("Off") : cfg.opacity + "%";
       }
-      if (danmakuOpacitySlider) danmakuOpacitySlider.value = String(cfg.opacity);
-      if (danmakuOpacityValue) danmakuOpacityValue.textContent = cfg.opacity + "%";
-      queryPopoverButtons("button[data-dm-area]", "button[data-danmaku-area]").forEach((btn) => {
-        const val = Number(btn.dataset.dmArea ?? btn.dataset.danmakuArea);
-        const active = val === cfg.area;
-        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      getDanmakuSettingsPanels().forEach((panel) => {
+        const enabledSwitch = panel.querySelector("[data-danmaku-enabled-switch]");
+        if (enabledSwitch) {
+          enabledSwitch.setAttribute("aria-checked", cfg.enabled !== false ? "true" : "false");
+        }
+        const opacitySlider = panel.querySelector("[data-danmaku-opacity-slider]");
+        if (opacitySlider) opacitySlider.value = String(cfg.opacity);
+        const opacityValue = panel.querySelector("[data-danmaku-opacity-value]");
+        if (opacityValue) opacityValue.textContent = cfg.opacity + "%";
+        queryDanmakuButtons(panel, "button[data-dm-area]", "button[data-danmaku-area]").forEach(
+          (btn) => {
+            const val = Number(btn.dataset.dmArea ?? btn.dataset.danmakuArea);
+            btn.setAttribute("aria-pressed", val === cfg.area ? "true" : "false");
+          }
+        );
+        queryDanmakuButtons(panel, "button[data-dm-speed]", "button[data-danmaku-speed]").forEach(
+          (btn) => {
+            const val = btn.dataset.dmSpeed ?? btn.dataset.danmakuSpeed;
+            btn.setAttribute("aria-pressed", val === cfg.speed ? "true" : "false");
+          }
+        );
+        queryDanmakuButtons(panel, "button[data-dm-size]", "button[data-danmaku-size]").forEach(
+          (btn) => {
+            const val = btn.dataset.dmSize ?? btn.dataset.danmakuSize;
+            btn.setAttribute("aria-pressed", val === cfg.size ? "true" : "false");
+          }
+        );
+        queryDanmakuButtons(panel, "button[data-dm-type]", "button[data-danmaku-type]").forEach(
+          (btn) => {
+            const rawKey = btn.dataset.dmType ?? btn.dataset.danmakuType;
+            const key = rawKey === "scroll" ? "scrolling" : rawKey;
+            const active = Boolean(cfg.types && cfg.types[key] !== false);
+            btn.setAttribute("aria-pressed", active ? "true" : "false");
+          }
+        );
+        const chipsEl = panel.querySelector("[data-danmaku-keyword-chips]");
+        renderDanmakuKeywordChips(chipsEl, cfg);
       });
-      queryPopoverButtons("button[data-dm-speed]", "button[data-danmaku-speed]").forEach((btn) => {
-        const val = btn.dataset.dmSpeed ?? btn.dataset.danmakuSpeed;
-        const active = val === cfg.speed;
-        btn.setAttribute("aria-pressed", active ? "true" : "false");
-      });
-      queryPopoverButtons("button[data-dm-size]", "button[data-danmaku-size]").forEach((btn) => {
-        const val = btn.dataset.dmSize ?? btn.dataset.danmakuSize;
-        const active = val === cfg.size;
-        btn.setAttribute("aria-pressed", active ? "true" : "false");
-      });
-      queryPopoverButtons("button[data-dm-type]", "button[data-danmaku-type]").forEach((btn) => {
-        const rawKey = btn.dataset.dmType ?? btn.dataset.danmakuType;
-        const key = rawKey === "scroll" ? "scrolling" : rawKey;
-        const active = Boolean(cfg.types && cfg.types[key] !== false);
-        btn.setAttribute("aria-pressed", active ? "true" : "false");
-      });
-      renderDanmakuKeywordChips(cfg);
     }
 
     function setDanmakuEnabled(enabled, applyToEngine) {
@@ -1968,7 +1994,7 @@
 
     function syncDanmakuControls() {
       syncDanmakuSizeMenu();
-      syncDanmakuPopover();
+      syncDanmakuSettingsPanels();
     }
 
     function setDanmakuSizeByKey(sizeKey) {
@@ -1981,24 +2007,314 @@
       syncDanmakuControls();
     }
 
-    function buildDanmakuSizeSubView() {
-      const view = document.createElement("div");
-      view.dataset.menuView = "danmaku-size";
-      view.className = "flex flex-col gap-0.5";
-      view.hidden = true;
-      view.appendChild(makeSubmenuHeader(t("Danmaku size"), "main"));
-      for (const entry of DANMAKU_SIZES) {
-        const btn = makeOptionButton(
-          getDanmakuSizeLabel(entry.key),
-          { danmakuSize: entry.key },
-          () => {
-            setDanmakuSizeByKey(entry.key);
-            closeSettings();
-          }
-        );
-        view.appendChild(btn);
+    function buildDanmakuSettingsBody(idPrefix) {
+      const body = document.createElement("div");
+      body.dataset.danmakuSettingsBody = "1";
+      body.className = "flex flex-col gap-3 px-2 py-1.5 text-xs text-white";
+
+      const isPrimary = !idPrefix;
+      const opacityId = isPrimary ? "danmaku-opacity-slider" : `${idPrefix}-danmaku-opacity-slider`;
+      const opacityValId = isPrimary
+        ? "danmaku-opacity-value"
+        : `${idPrefix}-danmaku-opacity-value`;
+      const kwInputId = isPrimary
+        ? "danmaku-settings-keyword-input"
+        : `${idPrefix}-danmaku-keyword-input`;
+
+      if (isPrimary) {
+        const enableRow = document.createElement("div");
+        enableRow.className = "flex items-center justify-between gap-3 py-0.5";
+        const enableMeta = document.createElement("div");
+        enableMeta.className = "flex flex-col";
+        const enableLabel = document.createElement("span");
+        enableLabel.className = "text-xs font-medium text-white";
+        enableLabel.textContent = t("Show danmaku");
+        const enableHint = document.createElement("span");
+        enableHint.className = "text-[11px] text-white/55";
+        enableHint.textContent = t("Preference saved");
+        enableMeta.appendChild(enableLabel);
+        enableMeta.appendChild(enableHint);
+        const enableSwitch = document.createElement("button");
+        enableSwitch.type = "button";
+        enableSwitch.setAttribute("role", "switch");
+        enableSwitch.setAttribute("aria-checked", "true");
+        enableSwitch.setAttribute("aria-label", t("Show danmaku"));
+        enableSwitch.setAttribute("data-danmaku-enabled-switch", "");
+        enableSwitch.className =
+          "miku-dm-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+        const knob = document.createElement("span");
+        knob.className =
+          "miku-dm-switch-knob inline-block size-4 translate-x-1 rounded-full bg-white transition-transform";
+        enableSwitch.appendChild(knob);
+        enableSwitch.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const next = getDanmakuSettings().enabled === false;
+          setDanmakuEnabled(next, true);
+        });
+        enableRow.appendChild(enableMeta);
+        enableRow.appendChild(enableSwitch);
+        body.appendChild(enableRow);
       }
+
+      const opacityWrap = document.createElement("div");
+      opacityWrap.className = "flex flex-col gap-1.5";
+      const opacityHeader = document.createElement("div");
+      opacityHeader.className = "flex items-center justify-between text-xs";
+      const opacityLabel = document.createElement("label");
+      opacityLabel.setAttribute("for", opacityId);
+      opacityLabel.className = "font-medium text-white/75";
+      opacityLabel.textContent = t("Opacity");
+      const opacityVal = document.createElement("span");
+      opacityVal.id = opacityValId;
+      opacityVal.setAttribute("data-danmaku-opacity-value", "");
+      opacityVal.className = "font-medium text-white tabular-nums";
+      opacityVal.textContent = "100%";
+      opacityHeader.appendChild(opacityLabel);
+      opacityHeader.appendChild(opacityVal);
+      const opacitySlider = document.createElement("input");
+      opacitySlider.id = opacityId;
+      opacitySlider.setAttribute("data-danmaku-opacity-slider", "");
+      opacitySlider.type = "range";
+      opacitySlider.min = "10";
+      opacitySlider.max = "100";
+      opacitySlider.step = "1";
+      opacitySlider.value = "100";
+      opacitySlider.setAttribute("aria-label", t("Opacity"));
+      opacitySlider.className =
+        "danmaku-range miku-dm-slider w-full outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+      opacitySlider.addEventListener("input", (e) => {
+        const val = clamp(Math.round(Number(e.target.value)), 10, 100);
+        opacityVal.textContent = val + "%";
+        updateDanmakuSettings({ opacity: val }, "opacity");
+      });
+      opacityWrap.appendChild(opacityHeader);
+      opacityWrap.appendChild(opacitySlider);
+      body.appendChild(opacityWrap);
+
+      const makeSegGroup = (labelText, colsClass, items, onPick) => {
+        const wrap = document.createElement("div");
+        wrap.className = "flex flex-col gap-1.5";
+        const heading = document.createElement("span");
+        heading.className = "text-xs font-medium text-white/75";
+        heading.textContent = labelText;
+        const grid = document.createElement("div");
+        grid.className = `grid ${colsClass} gap-1 rounded-full bg-black/45 p-1 ring-1 ring-white/10`;
+        grid.setAttribute("role", "group");
+        grid.setAttribute("aria-label", labelText);
+        items.forEach((item) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          Object.entries(item.attrs).forEach(([k, v]) => btn.setAttribute(k, v));
+          btn.setAttribute("aria-pressed", "false");
+          btn.className =
+            "danmaku-seg-btn miku-dm-seg cursor-pointer rounded-full py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+          btn.textContent = item.label;
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            onPick(item.value);
+          });
+          grid.appendChild(btn);
+        });
+        wrap.appendChild(heading);
+        wrap.appendChild(grid);
+        return wrap;
+      };
+
+      body.appendChild(
+        makeSegGroup(
+          t("Display area"),
+          "grid-cols-4",
+          [25, 50, 75, 100].map((v) => ({
+            label: `${v}%`,
+            value: v,
+            attrs: { "data-dm-area": String(v), "data-danmaku-area": String(v) },
+          })),
+          (val) => updateDanmakuSettings({ area: val }, "area")
+        )
+      );
+
+      body.appendChild(
+        makeSegGroup(
+          t("Font size"),
+          "grid-cols-3",
+          [
+            { label: t("Small"), value: "0.8" },
+            { label: t("Medium"), value: "1" },
+            { label: t("Large"), value: "1.25" },
+          ].map((item) => ({
+            label: item.label,
+            value: item.value,
+            attrs: { "data-dm-size": item.value, "data-danmaku-size": item.value },
+          })),
+          (val) => setDanmakuSizeByKey(val)
+        )
+      );
+
+      body.appendChild(
+        makeSegGroup(
+          t("Scroll speed"),
+          "grid-cols-3",
+          [
+            { label: t("Slow"), value: "slow" },
+            { label: t("Normal"), value: "normal" },
+            { label: t("Fast"), value: "fast" },
+          ].map((item) => ({
+            label: item.label,
+            value: item.value,
+            attrs: { "data-dm-speed": item.value, "data-danmaku-speed": item.value },
+          })),
+          (val) => updateDanmakuSettings({ speed: val }, "speed")
+        )
+      );
+
+      const sep = document.createElement("div");
+      sep.className = "border-t border-white/10";
+      body.appendChild(sep);
+
+      const typesWrap = document.createElement("div");
+      typesWrap.className = "flex flex-col gap-1.5";
+      const typesHeading = document.createElement("span");
+      typesHeading.className = "text-xs font-medium text-white/75";
+      typesHeading.textContent = t("Filter types");
+      const typesGroup = document.createElement("div");
+      typesGroup.className = "flex flex-wrap items-center gap-1.5";
+      typesGroup.setAttribute("role", "group");
+      typesGroup.setAttribute("aria-label", t("Filter types"));
+      [
+        { key: "scrolling", legacy: "scroll", label: t("Scrolling") },
+        { key: "top", legacy: "top", label: t("Top") },
+        { key: "bottom", legacy: "bottom", label: t("Bottom") },
+        { key: "colored", legacy: "colored", label: t("Colored") },
+      ].forEach((item) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.setAttribute("data-dm-type", item.key);
+        btn.setAttribute("data-danmaku-type", item.legacy);
+        btn.setAttribute("aria-pressed", "true");
+        btn.className =
+          "danmaku-chip-btn miku-dm-pill cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+        btn.textContent = item.label;
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const cur = getDanmakuSettings();
+          const nextVal = !(cur.types && cur.types[item.key] !== false);
+          updateDanmakuSettings({ types: { [item.key]: nextVal } }, "filter");
+        });
+        typesGroup.appendChild(btn);
+      });
+      typesWrap.appendChild(typesHeading);
+      typesWrap.appendChild(typesGroup);
+      body.appendChild(typesWrap);
+
+      const kwWrap = document.createElement("div");
+      kwWrap.className = "flex flex-col gap-2 pt-2 border-t border-white/10";
+      const kwHeader = document.createElement("div");
+      kwHeader.className = "flex items-center justify-between gap-2";
+      const kwLabel = document.createElement("label");
+      kwLabel.setAttribute("for", kwInputId);
+      kwLabel.className = "text-xs font-medium text-white/75";
+      kwLabel.textContent = t("Keyword blocklist");
+      const kwLink = document.createElement("a");
+      kwLink.href = "/preferences#danmaku-blocklist";
+      kwLink.className =
+        "danmaku-pref-link text-[11px] font-medium hover:underline outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded";
+      kwLink.textContent = t("Manage on Preferences →");
+      kwHeader.appendChild(kwLabel);
+      kwHeader.appendChild(kwLink);
+
+      const kwInputRow = document.createElement("div");
+      kwInputRow.className = "flex items-center gap-1.5";
+      const kwInput = document.createElement("input");
+      kwInput.id = kwInputId;
+      kwInput.setAttribute("data-danmaku-keyword-input", "");
+      kwInput.type = "text";
+      kwInput.autocomplete = "off";
+      kwInput.placeholder = t("Add keyword...");
+      kwInput.className =
+        "min-w-0 flex-1 rounded-lg border border-white/15 bg-black/45 px-2.5 py-1.5 text-xs text-white placeholder:text-white/45 outline-none focus:border-white/45 focus:ring-1 focus:ring-white/45";
+      const kwAddBtn = document.createElement("button");
+      kwAddBtn.type = "button";
+      kwAddBtn.setAttribute("data-danmaku-keyword-add", "");
+      kwAddBtn.className =
+        "shrink-0 cursor-pointer rounded-lg border border-white/15 bg-white/12 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+      kwAddBtn.textContent = t("Add");
+      const addKeyword = () => {
+        const val = String(kwInput.value || "").trim();
+        if (!val) return;
+        const cur = getDanmakuSettings();
+        const nextKeywords = normalizeDanmakuKeywords([...cur.keywords, val]);
+        kwInput.value = "";
+        updateDanmakuSettings({ keywords: nextKeywords }, "filter");
+      };
+      kwAddBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        addKeyword();
+      });
+      kwInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          addKeyword();
+        }
+      });
+      kwInputRow.appendChild(kwInput);
+      kwInputRow.appendChild(kwAddBtn);
+
+      const kwChips = document.createElement("div");
+      kwChips.setAttribute("data-danmaku-keyword-chips", "");
+      kwChips.className = "flex flex-wrap items-center gap-1.5";
+
+      kwWrap.appendChild(kwHeader);
+      kwWrap.appendChild(kwInputRow);
+      kwWrap.appendChild(kwChips);
+      body.appendChild(kwWrap);
+
+      const resetRow = document.createElement("div");
+      resetRow.className = "flex justify-end pt-1 border-t border-white/10";
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.setAttribute("data-danmaku-reset", "");
+      resetBtn.className =
+        "cursor-pointer rounded px-2 py-1 text-xs font-medium text-white/65 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+      resetBtn.textContent = t("Reset defaults");
+      resetBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const defaults = normalizeDanmakuSettings({}, DEFAULT_DANMAKU_SIZE_KEY);
+        updateDanmakuSettings(defaults, "reset");
+        setDanmakuEnabled(true, true);
+      });
+      resetRow.appendChild(resetBtn);
+      body.appendChild(resetRow);
+
+      return body;
+    }
+
+    function buildDanmakuSettingsSubView() {
+      const view = document.createElement("div");
+      view.dataset.menuView = "danmaku-settings";
+      view.className = "flex flex-col gap-1";
+      view.hidden = true;
+      view.appendChild(makeSubmenuHeader(t("Danmaku settings"), "main"));
+      view.appendChild(buildDanmakuSettingsBody(""));
       return view;
+    }
+
+    function ensureDefaultSettingsMenu() {
+      if (!settingsList || isAudio || settingsList.children.length > 0) return;
+      const main = document.createElement("div");
+      main.dataset.menuView = "main";
+      main.className = "flex flex-col gap-0.5";
+      main.appendChild(
+        makeMenuNavRow(
+          "danmaku",
+          t("Danmaku settings"),
+          "data-danmaku-settings-value",
+          "danmaku-settings",
+          syncDanmakuSettingsPanels
+        )
+      );
+      settingsList.appendChild(main);
+      settingsList.appendChild(buildDanmakuSettingsSubView());
     }
 
     function setupVodMenu(options) {
@@ -2034,10 +2350,10 @@
         main.appendChild(
           makeMenuNavRow(
             "danmaku",
-            t("Danmaku size"),
-            "data-danmaku-size-value",
-            "danmaku-size",
-            syncDanmakuSizeMenu
+            t("Danmaku settings"),
+            "data-danmaku-settings-value",
+            "danmaku-settings",
+            syncDanmakuSettingsPanels
           )
         );
       }
@@ -2134,8 +2450,8 @@
 
       settingsList.appendChild(buildSpeedSubView());
       if (!audioOnly) {
-        settingsList.appendChild(buildDanmakuSizeSubView());
-        syncDanmakuSizeMenu();
+        settingsList.appendChild(buildDanmakuSettingsSubView());
+        syncDanmakuSettingsPanels();
       }
       syncSpeedMenu();
       syncLoopState();
@@ -2275,7 +2591,7 @@
       const items = Array.isArray(options?.items) ? options.items : [];
       const onSelect = options?.onSelect;
 
-      if (items.length === 0) {
+      if (items.length === 0 && isAudio) {
         settingsList.innerHTML = "";
         if (settingsBtn) settingsBtn.classList.add("hidden");
         return;
@@ -2289,6 +2605,17 @@
       if (items.length > 0) {
         main.appendChild(
           makeMenuNavRow("resolution", t("Resolution"), "data-resolution-value", "video")
+        );
+      }
+      if (!isAudio) {
+        main.appendChild(
+          makeMenuNavRow(
+            "danmaku",
+            t("Danmaku settings"),
+            "data-danmaku-settings-value",
+            "danmaku-settings",
+            syncDanmakuSettingsPanels
+          )
         );
       }
       settingsList.appendChild(main);
@@ -2321,8 +2648,10 @@
         });
         settingsList.appendChild(videoView);
       }
-      settingsList.appendChild(buildDanmakuSizeSubView());
-      syncDanmakuSizeMenu();
+      if (!isAudio) {
+        settingsList.appendChild(buildDanmakuSettingsSubView());
+        syncDanmakuSettingsPanels();
+      }
 
       const activeBtn =
         settingsList.querySelector("button[data-live-qn].active") ||
@@ -2382,10 +2711,13 @@
 
     function openMobileSheet() {
       if (!mobileSheet) return;
+      if (shortcutsOpen) closeShortcuts(false);
+      if (captionsOpen) closeCaptions();
       showControls(false);
       syncVolumeState();
       syncSpeedMenu();
       syncMobileQualityOptions();
+      syncDanmakuSettingsPanels();
       setDanmakuActive(window.dm_status !== false);
       if (mobileSheetPanel) mobileSheetPanel.style.transform = "";
       mobileSheet.classList.remove("hidden");
@@ -2410,6 +2742,16 @@
         mobileQualityOptions.classList.remove("flex");
       }
       if (mobileQualityChevron) mobileQualityChevron.classList.remove("rotate-90");
+      if (mobileDanmakuSettingsRow) {
+        mobileDanmakuSettingsRow.setAttribute("aria-expanded", "false");
+      }
+      if (mobileDanmakuSettingsPanel) {
+        mobileDanmakuSettingsPanel.classList.add("hidden");
+        mobileDanmakuSettingsPanel.classList.remove("flex");
+      }
+      if (mobileDanmakuSettingsChevron) {
+        mobileDanmakuSettingsChevron.classList.remove("rotate-90");
+      }
       if (settingsBtn) settingsBtn.setAttribute("aria-expanded", "false");
       scheduleIdle();
     }
@@ -2656,62 +2998,6 @@
       else openCaptions();
     }
 
-    function positionDanmakuPopover() {
-      if (!danmakuPopover || !danmakuSettingsBtn) return;
-      const brect = danmakuSettingsBtn.getBoundingClientRect();
-      const crect = root.getBoundingClientRect();
-      const srect = scrubber ? scrubber.getBoundingClientRect() : null;
-      const anchorTop = srect && srect.height > 0 ? Math.min(brect.top, srect.top) : brect.top;
-      const bottom = Math.max(48, Math.round(crect.bottom - anchorTop + 10));
-      const popWidth = Math.min(320, Math.max(200, Math.floor(crect.width - 16)));
-      const desiredRight = Math.max(8, Math.round(crect.right - brect.right));
-      const maxRight = Math.max(8, Math.floor(crect.width - popWidth - 8));
-      danmakuPopover.style.width = popWidth + "px";
-      danmakuPopover.style.right = Math.min(desiredRight, maxRight) + "px";
-      danmakuPopover.style.bottom = bottom + "px";
-      const available = crect.height - bottom - 12;
-      danmakuPopover.style.maxHeight = clamp(Math.floor(available), 120, 440) + "px";
-    }
-
-    function openDanmakuPopover() {
-      if (!danmakuPopover || !danmakuSettingsBtn) return;
-      if (settingsOpen) closeSettings();
-      if (captionsOpen) closeCaptions();
-      if (shortcutsOpen) closeShortcuts(false);
-      showControls(false);
-      syncDanmakuPopover();
-      positionDanmakuPopover();
-      danmakuPopover.classList.remove("opacity-0", "pointer-events-none", "scale-95");
-      danmakuPopover.classList.add("opacity-100", "scale-100", "pointer-events-auto");
-      danmakuPopover.inert = false;
-      danmakuSettingsBtn.setAttribute("aria-expanded", "true");
-      danmakuPopoverOpen = true;
-      const firstControl = danmakuOpacitySlider || danmakuPopover.querySelector("button, input, a");
-      firstControl?.focus?.();
-    }
-
-    function closeDanmakuPopover(restoreFocus) {
-      if (!danmakuPopover || !danmakuSettingsBtn) return;
-      danmakuPopover.classList.add("opacity-0", "pointer-events-none", "scale-95");
-      danmakuPopover.classList.remove("opacity-100", "scale-100", "pointer-events-auto");
-      const shouldFocus =
-        restoreFocus ||
-        (typeof danmakuPopover.contains === "function" &&
-          danmakuPopover.contains(document.activeElement));
-      if (shouldFocus) {
-        danmakuSettingsBtn.focus?.();
-      }
-      danmakuPopover.inert = true;
-      danmakuSettingsBtn.setAttribute("aria-expanded", "false");
-      danmakuPopoverOpen = false;
-      scheduleIdle();
-    }
-
-    function toggleDanmakuPopover() {
-      if (danmakuPopoverOpen) closeDanmakuPopover(true);
-      else openDanmakuPopover();
-    }
-
     function openSettings() {
       if (isMobileViewport() && mobileSheet) {
         openMobileSheet();
@@ -2720,11 +3006,11 @@
       if (!settingsMenu || !settingsBtn) return;
       if (shortcutsOpen) closeShortcuts(false);
       if (captionsOpen) closeCaptions();
-      if (danmakuPopoverOpen) closeDanmakuPopover(false);
+      ensureDefaultSettingsMenu();
       menuInvoker = null;
       showControls(false);
       syncSpeedMenu();
-      syncDanmakuSizeMenu();
+      syncDanmakuControls();
       syncLoopState();
       const brect = settingsBtn.getBoundingClientRect();
       const crect = root.getBoundingClientRect();
@@ -2977,9 +3263,6 @@
       if (window.dm && typeof window.dm.resize === "function") {
         setTimeout(() => window.dm && window.dm.resize(), 120);
       }
-      if (danmakuPopoverOpen) {
-        setTimeout(() => danmakuPopoverOpen && positionDanmakuPopover(), 120);
-      }
     }
 
     function toggleFullscreen() {
@@ -3057,9 +3340,6 @@
       }
       if (prevActive !== active && window.dm && typeof window.dm.resize === "function") {
         setTimeout(() => window.dm && window.dm.resize(), 120);
-      }
-      if (danmakuPopoverOpen) {
-        setTimeout(() => danmakuPopoverOpen && positionDanmakuPopover(), 120);
       }
     }
 
@@ -3250,9 +3530,28 @@
               window.toggleDanmaku();
             } else {
               const next = mobileDanmakuSwitch.getAttribute("aria-checked") !== "true";
-              window.dm_status = next;
-              setDanmakuActive(next);
+              setDanmakuEnabled(next, true);
             }
+          },
+          { signal }
+        );
+      }
+      if (mobileDanmakuSettingsRow && mobileDanmakuSettingsPanel) {
+        mobileDanmakuSettingsPanel.innerHTML = "";
+        mobileDanmakuSettingsPanel.appendChild(buildDanmakuSettingsBody("mobile"));
+        mobileDanmakuSettingsRow.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            const expanded = mobileDanmakuSettingsRow.getAttribute("aria-expanded") === "true";
+            const next = !expanded;
+            mobileDanmakuSettingsRow.setAttribute("aria-expanded", next ? "true" : "false");
+            mobileDanmakuSettingsPanel.classList.toggle("hidden", !next);
+            mobileDanmakuSettingsPanel.classList.toggle("flex", next);
+            if (mobileDanmakuSettingsChevron) {
+              mobileDanmakuSettingsChevron.classList.toggle("rotate-90", next);
+            }
+            if (next) syncDanmakuSettingsPanels();
           },
           { signal }
         );
@@ -3569,149 +3868,6 @@
         },
         { signal }
       );
-    }
-
-    if (danmakuSettingsBtn && danmakuPopover) {
-      danmakuSettingsBtn.addEventListener(
-        "click",
-        (e) => {
-          e.stopPropagation();
-          toggleDanmakuPopover();
-        },
-        { signal }
-      );
-      if (danmakuResetBtn) {
-        danmakuResetBtn.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            const defaults = normalizeDanmakuSettings({}, DEFAULT_DANMAKU_SIZE_KEY);
-            updateDanmakuSettings(defaults, "reset");
-            setDanmakuEnabled(true, true);
-          },
-          { signal }
-        );
-      }
-      if (danmakuEnabledSwitch) {
-        danmakuEnabledSwitch.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            const next = getDanmakuSettings().enabled === false;
-            setDanmakuEnabled(next, true);
-          },
-          { signal }
-        );
-      }
-      if (danmakuOpacitySlider) {
-        danmakuOpacitySlider.addEventListener(
-          "input",
-          (e) => {
-            const val = clamp(Math.round(Number(e.target.value)), 10, 100);
-            if (danmakuOpacityValue) danmakuOpacityValue.textContent = val + "%";
-            updateDanmakuSettings({ opacity: val }, "opacity");
-          },
-          { signal }
-        );
-      }
-      queryPopoverButtons("button[data-dm-area]", "button[data-danmaku-area]").forEach((btn) => {
-        btn.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            const val = Number(btn.dataset.dmArea ?? btn.dataset.danmakuArea);
-            updateDanmakuSettings({ area: val }, "area");
-          },
-          { signal }
-        );
-      });
-      queryPopoverButtons("button[data-dm-speed]", "button[data-danmaku-speed]").forEach((btn) => {
-        btn.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            const val = btn.dataset.dmSpeed ?? btn.dataset.danmakuSpeed;
-            updateDanmakuSettings({ speed: val }, "speed");
-          },
-          { signal }
-        );
-      });
-      queryPopoverButtons("button[data-dm-size]", "button[data-danmaku-size]").forEach((btn) => {
-        btn.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            const val = btn.dataset.dmSize ?? btn.dataset.danmakuSize;
-            setDanmakuSizeByKey(val);
-          },
-          { signal }
-        );
-      });
-      queryPopoverButtons("button[data-dm-type]", "button[data-danmaku-type]").forEach((btn) => {
-        btn.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            const rawKey = btn.dataset.dmType ?? btn.dataset.danmakuType;
-            const key = rawKey === "scroll" ? "scrolling" : rawKey;
-            const cur = getDanmakuSettings();
-            const nextVal = !(cur.types && cur.types[key] !== false);
-            updateDanmakuSettings({ types: { [key]: nextVal } }, "filter");
-          },
-          { signal }
-        );
-      });
-      const addPopoverKeyword = () => {
-        if (!danmakuKeywordInput) return;
-        const val = String(danmakuKeywordInput.value || "").trim();
-        if (!val) return;
-        const cur = getDanmakuSettings();
-        const nextKeywords = normalizeDanmakuKeywords([...cur.keywords, val]);
-        danmakuKeywordInput.value = "";
-        updateDanmakuSettings({ keywords: nextKeywords }, "filter");
-      };
-      if (danmakuKeywordAddBtn) {
-        danmakuKeywordAddBtn.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            addPopoverKeyword();
-          },
-          { signal }
-        );
-      }
-      if (danmakuKeywordInput) {
-        danmakuKeywordInput.addEventListener(
-          "keydown",
-          (e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              e.stopPropagation();
-              addPopoverKeyword();
-            }
-          },
-          { signal }
-        );
-      }
-      document.addEventListener(
-        "click",
-        (e) => {
-          if (!danmakuPopoverOpen) return;
-          if (!danmakuSettingsBtn.contains(e.target) && !danmakuPopover.contains(e.target)) {
-            closeDanmakuPopover(false);
-          }
-        },
-        { signal }
-      );
-      if (typeof window.addEventListener === "function") {
-        window.addEventListener(
-          "resize",
-          () => {
-            if (danmakuPopoverOpen) positionDanmakuPopover();
-          },
-          { signal }
-        );
-      }
     }
 
     if (typeof window.addEventListener === "function") {
@@ -4094,10 +4250,6 @@
             closeCaptions();
             return;
           }
-          if (danmakuPopoverOpen) {
-            closeDanmakuPopover(false);
-            return;
-          }
           if (e.pointerType === "touch") {
             const wasLongPress = longPressActive;
             const wasSwipe = swipeMode !== null;
@@ -4210,6 +4362,7 @@
         ["Space / K", "Play / Pause"],
         ["← / →", "Seek ±5s"],
         ["J / L", "Seek ±10s"],
+        ["Shift+L", "Loop"],
         [", / .", "Frame step (paused)"],
         ["Home / End", "Start / End"],
         ["0 – 9", "Jump to 0% – 90%"],
@@ -4271,11 +4424,6 @@
             e.preventDefault();
             closeShortcuts(true);
           }
-          return;
-        }
-        if (e.key === "Escape" && danmakuPopoverOpen && root.contains(e.target)) {
-          e.preventDefault();
-          closeDanmakuPopover(true);
           return;
         }
         if (drawerOpen) {
@@ -4370,10 +4518,14 @@
           if (!canSeek()) return;
           e.preventDefault();
           seekBy(-10, true);
-        } else if (key === "l" || key === "L") {
+        } else if ((key === "l" || key === "L") && e.shiftKey) {
           if (isLive) return;
           e.preventDefault();
           toggleLoop(true);
+        } else if (key === "l" || key === "L") {
+          if (!canSeek()) return;
+          e.preventDefault();
+          seekBy(10, true);
         } else if (key === "ArrowUp") {
           if (!inPlayerOrFullscreen) return;
           e.preventDefault();
@@ -4628,7 +4780,8 @@
     }
     syncSpeedMenu();
     syncLoopState();
-    syncDanmakuPopover();
+    ensureDefaultSettingsMenu();
+    syncDanmakuSettingsPanels();
     setDanmakuActive(
       typeof window.dm_status === "boolean"
         ? window.dm_status
@@ -4689,9 +4842,6 @@
       openCaptions,
       closeCaptions,
       toggleCaptionsMenu,
-      openDanmakuPopover,
-      closeDanmakuPopover,
-      toggleDanmakuPopover,
       syncDanmakuControls,
       openDrawer,
       closeDrawer,
@@ -4757,15 +4907,6 @@
     },
     toggleCaptionsMenu() {
       activeInstance?.toggleCaptionsMenu();
-    },
-    openDanmakuPopover() {
-      activeInstance?.openDanmakuPopover();
-    },
-    closeDanmakuPopover() {
-      activeInstance?.closeDanmakuPopover(false);
-    },
-    toggleDanmakuPopover() {
-      activeInstance?.toggleDanmakuPopover();
     },
     openDrawer() {
       activeInstance?.openDrawer();
