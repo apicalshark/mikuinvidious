@@ -1508,33 +1508,134 @@ function abortVideoLoad(video) {
   });
 }
 
+function showNativeRetryOverlay(video) {
+  const container = video ? video.closest("#miku-player") : null;
+  if (!container || container.querySelector("[data-native-retry-overlay]")) return;
+  const overlay = document.createElement("div");
+  overlay.dataset.nativeRetryOverlay = "1";
+  overlay.className =
+    "absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black px-6 text-center";
+
+  const iconWrap = document.createElement("div");
+  iconWrap.className =
+    "w-12 h-12 rounded-full bg-red-900/30 text-red-400 flex items-center justify-center";
+  const warnIcon = document.createElement("i");
+  warnIcon.className = "icon ion-ios-warning text-2xl";
+  warnIcon.setAttribute("aria-hidden", "true");
+  iconWrap.appendChild(warnIcon);
+
+  const msg = document.createElement("p");
+  msg.className = "text-sm font-medium text-white/90";
+  msg.textContent = typeof I18n !== "undefined" ? I18n.t("Load failed") : "Load failed";
+
+  const actions = document.createElement("div");
+  actions.className = "flex flex-wrap items-center justify-center gap-3";
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "md3-button md3-button-filled";
+  const retryIcon = document.createElement("i");
+  retryIcon.className = "icon ion-md-refresh";
+  retryIcon.setAttribute("aria-hidden", "true");
+  const retryLabel = document.createElement("span");
+  retryLabel.textContent = typeof I18n !== "undefined" ? I18n.t("Retry") : "Retry";
+  btn.append(retryIcon, retryLabel);
+  btn.addEventListener("click", () => {
+    overlay.remove();
+    window.isNativeRecovering = false;
+    window.lastNativeRecoveryTime = 0;
+    triggerNativeRecovery(video);
+  });
+  actions.appendChild(btn);
+
+  if (window.current_vid && !window.is_live) {
+    const originLink = document.createElement("a");
+    originLink.href = `https://www.bilibili.com/video/${encodeURIComponent(window.current_vid)}`;
+    originLink.target = "_blank";
+    originLink.rel = "noopener noreferrer";
+    originLink.className = "md3-button md3-button-tonal";
+    const originIcon = document.createElement("i");
+    originIcon.className = "icon ion-md-open";
+    originIcon.setAttribute("aria-hidden", "true");
+    const originLabel = document.createElement("span");
+    originLabel.textContent =
+      typeof I18n !== "undefined" ? I18n.t("Watch on Bilibili") : "Watch on Bilibili";
+    originLink.append(originIcon, originLabel);
+    actions.appendChild(originLink);
+  }
+
+  overlay.append(iconWrap, msg, actions);
+  container.appendChild(overlay);
+}
+
 async function triggerNativeRecovery(video) {
   if (window.isNativeRecovering) return;
 
   const now = Date.now();
   if (window.lastNativeRecoveryTime && now - window.lastNativeRecoveryTime < 30000) {
     console.warn("[Player] Native recovery cooldown active, skipping to prevent rate limits.");
+    showNativeRetryOverlay(video);
     return;
   }
+
+  const sourceUrl = video.currentSrc || video.src || video.dataset.recoverySrc;
+  if (!sourceUrl) {
+    showNativeRetryOverlay(video);
+    return;
+  }
+
+  const container = video ? video.closest("#miku-player") : null;
+  const existingOverlay = container ? container.querySelector("[data-native-retry-overlay]") : null;
+  if (existingOverlay) existingOverlay.remove();
+
   window.lastNativeRecoveryTime = now;
   window.isNativeRecovering = true;
 
-  const currentTime = video.currentTime;
-  const recoveryUrl = new URL(video.src, window.location.href);
+  const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+  const recoveryUrl = new URL(sourceUrl, window.location.href);
   recoveryUrl.searchParams.set("_r", String(now));
+  video.dataset.recoverySrc = recoveryUrl.href;
 
   console.log("[Player] Triggering native recovery at:", currentTime.toFixed(2));
 
   await abortVideoLoad(video);
-  video.src = recoveryUrl.href;
-  video.load();
+
+  let settled = false;
+  let metadataTimer = null;
+
+  const cleanup = () => {
+    video.removeEventListener("loadedmetadata", onLoaded);
+    video.removeEventListener("error", onError);
+    if (metadataTimer) {
+      clearTimeout(metadataTimer);
+      metadataTimer = null;
+    }
+  };
 
   const finish = (msg) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
     window.isNativeRecovering = false;
     console.log(msg);
   };
 
+  const fail = (msg) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    window.isNativeRecovering = false;
+    console.warn(msg);
+    showNativeRetryOverlay(video);
+  };
+
+  const onError = () => {
+    fail("[Player] Native recovery reload error.");
+  };
+
   const onLoaded = () => {
+    if (settled) return;
+    cleanup();
     const onSeeked = () => {
       video.play().catch(() => {});
       finish("[Player] Native recovery successful.");
@@ -1542,13 +1643,21 @@ async function triggerNativeRecovery(video) {
     video.addEventListener("seeked", onSeeked, { once: true });
     video.currentTime = currentTime;
     setTimeout(() => {
-      if (!window.isNativeRecovering) return;
+      if (settled || !window.isNativeRecovering) return;
       video.removeEventListener("seeked", onSeeked);
       video.play().catch(() => {});
       finish("[Player] Native recovery successful (seek timeout).");
     }, 2000);
   };
+
   video.addEventListener("loadedmetadata", onLoaded, { once: true });
+  video.addEventListener("error", onError, { once: true });
+  metadataTimer = setTimeout(() => {
+    fail("[Player] Native recovery timed out waiting for metadata.");
+  }, 15000);
+
+  video.src = recoveryUrl.href;
+  video.load();
 }
 
 class VodBufferController {
