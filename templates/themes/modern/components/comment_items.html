@@ -8,8 +8,9 @@
     <div class="flex gap-5 group" data-rpid="{{ rep['rpid'] }}">
         {% set mvip = rep['member'].get('vip') %}
         <a href="/space/{{ rep['member']['mid'] }}"
+           aria-label="{{ _('View %(name)s profile')|format(name=rep['member']['uname']) }}"
            class="shrink-0 group-hover:opacity-90 transition-opacity">
-            {{ avatar_with_pendant(rep['member']['avatar'], rep['member'].get('pendant'), vip=mvip, size_class="w-10 h-10", img_suffix="@48w_48h.webp", compact_pendant=true) }}
+            {{ avatar_with_pendant(rep['member']['avatar'], rep['member'].get('pendant'), vip=mvip, size_class="w-10 h-10", img_suffix="@48w_48h.webp", compact_pendant=true, decorative_vip=true) }}
         </a>
         <div class="grow space-y-1">
             {% set is_vip = mvip is mapping and mvip.get('vipStatus') == 1 and mvip.get('nickname_color') %}
@@ -28,16 +29,18 @@
                 {% if rep.get("reply_control", {}).get("location") %}
                     <span>{{ rep['reply_control']['location'] }}</span>
                 {% endif %}
-                <span class="flex items-center gap-1 hover:text-primary transition-colors cursor-default"><i class="icon ion-ios-thumbs-up"></i> {{ rep['like']|intsep }}</span>
+                <span class="flex items-center gap-1 hover:text-primary transition-colors cursor-default"><i class="icon ion-ios-thumbs-up" aria-hidden="true"></i><span class="sr-only">{{ _("Likes") }}: </span>{{ rep['like']|intsep }}</span>
                 {% set rcount = rep.get('rcount', 0) %}
                 {% if rcount > 0 %}
-                    <button class="sub-comment-toggle flex items-center gap-1 hover:text-primary transition-colors cursor-pointer"
+                    <button type="button"
+                            class="sub-comment-toggle flex items-center gap-1 hover:text-primary transition-colors cursor-pointer"
                             data-vid="{{ comment_vid|default(vid) }}"
                             data-root="{{ rep['rpid'] }}"
                             data-count="{{ rcount }}"
                             data-comment-type="{{ comment_type|default(1) }}"
-                            data-expanded="0">
-                        <i class="icon ion-ios-chatboxes"></i> <span>{{ ngettext('%(count)s reply', '%(count)s replies', rcount) % {'count': rcount} }}</span><i class="icon ion-ios-arrow-down sub-toggle-chevron"></i>
+                            data-expanded="0"
+                            aria-expanded="false">
+                        <i class="icon ion-ios-chatboxes" aria-hidden="true"></i> <span>{{ ngettext('%(count)s reply', '%(count)s replies', rcount) % {'count': rcount} }}</span><i class="icon ion-ios-arrow-down sub-toggle-chevron" aria-hidden="true"></i>
                     </button>
                 {% endif %}
             </div>

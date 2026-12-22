@@ -8,6 +8,7 @@
         <div class="flex flex-wrap gap-2 items-center">
             {% for t_key, t_val in [('anime', _('Anime')), ('guochuang', _('Chinese Original')), ('movie', _('Movies')), ('tv', _('TV Series')), ('variety', _('Variety')), ('documentary', _('Documentary'))] %}
                 <a href="/bangumi?type={{ t_key }}"
+                   {% if current_type == t_key %}aria-current="page"{% endif %}
                    class="md3-button rounded-full! {{ 'md3-button-filled' if current_type == t_key else 'md3-button-tonal' }}">
                     {{ t_val }}
                 </a>

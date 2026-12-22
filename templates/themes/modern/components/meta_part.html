@@ -14,11 +14,13 @@
                  data-comment-type="{{ comment_type|default(1) }}">
                 <button type="button"
                         class="comment-sort-btn transition-colors cursor-pointer {{ 'text-primary font-bold' if active_mode != 2 else 'text-on-surface-variant hover:text-primary' }}"
-                        data-sort="3">{{ _("Hot") }}</button>
-                <span class="text-outline-variant/60 select-none">|</span>
+                        data-sort="3"
+                        aria-pressed="{{ 'true' if active_mode != 2 else 'false' }}">{{ _("Hot") }}</button>
+                <span class="text-outline-variant/60 select-none" aria-hidden="true">|</span>
                 <button type="button"
                         class="comment-sort-btn transition-colors cursor-pointer {{ 'text-primary font-bold' if active_mode == 2 else 'text-on-surface-variant hover:text-primary' }}"
-                        data-sort="2">{{ _("Newest") }}</button>
+                        data-sort="2"
+                        aria-pressed="{{ 'true' if active_mode == 2 else 'false' }}">{{ _("Newest") }}</button>
             </div>
         </div>
         <div class="space-y-6" id="comments-list">

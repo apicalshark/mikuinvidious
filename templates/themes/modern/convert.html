@@ -64,7 +64,10 @@
 
                     <!-- Clean Bilibili URL -->
                     <div class="space-y-1.5">
-                        <div class="text-xs font-medium text-on-surface-variant">{{ _("Clean Bilibili URL (no tracking)") }}</div>
+                        <label for="clean_url_input"
+                               class="block text-xs font-medium text-on-surface-variant">
+                            {{ _("Clean Bilibili URL (no tracking)") }}
+                        </label>
                         <div class="flex items-center gap-2">
                             <input type="text"
                                    readonly
@@ -74,8 +77,9 @@
                             <button type="button"
                                     id="copy_clean_btn"
                                     class="md3-button md3-button-tonal shrink-0 text-xs px-3 py-2 flex items-center gap-1.5"
-                                    title="{{ _('Copy clean URL') }}">
-                                <i class="icon ion-md-copy"></i>
+                                    title="{{ _('Copy clean URL') }}"
+                                    aria-label="{{ _('Copy clean URL') }}">
+                                <i class="icon ion-md-copy" aria-hidden="true"></i>
                                 <span class="btn-label">{{ _("Copy") }}</span>
                             </button>
                         </div>
@@ -83,7 +87,8 @@
 
                     <!-- MikuInvidious Link -->
                     <div class="space-y-1.5">
-                        <div class="text-xs font-medium text-on-surface-variant">{{ _("MikuInvidious Link") }}</div>
+                        <label for="local_url_input"
+                               class="block text-xs font-medium text-on-surface-variant">{{ _("MikuInvidious Link") }}</label>
                         <div class="flex items-center gap-2">
                             <input type="text"
                                    readonly
@@ -93,8 +98,9 @@
                             <button type="button"
                                     id="copy_local_btn"
                                     class="md3-button md3-button-tonal shrink-0 text-xs px-3 py-2 flex items-center gap-1.5"
-                                    title="{{ _('Copy MikuInvidious link') }}">
-                                <i class="icon ion-md-copy"></i>
+                                    title="{{ _('Copy MikuInvidious link') }}"
+                                    aria-label="{{ _('Copy MikuInvidious link') }}">
+                                <i class="icon ion-md-copy" aria-hidden="true"></i>
                                 <span class="btn-label">{{ _("Copy") }}</span>
                             </button>
                             <a id="open_local_btn"

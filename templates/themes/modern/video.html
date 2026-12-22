@@ -73,9 +73,11 @@
                         {% if not is_live and not is_progressive_audio %}
                             <a id="avswitch"
                                title="{{ _('Video mode') if is_audio else _('Audio mode') }}"
+                               aria-label="{{ _('Video mode') if is_audio else _('Audio mode') }}"
                                href="/video/{{ vid }}{{ ':' ~ idx if idx else '' }}?listen={{ '0' if is_audio else '1' }}{{ '&ato=1' if ato else '' }}"
                                class="md3-icon-button">
-                                <i class="icon {{ 'ion-md-videocam' if is_audio else 'ion-md-headset' }}"></i>
+                                <i class="icon {{ 'ion-md-videocam' if is_audio else 'ion-md-headset' }}"
+                                   aria-hidden="true"></i>
                             </a>
                         {% elif is_live %}
                             <span class="inline-block px-3 py-1 rounded-full bg-red-500 text-white text-sm font-bold animate-pulse uppercase tracking-wider">LIVE</span>
@@ -139,8 +141,9 @@
                         <div class="flex flex-wrap gap-2 w-full md:w-auto justify-end">
                             <a href="https://{% if is_live %}live{% else %}www{% endif %}.bilibili.com/{% if is_live %}{% elif is_progressive_audio %}audio/{% else %}video/{% endif %}{{ vinfo['bvid'] }}"
                                target="_blank"
+                               aria-label="{{ _('Watch on Bilibili') }}"
                                class="md3-button md3-button-tonal">
-                                <i class="icon ion-logo-youtube"></i>
+                                <i class="icon ion-logo-youtube" aria-hidden="true"></i>
                                 <span class="hidden sm:inline">{{ _("Watch on Bilibili") }}</span>
                             </a>
 
@@ -201,8 +204,9 @@
                                         <div class="flex gap-5 group">
                                             {% set mvip = rep['member'].get('vip') %}
                                             <a href="/space/{{ rep['member']['mid'] }}"
+                                               aria-label="{{ _('View %(name)s profile')|format(name=rep['member']['uname']) }}"
                                                class="shrink-0 group-hover:opacity-90 transition-opacity">
-                                                {{ avatar_with_pendant(rep['member']['avatar'], rep['member'].get('pendant'), vip=mvip, size_class="w-10 h-10", img_suffix="@48w_48h.webp", compact_pendant=true) }}
+                                                {{ avatar_with_pendant(rep['member']['avatar'], rep['member'].get('pendant'), vip=mvip, size_class="w-10 h-10", img_suffix="@48w_48h.webp", compact_pendant=true, decorative_vip=true) }}
                                             </a>
                                             <div class="grow space-y-1">
                                                 {% set is_vip = mvip is mapping and mvip.get('vipStatus') == 1 and mvip.get('nickname_color') %}
@@ -221,7 +225,7 @@
                                                     {% if rep.get("reply_control", {}).get("location") %}
                                                         <span>{{ rep['reply_control']['location'] }}</span>
                                                     {% endif %}
-                                                    <span class="flex items-center gap-1 hover:text-primary transition-colors cursor-default"><i class="icon ion-ios-thumbs-up"></i> {{ rep['like']|intsep }}</span>
+                                                    <span class="flex items-center gap-1 hover:text-primary transition-colors cursor-default"><i class="icon ion-ios-thumbs-up" aria-hidden="true"></i><span class="sr-only">{{ _("Likes") }}: </span>{{ rep['like']|intsep }}</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -321,6 +325,7 @@
                                 {% for v in vset %}
                                     {% set part_href = ('/audio_list/' ~ vid ~ ':' ~ (v['page'] - 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (v['page'] - 1) ~ ('?listen=1' if is_audio else '')) %}
                                     <a href="{{ part_href }}"
+                                       {% if idx == (v['page'] - 1) %}aria-current="true"{% endif %}
                                        class="flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if idx == (v['page']-1) else '' }}">
                                         {% if v["first_frame"] %}
                                             <div class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
@@ -375,6 +380,7 @@
                                         {% for ep in sec['episodes'] %}
                                             {% set is_curr = ep['bvid'] == vid %}
                                             <a href="/video/{{ ep['bvid'] }}{{ '?listen=1' if is_audio else '' }}"
+                                               {% if is_curr %}aria-current="true"{% endif %}
                                                class="flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if is_curr else '' }}">
                                                 {% if ep["pic"] %}
                                                     <div class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
