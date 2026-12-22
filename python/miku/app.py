@@ -156,7 +156,7 @@ async def add_security_headers(response):
     )
 
     # Add CSP header with nonce (skip for AJAX fragment requests)
-    if not is_ajax:
+    if not is_ajax and "Content-Security-Policy" not in response.headers:
         csp_nonce = getattr(g, "csp_nonce", "")
         if csp_nonce:
             csp = (
