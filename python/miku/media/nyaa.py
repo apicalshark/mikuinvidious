@@ -4,7 +4,7 @@
 import asyncio
 from urllib.parse import urljoin
 
-from pyquery import PyQuery as pq
+from bs4 import BeautifulSoup
 
 from miku.state import Network
 
@@ -75,16 +75,15 @@ async def search_nyaa(query: str, trusted_only: bool = True, max_pages: int = 7)
     if not first_page_html:
         return []
 
-    doc_first = pq(first_page_html)
+    doc_first = BeautifulSoup(first_page_html, "lxml")
 
     # Parse the total page count
     # Nyaa's paginator usually lives in <ul class="pagination">
     # Find the last button that is numeric (not "»")
     total_pages = 1
-    pagination = doc_first("ul.pagination li a")
     page_nums = []
-    for p in pagination.items():
-        txt = p.text().strip()
+    for p in doc_first.select("ul.pagination li a"):
+        txt = p.get_text().strip()
         if txt.isdigit():
             page_nums.append(int(txt))
     if page_nums:
@@ -101,21 +100,29 @@ async def search_nyaa(query: str, trusted_only: bool = True, max_pages: int = 7)
 
     all_results = []
     for html in pages_content:
-        doc = pq(html)
-        rows = doc("table.torrent-list tbody tr")
-        for row_node in rows.items():
-            is_trusted = row_node.has_class("success")
-            is_remake = row_node.has_class("danger")
-            is_batch = row_node.has_class("warning")
+        doc = BeautifulSoup(html, "lxml")
+        for row_node in doc.select("table.torrent-list tbody tr"):
+            row_classes = row_node.get("class") or []
+            is_trusted = "success" in row_classes
+            is_remake = "danger" in row_classes
+            is_batch = "warning" in row_classes
 
-            title_link = row_node("td:nth-child(2) a:last-child")
-            title = title_link.attr("title") or title_link.text()
-            detail_path = title_link.attr("href")
+            title_link = row_node.select_one("td:nth-child(2) a:last-child")
+            title = (title_link.get("title") or title_link.get_text()) if title_link else ""
+            detail_path = title_link.get("href") if title_link else None
             item_id = detail_path.split("/")[-1] if detail_path else "0"
 
-            download_td = row_node("td:nth-child(3)")
-            torrent_url = urljoin(base_url, download_td('a[href$=".torrent"]').attr("href") or "")
-            magnet_url = download_td('a[href^="magnet:"]').attr("href") or ""
+            download_td = row_node.select_one("td:nth-child(3)")
+            torrent_link = download_td.select_one('a[href$=".torrent"]') if download_td else None
+            magnet_link = download_td.select_one('a[href^="magnet:"]') if download_td else None
+            torrent_url = urljoin(base_url, (torrent_link.get("href") if torrent_link else None) or "")
+            magnet_url = (magnet_link.get("href") if magnet_link else None) or ""
+
+            size_td = row_node.select_one("td:nth-child(4)")
+            timestamp_td = row_node.select_one("td:nth-child(5)")
+            seeders_td = row_node.select_one("td:nth-child(6)")
+            leechers_td = row_node.select_one("td:nth-child(7)")
+            downloads_td = row_node.select_one("td:nth-child(8)")
 
             all_results.append(
                 NyaaResult(
@@ -124,11 +131,11 @@ async def search_nyaa(query: str, trusted_only: bool = True, max_pages: int = 7)
                     url=urljoin(base_url, detail_path or ""),
                     torrent_url=torrent_url,
                     magnet_url=magnet_url,
-                    size=row_node("td:nth-child(4)").text().strip(),
-                    timestamp=_to_int(row_node("td:nth-child(5)").attr("data-timestamp")),
-                    seeders=_to_int(row_node("td:nth-child(6)").text()),
-                    leechers=_to_int(row_node("td:nth-child(7)").text()),
-                    downloads=_to_int(row_node("td:nth-child(8)").text()),
+                    size=size_td.get_text().strip() if size_td else "",
+                    timestamp=_to_int(timestamp_td.get("data-timestamp") if timestamp_td else None),
+                    seeders=_to_int(seeders_td.get_text() if seeders_td else None),
+                    leechers=_to_int(leechers_td.get_text() if leechers_td else None),
+                    downloads=_to_int(downloads_td.get_text() if downloads_td else None),
                     is_trusted=is_trusted,
                     is_remake=is_remake,
                     is_batch=is_batch,
