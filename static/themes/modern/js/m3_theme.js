@@ -281,8 +281,9 @@
       const cMid = Math.max(0.005, Math.min(0.008, c * 0.04));
       const cHigh = Math.max(0.007, Math.min(0.012, c * 0.06));
       const cHighest = Math.max(0.01, Math.min(0.016, c * 0.08));
+      const targetL = Math.min(L, 0.61);
       const surfaceHighRgb = oklchToRgb(0.96, cHigh, h);
-      const clampedPrimary = clampLightPrimary(Math.min(L, 0.61), c, h, surfaceHighRgb, 4.5);
+      const clampedPrimary = clampLightPrimary(targetL, c, h, surfaceHighRgb, 4.5);
       const balancedPrimary = clampedPrimary.css;
       const onPrimary = getContrastingInk(clampedPrimary.rgb, 4.5);
       return {
