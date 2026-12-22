@@ -167,14 +167,9 @@ class TestImageCache(unittest.IsolatedAsyncioTestCase):
         loop_tid = threading.get_ident()
         observed: list[tuple[str, int]] = []
 
-        orig_exists = os.path.exists
         orig_replace = os.replace
         orig_utime = os.utime
         orig_remove = os.remove
-
-        def track_exists(path):
-            observed.append(("exists", threading.get_ident()))
-            return orig_exists(path)
 
         def track_replace(src, dst):
             observed.append(("replace", threading.get_ident()))
@@ -189,27 +184,72 @@ class TestImageCache(unittest.IsolatedAsyncioTestCase):
             return orig_remove(path)
 
         url = "https://i0.hdslb.com/bfs/offload_test.jpg"
+        cache_path = self.cache._get_path(self.cache._url_to_key(url))
         with (
-            patch("miku.media.image_cache.os.path.exists", side_effect=track_exists),
             patch("miku.media.image_cache.os.replace", side_effect=track_replace),
             patch("miku.media.image_cache.os.utime", side_effect=track_utime),
             patch("miku.media.image_cache.os.remove", side_effect=track_remove),
         ):
             await self.cache.set(url, b"payload", "image/jpeg")
+
+            stale_time = time.time() - self.cache.atime_update_interval - 10
+            orig_utime(cache_path, (stale_time, stale_time))
+
             hit = await self.cache.get(url)
             self.assertEqual(hit, (b"payload", "image/jpeg"))
 
-            # Force expiry to trigger os.remove off the loop thread
-            expired_path = self.cache._get_path(self.cache._url_to_key(url))
-            with open(expired_path, "wb") as f:
+            with open(cache_path, "wb") as f:
                 f.write(b"image/jpeg\n1\n\npayload")
             miss = await self.cache.get(url)
             self.assertIsNone(miss)
 
         calls_by_op = {op for op, _ in observed}
-        self.assertTrue({"exists", "replace", "utime", "remove"}.issubset(calls_by_op))
+        self.assertTrue({"replace", "utime", "remove"}.issubset(calls_by_op))
         for op, tid in observed:
             self.assertNotEqual(tid, loop_tid, f"os.{op} ran on event loop thread")
+
+    async def test_single_to_thread_dispatch_per_get_and_set(self):
+        url = "https://i0.hdslb.com/bfs/single_dispatch.jpg"
+        orig_to_thread = asyncio.to_thread
+        dispatch_count = 0
+
+        async def counting_to_thread(func, /, *args, **kwargs):
+            nonlocal dispatch_count
+            dispatch_count += 1
+            return await orig_to_thread(func, *args, **kwargs)
+
+        with patch("miku.media.image_cache.asyncio.to_thread", side_effect=counting_to_thread):
+            await self.cache.set(url, b"payload", "image/jpeg")
+            self.assertEqual(dispatch_count, 1)
+
+            dispatch_count = 0
+            hit = await self.cache.get(url)
+            self.assertEqual(hit, (b"payload", "image/jpeg"))
+            self.assertEqual(dispatch_count, 1)
+
+            dispatch_count = 0
+            miss = await self.cache.get("https://i0.hdslb.com/bfs/missing_single_dispatch.jpg")
+            self.assertIsNone(miss)
+            self.assertEqual(dispatch_count, 1)
+
+    async def test_atime_update_throttled_until_interval_elapsed(self):
+        url = "https://i0.hdslb.com/bfs/atime_throttle.jpg"
+        await self.cache.set(url, b"payload", "image/jpeg")
+        cache_path = self.cache._get_path(self.cache._url_to_key(url))
+        orig_utime = os.utime
+
+        with patch("miku.media.image_cache.os.utime", side_effect=orig_utime) as mock_utime:
+            self.assertEqual(await self.cache.get(url), (b"payload", "image/jpeg"))
+            mock_utime.assert_not_called()
+
+            stale_time = time.time() - self.cache.atime_update_interval - 10
+            orig_utime(cache_path, (stale_time, stale_time))
+
+            self.assertEqual(await self.cache.get(url), (b"payload", "image/jpeg"))
+            self.assertEqual(mock_utime.call_count, 1)
+
+            self.assertEqual(await self.cache.get(url), (b"payload", "image/jpeg"))
+            self.assertEqual(mock_utime.call_count, 1)
 
 
 class TestProxyPicDiskCacheIntegration(unittest.IsolatedAsyncioTestCase):
