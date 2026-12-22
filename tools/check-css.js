@@ -9,10 +9,23 @@ const INPUT_CSS = "static/themes/modern/css/tailwind-input.css";
 const COMMITTED_CSS = "static/themes/modern/css/main.css";
 const COMMITTED_CSS_PATH = path.join(ROOT, COMMITTED_CSS);
 
-function resolveTailwindBin() {
-  const binName = process.platform === "win32" ? "tailwindcss.cmd" : "tailwindcss";
-  const localBin = path.join(ROOT, "node_modules", ".bin", binName);
-  return fs.existsSync(localBin) ? localBin : binName;
+function resolveTailwindCommand() {
+  try {
+    const pkgPath = require.resolve("@tailwindcss/cli/package.json", { paths: [ROOT] });
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    const relBin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin && pkg.bin.tailwindcss;
+    if (relBin) {
+      const cliEntry = path.resolve(path.dirname(pkgPath), relBin);
+      if (fs.existsSync(cliEntry)) {
+        return { cmd: process.execPath, args: [cliEntry] };
+      }
+    }
+  } catch {}
+  return { cmd: "tailwindcss", args: [] };
+}
+
+function normalizeLineEndings(text) {
+  return text.replace(/\r\n/g, "\n");
 }
 
 function main() {
@@ -20,13 +33,13 @@ function main() {
   const tmpOutputPath = path.join(tmpDir, "main.css");
 
   try {
+    const tailwind = resolveTailwindCommand();
     const result = spawnSync(
-      resolveTailwindBin(),
-      ["-i", INPUT_CSS, "-o", tmpOutputPath, "--minify"],
+      tailwind.cmd,
+      [...tailwind.args, "-i", INPUT_CSS, "-o", tmpOutputPath, "--minify"],
       {
         cwd: ROOT,
         stdio: "inherit",
-        shell: process.platform === "win32",
       }
     );
 
@@ -39,12 +52,12 @@ function main() {
       return result.status || 1;
     }
 
-    const generated = fs.readFileSync(tmpOutputPath);
+    const generated = normalizeLineEndings(fs.readFileSync(tmpOutputPath, "utf8"));
     const committed = fs.existsSync(COMMITTED_CSS_PATH)
-      ? fs.readFileSync(COMMITTED_CSS_PATH)
+      ? normalizeLineEndings(fs.readFileSync(COMMITTED_CSS_PATH, "utf8"))
       : null;
 
-    if (!committed || !committed.equals(generated)) {
+    if (committed === null || committed !== generated) {
       console.error(
         `${COMMITTED_CSS} is out of date. Run "npm run build:css" and commit ${COMMITTED_CSS}.`
       );
