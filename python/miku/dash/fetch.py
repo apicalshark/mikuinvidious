@@ -9,14 +9,15 @@ import pydantic_core
 
 from miku import state as shared
 from miku.api import video
-from miku.core.fingerprints import FIXED_CHROME_UA
 from miku.dash.common import (
     DASH_CACHE_TTL,
     DASH_FETCH_TIMEOUT,
     _extract_ep_id,
 )
-from miku.services.credential import get_web_api_cookies, is_cred_active
-from miku.state import Network, appredis, safe_json_loads
+from miku.services.credential import is_cred_active
+from miku.state import appredis, safe_json_loads
+
+_PGC_PLAYURL_V2_URL = "https://api.bilibili.com/pgc/player/web/v2/playurl"
 
 
 def _make_video(vid: str, cred) -> video.Video:
@@ -48,23 +49,39 @@ def _parse_pgc_playurl(pgc: dict) -> dict | None:
     """Normalize a PGC playurl response to the UGC play-data shape."""
     if not isinstance(pgc, dict) or pgc.get("code") != 0:
         return None
-    result = pgc.get("result") or {}
-    video_info = result.get("video_info") if isinstance(result, dict) else None
-    dash = (video_info or {}).get("dash") if isinstance(video_info, dict) else None
-    if not dash and isinstance(result, dict):
-        dash = result.get("dash")
-    durl = (result.get("durl") or []) if isinstance(result, dict) else []
-    if not durl and isinstance(video_info, dict):
-        durl = video_info.get("durl") or []
-    support_formats = result.get("support_formats", []) if isinstance(result, dict) else []
+    result = pgc.get("result")
+    result_dict = result if isinstance(result, dict) else {}
+    video_info = result_dict.get("video_info")
+    video_info_dict = video_info if isinstance(video_info, dict) else {}
+    dash = video_info_dict.get("dash") or result_dict.get("dash") or {}
+    durl = video_info_dict.get("durl") or result_dict.get("durl") or []
+    support_formats = video_info_dict.get("support_formats") or result_dict.get("support_formats") or []
+    quality = video_info_dict.get("quality") or result_dict.get("quality") or 0
+    accept_quality = video_info_dict.get("accept_quality") or result_dict.get("accept_quality") or []
     return {
         "code": 0,
-        "dash": dash or {},
+        "dash": dash,
         "durl": durl,
         "support_formats": support_formats,
-        "quality": result.get("quality", 0) if isinstance(result, dict) else 0,
-        "accept_quality": result.get("accept_quality", []) if isinstance(result, dict) else [],
+        "quality": quality,
+        "accept_quality": accept_quality,
     }
+
+
+async def _fetch_pgc_playurl(params: dict, credential=None) -> dict:
+    """Fetch canonical PGC v2 playurl through the shared Api client."""
+    from miku.api.client import Api
+
+    active_cred = credential if is_cred_active(credential) else None
+    api = Api(
+        _PGC_PLAYURL_V2_URL,
+        "GET",
+        verify=False,
+        credential=active_cred,
+        params=params,
+    )
+    res = await api.request(raw=True)
+    return res if isinstance(res, dict) else {}
 
 
 # Bilibili paywall codes from the UGC playurl endpoint (player bundle
@@ -205,33 +222,17 @@ async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict
     if ep_id is None and cid is None:
         return {"code": -1, "message": "no playable source (UGC failed, no ep_id/cid for PGC fallback)"}
     try:
-        client = await Network.get_async_client()
-        cookies = get_web_api_cookies(shared.appcred)
         pgc_params = {
             "avid": v.get_aid(),
             "qn": 120,
             "fnval": 4048,
             "fourk": 1,
-            "platform": "html5",
-            "high_quality": 1,
         }
         if cid is not None:
             pgc_params["cid"] = cid
         if ep_id:
             pgc_params["ep_id"] = ep_id
-        pgc_headers = {
-            "Referer": "https://www.bilibili.com",
-            "User-Agent": FIXED_CHROME_UA,
-        }
-        if cookies:
-            pgc_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items() if v)
-        pgc_raw = await client.get(
-            "https://api.bilibili.com/pgc/player/web/playurl",
-            params=pgc_params,
-            headers=pgc_headers,
-            follow_redirects=False,
-        )
-        pgc = pgc_raw.json()
+        pgc = await _fetch_pgc_playurl(pgc_params, credential=cred)
         parsed = _parse_pgc_playurl(pgc)
         if parsed:
             return parsed
@@ -278,8 +279,6 @@ async def _fetch_single_durl_pgc(v, base_params: dict, ep_id=None) -> dict | Non
     import re as _re
 
     try:
-        client = await Network.get_async_client()
-        cookies = get_web_api_cookies(v.credential)
         pgc_params = dict(base_params)
         if ep_id is None:
             try:
@@ -291,19 +290,7 @@ async def _fetch_single_durl_pgc(v, base_params: dict, ep_id=None) -> dict | Non
                 pass
         if ep_id:
             pgc_params["ep_id"] = ep_id
-        durl_headers = {
-            "Referer": "https://www.bilibili.com",
-            "User-Agent": FIXED_CHROME_UA,
-        }
-        if cookies:
-            durl_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items() if v)
-        raw = await client.get(
-            "https://api.bilibili.com/pgc/player/web/playurl",
-            params=pgc_params,
-            headers=durl_headers,
-            follow_redirects=False,
-        )
-        pgc = raw.json()
+        pgc = await _fetch_pgc_playurl(pgc_params, credential=v.credential)
         if isinstance(pgc, dict) and pgc.get("code") == 0:
             parsed = _parse_pgc_playurl(pgc)
             return parsed if parsed and parsed.get("durl") else None

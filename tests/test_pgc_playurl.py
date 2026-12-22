@@ -1,0 +1,380 @@
+# Copyright (c) 2023-2026 MikuInvidious Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Unit tests for canonical PGC v2 playurl parsing, Api transport, and quality selection."""
+
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import miku.api.client as bili_client
+import miku.dash.fetch as dash_fetch
+import miku.views.video as views_video
+from miku.api.client import Api
+from miku.api.credential import Credential
+from miku.app import app
+from miku.core.fingerprints import CURL_IMPERSONATE, get_web_api_headers
+
+
+def _make_fake_response(payload: dict, status_code: int = 200):
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.headers = {}
+    resp.json.return_value = payload
+    return resp
+
+
+class TestParsePgcPlayurl(unittest.TestCase):
+    def test_parses_v2_nested_video_info_fields(self):
+        v2_payload = {
+            "code": 0,
+            "result": {
+                "video_info": {
+                    "quality": 80,
+                    "accept_quality": [80, 64, 32],
+                    "support_formats": [
+                        {"quality": 80, "new_description": "1080P 高清", "display_desc": "1080P"},
+                        {"quality": 64, "new_description": "720P 高清", "display_desc": "720P"},
+                    ],
+                    "dash": {
+                        "video": [
+                            {
+                                "id": 80,
+                                "bandwidth": 2500000,
+                                "baseUrl": "https://cdn.example/v80.m4s",
+                                "SegmentBase": {"indexRange": "900-2000"},
+                            }
+                        ],
+                        "audio": [{"id": 30280, "baseUrl": "https://cdn.example/a.m4s"}],
+                    },
+                    "durl": [{"url": "https://cdn.example/prog.mp4"}],
+                }
+            },
+        }
+        parsed = dash_fetch._parse_pgc_playurl(v2_payload)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["code"], 0)
+        self.assertEqual(parsed["quality"], 80)
+        self.assertEqual(parsed["accept_quality"], [80, 64, 32])
+        self.assertEqual(len(parsed["support_formats"]), 2)
+        self.assertEqual(parsed["support_formats"][0]["quality"], 80)
+        self.assertEqual(len(parsed["dash"]["video"]), 1)
+        self.assertEqual(len(parsed["durl"]), 1)
+
+    def test_parses_v1_top_level_result_fields(self):
+        v1_payload = {
+            "code": 0,
+            "result": {
+                "quality": 64,
+                "accept_quality": [64, 32],
+                "support_formats": [{"quality": 64, "new_description": "720P 高清"}],
+                "dash": {"video": [{"id": 64, "baseUrl": "https://cdn.example/v64.m4s"}], "audio": []},
+                "durl": [{"url": "https://cdn.example/v1.mp4"}],
+            },
+        }
+        parsed = dash_fetch._parse_pgc_playurl(v1_payload)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["quality"], 64)
+        self.assertEqual(parsed["accept_quality"], [64, 32])
+        self.assertEqual(len(parsed["support_formats"]), 1)
+        self.assertEqual(len(parsed["dash"]["video"]), 1)
+        self.assertEqual(len(parsed["durl"]), 1)
+
+    def test_prefers_video_info_over_top_level_when_both_present(self):
+        hybrid = {
+            "code": 0,
+            "result": {
+                "quality": 32,
+                "accept_quality": [32],
+                "support_formats": [{"quality": 32, "new_description": "480P"}],
+                "video_info": {
+                    "quality": 80,
+                    "accept_quality": [80, 64],
+                    "support_formats": [{"quality": 80, "new_description": "1080P"}],
+                    "dash": {"video": [{"id": 80}], "audio": []},
+                },
+            },
+        }
+        parsed = dash_fetch._parse_pgc_playurl(hybrid)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["quality"], 80)
+        self.assertEqual(parsed["accept_quality"], [80, 64])
+        self.assertEqual(parsed["support_formats"], [{"quality": 80, "new_description": "1080P"}])
+
+    def test_returns_none_for_nonzero_code_or_non_dict(self):
+        self.assertIsNone(dash_fetch._parse_pgc_playurl({"code": -10403, "message": "VIP only"}))
+        self.assertIsNone(dash_fetch._parse_pgc_playurl(None))
+
+
+class TestPgcPlayurlApiTransport(unittest.IsolatedAsyncioTestCase):
+    async def test_api_attaches_device_req_json_for_pgc_player_urls(self):
+        captured = {}
+
+        async def fake_request(method, url, **kwargs):
+            captured["url"] = url
+            captured["headers"] = dict(kwargs.get("headers") or {})
+            return _make_fake_response({"code": 0, "result": {}})
+
+        session = MagicMock()
+        session.request = AsyncMock(side_effect=fake_request)
+
+        with (
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=session)),
+        ):
+            api = Api("https://api.bilibili.com/pgc/player/web/v2/playurl", "GET", verify=False)
+            await api.request(raw=True)
+
+        self.assertEqual(captured["url"], "https://api.bilibili.com/pgc/player/web/v2/playurl")
+        self.assertEqual(captured["headers"].get("x-bili-device-req-json"), bili_client._DEVICE_REQ_JSON)
+        for key, value in get_web_api_headers().items():
+            self.assertEqual(captured["headers"].get(key), value)
+
+    async def test_build_bili_session_enforces_impersonate_and_no_redirects(self):
+        with patch.object(bili_client, "AsyncSession") as mock_session_cls:
+            bili_client._build_bili_session(proxy=None, loop=None)
+        mock_session_cls.assert_called_once()
+        kwargs = mock_session_cls.call_args.kwargs
+        self.assertEqual(kwargs["impersonate"], CURL_IMPERSONATE)
+        self.assertFalse(kwargs["allow_redirects"])
+
+    async def test_dash_pgc_fallback_anonymous_omits_html5_and_does_not_leak_inactive_cred(self):
+        inactive_cred = Credential(sessdata="secret_sess", bili_jct="secret_jct")
+
+        class _FakeVideo:
+            def __init__(self, bvid=None, aid=None, credential=None):
+                self.credential = credential
+
+            def get_bvid(self):
+                return "BV1xx411c7mD"
+
+            def get_aid(self):
+                return 170001
+
+            async def get_dash_playurl(self, page_index=0, cid=None, **kwargs):
+                return {"dash": None}
+
+        captured = {}
+
+        async def fake_request(method, url, **kwargs):
+            captured["method"] = method
+            captured["url"] = url
+            captured["params"] = dict(kwargs.get("params") or {})
+            captured["headers"] = dict(kwargs.get("headers") or {})
+            return _make_fake_response(
+                {
+                    "code": 0,
+                    "result": {
+                        "video_info": {
+                            "quality": 80,
+                            "accept_quality": [80, 64],
+                            "support_formats": [{"quality": 80, "new_description": "1080P 高清"}],
+                            "dash": {
+                                "video": [
+                                    {
+                                        "id": 80,
+                                        "baseUrl": "https://cdn.example/v80.m4s",
+                                        "SegmentBase": {"indexRange": "900-1800"},
+                                    }
+                                ],
+                                "audio": [],
+                            },
+                        }
+                    },
+                }
+            )
+
+        session = MagicMock()
+        session.request = AsyncMock(side_effect=fake_request)
+        anon = {"buvid3": "anon_buvid3", "buvid4": "anon_buvid4", "bili_ticket": "blocked_ticket"}
+
+        with (
+            patch.object(dash_fetch.shared, "appcred", inactive_cred),
+            patch.object(dash_fetch, "is_cred_active", return_value=False),
+            patch.object(dash_fetch.video, "Video", _FakeVideo),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value=anon)),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=session)),
+        ):
+            data = await dash_fetch._video_get_dash_for_qn_uncached("BV1xx411c7mD", 0, ep_id=453031, cid=555)
+
+        self.assertEqual(captured["method"], "GET")
+        self.assertEqual(captured["url"], "https://api.bilibili.com/pgc/player/web/v2/playurl")
+        self.assertEqual(
+            captured["params"],
+            {"avid": 170001, "qn": 120, "fnval": 4048, "fourk": 1, "cid": 555, "ep_id": 453031},
+        )
+        self.assertNotIn("platform", captured["params"])
+        self.assertNotIn("high_quality", captured["params"])
+        self.assertEqual(captured["headers"].get("x-bili-device-req-json"), bili_client._DEVICE_REQ_JSON)
+        cookie_hdr = captured["headers"].get("Cookie", "")
+        self.assertIn("buvid3=anon_buvid3", cookie_hdr)
+        self.assertIn("buvid4=anon_buvid4", cookie_hdr)
+        self.assertNotIn("SESSDATA", cookie_hdr)
+        self.assertNotIn("bili_ticket", cookie_hdr)
+        self.assertEqual(data["quality"], 80)
+        self.assertEqual(data["accept_quality"], [80, 64])
+        self.assertEqual(len(data["support_formats"]), 1)
+
+    async def test_dash_pgc_fallback_paywall_10403_returns_paywall_marker(self):
+        class _FakeVideo:
+            def __init__(self, bvid=None, aid=None, credential=None):
+                pass
+
+            def get_bvid(self):
+                return "BV1xx411c7mD"
+
+            def get_aid(self):
+                return 170001
+
+            async def get_dash_playurl(self, page_index=0, cid=None, **kwargs):
+                return {"dash": None}
+
+        async def fake_request(method, url, **kwargs):
+            return _make_fake_response({"code": -10403, "message": "大会员专享限制"})
+
+        session = MagicMock()
+        session.request = AsyncMock(side_effect=fake_request)
+
+        with (
+            patch.object(dash_fetch.shared, "appcred", None),
+            patch.object(dash_fetch, "is_cred_active", return_value=False),
+            patch.object(dash_fetch.video, "Video", _FakeVideo),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_b3"})),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=session)),
+        ):
+            data = await dash_fetch._video_get_dash_for_qn_uncached("BV1xx411c7mD", 0, ep_id=453031, cid=555)
+
+        self.assertEqual(data, {"code": -10403, "message": "大会员专享限制", "paywall": True})
+
+    async def test_fetch_single_durl_pgc_uses_v2_api_and_parses_v2_durl(self):
+        fake_v = MagicMock()
+        fake_v.credential = Credential(sessdata="sess_live", bili_jct="jct_live")
+        fake_v.credential.get_cookies = MagicMock(
+            return_value={
+                "SESSDATA": "sess_live",
+                "bili_jct": "jct_live",
+                "bili_ticket": "should_be_stripped",
+                "bili_ticket_expires": "99999",
+            }
+        )
+
+        captured = {}
+
+        async def fake_request(method, url, **kwargs):
+            captured["url"] = url
+            captured["params"] = dict(kwargs.get("params") or {})
+            captured["headers"] = dict(kwargs.get("headers") or {})
+            return _make_fake_response(
+                {
+                    "code": 0,
+                    "result": {
+                        "video_info": {
+                            "quality": 64,
+                            "accept_quality": [64, 32],
+                            "support_formats": [{"quality": 64, "new_description": "720P 高清"}],
+                            "durl": [{"url": "https://cdn.example/ep.mp4"}],
+                        }
+                    },
+                }
+            )
+
+        session = MagicMock()
+        session.request = AsyncMock(side_effect=fake_request)
+
+        with (
+            patch.object(dash_fetch, "is_cred_active", return_value=True),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_b3"})),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=session)),
+        ):
+            parsed = await dash_fetch._fetch_single_durl_pgc(
+                fake_v,
+                {"avid": 170001, "cid": 555, "qn": 64, "platform": "html5", "high_quality": 1},
+                ep_id=416234,
+            )
+
+        self.assertIsNotNone(parsed)
+        self.assertEqual(captured["url"], "https://api.bilibili.com/pgc/player/web/v2/playurl")
+        self.assertEqual(captured["params"]["ep_id"], 416234)
+        self.assertEqual(captured["headers"].get("x-bili-device-req-json"), bili_client._DEVICE_REQ_JSON)
+        cookie_hdr = captured["headers"].get("Cookie", "")
+        self.assertIn("buvid3=anon_b3", cookie_hdr)
+        self.assertIn("SESSDATA=sess_live", cookie_hdr)
+        self.assertNotIn("bili_ticket", cookie_hdr)
+        self.assertEqual(parsed["quality"], 64)
+        self.assertEqual(parsed["durl"][0]["url"], "https://cdn.example/ep.mp4")
+
+    async def test_video_player_partial_populates_supported_src_from_v2_pgc_payload(self):
+        v2_parsed = dash_fetch._parse_pgc_playurl(
+            {
+                "code": 0,
+                "result": {
+                    "video_info": {
+                        "quality": 80,
+                        "accept_quality": [80, 64],
+                        "support_formats": [
+                            {"quality": 80, "new_description": "1080P 高清", "display_desc": "1080P"},
+                            {"quality": 64, "new_description": "720P 高清", "display_desc": "720P"},
+                            {"quality": 120, "new_description": "4K 超清", "display_desc": "4K"},
+                        ],
+                        "dash": {
+                            "video": [
+                                {
+                                    "id": 80,
+                                    "bandwidth": 3100000,
+                                    "baseUrl": "https://cdn.example/v80.m4s",
+                                    "SegmentBase": {"indexRange": "900-1800"},
+                                },
+                                {
+                                    "id": 64,
+                                    "bandwidth": 1600000,
+                                    "baseUrl": "https://cdn.example/v64.m4s",
+                                    "SegmentBase": {"indexRange": "900-1700"},
+                                },
+                            ],
+                            "audio": [
+                                {
+                                    "id": 30280,
+                                    "baseUrl": "https://cdn.example/a.m4s",
+                                    "SegmentBase": {"indexRange": "800-1200"},
+                                }
+                            ],
+                        },
+                    }
+                },
+            }
+        )
+
+        rendered_ctx = {}
+
+        async def fake_render(template, **ctx):
+            rendered_ctx.update(ctx)
+            return "ok"
+
+        fake_redis = MagicMock()
+        fake_redis.get = AsyncMock(return_value=None)
+        fake_redis.setex = AsyncMock(return_value=True)
+
+        fake_video = MagicMock()
+        fake_video.get_info = AsyncMock(return_value={"pic": "", "title": "PGC Title"})
+
+        with (
+            patch.object(views_video, "appredis", fake_redis),
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=v2_parsed)),
+            patch.object(views_video, "_get_subtitles", AsyncMock(return_value=[])),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(side_effect=fake_render)),
+        ):
+            async with app.test_request_context("/api/component/player/BV1xx411c7mD/0"):
+                resp = await views_video.api_component_player("BV1xx411c7mD", 0)
+
+        self.assertEqual(resp, "ok")
+        self.assertTrue(rendered_ctx["is_dash"])
+        self.assertEqual(
+            rendered_ctx["supported_src"],
+            [
+                {"quality": 80, "new_description": "1080P 高清", "bandwidth": 3100000},
+                {"quality": 64, "new_description": "720P 高清", "bandwidth": 1600000},
+            ],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

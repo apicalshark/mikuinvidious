@@ -213,6 +213,8 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         fake_proc.wait.assert_awaited_once()
 
     async def test_fetch_supports_av_id_active_cred_and_pgc_no_redirects(self):
+        import miku.api.client as bili_client
+
         fake_cred = MagicMock()
         fake_cred.sessdata = "s123"
         fake_cred.get_cookies.return_value = {
@@ -242,16 +244,22 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
 
         seen_calls = []
 
-        class _FakeHttpClient:
-            async def get(self, url, params=None, cookies=None, headers=None, follow_redirects=True, timeout=None):
-                seen_calls.append({"url": url, "headers": dict(headers or {}), "follow_redirects": follow_redirects})
+        class _FakeBiliSession:
+            async def request(self, method, url, params=None, data=None, json=None, headers=None, **kwargs):
+                seen_calls.append(
+                    {"method": method, "url": url, "params": dict(params or {}), "headers": dict(headers or {})}
+                )
                 resp = MagicMock()
                 resp.status_code = 200
+                resp.headers = {}
                 resp.json.return_value = {
                     "code": 0,
                     "result": {
                         "video_info": {
-                            "dash": {"video": [{"id": 80, "baseUrl": "https://cdn.example/v.m4s"}], "audio": []}
+                            "quality": 80,
+                            "accept_quality": [80, 64],
+                            "support_formats": [{"quality": 80, "new_description": "1080P 高清"}],
+                            "dash": {"video": [{"id": 80, "baseUrl": "https://cdn.example/v.m4s"}], "audio": []},
                         }
                     },
                 }
@@ -262,16 +270,24 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
             patch.object(dash_fetch, "is_cred_active", return_value=True),
             patch("miku.services.credential.is_cred_active", return_value=True),
             patch.object(dash_fetch.video, "Video", _FakeVideo),
-            patch.object(dash_fetch.Network, "get_async_client", AsyncMock(return_value=_FakeHttpClient())),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_b3"})),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=_FakeBiliSession())),
         ):
             data = await dash_fetch._video_get_dash_for_qn_uncached("av170001", 0, ep_id=999, cid=555)
 
         self.assertEqual(created_video_kwargs[0]["aid"], 170001)
         self.assertIs(created_video_kwargs[0]["credential"], fake_cred)
         self.assertIn("dash", data)
+        self.assertEqual(data["quality"], 80)
+        self.assertEqual(data["accept_quality"], [80, 64])
+        self.assertEqual(len(data["support_formats"]), 1)
         self.assertEqual(len(seen_calls), 1)
-        self.assertFalse(seen_calls[0]["follow_redirects"])
+        self.assertEqual(seen_calls[0]["url"], "https://api.bilibili.com/pgc/player/web/v2/playurl")
+        self.assertNotIn("platform", seen_calls[0]["params"])
+        self.assertNotIn("high_quality", seen_calls[0]["params"])
+        self.assertIn("x-bili-device-req-json", seen_calls[0]["headers"])
         cookie_hdr = seen_calls[0]["headers"].get("Cookie", "")
+        self.assertIn("buvid3=anon_b3", cookie_hdr)
         self.assertIn("SESSDATA=s123", cookie_hdr)
         self.assertNotIn("bili_ticket", cookie_hdr)
 

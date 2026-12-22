@@ -247,6 +247,9 @@ class TestArticleExtra(unittest.IsolatedAsyncioTestCase):
         fake_proc.wait.assert_awaited()
 
     async def test_video_get_src_for_qn_pgc_fallback_strips_bili_ticket_and_no_redirects(self):
+        import miku.api.client as bili_client
+        import miku.dash.fetch as dash_fetch
+
         fake_vi = MagicMock()
         fake_vi.credential = MagicMock()
         fake_vi.credential.sessdata = "sess_123"
@@ -263,32 +266,45 @@ class TestArticleExtra(unittest.IsolatedAsyncioTestCase):
         err_404 = RuntimeError("not found")
         err_404.code = -404
 
-        seen_kwargs = {}
+        seen_request = {}
 
-        async def fake_get(url, **kwargs):
-            seen_kwargs.update(kwargs)
+        async def fake_request(method, url, **kwargs):
+            seen_request["method"] = method
+            seen_request["url"] = url
+            seen_request.update(kwargs)
             resp = MagicMock()
-            resp.json.return_value = {"code": 0, "result": {"durl": [{"url": "https://cdn.example/x.mp4"}]}}
+            resp.status_code = 200
+            resp.headers = {}
+            resp.json.return_value = {
+                "code": 0,
+                "result": {"video_info": {"durl": [{"url": "https://cdn.example/x.mp4"}]}},
+            }
             return resp
 
-        fake_client = MagicMock()
-        fake_client.get = AsyncMock(side_effect=fake_get)
+        fake_session = MagicMock()
+        fake_session.request = AsyncMock(side_effect=fake_request)
 
         mock_api = MagicMock()
         mock_api.request = AsyncMock(side_effect=err_404)
 
         with (
             warnings.catch_warnings(),
+            patch.object(dash_fetch, "is_cred_active", return_value=True),
             patch("miku.services.credential.is_cred_active", return_value=True),
             patch.object(extra, "Api", return_value=mock_api),
-            patch.object(extra.Network, "get_async_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_b3"})),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_session)),
         ):
             warnings.simplefilter("ignore", DeprecationWarning)
             res = await extra.video_get_src_for_qn(fake_vi, 0, quality=80)
 
         self.assertIn("durl", res)
-        self.assertFalse(seen_kwargs.get("follow_redirects"))
-        cookie_hdr = (seen_kwargs.get("headers") or {}).get("Cookie", "")
+        self.assertEqual(seen_request.get("url"), "https://api.bilibili.com/pgc/player/web/v2/playurl")
+        self.assertEqual((seen_request.get("params") or {}).get("ep_id"), "42")
+        headers = seen_request.get("headers") or {}
+        self.assertIn("x-bili-device-req-json", headers)
+        cookie_hdr = headers.get("Cookie", "")
+        self.assertIn("buvid3=anon_b3", cookie_hdr)
         self.assertIn("SESSDATA=sess_123", cookie_hdr)
         self.assertNotIn("bili_ticket", cookie_hdr)
 

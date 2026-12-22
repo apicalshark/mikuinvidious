@@ -13,10 +13,7 @@ from bs4 import BeautifulSoup
 
 from miku.api.bvid import av2bv, bv2av  # noqa: F401
 from miku.api.client import Api
-from miku.core.fingerprints import FIXED_CHROME_UA
 from miku.core.url_signing import sign_pic_target
-from miku.services.credential import get_web_api_cookies
-from miku.state import Network
 from miku.ui.sanitizer import (
     ALLOWED_ATTRIBUTES,  # noqa: F401
     ALLOWED_STYLES,  # noqa: F401
@@ -585,12 +582,10 @@ async def video_get_src_for_qn(vi, idx, quality=16, ep_id=None):
         if hasattr(e, "code") and e.code == -404:
             print("[Extra] PGC Fallback for SRC (caught exception)")
             try:
-                client = await Network.get_async_client()
-                cookies = get_web_api_cookies(vi.credential)
+                from miku.dash.fetch import _fetch_pgc_playurl, _parse_pgc_playurl
 
                 pgc_params = api.params.copy()
 
-                # [Fix] Extract ep_id from redirect_url for PGC, unless provided
                 if not ep_id:
                     try:
                         info = await vi.get_info()
@@ -604,24 +599,10 @@ async def video_get_src_for_qn(vi, idx, quality=16, ep_id=None):
 
                 if ep_id:
                     pgc_params["ep_id"] = ep_id
-                pgc_headers = {
-                    "Referer": "https://www.bilibili.com",
-                    "User-Agent": FIXED_CHROME_UA,
-                }
-                if cookies:
-                    pgc_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items() if v)
-                pgc_res_raw = await client.get(
-                    "https://api.bilibili.com/pgc/player/web/playurl",
-                    params=pgc_params,
-                    headers=pgc_headers,
-                    follow_redirects=False,
-                )
-                pgc_res = pgc_res_raw.json()
-                if pgc_res and pgc_res.get("code") == 0:
-                    res_node = pgc_res.get("result")
-                    if isinstance(res_node, dict):
-                        return res_node
-                    return pgc_res
+                pgc_res = await _fetch_pgc_playurl(pgc_params, credential=vi.credential)
+                parsed = _parse_pgc_playurl(pgc_res)
+                if parsed:
+                    return parsed
             except Exception as pgc_e:
                 print(f"[Extra] PGC Fallback SRC failed: {pgc_e}")
         # Re-raise original exception if fallback not taken or failed
