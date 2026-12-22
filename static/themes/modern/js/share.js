@@ -140,7 +140,7 @@
       var ok = typeof document.execCommand === "function" && document.execCommand("copy");
       document.body.removeChild(ta);
       return Boolean(ok);
-    } catch (e) {
+    } catch {
       return false;
     }
   }
@@ -256,7 +256,6 @@
     var startCheckbox = null;
     var startInput = null;
     var checkIcon = null;
-    var checkBoxVisual = null;
 
     if (!isLive) {
       var tsRow = document.createElement("div");
@@ -272,7 +271,7 @@
       startCheckbox.type = "checkbox";
       startCheckbox.className = "sr-only peer";
 
-      checkBoxVisual = document.createElement("span");
+      var checkBoxVisual = document.createElement("span");
       checkBoxVisual.setAttribute("aria-hidden", "true");
       checkBoxVisual.className =
         "w-5 h-5 rounded border border-outline-variant bg-surface-container-lowest peer-checked:bg-primary peer-checked:border-primary peer-checked:text-on-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary flex items-center justify-center transition-colors";

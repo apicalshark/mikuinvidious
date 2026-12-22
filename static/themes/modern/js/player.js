@@ -589,7 +589,7 @@ class DashPlayerManager {
             const u = new URL(this.mpdUrl, window.location.href);
             u.searchParams.set("fresh", "1");
             this.mpdUrl = u.pathname + u.search + u.hash;
-          } catch (e) {
+          } catch {
             /* keep the current manifest URL */
           }
           console.warn(
@@ -755,7 +755,7 @@ class DashPlayerManager {
           const u = new URL(this.mpdUrl, window.location.href);
           u.searchParams.set("fresh", "1");
           this.mpdUrl = u.pathname + u.search + u.hash;
-        } catch (e) {
+        } catch {
           /* keep un-modified manifest URL */
         }
       }
@@ -783,7 +783,7 @@ class DashPlayerManager {
             const u = new URL(freshUrl, window.location.href);
             u.searchParams.set("fresh", "1");
             targetUrl = u.pathname + u.search + u.hash;
-          } catch (e) {
+          } catch {
             /* keep un-modified signed URL */
           }
         }
@@ -1503,7 +1503,6 @@ class VodBufferController {
     }
 
     const currentTime = this.video.currentTime;
-    const bufferAhead = this.getBufferAhead();
 
     // 1. Show loading spinner if buffer is low
     // Removed: dispatching "waiting" event was causing danmaku to pause while video continues
@@ -1593,7 +1592,7 @@ function getInitialStartTime(loc) {
         }
       }
     }
-  } catch (e) {
+  } catch {
     return null;
   }
   return null;
@@ -1693,7 +1692,6 @@ async function initMikuPlayer() {
   }
 
   // 2. Quality Selection Logic
-  const playerStartTime = performance.now();
   if (window.is_live) {
     setupLivePlayer(video, qualityList, label);
   } else {
