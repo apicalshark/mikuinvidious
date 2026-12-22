@@ -427,6 +427,8 @@
     var statusRow = document.createElement("div");
     statusRow.className = "flex items-center justify-between gap-3";
     var statusEl = document.createElement("p");
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "off");
     statusEl.className = "text-sm font-medium text-on-surface";
     var percentEl = document.createElement("span");
     percentEl.className = "text-sm font-bold text-primary tabular-nums hidden";
@@ -435,6 +437,10 @@
     var barTrack = document.createElement("div");
     barTrack.className = "h-2.5 rounded-full bg-surface-container-highest overflow-hidden";
     var barEl = document.createElement("div");
+    barEl.setAttribute("role", "progressbar");
+    barEl.setAttribute("aria-valuemin", "0");
+    barEl.setAttribute("aria-valuemax", "100");
+    barEl.setAttribute("aria-label", I18n.t("Download progress"));
     barEl.className = "h-full w-0 rounded-full bg-primary transition-[width] duration-300";
     barTrack.appendChild(barEl);
 
@@ -523,6 +529,10 @@
       cancel: cancelBtn,
       ok: okBtn,
       previousFocus: null,
+      lastAnnouncedState: null,
+      lastAnnouncedLabel: "",
+      lastAnnouncedBucket: 0,
+      keydownHandler: null,
     };
 
     closeBtn.addEventListener("click", onCloseButton);
@@ -553,7 +563,8 @@
         onCloseButton();
       }
     });
-    backdrop.addEventListener("keydown", function (event) {
+    refs.keydownHandler = function (event) {
+      if (refs.backdrop.classList.contains("hidden")) return;
       if (event.key === "Escape") {
         if (hasOpenDropdown()) {
           event.preventDefault();
@@ -582,14 +593,17 @@
       }
       var first = controls[0];
       var last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (!refs.dialog.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
         event.preventDefault();
         first.focus();
       }
-    });
+    };
 
     return refs;
   }
@@ -914,15 +928,28 @@
 
   function showPickerPane() {
     var d = ensureSheet();
+    var wasInProgress =
+      !d.progressPane.classList.contains("hidden") &&
+      (d.progressPane.contains(document.activeElement) || document.activeElement === document.body);
     d.titleText.textContent = I18n.t("Download");
     d.pickerPane.classList.remove("hidden");
     d.progressPane.classList.add("hidden");
     renderPicker();
+    if (wasInProgress && !d.backdrop.classList.contains("hidden")) {
+      if (!d.startBtn.disabled && !d.startBtn.closest(".hidden")) {
+        d.startBtn.focus();
+      } else {
+        d.close.focus();
+      }
+    }
   }
 
   function showProgressPane(mode, selectedLabel) {
     var d = ensureSheet();
     closeAllDropdowns();
+    d.lastAnnouncedState = null;
+    d.lastAnnouncedLabel = "";
+    d.lastAnnouncedBucket = 0;
     d.titleText.textContent =
       mode === "audio" ? I18n.t("Download audio") : I18n.t("Download video");
     d.pickerPane.classList.add("hidden");
@@ -935,6 +962,13 @@
     d.transfer.classList.add("hidden");
     d.percent.classList.add("hidden");
     d.stepsGrid.classList.remove("hidden");
+    if (!d.backdrop.classList.contains("hidden")) {
+      if (!d.cancel.classList.contains("hidden") && !d.cancel.disabled) {
+        d.cancel.focus();
+      } else {
+        d.dialog.focus();
+      }
+    }
   }
 
   function applyOptionsData(sourceData, defaultAudioOnly) {
@@ -966,6 +1000,8 @@
 
     d.backdrop.classList.remove("hidden");
     d.backdrop.classList.add("flex");
+    document.removeEventListener("keydown", d.keydownHandler);
+    document.addEventListener("keydown", d.keydownHandler);
     d.close.focus();
   }
 
@@ -973,6 +1009,7 @@
     if (!sheet) return;
     var previousFocus = sheet.previousFocus;
     sheet.previousFocus = null;
+    document.removeEventListener("keydown", sheet.keydownHandler);
     sheet.backdrop.classList.add("hidden");
     sheet.backdrop.classList.remove("flex");
     if (previousFocus && previousFocus.isConnected && previousFocus.focus) {
@@ -985,9 +1022,15 @@
     if (percent === null || percent === undefined) {
       d.bar.style.width = "100%";
       d.bar.classList.add("animate-pulse");
+      d.bar.removeAttribute("aria-valuenow");
+      d.bar.setAttribute("aria-valuetext", I18n.t("In progress"));
     } else {
+      var clamped = Math.max(0, Math.min(100, percent));
+      var rounded = Math.round(clamped);
       d.bar.classList.remove("animate-pulse");
-      d.bar.style.width = Math.max(0, Math.min(100, percent)) + "%";
+      d.bar.style.width = clamped + "%";
+      d.bar.setAttribute("aria-valuenow", String(rounded));
+      d.bar.setAttribute("aria-valuetext", rounded + "%");
     }
   }
 
@@ -1001,6 +1044,11 @@
       item.row.className =
         "flex items-center gap-2 text-xs " +
         (activeStep ? "text-on-surface font-medium" : "text-on-surface-variant");
+      if (i === idx) {
+        item.row.setAttribute("aria-current", "step");
+      } else {
+        item.row.removeAttribute("aria-current");
+      }
     });
   }
 
@@ -1086,6 +1134,28 @@
     d.status.textContent = label;
     setStepIndex(stepIdx);
 
+    if (window.helpers && typeof window.helpers.announce === "function" && label) {
+      if (st.state === "error") {
+        if (d.lastAnnouncedState !== "error" || d.lastAnnouncedLabel !== label) {
+          window.helpers.announce(label, "assertive");
+        }
+      } else if (st.state !== d.lastAnnouncedState) {
+        if (st.state === "downloading") d.lastAnnouncedBucket = 0;
+        window.helpers.announce(label, "polite");
+      } else if (st.state === "downloading" && st.percent !== null && st.percent !== undefined) {
+        var bucket = Math.floor(Math.round(Math.max(0, Math.min(100, st.percent))) / 25) * 25;
+        if (bucket >= 25 && bucket > d.lastAnnouncedBucket) {
+          d.lastAnnouncedBucket = bucket;
+          window.helpers.announce(
+            I18n.t("Downloading %(percent)s%", { percent: bucket }),
+            "polite"
+          );
+        }
+      }
+      d.lastAnnouncedState = st.state;
+      d.lastAnnouncedLabel = label;
+    }
+
     var showPct = st.state === "downloading" && st.percent !== null && st.percent !== undefined;
     d.percent.classList.toggle("hidden", !showPct);
     if (showPct) {
@@ -1112,10 +1182,28 @@
     }
 
     var terminal = st.state === "ready" || st.state === "error" || st.state === "cancelled";
+    var cancelHadFocus =
+      document.activeElement === d.cancel || d.cancel.contains(document.activeElement);
     d.stepsGrid.classList.toggle("hidden", st.state === "error" || st.state === "cancelled");
     d.cancel.classList.toggle("hidden", terminal);
     d.ok.classList.toggle("hidden", !terminal);
     d.back.classList.toggle("hidden", !terminal);
+
+    if (
+      terminal &&
+      !d.backdrop.classList.contains("hidden") &&
+      (cancelHadFocus ||
+        document.activeElement === document.body ||
+        !d.dialog.contains(document.activeElement))
+    ) {
+      if (!d.ok.classList.contains("hidden")) {
+        d.ok.focus();
+      } else if (!d.back.classList.contains("hidden")) {
+        d.back.focus();
+      } else {
+        d.dialog.focus();
+      }
+    }
 
     if (st.state === "ready" && active) {
       d.retry.href = active.fileUrl;
@@ -1329,6 +1417,9 @@
     showProgressPane(choice.mode, selectedBadge);
     var d = ensureSheet();
     d.status.textContent = I18n.t("Creating download task...");
+    if (window.helpers && typeof window.helpers.announce === "function") {
+      window.helpers.announce(d.status.textContent, "polite");
+    }
     setBar(null);
     setStepIndex(0);
 

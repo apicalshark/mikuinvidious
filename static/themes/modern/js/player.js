@@ -268,6 +268,8 @@ class LiveStreamManager {
     if (!overlay) {
       overlay = document.createElement("div");
       overlay.id = "stream-ended-overlay";
+      overlay.setAttribute("role", "status");
+      overlay.setAttribute("aria-live", "off");
       overlay.className = "absolute inset-0 flex items-center justify-center bg-black/80 z-10";
       // Texts assigned via textContent below through I18n.t() so translated
       // strings with quotes cannot break this markup.
@@ -288,6 +290,9 @@ class LiveStreamManager {
       }
     }
     overlay.style.display = "flex";
+    if (window.helpers && typeof window.helpers.announce === "function") {
+      window.helpers.announce(I18n.t("Live stream has ended"), "polite");
+    }
   }
 
   destroy() {
@@ -772,6 +777,8 @@ class DashPlayerManager {
     if (!container || container.querySelector("[data-dash-retry-overlay]")) return;
     const overlay = document.createElement("div");
     overlay.dataset.dashRetryOverlay = "1";
+    overlay.setAttribute("role", "alert");
+    overlay.setAttribute("aria-live", "off");
     overlay.className =
       "absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center";
     const msg = document.createElement("p");
@@ -788,6 +795,9 @@ class DashPlayerManager {
     });
     overlay.append(msg, btn);
     container.appendChild(overlay);
+    if (window.helpers && typeof window.helpers.announce === "function") {
+      window.helpers.announce(msg.textContent, "assertive");
+    }
   }
 
   _clearReconnectListeners() {

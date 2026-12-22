@@ -4,6 +4,8 @@
   var chatContainer = document.getElementById("live-chat-container");
   if (!chatContainer || !chatContainer.dataset.vid) return;
 
+  var toggleBtn = document.getElementById("live-chat-toggle");
+  var indicator = document.getElementById("live-chat-indicator");
   var vid = chatContainer.dataset.vid;
   var BASE_DELAY_MS = 2000;
   var MAX_DELAY_MS = 60000;
@@ -11,6 +13,25 @@
   var reconnectTimer = null;
   var reconnectAttempt = 0;
   var isUnloading = false;
+  var isPaused = false;
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", function () {
+      isPaused = !isPaused;
+      toggleBtn.setAttribute("aria-pressed", isPaused ? "true" : "false");
+      toggleBtn.textContent = isPaused ? I18n.t("Resume") : I18n.t("Pause");
+      if (indicator) {
+        indicator.classList.toggle("animate-ping", !isPaused);
+        indicator.classList.toggle("opacity-40", isPaused);
+      }
+      if (window.helpers && typeof window.helpers.announce === "function") {
+        window.helpers.announce(
+          isPaused ? I18n.t("Live chat paused") : I18n.t("Live chat resumed"),
+          "polite"
+        );
+      }
+    });
+  }
 
   function clearReconnectTimer() {
     if (reconnectTimer) {
@@ -42,6 +63,7 @@
     };
 
     eventSource.onmessage = function (event) {
+      if (isPaused) return;
       var data;
       try {
         data = JSON.parse(event.data);

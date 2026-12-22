@@ -25,6 +25,7 @@
                               name="url"
                               rows="3"
                               required
+                              {% if error %}aria-invalid="true" aria-describedby="error_text"{% endif %}
                               placeholder="{{ _('Paste a b23.tv shortlink, bilibili.com URL, or app share text...') }}"
                               class="w-full px-4 py-3 rounded-2xl bg-surface-container border border-outline-variant/40 focus:border-primary text-on-surface placeholder:text-on-surface-variant/50 resize-y transition-colors outline-hidden focus:ring-2 focus:ring-primary/40">{{ url or '' }}</textarea>
                 </div>
@@ -47,6 +48,7 @@
 
             <!-- Error alert -->
             <div id="error_container"
+                 role="alert"
                  class="{% if not error %}hidden {% endif %}p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-sm flex items-start gap-3">
                 <i class="icon ion-ios-warning text-xl shrink-0 mt-0.5"></i>
                 <span id="error_text">{{ error or '' }}</span>

@@ -43,8 +43,12 @@
     var originalText = label ? label.textContent : "";
 
     function setCopied() {
-      if (label) label.textContent = I18n.t("Copied!");
+      var copiedMsg = I18n.t("Copied!");
+      if (label) label.textContent = copiedMsg;
       btnElement.classList.add("is-on");
+      if (window.helpers && typeof window.helpers.announce === "function") {
+        window.helpers.announce(copiedMsg, "polite");
+      }
       setTimeout(function () {
         if (label) label.textContent = originalText;
         btnElement.classList.remove("is-on");
@@ -72,6 +76,23 @@
   if (copyLocalBtn) {
     copyLocalBtn.addEventListener("click", function () {
       copyToClipboard(localUrlInput.value, copyLocalBtn);
+    });
+  }
+
+  function setInputError(hasError) {
+    if (!input) return;
+    if (hasError) {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", "error_text");
+    } else {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    }
+  }
+
+  if (input) {
+    input.addEventListener("input", function () {
+      setInputError(false);
     });
   }
 
@@ -124,17 +145,28 @@
             errText.textContent = msg;
             errBox.classList.remove("hidden");
             resultBox.classList.add("hidden");
+            setInputError(true);
             return;
           }
 
           var data = resObj.data;
           errBox.classList.add("hidden");
-          typeBadge.textContent = (data.type || "").toUpperCase();
+          setInputError(false);
+          var resolvedType = (data.type || "").toUpperCase();
+          typeBadge.textContent = resolvedType;
           cleanUrlInput.value = data.clean_url || "";
           localUrlInput.value = data.local_path ? window.location.origin + data.local_path : "";
           openLocalBtn.href = data.local_path || "#";
 
           resultBox.classList.remove("hidden");
+          if (window.helpers && typeof window.helpers.announce === "function") {
+            window.helpers.announce(
+              resolvedType
+                ? I18n.t("Resolved %(type)s link", { type: resolvedType })
+                : I18n.t("Link resolved"),
+              "polite"
+            );
+          }
         })
         .catch(function () {
           btnText.classList.remove("hidden");
@@ -145,6 +177,7 @@
           errText.textContent = I18n.t("Network error. Please try again.");
           errBox.classList.remove("hidden");
           resultBox.classList.add("hidden");
+          setInputError(true);
         });
     });
   }

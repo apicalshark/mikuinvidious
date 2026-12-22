@@ -35,6 +35,20 @@
     const MSG_LOAD_FAILED = I18n.t("Load failed");
     const MSG_LOAD_MORE_COMMENTS = I18n.t("Load more comments");
 
+    function announce(message, politeness) {
+      if (window.helpers && typeof window.helpers.announce === "function") {
+        window.helpers.announce(message, politeness);
+      }
+    }
+
+    function focusTarget(el) {
+      if (!el) return;
+      if (!el.hasAttribute("tabindex") && !el.matches("a[href], button, input, select, textarea")) {
+        el.setAttribute("tabindex", "-1");
+      }
+      el.focus();
+    }
+
     function applyCommentClamping(root) {
       if (!root) return;
       root.querySelectorAll(".comment-text:not([data-clamp-init])").forEach((el) => {
@@ -127,8 +141,9 @@
           commentsContainer.innerHTML =
             '<div class="bg-surface dark:bg-background rounded-2xl p-4 md:p-6 shadow-xs">' +
             `<h3 class="text-lg font-bold mb-4 text-on-surface flex items-center gap-2"><i class="icon ion-ios-chatbubbles"></i> ${commentsTitle}</h3>` +
-            `<p class="text-center text-on-surface-variant py-8">${commentsFailed}</p>` +
+            `<p role="alert" aria-live="off" class="text-center text-on-surface-variant py-8">${commentsFailed}</p>` +
             "</div>";
+          announce(commentsFailed, "assertive");
         });
     }
 
@@ -157,9 +172,16 @@
       const existing = new Set(
         Array.from(slot.querySelectorAll("[data-rpid]"), (el) => el.dataset.rpid)
       );
+      let firstNewEl = null;
+      let addedCount = 0;
       pageEl.querySelectorAll("[data-rpid]").forEach((el) => {
-        if (existing.has(el.dataset.rpid)) el.remove();
-        else existing.add(el.dataset.rpid);
+        if (existing.has(el.dataset.rpid)) {
+          el.remove();
+        } else {
+          existing.add(el.dataset.rpid);
+          if (!firstNewEl) firstNewEl = el;
+          addedCount += 1;
+        }
       });
       const more = slot.querySelector(".sub-more-btn");
       slot.insertBefore(pageEl, more || null);
@@ -169,6 +191,8 @@
       return {
         isEnd: pageEl.dataset.isEnd === "true",
         page: Number(pageEl.dataset.page),
+        firstNewEl,
+        addedCount,
       };
     }
 
@@ -190,16 +214,25 @@
           .then((pageEl) => {
             const st = appendSubPage(slot, pageEl);
             more.dataset.next = String(st.page + 1);
+            if (st.addedCount > 0) {
+              announce(I18n.t("Loaded %(count)s more replies", { count: st.addedCount }), "polite");
+            }
             if (st.isEnd) {
+              const hadFocus =
+                document.activeElement === more || more.contains(document.activeElement);
               slot.dataset.loaded = "1";
               more.remove();
               slot.dataset.foldLabel = repliesLabel(btn);
+              if (hadFocus) {
+                focusTarget(st.firstNewEl || btn);
+              }
             } else {
               label.textContent = MSG_MORE_REPLIES;
             }
           })
           .catch(() => {
             label.textContent = MSG_LOAD_FAILED;
+            announce(MSG_LOAD_FAILED, "assertive");
           })
           .finally(() => {
             delete more.dataset.loading;
@@ -239,6 +272,8 @@
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const html = await r.text();
         const list = document.getElementById("comments-list");
+        let firstNewEl = null;
+        let addedCount = 0;
         if (list && cursorEl) {
           const tmp = document.createElement("div");
           tmp.innerHTML = html;
@@ -250,6 +285,8 @@
           items.forEach((el) => {
             if (!existing.has(el.dataset.rpid)) {
               existing.add(el.dataset.rpid);
+              if (!firstNewEl) firstNewEl = el;
+              addedCount += 1;
               list.appendChild(el);
             }
           });
@@ -260,6 +297,9 @@
           }
           applyCommentClamping(list);
         }
+        if (addedCount > 0) {
+          announce(I18n.t("Loaded %(count)s more comments", { count: addedCount }), "polite");
+        }
         const cursorRepeated = cursorEl && cursorEl.dataset.nextOffset === previousNext;
         const isEnd =
           !cursorEl ||
@@ -267,7 +307,13 @@
           !cursorEl.dataset.nextOffset ||
           cursorRepeated;
         if (isEnd) {
+          const hadFocus =
+            moreContainer &&
+            (document.activeElement === moreBtn || moreContainer.contains(document.activeElement));
           if (moreContainer) moreContainer.classList.add("hidden");
+          if (hadFocus) {
+            focusTarget(firstNewEl || (list && list.lastElementChild) || list);
+          }
         } else {
           if (label) label.textContent = MSG_LOAD_MORE_COMMENTS;
           if (moreBtn) moreBtn.disabled = false;
@@ -276,6 +322,7 @@
         console.error("[comments] load more failed:", err);
         if (label) label.textContent = MSG_LOAD_FAILED;
         if (moreBtn) moreBtn.disabled = false;
+        announce(MSG_LOAD_FAILED, "assertive");
       } finally {
         commentsLoading = false;
       }
@@ -331,6 +378,8 @@
       img.className = "max-h-[90vh] max-w-[92vw] rounded-lg object-contain shadow-2xl select-none";
 
       const counter = document.createElement("div");
+      counter.setAttribute("aria-live", "polite");
+      counter.setAttribute("aria-atomic", "true");
       counter.className =
         "hidden absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-white select-none";
 
@@ -342,20 +391,49 @@
         lightboxIndex = (idx + lightboxItems.length) % lightboxItems.length;
         img.src = lightboxItems[lightboxIndex];
         const multi = lightboxItems.length > 1;
+        img.alt = multi
+          ? I18n.t("Comment image %(current)s of %(total)s", {
+              current: lightboxIndex + 1,
+              total: lightboxItems.length,
+            })
+          : I18n.t("Comment image");
         prevBtn.classList.toggle("hidden", !multi);
         nextBtn.classList.toggle("hidden", !multi);
         counter.classList.toggle("hidden", !multi);
         if (multi) {
           counter.textContent = `${lightboxIndex + 1} / ${lightboxItems.length}`;
+          announce(
+            I18n.t("Image %(current)s of %(total)s", {
+              current: lightboxIndex + 1,
+              total: lightboxItems.length,
+            }),
+            "polite"
+          );
         }
       }
 
       let previousFocus = null;
+      let inertElements = [];
 
       function open(items, idx, trigger) {
         previousFocus = document.activeElement;
         if (previousFocus === document.body) previousFocus = trigger;
         lightboxItems = items;
+        inertElements = [];
+        Array.from(document.body.children).forEach((el) => {
+          if (
+            el === overlay ||
+            el.tagName === "SCRIPT" ||
+            el.tagName === "STYLE" ||
+            el.id === "live-announcer-polite" ||
+            el.id === "live-announcer-assertive" ||
+            el.inert
+          ) {
+            return;
+          }
+          el.inert = true;
+          inertElements.push(el);
+        });
         overlay.classList.remove("hidden");
         overlay.classList.add("flex");
         showIndex(idx);
@@ -367,6 +445,10 @@
         overlay.classList.remove("flex");
         img.removeAttribute("src");
         lightboxItems = [];
+        inertElements.forEach((el) => {
+          el.inert = false;
+        });
+        inertElements = [];
         previousFocus?.focus();
         previousFocus = null;
       }
@@ -496,6 +578,7 @@
           .catch((err) => {
             console.error("[comments] sort switch failed:", err);
             paintSortButtons(prevMode);
+            announce(MSG_LOAD_FAILED, "assertive");
           })
           .finally(() => {
             commentsLoading = false;
@@ -536,6 +619,7 @@
         })
         .catch(() => {
           if (span) span.textContent = MSG_LOAD_FAILED;
+          announce(MSG_LOAD_FAILED, "assertive");
         })
         .finally(() => {
           delete slot.dataset.loading;

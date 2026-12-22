@@ -34,9 +34,14 @@
         var epTorrents = data.ep_torrents || {};
         if (!data.sidebar_html && !Object.keys(epTorrents).length) {
           var empty = document.createElement("div");
+          empty.setAttribute("role", "alert");
+          empty.setAttribute("aria-live", "off");
           empty.className = "text-center py-12 opacity-40 italic";
           empty.textContent = I18n.t("Failed to load Nyaa resources");
           sidebarContainer.replaceChildren(empty);
+          if (window.helpers && typeof window.helpers.announce === "function") {
+            window.helpers.announce(empty.textContent, "assertive");
+          }
           return;
         }
         sidebarContainer.innerHTML = data.sidebar_html;
@@ -129,9 +134,14 @@
       .catch(function (err) {
         console.error("Nyaa Load Error:", err);
         var empty = document.createElement("div");
+        empty.setAttribute("role", "alert");
+        empty.setAttribute("aria-live", "off");
         empty.className = "text-center py-12 opacity-40 italic";
         empty.textContent = I18n.t("Failed to load Nyaa resources");
         sidebarContainer.replaceChildren(empty);
+        if (window.helpers && typeof window.helpers.announce === "function") {
+          window.helpers.announce(empty.textContent, "assertive");
+        }
       });
   }
 

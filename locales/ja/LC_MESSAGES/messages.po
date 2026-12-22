@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:24+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ja\n"
@@ -181,7 +181,7 @@ msgstr "この動画は削除されたか、審査中であるか、地域制限
 msgid "Video load failed"
 msgstr "動画の読み込みエラー"
 
-#: templates/macros.html:13
+#: templates/macros.html:14
 msgid "Resolving video URL..."
 msgstr "動画URLを解決中..."
 
@@ -192,23 +192,23 @@ msgstr "動画URLを解決中..."
 msgid "Resolution"
 msgstr "画質"
 
-#: templates/macros.html:401
+#: templates/macros.html:402
 msgid "Click to play"
 msgstr "クリックして再生"
 
-#: templates/macros.html:402
+#: templates/macros.html:403
 msgid "Browser blocked autoplay"
 msgstr "ブラウザが自動再生をブロックしました"
 
-#: templates/macros.html:201
+#: templates/macros.html:202
 msgid "Volume"
 msgstr "音量"
 
-#: templates/macros.html:220 templates/macros.html:224
+#: templates/macros.html:221 templates/macros.html:225
 msgid "LIVE"
 msgstr "ライブ"
 
-#: templates/macros.html:241 templates/macros.html:242
+#: templates/macros.html:242 templates/macros.html:243
 msgid "Toggle danmaku"
 msgstr "弾幕の切り替え"
 
@@ -245,7 +245,7 @@ msgstr "Bilibiliで読む"
 msgid "reads"
 msgstr "回閲覧"
 
-#: static/themes/modern/js/comments.js:317
+#: static/themes/modern/js/comments.js:366
 #: templates/themes/modern/author.html:112
 #: templates/themes/modern/bangumi_index.html:101
 #: templates/themes/modern/search.html:67
@@ -255,7 +255,7 @@ msgstr "回閲覧"
 msgid "Previous page"
 msgstr "前のページ"
 
-#: static/themes/modern/js/comments.js:324
+#: static/themes/modern/js/comments.js:373
 #: templates/themes/modern/author.html:118
 #: templates/themes/modern/bangumi_index.html:108
 #: templates/themes/modern/search.html:73
@@ -329,7 +329,7 @@ msgstr "Nyaaを検索中..."
 msgid "Nyaa Magnet Resources"
 msgstr "Nyaa Magnet リソース"
 
-#: static/themes/modern/js/bangumi.js:38 static/themes/modern/js/bangumi.js:133
+#: static/themes/modern/js/bangumi.js:40 static/themes/modern/js/bangumi.js:140
 msgid "Failed to load Nyaa resources"
 msgstr "Nyaaリソースの読み込みに失敗"
 
@@ -408,44 +408,44 @@ msgstr "b23.tvの短縮リンクやBilibiliのURLを、追跡のないクリー�
 msgid "Bilibili Link or Share Text"
 msgstr "Bilibiliリンクまたは共有テキスト"
 
-#: templates/themes/modern/convert.html:28
+#: templates/themes/modern/convert.html:29
 msgid "Paste a b23.tv shortlink, bilibili.com URL, or app share text..."
 msgstr "b23.tv短縮リンク、bilibili.comのURL、またはアプリの共有テキストを貼り付け..."
 
-#: templates/themes/modern/convert.html:38
+#: templates/themes/modern/convert.html:39
 msgid "Convert"
 msgstr "変換"
 
-#: templates/themes/modern/convert.html:42
+#: templates/themes/modern/convert.html:43
 msgid "Converting..."
 msgstr "変換中..."
 
-#: templates/themes/modern/convert.html:60
+#: templates/themes/modern/convert.html:62
 msgid "Resolved Target"
 msgstr "解決されたリンク先"
 
-#: templates/themes/modern/convert.html:67
+#: templates/themes/modern/convert.html:69
 msgid "Clean Bilibili URL (no tracking)"
 msgstr "クリーンなBilibili URL（追跡なし）"
 
-#: templates/themes/modern/convert.html:77
+#: templates/themes/modern/convert.html:79
 msgid "Copy clean URL"
 msgstr "クリーンURLをコピー"
 
-#: templates/themes/modern/convert.html:79
-#: templates/themes/modern/convert.html:98
+#: templates/themes/modern/convert.html:81
+#: templates/themes/modern/convert.html:100
 msgid "Copy"
 msgstr "コピー"
 
-#: templates/themes/modern/convert.html:86
+#: templates/themes/modern/convert.html:88
 msgid "MikuInvidious Link"
 msgstr "MikuInvidiousリンク"
 
-#: templates/themes/modern/convert.html:96
+#: templates/themes/modern/convert.html:98
 msgid "Copy MikuInvidious link"
 msgstr "MikuInvidiousリンクをコピー"
 
-#: templates/themes/modern/convert.html:104
+#: templates/themes/modern/convert.html:106
 msgid "Open"
 msgstr "開く"
 
@@ -453,11 +453,11 @@ msgstr "開く"
 msgid "Copied!"
 msgstr "コピーしました！"
 
-#: static/themes/modern/js/convert.js:123
+#: static/themes/modern/js/convert.js:144
 msgid "Failed to resolve URL"
 msgstr "URLの解決に失敗しました"
 
-#: static/themes/modern/js/convert.js:145
+#: static/themes/modern/js/convert.js:177
 msgid "Network error. Please try again."
 msgstr "ネットワークエラーが発生しました。もう一度お試しください。"
 
@@ -472,7 +472,7 @@ msgid ""
 "the source code link below."
 msgstr "リクエストを確認してください。サイトの問題だと思われる場合は管理者に連絡してください。管理者の方は下のソースコードリンクから報告を検討してください。"
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "ホームに戻る"
 
@@ -529,7 +529,7 @@ msgid "Audio mode"
 msgstr "オーディオモード"
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:430
+#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:445
 msgid "views"
 msgstr "回再生"
 
@@ -740,13 +740,13 @@ msgstr "共有"
 
 #: static/themes/modern/js/download.js:276
 #: static/themes/modern/js/download.js:290
-#: static/themes/modern/js/download.js:446
-#: static/themes/modern/js/download.js:917
+#: static/themes/modern/js/download.js:452
+#: static/themes/modern/js/download.js:934
 #: templates/themes/modern/video.html:170
 msgid "Download"
 msgstr "ダウンロード"
 
-#: static/themes/modern/js/comments.js:125
+#: static/themes/modern/js/comments.js:142
 #: templates/themes/modern/components/meta_part.html:8
 #: templates/themes/modern/video.html:193
 msgid "Comments"
@@ -761,28 +761,28 @@ msgstr "コメントを読み込み中..."
 msgid "Live chat"
 msgstr "ライブチャット"
 
-#: templates/themes/modern/video.html:264
+#: templates/themes/modern/video.html:279
 msgid "Connecting to chat..."
 msgstr "チャットに接続中..."
 
-#: templates/themes/modern/video.html:288
-#: templates/themes/modern/video.html:308
-#: templates/themes/modern/video.html:310
+#: templates/themes/modern/video.html:303
+#: templates/themes/modern/video.html:323
+#: templates/themes/modern/video.html:325
 msgid "Episodes"
 msgstr "エピソード"
 
-#: templates/themes/modern/video.html:317
-#: templates/themes/modern/video.html:365
+#: templates/themes/modern/video.html:332
+#: templates/themes/modern/video.html:380
 msgid "Autoplay next"
 msgstr "自動連続再生"
 
-#: static/themes/modern/js/download.js:750
-#: templates/themes/modern/video.html:409
+#: static/themes/modern/js/download.js:764
+#: templates/themes/modern/video.html:424
 msgid "Recommended"
 msgstr "おすすめ動画"
 
-#: static/themes/modern/js/player_ui.js:390 templates/macros.html:123
-#: templates/macros.html:124
+#: static/themes/modern/js/player_ui.js:390 templates/macros.html:124
+#: templates/macros.html:125
 msgid "Play"
 msgstr "再生"
 
@@ -799,7 +799,7 @@ msgstr "返信をさらに表示"
 msgid "Load more comments"
 msgstr "さらにコメントを読み込む"
 
-#: static/themes/modern/js/comments.js:35 static/themes/modern/js/player.js:779
+#: static/themes/modern/js/comments.js:35 static/themes/modern/js/player.js:786
 msgid "Load failed"
 msgstr "読み込み失敗"
 
@@ -807,12 +807,12 @@ msgstr "読み込み失敗"
 msgid "Video mode"
 msgstr "ビデオモード"
 
-#: static/themes/modern/js/download.js:927
+#: static/themes/modern/js/download.js:954
 #: templates/themes/modern/video.html:170
 msgid "Download audio"
 msgstr "音声をダウンロード"
 
-#: static/themes/modern/js/comments.js:63
+#: static/themes/modern/js/comments.js:80
 #: templates/themes/modern/components/comment_items.html:40
 #, python-format
 msgid "%(count)s reply"
@@ -872,77 +872,77 @@ msgstr "Magnet"
 msgid "No collection resources found"
 msgstr "コレクションリソースが見つかりません"
 
-#: static/themes/modern/js/download.js:927
+#: static/themes/modern/js/download.js:954
 msgid "Download video"
 msgstr "動画をダウンロード"
 
-#: static/themes/modern/js/comments.js:310
+#: static/themes/modern/js/comments.js:359
 #: static/themes/modern/js/download.js:299
 #: static/themes/modern/js/download.js:302
-#: static/themes/modern/js/download.js:480
+#: static/themes/modern/js/download.js:486
 #: templates/themes/modern/space.html:104
 msgid "Close"
 msgstr "閉じる"
 
-#: static/themes/modern/js/download.js:463
+#: static/themes/modern/js/download.js:469
 msgid "If the download does not start automatically, click here to retry"
 msgstr "ダウンロードが自動で始まらない場合は、ここをクリックして再試行してください"
 
-#: static/themes/modern/js/download.js:476
+#: static/themes/modern/js/download.js:482
 msgid "Cancel"
 msgstr "キャンセル"
 
-#: static/themes/modern/js/download.js:1042
+#: static/themes/modern/js/download.js:1090
 msgid "Queued... (server download slots are limited)"
 msgstr "キュー待ち...（サーバーの同時ダウンロード数に限りがあります）"
 
-#: static/themes/modern/js/download.js:1069
+#: static/themes/modern/js/download.js:1117
 msgid "Muxing... (merging audio and video, please wait)"
 msgstr "多重化中...（音声と映像を結合しています。しばらくお待ちください）"
 
-#: static/themes/modern/js/download.js:1074
+#: static/themes/modern/js/download.js:1122
 msgid "Done, download started in browser"
 msgstr "完了、ブラウザでダウンロードを開始しました"
 
-#: static/themes/modern/js/download.js:1077
+#: static/themes/modern/js/download.js:1125
 msgid "Cancelled"
 msgstr "キャンセルしました"
 
-#: static/themes/modern/js/download.js:1081
+#: static/themes/modern/js/download.js:1129
 #, python-format
 msgid "Download failed: %(error)s"
 msgstr "ダウンロード失敗：%(error)s"
 
-#: static/themes/modern/js/download.js:1082
+#: static/themes/modern/js/download.js:1130
 msgid "Download failed"
 msgstr "ダウンロード失敗"
 
-#: static/themes/modern/js/download.js:1146
+#: static/themes/modern/js/download.js:1234
 msgid "Task expired, please download again"
 msgstr "タスクの有効期限が切れました。再度ダウンロードしてください"
 
-#: static/themes/modern/js/download.js:1164
+#: static/themes/modern/js/download.js:1252
 msgid "Lost connection to the server, please retry"
 msgstr "サーバーとの接続が切れました。再試行してください"
 
-#: static/themes/modern/js/download.js:1331
+#: static/themes/modern/js/download.js:1419
 msgid "Creating download task..."
 msgstr "ダウンロードタスクを作成中..."
 
-#: static/themes/modern/js/player.js:280
+#: static/themes/modern/js/player.js:282
 msgid "Stream ended"
 msgstr "配信が終了しました"
 
-#: static/themes/modern/js/player.js:281
+#: static/themes/modern/js/player.js:283 static/themes/modern/js/player.js:294
 msgid "Live stream has ended"
 msgstr "ライブ配信が終了しました"
 
-#: static/themes/modern/js/player.js:1831
+#: static/themes/modern/js/player.js:1841
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "自動 (%(height)sp)"
 
-#: static/themes/modern/js/player.js:1885
+#: static/themes/modern/js/player.js:1895
 msgid "Auto"
 msgstr "自動"
 
@@ -967,7 +967,7 @@ msgstr "オン"
 #: static/themes/modern/js/player_ui.js:1752
 #: static/themes/modern/js/themes.js:222 static/themes/modern/js/themes.js:234
 #: static/themes/modern/js/themes.js:244 static/themes/modern/js/themes.js:260
-#: templates/macros.html:276
+#: templates/macros.html:277
 msgid "Off"
 msgstr "オフ"
 
@@ -983,12 +983,12 @@ msgstr "テーマカラーをリセット"
 msgid "Custom Color"
 msgstr "カスタムカラー"
 
-#: static/themes/modern/js/comments.js:64
+#: static/themes/modern/js/comments.js:81
 #, python-format
 msgid "%(count)s replies"
 msgstr "%(count)s 件の返信"
 
-#: static/themes/modern/js/comments.js:126
+#: static/themes/modern/js/comments.js:143
 msgid "Failed to load comments, please try again later"
 msgstr "コメントの読み込みに失敗しました。後でもう一度お試しください"
 
@@ -1000,9 +1000,9 @@ msgstr "人気順"
 msgid "Search videos..."
 msgstr "動画を検索..."
 
-#: templates/themes/modern/video.html:299
-#: templates/themes/modern/video.html:351
-#: templates/themes/modern/video.html:356
+#: templates/themes/modern/video.html:314
+#: templates/themes/modern/video.html:366
+#: templates/themes/modern/video.html:371
 msgid "Collection"
 msgstr "コレクション"
 
@@ -1014,7 +1014,7 @@ msgstr "固定"
 msgid "Show more"
 msgstr "もっと見る"
 
-#: static/themes/modern/js/comments.js:304
+#: static/themes/modern/js/comments.js:353
 msgid "Comment images"
 msgstr "コメントの画像"
 
@@ -1023,31 +1023,31 @@ msgstr "コメントの画像"
 msgid "Open image %(index)s of %(total)s"
 msgstr "画像 %(index)s / %(total)s を開く"
 
-#: templates/macros.html:89
+#: templates/macros.html:90
 msgid "Seek"
 msgstr "シーク"
 
-#: static/themes/modern/js/player_ui.js:415 templates/macros.html:156
-#: templates/macros.html:157
+#: static/themes/modern/js/player_ui.js:415 templates/macros.html:157
+#: templates/macros.html:158
 msgid "Mute"
 msgstr "ミュート"
 
-#: templates/macros.html:285 templates/macros.html:286
+#: templates/macros.html:286 templates/macros.html:287
 msgid "Settings"
 msgstr "設定"
 
-#: static/themes/modern/js/player_ui.js:1211 templates/macros.html:305
-#: templates/macros.html:306
+#: static/themes/modern/js/player_ui.js:1211 templates/macros.html:306
+#: templates/macros.html:307
 msgid "Picture-in-Picture"
 msgstr "ピクチャーインピクチャー"
 
-#: static/themes/modern/js/player_ui.js:1237 templates/macros.html:322
-#: templates/macros.html:323
+#: static/themes/modern/js/player_ui.js:1237 templates/macros.html:323
+#: templates/macros.html:324
 msgid "Theater mode"
 msgstr "シアターモード"
 
-#: static/themes/modern/js/player_ui.js:1181 templates/macros.html:351
-#: templates/macros.html:352
+#: static/themes/modern/js/player_ui.js:1181 templates/macros.html:352
+#: templates/macros.html:353
 msgid "Fullscreen"
 msgstr "全画面"
 
@@ -1055,7 +1055,9 @@ msgstr "全画面"
 msgid "Replay"
 msgstr "もう一度再生"
 
+#: static/themes/modern/js/live_chat.js:22
 #: static/themes/modern/js/player_ui.js:390
+#: templates/themes/modern/video.html:262
 msgid "Pause"
 msgstr "一時停止"
 
@@ -1093,13 +1095,13 @@ msgstr "大"
 msgid "Medium"
 msgstr "中"
 
-#: templates/macros.html:273 templates/macros.html:274
+#: templates/macros.html:274 templates/macros.html:275
 msgid "Captions"
 msgstr "\\\"字幕\\\""
 
 #: static/themes/modern/js/download.js:150
 #: static/themes/modern/js/download.js:233
-#: static/themes/modern/js/download.js:889
+#: static/themes/modern/js/download.js:903
 msgid "Video"
 msgstr "映像"
 
@@ -1113,15 +1115,15 @@ msgstr "サイズ不明"
 msgid "Start download"
 msgstr "ダウンロード開始"
 
-#: static/themes/modern/js/download.js:446
+#: static/themes/modern/js/download.js:452
 msgid "Prepare"
 msgstr "準備"
 
-#: static/themes/modern/js/download.js:446
+#: static/themes/modern/js/download.js:452
 msgid "Finalize"
 msgstr "仕上げ"
 
-#: static/themes/modern/js/download.js:472
+#: static/themes/modern/js/download.js:478
 msgid "Back"
 msgstr "戻る"
 
@@ -1129,56 +1131,56 @@ msgstr "戻る"
 msgid "No downloadable formats available"
 msgstr "ダウンロード可能な形式がありません"
 
-#: static/themes/modern/js/download.js:1046
+#: static/themes/modern/js/download.js:1094
 msgid "Resolving stream info..."
 msgstr "ストリーム情報を取得中..."
 
-#: static/themes/modern/js/download.js:1055
-#: static/themes/modern/js/download.js:1058
+#: static/themes/modern/js/download.js:1103
+#: static/themes/modern/js/download.js:1106
 msgid "Downloading..."
 msgstr "ダウンロード中..."
 
-#: static/themes/modern/js/download.js:1065
+#: static/themes/modern/js/download.js:1113
 msgid "Remuxing audio, please wait..."
 msgstr "音声を再多重化しています。しばらくお待ちください..."
 
-#: static/themes/modern/js/download.js:1111
-#: static/themes/modern/js/download.js:1328
+#: static/themes/modern/js/download.js:1181
+#: static/themes/modern/js/download.js:1416
 #, python-format
 msgid "Selected: %(format)s"
 msgstr "選択中: %(format)s"
 
 #: static/themes/modern/js/download.js:374
-#: static/themes/modern/js/download.js:803
+#: static/themes/modern/js/download.js:817
 msgid "Video track"
 msgstr "映像トラック"
 
 #: static/themes/modern/js/download.js:379
-#: static/themes/modern/js/download.js:804
+#: static/themes/modern/js/download.js:818
 msgid "Audio track"
 msgstr "音声トラック"
 
-#: static/themes/modern/js/download.js:840
+#: static/themes/modern/js/download.js:854
 msgid "No video (audio only)"
 msgstr "映像なし（音声のみ）"
 
-#: static/themes/modern/js/download.js:864
+#: static/themes/modern/js/download.js:878
 msgid "No audio (video only)"
 msgstr "音声なし（映像のみ）"
 
-#: static/themes/modern/js/download.js:649
+#: static/themes/modern/js/download.js:663
 msgid "Select at least a video or audio track"
 msgstr "映像または音声トラックを少なくとも1つ選択してください"
 
-#: static/themes/modern/js/download.js:671
+#: static/themes/modern/js/download.js:685
 msgid "Audio only"
 msgstr "音声のみ"
 
-#: static/themes/modern/js/download.js:680
+#: static/themes/modern/js/download.js:694
 msgid "Video only (silent)"
 msgstr "映像のみ（無音）"
 
-#: static/themes/modern/js/download.js:1067
+#: static/themes/modern/js/download.js:1115
 msgid "Remuxing video, please wait..."
 msgstr "映像を再多重化しています。しばらくお待ちください..."
 
@@ -1220,20 +1222,82 @@ msgstr "自動（デフォルト: %(backend)s）"
 msgid "Use video title as filename"
 msgstr "動画タイトルをファイル名にする"
 
-#: static/themes/modern/js/player.js:783
+#: static/themes/modern/js/player.js:790
 msgid "Retry"
 msgstr "再試行"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
+msgstr ""
+
+#: templates/themes/modern/video.html:274
+msgid "Live chat messages"
+msgstr ""
+
+#: static/themes/modern/js/comments.js:221
+#, python-format
+msgid "Loaded %(count)s more replies"
+msgstr ""
+
+#: static/themes/modern/js/comments.js:303
+#, python-format
+msgid "Loaded %(count)s more comments"
+msgstr ""
+
+#: static/themes/modern/js/comments.js:397
+#, python-format
+msgid "Comment image %(current)s of %(total)s"
+msgstr ""
+
+#: static/themes/modern/js/comments.js:401
+msgid "Comment image"
+msgstr ""
+
+#: static/themes/modern/js/comments.js:408
+#, python-format
+msgid "Image %(current)s of %(total)s"
+msgstr ""
+
+#: static/themes/modern/js/convert.js:165
+#, python-format
+msgid "Resolved %(type)s link"
+msgstr ""
+
+#: static/themes/modern/js/convert.js:166
+msgid "Link resolved"
+msgstr ""
+
+#: static/themes/modern/js/download.js:443
+msgid "Download progress"
+msgstr ""
+
+#: static/themes/modern/js/download.js:1026
+msgid "In progress"
+msgstr ""
+
+#: static/themes/modern/js/download.js:1150
+#, python-format
+msgid "Downloading %(percent)s%"
+msgstr ""
+
+#: static/themes/modern/js/live_chat.js:22
+msgid "Resume"
+msgstr ""
+
+#: static/themes/modern/js/live_chat.js:29
+msgid "Live chat paused"
+msgstr ""
+
+#: static/themes/modern/js/live_chat.js:29
+msgid "Live chat resumed"
 msgstr ""
 
 #~ msgid "Personalization settings"

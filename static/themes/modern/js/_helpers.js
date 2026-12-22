@@ -267,6 +267,56 @@ window.helpers = window.helpers || {
       },
     };
   })(),
+
+  _announceTimers: {},
+  _announceLastTimes: {},
+  announce: function (message, politeness, options) {
+    if (message === null || message === undefined) return;
+    var text = String(message).trim();
+    if (!text) return;
+
+    var level = politeness === "assertive" ? "assertive" : "polite";
+    var throttleMs = 0;
+    var throttleKey = level;
+    if (typeof options === "number") {
+      throttleMs = options;
+    } else if (options && typeof options === "object") {
+      if (typeof options.throttleMs === "number") throttleMs = options.throttleMs;
+      if (options.key) throttleKey = String(options.key);
+    }
+
+    if (throttleMs > 0) {
+      var now = Date.now();
+      var last = this._announceLastTimes[throttleKey] || 0;
+      if (now - last < throttleMs) return;
+      this._announceLastTimes[throttleKey] = now;
+    }
+
+    var regionId = level === "assertive" ? "live-announcer-assertive" : "live-announcer-polite";
+    var region = document.getElementById(regionId);
+    if (!region) {
+      if (!document.body) return;
+      region = document.createElement("div");
+      region.id = regionId;
+      region.className = "sr-only";
+      region.setAttribute("role", level === "assertive" ? "alert" : "status");
+      region.setAttribute("aria-live", level);
+      region.setAttribute("aria-atomic", "true");
+      document.body.appendChild(region);
+    }
+
+    if (this._announceTimers[regionId]) {
+      clearTimeout(this._announceTimers[regionId]);
+      this._announceTimers[regionId] = null;
+    }
+
+    region.textContent = "";
+    var self = this;
+    this._announceTimers[regionId] = setTimeout(function () {
+      region.textContent = text;
+      self._announceTimers[regionId] = null;
+    }, 50);
+  },
 };
 
 // Minimal gettext-style lookup against the server-injected catalog
