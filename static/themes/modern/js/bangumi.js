@@ -10,13 +10,6 @@
         window.location.href = url.toString();
       });
     });
-    document.querySelectorAll(".bangumi-page").forEach(function (el) {
-      el.addEventListener("click", function () {
-        var url = new URL(window.location.href);
-        url.searchParams.set(el.dataset.key, el.dataset.value);
-        window.location.href = url.toString();
-      });
-    });
   }
 
   function initBangumiNyaa() {

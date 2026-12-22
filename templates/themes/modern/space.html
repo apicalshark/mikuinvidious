@@ -1,5 +1,5 @@
 {% extends "themes/modern/base.html" %}
-{% from 'themes/modern/components/m3_components.html' import m3_card with context %}
+{% from 'themes/modern/components/m3_components.html' import m3_card, m3_pagination with context %}
 {% from 'themes/modern/components/user_meta.html' import avatar_with_pendant, level_badge %}
 
 {% block head %}
@@ -151,18 +151,7 @@
 
     <!-- Pagination -->
     {% set q_suffix = '&q=' ~ (search_query|default('')|urlencode) if search_query|default('') else '' %}
-    <div class="mt-10 flex items-center justify-center gap-4">
-        {% if uvids["page"]["pn"] > 1 %}
-            <a href="/space/{{ uinfo['mid'] }}?i={{ uvids['page']['pn']-1 }}{{ q_suffix }}"
-               class="px-5 py-2.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors flex items-center gap-2 text-sm font-medium">
-                <i class="icon ion-ios-arrow-back"></i> {{ _("Previous page") }}
-            </a>
-        {% endif %}
-        {% if uvids["page"]["pn"] * uvids["page"]["ps"] < uvids["page"]["count"] %}
-            <a href="/space/{{ uinfo['mid'] }}?i={{ uvids['page']['pn']+1 }}{{ q_suffix }}"
-               class="px-5 py-2.5 rounded-full bg-primary text-on-primary hover:bg-primary/90 transition-colors flex items-center gap-2 text-sm font-medium shadow-xs">
-                {{ _("Next page") }} <i class="icon ion-ios-arrow-forward"></i>
-            </a>
-        {% endif %}
-    </div>
+    {% set prev_url = ('/space/' ~ uinfo['mid'] ~ '?i=' ~ (uvids['page']['pn'] - 1) ~ q_suffix) if uvids['page']['pn'] > 1 else '' %}
+    {% set next_url = ('/space/' ~ uinfo['mid'] ~ '?i=' ~ (uvids['page']['pn'] + 1) ~ q_suffix) if uvids['page']['pn'] * uvids['page']['ps'] < uvids['page']['count'] else '' %}
+    {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
 {% endblock %}

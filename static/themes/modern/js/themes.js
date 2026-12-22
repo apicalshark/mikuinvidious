@@ -197,7 +197,14 @@ function initPreferences() {
     };
 
     convertNode(document.body);
-    document.documentElement.lang = "zh-Hant";
+    const currentLang = (
+      document.documentElement.lang ||
+      (window.I18N && window.I18N.locale) ||
+      ""
+    ).trim();
+    if (/^zh(?:-|$)/i.test(currentLang)) {
+      document.documentElement.lang = "zh-Hant";
+    }
 
     // Observe dynamic changes
     const observer = new MutationObserver(function (mutations) {

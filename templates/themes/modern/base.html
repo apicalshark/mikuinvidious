@@ -159,6 +159,10 @@
         <script nonce="{{ csp_nonce }}">window.I18N={locale:"{{ locale }}",msgs:{{ i18n_catalog | tojson }}};</script>
     </head>
     <body class="min-h-screen bg-background text-on-background font-sans transition-colors duration-200">
+        <a href="#contents"
+           class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-60 focus:px-4 focus:py-2.5 focus:rounded-full focus:bg-primary focus:text-on-primary focus:font-medium focus:text-sm focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-outline focus:ring-offset-2">
+            {{ _("Skip to main content") }}
+        </a>
         <!-- Sticky M3 Top App Bar with Glassmorphism -->
         <header class="sticky top-0 z-50 w-full backdrop-blur-xl bg-background/65 transition-colors duration-200 border-b border-outline-variant/15">
             <div class="mx-auto w-full max-w-[1750px] px-4 md:px-6 py-2.5 flex flex-col md:flex-row items-center justify-between gap-2 md:gap-4">
@@ -168,7 +172,8 @@
                        class="text-2xl font-bold index-link tracking-tight shrink-0 text-primary hover:opacity-90 transition-opacity">MikuInvidious</a>
 
                     <!-- Mobile Action Buttons (Visible only on mobile) -->
-                    <div class="flex items-center gap-0.5 md:hidden">
+                    <nav aria-label="{{ _('Mobile navigation') }}"
+                         class="flex items-center gap-0.5 md:hidden">
                         <button id="mobile_search_btn"
                                 class="md3-icon-button"
                                 title="{{ _('Search') }}">
@@ -204,7 +209,7 @@
                            class="md3-icon-button">
                             <i class="icon ion-ios-cog"></i>
                         </a>
-                    </div>
+                    </nav>
                 </div>
 
                 <!-- Search Bar Container (Hidden on mobile by default, flex on desktop) -->
@@ -230,7 +235,8 @@
                 </div>
 
                 <!-- Desktop Action Buttons Row -->
-                <div class="hidden md:flex items-center gap-1 md:gap-2 user-field shrink-0">
+                <nav aria-label="{{ _('Primary navigation') }}"
+                     class="hidden md:flex items-center gap-1 md:gap-2 user-field shrink-0">
                     <a title="{{ _('Bangumi') }}" href="/bangumi" class="md3-icon-button">
                         <i class="icon ion-ios-film"></i>
                     </a>
@@ -263,7 +269,7 @@
                        class="md3-icon-button">
                         <i class="icon ion-ios-cog"></i>
                     </a>
-                </div>
+                </nav>
 
                 <!-- Native HTML Popover Language Menu -->
                 <div id="lang_menu"
@@ -281,9 +287,11 @@
             </div>
         </header>
         <div class="mx-auto w-full max-w-[1750px] px-4 md:px-6 py-4 md:py-8 grow flex flex-col">
-            <div id="contents" class="grow">
+            <main id="contents"
+                  tabindex="-1"
+                  class="grow scroll-mt-20 focus:outline-none">
                 {% block content %}{% endblock %}
-            </div>
+            </main>
             <footer class="mt-20 pt-10 pb-10 text-sm text-on-surface-variant/80">
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-8 text-center md:text-left">
                     <div class="flex flex-col gap-4">

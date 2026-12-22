@@ -180,3 +180,24 @@
         </div>
     </form>
 {% endmacro %}
+
+{# --- M3 Pagination Macro --- #}
+{% macro m3_pagination(prev_url='', next_url='', aria_label='', cls='') %}
+    {% if prev_url or next_url %}
+        <nav aria-label="{{ aria_label or _('Pagination') }}"
+             class="mt-10 flex items-center justify-center gap-4 {{ cls }}">
+            {% if prev_url %}
+                <a href="{{ prev_url }}"
+                   class="md3-button md3-button-tonal rounded-full!">
+                    <i class="icon ion-ios-arrow-back" aria-hidden="true"></i> {{ _("Previous page") }}
+                </a>
+            {% endif %}
+            {% if next_url %}
+                <a href="{{ next_url }}"
+                   class="md3-button md3-button-filled rounded-full!">
+                    {{ _("Next page") }} <i class="icon ion-ios-arrow-forward" aria-hidden="true"></i>
+                </a>
+            {% endif %}
+        </nav>
+    {% endif %}
+{% endmacro %}

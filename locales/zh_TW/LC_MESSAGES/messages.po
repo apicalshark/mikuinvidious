@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_TW\n"
@@ -212,92 +212,83 @@ msgstr "直播"
 msgid "Toggle danmaku"
 msgstr "切換彈幕"
 
-#: templates/themes/modern/author.html:35 templates/themes/modern/space.html:56
+#: templates/themes/modern/author.html:36 templates/themes/modern/space.html:56
 msgid "This user has no bio yet."
 msgstr "這個人很懶，什麼都沒有寫。"
 
-#: templates/themes/modern/author.html:43 templates/themes/modern/space.html:64
+#: templates/themes/modern/author.html:44 templates/themes/modern/space.html:64
 msgid "Bilibili Space"
 msgstr "嗶哩嗶哩空間"
 
-#: templates/themes/modern/author.html:48
-#: templates/themes/modern/search.html:15
-#: templates/themes/modern/search_article.html:12
-#: templates/themes/modern/search_user.html:12
+#: templates/themes/modern/author.html:49
+#: templates/themes/modern/search.html:18
+#: templates/themes/modern/search_article.html:16
+#: templates/themes/modern/search_user.html:16
 #: templates/themes/modern/space.html:83
 msgid "Videos"
 msgstr "影片"
 
-#: templates/themes/modern/author.html:55 templates/themes/modern/read.html:14
-#: templates/themes/modern/search.html:19
-#: templates/themes/modern/search_article.html:16
-#: templates/themes/modern/search_user.html:16
+#: templates/themes/modern/author.html:56 templates/themes/modern/read.html:14
+#: templates/themes/modern/search.html:22
+#: templates/themes/modern/search_article.html:20
+#: templates/themes/modern/search_user.html:20
 #: templates/themes/modern/space.html:69
 msgid "Articles"
 msgstr "專欄"
 
-#: templates/themes/modern/author.html:91 templates/themes/modern/read.html:75
+#: templates/themes/modern/author.html:92 templates/themes/modern/read.html:75
 msgid "Read on Bilibili"
 msgstr "在嗶哩嗶哩上閱讀"
 
-#: templates/themes/modern/author.html:100
-#: templates/themes/modern/search_article.html:73
+#: templates/themes/modern/author.html:101
+#: templates/themes/modern/search_article.html:77
 msgid "reads"
 msgstr "次閱讀"
 
 #: static/themes/modern/js/comments.js:317
-#: templates/themes/modern/author.html:112
-#: templates/themes/modern/bangumi_index.html:101
-#: templates/themes/modern/search.html:67
-#: templates/themes/modern/search_article.html:85
-#: templates/themes/modern/search_user.html:58
-#: templates/themes/modern/space.html:158
+#: templates/themes/modern/components/m3_components.html:192
 msgid "Previous page"
 msgstr "上一頁"
 
 #: static/themes/modern/js/comments.js:324
-#: templates/themes/modern/author.html:118
-#: templates/themes/modern/bangumi_index.html:108
-#: templates/themes/modern/search.html:73
-#: templates/themes/modern/search_article.html:91
-#: templates/themes/modern/search_user.html:64
-#: templates/themes/modern/space.html:164
+#: templates/themes/modern/components/m3_components.html:198
 msgid "Next page"
 msgstr "下一頁"
 
-#: templates/themes/modern/author.html:124
+#: templates/themes/modern/author.html:114
 msgid "This user has no articles yet."
 msgstr "這個使用者還沒有專欄。"
 
-#: templates/themes/modern/bangumi_index.html:3
+#: templates/themes/modern/bangumi_index.html:4
+#: templates/themes/modern/bangumi_index.html:7
 msgid "Bangumi index"
 msgstr "番劇索引"
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "Anime"
 msgstr "番劇"
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "Chinese Original"
 msgstr "國創"
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "Movies"
 msgstr "電影"
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "TV Series"
 msgstr "電視劇"
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "Variety"
 msgstr "綜藝"
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "Documentary"
 msgstr "紀錄片"
 
-#: templates/themes/modern/bangumi_index.html:40
+#: templates/themes/modern/bangumi_index.html:42
 msgid "Sort"
 msgstr "排序"
 
@@ -325,71 +316,71 @@ msgstr "第"
 msgid "Searching Nyaa..."
 msgstr "正在從 Nyaa 搜尋資源..."
 
-#: static/themes/modern/js/bangumi.js:27
+#: static/themes/modern/js/bangumi.js:20
 msgid "Nyaa Magnet Resources"
 msgstr "Nyaa 磁力資源"
 
-#: static/themes/modern/js/bangumi.js:38 static/themes/modern/js/bangumi.js:133
+#: static/themes/modern/js/bangumi.js:31 static/themes/modern/js/bangumi.js:126
 msgid "Failed to load Nyaa resources"
 msgstr "無法載入 Nyaa 資源"
 
-#: templates/themes/modern/base.html:177 templates/themes/modern/base.html:234
+#: templates/themes/modern/base.html:182 templates/themes/modern/base.html:240
 msgid "Bangumi"
 msgstr "番劇"
 
-#: templates/themes/modern/base.html:182 templates/themes/modern/base.html:239
+#: templates/themes/modern/base.html:187 templates/themes/modern/base.html:245
 msgid "Toggle theme"
 msgstr "切換主題"
 
-#: templates/themes/modern/base.html:187 templates/themes/modern/base.html:245
+#: templates/themes/modern/base.html:192 templates/themes/modern/base.html:251
 msgid "Language"
 msgstr "語言"
 
-#: templates/themes/modern/base.html:202 templates/themes/modern/base.html:261
+#: templates/themes/modern/base.html:207 templates/themes/modern/base.html:267
 #: templates/themes/modern/pref.html:2 templates/themes/modern/pref.html:11
 msgid "Preferences"
 msgstr "偏好設定"
 
-#: templates/themes/modern/base.html:225
+#: templates/themes/modern/base.html:230
 #: templates/themes/modern/components/m3_components.html:177
 msgid "Search for something?"
 msgstr "想要搜尋點什麼？"
 
-#: templates/themes/modern/base.html:294
+#: templates/themes/modern/base.html:302
 msgid "Original source code"
 msgstr "原始專案程式碼"
 
-#: templates/themes/modern/base.html:296
+#: templates/themes/modern/base.html:304
 msgid "Modified source code"
 msgstr "修改後的程式碼"
 
-#: templates/themes/modern/base.html:299
-#: templates/themes/modern/licenses.html:14
+#: templates/themes/modern/base.html:307
+#: templates/themes/modern/licenses.html:15
 msgid "Source code"
 msgstr "程式碼"
 
-#: templates/themes/modern/base.html:305
+#: templates/themes/modern/base.html:313
 msgid "Documentation"
 msgstr "文件"
 
-#: templates/themes/modern/base.html:310
+#: templates/themes/modern/base.html:318
 msgid "Link converter"
 msgstr "連結轉換器"
 
-#: templates/themes/modern/base.html:316
+#: templates/themes/modern/base.html:324
 msgid "Proudly released under AGPLv3"
 msgstr "以 AGPLv3 釋出為榮"
 
-#: templates/themes/modern/base.html:322
+#: templates/themes/modern/base.html:330
 msgid "View JavaScript licenses"
 msgstr "檢視 JavaScript 授權"
 
-#: templates/themes/modern/base.html:328 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:336 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "隱私權政策"
 
-#: templates/themes/modern/base.html:336
+#: templates/themes/modern/base.html:344
 msgid "Donate"
 msgstr "贊助"
 
@@ -472,14 +463,13 @@ msgid ""
 "the source code link below."
 msgstr "請檢查您的請求。如果您認為這是網站問題，請聯繫管理員。如果您是管理員，請考慮透過下面的程式碼連結回報。"
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "返回首頁"
 
-#: templates/themes/modern/base.html:174 templates/themes/modern/home.html:5
-#: templates/themes/modern/search.html:5
-#: templates/themes/modern/search_article.html:3
-#: templates/themes/modern/search_user.html:3
+#: templates/themes/modern/base.html:179 templates/themes/modern/search.html:5
+#: templates/themes/modern/search_article.html:4
+#: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:97
 msgid "Search"
 msgstr "搜尋"
@@ -538,6 +528,7 @@ msgid "JavaScript Licenses"
 msgstr "JavaScript 授權資訊"
 
 #: templates/themes/modern/licenses.html:6
+#: templates/themes/modern/licenses.html:10
 msgid "JavaScript license information"
 msgstr "JavaScript 授權資訊"
 
@@ -547,11 +538,11 @@ msgid ""
 " listed below."
 msgstr "本站所使用的自由 JavaScript 軟體授權資訊如下。"
 
-#: templates/themes/modern/licenses.html:12
+#: templates/themes/modern/licenses.html:13
 msgid "Script file"
 msgstr "腳本檔案"
 
-#: templates/themes/modern/licenses.html:13
+#: templates/themes/modern/licenses.html:14
 msgid "License"
 msgstr "授權"
 
@@ -601,92 +592,92 @@ msgstr "始終播放最高可用畫質，而非自動切換畫質"
 msgid "Illustrations"
 msgstr "圖片"
 
-#: templates/themes/modern/search.html:13
-#: templates/themes/modern/search_article.html:10
-#: templates/themes/modern/search_user.html:10
+#: templates/themes/modern/search.html:16
+#: templates/themes/modern/search_article.html:14
+#: templates/themes/modern/search_user.html:14
 msgid "Search category:"
 msgstr "搜尋類別："
 
-#: templates/themes/modern/search.html:17
-#: templates/themes/modern/search_article.html:14
-#: templates/themes/modern/search_user.html:14
+#: templates/themes/modern/search.html:20
+#: templates/themes/modern/search_article.html:18
+#: templates/themes/modern/search_user.html:18
 msgid "Live"
 msgstr "直播"
 
-#: templates/themes/modern/search.html:21
-#: templates/themes/modern/search_article.html:18
-#: templates/themes/modern/search_user.html:18
+#: templates/themes/modern/search.html:24
+#: templates/themes/modern/search_article.html:22
+#: templates/themes/modern/search_user.html:22
 msgid "Creators"
 msgstr "UP主"
 
-#: templates/themes/modern/search.html:25
-#: templates/themes/modern/search_article.html:22
-#: templates/themes/modern/search_user.html:22
+#: templates/themes/modern/search.html:28
+#: templates/themes/modern/search_article.html:26
+#: templates/themes/modern/search_user.html:26
 msgid "Sort by:"
 msgstr "排序方式："
 
-#: templates/themes/modern/search.html:26
-#: templates/themes/modern/search_article.html:23
+#: templates/themes/modern/search.html:29
+#: templates/themes/modern/search_article.html:27
 msgid "Comprehensive"
 msgstr "綜合排序"
 
-#: templates/themes/modern/search.html:26
-#: templates/themes/modern/search_article.html:23
+#: templates/themes/modern/search.html:29
+#: templates/themes/modern/search_article.html:27
 msgid "Most clicks"
 msgstr "最多點閱"
 
 #: templates/themes/modern/components/meta_part.html:21
-#: templates/themes/modern/search.html:26
-#: templates/themes/modern/search_article.html:23
+#: templates/themes/modern/search.html:29
+#: templates/themes/modern/search_article.html:27
 msgid "Newest"
 msgstr "最新發布"
 
-#: templates/themes/modern/search.html:26
+#: templates/themes/modern/search.html:29
 msgid "Most danmaku"
 msgstr "最多彈幕"
 
-#: templates/themes/modern/search.html:26
+#: templates/themes/modern/search.html:29
 msgid "Most favorites"
 msgstr "最多收藏"
 
-#: templates/themes/modern/search.html:26
-#: templates/themes/modern/search_article.html:23
+#: templates/themes/modern/search.html:29
+#: templates/themes/modern/search_article.html:27
 msgid "Most comments"
 msgstr "最多留言"
 
-#: templates/themes/modern/search.html:40
+#: templates/themes/modern/search.html:43
 #: templates/themes/modern/space.html:144
 msgid "No results found"
 msgstr "找不到相關內容"
 
-#: templates/themes/modern/search.html:41
-#: templates/themes/modern/search_article.html:36
-#: templates/themes/modern/search_user.html:36
+#: templates/themes/modern/search.html:44
+#: templates/themes/modern/search_article.html:40
+#: templates/themes/modern/search_user.html:40
 msgid "Try another keyword?"
 msgstr "換個關鍵字試試？"
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/search.html:51
+#: templates/themes/modern/search.html:54
 msgid "watching"
 msgstr "人觀看"
 
-#: templates/themes/modern/search_article.html:23
+#: templates/themes/modern/search_article.html:27
 msgid "Most likes"
 msgstr "最多按讚"
 
-#: templates/themes/modern/search_article.html:35
+#: templates/themes/modern/search_article.html:39
 msgid "No articles found"
 msgstr "找不到相關專欄"
 
-#: templates/themes/modern/search_user.html:23
+#: templates/themes/modern/search_user.html:27
 msgid "Most fans"
 msgstr "最多粉絲"
 
-#: templates/themes/modern/search_user.html:23
+#: templates/themes/modern/search_user.html:27
 msgid "Highest level"
 msgstr "最高等級"
 
-#: templates/themes/modern/search_user.html:35
+#: templates/themes/modern/search_user.html:39
 msgid "No users found"
 msgstr "找不到相關使用者"
 
@@ -958,15 +949,15 @@ msgstr "播放速度"
 
 #: static/themes/modern/js/player_ui.js:581
 #: static/themes/modern/js/player_ui.js:1752
-#: static/themes/modern/js/themes.js:219 static/themes/modern/js/themes.js:231
-#: static/themes/modern/js/themes.js:247 static/themes/modern/js/themes.js:257
+#: static/themes/modern/js/themes.js:226 static/themes/modern/js/themes.js:238
+#: static/themes/modern/js/themes.js:254 static/themes/modern/js/themes.js:264
 msgid "On"
 msgstr "已開啟"
 
 #: static/themes/modern/js/player_ui.js:581
 #: static/themes/modern/js/player_ui.js:1752
-#: static/themes/modern/js/themes.js:222 static/themes/modern/js/themes.js:234
-#: static/themes/modern/js/themes.js:244 static/themes/modern/js/themes.js:260
+#: static/themes/modern/js/themes.js:229 static/themes/modern/js/themes.js:241
+#: static/themes/modern/js/themes.js:251 static/themes/modern/js/themes.js:267
 #: templates/macros.html:276
 msgid "Off"
 msgstr "已關閉"
@@ -1224,17 +1215,43 @@ msgstr "使用影片標題作為檔名"
 msgid "Retry"
 msgstr "重試"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr "Bilibili 內容翻譯語系"
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr "關閉（原文）"
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "向 Bilibili 請求影片標題、簡介與分集翻譯"
+
+#: templates/themes/modern/base.html:164
+msgid "Skip to main content"
+msgstr "跳轉到主要內容"
+
+#: templates/themes/modern/base.html:175
+msgid "Mobile navigation"
+msgstr "行動版導覽"
+
+#: templates/themes/modern/base.html:238
+msgid "Primary navigation"
+msgstr "主導覽"
+
+#: templates/themes/modern/home.html:5
+msgid "Home"
+msgstr "首頁"
+
+#: templates/themes/modern/search.html:11
+#: templates/themes/modern/search_article.html:9
+#: templates/themes/modern/search_user.html:9
+msgid "Search results"
+msgstr "搜尋結果"
+
+#: templates/themes/modern/components/m3_components.html:187
+msgid "Pagination"
+msgstr "分頁"
 
 #~ msgid "Personalization settings"
 #~ msgstr "個性化設置"

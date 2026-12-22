@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -221,8 +221,8 @@ msgstr ""
 
 #: static/themes/modern/js/player_ui.js:581
 #: static/themes/modern/js/player_ui.js:1752
-#: static/themes/modern/js/themes.js:222 static/themes/modern/js/themes.js:234
-#: static/themes/modern/js/themes.js:244 static/themes/modern/js/themes.js:260
+#: static/themes/modern/js/themes.js:229 static/themes/modern/js/themes.js:241
+#: static/themes/modern/js/themes.js:251 static/themes/modern/js/themes.js:267
 #: templates/macros.html:276
 msgid "Off"
 msgstr ""
@@ -254,92 +254,73 @@ msgstr ""
 msgid "Browser blocked autoplay"
 msgstr ""
 
-#: templates/themes/modern/author.html:35 templates/themes/modern/space.html:56
+#: templates/themes/modern/author.html:36 templates/themes/modern/space.html:56
 msgid "This user has no bio yet."
 msgstr ""
 
-#: templates/themes/modern/author.html:43 templates/themes/modern/space.html:64
+#: templates/themes/modern/author.html:44 templates/themes/modern/space.html:64
 msgid "Bilibili Space"
 msgstr ""
 
-#: templates/themes/modern/author.html:48
-#: templates/themes/modern/search.html:15
-#: templates/themes/modern/search_article.html:12
-#: templates/themes/modern/search_user.html:12
+#: templates/themes/modern/author.html:49
+#: templates/themes/modern/search.html:18
+#: templates/themes/modern/search_article.html:16
+#: templates/themes/modern/search_user.html:16
 #: templates/themes/modern/space.html:83
 msgid "Videos"
 msgstr ""
 
-#: templates/themes/modern/author.html:55 templates/themes/modern/read.html:14
-#: templates/themes/modern/search.html:19
-#: templates/themes/modern/search_article.html:16
-#: templates/themes/modern/search_user.html:16
+#: templates/themes/modern/author.html:56 templates/themes/modern/read.html:14
+#: templates/themes/modern/search.html:22
+#: templates/themes/modern/search_article.html:20
+#: templates/themes/modern/search_user.html:20
 #: templates/themes/modern/space.html:69
 msgid "Articles"
 msgstr ""
 
-#: templates/themes/modern/author.html:91 templates/themes/modern/read.html:75
+#: templates/themes/modern/author.html:92 templates/themes/modern/read.html:75
 msgid "Read on Bilibili"
 msgstr ""
 
-#: templates/themes/modern/author.html:100
-#: templates/themes/modern/search_article.html:73
+#: templates/themes/modern/author.html:101
+#: templates/themes/modern/search_article.html:77
 msgid "reads"
 msgstr ""
 
-#: static/themes/modern/js/comments.js:317
-#: templates/themes/modern/author.html:112
-#: templates/themes/modern/bangumi_index.html:101
-#: templates/themes/modern/search.html:67
-#: templates/themes/modern/search_article.html:85
-#: templates/themes/modern/search_user.html:58
-#: templates/themes/modern/space.html:158
-msgid "Previous page"
-msgstr ""
-
-#: static/themes/modern/js/comments.js:324
-#: templates/themes/modern/author.html:118
-#: templates/themes/modern/bangumi_index.html:108
-#: templates/themes/modern/search.html:73
-#: templates/themes/modern/search_article.html:91
-#: templates/themes/modern/search_user.html:64
-#: templates/themes/modern/space.html:164
-msgid "Next page"
-msgstr ""
-
-#: templates/themes/modern/author.html:124
+#: templates/themes/modern/author.html:114
 msgid "This user has no articles yet."
 msgstr ""
 
-#: templates/themes/modern/bangumi_index.html:3
+#: templates/themes/modern/bangumi_index.html:4
+#: templates/themes/modern/bangumi_index.html:7
 msgid "Bangumi index"
 msgstr ""
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "Anime"
 msgstr ""
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "Chinese Original"
 msgstr ""
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "Movies"
 msgstr ""
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "TV Series"
 msgstr ""
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "Variety"
 msgstr ""
 
-#: templates/themes/modern/bangumi_index.html:9
+#: templates/themes/modern/bangumi_index.html:11
 msgid "Documentary"
 msgstr ""
 
-#: templates/themes/modern/bangumi_index.html:40
+#: templates/themes/modern/bangumi_index.html:42
 msgid "Sort"
 msgstr ""
 
@@ -367,71 +348,82 @@ msgstr ""
 msgid "Searching Nyaa..."
 msgstr ""
 
-#: templates/themes/modern/base.html:174 templates/themes/modern/home.html:5
-#: templates/themes/modern/search.html:5
-#: templates/themes/modern/search_article.html:3
-#: templates/themes/modern/search_user.html:3
+#: templates/themes/modern/base.html:164
+msgid "Skip to main content"
+msgstr ""
+
+#: templates/themes/modern/base.html:175
+msgid "Mobile navigation"
+msgstr ""
+
+#: templates/themes/modern/base.html:179 templates/themes/modern/search.html:5
+#: templates/themes/modern/search_article.html:4
+#: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:97
 msgid "Search"
 msgstr ""
 
-#: templates/themes/modern/base.html:177 templates/themes/modern/base.html:234
+#: templates/themes/modern/base.html:182 templates/themes/modern/base.html:240
 msgid "Bangumi"
 msgstr ""
 
-#: templates/themes/modern/base.html:182 templates/themes/modern/base.html:239
+#: templates/themes/modern/base.html:187 templates/themes/modern/base.html:245
 msgid "Toggle theme"
 msgstr ""
 
-#: templates/themes/modern/base.html:187 templates/themes/modern/base.html:245
+#: templates/themes/modern/base.html:192 templates/themes/modern/base.html:251
 msgid "Language"
 msgstr ""
 
-#: templates/themes/modern/base.html:202 templates/themes/modern/base.html:261
+#: templates/themes/modern/base.html:207 templates/themes/modern/base.html:267
 #: templates/themes/modern/pref.html:2 templates/themes/modern/pref.html:11
 msgid "Preferences"
 msgstr ""
 
-#: templates/themes/modern/base.html:225
+#: templates/themes/modern/base.html:230
 #: templates/themes/modern/components/m3_components.html:177
 msgid "Search for something?"
 msgstr ""
 
-#: templates/themes/modern/base.html:294
+#: templates/themes/modern/base.html:238
+msgid "Primary navigation"
+msgstr ""
+
+#: templates/themes/modern/base.html:302
 msgid "Original source code"
 msgstr ""
 
-#: templates/themes/modern/base.html:296
+#: templates/themes/modern/base.html:304
 msgid "Modified source code"
 msgstr ""
 
-#: templates/themes/modern/base.html:299
-#: templates/themes/modern/licenses.html:14
+#: templates/themes/modern/base.html:307
+#: templates/themes/modern/licenses.html:15
 msgid "Source code"
 msgstr ""
 
-#: templates/themes/modern/base.html:305
+#: templates/themes/modern/base.html:313
 msgid "Documentation"
 msgstr ""
 
-#: templates/themes/modern/base.html:310
+#: templates/themes/modern/base.html:318
 msgid "Link converter"
 msgstr ""
 
-#: templates/themes/modern/base.html:316
+#: templates/themes/modern/base.html:324
 msgid "Proudly released under AGPLv3"
 msgstr ""
 
-#: templates/themes/modern/base.html:322
+#: templates/themes/modern/base.html:330
 msgid "View JavaScript licenses"
 msgstr ""
 
-#: templates/themes/modern/base.html:328 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:336 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr ""
 
-#: templates/themes/modern/base.html:336
+#: templates/themes/modern/base.html:344
 msgid "Donate"
 msgstr ""
 
@@ -502,8 +494,12 @@ msgid ""
 "the source code link below."
 msgstr ""
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
+msgstr ""
+
+#: templates/themes/modern/home.html:5
+msgid "Home"
 msgstr ""
 
 #: templates/themes/modern/home.html:12
@@ -545,6 +541,7 @@ msgid "JavaScript Licenses"
 msgstr ""
 
 #: templates/themes/modern/licenses.html:6
+#: templates/themes/modern/licenses.html:10
 msgid "JavaScript license information"
 msgstr ""
 
@@ -554,11 +551,11 @@ msgid ""
 " listed below."
 msgstr ""
 
-#: templates/themes/modern/licenses.html:12
+#: templates/themes/modern/licenses.html:13
 msgid "Script file"
 msgstr ""
 
-#: templates/themes/modern/licenses.html:13
+#: templates/themes/modern/licenses.html:14
 msgid "License"
 msgstr ""
 
@@ -645,15 +642,15 @@ msgstr ""
 msgid "Auto (default: %(backend)s)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr ""
 
@@ -661,92 +658,98 @@ msgstr ""
 msgid "Illustrations"
 msgstr ""
 
-#: templates/themes/modern/search.html:13
-#: templates/themes/modern/search_article.html:10
-#: templates/themes/modern/search_user.html:10
+#: templates/themes/modern/search.html:11
+#: templates/themes/modern/search_article.html:9
+#: templates/themes/modern/search_user.html:9
+msgid "Search results"
+msgstr ""
+
+#: templates/themes/modern/search.html:16
+#: templates/themes/modern/search_article.html:14
+#: templates/themes/modern/search_user.html:14
 msgid "Search category:"
 msgstr ""
 
-#: templates/themes/modern/search.html:17
-#: templates/themes/modern/search_article.html:14
-#: templates/themes/modern/search_user.html:14
+#: templates/themes/modern/search.html:20
+#: templates/themes/modern/search_article.html:18
+#: templates/themes/modern/search_user.html:18
 msgid "Live"
 msgstr ""
 
-#: templates/themes/modern/search.html:21
-#: templates/themes/modern/search_article.html:18
-#: templates/themes/modern/search_user.html:18
+#: templates/themes/modern/search.html:24
+#: templates/themes/modern/search_article.html:22
+#: templates/themes/modern/search_user.html:22
 msgid "Creators"
 msgstr ""
 
-#: templates/themes/modern/search.html:25
-#: templates/themes/modern/search_article.html:22
-#: templates/themes/modern/search_user.html:22
+#: templates/themes/modern/search.html:28
+#: templates/themes/modern/search_article.html:26
+#: templates/themes/modern/search_user.html:26
 msgid "Sort by:"
 msgstr ""
 
-#: templates/themes/modern/search.html:26
-#: templates/themes/modern/search_article.html:23
+#: templates/themes/modern/search.html:29
+#: templates/themes/modern/search_article.html:27
 msgid "Comprehensive"
 msgstr ""
 
-#: templates/themes/modern/search.html:26
-#: templates/themes/modern/search_article.html:23
+#: templates/themes/modern/search.html:29
+#: templates/themes/modern/search_article.html:27
 msgid "Most clicks"
 msgstr ""
 
 #: templates/themes/modern/components/meta_part.html:21
-#: templates/themes/modern/search.html:26
-#: templates/themes/modern/search_article.html:23
+#: templates/themes/modern/search.html:29
+#: templates/themes/modern/search_article.html:27
 msgid "Newest"
 msgstr ""
 
-#: templates/themes/modern/search.html:26
+#: templates/themes/modern/search.html:29
 msgid "Most danmaku"
 msgstr ""
 
-#: templates/themes/modern/search.html:26
+#: templates/themes/modern/search.html:29
 msgid "Most favorites"
 msgstr ""
 
-#: templates/themes/modern/search.html:26
-#: templates/themes/modern/search_article.html:23
+#: templates/themes/modern/search.html:29
+#: templates/themes/modern/search_article.html:27
 msgid "Most comments"
 msgstr ""
 
-#: templates/themes/modern/search.html:40
+#: templates/themes/modern/search.html:43
 #: templates/themes/modern/space.html:144
 msgid "No results found"
 msgstr ""
 
-#: templates/themes/modern/search.html:41
-#: templates/themes/modern/search_article.html:36
-#: templates/themes/modern/search_user.html:36
+#: templates/themes/modern/search.html:44
+#: templates/themes/modern/search_article.html:40
+#: templates/themes/modern/search_user.html:40
 msgid "Try another keyword?"
 msgstr ""
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/search.html:51
+#: templates/themes/modern/search.html:54
 msgid "watching"
 msgstr ""
 
-#: templates/themes/modern/search_article.html:23
+#: templates/themes/modern/search_article.html:27
 msgid "Most likes"
 msgstr ""
 
-#: templates/themes/modern/search_article.html:35
+#: templates/themes/modern/search_article.html:39
 msgid "No articles found"
 msgstr ""
 
-#: templates/themes/modern/search_user.html:23
+#: templates/themes/modern/search_user.html:27
 msgid "Most fans"
 msgstr ""
 
-#: templates/themes/modern/search_user.html:23
+#: templates/themes/modern/search_user.html:27
 msgid "Highest level"
 msgstr ""
 
-#: templates/themes/modern/search_user.html:35
+#: templates/themes/modern/search_user.html:39
 msgid "No users found"
 msgstr ""
 
@@ -896,6 +899,20 @@ msgstr[1] ""
 msgid "Open image %(index)s of %(total)s"
 msgstr ""
 
+#: templates/themes/modern/components/m3_components.html:187
+msgid "Pagination"
+msgstr ""
+
+#: static/themes/modern/js/comments.js:317
+#: templates/themes/modern/components/m3_components.html:192
+msgid "Previous page"
+msgstr ""
+
+#: static/themes/modern/js/comments.js:324
+#: templates/themes/modern/components/m3_components.html:198
+msgid "Next page"
+msgstr ""
+
 #: templates/themes/modern/components/meta_part.html:17
 msgid "Hot"
 msgstr ""
@@ -962,11 +979,11 @@ msgstr ""
 msgid "Pinned"
 msgstr ""
 
-#: static/themes/modern/js/bangumi.js:27
+#: static/themes/modern/js/bangumi.js:20
 msgid "Nyaa Magnet Resources"
 msgstr ""
 
-#: static/themes/modern/js/bangumi.js:38 static/themes/modern/js/bangumi.js:133
+#: static/themes/modern/js/bangumi.js:31 static/themes/modern/js/bangumi.js:126
 msgid "Failed to load Nyaa resources"
 msgstr ""
 
@@ -1196,8 +1213,8 @@ msgstr ""
 
 #: static/themes/modern/js/player_ui.js:581
 #: static/themes/modern/js/player_ui.js:1752
-#: static/themes/modern/js/themes.js:219 static/themes/modern/js/themes.js:231
-#: static/themes/modern/js/themes.js:247 static/themes/modern/js/themes.js:257
+#: static/themes/modern/js/themes.js:226 static/themes/modern/js/themes.js:238
+#: static/themes/modern/js/themes.js:254 static/themes/modern/js/themes.js:264
 msgid "On"
 msgstr ""
 
