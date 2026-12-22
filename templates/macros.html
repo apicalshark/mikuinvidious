@@ -255,6 +255,33 @@
                                     <line x1="7" y1="13" x2="13" y2="13" />
                                 </svg>
                             </button>
+                            <button type="button"
+                                    id="danmaku-settings-btn"
+                                    aria-label="{{ _('Danmaku settings') }}"
+                                    title="{{ _('Danmaku settings') }}"
+                                    aria-haspopup="dialog"
+                                    aria-expanded="false"
+                                    aria-controls="danmaku-popover"
+                                    class="miku-bar-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                <svg class="size-5"
+                                     viewBox="0 0 24 24"
+                                     fill="none"
+                                     stroke="currentColor"
+                                     stroke-width="2"
+                                     stroke-linecap="round"
+                                     stroke-linejoin="round"
+                                     aria-hidden="true">
+                                    <line x1="4" y1="21" x2="4" y2="14" />
+                                    <line x1="4" y1="10" x2="4" y2="3" />
+                                    <line x1="12" y1="21" x2="12" y2="12" />
+                                    <line x1="12" y1="8" x2="12" y2="3" />
+                                    <line x1="20" y1="21" x2="20" y2="16" />
+                                    <line x1="20" y1="12" x2="20" y2="3" />
+                                    <line x1="1" y1="14" x2="7" y2="14" />
+                                    <line x1="9" y1="8" x2="15" y2="8" />
+                                    <line x1="17" y1="16" x2="23" y2="16" />
+                                </svg>
+                            </button>
                         {% endif %}
                         {% if not is_live and subtitles %}
                             <div class="miku-bar-btn relative inline-flex size-10 shrink-0 items-center justify-center rounded-full before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 focus-within:ring-2 focus-within:ring-white">
@@ -384,6 +411,187 @@
                     </div>
                 </div>
             </div>
+            {% if not is_audio %}
+                <div id="danmaku-popover"
+                     inert
+                     role="dialog"
+                     aria-label="{{ _('Danmaku settings') }}"
+                     class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none origin-bottom-right z-35 w-80 max-w-[calc(100%-1rem)] rounded-2xl p-4 shadow-2xl ring-1 ring-white/10 bg-[rgb(24_24_24/0.94)] backdrop-blur-xl text-sm text-white overflow-y-auto custom-scrollbar">
+                    <div class="flex flex-col gap-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h2 class="text-sm font-semibold text-white">{{ _("Danmaku settings") }}</h2>
+                            <button type="button"
+                                    data-danmaku-reset
+                                    class="text-xs font-medium text-white/65 hover:text-white transition-colors outline-none rounded px-1.5 py-0.5 focus-visible:ring-2 focus-visible:ring-white/70">
+                                {{ _("Reset defaults") }}
+                            </button>
+                        </div>
+                        <div class="flex items-center justify-between gap-3 py-0.5">
+                            <div class="flex flex-col">
+                                <span class="text-xs font-medium text-white">{{ _("Show danmaku") }}</span>
+                                <span class="text-[11px] text-white/55">{{ _("Preference saved") }}</span>
+                            </div>
+                            <button type="button"
+                                    role="switch"
+                                    aria-checked="true"
+                                    aria-label="{{ _('Show danmaku') }}"
+                                    data-danmaku-enabled-switch
+                                    class="miku-dm-switch relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                <span class="miku-dm-switch-knob inline-block size-3.5 translate-x-1 rounded-full bg-white transition-transform"></span>
+                            </button>
+                        </div>
+                        <div class="flex flex-col gap-1.5">
+                            <div class="flex items-center justify-between text-xs">
+                                <label for="danmaku-opacity-slider"
+                                       class="font-medium text-white/70">{{ _("Opacity") }}</label>
+                                <span data-danmaku-opacity-value
+                                      class="font-medium text-white tabular-nums">100%</span>
+                            </div>
+                            <input id="danmaku-opacity-slider"
+                                   data-danmaku-opacity-slider
+                                   type="range"
+                                   min="25"
+                                   max="100"
+                                   step="1"
+                                   value="100"
+                                   aria-label="{{ _('Opacity') }}"
+                                   class="miku-dm-slider w-full" />
+                        </div>
+                        <div class="flex flex-col gap-1.5">
+                            <span class="text-xs font-medium text-white/70">{{ _("Display area") }}</span>
+                            <div class="grid grid-cols-4 gap-1 rounded-xl bg-black/45 p-1 ring-1 ring-white/10"
+                                 role="group"
+                                 aria-label="{{ _('Display area') }}">
+                                <button type="button"
+                                        data-danmaku-area="25"
+                                        aria-pressed="false"
+                                        class="miku-dm-seg rounded-lg py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Top 25%") }}
+                                </button>
+                                <button type="button"
+                                        data-danmaku-area="50"
+                                        aria-pressed="false"
+                                        class="miku-dm-seg rounded-lg py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Top 50%") }}
+                                </button>
+                                <button type="button"
+                                        data-danmaku-area="75"
+                                        aria-pressed="false"
+                                        class="miku-dm-seg rounded-lg py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Top 75%") }}
+                                </button>
+                                <button type="button"
+                                        data-danmaku-area="100"
+                                        aria-pressed="true"
+                                        class="miku-dm-seg rounded-lg py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Full") }}
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex flex-col gap-1.5">
+                            <span class="text-xs font-medium text-white/70">{{ _("Font size") }}</span>
+                            <div class="grid grid-cols-3 gap-1 rounded-xl bg-black/45 p-1 ring-1 ring-white/10"
+                                 role="group"
+                                 aria-label="{{ _('Font size') }}">
+                                <button type="button"
+                                        data-danmaku-size="0.8"
+                                        aria-pressed="true"
+                                        class="miku-dm-seg rounded-lg py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Small") }}
+                                </button>
+                                <button type="button"
+                                        data-danmaku-size="1"
+                                        aria-pressed="false"
+                                        class="miku-dm-seg rounded-lg py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Medium") }}
+                                </button>
+                                <button type="button"
+                                        data-danmaku-size="1.25"
+                                        aria-pressed="false"
+                                        class="miku-dm-seg rounded-lg py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Large") }}
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex flex-col gap-1.5">
+                            <span class="text-xs font-medium text-white/70">{{ _("Scroll speed") }}</span>
+                            <div class="grid grid-cols-3 gap-1 rounded-xl bg-black/45 p-1 ring-1 ring-white/10"
+                                 role="group"
+                                 aria-label="{{ _('Scroll speed') }}">
+                                <button type="button"
+                                        data-danmaku-speed="slow"
+                                        aria-pressed="false"
+                                        class="miku-dm-seg rounded-lg py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Slow") }}
+                                </button>
+                                <button type="button"
+                                        data-danmaku-speed="normal"
+                                        aria-pressed="true"
+                                        class="miku-dm-seg rounded-lg py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Normal") }}
+                                </button>
+                                <button type="button"
+                                        data-danmaku-speed="fast"
+                                        aria-pressed="false"
+                                        class="miku-dm-seg rounded-lg py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Fast") }}
+                                </button>
+                            </div>
+                        </div>
+                        <div class="border-t border-white/10"></div>
+                        <div class="flex flex-col gap-1.5">
+                            <span class="text-xs font-medium text-white/70">{{ _("Filter by type") }}</span>
+                            <div class="flex flex-wrap items-center gap-1.5"
+                                 role="group"
+                                 aria-label="{{ _('Filter by type') }}">
+                                <button type="button"
+                                        data-danmaku-type="scroll"
+                                        aria-pressed="true"
+                                        class="miku-dm-pill rounded-full border border-white/15 bg-white/8 px-2.5 py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Scroll") }}
+                                </button>
+                                <button type="button"
+                                        data-danmaku-type="top"
+                                        aria-pressed="true"
+                                        class="miku-dm-pill rounded-full border border-white/15 bg-white/8 px-2.5 py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Top") }}
+                                </button>
+                                <button type="button"
+                                        data-danmaku-type="bottom"
+                                        aria-pressed="true"
+                                        class="miku-dm-pill rounded-full border border-white/15 bg-white/8 px-2.5 py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Bottom") }}
+                                </button>
+                                <button type="button"
+                                        data-danmaku-type="colored"
+                                        aria-pressed="true"
+                                        class="miku-dm-pill rounded-full border border-white/15 bg-white/8 px-2.5 py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Colored") }}
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex flex-col gap-2">
+                            <label for="danmaku-keyword-input"
+                                   class="text-xs font-medium text-white/70">{{ _("Blocked keywords") }}</label>
+                            <div class="flex items-center gap-1.5">
+                                <input id="danmaku-keyword-input"
+                                       data-danmaku-keyword-input
+                                       type="text"
+                                       autocomplete="off"
+                                       placeholder="{{ _('Add keyword...') }}"
+                                       class="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/45 px-2.5 py-1.5 text-xs text-white placeholder:text-white/45 outline-none focus:border-white/45 focus:ring-1 focus:ring-white/45" />
+                                <button type="button"
+                                        data-danmaku-keyword-add
+                                        class="shrink-0 rounded-lg border border-white/15 bg-white/12 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    {{ _("Add") }}
+                                </button>
+                            </div>
+                            <div data-danmaku-keyword-chips
+                                 class="flex flex-wrap items-center gap-1.5"></div>
+                        </div>
+                    </div>
+                </div>
+            {% endif %}
             <div id="quality-menu"
                  inert
                  role="menu"
