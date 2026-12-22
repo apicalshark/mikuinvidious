@@ -6,6 +6,7 @@ import re
 import sys
 
 import pydantic_core
+from curl_cffi.requests import exceptions as curl_exceptions
 from quart import Response, g, request
 
 from miku.api import comment, user, video
@@ -29,6 +30,8 @@ from miku.state import (
 
 _background_tasks = set()
 _video_sf = SingleflightGroup()
+_VIDEO_INFO_TRANSIENT_ERRORS = (TimeoutError, curl_exceptions.Timeout, curl_exceptions.ConnectionError)
+_VIDEO_INFO_RETRY_BACKOFF = 0.15
 
 
 async def _fetch_owner_meta(vinfo: dict) -> dict:
@@ -492,9 +495,15 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                     "stale": False,
                 }
 
-        async def fetch_info_timeout(timeout=4.0):
-            async with asyncio.timeout(timeout):
-                return await (v.get_info(bili_locale=bili_locale) if bili_locale else v.get_info())
+        async def fetch_info_timeout(timeout=4.0, retries=1):
+            for attempt in range(retries + 1):
+                try:
+                    async with asyncio.timeout(timeout):
+                        return await (v.get_info(bili_locale=bili_locale) if bili_locale else v.get_info())
+                except _VIDEO_INFO_TRANSIENT_ERRORS:
+                    if attempt >= retries:
+                        raise
+                    await asyncio.sleep(_VIDEO_INFO_RETRY_BACKOFF)
 
         async def fetch_related():
             return await (v.get_related(bili_locale=bili_locale) if bili_locale else v.get_related())
