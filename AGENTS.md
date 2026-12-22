@@ -76,7 +76,7 @@ npm run check:i18n
 npm run build:i18n
 
 # Security Audit Parity (matches .github/workflows/review.yml)
-uv export --frozen --no-dev --no-emit-project -o /tmp/requirements-frozen.txt && pip-audit --disable-pip -r /tmp/requirements-frozen.txt --desc on
+uv export --frozen --no-dev --no-emit-project -o /tmp/requirements-frozen.txt && uvx pip-audit --disable-pip -r /tmp/requirements-frozen.txt --desc on
 npm audit --omit=dev --audit-level=high
 npm audit signatures
 uvx bandit -r python/miku -ll -ii -s B104,B413,B704
