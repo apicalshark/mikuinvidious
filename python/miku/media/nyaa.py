@@ -26,9 +26,6 @@ class NyaaResult:
         self.is_remake = kwargs.get("is_remake", False)
         self.is_batch = kwargs.get("is_batch", False)
 
-    def to_dict(self):
-        return vars(self)
-
 
 def _to_int(value) -> int:
     """Best-effort int() for scraped table cells. Upstream text may be

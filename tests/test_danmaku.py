@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import unittest
-from xml.dom import minidom
 
-from miku.media.danmaku import danmaku_xml_conv, parse_danmaku
+from miku.media.danmaku import parse_danmaku
 
 
 class TestDanmakuParser(unittest.TestCase):
@@ -23,9 +22,32 @@ class TestDanmakuParser(unittest.TestCase):
     <d p="35.00,1,25,16777215,1600000000,0,abcd,12352">&lt;tag&gt; &amp; &quot;quote&quot;</d>
 </i>"""
 
-    def test_parse_danmaku_matches_minidom(self):
-        dom = minidom.parseString(self.sample_xml)
-        expected = danmaku_xml_conv(dom)
+    def test_parse_danmaku_modes_styles_and_entities(self):
+        dark_shadow = "-1px -1px #000, -1px 1px #000, 1px -1px #000, 1px 1px #000"
+        light_shadow = "-1px -1px #fff, -1px 1px #fff, 1px -1px #fff, 1px 1px #fff"
+
+        def expected_style(size: int, color: str) -> dict:
+            is_black = color == "#000000"
+            return {
+                "fontSize": f"{size}px",
+                "color": color,
+                "textShadow": light_shadow if is_black else dark_shadow,
+                "font": f"{size}px sans-serif",
+                "whiteSpace": "pre",
+                "fillStyle": color,
+                "strokeStyle": "#fff" if is_black else "#000",
+                "lineWidth": 2.0,
+            }
+
+        expected = [
+            {"text": "Standard RTL", "mode": "rtl", "time": 12.34, "style": expected_style(25, "#ffffff")},
+            {"text": "Bottom Black", "mode": "bottom", "time": 5.67, "style": expected_style(18, "#000000")},
+            {"text": "Top Red", "mode": "top", "time": 8.90, "style": expected_style(25, "#ff0000")},
+            {"text": "LTR Green", "mode": "ltr", "time": 15.00, "style": expected_style(25, "#00ff00")},
+            {"text": "Special Mode 7", "mode": "rtl", "time": 20.50, "style": expected_style(25, "#0000ff")},
+            {"text": "Special Mode 8", "mode": "rtl", "time": 25.50, "style": expected_style(25, "#ffff00")},
+            {"text": '<tag> & "quote"', "mode": "rtl", "time": 35.00, "style": expected_style(25, "#ffffff")},
+        ]
         actual = parse_danmaku(self.sample_xml)
 
         self.assertEqual(len(actual), len(expected))

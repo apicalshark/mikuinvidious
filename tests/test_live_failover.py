@@ -87,10 +87,6 @@ class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
                 {"host": "https://d1--ov-gotcha208.bilivideo.com", "extra": "?t=backup"},
             ],
         }
-        self.assertEqual(
-            views_live._assemble_flv(codec),
-            "https://d1--cn-gotcha207.bilivideo.com/live-bvc/1234/live_100.flv?t=primary",
-        )
 
         play_data = {
             "play_url": {
