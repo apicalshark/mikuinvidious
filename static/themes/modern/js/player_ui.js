@@ -664,7 +664,7 @@
           scrubberPreview.style.width = frame.displayW + "px";
           scrubberPreview.style.height = frame.displayH + "px";
           scrubberPreview.style.backgroundImage =
-            'url("' + String(frame.url).replace(/"/g, '\\"') + '")';
+            'url("' + String(frame.url).replace(/[\\"]/g, "\\$&") + '")';
           scrubberPreview.style.backgroundSize =
             frame.xLen * frame.displayW + "px " + frame.yLen * frame.displayH + "px";
           scrubberPreview.style.backgroundPosition =

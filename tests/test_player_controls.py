@@ -442,6 +442,23 @@ if (scrubberPreview.style.backgroundPosition !== "-480px 0px") {{
   throw new Error("Expected frame index 3 at -480px 0px, got: " + scrubberPreview.style.backgroundPosition);
 }}
 
+window.MikuPlayerUI.setTimelineData({{
+  storyboard: {{
+    images: ["/proxy/pic/s/sig/sheet\\\\\\"0.jpg"],
+    index: [0],
+    img_x_len: 10,
+    img_y_len: 10,
+    img_x_size: 160,
+    img_y_size: 90,
+  }},
+  chapters: [],
+}});
+scrubber.dispatchEvent(moveMid);
+const expectedEscapedBg = 'url("/proxy/pic/s/sig/sheet\\\\\\\\\\\\"0.jpg")';
+if (scrubberPreview.style.backgroundImage !== expectedEscapedBg) {{
+  throw new Error("Expected escaped backslash and quote in backgroundImage: " + expectedEscapedBg + ", got: " + scrubberPreview.style.backgroundImage);
+}}
+
 // Clamping at left edge
 const moveEdge = new Event("pointermove");
 moveEdge.clientX = 2;
