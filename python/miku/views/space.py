@@ -19,7 +19,7 @@ from miku.core.bili_locale import get_request_bili_locale, normalize_bili_locale
 from miku.core.fingerprints import CHROME_UA, get_article_scrape_headers
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
-from miku.core.url_signing import build_signed_pic_url, resign_pic_url, resign_pic_urls_in_html
+from miku.core.url_signing import resign_pic_url, resign_pic_urls_in_html
 from miku.media.extra import (
     article_to_any,
     article_to_html,
@@ -381,13 +381,11 @@ async def space_json_feed(mid):
     site_url = appconf["site"]["site_url"].rstrip("/")
     feed_url = f"{site_url}/space/{mid}/json"
     home_url = f"{site_url}/space/{mid}"
-    face_url = uinfo.get("face", "")
 
     items = []
     for v in uvids.get("list", {}).get("vlist", []):
         bvid = v.get("bvid", "")
         title = v.get("title", "")
-        pic = v.get("pic", "")
         items.append(
             {
                 "id": bvid,
@@ -396,8 +394,6 @@ async def space_json_feed(mid):
                 "title": title,
                 "content_text": title,
                 "date_published": _iso_utc_from_ts(v.get("created", 0)),
-                "image": pic,
-                "_pic_proxy": build_signed_pic_url(f"{pic}@320w") if pic else "",
                 "_duration": v.get("duration", ""),
                 "_views": v.get("play", 0),
                 "_created": v.get("created", 0),
@@ -410,9 +406,7 @@ async def space_json_feed(mid):
         "title": f"{uinfo.get('name', 'Unknown')}",
         "home_page_url": home_url,
         "feed_url": feed_url,
-        "favicon": face_url,
         "_mid": str(mid),
-        "_favicon_proxy": build_signed_pic_url(f"{face_url}@64w_64h.webp") if face_url else "",
         "description": uinfo.get("sign", ""),
         "items": items,
     }

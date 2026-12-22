@@ -122,10 +122,6 @@
     return safeIdx > 0 ? `/video/${safeVid}:${safeIdx}` : `/video/${safeVid}`;
   }
 
-  function sanitizeThumbnailUrl(rawUrl) {
-    return sanitizeLocalPath(rawUrl, ["/proxy/pic/", "/static/"]);
-  }
-
   function computeProgress(position, duration, forceCompleted) {
     const pos = Number.isFinite(Number(position)) && Number(position) > 0 ? Number(position) : 0;
     const dur = Number.isFinite(Number(duration)) && Number(duration) > 0 ? Number(duration) : 0;
@@ -297,8 +293,6 @@
       title,
       author,
       authorId,
-      authorAvatar: sanitizeThumbnailUrl(raw.authorAvatar || ""),
-      thumbnail: sanitizeThumbnailUrl(raw.thumbnail || ""),
       duration: Math.round(duration * 100) / 100,
       position: Math.round(clampedPos * 100) / 100,
       progress,
@@ -323,13 +317,16 @@
   async function getEntry(vid, idx) {
     const key = makeKey(vid, idx);
     const entry = await runTx("readonly", (store) => store.get(key));
-    return entry || null;
+    return entry ? normalizeRecord(entry) : null;
   }
 
   async function listEntries() {
     const all = await runTx("readonly", (store) => store.getAll());
     if (!Array.isArray(all)) return [];
-    return all.sort((a, b) => (b.watchedAt || 0) - (a.watchedAt || 0));
+    return all
+      .map((entry) => normalizeRecord(entry))
+      .filter(Boolean)
+      .sort((a, b) => (b.watchedAt || 0) - (a.watchedAt || 0));
   }
 
   async function removeEntry(key) {
@@ -397,7 +394,12 @@
         continue;
       }
       if (item.url != null && typeof item.url === "string" && item.url.trim() !== "") {
-        const sanitizedUrl = sanitizeLocalPath(item.url, ["/video/"]);
+        const sanitizedUrl = sanitizeLocalPath(item.url, [
+          "/video/",
+          "/audio/",
+          "/audio_list/",
+          "/bangumi/play/",
+        ]);
         if (!sanitizedUrl) {
           skipped += 1;
           continue;
@@ -471,7 +473,6 @@
     getRetentionMs,
     makeKey,
     buildVideoUrl,
-    sanitizeThumbnailUrl,
     computeProgress,
     shouldResume,
     hasExplicitTimestamp,

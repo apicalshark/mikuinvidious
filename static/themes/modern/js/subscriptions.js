@@ -40,13 +40,11 @@
       .slice(0, maxLen || 120);
   }
 
-  function sanitizeAvatar(url) {
-    if (typeof url !== "string") return "";
-    const trimmed = url.trim();
-    if (trimmed.startsWith("/proxy/pic/")) {
-      return trimmed.slice(0, 512);
-    }
-    return "";
+  function getInitial(label) {
+    const trimmed = String(label || "").trim();
+    if (!trimmed) return "?";
+    const first = Array.from(trimmed)[0] || "?";
+    return first.toUpperCase();
   }
 
   function normalizeChannel(raw) {
@@ -54,7 +52,6 @@
     const mid = String(raw.mid !== undefined ? raw.mid : "").trim();
     if (!isValidMid(mid)) return null;
     const name = sanitizeText(raw.name || raw.title || "UID " + mid, 100) || "UID " + mid;
-    const avatar = sanitizeAvatar(raw.avatar || raw.faviconProxy || "");
     const group = sanitizeText(raw.group || "", 60);
     const addedAt =
       typeof raw.addedAt === "number" && Number.isFinite(raw.addedAt) && raw.addedAt > 0
@@ -63,7 +60,6 @@
     return {
       mid: mid,
       name: name,
-      avatar: avatar,
       group: group,
       addedAt: addedAt,
     };
@@ -79,7 +75,6 @@
         map.set(ch.mid, ch);
       } else {
         const existing = map.get(ch.mid);
-        if (!existing.avatar && ch.avatar) existing.avatar = ch.avatar;
         if (existing.name === "UID " + existing.mid && ch.name !== "UID " + ch.mid) {
           existing.name = ch.name;
         }
@@ -133,7 +128,6 @@
       list[idx] = {
         mid: ch.mid,
         name: ch.name || list[idx].name,
-        avatar: ch.avatar || list[idx].avatar,
         group: ch.group || list[idx].group,
         addedAt: list[idx].addedAt,
       };
@@ -222,7 +216,6 @@
       found.push({
         mid: mid,
         name: sanitizeText(entry.name || entry.title || "UID " + mid, 100),
-        avatar: sanitizeAvatar(entry.avatar || ""),
         group: sanitizeText(entry.group || "", 60),
       });
     });
@@ -255,7 +248,6 @@
         if (idx >= 0) {
           if (ch.name && ch.name !== "UID " + ch.mid) merged[idx].name = ch.name;
           if (ch.group) merged[idx].group = ch.group;
-          if (ch.avatar) merged[idx].avatar = ch.avatar;
           updated++;
         }
       } else {
@@ -336,8 +328,7 @@
       btn.addEventListener("click", function () {
         const mid = btn.getAttribute("data-mid") || "";
         const name = btn.getAttribute("data-name") || "";
-        const avatar = btn.getAttribute("data-avatar") || "";
-        toggleSubscription({ mid: mid, name: name, avatar: avatar });
+        toggleSubscription({ mid: mid, name: name });
         syncAllSubscribeButtons();
       });
     });
@@ -583,34 +574,34 @@
         const chip = document.createElement("div");
         const isSelected = selectedCreator === ch.mid;
         chip.className =
-          "shrink-0 inline-flex items-center rounded-full bg-surface-container-low hover:bg-surface-container transition-colors duration-200 p-1 pr-2 gap-1.5" +
-          (isSelected ? " ring-2 ring-primary" : "");
+          "shrink-0 inline-flex items-center rounded-full bg-surface-container-low hover:bg-surface-container border border-outline-variant/20 transition-colors duration-200 p-1 pr-2 gap-1.5" +
+          (isSelected ? " ring-2 ring-primary bg-secondary-container/40" : "");
 
         const filterBtn = document.createElement("button");
         filterBtn.type = "button";
-        filterBtn.className = "inline-flex items-center gap-2 rounded-full focus:outline-none";
+        filterBtn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+        filterBtn.className =
+          "inline-flex items-center gap-2 rounded-full pl-0.5 pr-1 py-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer";
 
-        if (ch.avatar) {
-          const img = document.createElement("img");
-          img.src = ch.avatar;
-          img.alt = "";
-          img.loading = "lazy";
-          img.className = "w-7 h-7 rounded-full object-cover bg-surface-container-high";
-          filterBtn.appendChild(img);
-        } else {
-          const placeholder = document.createElement("span");
-          placeholder.className =
-            "w-7 h-7 rounded-full bg-surface-container-high text-on-surface-variant inline-flex items-center justify-center";
-          const personIcon = document.createElement("i");
-          personIcon.className = "icon ion-ios-person text-sm";
-          placeholder.appendChild(personIcon);
-          filterBtn.appendChild(placeholder);
-        }
+        const monogram = document.createElement("span");
+        monogram.setAttribute("aria-hidden", "true");
+        monogram.className =
+          "w-6 h-6 rounded-full bg-secondary-container text-on-secondary-container text-xs font-semibold inline-flex items-center justify-center shrink-0";
+        monogram.textContent = getInitial(ch.name);
+        filterBtn.appendChild(monogram);
 
         const nameSpan = document.createElement("span");
+        nameSpan.dir = "auto";
         nameSpan.className = "text-xs font-medium text-on-surface max-w-36 truncate";
         nameSpan.textContent = ch.name;
         filterBtn.appendChild(nameSpan);
+
+        if (ch.name !== "UID " + ch.mid) {
+          const uidBadge = document.createElement("span");
+          uidBadge.className = "text-[11px] text-on-surface-variant/75 tabular-nums";
+          uidBadge.textContent = "UID " + ch.mid;
+          filterBtn.appendChild(uidBadge);
+        }
 
         filterBtn.addEventListener("click", function () {
           selectedCreator = selectedCreator === ch.mid ? "all" : ch.mid;
@@ -622,11 +613,12 @@
         const removeBtn = document.createElement("button");
         removeBtn.type = "button";
         removeBtn.className =
-          "w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant/60 hover:text-red-500 hover:bg-red-500/10 transition-colors";
+          "w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant/60 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer";
         removeBtn.title = t("Unsubscribe");
         removeBtn.setAttribute("aria-label", t("Unsubscribe"));
         const closeIcon = document.createElement("i");
         closeIcon.className = "icon ion-ios-close text-base";
+        closeIcon.setAttribute("aria-hidden", "true");
         removeBtn.appendChild(closeIcon);
         removeBtn.addEventListener("click", function (e) {
           e.stopPropagation();
@@ -675,77 +667,73 @@
       visible.forEach(function (v) {
         const card = document.createElement("article");
         card.className =
-          "group rounded-2xl bg-surface-container-low hover:bg-surface-container transition-all duration-200 p-3 flex flex-col gap-3 hover:-translate-y-0.5 hover:shadow-md";
+          "group rounded-2xl bg-surface-container-low hover:bg-surface-container-high border border-outline-variant/20 transition-all duration-200 p-4 flex flex-col gap-3";
         card.dataset.creatorMid = v.mid;
 
-        const thumbLink = document.createElement("a");
-        thumbLink.href = "/video/" + encodeURIComponent(v.bvid);
-        thumbLink.className =
-          "relative block aspect-video w-full rounded-xl overflow-hidden bg-surface-container-high";
-        thumbLink.setAttribute("aria-label", v.title);
+        const videoUrl = "/video/" + encodeURIComponent(v.bvid);
 
-        if (v.picProxy) {
-          const thumbImg = document.createElement("img");
-          thumbImg.src = v.picProxy;
-          thumbImg.alt = "";
-          thumbImg.loading = "lazy";
-          thumbImg.className =
-            "w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300";
-          thumbLink.appendChild(thumbImg);
-        }
+        const topRow = document.createElement("div");
+        topRow.className = "flex items-start justify-between gap-3";
+
+        const titleLink = document.createElement("a");
+        titleLink.href = videoUrl;
+        titleLink.className = "min-w-0 flex-1 block";
+        const titleEl = document.createElement("h2");
+        titleEl.dir = "auto";
+        titleEl.className =
+          "font-semibold text-sm md:text-base text-on-surface line-clamp-2 leading-snug group-hover:text-primary transition-colors";
+        titleEl.textContent = v.title;
+        titleLink.appendChild(titleEl);
+        topRow.appendChild(titleLink);
+
+        const rightControls = document.createElement("div");
+        rightControls.className = "flex items-center gap-1.5 shrink-0";
 
         const durText = formatDuration(v.duration);
         if (durText) {
           const durBadge = document.createElement("span");
           durBadge.className =
-            "absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-md text-white text-xs font-medium";
+            "px-2 py-0.5 rounded-md bg-surface-container-highest text-on-surface-variant text-xs font-medium tabular-nums";
           durBadge.textContent = durText;
-          thumbLink.appendChild(durBadge);
+          rightControls.appendChild(durBadge);
         }
-        card.appendChild(thumbLink);
 
-        const body = document.createElement("div");
-        body.className = "flex flex-col gap-2 px-0.5 grow";
+        const watchLink = document.createElement("a");
+        watchLink.href = videoUrl;
+        watchLink.setAttribute("aria-label", v.title);
+        watchLink.className =
+          "w-7 h-7 rounded-full bg-surface-container-high group-hover:bg-primary group-hover:text-on-primary text-primary inline-flex items-center justify-center transition-colors";
+        const playIcon = document.createElement("i");
+        playIcon.className = "icon ion-md-play text-sm";
+        playIcon.setAttribute("aria-hidden", "true");
+        watchLink.appendChild(playIcon);
+        rightControls.appendChild(watchLink);
 
-        const titleLink = document.createElement("a");
-        titleLink.href = "/video/" + encodeURIComponent(v.bvid);
-        titleLink.className = "block";
-        const titleEl = document.createElement("h2");
-        titleEl.dir = "auto";
-        titleEl.className =
-          "font-bold text-sm md:text-base text-on-surface line-clamp-2 leading-snug group-hover:text-primary transition-colors";
-        titleEl.textContent = v.title;
-        titleLink.appendChild(titleEl);
-        body.appendChild(titleLink);
+        topRow.appendChild(rightControls);
+        card.appendChild(topRow);
+
+        const bottomRow = document.createElement("div");
+        bottomRow.className =
+          "mt-auto flex items-center justify-between gap-3 flex-wrap text-xs text-on-surface-variant";
 
         const authorRow = document.createElement("a");
         authorRow.href = "/space/" + encodeURIComponent(v.mid);
         authorRow.className =
-          "flex items-center gap-2 text-xs text-on-surface-variant hover:text-primary transition-colors mt-auto";
+          "inline-flex items-center gap-2 min-w-0 text-on-surface-variant hover:text-primary transition-colors";
 
-        if (v.creatorAvatar) {
-          const avImg = document.createElement("img");
-          avImg.src = v.creatorAvatar;
-          avImg.alt = "";
-          avImg.loading = "lazy";
-          avImg.className = "w-6 h-6 rounded-full object-cover shrink-0 bg-surface-container-high";
-          authorRow.appendChild(avImg);
-        } else {
-          const avFallback = document.createElement("span");
-          avFallback.className =
-            "w-6 h-6 rounded-full bg-surface-container-high inline-flex items-center justify-center shrink-0";
-          const icon = document.createElement("i");
-          icon.className = "icon ion-ios-person text-xs";
-          avFallback.appendChild(icon);
-          authorRow.appendChild(avFallback);
-        }
+        const monogram = document.createElement("span");
+        monogram.setAttribute("aria-hidden", "true");
+        monogram.className =
+          "w-5 h-5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold inline-flex items-center justify-center shrink-0";
+        monogram.textContent = getInitial(v.creatorName);
+        authorRow.appendChild(monogram);
 
         const authorName = document.createElement("span");
         authorName.dir = "auto";
-        authorName.className = "font-medium truncate";
+        authorName.className = "font-medium truncate max-w-44";
         authorName.textContent = v.creatorName;
         authorRow.appendChild(authorName);
-        body.appendChild(authorRow);
+        bottomRow.appendChild(authorRow);
 
         const metaParts = [];
         const viewsStr = formatViews(v.views);
@@ -755,15 +743,36 @@
 
         if (metaParts.length) {
           const metaEl = document.createElement("p");
-          metaEl.className = "text-xs text-on-surface-variant/80";
+          metaEl.className = "text-xs text-on-surface-variant/80 tabular-nums ml-auto";
           metaEl.textContent = metaParts.join(" · ");
-          body.appendChild(metaEl);
+          bottomRow.appendChild(metaEl);
         }
 
-        card.appendChild(body);
+        card.appendChild(bottomRow);
         frag.appendChild(card);
       });
       gridEl.appendChild(frag);
+    }
+
+    function sanitizeFeedItems(rawItems) {
+      if (!Array.isArray(rawItems)) return [];
+      return rawItems
+        .filter(function (item) {
+          return item && typeof item === "object";
+        })
+        .map(function (item) {
+          return {
+            id: sanitizeText(item.id, 32),
+            title: sanitizeText(item.title || item.id, 200),
+            _duration: item._duration || "",
+            _views: Number(item._views) || 0,
+            _created: Number(item._created) || 0,
+            date_published: typeof item.date_published === "string" ? item.date_published : "",
+          };
+        })
+        .filter(function (item) {
+          return Boolean(item.id);
+        });
     }
 
     async function fetchChannelFeed(ch, forceRefresh, sessionCache) {
@@ -773,7 +782,13 @@
         sessionCache[ch.mid] &&
         now - sessionCache[ch.mid].fetchedAt < SESSION_CACHE_TTL_MS
       ) {
-        return sessionCache[ch.mid].payload;
+        const cached = sessionCache[ch.mid].payload || {};
+        return {
+          ok: Boolean(cached.ok),
+          degraded: Boolean(cached.degraded),
+          title: sanitizeText(cached.title || ch.name, 100) || ch.name,
+          items: sanitizeFeedItems(cached.items),
+        };
       }
       const resp = await fetch("/space/" + encodeURIComponent(ch.mid) + "/json", {
         headers: { Accept: "application/feed+json, application/json" },
@@ -784,7 +799,6 @@
           ok: false,
           degraded: true,
           title: ch.name,
-          faviconProxy: ch.avatar,
           items: [],
         };
       }
@@ -793,9 +807,8 @@
       const payload = {
         ok: true,
         degraded: degraded,
-        title: (data && data.title) || ch.name,
-        faviconProxy: sanitizeAvatar((data && data._favicon_proxy) || "") || ch.avatar,
-        items: Array.isArray(data && data.items) ? data.items : [],
+        title: sanitizeText((data && data.title) || ch.name, 100) || ch.name,
+        items: sanitizeFeedItems(data && data.items),
       };
       if (!degraded) {
         sessionCache[ch.mid] = { fetchedAt: now, payload: payload };
@@ -843,10 +856,6 @@
               ch.name = res.title;
               metadataUpdated = true;
             }
-            if (res.faviconProxy && res.faviconProxy !== ch.avatar) {
-              ch.avatar = res.faviconProxy;
-              metadataUpdated = true;
-            }
             res.items.forEach(function (item) {
               const bvid = sanitizeText(item && item.id, 32);
               if (!bvid || mergedMap.has(bvid)) return;
@@ -860,7 +869,6 @@
               mergedMap.set(bvid, {
                 bvid: bvid,
                 title: sanitizeText(item.title || bvid, 200),
-                picProxy: sanitizeAvatar(item._pic_proxy || ""),
                 duration: item._duration || "",
                 views: Number(item._views) || 0,
                 created: created,
@@ -868,7 +876,6 @@
                 sortTs: parsedTs,
                 mid: ch.mid,
                 creatorName: res.title || ch.name,
-                creatorAvatar: res.faviconProxy || ch.avatar,
               });
             });
           } catch {

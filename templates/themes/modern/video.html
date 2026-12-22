@@ -59,8 +59,6 @@
             "title": vinfo.get("title", ""),
             "author": vinfo.get("owner", {}).get("name", ""),
             "authorId": vinfo.get("owner", {}).get("mid", ""),
-            "authorAvatar": ((vinfo.get("owner", {}).get("face", "") ~ "@48w_48h.webp") | pic) if vinfo.get("owner", {}).get("face") else "",
-            "thumbnail": ((vinfo.get("pic", "") ~ "@320w") | pic) if vinfo.get("pic") else "",
             "duration": vinfo.get("duration", 0),
             "partTitle": ("P" ~ vset[idx]["page"] ~ ": " ~ vset[idx]["part"]) if (vset|length > 1 and not is_live and idx < vset|length) else "",
         } | tojson }};
@@ -197,7 +195,6 @@
                                         data-compact="1"
                                         data-mid="{{ vinfo['owner']['mid'] }}"
                                         data-name="{{ vinfo['owner']['name'] }}"
-                                        data-avatar="{{ (vinfo['owner']['face'] ~ '@64w_64h.webp')|pic if vinfo['owner'].get('face') else '' }}"
                                         aria-pressed="false"
                                         class="md3-button md3-button-filled">
                                     <i data-sub-icon class="icon ion-ios-notifications"></i>

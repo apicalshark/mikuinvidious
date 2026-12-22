@@ -13,6 +13,7 @@ PREF_HTML = ROOT / "templates" / "themes" / "modern" / "pref.html"
 HISTORY_HTML = ROOT / "templates" / "themes" / "modern" / "history.html"
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
 WATCH_HISTORY_JS = ROOT / "static" / "themes" / "modern" / "js" / "watch_history.js"
+HISTORY_PAGE_JS = ROOT / "static" / "themes" / "modern" / "js" / "history_page.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 
@@ -41,6 +42,8 @@ class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('id="history-export-btn"', body)
         self.assertIn('id="history-import-btn"', body)
         self.assertIn('id="history-clear-btn"', body)
+        self.assertNotIn("<img", body.lower())
+        self.assertNotIn("/proxy/pic/", body)
         set_cookies = resp.headers.getlist("Set-Cookie")
         for cookie in set_cookies:
             self.assertNotIn("history", cookie.lower())
@@ -63,6 +66,9 @@ class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
         html = VIDEO_HTML.read_text(encoding="utf-8")
         self.assertIn("window.video_meta", html)
         self.assertIn("watch_history.js", html)
+        self.assertNotIn('"authorAvatar"', html)
+        self.assertNotIn('"thumbnail"', html)
+        self.assertNotIn("data-avatar=", html)
 
 
 class WatchHistoryBehaviorTests(unittest.TestCase):
@@ -163,6 +169,18 @@ const H = window.MikuWatchHistory;
 (async () => {{
   const now = Date.now();
 
+  const IMAGE_FIELDS = ["thumbnail", "authorAvatar", "pic", "cover", "avatar", "face"];
+  function assertNoImageFields(obj, label) {{
+    for (const f of IMAGE_FIELDS) {{
+      if (Object.prototype.hasOwnProperty.call(obj, f)) {{
+        throw new Error(`Expected ${{label}} to omit image field ${{f}}: ` + JSON.stringify(obj));
+      }}
+    }}
+    if (JSON.stringify(obj).includes("/proxy/pic/")) {{
+      throw new Error(`Expected ${{label}} to omit /proxy/pic/ URLs: ` + JSON.stringify(obj));
+    }}
+  }}
+
   const p0 = await H.saveProgress({{
     vid: "BV1xx411c7mD",
     idx: 0,
@@ -171,10 +189,16 @@ const H = window.MikuWatchHistory;
     author: "Alice",
     authorId: "12345",
     thumbnail: "/proxy/pic/test.jpg",
+    authorAvatar: "/proxy/pic/avatar.jpg",
+    pic: "https://i0.hdslb.com/pic.jpg",
+    cover: "https://i0.hdslb.com/cover.jpg",
+    avatar: "https://i0.hdslb.com/avatar.jpg",
+    face: "https://i0.hdslb.com/face.jpg",
     duration: 1000,
     position: 300,
     watchedAt: now,
   }});
+  assertNoImageFields(p0, "saved p0");
   const p1 = await H.saveProgress({{
     vid: "BV1xx411c7mD",
     idx: 1,
@@ -187,6 +211,7 @@ const H = window.MikuWatchHistory;
     position: 920,
     watchedAt: now + 1000,
   }});
+  assertNoImageFields(p1, "saved p1");
 
   if (!p0 || p0.key !== "BV1xx411c7mD:0" || p0.completed !== false || p0.progress !== 30) {{
     throw new Error("Unexpected part 0 record: " + JSON.stringify(p0));
@@ -274,6 +299,9 @@ const H = window.MikuWatchHistory;
   if (oldAfter !== null) throw new Error("Expired entry was not deleted");
 
   const exported = await H.exportJson();
+  if (exported.includes("/proxy/pic/") || exported.includes('"thumbnail"') || exported.includes('"authorAvatar"')) {{
+    throw new Error("Exported watch history must not contain image fields or URLs: " + exported);
+  }}
   await H.clearAll();
   if ((await H.listEntries()).length !== 0) throw new Error("clearAll did not empty store");
 
@@ -295,21 +323,56 @@ const H = window.MikuWatchHistory;
   }}));
   if (badUrlImp.ok) throw new Error("Expected external URL import to be rejected");
 
-  const sanitizedThumbImp = await H.importJson(JSON.stringify({{
+  const legacyImageImp = await H.importJson(JSON.stringify({{
     entries: [{{
       vid: "BV1yy411c7mD",
       idx: 0,
-      title: "Good video bad thumb",
+      title: "Legacy video with cached images",
       url: "/video/BV1yy411c7mD",
-      thumbnail: "javascript:alert(1)",
+      thumbnail: "/proxy/pic/legacy_thumb.jpg",
+      authorAvatar: "/proxy/pic/legacy_avatar.jpg",
+      pic: "https://i0.hdslb.com/legacy.jpg",
+      cover: "https://i0.hdslb.com/legacy_cover.jpg",
+      avatar: "https://i0.hdslb.com/legacy_av.jpg",
+      face: "https://i0.hdslb.com/legacy_face.jpg",
       duration: 100,
       position: 20,
     }}],
   }}));
-  if (!sanitizedThumbImp.ok) throw new Error("Expected valid video with sanitized thumb to import");
+  if (!legacyImageImp.ok) throw new Error("Expected legacy video with image fields to import");
   const importedSanitized = await H.getEntry("BV1yy411c7mD", 0);
-  if (!importedSanitized || importedSanitized.thumbnail !== "" || importedSanitized.url !== "/video/BV1yy411c7mD") {{
-    throw new Error("Thumbnail/URL sanitization failed: " + JSON.stringify(importedSanitized));
+  if (!importedSanitized || importedSanitized.url !== "/video/BV1yy411c7mD") {{
+    throw new Error("Legacy video import failed: " + JSON.stringify(importedSanitized));
+  }}
+  assertNoImageFields(importedSanitized, "imported legacy entry");
+
+  const dbInst = await H.openDb();
+  const tx = dbInst.transaction("history", "readwrite");
+  tx.objectStore("history").put({{
+    key: "BV1lg411c7mD:0",
+    vid: "BV1lg411c7mD",
+    idx: 0,
+    title: "Raw Legacy DB Row",
+    author: "LegacyAuthor",
+    authorId: "999",
+    thumbnail: "/proxy/pic/raw_legacy.jpg",
+    authorAvatar: "/proxy/pic/raw_legacy_av.jpg",
+    pic: "https://i0.hdslb.com/raw.jpg",
+    cover: "https://i0.hdslb.com/raw_cover.jpg",
+    duration: 240,
+    position: 80,
+    progress: 33,
+    completed: false,
+    watchedAt: now + 2000,
+    url: "/video/BV1lg411c7mD",
+  }});
+  const legacyRead = await H.getEntry("BV1lg411c7mD", 0);
+  assertNoImageFields(legacyRead, "legacy DB getEntry");
+  const legacyList = await H.listEntries();
+  legacyList.forEach((row) => assertNoImageFields(row, "legacy DB listEntries row"));
+  const legacyExport = await H.exportJson();
+  if (legacyExport.includes("/proxy/pic/") || legacyExport.includes("raw_legacy")) {{
+    throw new Error("Legacy DB image fields leaked into exportJson: " + legacyExport);
   }}
 
   const malformed = await H.importJson("not valid json");
@@ -465,6 +528,153 @@ if (root.children.some((c) => c.getAttribute("data-resume-toast") === "1")) {{
 }}
 
 window.MikuPlayerUI.destroy();
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_history_page_renders_zero_img_tags_and_no_proxy_pic(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div") {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{}};
+    this.textContent = "";
+    this.className = "";
+    this.children = [];
+    this.parentNode = null;
+    this.hidden = false;
+    this.value = "";
+    this.classList = {{
+      _set: new Set(),
+      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
+      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
+      toggle(c, force) {{
+        if (force === undefined) {{
+          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+        }} else if (force) {{
+          this._set.add(c);
+        }} else {{
+          this._set.delete(c);
+        }}
+      }},
+      contains(c) {{ return this._set.has(c); }},
+    }};
+  }}
+  set innerHTML(val) {{
+    if (val === "") this.children = [];
+  }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  appendChild(child) {{
+    if (child && child._isFragment) {{
+      child.children.forEach((c) => this.appendChild(c));
+      child.children = [];
+      return child;
+    }}
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }}
+}}
+
+const elements = {{
+  "history-grid": new MockEl("div"),
+  "history-empty-state": new MockEl("div"),
+  "history-empty-title": new MockEl("h2"),
+  "history-empty-desc": new MockEl("p"),
+  "history-retention-notice": new MockEl("span"),
+  "history-tab-count": new MockEl("span"),
+}};
+
+const doc = new EventTarget();
+doc.getElementById = (id) => elements[id] || null;
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ _isFragment: true, children: [], appendChild(c) {{ this.children.push(c); return c; }} }});
+doc.title = "";
+globalThis.document = doc;
+globalThis.window = {{
+  location: {{ search: "", hash: "", pathname: "/history" }},
+  history: {{ replaceState() {{}} }},
+  addEventListener() {{}},
+  MikuWatchHistory: {{
+    MIN_RESUME_SECONDS: 5,
+    getRetention: () => "never",
+    isEnabled: () => true,
+    openDb: async () => ({{}}),
+    purgeExpired: async () => 0,
+    listEntries: async () => [
+      {{
+        key: "BV1xx411c7mD:0",
+        vid: "BV1xx411c7mD",
+        idx: 0,
+        title: "Text-First History Item",
+        partTitle: "P1: Opening",
+        author: "DECO*27",
+        authorId: "177291194",
+        thumbnail: "/proxy/pic/should_not_render.jpg",
+        authorAvatar: "/proxy/pic/should_not_render_av.jpg",
+        duration: 215,
+        position: 90,
+        progress: 42,
+        completed: false,
+        watchedAt: Date.now() - 60000,
+      }},
+    ],
+    buildVideoUrl: (vid, idx) => (idx > 0 ? `/video/${{vid}}:${{idx}}` : `/video/${{vid}}`),
+    formatDuration: (s) => `${{Math.floor(s / 60)}}:${{String(s % 60).padStart(2, "0")}}`,
+  }},
+}};
+
+eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
+
+(async () => {{
+  doc.dispatchEvent(new Event("DOMContentLoaded"));
+  await new Promise((r) => setTimeout(r, 30));
+
+  const grid = elements["history-grid"];
+  if (grid.children.length !== 1) {{
+    throw new Error("Expected 1 rendered history card, got " + grid.children.length);
+  }}
+
+  const allNodes = [];
+  function walk(node) {{
+    allNodes.push(node);
+    (node.children || []).forEach(walk);
+  }}
+  walk(grid);
+
+  if (allNodes.some((n) => n.tagName === "IMG")) {{
+    throw new Error("Watch History DOM must contain zero <img> elements");
+  }}
+  const serialized = JSON.stringify(
+    allNodes.map((n) => ({{
+      tag: n.tagName,
+      src: n.src || "",
+      href: n.href || "",
+      text: n.textContent || "",
+      attrs: Array.from(n.attrs ? n.attrs.entries() : []),
+    }}))
+  );
+  if (serialized.includes("/proxy/pic/") || serialized.includes("should_not_render")) {{
+    throw new Error("Watch History DOM leaked /proxy/pic/ reference: " + serialized);
+  }}
+  if (!allNodes.some((n) => n.getAttribute && n.getAttribute("role") === "progressbar")) {{
+    throw new Error("Expected integrated progressbar in text-first history card");
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
 """
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)

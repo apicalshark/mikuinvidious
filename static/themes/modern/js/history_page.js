@@ -26,6 +26,13 @@
     return labels[code] || labels.never;
   }
 
+  function getInitial(label) {
+    const trimmed = String(label || "").trim();
+    if (!trimmed) return "?";
+    const first = Array.from(trimmed)[0] || "?";
+    return first.toUpperCase();
+  }
+
   function formatRelativeTime(timestampMs) {
     if (!Number.isFinite(timestampMs) || timestampMs <= 0) return "";
     const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
@@ -218,94 +225,72 @@
     function buildCard(entry) {
       const article = document.createElement("article");
       article.className =
-        "history-card bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 transition-all duration-200 group flex flex-col";
+        "history-card bg-surface-container-low hover:bg-surface-container-high border border-outline-variant/20 rounded-2xl p-4 transition-all duration-200 group flex flex-col gap-3";
       article.dataset.key = entry.key;
       article.dataset.progress = String(entry.progress || 0);
 
       const targetUrl = H.buildVideoUrl(entry.vid, entry.idx) || "/";
 
-      const thumbWrap = document.createElement("div");
-      thumbWrap.className =
-        "relative aspect-video rounded-xl overflow-hidden mb-3 bg-surface-container-lowest";
+      const topRow = document.createElement("div");
+      topRow.className = "flex items-start justify-between gap-3";
 
-      const thumbLink = document.createElement("a");
-      thumbLink.href = targetUrl;
-      thumbLink.setAttribute("aria-label", entry.title || entry.vid);
-      thumbLink.className = "block w-full h-full";
-
-      const safeThumb = H.sanitizeThumbnailUrl(entry.thumbnail);
-      if (safeThumb) {
-        const img = document.createElement("img");
-        img.loading = "lazy";
-        img.src = safeThumb;
-        img.alt = "";
-        img.className =
-          "w-full h-full object-cover group-hover:scale-105 transition-transform duration-300";
-        thumbLink.appendChild(img);
-      } else {
-        const placeholder = document.createElement("div");
-        placeholder.className =
-          "w-full h-full flex items-center justify-center text-on-surface-variant/40";
-        const icon = document.createElement("i");
-        icon.className = "icon ion-ios-film text-4xl";
-        icon.setAttribute("aria-hidden", "true");
-        placeholder.appendChild(icon);
-        thumbLink.appendChild(placeholder);
-      }
-      thumbWrap.appendChild(thumbLink);
-
-      const removeBtn = document.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.className =
-        "remove-card-btn absolute top-2 right-2 w-7 h-7 rounded-full bg-black/75 text-white hover:bg-black flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 cursor-pointer";
-      removeBtn.setAttribute("aria-label", t("Remove from history"));
-      removeBtn.title = t("Remove from history");
-      removeBtn.dataset.removeKey = entry.key;
-      const closeIcon = document.createElement("i");
-      closeIcon.className = "icon ion-md-close text-sm";
-      closeIcon.setAttribute("aria-hidden", "true");
-      removeBtn.appendChild(closeIcon);
-      thumbWrap.appendChild(removeBtn);
-
-      if (entry.duration > 0) {
-        const durBadge = document.createElement("span");
-        durBadge.className =
-          "absolute bottom-2.5 right-2 bg-black/80 text-white text-[11px] font-medium px-2 py-0.5 rounded-md tabular-nums pointer-events-none";
-        durBadge.textContent = H.formatDuration(entry.duration);
-        thumbWrap.appendChild(durBadge);
-      }
-
-      const progressTrack = document.createElement("div");
-      progressTrack.className = "absolute bottom-0 left-0 w-full h-1 bg-white/20";
-      const progressFill = document.createElement("div");
-      progressFill.className = "h-full bg-primary";
-      const pct = entry.completed ? 100 : Math.min(100, Math.max(0, Number(entry.progress) || 0));
-      progressFill.style.width = `${pct}%`;
-      progressTrack.appendChild(progressFill);
-      thumbWrap.appendChild(progressTrack);
-
-      article.appendChild(thumbWrap);
+      const titleCol = document.createElement("div");
+      titleCol.className = "min-w-0 flex-1 space-y-1";
 
       const titleLink = document.createElement("a");
       titleLink.href = targetUrl;
-      titleLink.className = "block mb-2";
+      titleLink.className = "block";
       const titleEl = document.createElement("h2");
       titleEl.dir = "auto";
       titleEl.className =
         "text-sm md:text-base font-semibold text-on-surface line-clamp-2 leading-snug group-hover:text-primary transition-colors";
       titleEl.textContent = entry.title || entry.vid;
       titleLink.appendChild(titleEl);
-      article.appendChild(titleLink);
+      titleCol.appendChild(titleLink);
 
       if (entry.partTitle) {
         const partEl = document.createElement("p");
-        partEl.className = "text-xs text-primary font-medium truncate mb-1.5";
+        partEl.dir = "auto";
+        partEl.className = "text-xs text-primary font-medium truncate";
         partEl.textContent = entry.partTitle;
-        article.appendChild(partEl);
+        titleCol.appendChild(partEl);
       }
 
+      topRow.appendChild(titleCol);
+
+      const actionsCol = document.createElement("div");
+      actionsCol.className = "flex items-center gap-1.5 shrink-0";
+
+      if (entry.duration > 0) {
+        const durBadge = document.createElement("span");
+        durBadge.className =
+          "px-2 py-0.5 rounded-md bg-surface-container-highest text-on-surface-variant text-xs font-medium tabular-nums";
+        durBadge.textContent = H.formatDuration(entry.duration);
+        actionsCol.appendChild(durBadge);
+      }
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className =
+        "remove-card-btn w-7 h-7 rounded-full text-on-surface-variant hover:text-red-500 hover:bg-red-500/10 inline-flex items-center justify-center transition-colors cursor-pointer";
+      removeBtn.setAttribute("aria-label", t("Remove from history"));
+      removeBtn.title = t("Remove from history");
+      removeBtn.dataset.removeKey = entry.key;
+      const closeIcon = document.createElement("i");
+      closeIcon.className = "icon ion-md-close text-base";
+      closeIcon.setAttribute("aria-hidden", "true");
+      removeBtn.appendChild(closeIcon);
+      actionsCol.appendChild(removeBtn);
+
+      topRow.appendChild(actionsCol);
+      article.appendChild(topRow);
+
       const metaWrap = document.createElement("div");
-      metaWrap.className = "mt-auto pt-1";
+      metaWrap.className = "mt-auto space-y-2.5";
+
+      const metaRow = document.createElement("div");
+      metaRow.className =
+        "flex items-center justify-between gap-3 flex-wrap text-xs text-on-surface-variant";
 
       if (entry.author) {
         const authorRow = document.createElement(entry.authorId ? "a" : "div");
@@ -313,37 +298,25 @@
           authorRow.href = `/space/${entry.authorId}`;
         }
         authorRow.className =
-          "flex items-center gap-2 mb-1 text-on-surface-variant hover:text-primary transition-colors";
+          "inline-flex items-center gap-2 min-w-0 text-on-surface-variant hover:text-primary transition-colors";
 
-        const safeAvatar = H.sanitizeThumbnailUrl(entry.authorAvatar);
-        if (safeAvatar) {
-          const avImg = document.createElement("img");
-          avImg.loading = "lazy";
-          avImg.src = safeAvatar;
-          avImg.alt = "";
-          avImg.className = "w-5 h-5 rounded-full object-cover shrink-0";
-          authorRow.appendChild(avImg);
-        } else {
-          const avFallback = document.createElement("div");
-          avFallback.className =
-            "w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center shrink-0";
-          const personIcon = document.createElement("i");
-          personIcon.className = "icon ion-ios-person text-xs";
-          personIcon.setAttribute("aria-hidden", "true");
-          avFallback.appendChild(personIcon);
-          authorRow.appendChild(avFallback);
-        }
+        const monogram = document.createElement("span");
+        monogram.setAttribute("aria-hidden", "true");
+        monogram.className =
+          "w-5 h-5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold inline-flex items-center justify-center shrink-0";
+        monogram.textContent = getInitial(entry.author);
+        authorRow.appendChild(monogram);
 
         const authorName = document.createElement("span");
         authorName.dir = "auto";
-        authorName.className = "text-xs truncate";
+        authorName.className = "font-medium truncate max-w-44";
         authorName.textContent = entry.author;
         authorRow.appendChild(authorName);
-        metaWrap.appendChild(authorRow);
+        metaRow.appendChild(authorRow);
       }
 
       const statusLine = document.createElement("p");
-      statusLine.className = "text-xs text-on-surface-variant/75 tabular-nums";
+      statusLine.className = "text-xs text-on-surface-variant/80 tabular-nums ml-auto";
       const relTime = formatRelativeTime(entry.watchedAt);
       let leftText;
       if (entry.completed) {
@@ -354,7 +327,23 @@
         leftText = t("Started");
       }
       statusLine.textContent = relTime ? `${leftText} · ${relTime}` : leftText;
-      metaWrap.appendChild(statusLine);
+      metaRow.appendChild(statusLine);
+      metaWrap.appendChild(metaRow);
+
+      const pct = entry.completed ? 100 : Math.min(100, Math.max(0, Number(entry.progress) || 0));
+      const progressTrack = document.createElement("div");
+      progressTrack.setAttribute("role", "progressbar");
+      progressTrack.setAttribute("aria-valuemin", "0");
+      progressTrack.setAttribute("aria-valuemax", "100");
+      progressTrack.setAttribute("aria-valuenow", String(pct));
+      progressTrack.setAttribute("aria-label", leftText);
+      progressTrack.className =
+        "w-full h-1.5 rounded-full bg-surface-container-highest overflow-hidden";
+      const progressFill = document.createElement("div");
+      progressFill.className = "h-full rounded-full bg-primary transition-all duration-300";
+      progressFill.style.width = `${pct}%`;
+      progressTrack.appendChild(progressFill);
+      metaWrap.appendChild(progressTrack);
 
       article.appendChild(metaWrap);
       return article;

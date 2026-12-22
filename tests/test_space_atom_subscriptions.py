@@ -3,6 +3,10 @@
 """Unit tests for JSON channel feeds and local subscriptions UI/routes."""
 
 import asyncio
+import json
+import os
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -15,6 +19,16 @@ from miku.state import app, render_template_with_theme
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "templates" / "themes" / "modern"
+SUBSCRIPTIONS_JS = ROOT / "static" / "themes" / "modern" / "js" / "subscriptions.js"
+
+
+def _find_node() -> str | None:
+    node_bin = shutil.which("node") or shutil.which("nodejs")
+    if not node_bin:
+        brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+        if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+            node_bin = brew_node
+    return node_bin
 
 
 class SpaceJsonFeedTests(unittest.IsolatedAsyncioTestCase):
@@ -205,8 +219,11 @@ class SpaceJsonFeedTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("space:data:55555", stored_cache)
         json_payload = await r_json.get_json()
         self.assertEqual(json_payload["_mid"], "55555")
-        self.assertTrue(json_payload["_favicon_proxy"].startswith("/proxy/pic/"))
-        self.assertTrue(json_payload["items"][0]["_pic_proxy"].startswith("/proxy/pic/"))
+        self.assertNotIn("favicon", json_payload)
+        self.assertNotIn("_favicon_proxy", json_payload)
+        self.assertNotIn("image", json_payload["items"][0])
+        self.assertNotIn("_pic_proxy", json_payload["items"][0])
+        self.assertNotIn("/proxy/pic/", json.dumps(json_payload))
         self.assertEqual(json_payload["items"][0]["_duration"], "02:30")
         self.assertEqual(json_payload["items"][0]["_views"], 4200)
 
@@ -226,6 +243,8 @@ class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("data-sub-import-trigger", html)
         self.assertIn('id="subs-degraded-banner"', html)
         self.assertIn('id="subs-video-grid"', html)
+        self.assertNotIn("<img", html.lower())
+        self.assertNotIn("/proxy/pic/", html)
 
     async def test_space_template_has_json_discovery_and_subscribe_button(self):
         uinfo = {"mid": 177291194, "name": "DECO*27", "sign": "Bio", "face": "https://i0.hdslb.com/f.jpg"}
@@ -240,6 +259,7 @@ class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/space/177291194/json", html)
         self.assertIn("data-subscribe-btn", html)
         self.assertIn('data-mid="177291194"', html)
+        self.assertNotIn("data-avatar=", html)
 
     def test_video_base_and_pref_templates_include_subscription_controls(self):
         base_html = (TEMPLATES / "base.html").read_text(encoding="utf-8")
@@ -256,6 +276,207 @@ class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("data-sub-export-opml", pref_html)
         self.assertIn("data-sub-export-json", pref_html)
         self.assertIn("data-sub-import-trigger", pref_html)
+
+    def test_subscriptions_js_strips_image_fields_and_renders_zero_images(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div") {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{}};
+    this._textContent = "";
+    this.className = "";
+    this.children = [];
+    this.parentNode = null;
+    this.hidden = false;
+    this.disabled = false;
+    this.classList = {{
+      _set: new Set(),
+      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
+      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
+      contains(c) {{ return this._set.has(c); }},
+    }};
+  }}
+  get textContent() {{ return this._textContent; }}
+  set textContent(v) {{
+    this._textContent = String(v);
+    if (v === "") this.children = [];
+  }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  appendChild(child) {{
+    if (child && child._isFragment) {{
+      child.children.forEach((c) => this.appendChild(c));
+      child.children = [];
+      return child;
+    }}
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }}
+}}
+
+const lsMap = new Map();
+const ssMap = new Map();
+lsMap.set("miku_subscriptions_v1", JSON.stringify({{
+  version: 1,
+  channels: [{{
+    mid: "177291194",
+    name: "DECO*27",
+    avatar: "/proxy/pic/legacy_avatar.jpg",
+    face: "https://i0.hdslb.com/legacy_face.jpg",
+    pic: "https://i0.hdslb.com/legacy_pic.jpg",
+    cover: "https://i0.hdslb.com/legacy_cover.jpg",
+    addedAt: 1700000000000,
+  }}],
+}}));
+
+const elements = {{
+  "subscriptions-page": new MockEl("div"),
+  "panel-subscriptions": new MockEl("section"),
+  "subs-creator-count": new MockEl("span"),
+  "subs-tab-count": new MockEl("span"),
+  "subs-creator-strip": new MockEl("div"),
+  "subs-degraded-banner": new MockEl("div"),
+  "subs-degraded-text": new MockEl("p"),
+  "subs-loading": new MockEl("div"),
+  "subs-empty-state": new MockEl("div"),
+  "subs-video-grid": new MockEl("div"),
+  "subs-refresh-btn": new MockEl("button"),
+}};
+
+const doc = new EventTarget();
+doc.readyState = "complete";
+doc.getElementById = (id) => elements[id] || null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ _isFragment: true, children: [], appendChild(c) {{ this.children.push(c); return c; }} }});
+
+globalThis.document = doc;
+globalThis.window = {{
+  location: {{ origin: "http://localhost:8000" }},
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+  sessionStorage: {{
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k),
+  }},
+  addEventListener() {{}},
+}};
+globalThis.fetch = async () => ({{
+  ok: true,
+  headers: {{ get: () => null }},
+  json: async () => ({{
+    title: "DECO*27",
+    favicon: "https://i0.hdslb.com/feed_face.jpg",
+    _favicon_proxy: "/proxy/pic/feed_face.jpg",
+    items: [{{
+      id: "BV1xx411c7mD",
+      title: "Text-First Subscribed Video",
+      image: "https://i0.hdslb.com/feed_thumb.jpg",
+      _pic_proxy: "/proxy/pic/feed_thumb.jpg",
+      _duration: "03:24",
+      _views: 120000,
+      _created: 1700000000,
+      date_published: "2023-11-14T22:13:20+00:00",
+    }}],
+  }}),
+}});
+
+eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+
+(async () => {{
+  await new Promise((r) => setTimeout(r, 40));
+
+  const S = window.MikuSubscriptions;
+  const IMAGE_FIELDS = ["avatar", "face", "pic", "cover", "faviconProxy", "picProxy", "creatorAvatar"];
+  function assertNoImageFields(obj, label) {{
+    for (const f of IMAGE_FIELDS) {{
+      if (Object.prototype.hasOwnProperty.call(obj, f)) {{
+        throw new Error(`Expected ${{label}} to omit ${{f}}: ` + JSON.stringify(obj));
+      }}
+    }}
+  }}
+
+  const loaded = S.load();
+  if (loaded.length !== 1) throw new Error("Expected 1 loaded subscription");
+  assertNoImageFields(loaded[0], "loaded legacy subscription");
+
+  const imported = S.parseImportText(JSON.stringify({{
+    subscriptions: [{{
+      mid: "22222",
+      name: "Imported Creator",
+      avatar: "/proxy/pic/imported_av.jpg",
+      face: "https://i0.hdslb.com/imported_face.jpg",
+      pic: "https://i0.hdslb.com/imported_pic.jpg",
+    }}],
+  }}));
+  if (imported.error || imported.channels.length !== 1) {{
+    throw new Error("Expected valid JSON import");
+  }}
+  assertNoImageFields(imported.channels[0], "parsed import channel");
+  S.importChannels(imported.channels);
+
+  const exportedJson = S.exportJSON();
+  if (exportedJson.includes("/proxy/pic/") || exportedJson.includes('"avatar"') || exportedJson.includes('"face"')) {{
+    throw new Error("Exported subscriptions must not contain image fields: " + exportedJson);
+  }}
+  const rawStored = lsMap.get("miku_subscriptions_v1") || "";
+  if (rawStored.includes("/proxy/pic/") || rawStored.includes('"avatar"')) {{
+    throw new Error("Stored subscriptions must not contain image fields: " + rawStored);
+  }}
+  const rawSession = ssMap.get("miku_subscriptions_feed_cache_v1") || "";
+  if (rawSession.includes("/proxy/pic/") || rawSession.includes("feed_thumb") || rawSession.includes("feed_face")) {{
+    throw new Error("Session feed cache must not contain image URLs: " + rawSession);
+  }}
+
+  const allNodes = [];
+  function walk(node) {{
+    allNodes.push(node);
+    (node.children || []).forEach(walk);
+  }}
+  walk(elements["subs-creator-strip"]);
+  walk(elements["subs-video-grid"]);
+
+  if (allNodes.some((n) => n.tagName === "IMG")) {{
+    throw new Error("Subscriptions DOM must contain zero <img> elements");
+  }}
+  if (elements["subs-video-grid"].children.length !== 1) {{
+    throw new Error("Expected 1 rendered subscription video card, got " + elements["subs-video-grid"].children.length);
+  }}
+  const serialized = JSON.stringify(
+    allNodes.map((n) => ({{
+      tag: n.tagName,
+      src: n.src || "",
+      href: n.href || "",
+      text: n.textContent || "",
+      attrs: Array.from(n.attrs ? n.attrs.entries() : []),
+    }}))
+  );
+  if (serialized.includes("/proxy/pic/") || serialized.includes("feed_thumb") || serialized.includes("feed_face")) {{
+    throw new Error("Subscriptions DOM leaked image URL: " + serialized);
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 if __name__ == "__main__":
