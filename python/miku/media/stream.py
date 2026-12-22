@@ -165,8 +165,10 @@ class CdnConnection:
         self._connect_timeout = connect_timeout
         self._read_timeout = read_timeout
         self._host, self._port, self._path, self._use_tls = _parse_cdn_url(url)
-        resolved_pinned = tuple(pinned_ips) if pinned_ips else get_pinned_ips(self._host)
-        self._pinned_ips: tuple[str, ...] | None = resolved_pinned if resolved_pinned else None
+        if pinned_ips is not None:
+            self._pinned_ips: tuple[str, ...] | None = tuple(pinned_ips)
+        else:
+            self._pinned_ips = get_pinned_ips(self._host)
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._connected = False
@@ -182,7 +184,12 @@ class CdnConnection:
                 await writer.wait_closed()
 
     async def connect(self):
-        targets = list(self._pinned_ips) if self._pinned_ips else [self._host]
+        if self._pinned_ips is not None:
+            if not self._pinned_ips:
+                raise CdnConnectError("No pinned IP addresses available")
+            targets = list(self._pinned_ips)
+        else:
+            targets = [self._host]
         last_exc: Exception | None = None
 
         async with asyncio.timeout(self._connect_timeout):
@@ -211,9 +218,11 @@ class CdnConnection:
                         )
                     self._connected = True
                     return
-                except Exception as exc:
-                    last_exc = exc
+                except BaseException as exc:
                     await self._discard_partial_writer()
+                    if not isinstance(exc, Exception):
+                        raise
+                    last_exc = exc
 
         assert last_exc is not None
         raise last_exc

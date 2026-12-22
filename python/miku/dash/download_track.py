@@ -293,14 +293,12 @@ async def _open_cdn_track(url: str, headers: dict, proxy_url: str):
 
     Returns ``(conn, resp_headers)``; the caller owns ``conn.close()``.
     """
-    from miku.dash.common import _is_safe_dash_url, _resolve_safe_dash_ips
+    from miku.dash.common import _resolve_safe_dash_ips
 
-    pinned_ips: tuple[str, ...] | None = None
-    if _is_safe_dash_url(url):
-        resolved = await _resolve_safe_dash_ips(url)
-        if resolved is None:
-            raise CdnConnectError("Unsafe DASH target URL")
-        pinned_ips = resolved[1]
+    resolved = await _resolve_safe_dash_ips(url)
+    if resolved is None or not resolved[1]:
+        raise CdnConnectError("Unsafe DASH target URL")
+    pinned_ips = resolved[1]
     headers = dict(headers)
     conn = CdnConnection(url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips)
     try:

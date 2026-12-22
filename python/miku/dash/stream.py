@@ -336,9 +336,9 @@ async def _fetch_dash_attempt(url: str, headers: dict, proxy_url: str, timeout: 
     (closed connection included) and propagates other errors.
     """
     pinned_ips = get_pinned_ips(urlparse(url).hostname)
-    if pinned_ips is None and _is_safe_dash_url_async is _DEFAULT_IS_SAFE_DASH_URL_ASYNC and _is_safe_dash_url(url):
+    if pinned_ips is None and _is_safe_dash_url_async is _DEFAULT_IS_SAFE_DASH_URL_ASYNC:
         resolved = await _resolve_safe_dash_ips(url)
-        if resolved is None:
+        if resolved is None or not resolved[1]:
             raise CdnConnectError("Unsafe DASH target URL")
         pinned_ips = resolved[1]
     conn = CdnConnection(url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips)

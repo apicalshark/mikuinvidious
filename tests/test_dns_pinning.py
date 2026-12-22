@@ -12,13 +12,14 @@ import httpcore
 import httpx
 import miku.core.dns_cache as dns_cache
 import miku.dash.common as dash_common
+import miku.dash.download_track as dash_download_track
 import miku.dash.stream as dash_stream
 import miku.media.proxy as proxy
 import miku.media.res as res
 import miku.media.transformers as transformers
 from miku.app import app
 from miku.core.url_signing import sign_live_hls_url, sign_pic_target, sign_subtitle_vtt_url
-from miku.media.stream import _TLS_CONTEXT, CdnConnection
+from miku.media.stream import _TLS_CONTEXT, CdnConnectError, CdnConnection
 from miku.services.network import Network, PinnedAsyncNetworkBackend
 
 
@@ -225,6 +226,49 @@ class TestCdnConnectionPinning(unittest.IsolatedAsyncioTestCase):
                     _TLS_CONTEXT,
                     server_hostname="upos-sz-mirrorali.bilivideo.com",
                 )
+
+    async def test_empty_pinned_ips_raises_connect_error(self):
+        conn = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            pinned_ips=(),
+        )
+        with (
+            dns_cache.pinned_dns_context("upos-sz-mirrorali.bilivideo.com", ("93.184.216.34",)),
+            patch("miku.media.stream.asyncio.open_connection", AsyncMock()) as mock_open,
+        ):
+            with self.assertRaises(CdnConnectError):
+                await conn.connect()
+        mock_open.assert_not_awaited()
+
+    async def test_connect_cancelled_cleans_up_partial_writer(self):
+        fake_writer = MagicMock()
+        fake_writer.close = MagicMock()
+        fake_writer.wait_closed = AsyncMock()
+        fake_reader = MagicMock()
+
+        conn = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            proxy_url="http://127.0.0.1:8080",
+            pinned_ips=("93.184.216.34", "1.1.1.1"),
+        )
+        with (
+            patch(
+                "miku.media.stream.asyncio.open_connection",
+                AsyncMock(return_value=(fake_reader, fake_writer)),
+            ) as mock_open,
+            patch(
+                "miku.media.stream._http_connect_tunnel",
+                AsyncMock(side_effect=asyncio.CancelledError()),
+            ),
+        ):
+            with self.assertRaises(asyncio.CancelledError):
+                await conn.connect()
+
+        mock_open.assert_awaited_once_with("127.0.0.1", 8080)
+        fake_writer.close.assert_called_once()
+        fake_writer.wait_closed.assert_awaited_once()
+        self.assertIsNone(conn._writer)
+        self.assertIsNone(conn._reader)
 
 
 class TestPinnedNetworkBackend(unittest.IsolatedAsyncioTestCase):
@@ -480,6 +524,20 @@ class TestDnsRebindingRegressions(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(self.loopback_hits, 0)
         self.assertEqual(dialed, [("93.184.216.34", self.port, "upos-sz-mirrorali.bilivideo.com")])
+
+    async def test_open_cdn_track_unallowlisted_url_fails_closed(self):
+        with patch("miku.media.stream.asyncio.open_connection", AsyncMock()) as mock_open:
+            with self.assertRaises(CdnConnectError):
+                await dash_download_track._open_cdn_track(f"http://127.0.0.1:{self.port}/track.m4s", {}, "")
+        mock_open.assert_not_awaited()
+        self.assertEqual(self.loopback_hits, 0)
+
+    async def test_fetch_dash_attempt_unallowlisted_url_fails_closed(self):
+        with patch("miku.media.stream.asyncio.open_connection", AsyncMock()) as mock_open:
+            with self.assertRaises(CdnConnectError):
+                await dash_stream._fetch_dash_attempt(f"http://127.0.0.1:{self.port}/track.m4s", {}, "")
+        mock_open.assert_not_awaited()
+        self.assertEqual(self.loopback_hits, 0)
 
     async def test_redirect_revalidates_allowlist_and_pins_new_hop(self):
         seen_pins = []

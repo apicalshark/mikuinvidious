@@ -14,7 +14,10 @@ never lands inline on a fragment. Past the grace the lookup blocks again, so
 a hostname that has been re-pointed is not served from memory indefinitely.
 Concurrent lookups for the same hostname coalesce (singleflight).
 ``proxy.is_safe_proxy_url`` bypasses this cache so each approval checks a
-fresh resolution. Neither path pins the connection to the checked address.
+fresh resolution. ``resolve_safe_public_ips`` returns validated public IPs
+that callers pin onto outbound ``CdnConnection`` dials and direct ``httpx``
+connections (via ``pinned_dns_context`` and ``PinnedAsyncNetworkBackend``);
+proxied ``httpx`` traffic delegates target resolution to the configured proxy.
 """
 
 import asyncio
@@ -76,24 +79,6 @@ def pinned_dns_context(host: str | None, ips: tuple[str, ...] | list[str] | None
     prev = _pinned_host_ips.get()
     updated = dict(prev) if prev else {}
     updated[norm_host] = tuple(ips)
-    token = _pinned_host_ips.set(updated)
-    try:
-        yield
-    finally:
-        _pinned_host_ips.reset(token)
-
-
-@contextlib.contextmanager
-def pinned_dns_map(mapping: dict[str, tuple[str, ...]] | None):
-    """Pin multiple host->ips entries for outbound dials within this context."""
-    if not mapping:
-        yield
-        return
-    prev = _pinned_host_ips.get()
-    updated = dict(prev) if prev else {}
-    for host, ips in mapping.items():
-        if host and ips:
-            updated[host.rstrip(".").lower()] = tuple(ips)
     token = _pinned_host_ips.set(updated)
     try:
         yield
