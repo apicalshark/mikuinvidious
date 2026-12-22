@@ -348,14 +348,14 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 405)
 
     async def test_cancelled_video_view_leaves_no_unawaited_coroutines(self):
-        async def cancel_gather(*coros, **kwargs):
-            for c in coros:
-                c.close()
-            raise asyncio.CancelledError()
+        fake_video = SimpleNamespace(
+            get_info=AsyncMock(side_effect=asyncio.CancelledError()),
+            get_related=AsyncMock(return_value=[]),
+        )
 
         with (
             patch.object(views_video, "cache_minutes", return_value=0),
-            patch("miku.views.video.asyncio.gather", side_effect=cancel_gather),
+            patch.object(views_video.video, "Video", return_value=fake_video),
             warnings.catch_warnings(record=True) as caught,
         ):
             warnings.simplefilter("always", RuntimeWarning)
@@ -379,23 +379,19 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
             "desc": "test desc",
         }
 
-        fake_results = [
-            sample_vinfo,
-            asyncio.CancelledError(),
-            asyncio.CancelledError(),
-            [{"page": 1, "part": "BV1xx411c7xx"}],
-        ]
-
-        async def fake_gather(*coros, **kwargs):
-            for c in coros:
-                c.close()
-            return fake_results
+        fake_video = SimpleNamespace(
+            get_info=AsyncMock(return_value=sample_vinfo),
+            get_tags=AsyncMock(side_effect=asyncio.CancelledError()),
+            get_related=AsyncMock(side_effect=asyncio.CancelledError()),
+            get_pages=AsyncMock(return_value=[{"page": 1, "part": "BV1xx411c7xx"}]),
+        )
 
         with (
             patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "_fetch_owner_meta", new=AsyncMock(return_value={})),
             patch.object(views_video.appredis, "exists", new=AsyncMock(return_value=0)),
-            patch("miku.views.video.asyncio.gather", side_effect=fake_gather),
+            patch("miku.dash.video_get_dash_for_qn", new=AsyncMock(return_value=None)),
             patch.object(
                 views_video, "render_template_with_theme", new=AsyncMock(return_value="<html>OK</html>")
             ) as mock_render,

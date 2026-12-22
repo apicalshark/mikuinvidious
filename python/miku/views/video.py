@@ -588,20 +588,34 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             except Exception:
                 return None
 
-        tasks = [
-            fetch_info_timeout(timeout=4.0),
-            safe_api(v.get_tags, idx, timeout=2.0),
-            safe_api(fetch_related, timeout=5.0),
-            safe_api(v.get_pages, timeout=4.0),
-        ]
+        async def cancel_task(t: asyncio.Task) -> None:
+            t.cancel()
+            try:
+                await t
+            except BaseException:
+                pass
 
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        related_task = asyncio.create_task(safe_api(fetch_related, timeout=5.0))
+        info_error: BaseException | None = None
+        loaded_vinfo = None
+        try:
+            loaded_vinfo = await fetch_info_timeout(timeout=4.0)
+        except asyncio.CancelledError:
+            await cancel_task(related_task)
+            raise
+        except BaseException as exc:
+            info_error = exc
 
-        if isinstance(results[0], BaseException) or not isinstance(results[0], dict):
+        if info_error is not None or not isinstance(loaded_vinfo, dict):
+            await cancel_task(related_task)
             err_msg = (
-                (str(results[0]) or type(results[0]).__name__)
-                if results[0]
-                else "Bilibili returned empty data (possibly region-restricted)"
+                (str(info_error) or type(info_error).__name__)
+                if info_error is not None
+                else (
+                    (str(loaded_vinfo) or type(loaded_vinfo).__name__)
+                    if loaded_vinfo
+                    else "Bilibili returned empty data (possibly region-restricted)"
+                )
             )
             print(f"[Video] Error fetching info for {vid}: {err_msg}")
             if cache_ttl > 0:
@@ -617,15 +631,38 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                     }
             return {"error": err_msg}
 
-        loaded_vinfo = results[0]
         if bili_locale and loaded_vinfo.get("translated_title"):
             loaded_vinfo = dict(loaded_vinfo)
             loaded_vinfo["title"] = loaded_vinfo["translated_title"]
-        tags_ok = isinstance(results[1], list)
-        related_ok = isinstance(results[2], list)
-        pages_ok = isinstance(results[3], list) and bool(results[3])
-        loaded_vtags = results[1] if tags_ok else []
-        loaded_vrelated = results[2] if related_ok else []
+
+        raw_info_pages = loaded_vinfo.get("pages")
+        info_pages = raw_info_pages if isinstance(raw_info_pages, list) and bool(raw_info_pages) else None
+        tags_idx = (idx if 0 <= idx < len(info_pages) else 0) if info_pages is not None else idx
+
+        if info_pages is not None:
+            tags_res, related_res, owner_res = await asyncio.gather(
+                safe_api(v.get_tags, tags_idx, timeout=2.0),
+                related_task,
+                _fetch_owner_meta(loaded_vinfo),
+                return_exceptions=True,
+            )
+            pages_res = info_pages
+        else:
+            tags_res, related_res, owner_res, pages_res = await asyncio.gather(
+                safe_api(v.get_tags, tags_idx, timeout=2.0),
+                related_task,
+                _fetch_owner_meta(loaded_vinfo),
+                safe_api(v.get_pages, timeout=4.0),
+                return_exceptions=True,
+            )
+
+        owner_info = owner_res if isinstance(owner_res, dict) else {}
+
+        tags_ok = isinstance(tags_res, list)
+        related_ok = isinstance(related_res, list)
+        pages_ok = isinstance(pages_res, list) and bool(pages_res)
+        loaded_vtags = tags_res if tags_ok else []
+        loaded_vrelated = related_res if related_ok else []
         if bili_locale and loaded_vrelated:
             loaded_vrelated = [
                 {**item, "title": item["translated_title"]}
@@ -633,7 +670,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                 else item
                 for item in loaded_vrelated
             ]
-        loaded_vset = results[3] if pages_ok else [{"page": 1, "part": vid}]
+        loaded_vset = pages_res if pages_ok else [{"page": 1, "part": vid}]
         if bili_locale and isinstance(loaded_vinfo.get("pages"), list):
             translated_parts = {
                 p.get("page"): p["translated_part"]
@@ -648,7 +685,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                     for item in loaded_vset
                 ]
         effective_idx = idx if 0 <= idx < len(loaded_vset) else 0
-        if effective_idx != idx and not tags_ok:
+        if effective_idx != tags_idx and not tags_ok:
             retry_tags = await safe_api(v.get_tags, effective_idx, timeout=2.0)
             if isinstance(retry_tags, list):
                 loaded_vtags = retry_tags
@@ -698,6 +735,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             "vtags": loaded_vtags,
             "vrelated": loaded_vrelated,
             "vset": loaded_vset,
+            "owner_info": owner_info,
             "cache_hit": False,
             "stale": False,
         }
@@ -729,7 +767,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         idx = 0
     vcomments = {"page": {"count": 0}, "replies": []}
     supported_src = []
-    owner_info = await _fetch_owner_meta(vinfo)
+    owner_info = outcome["owner_info"] if "owner_info" in outcome else await _fetch_owner_meta(vinfo)
     html = await render_template_with_theme(
         "video.html",
         vid=vid,
