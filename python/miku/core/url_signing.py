@@ -9,11 +9,13 @@ import hashlib
 import hmac
 import html as html_lib
 import re
+import time
 from urllib.parse import quote
 
 _SIGNING_CONTEXT = b"miku-url-signing-v1"
 _SIG_BYTES = 16
 _SIG_LEN = 22
+_DOWNLOAD_TICKET_TTL = 60
 _SIG_RE = re.compile(rf"^[A-Za-z0-9_-]{{{_SIG_LEN}}}$")
 _SCHEME_PREFIX_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 _PIC_SIGNED_PREFIX = "/proxy/pic/s/"
@@ -230,3 +232,100 @@ def verify_live_hls_url(sig: str | None, url: str | None) -> bool:
     if not url:
         return False
     return _verify_sig(sig, "live_hls", url)
+
+
+def _download_ticket_payload(
+    vid: str,
+    idx: int,
+    qual: int,
+    *,
+    mode: str = "video",
+    v_cid: int | None = None,
+    a_qn: int | None = None,
+    a_cid: int | None = None,
+    title: str | None = None,
+    exp: int,
+) -> str:
+    mode_norm = mode if mode in ("audio", "video_only") else "video"
+    v_cid_str = "" if v_cid is None else str(int(v_cid))
+    a_qn_str = "" if a_qn is None else str(int(a_qn))
+    a_cid_str = "" if a_cid is None else str(int(a_cid))
+    title_norm = title or ""
+    return f"{vid}\x00{int(idx)}\x00{int(qual)}\x00{mode_norm}\x00{v_cid_str}\x00{a_qn_str}\x00{a_cid_str}\x00{int(exp)}\x00{title_norm}"
+
+
+def sign_download_ticket(
+    vid: str,
+    idx: int,
+    qual: int,
+    *,
+    mode: str = "video",
+    v_cid: int | None = None,
+    a_qn: int | None = None,
+    a_cid: int | None = None,
+    title: str | None = None,
+    ttl: int = _DOWNLOAD_TICKET_TTL,
+    exp: int | None = None,
+) -> tuple[int, str]:
+    """Sign a short-lived download ticket for ``GET /proxy/download/<vid>/<idx>/<qual>``."""
+    exp_int = int(time.time()) + int(ttl) if exp is None else int(exp)
+    payload = _download_ticket_payload(
+        vid,
+        idx,
+        qual,
+        mode=mode,
+        v_cid=v_cid,
+        a_qn=a_qn,
+        a_cid=a_cid,
+        title=title,
+        exp=exp_int,
+    )
+    return exp_int, _compute_sig("download", payload)
+
+
+def verify_download_ticket(
+    sig: str | None,
+    exp: str | int | None,
+    vid: str,
+    idx: int,
+    qual: int,
+    *,
+    mode: str = "video",
+    v_cid: int | None = None,
+    a_qn: int | None = None,
+    a_cid: int | None = None,
+    title: str | None = None,
+    now: int | None = None,
+) -> bool:
+    """Verify a short-lived download ticket signature and expiry timestamp."""
+    if exp is None or isinstance(exp, bool):
+        return False
+    if isinstance(exp, str):
+        if not (exp.isascii() and exp.isdigit()):
+            return False
+        exp_int = int(exp)
+    elif isinstance(exp, int):
+        if exp < 0:
+            return False
+        exp_int = exp
+    else:
+        return False
+
+    try:
+        payload = _download_ticket_payload(
+            vid,
+            idx,
+            qual,
+            mode=mode,
+            v_cid=v_cid,
+            a_qn=a_qn,
+            a_cid=a_cid,
+            title=title,
+            exp=exp_int,
+        )
+    except TypeError, ValueError:
+        return False
+
+    sig_ok = _verify_sig(sig, "download", payload)
+    now_ts = int(time.time()) if now is None else int(now)
+    return sig_ok and exp_int >= now_ts

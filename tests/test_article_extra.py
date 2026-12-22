@@ -245,6 +245,55 @@ class TestArticleExtra(unittest.IsolatedAsyncioTestCase):
         fake_proc.terminate.assert_called_once()
         fake_proc.wait.assert_awaited()
 
+    def test_pandoc_format_meta_covers_all_allowed_formats(self):
+        for fmt in extra.ALLOWED_PANDOC_FORMATS:
+            content_type, ext, is_binary = extra.get_pandoc_format_meta(fmt)
+            self.assertTrue(content_type)
+            self.assertTrue(ext.isalnum())
+            self.assertIsInstance(is_binary, bool)
+            if fmt not in {"html", "html5"}:
+                self.assertFalse(content_type.lower().startswith("text/html"), f"Unexpected HTML type for {fmt}")
+        self.assertEqual(extra.get_pandoc_format_meta("plain"), ("text/plain; charset=utf-8", "txt", False))
+        self.assertEqual(extra.get_pandoc_format_meta("markdown"), ("text/markdown; charset=utf-8", "md", False))
+        self.assertEqual(extra.get_pandoc_format_meta("html"), ("text/html; charset=utf-8", "html", False))
+        self.assertEqual(extra.get_pandoc_format_meta("docx"), ("application/octet-stream", "docx", True))
+        self.assertEqual(extra.get_pandoc_format_meta("pdf"), ("application/octet-stream", "pdf", True))
+        self.assertEqual(extra.get_pandoc_format_meta("unknown-fmt"), ("application/octet-stream", "bin", True))
+
+    async def test_article_to_any_sanitizes_html_and_handles_binary_and_errors(self):
+        html_proc = MagicMock()
+        html_proc.returncode = 0
+        html_proc.communicate = AsyncMock(
+            return_value=(b'<p>ok</p><script>alert(1)</script><iframe src="https://evil"></iframe>', b"")
+        )
+        with patch.object(extra.asyncio, "create_subprocess_exec", AsyncMock(return_value=html_proc)):
+            out_html = await extra.article_to_any('<div id="read-article-holder"><p>ok</p></div>', "html")
+            out_html5 = await extra.article_to_any('<div id="read-article-holder"><p>ok</p></div>', "html5")
+
+        self.assertIn("<p>ok</p>", out_html)
+        self.assertNotIn("<script", out_html)
+        self.assertNotIn("<iframe", out_html)
+        self.assertNotIn("<script", out_html5)
+
+        raw_docx = b"PK\x03\x04\xff\xfe\x00binary-docx"
+        bin_proc = MagicMock()
+        bin_proc.returncode = 0
+        bin_proc.communicate = AsyncMock(return_value=(raw_docx, b""))
+        with patch.object(extra.asyncio, "create_subprocess_exec", AsyncMock(return_value=bin_proc)):
+            out_docx = await extra.article_to_any('<div id="read-article-holder"><p>ok</p></div>', "docx")
+
+        self.assertEqual(out_docx, raw_docx)
+
+        err_proc = MagicMock()
+        err_proc.returncode = 1
+        err_proc.communicate = AsyncMock(return_value=(b"partial", b"pandoc failed"))
+        with patch.object(extra.asyncio, "create_subprocess_exec", AsyncMock(return_value=err_proc)):
+            out_err_text = await extra.article_to_any('<div id="read-article-holder"><p>ok</p></div>', "plain")
+            out_err_bin = await extra.article_to_any('<div id="read-article-holder"><p>ok</p></div>', "pdf")
+
+        self.assertEqual(out_err_text, "")
+        self.assertEqual(out_err_bin, b"")
+
 
 if __name__ == "__main__":
     unittest.main()
