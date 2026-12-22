@@ -257,7 +257,15 @@
                             </button>
                         {% endif %}
                         {% if not is_live and subtitles %}
-                            <div class="miku-bar-btn relative inline-flex size-10 shrink-0 items-center justify-center rounded-full before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 focus-within:ring-2 focus-within:ring-white">
+                            <button type="button"
+                                    id="captions-btn"
+                                    aria-label="{{ _('Captions') }}"
+                                    title="{{ _('Captions') }}"
+                                    aria-haspopup="menu"
+                                    aria-expanded="false"
+                                    aria-pressed="false"
+                                    aria-controls="captions-menu"
+                                    class="miku-bar-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 <svg class="size-5"
                                      viewBox="0 0 24 24"
                                      fill="none"
@@ -269,16 +277,7 @@
                                     <rect x="2" y="4" width="20" height="16" rx="2" />
                                     <path d="M7 15h4M15 15h2M7 11h2M13 11h4" />
                                 </svg>
-                                <select data-captions-select
-                                        aria-label="{{ _('Captions') }}"
-                                        title="{{ _('Captions') }}"
-                                        class="absolute inset-0 size-full cursor-pointer opacity-0">
-                                    <option value="off">{{ _("Off") }}</option>
-                                    {% for sub in subtitles %}
-                                        <option value="{{ loop.index }}">{{ sub['label'] or sub['srclang'] }}</option>
-                                    {% endfor %}
-                                </select>
-                            </div>
+                            </button>
                         {% endif %}
                         <button type="button"
                                 id="quality-btn"
@@ -384,6 +383,16 @@
                     </div>
                 </div>
             </div>
+            {% if not is_live and subtitles %}
+                <div id="captions-menu"
+                     inert
+                     role="menu"
+                     aria-label="{{ _('Captions') }}"
+                     class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none origin-bottom-right z-35 p-1.5 min-w-56 max-w-[calc(100%-1rem)] rounded-2xl shadow-2xl ring-1 ring-white/10 bg-[rgb(24_24_24/0.94)] text-sm text-white">
+                    <div id="captions-list"
+                         class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto custom-scrollbar"></div>
+                </div>
+            {% endif %}
             <div id="quality-menu"
                  inert
                  role="menu"

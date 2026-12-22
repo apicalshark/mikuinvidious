@@ -20,13 +20,21 @@ video#player {
   accent-color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
+video#player::cue {
+  font-size: var(--miku-cue-font-size, 100%);
+  background-color: var(--miku-cue-bg, rgb(0 0 0 / 0.75));
+  color: #fff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.85);
+}
+
 video#player::-webkit-media-text-track-container {
   transition: transform 200ms ease-out;
+  transform: translateY(var(--miku-cue-offset, 0rem));
 }
 
 #miku-player:has([data-skin-bottom][data-visible])
   video#player::-webkit-media-text-track-container {
-  transform: translateY(-4.5rem);
+  transform: translateY(calc(-4.5rem + var(--miku-cue-offset, 0rem)));
 }
 
 audio#player {
@@ -119,7 +127,8 @@ audio#player {
   }
 }
 
-#quality-menu {
+#quality-menu,
+#captions-menu {
   background: rgb(24 24 24 / 0.94);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
 }
@@ -132,7 +141,8 @@ audio#player {
   border-radius: 10px;
 }
 
-#quality-list button {
+#quality-list button,
+#captions-list button {
   background: transparent;
   width: 100%;
   text-align: left;
@@ -143,15 +153,46 @@ audio#player {
   cursor: pointer;
 }
 
-#quality-list button:hover {
+#quality-list button:hover,
+#captions-list button:hover {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
 }
 
-#quality-list button.active {
+#quality-list button.active,
+#captions-list button.active {
   background: var(--player-primary, var(--theme-primary, #ff97b5)) !important;
   color: var(--player-on-primary, #000) !important;
   font-weight: 600;
+}
+
+#captions-list [data-caption-style-group] button {
+  text-align: center;
+  padding: 0.35rem 0.5rem;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+#captions-list [data-caption-style-group] button:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+#captions-list [data-caption-style-group] button.active {
+  box-shadow: none;
+}
+
+#captions-list [data-caption-reset] {
+  text-align: center;
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
+  font-weight: 500;
+}
+
+#captions-list [data-caption-reset]:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
 .miku-m3-spinner {
@@ -216,22 +257,27 @@ audio#player {
 /* MD3-style transitions for the nested quality menu views.
    Forward drill-in slides from the right, Back slides from the left
    (MD3 emphasize easing). Honours reduced-motion. */
-#quality-list [data-menu-view][hidden] {
+#quality-list [data-menu-view][hidden],
+#captions-list [data-menu-view][hidden] {
   /* Beats Tailwind .flex (author origin wins over the UA [hidden] rule). */
   display: none;
 }
-#quality-list [data-menu-view] {
+#quality-list [data-menu-view],
+#captions-list [data-menu-view] {
   /* The shell glides through widths narrower than the content mid-flight;
      never rewrap rows during the transition — clip instead. */
   overflow: hidden;
 }
-#quality-list [data-menu-view] button {
+#quality-list [data-menu-view] button,
+#captions-list [data-menu-view] button {
   white-space: nowrap;
 }
-#quality-list [data-menu-view]:not([hidden]) {
+#quality-list [data-menu-view]:not([hidden]),
+#captions-list [data-menu-view]:not([hidden]) {
   animation: miku-menu-in 160ms cubic-bezier(0.2, 0, 0, 1);
 }
-#quality-list [data-menu-view][data-menu-dir="back"]:not([hidden]) {
+#quality-list [data-menu-view][data-menu-dir="back"]:not([hidden]),
+#captions-list [data-menu-view][data-menu-dir="back"]:not([hidden]) {
   animation-name: miku-menu-in-back;
 }
 @keyframes miku-menu-in {
@@ -255,7 +301,8 @@ audio#player {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #quality-list [data-menu-view]:not([hidden]) {
+  #quality-list [data-menu-view]:not([hidden]),
+  #captions-list [data-menu-view]:not([hidden]) {
     animation: none;
   }
 }

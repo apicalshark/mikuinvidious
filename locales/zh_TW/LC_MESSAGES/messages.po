@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:21+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_TW\n"
@@ -185,18 +185,18 @@ msgstr "影片載入失敗"
 msgid "Resolving video URL..."
 msgstr "正在解析影片網址..."
 
-#: static/themes/modern/js/player_ui.js:808
-#: static/themes/modern/js/player_ui.js:835
-#: static/themes/modern/js/player_ui.js:1060
-#: static/themes/modern/js/player_ui.js:1079
+#: static/themes/modern/js/player_ui.js:1030
+#: static/themes/modern/js/player_ui.js:1057
+#: static/themes/modern/js/player_ui.js:1282
+#: static/themes/modern/js/player_ui.js:1301
 msgid "Resolution"
 msgstr "解析度"
 
-#: templates/macros.html:401
+#: templates/macros.html:410
 msgid "Click to play"
 msgstr "點擊以開始播放"
 
-#: templates/macros.html:402
+#: templates/macros.html:411
 msgid "Browser blocked autoplay"
 msgstr "瀏覽器已封鎖自動播放"
 
@@ -472,7 +472,7 @@ msgid ""
 "the source code link below."
 msgstr "請檢查您的請求。如果您認為這是網站問題，請聯繫管理員。如果您是管理員，請考慮透過下面的程式碼連結回報。"
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "返回首頁"
 
@@ -781,7 +781,7 @@ msgstr "自動連播"
 msgid "Recommended"
 msgstr "推薦影片"
 
-#: static/themes/modern/js/player_ui.js:390 templates/macros.html:123
+#: static/themes/modern/js/player_ui.js:465 templates/macros.html:123
 #: templates/macros.html:124
 msgid "Play"
 msgstr "播放"
@@ -946,28 +946,28 @@ msgstr "自動 (%(height)sp)"
 msgid "Auto"
 msgstr "自動"
 
-#: static/themes/modern/js/player_ui.js:812
-#: static/themes/modern/js/player_ui.js:906
+#: static/themes/modern/js/player_ui.js:1034
+#: static/themes/modern/js/player_ui.js:1128
 msgid "Audio"
 msgstr "音訊"
 
-#: static/themes/modern/js/player_ui.js:731
-#: static/themes/modern/js/player_ui.js:815
+#: static/themes/modern/js/player_ui.js:953
+#: static/themes/modern/js/player_ui.js:1037
 msgid "Playback speed"
 msgstr "播放速度"
 
-#: static/themes/modern/js/player_ui.js:581
-#: static/themes/modern/js/player_ui.js:1752
+#: static/themes/modern/js/player_ui.js:771
+#: static/themes/modern/js/player_ui.js:2245
 #: static/themes/modern/js/themes.js:219 static/themes/modern/js/themes.js:231
 #: static/themes/modern/js/themes.js:247 static/themes/modern/js/themes.js:257
 msgid "On"
 msgstr "已開啟"
 
-#: static/themes/modern/js/player_ui.js:581
-#: static/themes/modern/js/player_ui.js:1752
+#: static/themes/modern/js/player_ui.js:771
+#: static/themes/modern/js/player_ui.js:1353
+#: static/themes/modern/js/player_ui.js:2245
 #: static/themes/modern/js/themes.js:222 static/themes/modern/js/themes.js:234
 #: static/themes/modern/js/themes.js:244 static/themes/modern/js/themes.js:260
-#: templates/macros.html:276
 msgid "Off"
 msgstr "已關閉"
 
@@ -1027,73 +1027,74 @@ msgstr "開啟第 %(index)s 張圖片，共 %(total)s 張"
 msgid "Seek"
 msgstr "進度條"
 
-#: static/themes/modern/js/player_ui.js:415 templates/macros.html:156
+#: static/themes/modern/js/player_ui.js:490 templates/macros.html:156
 #: templates/macros.html:157
 msgid "Mute"
 msgstr "靜音"
 
-#: templates/macros.html:285 templates/macros.html:286
+#: templates/macros.html:284 templates/macros.html:285
 msgid "Settings"
 msgstr "設定"
 
-#: static/themes/modern/js/player_ui.js:1211 templates/macros.html:305
-#: templates/macros.html:306
+#: static/themes/modern/js/player_ui.js:1664 templates/macros.html:304
+#: templates/macros.html:305
 msgid "Picture-in-Picture"
 msgstr "子母畫面"
 
-#: static/themes/modern/js/player_ui.js:1237 templates/macros.html:322
-#: templates/macros.html:323
+#: static/themes/modern/js/player_ui.js:1690 templates/macros.html:321
+#: templates/macros.html:322
 msgid "Theater mode"
 msgstr "寬螢幕模式"
 
-#: static/themes/modern/js/player_ui.js:1181 templates/macros.html:351
-#: templates/macros.html:352
+#: static/themes/modern/js/player_ui.js:1634 templates/macros.html:350
+#: templates/macros.html:351
 msgid "Fullscreen"
 msgstr "全螢幕"
 
-#: static/themes/modern/js/player_ui.js:390
+#: static/themes/modern/js/player_ui.js:465
 msgid "Replay"
 msgstr "重播"
 
-#: static/themes/modern/js/player_ui.js:390
+#: static/themes/modern/js/player_ui.js:465
 msgid "Pause"
 msgstr "暫停"
 
-#: static/themes/modern/js/player_ui.js:415
+#: static/themes/modern/js/player_ui.js:490
 msgid "Unmute"
 msgstr "取消靜音"
 
-#: static/themes/modern/js/player_ui.js:1181
+#: static/themes/modern/js/player_ui.js:1634
 msgid "Exit fullscreen"
 msgstr "退出全螢幕"
 
-#: static/themes/modern/js/player_ui.js:1211
+#: static/themes/modern/js/player_ui.js:1664
 msgid "Exit Picture-in-Picture"
 msgstr "退出子母畫面"
 
-#: static/themes/modern/js/player_ui.js:1237
+#: static/themes/modern/js/player_ui.js:1690
 msgid "Exit theater mode"
 msgstr "退出寬螢幕模式"
 
-#: static/themes/modern/js/player_ui.js:773
-#: static/themes/modern/js/player_ui.js:821
-#: static/themes/modern/js/player_ui.js:1066
+#: static/themes/modern/js/player_ui.js:995
+#: static/themes/modern/js/player_ui.js:1043
+#: static/themes/modern/js/player_ui.js:1288
 msgid "Danmaku size"
 msgstr "彈幕大小"
 
-#: static/themes/modern/js/player_ui.js:25
+#: static/themes/modern/js/player_ui.js:74
 msgid "Small"
 msgstr "小"
 
-#: static/themes/modern/js/player_ui.js:26
+#: static/themes/modern/js/player_ui.js:75
 msgid "Large"
 msgstr "大"
 
-#: static/themes/modern/js/player_ui.js:27
+#: static/themes/modern/js/player_ui.js:76
 msgid "Medium"
 msgstr "中"
 
-#: templates/macros.html:273 templates/macros.html:274
+#: templates/macros.html:262 templates/macros.html:263
+#: templates/macros.html:390
 msgid "Captions"
 msgstr "\\\"字幕\\\""
 
@@ -1182,8 +1183,8 @@ msgstr "純視訊（無聲）"
 msgid "Remuxing video, please wait..."
 msgstr "正在封裝視訊，請稍候..."
 
-#: static/themes/modern/js/player_ui.js:840
-#: static/themes/modern/js/player_ui.js:892
+#: static/themes/modern/js/player_ui.js:1062
+#: static/themes/modern/js/player_ui.js:1114
 msgid "Codec"
 msgstr "編碼格式"
 
@@ -1224,17 +1225,50 @@ msgstr "使用影片標題作為檔名"
 msgid "Retry"
 msgstr "重試"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr "Bilibili 內容翻譯語系"
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr "關閉（原文）"
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "向 Bilibili 請求影片標題、簡介與分集翻譯"
+
+#: static/themes/modern/js/player_ui.js:38
+msgid "Raised"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:39
+msgid "High"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:40
+msgid "Default"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:1388
+#: static/themes/modern/js/player_ui.js:1419
+msgid "Caption settings"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:1466
+msgid "Font size"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:1479
+msgid "Background opacity"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:1492
+msgid "Position"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:1515
+msgid "Reset to defaults"
+msgstr ""
 
 #~ msgid "Personalization settings"
 #~ msgstr "個性化設置"

@@ -12,6 +12,55 @@
   const THEATER_STORAGE_KEY = "miku_player_theater";
   const TIME_REMAINING_STORAGE_KEY = "miku_player_time_remaining";
   const DANMAKU_SIZE_STORAGE_KEY = "miku_danmaku_size";
+  const CAPTIONS_ENABLED_STORAGE_KEY = "miku_player_captions_enabled";
+  const CAPTIONS_LANG_STORAGE_KEY = "miku_player_captions_lang";
+  const CAPTIONS_STYLE_STORAGE_KEY = "miku_player_captions_style";
+
+  const CAPTION_FONT_SIZES = ["75%", "100%", "125%", "150%"];
+  const CAPTION_BG_OPACITIES = [
+    { key: "0%", bg: "rgb(0 0 0 / 0)" },
+    { key: "50%", bg: "rgb(0 0 0 / 0.5)" },
+    { key: "75%", bg: "rgb(0 0 0 / 0.75)" },
+    { key: "100%", bg: "rgb(0 0 0 / 1)" },
+  ];
+  const CAPTION_POSITIONS = [
+    { key: "default", offset: "0rem" },
+    { key: "raised", offset: "-2.5rem" },
+    { key: "high", offset: "-5rem" },
+  ];
+  const DEFAULT_CAPTION_STYLE = {
+    fontSize: "100%",
+    bgOpacity: "75%",
+    position: "default",
+  };
+
+  function getCaptionPositionLabel(key) {
+    if (key === "raised") return t("Raised");
+    if (key === "high") return t("High");
+    return t("Default");
+  }
+
+  function loadCaptionStyle() {
+    const raw = storageGet(CAPTIONS_STYLE_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_CAPTION_STYLE };
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return { ...DEFAULT_CAPTION_STYLE };
+      return {
+        fontSize: CAPTION_FONT_SIZES.includes(parsed.fontSize)
+          ? parsed.fontSize
+          : DEFAULT_CAPTION_STYLE.fontSize,
+        bgOpacity: CAPTION_BG_OPACITIES.some((item) => item.key === parsed.bgOpacity)
+          ? parsed.bgOpacity
+          : DEFAULT_CAPTION_STYLE.bgOpacity,
+        position: CAPTION_POSITIONS.some((item) => item.key === parsed.position)
+          ? parsed.position
+          : DEFAULT_CAPTION_STYLE.position,
+      };
+    } catch (e) {
+      return { ...DEFAULT_CAPTION_STYLE };
+    }
+  }
 
   const DANMAKU_SIZES = [
     { key: "0.8", scale: 0.8 },
@@ -54,6 +103,8 @@
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
     danmaku:
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>',
+    captionsSettings:
+      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
     chevronRight:
       '<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
     chevronLeft:
@@ -247,14 +298,31 @@
     const scrubberThumb = root.querySelector("[data-scrubber-thumb]");
     const scrubberTooltip = root.querySelector("[data-scrubber-tooltip]");
     const danmakuBtn = root.querySelector("#danmaku-toggle");
-    const captionsSelect = root.querySelector("[data-captions-select]");
-    const renderedSubtitles =
-      captionsSelect && typeof video.querySelectorAll === "function"
+    const captionsBtn = root.querySelector("#captions-btn");
+    const captionsMenu = root.querySelector("#captions-menu");
+    const captionsList = root.querySelector("#captions-list");
+    const subtitleEntries =
+      captionsBtn && typeof video.querySelectorAll === "function"
         ? Array.from(
             video.querySelectorAll("track[kind='subtitles'], track[kind='captions']"),
-            (el) => el.track
-          )
+            (el) => {
+              const track = el.track;
+              if (!track) return null;
+              const srclang =
+                el.srclang ||
+                (typeof el.getAttribute === "function" ? el.getAttribute("srclang") : "") ||
+                track.language ||
+                "";
+              const label =
+                el.label ||
+                (typeof el.getAttribute === "function" ? el.getAttribute("label") : "") ||
+                track.label ||
+                srclang;
+              return { el, track, srclang, label };
+            }
+          ).filter(Boolean)
         : [];
+    const renderedSubtitles = subtitleEntries.map((entry) => entry.track);
     const settingsBtn = root.querySelector("#quality-btn");
     const settingsMenu = root.querySelector("#quality-menu");
     const settingsList = root.querySelector("#quality-list");
@@ -279,6 +347,11 @@
     let hasPlayedOnce = false;
     let settingsOpen = false;
     let menuInvoker = null;
+    let captionsOpen = false;
+    let captionsMenuInvoker = null;
+    let lastActiveTrack = null;
+    let userChangedCaptions = false;
+    let captionStyle = loadCaptionStyle();
     let lastSeekAt = 0;
     let seekAccum = 0;
     let savedVolume = 1;
@@ -348,6 +421,7 @@
         video.paused ||
         video.ended ||
         settingsOpen ||
+        captionsOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
         pointerInBar
@@ -367,6 +441,7 @@
         video.paused ||
         video.ended ||
         settingsOpen ||
+        captionsOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
         pointerInBar
@@ -547,6 +622,101 @@
       }
     }
 
+    function applyCaptionStyle(style) {
+      const bgEntry =
+        CAPTION_BG_OPACITIES.find((item) => item.key === style.bgOpacity) ||
+        CAPTION_BG_OPACITIES[2];
+      const posEntry =
+        CAPTION_POSITIONS.find((item) => item.key === style.position) || CAPTION_POSITIONS[0];
+      if (root.style && typeof root.style.setProperty === "function") {
+        root.style.setProperty("--miku-cue-font-size", style.fontSize);
+        root.style.setProperty("--miku-cue-bg", bgEntry.bg);
+        root.style.setProperty("--miku-cue-offset", posEntry.offset);
+      } else if (root.style) {
+        root.style["--miku-cue-font-size"] = style.fontSize;
+        root.style["--miku-cue-bg"] = bgEntry.bg;
+        root.style["--miku-cue-offset"] = posEntry.offset;
+      }
+    }
+
+    function syncCaptionStyleUI() {
+      if (!captionsList) return;
+      captionsList.querySelectorAll("button[data-caption-font-size]").forEach((btn) => {
+        const active = btn.dataset.captionFontSize === captionStyle.fontSize;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-checked", active ? "true" : "false");
+      });
+      captionsList.querySelectorAll("button[data-caption-bg-opacity]").forEach((btn) => {
+        const active = btn.dataset.captionBgOpacity === captionStyle.bgOpacity;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-checked", active ? "true" : "false");
+      });
+      captionsList.querySelectorAll("button[data-caption-position]").forEach((btn) => {
+        const active = btn.dataset.captionPosition === captionStyle.position;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-checked", active ? "true" : "false");
+      });
+    }
+
+    function updateCaptionStyle(patch) {
+      captionStyle = { ...captionStyle, ...patch };
+      applyCaptionStyle(captionStyle);
+      storageSet(CAPTIONS_STYLE_STORAGE_KEY, JSON.stringify(captionStyle));
+      syncCaptionStyleUI();
+    }
+
+    function resetCaptionStyle() {
+      captionStyle = { ...DEFAULT_CAPTION_STYLE };
+      applyCaptionStyle(captionStyle);
+      storageSet(CAPTIONS_STYLE_STORAGE_KEY, JSON.stringify(captionStyle));
+      syncCaptionStyleUI();
+    }
+
+    function findTrackByLang(lang) {
+      if (!lang) return null;
+      const target = String(lang).toLowerCase();
+      const entry = subtitleEntries.find(
+        (item) => String(item.srclang || "").toLowerCase() === target
+      );
+      return entry ? entry.track : null;
+    }
+
+    function getTrackLang(track) {
+      if (!track) return "";
+      const entry = subtitleEntries.find((item) => item.track === track);
+      return entry ? entry.srclang : track.language || "";
+    }
+
+    function selectSubtitleTrack(track, persist) {
+      if (track) lastActiveTrack = track;
+      if (persist) {
+        userChangedCaptions = true;
+        storageSet(CAPTIONS_ENABLED_STORAGE_KEY, track ? "1" : "0");
+        const lang = getTrackLang(track);
+        if (track && lang) {
+          storageSet(CAPTIONS_LANG_STORAGE_KEY, lang);
+        }
+      }
+      enforceSingleSubtitle(track);
+    }
+
+    function restoreSavedCaptions() {
+      if (userChangedCaptions || subtitleEntries.length === 0) return false;
+      const enabled = storageGet(CAPTIONS_ENABLED_STORAGE_KEY);
+      if (enabled === "1") {
+        const savedTrack = findTrackByLang(storageGet(CAPTIONS_LANG_STORAGE_KEY));
+        if (savedTrack) {
+          lastActiveTrack = savedTrack;
+          enforceSingleSubtitle(savedTrack);
+          return true;
+        }
+      } else if (enabled === "0") {
+        enforceSingleSubtitle(null);
+        return true;
+      }
+      return false;
+    }
+
     function enforceSingleSubtitle(preferredTrack) {
       const tracks = Array.from(video.textTracks || []).filter(
         (track) => track.kind === "subtitles" || track.kind === "captions"
@@ -565,9 +735,20 @@
     }
 
     function syncCaptionsState() {
-      if (!captionsSelect) return;
-      captionsSelect.selectedIndex =
-        renderedSubtitles.findIndex((track) => track.mode === "showing") + 1;
+      const activeIndex = renderedSubtitles.findIndex((track) => track.mode === "showing");
+      const activeTrack = activeIndex >= 0 ? renderedSubtitles[activeIndex] : null;
+      if (activeTrack) lastActiveTrack = activeTrack;
+      if (captionsBtn) {
+        captionsBtn.setAttribute("aria-pressed", activeTrack ? "true" : "false");
+      }
+      if (captionsList) {
+        captionsList.querySelectorAll("button[data-caption-track]").forEach((btn) => {
+          const isOff = btn.dataset.captionTrack === "off";
+          const active = isOff ? !activeTrack : Number(btn.dataset.captionTrack) === activeIndex;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-checked", active ? "true" : "false");
+        });
+      }
     }
 
     function toggleCaptions() {
@@ -576,13 +757,23 @@
         (track) =>
           (track.kind === "subtitles" || track.kind === "captions") && track.mode === "showing"
       );
-      const preferredTrack = showing ? null : renderedSubtitles[0];
-      enforceSingleSubtitle(preferredTrack);
-      showHud("captions", preferredTrack ? preferredTrack.label || t("On") : t("Off"));
+      let preferredTrack = null;
+      if (!showing) {
+        preferredTrack =
+          (lastActiveTrack && renderedSubtitles.includes(lastActiveTrack) && lastActiveTrack) ||
+          findTrackByLang(storageGet(CAPTIONS_LANG_STORAGE_KEY)) ||
+          renderedSubtitles[0];
+      }
+      selectSubtitleTrack(preferredTrack, true);
+      const entry = subtitleEntries.find((item) => item.track === preferredTrack);
+      showHud(
+        "captions",
+        preferredTrack ? entry?.label || preferredTrack.label || t("On") : t("Off")
+      );
     }
 
-    function visibleMenuItems() {
-      const view = settingsList?.querySelector("[data-menu-view]:not([hidden])");
+    function visibleMenuItemsIn(listEl) {
+      const view = listEl?.querySelector("[data-menu-view]:not([hidden])");
       return view
         ? Array.from(view.querySelectorAll("button:not(:disabled)")).filter(
             (b) => !b.closest(".hidden")
@@ -590,22 +781,22 @@
         : [];
     }
 
-    function switchMenuView(name, dir) {
-      if (!settingsList) return;
+    function switchMenuViewIn(listEl, name, dir, isOpen, getInvoker, clearInvoker) {
+      if (!listEl) return;
       const reduce =
         window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const prevW = settingsList.offsetWidth;
-      const prevH = settingsList.offsetHeight;
-      settingsList.querySelectorAll("[data-menu-view]").forEach((v) => {
+      const prevW = listEl.offsetWidth;
+      const prevH = listEl.offsetHeight;
+      listEl.querySelectorAll("[data-menu-view]").forEach((v) => {
         const on = v.dataset.menuView === name;
         v.hidden = !on;
         if (on) v.dataset.menuDir = dir || "forward";
       });
-      if (!reduce && typeof settingsList.animate === "function") {
-        const nextW = settingsList.offsetWidth;
-        const nextH = settingsList.offsetHeight;
+      if (!reduce && typeof listEl.animate === "function") {
+        const nextW = listEl.offsetWidth;
+        const nextH = listEl.offsetHeight;
         if ((prevW > 0 || prevH > 0) && (nextW !== prevW || nextH !== prevH)) {
-          settingsList.animate(
+          listEl.animate(
             [
               { width: prevW + "px", height: prevH + "px" },
               { width: nextW + "px", height: nextH + "px" },
@@ -614,12 +805,44 @@
           );
         }
       }
-      if (settingsOpen) {
-        const items = visibleMenuItems();
-        const next = dir === "back" && items.includes(menuInvoker) ? menuInvoker : items[0];
-        if (dir === "back") menuInvoker = null;
+      if (isOpen) {
+        const items = visibleMenuItemsIn(listEl);
+        const invoker = getInvoker();
+        const next = dir === "back" && items.includes(invoker) ? invoker : items[0];
+        if (dir === "back") clearInvoker();
         next?.focus();
       }
+    }
+
+    function visibleMenuItems() {
+      return visibleMenuItemsIn(settingsList);
+    }
+
+    function switchMenuView(name, dir) {
+      switchMenuViewIn(
+        settingsList,
+        name,
+        dir,
+        settingsOpen,
+        () => menuInvoker,
+        () => {
+          menuInvoker = null;
+        }
+      );
+    }
+
+    function switchCaptionsView(name, dir) {
+      switchMenuViewIn(
+        captionsList,
+        name,
+        dir,
+        captionsOpen,
+        () => captionsMenuInvoker,
+        () => {
+          captionsMenuInvoker = null;
+        }
+      );
+      positionCaptionsMenu();
     }
 
     function makeMenuNavRow(iconKey, labelText, valueAttr, targetView, onBeforeOpen) {
@@ -1120,8 +1343,251 @@
       if (rv) rv.textContent = labelText;
     }
 
+    function buildCaptionsMenu() {
+      if (!captionsList || subtitleEntries.length === 0) return;
+      captionsList.innerHTML = "";
+
+      const main = document.createElement("div");
+      main.dataset.menuView = "main";
+      main.className = "flex flex-col gap-0.5";
+
+      const offBtn = makeOptionButton(t("Off"), { captionTrack: "off" }, () => {
+        selectSubtitleTrack(null, true);
+        closeCaptions();
+      });
+      main.appendChild(offBtn);
+
+      subtitleEntries.forEach((entry, idx) => {
+        const trackBtn = makeOptionButton(
+          entry.label || entry.srclang,
+          { captionTrack: idx, captionLang: entry.srclang },
+          () => {
+            selectSubtitleTrack(entry.track, true);
+            closeCaptions();
+          }
+        );
+        main.appendChild(trackBtn);
+      });
+
+      const sep = document.createElement("div");
+      sep.className = "my-1 h-px bg-white/10";
+      main.appendChild(sep);
+
+      const settingsNav = document.createElement("button");
+      settingsNav.type = "button";
+      settingsNav.setAttribute("role", "menuitem");
+      settingsNav.dataset.captionSettingsNav = "1";
+      settingsNav.className =
+        "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
+      const navLeft = document.createElement("span");
+      navLeft.className = "flex items-center gap-2.5";
+      const navIcon = document.createElement("span");
+      navIcon.className = "inline-flex items-center justify-center";
+      navIcon.innerHTML = MENU_ICONS.captionsSettings;
+      navLeft.appendChild(navIcon);
+      const navLabel = document.createElement("span");
+      navLabel.textContent = t("Caption settings");
+      navLeft.appendChild(navLabel);
+      settingsNav.appendChild(navLeft);
+      const navChev = document.createElement("span");
+      navChev.className = "ml-auto inline-flex items-center justify-center text-white/55";
+      navChev.innerHTML = MENU_ICONS.chevronRight;
+      settingsNav.appendChild(navChev);
+      settingsNav.addEventListener("click", (e) => {
+        e.stopPropagation();
+        syncCaptionStyleUI();
+        captionsMenuInvoker = settingsNav;
+        switchCaptionsView("settings", "forward");
+      });
+      main.appendChild(settingsNav);
+      captionsList.appendChild(main);
+
+      const settingsView = document.createElement("div");
+      settingsView.dataset.menuView = "settings";
+      settingsView.className = "flex flex-col gap-0.5 w-64";
+      settingsView.hidden = true;
+
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.setAttribute("role", "menuitem");
+      backBtn.className =
+        "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
+      const backChev = document.createElement("span");
+      backChev.className = "inline-flex items-center justify-center";
+      backChev.innerHTML = MENU_ICONS.chevronLeft;
+      backBtn.appendChild(backChev);
+      const backTxt = document.createElement("span");
+      backTxt.textContent = t("Caption settings");
+      backBtn.appendChild(backTxt);
+      backBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        switchCaptionsView("main", "back");
+      });
+      settingsView.appendChild(backBtn);
+
+      const headerSep = document.createElement("div");
+      headerSep.className = "my-1 h-px bg-white/10";
+      settingsView.appendChild(headerSep);
+
+      const body = document.createElement("div");
+      body.className = "px-2.5 py-2 space-y-3";
+
+      function makeStyleSection(titleText, groupName, gridCls, optionsList, onPick) {
+        const section = document.createElement("div");
+        const heading = document.createElement("div");
+        heading.className = "text-[11px] font-medium text-white/65 mb-1.5";
+        heading.textContent = titleText;
+        section.appendChild(heading);
+
+        const group = document.createElement("div");
+        group.dataset.captionStyleGroup = groupName;
+        group.className = gridCls;
+        optionsList.forEach(({ label, dataset }) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.setAttribute("role", "menuitemradio");
+          btn.className =
+            "text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
+          Object.keys(dataset).forEach((k) => {
+            btn.dataset[k] = String(dataset[k]);
+          });
+          btn.textContent = label;
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            onPick(btn);
+          });
+          group.appendChild(btn);
+        });
+        section.appendChild(group);
+        return section;
+      }
+
+      body.appendChild(
+        makeStyleSection(
+          t("Font size"),
+          "font-size",
+          "grid grid-cols-4 gap-1.5",
+          CAPTION_FONT_SIZES.map((size) => ({
+            label: size,
+            dataset: { captionFontSize: size },
+          })),
+          (btn) => updateCaptionStyle({ fontSize: btn.dataset.captionFontSize })
+        )
+      );
+
+      body.appendChild(
+        makeStyleSection(
+          t("Background opacity"),
+          "bg-opacity",
+          "grid grid-cols-4 gap-1.5",
+          CAPTION_BG_OPACITIES.map((item) => ({
+            label: item.key,
+            dataset: { captionBgOpacity: item.key },
+          })),
+          (btn) => updateCaptionStyle({ bgOpacity: btn.dataset.captionBgOpacity })
+        )
+      );
+
+      body.appendChild(
+        makeStyleSection(
+          t("Position"),
+          "position",
+          "grid grid-cols-3 gap-1.5",
+          CAPTION_POSITIONS.map((item) => ({
+            label: getCaptionPositionLabel(item.key),
+            dataset: { captionPosition: item.key },
+          })),
+          (btn) => updateCaptionStyle({ position: btn.dataset.captionPosition })
+        )
+      );
+
+      settingsView.appendChild(body);
+
+      const footerSep = document.createElement("div");
+      footerSep.className = "my-1 h-px bg-white/10";
+      settingsView.appendChild(footerSep);
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.setAttribute("role", "menuitem");
+      resetBtn.dataset.captionReset = "1";
+      resetBtn.className =
+        "w-full rounded-xl px-3 py-2 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
+      resetBtn.textContent = t("Reset to defaults");
+      resetBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        resetCaptionStyle();
+      });
+      settingsView.appendChild(resetBtn);
+
+      captionsList.appendChild(settingsView);
+      syncCaptionStyleUI();
+    }
+
+    function positionCaptionsMenu() {
+      if (!captionsMenu || !captionsBtn) return;
+      const brect = captionsBtn.getBoundingClientRect();
+      const crect = root.getBoundingClientRect();
+      const { paddingLeft, paddingRight, paddingTop, paddingBottom } =
+        window.getComputedStyle(captionsMenu);
+      const padX = (parseFloat(paddingLeft) || 0) + (parseFloat(paddingRight) || 0);
+      const activeView = captionsList?.querySelector("[data-menu-view]:not([hidden])");
+      const menuWidth = Math.max(
+        captionsMenu.offsetWidth || 0,
+        (activeView?.scrollWidth || 0) + padX,
+        224
+      );
+      const containerWidth = crect.width || crect.right || 0;
+      const maxRight = Math.max(8, containerWidth - menuWidth - 8);
+      captionsMenu.style.right = clamp(crect.right - brect.right, 8, maxRight) + "px";
+      const bottom = Math.max(48, crect.bottom - brect.top + 10);
+      captionsMenu.style.bottom = bottom + "px";
+      if (captionsList) {
+        const available =
+          crect.height - bottom - (parseFloat(paddingTop) || 0) - (parseFloat(paddingBottom) || 0);
+        captionsList.style.maxHeight = clamp(available, 0, 320) + "px";
+      }
+    }
+
+    function openCaptions() {
+      if (!captionsMenu || !captionsBtn) return;
+      if (settingsOpen) closeSettings();
+      captionsMenuInvoker = null;
+      showControls(false);
+      syncCaptionsState();
+      syncCaptionStyleUI();
+      captionsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
+      captionsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
+      captionsMenu.inert = false;
+      captionsBtn.setAttribute("aria-expanded", "true");
+      captionsOpen = true;
+      switchCaptionsView("main");
+    }
+
+    function closeCaptions() {
+      if (!captionsMenu || !captionsBtn) return;
+      captionsMenu.classList.add("opacity-0", "pointer-events-none", "scale-95");
+      captionsMenu.classList.remove("opacity-100", "scale-100", "pointer-events-auto");
+      if (
+        typeof captionsMenu.contains === "function" &&
+        captionsMenu.contains(document.activeElement)
+      ) {
+        captionsBtn.focus?.();
+      }
+      captionsMenu.inert = true;
+      captionsBtn.setAttribute("aria-expanded", "false");
+      captionsOpen = false;
+      scheduleIdle();
+    }
+
+    function toggleCaptionsMenu() {
+      if (captionsOpen) closeCaptions();
+      else openCaptions();
+    }
+
     function openSettings() {
       if (!settingsMenu || !settingsBtn) return;
+      if (captionsOpen) closeCaptions();
       menuInvoker = null;
       showControls(false);
       syncSpeedMenu();
@@ -1474,10 +1940,41 @@
       );
     }
 
-    if (captionsSelect) {
-      captionsSelect.addEventListener(
-        "change",
-        () => enforceSingleSubtitle(renderedSubtitles[captionsSelect.selectedIndex - 1] || null),
+    if (captionsBtn && captionsMenu) {
+      captionsBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          toggleCaptionsMenu();
+        },
+        { signal }
+      );
+      captionsMenu.addEventListener(
+        "keydown",
+        (e) => {
+          if (!captionsOpen || e.altKey || e.ctrlKey || e.metaKey) return;
+          const items = visibleMenuItemsIn(captionsList);
+          if (!items.length) return;
+          const index = items.indexOf(document.activeElement);
+          let next;
+          if (e.key === "ArrowDown") next = (index + 1) % items.length;
+          else if (e.key === "ArrowUp") next = (index <= 0 ? items.length : index) - 1;
+          else if (e.key === "Home") next = 0;
+          else if (e.key === "End") next = items.length - 1;
+          else return;
+          e.preventDefault();
+          items[next].focus();
+        },
+        { signal }
+      );
+      document.addEventListener(
+        "click",
+        (e) => {
+          if (!captionsOpen) return;
+          if (!captionsBtn.contains(e.target) && !captionsMenu.contains(e.target)) {
+            closeCaptions();
+          }
+        },
         { signal }
       );
     }
@@ -1619,6 +2116,10 @@
             closeSettings();
             return;
           }
+          if (captionsOpen) {
+            closeCaptions();
+            return;
+          }
           if (e.pointerType === "touch") {
             const rect = gestureLayer.getBoundingClientRect();
             const relX = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
@@ -1677,6 +2178,11 @@
         if (e.key === "Escape" && settingsOpen && root.contains(e.target)) {
           e.preventDefault();
           closeSettings();
+          return;
+        }
+        if (e.key === "Escape" && captionsOpen && root.contains(e.target)) {
+          e.preventDefault();
+          closeCaptions();
           return;
         }
         if (e.key === "Tab" && e.target === root) showControls(false);
@@ -1782,7 +2288,9 @@
       () => {
         updateScrubberVisual(video.currentTime, video.duration);
         syncBufferBar();
-        enforceSingleSubtitle();
+        if (!restoreSavedCaptions()) {
+          enforceSingleSubtitle();
+        }
       },
       { signal }
     );
@@ -1862,11 +2370,15 @@
     video.addEventListener("enterpictureinpicture", syncPipState, { signal });
     video.addEventListener("leavepictureinpicture", syncPipState, { signal });
 
+    applyCaptionStyle(captionStyle);
+    buildCaptionsMenu();
     syncPlayState();
     syncVolumeState();
     syncFullscreenState();
     syncPipState();
-    syncCaptionsState();
+    if (!restoreSavedCaptions()) {
+      syncCaptionsState();
+    }
     setDanmakuActive(window.dm_status !== false);
     if (!isLive) {
       updateScrubberVisual(video.currentTime, video.duration);
@@ -1888,6 +2400,9 @@
       openSettings,
       closeSettings,
       toggleSettings,
+      openCaptions,
+      closeCaptions,
+      toggleCaptionsMenu,
       setDanmakuActive,
       showHud,
       setupVodMenu,
@@ -1926,6 +2441,15 @@
     },
     toggleSettings() {
       activeInstance?.toggleSettings();
+    },
+    openCaptions() {
+      activeInstance?.openCaptions();
+    },
+    closeCaptions() {
+      activeInstance?.closeCaptions();
+    },
+    toggleCaptionsMenu() {
+      activeInstance?.toggleCaptionsMenu();
     },
     setDanmakuActive(enabled) {
       activeInstance?.setDanmakuActive(enabled);
