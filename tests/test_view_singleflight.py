@@ -599,6 +599,39 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             resp_err = await client.get("/read/cv12345?format=plain")
             self.assertEqual(resp_err.status_code, 502)
 
+    async def test_read_view_pandoc_export_returns_400_for_disallowed_format(self):
+        class _Resp:
+            def __init__(self, status_code, text):
+                self.status_code = status_code
+                self.text = text
+
+            async def aclose(self):
+                return None
+
+        ok_client = MagicMock()
+        ok_client.build_request = MagicMock(return_value=object())
+        ok_client.send = AsyncMock(return_value=_Resp(200, '<div id="read-article-holder"><p>hello</p></div>'))
+        render_mock = AsyncMock(return_value="<html>err</html>")
+
+        client = app.test_client()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.dict(views_space.appconf["render"], {"use_pandoc": True, "article_allowed_formats": ["svg"]}),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=ok_client)),
+            patch.object(views_space, "render_template_with_theme", render_mock),
+        ):
+            resp = await client.get("/read/cv12345?format=svg")
+
+        self.assertEqual(resp.status_code, 400)
+        render_mock.assert_awaited_once_with(
+            "error.html",
+            status="Invalid format",
+            desc="Unsupported export format",
+            suggest=None,
+        )
+
     async def test_bangumi_view_coalesces_concurrent_cold_misses(self):
         gate = _SlowGate()
 
