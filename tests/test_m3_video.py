@@ -1,11 +1,17 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import miku.media.res as media_res
+import miku.state as shared_state
+import miku.views.bangumi as views_bangumi
 import miku.views.video as views_video
+import pydantic_core
 from jinja2 import Environment, FileSystemLoader
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -262,3 +268,407 @@ class TestOwnerMeta(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(meta["level_info"], {})
         self.assertIsNone(meta["level_info"].get("current_level"))
+
+
+class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase):
+    def _sample_dash(self):
+        return {
+            "dash": {
+                "video": [
+                    {"id": 80, "bandwidth": 1500000, "SegmentBase": {"indexRange": "0-100"}},
+                ],
+                "audio": [{"id": 30280, "bandwidth": 192000}],
+            },
+            "support_formats": [{"quality": 80, "new_description": "1080P"}],
+        }
+
+    async def test_ugc_player_reuses_video_data_cache_with_locale_and_idx0_fallback(self):
+        from miku.app import app
+
+        vid = "BV1xx411c7mD"
+        cache_store = {
+            f"video:data:{vid}:0:zh-Hant": {
+                "vinfo": {"bvid": vid, "title": "Cached Title", "pic": "https://i0.hdslb.com/cached.jpg"},
+                "vtags": [],
+                "vrelated": [],
+                "vset": [{"page": 1, "part": "P1"}],
+            }
+        }
+
+        async def fake_cache_get(key, ttl):
+            return cache_store.get(key)
+
+        fake_video = MagicMock()
+        fake_video.get_info = AsyncMock(side_effect=AssertionError("get_info should not be called on cache hit"))
+        fake_video.get_subtitle_meta = AsyncMock(return_value=[])
+        render_mock = AsyncMock(return_value="<html>player</html>")
+
+        with (
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
+            patch.object(
+                views_video.appredis, "get", AsyncMock(return_value=pydantic_core.to_json(self._sample_dash()))
+            ),
+            patch.object(shared_state, "appcred", None),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+        ):
+            client = app.test_client()
+            client.set_cookie("localhost", "bili_locale", "zh-Hant")
+            resp = await client.get(f"/api/component/player/{vid}/2")
+
+        self.assertEqual(resp.status_code, 200)
+        fake_video.get_info.assert_not_awaited()
+        self.assertEqual(render_mock.await_args.kwargs["vinfo"]["title"], "Cached Title")
+        self.assertEqual(render_mock.await_args.kwargs["vinfo"]["pic"], "https://i0.hdslb.com/cached.jpg")
+
+    async def test_pgc_bangumi_play_populates_cache_and_player_reuses_it(self):
+        from miku.app import app
+
+        ep_id = 778899
+        vid = "BV1xx411c7mD"
+        cache_store = {}
+
+        async def fake_cache_get(key, ttl):
+            return cache_store.get(key)
+
+        async def fake_cache_set(key, payload, ttl):
+            cache_store[key] = payload
+
+        season_payload = {
+            "result": {
+                "season_id": 1234,
+                "title": "Test Anime",
+                "cover": "https://i0.hdslb.com/season.jpg",
+                "episodes": [
+                    {
+                        "id": ep_id,
+                        "bvid": vid,
+                        "cid": 998877,
+                        "title": "EP1",
+                        "long_title": "Pilot",
+                        "cover": "https://i0.hdslb.com/ep1.jpg",
+                        "duration": 1440,
+                    }
+                ],
+                "section": [],
+                "stat": {"views": 100},
+            }
+        }
+
+        season_request = AsyncMock(return_value=season_payload)
+
+        class FakeApi:
+            def __init__(self, *args, **kwargs):
+                self.params = {}
+
+            async def request(self):
+                return await season_request()
+
+        seen_dash_kwargs = {}
+
+        async def fake_dash_fetch(v, idx, ep_id=None, cid=None):
+            seen_dash_kwargs["ep_id"] = ep_id
+            seen_dash_kwargs["cid"] = cid
+            return self._sample_dash()
+
+        render_bangumi = AsyncMock(return_value="<html>bangumi</html>")
+        render_player = AsyncMock(return_value="<html>player</html>")
+
+        with (
+            patch("miku.api.client.Api", FakeApi),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=60),
+            patch.object(views_bangumi.shared, "cache_set", AsyncMock(side_effect=fake_cache_set)),
+            patch.object(views_bangumi.shared, "render_template_with_theme", render_bangumi),
+            patch.object(views_video, "cache_minutes", return_value=60),
+            patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
+            patch.object(views_video, "cache_set", AsyncMock(side_effect=fake_cache_set)),
+            patch.object(views_video.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(views_video.appredis, "setex", AsyncMock(return_value=True)),
+            patch("miku.dash.video_get_dash_for_qn", AsyncMock(side_effect=fake_dash_fetch)),
+            patch.object(shared_state, "appcred", None),
+            patch.object(views_video, "render_template_with_theme", render_player),
+        ):
+            client = app.test_client()
+            resp_play = await client.get(f"/bangumi/play/ep{ep_id}")
+            self.assertEqual(resp_play.status_code, 200)
+            self.assertEqual(season_request.await_count, 1)
+            self.assertEqual(
+                cache_store.get(f"pgc:ep:{ep_id}"),
+                {"pic": "https://i0.hdslb.com/ep1.jpg", "title": "Test Anime - EP1", "cid": 998877},
+            )
+
+            resp_player = await client.get(f"/api/component/player/{vid}/0?ep_id={ep_id}")
+            self.assertEqual(resp_player.status_code, 200)
+            self.assertEqual(season_request.await_count, 1)
+            self.assertEqual(seen_dash_kwargs, {"ep_id": ep_id, "cid": 998877})
+            self.assertEqual(render_player.await_args.kwargs["vinfo"]["title"], "Test Anime - EP1")
+
+    async def test_subtitle_cache_reused_between_player_and_res(self):
+        vid = "BV1xx411c7mD"
+        redis_store = {}
+
+        async def fake_redis_get(key):
+            return redis_store.get(key)
+
+        async def fake_redis_setex(key, ttl, val):
+            redis_store[key] = val
+            return True
+
+        fake_cred = MagicMock()
+        fake_cred.sessdata = "sess-ok"
+
+        fake_video = MagicMock()
+        fake_video._bvid = vid
+        fake_video.get_bvid = MagicMock(return_value=vid)
+        fake_video.get_subtitle_meta = AsyncMock(
+            return_value=[{"lan": "zh-CN", "lan_doc": "Chinese", "subtitle_url": "//aisubtitle.hdslb.com/a.json"}]
+        )
+
+        with (
+            patch.object(shared_state, "appcred", fake_cred),
+            patch.object(media_res.shared, "appcred", fake_cred),
+            patch.object(media_res.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
+            patch.object(media_res.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
+            patch.object(media_res, "make_video", return_value=fake_video),
+        ):
+            first = await views_video._get_subtitles(fake_video, 0)
+            second = await views_video._get_subtitles(fake_video, 0)
+
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first[0]["lan"], "zh-CN")
+        self.assertEqual(second, first)
+        self.assertIn(f"miku_sublist_{vid}_0", redis_store)
+        self.assertEqual(fake_video.get_subtitle_meta.await_count, 1)
+
+        with patch.object(shared_state, "appcred", None):
+            anon = await views_video._get_subtitles(fake_video, 0)
+        self.assertEqual(anon, [])
+        self.assertEqual(fake_video.get_subtitle_meta.await_count, 1)
+
+    async def test_redis_failure_and_zero_ttl_fallback_cleanly(self):
+        from miku.app import app
+
+        vid = "BV1xx411c7mD"
+        fake_cred = MagicMock()
+        fake_cred.sessdata = "sess-ok"
+        fake_video = MagicMock()
+        fake_video._bvid = vid
+        fake_video.get_bvid = MagicMock(return_value=vid)
+        fake_video.get_info = AsyncMock(return_value={"pic": "https://i0.hdslb.com/live.jpg", "title": "Live Title"})
+        fake_video.get_subtitle_meta = AsyncMock(
+            return_value=[{"lan": "en-US", "lan_doc": "English", "subtitle_url": "//aisubtitle.hdslb.com/en.json"}]
+        )
+        render_mock = AsyncMock(return_value="<html>ok</html>")
+
+        with (
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(side_effect=RuntimeError("redis down"))),
+            patch.object(views_video.appredis, "get", AsyncMock(side_effect=RuntimeError("redis down"))),
+            patch.object(views_video.appredis, "setex", AsyncMock(side_effect=RuntimeError("redis down"))),
+            patch.object(media_res.appredis, "get", AsyncMock(side_effect=RuntimeError("redis down"))),
+            patch.object(media_res.appredis, "setex", AsyncMock(side_effect=RuntimeError("redis down"))),
+            patch.object(shared_state, "appcred", fake_cred),
+            patch.object(media_res.shared, "appcred", fake_cred),
+            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=self._sample_dash())),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+        ):
+            client = app.test_client()
+            resp = await client.get(f"/api/component/player/{vid}/0")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(render_mock.await_args.kwargs["vinfo"]["title"], "Live Title")
+        self.assertEqual(len(render_mock.await_args.kwargs["subtitles"]), 1)
+
+        fake_video.get_info.reset_mock()
+        cache_get_mock = AsyncMock(return_value={"vinfo": {"title": "Should Not Read", "pic": ""}})
+        with (
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video, "cache_get", cache_get_mock),
+            patch.object(views_video.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(views_video.appredis, "setex", AsyncMock(return_value=True)),
+            patch.object(shared_state, "appcred", None),
+            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=self._sample_dash())),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+        ):
+            client = app.test_client()
+            resp_zero = await client.get(f"/api/component/player/{vid}/0")
+
+        self.assertEqual(resp_zero.status_code, 200)
+        cache_get_mock.assert_not_awaited()
+        fake_video.get_info.assert_awaited_once()
+
+    async def test_player_hydration_concurrency_and_warm_cache_timing(self):
+        from miku.app import app
+
+        vid = "BV1xx411c7mD"
+        delay = 0.08
+        events = []
+        upstream_calls = {"info": 0, "dash": 0, "subs": 0}
+        cache_store = {}
+        redis_store = {}
+
+        async def fake_cache_get(key, ttl):
+            return cache_store.get(key)
+
+        async def fake_redis_get(key):
+            return redis_store.get(key)
+
+        async def fake_redis_setex(key, ttl, val):
+            redis_store[key] = val
+            return True
+
+        async def delayed_info():
+            upstream_calls["info"] += 1
+            events.append("info:start")
+            await asyncio.sleep(delay)
+            events.append("info:end")
+            return {"bvid": vid, "title": "Timed Video", "pic": "https://i0.hdslb.com/t.jpg"}
+
+        async def delayed_dash(v, idx, ep_id=None, cid=None):
+            upstream_calls["dash"] += 1
+            events.append("dash:start")
+            await asyncio.sleep(delay)
+            events.append("dash:end")
+            return self._sample_dash()
+
+        async def delayed_subs(page_index=0):
+            upstream_calls["subs"] += 1
+            events.append("subs:start")
+            await asyncio.sleep(delay)
+            events.append("subs:end")
+            return [{"lan": "zh-CN", "lan_doc": "Chinese", "subtitle_url": "//aisubtitle.hdslb.com/t.json"}]
+
+        fake_cred = MagicMock()
+        fake_cred.sessdata = "sess-ok"
+        fake_video = MagicMock()
+        fake_video._bvid = vid
+        fake_video.get_bvid = MagicMock(return_value=vid)
+        fake_video.get_info = AsyncMock(side_effect=delayed_info)
+        fake_video.get_subtitle_meta = AsyncMock(side_effect=delayed_subs)
+        render_mock = AsyncMock(return_value="<html>ok</html>")
+
+        with (
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
+            patch.object(views_video.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
+            patch.object(views_video.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
+            patch.object(media_res.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
+            patch.object(media_res.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
+            patch.object(shared_state, "appcred", fake_cred),
+            patch.object(media_res.shared, "appcred", fake_cred),
+            patch("miku.dash.video_get_dash_for_qn", AsyncMock(side_effect=delayed_dash)),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+        ):
+            client = app.test_client()
+            t0 = time.perf_counter()
+            resp_cold = await client.get(f"/api/component/player/{vid}/0")
+            cold_elapsed = time.perf_counter() - t0
+
+            self.assertEqual(resp_cold.status_code, 200)
+            self.assertEqual(sum(upstream_calls.values()), 3)
+            self.assertEqual(set(events[:3]), {"info:start", "dash:start", "subs:start"})
+            self.assertLess(cold_elapsed, delay * 2.2)
+
+            cache_store[f"video:data:{vid}:0"] = {
+                "vinfo": {"bvid": vid, "title": "Timed Video", "pic": "https://i0.hdslb.com/t.jpg"},
+                "vtags": [],
+                "vrelated": [],
+                "vset": [{"page": 1, "part": "P1"}],
+            }
+            upstream_calls.update({"info": 0, "dash": 0, "subs": 0})
+            t1 = time.perf_counter()
+            resp_warm = await client.get(f"/api/component/player/{vid}/0")
+            warm_elapsed = time.perf_counter() - t1
+
+            self.assertEqual(resp_warm.status_code, 200)
+            self.assertEqual(sum(upstream_calls.values()), 0)
+            self.assertLess(warm_elapsed, delay)
+
+    async def test_pgc_cache_miss_populates_cache_and_runs_dash_and_subs_concurrently(self):
+        from miku.app import app
+
+        ep_id = 445566
+        vid = "BV1xx411c7mD"
+        delay = 0.08
+        events = []
+        cache_store = {}
+
+        async def fake_cache_get(key, ttl):
+            return cache_store.get(key)
+
+        async def fake_cache_set(key, payload, ttl):
+            cache_store[key] = payload
+
+        class FakeApi:
+            def __init__(self, *args, **kwargs):
+                self.params = {}
+
+            async def request(self):
+                events.append("season:start")
+                await asyncio.sleep(0.02)
+                events.append("season:end")
+                return {
+                    "result": {
+                        "title": "Season X",
+                        "cover": "https://i0.hdslb.com/s.jpg",
+                        "episodes": [
+                            {"id": ep_id, "cid": 555666, "title": "EP2", "cover": "https://i0.hdslb.com/e2.jpg"}
+                        ],
+                        "section": [],
+                    }
+                }
+
+        seen_cid = None
+
+        async def delayed_dash(v, idx, ep_id=None, cid=None):
+            nonlocal seen_cid
+            seen_cid = cid
+            events.append("dash:start")
+            await asyncio.sleep(delay)
+            events.append("dash:end")
+            return self._sample_dash()
+
+        async def delayed_subs(page_index=0):
+            events.append("subs:start")
+            await asyncio.sleep(delay)
+            events.append("subs:end")
+            return [{"lan": "zh-CN", "lan_doc": "Chinese", "subtitle_url": "//aisubtitle.hdslb.com/p.json"}]
+
+        fake_cred = MagicMock()
+        fake_cred.sessdata = "sess-ok"
+        fake_video = MagicMock()
+        fake_video._bvid = vid
+        fake_video.get_bvid = MagicMock(return_value=vid)
+        fake_video.get_subtitle_meta = AsyncMock(side_effect=delayed_subs)
+        render_mock = AsyncMock(return_value="<html>ok</html>")
+
+        with (
+            patch("miku.api.client.Api", FakeApi),
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "cache_minutes", return_value=60),
+            patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
+            patch.object(views_video, "cache_set", AsyncMock(side_effect=fake_cache_set)),
+            patch.object(views_video.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(views_video.appredis, "setex", AsyncMock(return_value=True)),
+            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "setex", AsyncMock(return_value=True)),
+            patch.object(shared_state, "appcred", fake_cred),
+            patch.object(media_res.shared, "appcred", fake_cred),
+            patch("miku.dash.video_get_dash_for_qn", AsyncMock(side_effect=delayed_dash)),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+        ):
+            client = app.test_client()
+            resp = await client.get(f"/api/component/player/{vid}/0?ep_id={ep_id}")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(seen_cid, 555666)
+        self.assertEqual(
+            cache_store.get(f"pgc:ep:{ep_id}"),
+            {"pic": "https://i0.hdslb.com/e2.jpg", "title": "Season X - EP2", "cid": 555666},
+        )
+        self.assertEqual(events[:2], ["season:start", "season:end"])
+        self.assertEqual(set(events[2:4]), {"dash:start", "subs:start"})
