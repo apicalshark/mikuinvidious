@@ -36,13 +36,16 @@ jobs:
       - name: Install dependencies
         run: |
           uv sync --locked
-          npm ci
+          npm ci --ignore-scripts
 
       - name: Run lint checks
         run: npm run lint
 
       - name: Check i18n catalogs
         run: npm run check:i18n
+
+      - name: Check vendored static assets
+        run: npm run check:static
 
       - name: Check bytecode compilation
         run: npm run check:compile
