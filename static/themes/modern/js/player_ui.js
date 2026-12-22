@@ -847,7 +847,8 @@
         videoOpts.dataset.videoOptions = "1";
         videoOpts.className = "flex flex-col gap-0.5";
         sorted.forEach((src, idx) => {
-          const cleanLabel = helpers.cleanQualityLabel(src.new_description) || src.new_description;
+          const cleanLabel =
+            window.helpers.cleanQualityLabel(src.new_description) || src.new_description;
           const btn = makeOptionButton(
             cleanLabel,
             { videoQn: src.quality, qn: src.quality },

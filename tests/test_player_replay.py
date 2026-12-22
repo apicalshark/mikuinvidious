@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 
@@ -586,7 +587,9 @@ doc.createElement = (tag) => new MockEl(tag);
 doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
 globalThis.document = doc;
 globalThis.Element = MockEl;
+globalThis.NodeList = {{ prototype: {{}} }};
 globalThis.window = {{
+  HTMLDetailsElement: function () {{}},
   I18n: {{ t: (k) => k }},
   getComputedStyle: () => ({{ paddingTop: "6px", paddingBottom: "6px" }}),
 }};
@@ -601,6 +604,7 @@ video.muted = false;
 video.playbackRate = 1;
 video.buffered = {{ length: 0 }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -787,8 +791,10 @@ const classSrc = end > start ? src.slice(start, end) : src.slice(start);
 const ctx = {{
   console,
   document: {{ cookie: "lock_video=1" }},
-  window: {{}},
+  NodeList: {{ prototype: {{}} }},
+  window: {{ HTMLDetailsElement: function () {{}} }},
 }};
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
 vm.runInNewContext(classSrc + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
 let selected = null;
 const mgr = new ctx.DashPlayerManager({{}}, "/manifest.mpd");
