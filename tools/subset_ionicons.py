@@ -260,9 +260,7 @@ def check_subset(root: Path) -> list[str]:
             errors.append(f"main.css does not reference ionicons.woff2?v={css_hash}. Run: npm run build:css")
         missing_in_main = sorted(name for name in used_icons if f".{name}:before" not in main_text)
         if missing_in_main:
-            errors.append(
-                f"main.css is missing ion-* rules: {', '.join(missing_in_main)}. Run: npm run build:css"
-            )
+            errors.append(f"main.css is missing ion-* rules: {', '.join(missing_in_main)}. Run: npm run build:css")
 
     return errors
 
