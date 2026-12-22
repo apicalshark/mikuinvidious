@@ -5,7 +5,6 @@ import asyncio
 import re
 import sys
 
-import pydantic_core
 from curl_cffi.requests import exceptions as curl_exceptions
 from quart import Response, g, request
 
@@ -19,13 +18,11 @@ from miku.dash.common import _is_valid_vid
 from miku.state import (
     app,
     appcred,
-    appredis,
     cache_get,
     cache_get_stale,
     cache_minutes,
     cache_set,
     render_template_with_theme,
-    safe_json_loads,
 )
 
 _background_tasks = set()
@@ -129,11 +126,6 @@ async def video_listen_view(vid, idx=None):
 # --- ASYNC COMPONENT API ---
 
 
-def _is_final_play_data(data) -> bool:
-    """True when play data is renderable (dash/durl) or a terminal paywall marker."""
-    return bool(isinstance(data, dict) and (data.get("paywall") or data.get("dash") or data.get("durl")))
-
-
 async def _resolve_progressive_sources(v, vid, idx, dash_data, ep_id, paywall, cid=None) -> list:
     """Progressive fallback list; [] for paywalled content (gated on every endpoint)."""
     if paywall:
@@ -163,46 +155,6 @@ async def api_component_player(vid, idx):
     else:
         ep_id = None
 
-    async def get_dash_data():
-        """Fetch canonical play info (DASH, or durl-only for some uploads).
-
-        Returns the raw play-data dict when it carries either a ``dash``
-        node or a ``durl`` node. DASH payloads are cached under
-        ``miku_dash_*``; durl-only payloads are returned uncached here and
-        their per-quality URLs are cached under ``mikuinv_*`` by the
-        progressive fallback below.
-        """
-        try:
-            cached = await appredis.get(f"miku_dash_{vid}_{idx}")
-        except Exception as e:
-            # A sick Redis must degrade to a playurl fetch, not fail the page.
-            print(f"[Player] dash cache read failed for {vid}:{idx}: {e}")
-            cached = None
-        if cached:
-            cached_data = safe_json_loads(cached)
-            if isinstance(cached_data, dict) and cached_data.get("dash"):
-                return cached_data
-        try:
-            from miku.dash import video_get_dash_for_qn
-
-            async with asyncio.timeout(8.0):
-                data = await video_get_dash_for_qn(v, idx, ep_id=ep_id, cid=pgc_cid)
-        except Exception as e:
-            print(f"[Player] playurl fetch failed for {vid}:{idx}: {e}")
-            return None
-        if _is_final_play_data(data):
-            if isinstance(data, dict) and data.get("dash"):
-                try:
-                    await appredis.setex(f"miku_dash_{vid}_{idx}", 1800, pydantic_core.to_json(data))
-                except Exception as e:
-                    print(f"[Player] dash cache write failed for {vid}:{idx}: {e}")
-            return data
-        return None
-
-    # Known PGC cid from the season lookup below (None for plain UGC).
-    # Threaded into playurl resolution so a gated UGC cid lookup can't
-    # veto the PGC path. Defined here because get_dash_data() above
-    # closes over it and runs after this block.
     pgc_cid = None
     bili_locale = get_request_bili_locale(request.cookies)
     cache_vid = av2bv(vid[2:]) if vid.startswith("av") else vid
@@ -232,6 +184,9 @@ async def api_component_player(vid, idx):
             return await v.get_info()
         except Exception:
             return {"pic": ""}
+
+    from miku.dash import extract_download_options, has_valid_dash_tracks
+    from miku.dash.fetch import _load_dash_data
 
     if ep_id:
         pgc_ttl = cache_minutes("bangumi_minutes", 60) * 60
@@ -294,17 +249,15 @@ async def api_component_player(vid, idx):
                 vinfo = {"pic": ""}
 
         dash_data, subtitles = await asyncio.gather(
-            get_dash_data(),
+            _load_dash_data(vid, idx, ep_id=ep_id, cid=pgc_cid, include_non_dash=True),
             _get_subtitles(v, idx, vid=vid),
         )
     else:
         vinfo, dash_data, subtitles = await asyncio.gather(
             _get_ugc_vinfo(),
-            get_dash_data(),
+            _load_dash_data(vid, idx, ep_id=ep_id, cid=pgc_cid, include_non_dash=True),
             _get_subtitles(v, idx, vid=vid),
         )
-
-    from miku.dash import extract_download_options, has_valid_dash_tracks
 
     audio_only = request.args.get("audio_only") == "1"
     paywall = bool((dash_data or {}).get("paywall"))
@@ -708,6 +661,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         async def precache_dash():
             try:
                 from miku.dash import (
+                    cache_dash_data,
                     fetch_durl_supported_src,
                     has_valid_dash_tracks,
                     video_get_dash_for_qn,
@@ -716,7 +670,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                 async with asyncio.timeout(8.0):
                     data = await video_get_dash_for_qn(v, effective_idx)
                 if has_valid_dash_tracks(data):
-                    await appredis.setex(f"miku_dash_{vid}_{effective_idx}", 1800, pydantic_core.to_json(data))
+                    await cache_dash_data(vid, effective_idx, data)
                 elif data and data.get("durl"):
                     try:
                         async with asyncio.timeout(25.0):

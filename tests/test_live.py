@@ -668,8 +668,6 @@ class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
     async def test_video_listen_view_reuses_cached_video_data(self):
         from unittest.mock import AsyncMock, patch
 
-        import miku.views.video as views_video
-
         cached_payload = {
             "vinfo": {"bvid": "BV1xx411c7mD", "title": "Cached Audio Video"},
             "vtags": [{"tag_name": "music"}],
@@ -681,7 +679,6 @@ class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
             patch("miku.views.video.cache_get", new=AsyncMock(return_value=cached_payload)),
             patch("miku.api.video.Video.get_info", mock_get_info),
             patch("miku.api.comment.get_comments", new=AsyncMock(return_value={"page": {"count": 0}, "replies": []})),
-            patch.object(views_video.appredis, "exists", new=AsyncMock(return_value=1)),
             patch("miku.views.video.render_template_with_theme", new=AsyncMock(return_value="<html>Listen</html>")),
         ):
             resp = await self.client.get("/video_listen/BV1xx411c7mD")

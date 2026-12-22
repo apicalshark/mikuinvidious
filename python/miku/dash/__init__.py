@@ -29,6 +29,7 @@ from miku.dash.download_job import (
 from miku.dash.download_track import extract_download_options
 from miku.dash.fetch import (
     _select_durl_results,
+    cache_dash_data,
     fetch_durl_supported_src,
     has_valid_dash_tracks,
     video_get_dash_for_qn,
@@ -40,6 +41,7 @@ from miku.dash.stream import proxy_dash
 __all__ = [
     "DownloadCapacityError",
     "_select_durl_results",
+    "cache_dash_data",
     "cancel_download_job",
     "create_download_job",
     "dash_common",
