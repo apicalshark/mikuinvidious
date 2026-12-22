@@ -42,6 +42,33 @@ audio#player {
   color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
+.miku-audio-card #miku-player {
+  background: transparent;
+}
+
+.miku-audio-card video#player {
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.miku-audio-play-btn {
+  background-color: var(--player-primary, var(--theme-primary, #ff97b5));
+  color: var(--player-on-primary, #000);
+}
+
+.miku-audio-play-btn:hover {
+  filter: brightness(1.06);
+}
+
+.miku-audio-card [data-repeat-btn][aria-pressed="true"] {
+  background-color: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 22%,
+    transparent
+  );
+}
+
 [data-player-hud-pill][data-hud-active] {
   display: inline-flex;
   animation: miku-hud-pop 650ms cubic-bezier(0.2, 0, 0, 1) forwards;

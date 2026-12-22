@@ -43,6 +43,8 @@
       '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>',
     danmaku:
       '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>',
+    repeat:
+      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
   };
 
   const MENU_ICONS = {
@@ -54,6 +56,7 @@
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
     danmaku:
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>',
+    loop: '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
     chevronRight:
       '<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
     chevronLeft:
@@ -247,6 +250,8 @@
     const scrubberThumb = root.querySelector("[data-scrubber-thumb]");
     const scrubberTooltip = root.querySelector("[data-scrubber-tooltip]");
     const danmakuBtn = root.querySelector("#danmaku-toggle");
+    const repeatBtn = root.querySelector("[data-repeat-btn]");
+    const speedBtn = root.querySelector("[data-speed-btn]");
     const captionsSelect = root.querySelector("[data-captions-select]");
     const renderedSubtitles =
       captionsSelect && typeof video.querySelectorAll === "function"
@@ -335,11 +340,11 @@
       if (!bottomBar) return;
       bottomBar.setAttribute("data-visible", "");
       root.removeAttribute("data-idle");
-      if (resetTimer !== false) scheduleIdle();
+      if (!isAudio && resetTimer !== false) scheduleIdle();
     }
 
     function hideControls() {
-      if (!bottomBar) return;
+      if (!bottomBar || isAudio) return;
       if (typeof root.matches === "function" && root.matches(":focus-visible")) {
         showControls(false);
         return;
@@ -364,6 +369,7 @@
         idleTimer = null;
       }
       if (
+        isAudio ||
         video.paused ||
         video.ended ||
         settingsOpen ||
@@ -711,9 +717,75 @@
       return btn;
     }
 
+    function makeMenuToggleRow(iconKey, labelText, toggleAttr, valueAttr, onClick) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("role", "menuitemcheckbox");
+      btn.setAttribute("aria-checked", "false");
+      btn.setAttribute(toggleAttr, "1");
+      btn.className =
+        "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+      const left = document.createElement("span");
+      left.className = "flex items-center gap-2.5";
+      const iconWrap = document.createElement("span");
+      iconWrap.className = "inline-flex items-center justify-center";
+      iconWrap.innerHTML = MENU_ICONS[iconKey] || "";
+      left.appendChild(iconWrap);
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = labelText;
+      left.appendChild(labelSpan);
+      btn.appendChild(left);
+
+      const right = document.createElement("span");
+      right.className = "ml-auto flex items-center gap-1 text-white/55";
+      const valSpan = document.createElement("span");
+      valSpan.className = "max-w-28 truncate";
+      valSpan.setAttribute(valueAttr, "1");
+      right.appendChild(valSpan);
+      btn.appendChild(right);
+
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onClick(btn);
+      });
+      return btn;
+    }
+
+    function syncLoopState() {
+      const looping = Boolean(video.loop);
+      if (repeatBtn) {
+        repeatBtn.setAttribute("aria-pressed", looping ? "true" : "false");
+      }
+      if (settingsList) {
+        const loopRow = settingsList.querySelector("[data-loop-toggle]");
+        if (loopRow) {
+          loopRow.setAttribute("aria-checked", looping ? "true" : "false");
+        }
+        const loopVal = settingsList.querySelector("[data-loop-value]");
+        if (loopVal) {
+          loopVal.textContent = looping ? t("On") : t("Off");
+          loopVal.style.color = looping
+            ? "var(--player-primary, var(--theme-primary, #ff97b5))"
+            : "";
+        }
+      }
+    }
+
+    function setLoop(enabled, withHud) {
+      if (isLive) return;
+      video.loop = Boolean(enabled);
+      syncLoopState();
+      if (withHud) {
+        showHud("repeat", video.loop ? t("On") : t("Off"));
+      }
+    }
+
     function syncSpeedMenu() {
-      if (!settingsList) return;
       const cur = video.playbackRate || 1;
+      if (speedBtn) {
+        speedBtn.textContent = (Number.isInteger(cur) ? cur.toFixed(1) : cur) + "x";
+      }
+      if (!settingsList) return;
       settingsList.querySelectorAll("button[data-speed-rate]").forEach((b) => {
         const active = Number(b.dataset.speedRate) === cur;
         b.classList.toggle("active", active);
@@ -825,6 +897,11 @@
           )
         );
       }
+      main.appendChild(
+        makeMenuToggleRow("loop", t("Loop"), "data-loop-toggle", "data-loop-value", () => {
+          setLoop(!video.loop, false);
+        })
+      );
       settingsList.appendChild(main);
 
       if (!audioOnly) {
@@ -917,6 +994,7 @@
         syncDanmakuSizeMenu();
       }
       syncSpeedMenu();
+      syncLoopState();
 
       if (!audioOnly) {
         const activeVideoBtn =
@@ -1126,16 +1204,26 @@
       showControls(false);
       syncSpeedMenu();
       syncDanmakuSizeMenu();
+      syncLoopState();
       const brect = settingsBtn.getBoundingClientRect();
       const crect = root.getBoundingClientRect();
       settingsMenu.style.right = Math.max(8, crect.right - brect.right) + "px";
-      const bottom = Math.max(48, crect.bottom - brect.top + 10);
-      settingsMenu.style.bottom = bottom + "px";
-      if (settingsList) {
-        const { paddingTop, paddingBottom } = window.getComputedStyle(settingsMenu);
-        const available =
-          crect.height - bottom - parseFloat(paddingTop) - parseFloat(paddingBottom);
-        settingsList.style.maxHeight = clamp(available, 0, 320) + "px";
+      if (isAudio) {
+        settingsMenu.style.bottom = "auto";
+        settingsMenu.style.top = Math.max(48, brect.bottom - crect.top + 8) + "px";
+        if (settingsList) {
+          settingsList.style.maxHeight = "320px";
+        }
+      } else {
+        settingsMenu.style.top = "";
+        const bottom = Math.max(48, crect.bottom - brect.top + 10);
+        settingsMenu.style.bottom = bottom + "px";
+        if (settingsList) {
+          const { paddingTop, paddingBottom } = window.getComputedStyle(settingsMenu);
+          const available =
+            crect.height - bottom - parseFloat(paddingTop) - parseFloat(paddingBottom);
+          settingsList.style.maxHeight = clamp(available, 0, 320) + "px";
+        }
       }
       settingsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
       settingsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
@@ -1469,6 +1557,33 @@
           if (video.paused) {
             video.play().catch(() => {});
           }
+        },
+        { signal }
+      );
+    }
+
+    if (repeatBtn && !isLive) {
+      repeatBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          setLoop(!video.loop, false);
+        },
+        { signal }
+      );
+    }
+
+    if (speedBtn && !isLive) {
+      const SPEED_CYCLE = [1, 1.25, 1.5, 2, 0.5, 0.75];
+      speedBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          const cur = video.playbackRate || 1;
+          const idx = SPEED_CYCLE.indexOf(cur);
+          const next = SPEED_CYCLE[(idx + 1) % SPEED_CYCLE.length];
+          video.playbackRate = next;
+          syncSpeedMenu();
         },
         { signal }
       );
@@ -1867,6 +1982,8 @@
     syncFullscreenState();
     syncPipState();
     syncCaptionsState();
+    syncSpeedMenu();
+    syncLoopState();
     setDanmakuActive(window.dm_status !== false);
     if (!isLive) {
       updateScrubberVisual(video.currentTime, video.duration);
@@ -1889,6 +2006,7 @@
       closeSettings,
       toggleSettings,
       setDanmakuActive,
+      setLoop,
       showHud,
       setupVodMenu,
       setVideoCodecs,
@@ -1929,6 +2047,9 @@
     },
     setDanmakuActive(enabled) {
       activeInstance?.setDanmakuActive(enabled);
+    },
+    setLoop(enabled, withHud) {
+      activeInstance?.setLoop(enabled, withHud);
     },
     showHud(iconName, text) {
       activeInstance?.showHud(iconName, text);

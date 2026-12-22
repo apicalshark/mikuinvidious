@@ -1,32 +1,77 @@
-{% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None) %}
+{% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None, is_progressive_audio=False, vset=None, ato=False) %}
+    {% set _part_pages = vset if vset else (vinfo.get('pages') if vinfo is mapping else []) %}
+    {% set _part_label = ('P' ~ _part_pages[idx]['page'] ~ ': ' ~ _part_pages[idx]['part']) if (_part_pages and _part_pages|length > 1 and not is_live and idx < _part_pages|length) else '' %}
+    {% set _owner_name = (vinfo.get('owner') or {}).get('name', '') if vinfo is mapping else '' %}
+    {% set _track_title = vinfo.get('title', '') if vinfo is mapping else '' %}
+    {% set _cover_pic = (vinfo['pic']|pic) if (vinfo is mapping and vinfo.get('pic')) else '' %}
     <div id="player-wrapper"
-         class="relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video"
-         style="max-height: 85vh">
+         {% if is_audio %}data-audio-mode="true"{% endif %}
+         class="{% if is_audio %}miku-audio-card relative w-full bg-[#24272a] text-white md:rounded-xl rounded-none shadow-lg{% else %}relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video{% endif %}"
+         {% if not is_audio %}style="max-height: 85vh"{% endif %}>
+        {% if is_audio %}
+            <div class="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+                {% if _cover_pic %}
+                    <img src="{{ _cover_pic }}"
+                         alt=""
+                         aria-hidden="true"
+                         class="h-full w-full object-cover opacity-25 blur-2xl scale-125" />
+                {% endif %}
+                <div class="absolute inset-0 bg-[#24272a]/75"></div>
+            </div>
+        {% endif %}
         {% if paywall and not is_live %}
-            <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 z-50 bg-black px-6 text-center">
+            <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 z-50 bg-black/90 rounded-[inherit] px-6 text-center">
                 <p class="text-white/80 text-base">Restricted video</p>
                 <p class="text-white/50 text-sm">This video is restricted content and cannot be played anonymously.</p>
             </div>
         {% elif not supported_src and not is_live %}
-            <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 bg-black">
+            <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 bg-black/80 rounded-[inherit]">
                 {{ m3_spinner() }}
                 <p class="text-white/50 text-sm tracking-widest uppercase">{{ _("Resolving video URL...") }}</p>
             </div>
         {% endif %}
         <div id="miku-player"
              tabindex="0"
-             class="relative w-full h-full bg-black text-white select-none outline-none overflow-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-white">
+             class="{% if is_audio %}relative z-10 w-full p-4 md:p-5 text-white select-none outline-none flex flex-col gap-3.5 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-white{% else %}relative w-full h-full bg-black text-white select-none outline-none overflow-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-white{% endif %}">
             {% if is_audio %}
-                <img src="{{ vinfo['pic']|pic }}"
-                     alt="{{ vinfo['title'] }}"
-                     class="absolute inset-0 z-1 h-full w-full object-contain pointer-events-none" />
+                <div class="relative z-10 flex items-start gap-3.5 md:gap-4">
+                    <div class="size-20 sm:size-24 rounded-lg overflow-hidden shrink-0 shadow-md bg-white/10">
+                        {% if _cover_pic %}
+                            <img src="{{ _cover_pic }}"
+                                 alt="{{ _track_title }}"
+                                 class="h-full w-full object-cover" />
+                        {% endif %}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-start justify-between gap-2">
+                            <h1 data-audio-title
+                                class="text-base sm:text-lg font-bold text-white leading-snug wrap-break-word line-clamp-2">
+                                {{ _track_title }}
+                            </h1>
+                            {% if not is_live and not is_progressive_audio %}
+                                <a id="avswitch"
+                                   title="{{ _('Video mode') }}"
+                                   aria-label="{{ _('Video mode') }}"
+                                   href="/video/{{ vid }}{{ ':' ~ idx if idx else '' }}?listen=0{{ '&ato=1' if ato else '' }}"
+                                   class="inline-flex size-10 -mt-1 -mr-1 shrink-0 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                                    <i class="icon ion-md-videocam text-xl"></i>
+                                </a>
+                            {% endif %}
+                        </div>
+                        <p data-audio-artist class="text-sm text-white/70 truncate mt-0.5">{{ _owner_name }}</p>
+                        <div data-audio-part
+                             class="{{ '' if _part_label else 'hidden ' }}mt-1.5 inline-flex max-w-full items-center px-2.5 py-0.5 rounded-full bg-white/12 text-xs font-medium text-white/90 truncate">
+                            {{ _part_label }}
+                        </div>
+                    </div>
+                </div>
             {% endif %}
             {% if is_live %}
                 <video id="player" poster="{{ vinfo['pic']|pic }}" playsinline crossorigin>
                 </video>
             {% elif is_dash %}
                 <video id="player"
-                       {% if is_audio %}class="z-2 bg-transparent!"{% endif %}
+                       {% if is_audio %}class="z-2 bg-transparent! opacity-0 pointer-events-none"{% endif %}
                        data-dash-url="{{ dash_url }}"
                        {% if not is_audio %}data-danmaku-url="{{ (vid ~ ':' ~ idx) | danmaku_url }}"{% endif %}
                        {% if not is_audio %}poster="{{ vinfo['pic']|pic }}"{% endif %}
@@ -42,7 +87,7 @@
                 </video>
             {% else %}
                 <video id="player"
-                       {% if is_audio %}class="z-2 bg-transparent!"{% endif %}
+                       {% if is_audio %}class="z-2 bg-transparent! opacity-0 pointer-events-none"{% endif %}
                        {% if supported_src %}src="/proxy/video/{{ vid }}_{{ idx }}_{{ supported_src[0]['quality'] }}{{ supported_src[0]['ext'] if supported_src[0]['ext'] else '' }}"{% endif %}
                        {% if not is_audio %}data-danmaku-url="{{ (vid ~ ':' ~ idx) | danmaku_url }}"{% endif %}
                        {% if not is_audio %}poster="{{ vinfo['pic']|pic }}"{% endif %}
@@ -60,8 +105,8 @@
             {% if not is_audio %}
                 <div id="danmaku-container"
                      class="absolute inset-0 pointer-events-none z-10 overflow-hidden"></div>
+                <div data-player-gesture-layer class="absolute inset-0 z-15"></div>
             {% endif %}
-            <div data-player-gesture-layer class="absolute inset-0 z-15"></div>
             <div data-player-spinner
                  class="hidden pointer-events-none absolute inset-0 z-20 items-center justify-center">
                 {{ m3_spinner() }}
@@ -78,10 +123,11 @@
             </div>
             <div data-skin-bottom
                  data-visible
-                 class="@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/80 to-transparent px-2 pt-10 pb-1.5 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden">
+                 class="{% if is_audio %}@container relative z-30 flex flex-col gap-2.5{% else %}@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/80 to-transparent px-2 pt-10 pb-1.5 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden{% endif %}">
                 {% if not is_live %}
-                    <div class="flex items-center gap-3 px-2 text-white text-xs tabular-nums">
-                        <span data-time-current-compact class="hidden shrink-0 @max-md:inline">0:00</span>
+                    <div class="flex items-center gap-3 {{ 'px-0' if is_audio else 'px-2' }} text-white text-xs tabular-nums">
+                        <span data-time-current-compact
+                              class="{{ 'inline text-white/70' if is_audio else 'hidden @max-md:inline' }} shrink-0">0:00</span>
                         <div class="min-w-0 flex-1">
                             <div data-scrubber
                                  role="slider"
@@ -91,7 +137,7 @@
                                  aria-valuemax="0"
                                  aria-valuenow="0"
                                  class="group/slider relative flex h-5 w-full cursor-pointer touch-none items-center outline-none">
-                                <div class="relative h-1 w-full origin-center overflow-hidden rounded-full bg-white/25 transition-transform duration-150 ease-out motion-reduce:transition-none group-data-[pointing]/slider:scale-y-150 group-data-[dragging]/slider:scale-y-150">
+                                <div class="relative {{ 'h-1.5' if is_audio else 'h-1' }} w-full origin-center overflow-hidden rounded-full bg-white/25 transition-transform duration-150 ease-out motion-reduce:transition-none group-data-[pointing]/slider:scale-y-150 group-data-[dragging]/slider:scale-y-150">
                                     <div data-scrubber-buffer
                                          class="absolute inset-y-0 left-0 w-0 bg-white/40"></div>
                                     <div data-scrubber-fill
@@ -99,7 +145,7 @@
                                     </div>
                                 </div>
                                 <div data-scrubber-thumb
-                                     class="absolute left-0 size-3.5 -translate-x-1/2 scale-50 rounded-full bg-[var(--player-primary,#ff97b5)] opacity-0 outline-none transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none group-focus-visible/slider:scale-100 group-focus-visible/slider:opacity-100 group-focus-visible/slider:ring-2 group-focus-visible/slider:ring-white/70 group-data-[pointing]/slider:scale-100 group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:scale-100 group-data-[dragging]/slider:opacity-100">
+                                     class="absolute left-0 size-3.5 -translate-x-1/2 rounded-full bg-[var(--player-primary,#ff97b5)] outline-none transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'scale-100 opacity-100 shadow-sm group-hover/slider:scale-125' if is_audio else 'scale-50 opacity-0 group-focus-visible/slider:scale-100 group-focus-visible/slider:opacity-100 group-focus-visible/slider:ring-2 group-focus-visible/slider:ring-white/70 group-data-[pointing]/slider:scale-100 group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:scale-100 group-data-[dragging]/slider:opacity-100' }}">
                                 </div>
                                 <div data-scrubber-tooltip
                                      class="pointer-events-none absolute bottom-full left-0 mb-2 -translate-x-1/2 rounded bg-black/85 px-2 py-0.5 text-xs text-white tabular-nums opacity-0 transition-opacity duration-100 motion-reduce:transition-none group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:opacity-100">
@@ -110,19 +156,19 @@
                         <button type="button"
                                 data-time-toggle
                                 data-time-duration-compact
-                                class="hidden shrink-0 cursor-pointer rounded px-1 py-0.5 text-xs text-white tabular-nums outline-none transition-colors hover:text-white/80 focus-visible:ring-2 focus-visible:ring-white @max-md:inline">
+                                class="{{ 'inline text-white/70' if is_audio else 'hidden @max-md:inline text-white' }} shrink-0 cursor-pointer rounded px-1 py-0.5 text-xs tabular-nums outline-none transition-colors hover:text-white focus-visible:ring-2 focus-visible:ring-white">
                             0:00
                         </button>
                     </div>
                 {% endif %}
-                <div class="flex items-center gap-2 pt-1">
+                <div class="flex items-center gap-2 {{ 'pt-0.5' if is_audio else 'pt-1' }}">
                     <div class="flex min-w-0 items-center gap-2">
-                        <span class="flex h-10 items-center rounded-full bg-black/30">
+                        <span class="flex h-10 items-center rounded-full {{ '' if is_audio else 'bg-black/30' }}">
                             <button type="button"
                                     data-play-btn
                                     aria-label="{{ _('Play') }}"
                                     title="{{ _('Play') }}"
-                                    class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="{{ 'miku-audio-play-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 shadow-sm focus-visible:ring-2 focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 <svg data-icon-play
                                      class="size-5 fill-current"
                                      viewBox="0 0 24 24"
@@ -150,7 +196,7 @@
                             </button>
                         </span>
                         <div data-volume-group
-                             class="group/volume flex h-10 items-center rounded-full bg-black/30 transition-[padding] duration-200 ease-out @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
+                             class="group/volume flex h-10 items-center rounded-full {{ 'bg-white/5 hover:bg-white/10' if is_audio else 'bg-black/30' }} transition-[padding,background-color] duration-200 ease-out @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
                             <button type="button"
                                     data-mute-btn
                                     aria-label="{{ _('Mute') }}"
@@ -223,7 +269,7 @@
                                       aria-hidden="true"></span>
                                 <span>{{ _("LIVE") }}</span>
                             </button>
-                        {% else %}
+                        {% elif not is_audio %}
                             <button type="button"
                                     data-time-toggle
                                     class="flex h-10 cursor-pointer items-center gap-1 rounded-full bg-black/30 px-4 font-medium text-sm text-white tabular-nums outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white @max-md:hidden">
@@ -234,7 +280,7 @@
                         {% endif %}
                     </div>
                     <div aria-hidden="true" class="flex-1"></div>
-                    <div class="flex h-10 items-center rounded-full bg-black/30 px-1">
+                    <div class="flex h-10 items-center {{ 'gap-1' if is_audio else 'rounded-full bg-black/30 px-1' }}">
                         {% if not is_audio %}
                             <button type="button"
                                     id="danmaku-toggle"
@@ -254,6 +300,37 @@
                                     <line x1="7" y1="9" x2="17" y2="9" />
                                     <line x1="7" y1="13" x2="13" y2="13" />
                                 </svg>
+                            </button>
+                        {% endif %}
+                        {% if not is_live %}
+                            <button type="button"
+                                    data-repeat-btn
+                                    aria-label="{{ _('Repeat') }}"
+                                    title="{{ _('Repeat') }}"
+                                    aria-pressed="false"
+                                    class="miku-bar-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white/85 outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                <svg class="size-5"
+                                     viewBox="0 0 24 24"
+                                     fill="none"
+                                     stroke="currentColor"
+                                     stroke-width="2"
+                                     stroke-linecap="round"
+                                     stroke-linejoin="round"
+                                     aria-hidden="true">
+                                    <polyline points="17 1 21 5 17 9" />
+                                    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                                    <polyline points="7 23 3 19 7 15" />
+                                    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                                </svg>
+                            </button>
+                        {% endif %}
+                        {% if is_audio and not is_live %}
+                            <button type="button"
+                                    data-speed-btn
+                                    aria-label="{{ _('Playback speed') }}"
+                                    title="{{ _('Playback speed') }}"
+                                    class="inline-flex h-10 px-2.5 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-xs font-medium text-white/90 tabular-nums outline-none transition-colors hover:bg-white/10 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                1.0x
                             </button>
                         {% endif %}
                         {% if not is_live and subtitles %}
@@ -387,12 +464,12 @@
             <div id="quality-menu"
                  inert
                  role="menu"
-                 class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none origin-bottom-right z-35 p-1.5 min-w-56 rounded-2xl shadow-2xl ring-1 ring-white/10 bg-[rgb(24_24_24/0.94)] text-sm text-white">
+                 class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'origin-top-right' if is_audio else 'origin-bottom-right' }} z-35 p-1.5 min-w-56 rounded-2xl shadow-2xl ring-1 ring-white/10 bg-[rgb(24_24_24/0.94)] text-sm text-white">
                 <div id="quality-list"
                      class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto custom-scrollbar"></div>
             </div>
             <div id="autoplay-overlay"
-                 class="absolute inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-xs opacity-0 pointer-events-none transition-opacity duration-300">
+                 class="absolute inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-xs rounded-[inherit] opacity-0 pointer-events-none transition-opacity duration-300">
                 <button type="button"
                         id="autoplay-unlock-btn"
                         class="md3-button md3-button-filled h-14! px-8! rounded-2xl! shadow-2xl">

@@ -191,6 +191,83 @@ class TestM3Video(unittest.TestCase):
         self.assertNotIn("data-danmaku-url", rendered_player)
         self.assertNotIn("danmaku-toggle", rendered_player)
         self.assertNotIn("data-fullscreen-btn", rendered_player)
+        self.assertIn("miku-audio-card", rendered_player)
+        self.assertIn("data-repeat-btn", rendered_player)
+        self.assertNotIn("aspect-video", rendered_player)
+
+    def test_compact_listen_mode_card_media_meta_and_repeat_toggle(self):
+        from miku.media.transformers import extract_ugc_season
+
+        season = extract_ugc_season(
+            {
+                "bvid": "BV1mid000002",
+                "ugc_season": {
+                    "title": "Acoustic Sessions",
+                    "sections": [
+                        {
+                            "title": "Main",
+                            "episodes": [
+                                {"bvid": "BV1prev00001", "title": "Ep 1"},
+                                {"bvid": "BV1mid000002", "title": "Ep 2"},
+                                {"bvid": "BV1next00003", "title": "Ep 3"},
+                            ],
+                        }
+                    ],
+                },
+            }
+        )
+        self.assertEqual(season["prev_bvid"], "BV1prev00001")
+        self.assertEqual(season["next_bvid"], "BV1next00003")
+
+        template = self.env.get_template("themes/modern/video.html")
+        ctx = {
+            "vid": "BV1listen",
+            "vinfo": {
+                "bvid": "BV1listen",
+                "title": "Tell Your World",
+                "pic": "http://example.com/cover.jpg",
+                "desc": "Acoustic",
+                "pubdate": 1600000000,
+                "tid": 1,
+                "tname": "Music",
+                "stat": {"view": 100, "like": 10, "coin": 5, "favorite": 3, "share": 1},
+                "owner": {"mid": 123, "name": "MikuMusicStudio", "face": "http://example.com/f.jpg"},
+            },
+            "vset": [{"page": 1, "part": "Original"}, {"page": 2, "part": "Acoustic"}],
+            "idx": 1,
+            "is_live": False,
+            "is_audio": True,
+            "is_progressive_audio": False,
+            "vtags": [],
+            "vrelated": [],
+            "supported_src": [{"quality": 80, "new_description": "1080P", "ext": ""}],
+            "ato": False,
+            "site_allow_download": True,
+            "csrf_token": "tok",
+            "asset_version": "1",
+            "i18n_catalog": {},
+            "locale": "en",
+            "csp_nonce": "nonce",
+            "vcomments": {"page": {"count": 0}, "replies": []},
+        }
+        rendered_listen = template.render(**ctx)
+        self.assertIn("miku-audio-card", rendered_listen)
+        self.assertIn('data-audio-mode="true"', rendered_listen)
+        self.assertIn("P2: Acoustic", rendered_listen)
+        self.assertIn("window.media_meta =", rendered_listen)
+        self.assertIn("data-repeat-btn", rendered_listen)
+        self.assertIn("data-speed-btn", rendered_listen)
+        self.assertIn('id="avswitch"', rendered_listen)
+
+        vod_ctx = dict(ctx, is_audio=False)
+        rendered_vod = template.render(**vod_ctx)
+        self.assertIn("aspect-video", rendered_vod)
+        self.assertIn("data-repeat-btn", rendered_vod)
+        self.assertIn("window.media_meta =", rendered_vod)
+
+        live_ctx = dict(ctx, is_audio=False, is_live=True)
+        rendered_live = template.render(**live_ctx)
+        self.assertNotIn("data-repeat-btn", rendered_live)
 
 
 class TestAudioAndListenViews(unittest.IsolatedAsyncioTestCase):

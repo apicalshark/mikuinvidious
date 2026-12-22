@@ -504,9 +504,12 @@ def extract_ugc_season(vinfo):
         return None
 
     current_bvid = vinfo.get("bvid")
+    prev_bvid = None
     next_bvid = None
     if isinstance(current_bvid, str) and current_bvid in flat_bvids:
         idx = flat_bvids.index(current_bvid)
+        if idx > 0:
+            prev_bvid = flat_bvids[idx - 1]
         if idx + 1 < len(flat_bvids):
             next_bvid = flat_bvids[idx + 1]
 
@@ -514,5 +517,6 @@ def extract_ugc_season(vinfo):
         "title": season.get("title") or "",
         "ep_count": len(flat_bvids),
         "sections": sections,
+        "prev_bvid": prev_bvid,
         "next_bvid": next_bvid,
     }

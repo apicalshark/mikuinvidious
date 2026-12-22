@@ -843,6 +843,353 @@ if (!removed) {{
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_mediasession_registration_handlers_and_loop_autonext_guard(self):
+        self.assertIn("navigator.mediaSession", self.src)
+        self.assertIn("setPositionState", self.src)
+        self.assertIn("if (video.loop) return;", self.src)
+
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const {{ EventTarget }} = globalThis;
+
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const start = src.indexOf("function getAdjacentTrackUrls() {{");
+const end = src.indexOf("\\nwindow.initMikuPlayer =", start);
+const fnSrc = src.slice(start, end);
+
+class MockVideo extends EventTarget {{
+  constructor() {{
+    super();
+    this.currentTime = 30;
+    this.duration = 120;
+    this.paused = true;
+    this.ended = false;
+    this.loop = false;
+    this.playbackRate = 1;
+    this.playCalls = 0;
+    this.pauseCalls = 0;
+  }}
+  play() {{
+    this.playCalls += 1;
+    this.paused = false;
+    this.dispatchEvent(new Event("play"));
+    return Promise.resolve();
+  }}
+  pause() {{
+    this.pauseCalls += 1;
+    this.paused = true;
+    this.dispatchEvent(new Event("pause"));
+  }}
+}}
+
+const handlers = new Map();
+const posUpdates = [];
+const session = {{
+  metadata: null,
+  playbackState: "none",
+  setActionHandler(action, fn) {{ handlers.set(action, fn); }},
+  setPositionState(state) {{ posUpdates.push(state); }},
+}};
+
+const continueCb = {{ checked: true, dataset: {{}}, addEventListener() {{}} }};
+const colPanel = {{ dataset: {{ prevBvid: "BV1prev000001", nextBvid: "BV1next000002" }} }};
+const colContinueCb = {{ checked: false, dataset: {{ nextBvid: "BV1next000002" }}, addEventListener() {{}} }};
+
+const doc = {{
+  title: "Fallback Title",
+  getElementById(id) {{
+    if (id === "continue") return continueCb;
+    if (id === "collection-continue") return colContinueCb;
+    return null;
+  }},
+  querySelector(sel) {{
+    if (sel === '[data-playlist-panel="collection"]') return colPanel;
+    return null;
+  }},
+}};
+
+class FakeMediaMetadata {{
+  constructor(init) {{ Object.assign(this, init); }}
+}}
+
+const ctx = {{
+  URL,
+  document: doc,
+  navigator: {{ mediaSession: session }},
+  window: {{
+    location: {{ origin: "https://miku.example", href: "https://miku.example/video/BV1abc:1?listen=1" }},
+    current_vid: "BV1abc",
+    idx: 1,
+    total_pages: 3,
+    ato: true,
+    is_live: false,
+    is_audio: true,
+    media_meta: {{
+      title: "Tell Your World",
+      artist: "MikuMusicStudio",
+      album: "P2: Acoustic",
+      artwork: "/proxy/pic/cover.jpg",
+    }},
+    MediaMetadata: FakeMediaMetadata,
+  }},
+}};
+
+vm.runInNewContext(fnSrc + "\\nthis.setupMediaSession = setupMediaSession; this.setupAutoNext = setupAutoNext;", ctx);
+
+const video = new MockVideo();
+ctx.setupMediaSession(video);
+
+if (!session.metadata || session.metadata.title !== "Tell Your World" || session.metadata.artist !== "MikuMusicStudio" || session.metadata.album !== "P2: Acoustic") {{
+  throw new Error("Unexpected MediaMetadata: " + JSON.stringify(session.metadata));
+}}
+if (!session.metadata.artwork.length || session.metadata.artwork[0].src !== "https://miku.example/proxy/pic/cover.jpg") {{
+  throw new Error("Expected resolved artwork URL, got: " + JSON.stringify(session.metadata.artwork));
+}}
+if (session.playbackState !== "paused") {{
+  throw new Error("Expected initial playbackState paused, got: " + session.playbackState);
+}}
+
+handlers.get("play")();
+if (video.playCalls !== 1 || session.playbackState !== "playing") {{
+  throw new Error("Expected play handler to start playback and set playing state");
+}}
+handlers.get("pause")();
+if (video.pauseCalls !== 1 || session.playbackState !== "paused") {{
+  throw new Error("Expected pause handler to pause playback and set paused state");
+}}
+
+handlers.get("seekforward")();
+if (video.currentTime !== 40) throw new Error("Expected seekforward +10s to 40, got: " + video.currentTime);
+handlers.get("seekbackward")();
+if (video.currentTime !== 30) throw new Error("Expected seekbackward -10s to 30, got: " + video.currentTime);
+handlers.get("seekto")({{ seekTime: 75 }});
+if (video.currentTime !== 75) throw new Error("Expected seekto 75, got: " + video.currentTime);
+
+const beforeEvents = posUpdates.length;
+video.playbackRate = 1.5;
+video.dispatchEvent(new Event("ratechange"));
+video.dispatchEvent(new Event("seeked"));
+video.dispatchEvent(new Event("loadedmetadata"));
+video.dispatchEvent(new Event("durationchange"));
+if (posUpdates.length !== beforeEvents + 4 || posUpdates[posUpdates.length - 1].playbackRate !== 1.5) {{
+  throw new Error("Expected position updates on ratechange/seeked/loadedmetadata/durationchange");
+}}
+
+handlers.get("previoustrack")();
+if (ctx.window.location.href !== "/video/BV1abc:0?listen=1&ato=1") {{
+  throw new Error("Expected previoustrack to navigate to part 0 preserving listen & ato, got: " + ctx.window.location.href);
+}}
+handlers.get("nexttrack")();
+if (ctx.window.location.href !== "/video/BV1abc:2?listen=1&ato=1") {{
+  throw new Error("Expected nexttrack to navigate to part 2 preserving listen & ato, got: " + ctx.window.location.href);
+}}
+
+ctx.window.total_pages = 1;
+ctx.setupMediaSession(video);
+handlers.get("previoustrack")();
+if (ctx.window.location.href !== "/video/BV1prev000001?listen=1&ato=1") {{
+  throw new Error("Expected collection previoustrack navigation, got: " + ctx.window.location.href);
+}}
+handlers.get("nexttrack")();
+if (ctx.window.location.href !== "/video/BV1next000002?listen=1&ato=1") {{
+  throw new Error("Expected collection nexttrack navigation, got: " + ctx.window.location.href);
+}}
+
+const countBeforeLive = posUpdates.length;
+ctx.window.is_live = true;
+ctx.setupMediaSession(video);
+video.dispatchEvent(new Event("durationchange"));
+if (posUpdates.length !== countBeforeLive) {{
+  throw new Error("Expected live streams to omit setPositionState");
+}}
+if (handlers.get("seekto") !== null) {{
+  throw new Error("Expected live streams to clear seekto handler");
+}}
+
+ctx.window.is_live = false;
+ctx.window.total_pages = 3;
+ctx.window.idx = 0;
+ctx.window.location.href = "https://miku.example/video/BV1abc:0?listen=1";
+ctx.setupAutoNext(video);
+video.loop = true;
+video.dispatchEvent(new Event("ended"));
+if (ctx.window.location.href !== "https://miku.example/video/BV1abc:0?listen=1") {{
+  throw new Error("Expected video.loop=true to prevent auto-next navigation");
+}}
+video.loop = false;
+video.dispatchEvent(new Event("ended"));
+if (ctx.window.location.href !== "/video/BV1abc:1?listen=1&ato=1") {{
+  throw new Error("Expected video.loop=false to trigger auto-next, got: " + ctx.window.location.href);
+}}
+
+ctx.navigator = {{}};
+ctx.setupMediaSession(new MockVideo());
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_listen_mode_repeat_sync_and_always_visible_controls(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div") {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{}};
+    this.textContent = "";
+    this.children = [];
+    this.hidden = false;
+    this.classList = {{
+      _set: new Set(),
+      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
+      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
+      toggle(c, force) {{
+        if (force === undefined) {{
+          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+        }} else if (force) {{
+          this._set.add(c);
+        }} else {{
+          this._set.delete(c);
+        }}
+      }},
+      contains(c) {{ return this._set.has(c); }},
+    }};
+  }}
+  get innerHTML() {{ return this._innerHTML || ""; }}
+  set innerHTML(v) {{
+    this._innerHTML = String(v);
+    if (v === "") this.children = [];
+  }}
+  setAttribute(k, v) {{
+    this.attrs.set(k, String(v));
+    if (k.startsWith("data-")) {{
+      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      this.dataset[camel] = String(v);
+    }}
+  }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  removeAttribute(k) {{ this.attrs.delete(k); }}
+  hasAttribute(k) {{ return this.attrs.has(k); }}
+  appendChild(child) {{
+    if (child && child.isFragment) child.children.forEach((c) => this.children.push(c));
+    else if (child) this.children.push(child);
+    return child;
+  }}
+  _all() {{
+    const out = [];
+    const walk = (n) => {{ for (const ch of n.children || []) {{ out.push(ch); walk(ch); }} }};
+    walk(this);
+    return out;
+  }}
+  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+  querySelectorAll(sel) {{
+    return this._all().filter((el) => {{
+      if (sel === "[data-loop-toggle]") return el.hasAttribute("data-loop-toggle");
+      if (sel === "[data-loop-value]") return el.hasAttribute("data-loop-value");
+      if (sel === "[data-speed-value]") return el.hasAttribute("data-speed-value");
+      if (sel === "button[data-speed-rate]") return el.tagName === "BUTTON" && el.dataset.speedRate != null;
+      return false;
+    }});
+  }}
+  getBoundingClientRect() {{ return {{ left: 0, right: 360, top: 0, bottom: 200, width: 360, height: 200 }}; }}
+}}
+
+const bottomBar = new MockEl("div");
+bottomBar.setAttribute("data-visible", "");
+const repeatBtn = new MockEl("button");
+repeatBtn.setAttribute("aria-pressed", "false");
+const speedBtn = new MockEl("button");
+const settingsBtn = new MockEl("button");
+const settingsMenu = new MockEl("div");
+const settingsList = new MockEl("div");
+const root = new MockEl("div");
+
+const rootMap = {{
+  "[data-skin-bottom]": bottomBar,
+  "[data-repeat-btn]": repeatBtn,
+  "[data-speed-btn]": speedBtn,
+  "#quality-btn": settingsBtn,
+  "#quality-menu": settingsMenu,
+  "#quality-list": settingsList,
+}};
+root.querySelector = (sel) => rootMap[sel] || null;
+root.querySelectorAll = () => [];
+root.contains = () => false;
+
+const doc = new EventTarget();
+doc.getElementById = () => null;
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
+globalThis.document = doc;
+globalThis.Element = MockEl;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
+globalThis.window = {{ I18n: {{ t: (k) => k }} }};
+
+const video = new MockEl("video");
+video.currentTime = 10;
+video.duration = 200;
+video.paused = false;
+video.ended = false;
+video.loop = false;
+video.volume = 1;
+video.muted = false;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: true }});
+window.MikuPlayerUI.setupVodMenu({{ sources: [], isDash: false, isAudio: true }});
+
+const leaveEvt = new Event("pointerleave");
+leaveEvt.pointerType = "mouse";
+root.dispatchEvent(leaveEvt);
+if (!bottomBar.hasAttribute("data-visible") || root.hasAttribute("data-idle")) {{
+  throw new Error("Expected Listen Mode bottom bar to stay locked visible on pointerleave");
+}}
+
+const clickEvt = new Event("click");
+clickEvt.stopPropagation = () => {{}};
+repeatBtn.dispatchEvent(clickEvt);
+const loopRow = settingsList.querySelector("[data-loop-toggle]");
+const loopVal = settingsList.querySelector("[data-loop-value]");
+if (!video.loop || repeatBtn.getAttribute("aria-pressed") !== "true") {{
+  throw new Error("Expected repeatBtn click to enable video.loop and aria-pressed");
+}}
+if (!loopRow || loopRow.getAttribute("aria-checked") !== "true" || loopVal.textContent !== "On") {{
+  throw new Error("Expected settings Loop row to sync to On");
+}}
+
+loopRow.dispatchEvent(clickEvt);
+if (video.loop || repeatBtn.getAttribute("aria-pressed") !== "false" || loopVal.textContent !== "Off") {{
+  throw new Error("Expected clicking settings Loop row to disable video.loop and sync repeatBtn");
+}}
+
+if (speedBtn.textContent !== "1.0x") {{
+  throw new Error("Expected initial speedBtn label 1.0x, got: " + speedBtn.textContent);
+}}
+speedBtn.dispatchEvent(clickEvt);
+if (video.playbackRate !== 1.25 || speedBtn.textContent !== "1.25x") {{
+  throw new Error("Expected speedBtn click to cycle to 1.25x, got: " + video.playbackRate + " / " + speedBtn.textContent);
+}}
+
+window.MikuPlayerUI.destroy();
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
