@@ -176,7 +176,8 @@ audio#player {
 }
 
 #quality-menu,
-#captions-menu {
+#captions-menu,
+#danmaku-popover {
   background: rgb(24 24 24 / 0.94);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
 }
@@ -203,6 +204,7 @@ audio#player {
   white-space: nowrap;
 }
 
+.miku-bar-btn[aria-expanded="true"],
 #danmaku-settings-btn[aria-expanded="true"] {
   color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
@@ -217,16 +219,55 @@ audio#player {
     color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)), transparent 60%);
 }
 
-#danmaku-popover {
-  background: rgb(24 24 28 / 0.92);
-  box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
+.miku-dm-switch[aria-checked="true"] {
+  background: var(--player-primary, var(--theme-primary, #ff97b5));
+}
+
+.miku-dm-switch[aria-checked="true"] .miku-dm-switch-knob {
+  transform: translateX(1.125rem);
+  background: var(--player-on-primary, #000);
 }
 
 #danmaku-popover .danmaku-range {
   accent-color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
-#danmaku-popover .danmaku-seg-btn[aria-pressed="true"] {
+.miku-dm-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+}
+
+.miku-dm-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--player-primary, var(--theme-primary, #ff97b5));
+  border: 2px solid rgb(16 16 18);
+  transition: transform 0.15s ease;
+}
+
+.miku-dm-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--player-primary, var(--theme-primary, #ff97b5));
+  border: 2px solid rgb(16 16 18);
+  transition: transform 0.15s ease;
+}
+
+.miku-dm-slider:hover::-webkit-slider-thumb,
+.miku-dm-slider:hover::-moz-range-thumb {
+  transform: scale(1.12);
+}
+
+#danmaku-popover .danmaku-seg-btn[aria-pressed="true"],
+.miku-dm-seg[aria-pressed="true"] {
   background-color: var(--player-primary, var(--theme-primary, #ff97b5));
   color: var(--player-on-primary, #000);
   font-weight: 600;
@@ -242,7 +283,8 @@ audio#player {
   color: #fff;
 }
 
-#danmaku-popover .danmaku-chip-btn[aria-pressed="true"] {
+#danmaku-popover .danmaku-chip-btn[aria-pressed="true"],
+.miku-dm-pill[aria-pressed="true"] {
   background-color: color-mix(
     in srgb,
     var(--player-primary, var(--theme-primary, #ff97b5)),

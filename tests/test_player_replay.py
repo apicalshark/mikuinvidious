@@ -442,7 +442,7 @@ class Harness {{
 
     def test_settings_menu_danmaku_size_and_clickable_remaining_time(self):
         self.assertIn("setupVodMenu", self.ui_src)
-        self.assertIn("Danmaku size", self.ui_src)
+        self.assertIn("danmaku-popover", self.ui_src)
         self.assertIn("toggleTimeDisplayMode", self.ui_src)
         self.assertNotIn("ion-ios-arrow-forward", self.src)
 
@@ -469,6 +469,7 @@ class MockEl extends EventTarget {{
     this.innerHTML = "";
     this.hidden = false;
     this.children = [];
+    this.parentNode = null;
     this.offsetWidth = 100;
     this.offsetHeight = 100;
     this.classList = {{
@@ -509,10 +510,20 @@ class MockEl extends EventTarget {{
   hasAttribute(k) {{ return this.attrs.has(k); }}
   appendChild(child) {{
     if (child && child.isFragment) {{
-      child.children.forEach((c) => this.children.push(c));
+      child.children.forEach((c) => {{
+        c.parentNode = this;
+        this.children.push(c);
+      }});
     }} else if (child) {{
+      child.parentNode = this;
       this.children.push(child);
     }}
+    return child;
+  }}
+  removeChild(child) {{
+    const idx = this.children.indexOf(child);
+    if (idx >= 0) this.children.splice(idx, 1);
+    if (child) child.parentNode = null;
     return child;
   }}
   getBoundingClientRect() {{ return {{ left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20 }}; }}
@@ -533,7 +544,6 @@ class MockEl extends EventTarget {{
       if (sel === "[data-menu-view]") return el.dataset && el.dataset.menuView != null;
       if (sel === "[data-menu-view]:not([hidden])") return el.dataset.menuView != null && !el.hidden;
       if (sel === "button:not(:disabled)") return el.tagName === "BUTTON" && !el.disabled;
-      if (sel === "[data-danmaku-size-value]") return el.hasAttribute("data-danmaku-size-value");
       if (sel === "[data-resolution-value]") return el.hasAttribute("data-resolution-value");
       if (sel === "[data-speed-value]") return el.hasAttribute("data-speed-value");
       if (sel === "button[data-danmaku-size]") return el.tagName === "BUTTON" && el.dataset.danmakuSize != null;
@@ -552,6 +562,17 @@ const timeBtn = new MockEl("button");
 const settingsBtn = new MockEl("button");
 const settingsMenu = new MockEl("div");
 const settingsList = new MockEl("div");
+const danmakuSettingsBtn = new MockEl("button");
+const danmakuPopover = new MockEl("div");
+const smallBtn = new MockEl("button");
+smallBtn.setAttribute("data-danmaku-size", "0.8");
+const mediumBtn = new MockEl("button");
+mediumBtn.setAttribute("data-danmaku-size", "1");
+const largeBtn = new MockEl("button");
+largeBtn.setAttribute("data-danmaku-size", "1.25");
+danmakuPopover.appendChild(smallBtn);
+danmakuPopover.appendChild(mediumBtn);
+danmakuPopover.appendChild(largeBtn);
 const bottomBar = new MockEl("div");
 const root = new MockEl("div");
 
@@ -561,15 +582,20 @@ const rootMap = {{
   "#quality-btn": settingsBtn,
   "#quality-menu": settingsMenu,
   "#quality-list": settingsList,
+  "#danmaku-settings-btn": danmakuSettingsBtn,
+  "#danmaku-popover": danmakuPopover,
   "[data-skin-bottom]": bottomBar,
 }};
 root.querySelector = (sel) => rootMap[sel] || null;
 root.querySelectorAll = (sel) => (sel === "[data-time-toggle]" ? [timeBtn] : []);
 root.appendChild(settingsBtn);
 root.appendChild(settingsMenu);
+root.appendChild(danmakuSettingsBtn);
+root.appendChild(danmakuPopover);
 settingsMenu.appendChild(settingsList);
-root.getBoundingClientRect = () => ({{ right: 600, bottom: 220, top: 0, height: 220 }});
+root.getBoundingClientRect = () => ({{ right: 600, bottom: 220, top: 0, height: 220, width: 600 }});
 settingsBtn.getBoundingClientRect = () => ({{ right: 590, top: 170 }});
+danmakuSettingsBtn.getBoundingClientRect = () => ({{ right: 540, top: 170 }});
 
 const store = new Map();
 let failWrites = false;
@@ -679,7 +705,7 @@ back.dispatchEvent(clickEvt);
 if (doc.activeElement !== speed) throw new Error("Expected Back to restore focus to Playback speed");
 window.MikuPlayerUI.closeSettings();
 if (doc.activeElement !== settingsBtn) throw new Error("Expected focus to return to Settings");
-root.getBoundingClientRect = () => ({{ right: 600, bottom: 600, top: 0, height: 600 }});
+root.getBoundingClientRect = () => ({{ right: 600, bottom: 600, top: 0, height: 600, width: 600 }});
 settingsBtn.dispatchEvent(clickEvt);
 if (settingsList.style.maxHeight !== "148px") {{
   throw new Error("Expected the menu to stay above the controls when their offset changes");
@@ -706,26 +732,17 @@ if (checkedQualities.length !== 1 || checkedQualities[0].dataset.videoQn !== "80
   throw new Error("Expected only quality 80 to match the selected source");
 }}
 
-const dv = settingsList.querySelector("[data-danmaku-size-value]");
-if (!dv || dv.textContent !== "Small") {{
-  throw new Error("Expected default danmaku size Small, got: " + (dv && dv.textContent));
+if (smallBtn.getAttribute("aria-pressed") !== "true") {{
+  throw new Error("Expected default danmaku size Small to be pressed in popover");
 }}
 if (activeComment.style.fontSize !== "20px" || activeComment.width !== 150) {{
   throw new Error("Expected Small initial load to scale active comment to 20px and remeasure");
 }}
 
-const sizeBtns = settingsList.querySelectorAll("button[data-danmaku-size]");
-const largeBtn = sizeBtns.find((b) => b.dataset.danmakuSize === "1.25");
-const mediumBtn = sizeBtns.find((b) => b.dataset.danmakuSize === "1");
-if (!largeBtn || !mediumBtn) throw new Error("Danmaku size buttons not found");
 failWrites = true;
 largeBtn.dispatchEvent(clickEvt);
-if (largeBtn.getAttribute("aria-checked") !== "true" || store.has("miku_danmaku_size")) {{
-  throw new Error("Expected Large to stay checked even when storage rejects the update");
-}}
-
-if (dv.textContent !== "Large") {{
-  throw new Error("Expected danmaku size Large after click, got: " + dv.textContent);
+if (largeBtn.getAttribute("aria-pressed") !== "true" || store.has("miku_danmaku_prefs")) {{
+  throw new Error("Expected Large to stay pressed even when storage rejects the update");
 }}
 if (activeComment.style.fontSize !== "31px" || queuedComment.style.fontSize !== "31px") {{
   throw new Error("Expected scaled fontSize 31px for Large, got: " + activeComment.style.fontSize);
@@ -751,7 +768,7 @@ mediumBtn.dispatchEvent(clickEvt);
 if (retained.style.fontSize !== "20px" || retained.style.font !== "bold 20px serif") {{
   throw new Error("Expected the retained copy to restore its exact original font at Medium");
 }}
-sizeBtns.find((b) => b.dataset.danmakuSize === "0.8").dispatchEvent(clickEvt);
+smallBtn.dispatchEvent(clickEvt);
 if (retained.style.fontSize !== "16px" || retained.style.font !== "bold 16px serif") {{
   throw new Error("Expected Small to scale the retained copy from its original baseline");
 }}
@@ -768,9 +785,322 @@ window.MikuPlayerUI.setupLiveMenu({{ items: [] }});
 if (settingsList.querySelector("[data-resolution-value]")) {{
   throw new Error("Expected Resolution row to be omitted when no live qualities are available");
 }}
-const liveDv = settingsList.querySelector("[data-danmaku-size-value]");
-if (!liveDv || liveDv.textContent !== "Medium") {{
-  throw new Error("Expected Danmaku size row in live settings menu without quality items");
+if (!settingsBtn.classList.contains("hidden")) {{
+  throw new Error("Expected settings button to hide when live menu has no quality items");
+}}
+window.MikuPlayerUI.destroy();
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_danmaku_popover_persistence_area_speed_and_filters(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div") {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{}};
+    this.textContent = "";
+    this.value = "";
+    this.innerHTML = "";
+    this.hidden = false;
+    this.inert = false;
+    this.children = [];
+    this.parentNode = null;
+    this.offsetWidth = 320;
+    this.offsetHeight = 360;
+    this.classList = {{
+      _set: new Set(),
+      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
+      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
+      toggle(c, force) {{
+        if (force === undefined) {{
+          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+        }} else if (force) {{
+          this._set.add(c);
+        }} else {{
+          this._set.delete(c);
+        }}
+      }},
+      contains(c) {{ return this._set.has(c); }},
+    }};
+  }}
+  get innerHTML() {{ return this._innerHTML || ""; }}
+  set innerHTML(v) {{
+    this._innerHTML = String(v);
+    if (v === "") this.children = [];
+  }}
+  setAttribute(k, v) {{
+    this.attrs.set(k, String(v));
+    if (k.startsWith("data-")) {{
+      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      this.dataset[camel] = String(v);
+    }}
+  }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  removeAttribute(k) {{ this.attrs.delete(k); }}
+  hasAttribute(k) {{ return this.attrs.has(k); }}
+  focus() {{ document.activeElement = this; }}
+  contains(el) {{ return el === this || this._all().includes(el); }}
+  closest(sel) {{
+    if (sel.includes("input") && this.tagName === "INPUT") return this;
+    if (sel.includes("button[data-danmaku-keyword-remove]") && this.tagName === "BUTTON" && this.dataset.danmakuKeywordRemove != null) return this;
+    if (sel.includes("[role='switch']") && this.getAttribute("role") === "switch") return this;
+    if (sel.includes("a, button") && this.tagName === "BUTTON") return this;
+    return null;
+  }}
+  appendChild(child) {{
+    if (child) {{
+      child.parentNode = this;
+      this.children.push(child);
+    }}
+    return child;
+  }}
+  removeChild(child) {{
+    const idx = this.children.indexOf(child);
+    if (idx >= 0) this.children.splice(idx, 1);
+    if (child) child.parentNode = null;
+    return child;
+  }}
+  getBoundingClientRect() {{ return {{ left: 0, right: 640, top: 0, bottom: 360, width: 640, height: 360 }}; }}
+  _all() {{
+    const out = [];
+    const walk = (node) => {{
+      for (const ch of node.children || []) {{
+        out.push(ch);
+        walk(ch);
+      }}
+    }};
+    walk(this);
+    return out;
+  }}
+  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+  querySelectorAll(sel) {{
+    return this._all().filter((el) => {{
+      if (sel === "[data-danmaku-reset]") return el.hasAttribute("data-danmaku-reset");
+      if (sel === "[data-danmaku-enabled-switch]") return el.hasAttribute("data-danmaku-enabled-switch");
+      if (sel === "[data-danmaku-opacity-slider]") return el.hasAttribute("data-danmaku-opacity-slider");
+      if (sel === "[data-danmaku-opacity-value]") return el.hasAttribute("data-danmaku-opacity-value");
+      if (sel === "[data-danmaku-keyword-input]") return el.hasAttribute("data-danmaku-keyword-input");
+      if (sel === "[data-danmaku-keyword-add]") return el.hasAttribute("data-danmaku-keyword-add");
+      if (sel === "[data-danmaku-keyword-chips]") return el.hasAttribute("data-danmaku-keyword-chips");
+      if (sel === "button[data-danmaku-area]") return el.tagName === "BUTTON" && el.dataset.danmakuArea != null;
+      if (sel === "button[data-danmaku-size]") return el.tagName === "BUTTON" && el.dataset.danmakuSize != null;
+      if (sel === "button[data-danmaku-speed]") return el.tagName === "BUTTON" && el.dataset.danmakuSpeed != null;
+      if (sel === "button[data-danmaku-type]") return el.tagName === "BUTTON" && el.dataset.danmakuType != null;
+      if (sel === "button[data-danmaku-keyword-remove]") return el.tagName === "BUTTON" && el.dataset.danmakuKeywordRemove != null;
+      return false;
+    }});
+  }}
+}}
+
+const root = new MockEl("div");
+const dmContainer = new MockEl("div");
+const dmToggle = new MockEl("button");
+const dmSettingsBtn = new MockEl("button");
+const dmPopover = new MockEl("div");
+const resetBtn = new MockEl("button");
+resetBtn.setAttribute("data-danmaku-reset", "");
+const enabledSwitch = new MockEl("button");
+enabledSwitch.setAttribute("role", "switch");
+enabledSwitch.setAttribute("data-danmaku-enabled-switch", "");
+const opacitySlider = new MockEl("input");
+opacitySlider.setAttribute("data-danmaku-opacity-slider", "");
+const opacityValue = new MockEl("span");
+opacityValue.setAttribute("data-danmaku-opacity-value", "");
+const kwInput = new MockEl("input");
+kwInput.setAttribute("data-danmaku-keyword-input", "");
+const kwAdd = new MockEl("button");
+kwAdd.setAttribute("data-danmaku-keyword-add", "");
+const kwChips = new MockEl("div");
+kwChips.setAttribute("data-danmaku-keyword-chips", "");
+
+const areaBtns = [25, 50, 75, 100].map((v) => {{
+  const b = new MockEl("button");
+  b.setAttribute("data-danmaku-area", String(v));
+  return b;
+}});
+const sizeBtns = ["0.8", "1", "1.25"].map((v) => {{
+  const b = new MockEl("button");
+  b.setAttribute("data-danmaku-size", v);
+  return b;
+}});
+const speedBtns = ["slow", "normal", "fast"].map((v) => {{
+  const b = new MockEl("button");
+  b.setAttribute("data-danmaku-speed", v);
+  return b;
+}});
+const typeBtns = ["scroll", "top", "bottom", "colored"].map((v) => {{
+  const b = new MockEl("button");
+  b.setAttribute("data-danmaku-type", v);
+  return b;
+}});
+
+[resetBtn, enabledSwitch, opacitySlider, opacityValue, kwInput, kwAdd, kwChips, ...areaBtns, ...sizeBtns, ...speedBtns, ...typeBtns].forEach((el) => dmPopover.appendChild(el));
+root.appendChild(dmContainer);
+root.appendChild(dmToggle);
+root.appendChild(dmSettingsBtn);
+root.appendChild(dmPopover);
+
+const rootMap = {{
+  "#danmaku-container": dmContainer,
+  "#danmaku-toggle": dmToggle,
+  "#danmaku-settings-btn": dmSettingsBtn,
+  "#danmaku-popover": dmPopover,
+}};
+root.querySelector = (sel) => rootMap[sel] || null;
+root.querySelectorAll = () => [];
+
+const store = new Map([["miku_danmaku_size", "1.25"]]);
+globalThis.localStorage = {{
+  getItem: (k) => store.get(k) ?? null,
+  setItem: (k, v) => store.set(k, String(v)),
+}};
+
+const doc = new EventTarget();
+doc.getElementById = (id) => (id === "danmaku-container" ? dmContainer : null);
+doc.createElement = (tag) => new MockEl(tag);
+globalThis.document = doc;
+globalThis.Element = MockEl;
+globalThis.window = {{ I18n: {{ t: (k) => k }} }};
+
+const video = new MockEl("video");
+video.currentTime = 15;
+video.duration = 120;
+video.paused = true;
+video.ended = false;
+video.volume = 1;
+video.muted = false;
+video.buffered = {{ length: 0 }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+// 1. Legacy miku_danmaku_size migration
+const migrated = JSON.parse(store.get("miku_danmaku_prefs"));
+if (migrated.version !== 1 || migrated.size !== "1.25") {{
+  throw new Error("Expected legacy miku_danmaku_size to migrate to versioned prefs: " + JSON.stringify(migrated));
+}}
+
+// 2. Attach real Danmaku engine with mixed comments
+const Danmaku = require({str(ROOT / "static" / "danmakujs" / "danmaku.min.js")!r});
+const comments = [
+  {{ text: "normal scroll", mode: "rtl", time: 5, style: {{ fontSize: "25px", color: "#ffffff" }} }},
+  {{ text: "spoiler alert!", mode: "rtl", time: 10, style: {{ fontSize: "25px", color: "#ffffff" }} }},
+  {{ text: "bottom comment", mode: "bottom", time: 20, style: {{ fontSize: "25px", color: "#ffffff" }} }},
+  {{ text: "colored comment", mode: "rtl", time: 25, style: {{ fontSize: "25px", color: "#ff0000" }} }},
+  {{ text: "top white", mode: "top", time: 30, style: {{ fontSize: "25px", color: "#ffffff" }} }},
+];
+window.dm = new Danmaku({{
+  container: dmContainer,
+  media: video,
+  comments: comments,
+  engine: "dom",
+}});
+window.MikuPlayerUI.applyDanmakuPreferences(window.dm);
+
+const mkClick = () => {{
+  const e = new Event("click");
+  e.stopPropagation = () => {{}};
+  return e;
+}};
+
+// 3. Opacity 75%, Display area Top 50%, Scroll speed Slow
+opacitySlider.value = "75";
+opacitySlider.dispatchEvent(new Event("input"));
+if (dmContainer.style.opacity !== "0.75" || opacityValue.textContent !== "75%") {{
+  throw new Error("Expected opacity 0.75 and 75% readout");
+}}
+areaBtns[1].dispatchEvent(mkClick()); // Top 50%
+if (dmContainer.style.height !== "50%") {{
+  throw new Error("Expected Top 50% display area height, got " + dmContainer.style.height);
+}}
+speedBtns[0].dispatchEvent(mkClick()); // Slow
+if (window.dm.speed !== 96) {{
+  throw new Error("Expected Slow speed 96, got " + window.dm.speed);
+}}
+
+// 4. Filter Bottom and Colored comments while preserving timeline sync
+typeBtns[2].dispatchEvent(mkClick()); // Disable bottom
+typeBtns[3].dispatchEvent(mkClick()); // Disable colored
+if (window.dm.comments.some((c) => c.mode === "bottom" || c.style.color === "#ff0000")) {{
+  throw new Error("Expected bottom and colored comments to be filtered out");
+}}
+// At currentTime=15, remaining comments are times [5, 10, 30], so position should be 2 (index of time 30)
+if (window.dm._.position !== 2) {{
+  throw new Error("Expected timeline position 2 for currentTime=15, got " + window.dm._.position);
+}}
+
+// 5. Blocked keywords (case-insensitive) + live chat emit + shortcut blocking
+kwInput.value = "SPOILER";
+const enterEvt = new Event("keydown", {{ cancelable: true }});
+enterEvt.key = "Enter";
+enterEvt.stopPropagation = () => {{}};
+kwInput.dispatchEvent(enterEvt);
+if (window.dm.comments.some((c) => c.text.includes("spoiler"))) {{
+  throw new Error("Expected case-insensitive blocked keyword to filter VOD comment");
+}}
+const prevCount = window.dm.comments.length;
+window.dm.emit({{ text: "Big Spoiler in live chat", mode: "rtl", style: {{ fontSize: "25px", color: "#ffffff" }} }});
+if (window.dm.comments.length !== prevCount) {{
+  throw new Error("Expected blocked live chat comment to be dropped by dm.emit");
+}}
+if (window.MikuPlayerUI.shouldShowDanmaku({{ text: "spoiler here", mode: "rtl", style: {{ color: "#ffffff" }} }})) {{
+  throw new Error("Expected shouldShowDanmaku to reject blocked keyword");
+}}
+
+// Typing inside keyword input must NOT trigger player shortcuts
+const shortcutEvt = new Event("keydown", {{ cancelable: true }});
+shortcutEvt.key = "ArrowRight";
+Object.defineProperty(shortcutEvt, "target", {{ value: kwInput }});
+doc.dispatchEvent(shortcutEvt);
+if (shortcutEvt.defaultPrevented || video.currentTime !== 15) {{
+  throw new Error("Expected typing in keyword input to block player shortcuts");
+}}
+
+// 6. Toggle danmaku off, reload (remount), verify persistence
+enabledSwitch.dispatchEvent(mkClick());
+if (window.dm_status !== false || dmToggle.getAttribute("aria-pressed") !== "false") {{
+  throw new Error("Expected danmaku toggle off to update dm_status and aria-pressed");
+}}
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+if (window.dm_status !== false || dmToggle.getAttribute("aria-pressed") !== "false") {{
+  throw new Error("Expected disabled state to persist across reload");
+}}
+if (dmContainer.style.opacity !== "0.75" || dmContainer.style.height !== "50%") {{
+  throw new Error("Expected opacity and display area to persist across reload");
+}}
+
+// 7. Reset defaults
+resetBtn.dispatchEvent(mkClick());
+const afterReset = window.MikuPlayerUI.getDanmakuPrefs();
+if (
+  afterReset.enabled !== true ||
+  afterReset.opacity !== 100 ||
+  afterReset.size !== "0.8" ||
+  afterReset.speed !== "normal" ||
+  afterReset.area !== 100 ||
+  !afterReset.types.bottom ||
+  !afterReset.types.colored ||
+  afterReset.blockedKeywords.length !== 0
+) {{
+  throw new Error("Expected Reset defaults to restore all defaults: " + JSON.stringify(afterReset));
+}}
+if (dmToggle.getAttribute("aria-pressed") !== "true" || window.dm.speed !== 144 || window.dm.comments.length !== 5) {{
+  throw new Error("Expected Reset defaults to restore UI, speed, and all comments");
 }}
 window.MikuPlayerUI.destroy();
 """

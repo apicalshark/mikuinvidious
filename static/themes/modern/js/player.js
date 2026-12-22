@@ -2194,8 +2194,12 @@ function initDanmaku(video, container, controller) {
       savedLegacy === "0" ? false : savedLegacy === "1" ? true : cfg.enabled !== false;
     window.dm_status = danmakuEnabled;
     applyOpacity(cfg);
-    window.MikuPlayerUI?.applyDanmakuScale(window.dm);
-    window.MikuPlayerUI?.setDanmakuActive(window.dm_status);
+    if (typeof window.MikuPlayerUI?.applyDanmakuPreferences === "function") {
+      window.MikuPlayerUI.applyDanmakuPreferences(window.dm);
+    } else {
+      window.MikuPlayerUI?.applyDanmakuScale?.(window.dm);
+    }
+    window.MikuPlayerUI?.setDanmakuActive?.(window.dm_status);
 
     if (!window.dm_status) {
       window.dm.hide();
@@ -2555,17 +2559,23 @@ function setupVodQuality(video, list, label) {
   });
 }
 
-function toggleDanmaku() {
-  if (!window.dm) return;
-  if (window.dm_status) {
-    window.dm.hide();
-  } else {
-    window.dm.show();
+function toggleDanmaku(forceEnabled) {
+  const nextEnabled = typeof forceEnabled === "boolean" ? forceEnabled : !window.dm_status;
+  window.dm_status = nextEnabled;
+  if (window.dm) {
+    if (nextEnabled) {
+      window.dm.show();
+    } else {
+      window.dm.hide();
+    }
   }
-  window.dm_status = !window.dm_status;
-  playerStorageSet(DANMAKU_STORAGE_KEY, window.dm_status ? "1" : "0");
-  window.MikuPlayerUI?.updateDanmakuSettings?.({ enabled: window.dm_status }, "enabled");
-  window.MikuPlayerUI?.setDanmakuActive(window.dm_status);
+  playerStorageSet(DANMAKU_STORAGE_KEY, nextEnabled ? "1" : "0");
+  if (typeof window.MikuPlayerUI?.setDanmakuEnabled === "function") {
+    window.MikuPlayerUI.setDanmakuEnabled(nextEnabled, false);
+  } else {
+    window.MikuPlayerUI?.updateDanmakuSettings?.({ enabled: nextEnabled }, "enabled");
+    window.MikuPlayerUI?.setDanmakuActive?.(nextEnabled);
+  }
 }
 
 function getAdjacentTrackUrls() {
