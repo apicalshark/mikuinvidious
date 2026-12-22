@@ -448,9 +448,12 @@ class VodStreamManager {
 }
 
 class DashPlayerManager {
-  constructor(videoElement, mpdUrl) {
+  constructor(videoElement, mpdUrl, initialStartTime = null) {
     this.video = videoElement;
     this.mpdUrl = mpdUrl;
+    this._initialStartTime =
+      Number.isFinite(initialStartTime) && initialStartTime > 0 ? initialStartTime : null;
+    this._initialSeekApplied = false;
     this.player = null;
     this.isReconnecting = false;
     this.reconnectTimer = null;
@@ -620,6 +623,7 @@ class DashPlayerManager {
       this._applyTierAudio();
       this._applyLockVideo();
       this._syncQualityUI();
+      this._applyInitialSeek();
     });
 
     // Keep the quality menu truthful: highlight whatever is actually
@@ -704,6 +708,31 @@ class DashPlayerManager {
         showAutoplayOverlay(this.video);
       }
     });
+  }
+
+  _applyInitialSeek() {
+    if (this._initialSeekApplied || !this._initialStartTime || !this.video) return;
+    this._initialSeekApplied = true;
+    const rawDur = Number(this.video.duration);
+    const playerDur =
+      this.player && typeof this.player.duration === "function"
+        ? Number(this.player.duration())
+        : NaN;
+    const dur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : playerDur;
+    const target =
+      typeof clampSeekTime === "function"
+        ? clampSeekTime(this._initialStartTime, dur)
+        : this._initialStartTime;
+    if (target == null) return;
+    try {
+      if (this.player && typeof this.player.seek === "function") {
+        this.player.seek(target);
+      } else {
+        this.video.currentTime = target;
+      }
+    } catch (e) {
+      console.warn("[DashManager] Could not apply initial seek:", e);
+    }
   }
 
   _freshReconnectAllowed() {
@@ -1525,6 +1554,86 @@ function showAutoplayOverlay(video) {
   };
 }
 
+function parseStartTimeValue(raw) {
+  if (raw == null) return null;
+  const str = String(raw).trim();
+  if (!str) return null;
+  if (/^\d+$/.test(str)) {
+    const n = parseInt(str, 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  const unitMatch = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i.exec(str);
+  if (unitMatch && (unitMatch[1] || unitMatch[2] || unitMatch[3])) {
+    const h = unitMatch[1] ? parseInt(unitMatch[1], 10) : 0;
+    const m = unitMatch[2] ? parseInt(unitMatch[2], 10) : 0;
+    const s = unitMatch[3] ? parseInt(unitMatch[3], 10) : 0;
+    const total = h * 3600 + m * 60 + s;
+    return Number.isFinite(total) && total > 0 ? total : null;
+  }
+  return null;
+}
+
+function getInitialStartTime(loc) {
+  if (!loc) return null;
+  try {
+    const params = new URLSearchParams(loc.search || "");
+    for (const key of ["t", "start"]) {
+      if (params.has(key)) {
+        const parsed = parseStartTimeValue(params.get(key));
+        if (parsed !== null) return parsed;
+      }
+    }
+    const rawHash = String(loc.hash || "").replace(/^#/, "");
+    if (rawHash) {
+      for (const part of rawHash.split("&")) {
+        const m = /^t=(.+)$/i.exec(part);
+        if (m) {
+          const parsed = parseStartTimeValue(decodeURIComponent(m[1]));
+          if (parsed !== null) return parsed;
+        }
+      }
+    }
+  } catch (e) {
+    return null;
+  }
+  return null;
+}
+
+function clampSeekTime(seconds, duration) {
+  const t = Number(seconds);
+  if (!Number.isFinite(t) || t <= 0) return null;
+  const dur = Number(duration);
+  if (Number.isFinite(dur) && dur > 0) {
+    if (t >= dur) {
+      return dur > 0.5 ? dur - 0.5 : 0;
+    }
+  }
+  return t;
+}
+
+function scheduleInitialSeek(video, targetSeconds) {
+  if (!video || !Number.isFinite(targetSeconds) || targetSeconds <= 0) return;
+  if (video._initialStartSeekScheduled) return;
+  video._initialStartSeekScheduled = true;
+  let applied = false;
+  const applyOnce = () => {
+    if (applied) return;
+    applied = true;
+    const clamped = clampSeekTime(targetSeconds, video.duration);
+    if (clamped == null) return;
+    try {
+      video.currentTime = clamped;
+    } catch (e) {
+      console.warn("[Player] Could not apply initial seek:", e);
+    }
+  };
+  if (video.readyState >= 1) {
+    applyOnce();
+  } else {
+    video.addEventListener("loadedmetadata", applyOnce, { once: true });
+  }
+}
+
 async function initMikuPlayer() {
   const video = document.getElementById("player");
   const danmakuContainer = document.getElementById("danmaku-container");
@@ -1593,9 +1702,10 @@ async function initMikuPlayer() {
 
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
+    const initialStartTime = getInitialStartTime(window.location);
 
     if (window.is_dash && window.dash_url) {
-      window.dashManager = new DashPlayerManager(video, window.dash_url);
+      window.dashManager = new DashPlayerManager(video, window.dash_url, initialStartTime);
       window.dashManager.init();
       window.vodManager = null;
     } else if (
@@ -1606,6 +1716,7 @@ async function initMikuPlayer() {
       // Already on FLV
       window.vodManager = new VodStreamManager(video, currentSrc);
       window.vodManager.init();
+      scheduleInitialSeek(video, initialStartTime);
     } else if (
       flvSrc &&
       typeof mpegts !== "undefined" &&
@@ -1620,7 +1731,9 @@ async function initMikuPlayer() {
       video.src = flvUrl;
       window.vodManager = new VodStreamManager(video, flvUrl);
       window.vodManager.init();
+      scheduleInitialSeek(video, initialStartTime);
     } else {
+      scheduleInitialSeek(video, initialStartTime);
       video.play().catch((error) => {
         if (error.name === "NotAllowedError") {
           showAutoplayOverlay(video);
@@ -2034,6 +2147,12 @@ function setupAutoNext(video) {
 
 window.initMikuPlayer = initMikuPlayer;
 window.toggleDanmaku = toggleDanmaku;
+window.MikuTimestamp = {
+  parseStartTimeValue,
+  getInitialStartTime,
+  clampSeekTime,
+  scheduleInitialSeek,
+};
 document.addEventListener("DOMContentLoaded", initMikuPlayer);
 
 /* @license-end */

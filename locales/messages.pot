@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:28+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -393,7 +393,7 @@ msgid "Preferences"
 msgstr ""
 
 #: templates/themes/modern/base.html:225
-#: templates/themes/modern/components/m3_components.html:177
+#: templates/themes/modern/components/m3_components.html:189
 msgid "Search for something?"
 msgstr ""
 
@@ -474,6 +474,7 @@ msgstr ""
 msgid "Copy clean URL"
 msgstr ""
 
+#: static/themes/modern/js/share.js:250 static/themes/modern/js/share.js:423
 #: templates/themes/modern/convert.html:79
 #: templates/themes/modern/convert.html:98
 msgid "Copy"
@@ -502,7 +503,7 @@ msgid ""
 "the source code link below."
 msgstr ""
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr ""
 
@@ -645,15 +646,15 @@ msgstr ""
 msgid "Auto (default: %(backend)s)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr ""
 
@@ -725,7 +726,7 @@ msgstr ""
 msgid "Try another keyword?"
 msgstr ""
 
-#: templates/themes/modern/components/m3_components.html:147
+#: templates/themes/modern/components/m3_components.html:159
 #: templates/themes/modern/search.html:51
 msgid "watching"
 msgstr ""
@@ -761,7 +762,7 @@ msgstr ""
 #: static/themes/modern/js/comments.js:310
 #: static/themes/modern/js/download.js:299
 #: static/themes/modern/js/download.js:302
-#: static/themes/modern/js/download.js:480
+#: static/themes/modern/js/download.js:480 static/themes/modern/js/share.js:189
 #: templates/themes/modern/space.html:104
 msgid "Close"
 msgstr ""
@@ -794,7 +795,7 @@ msgstr ""
 msgid "Video mode"
 msgstr ""
 
-#: templates/themes/modern/components/m3_components.html:135
+#: templates/themes/modern/components/m3_components.html:147
 #: templates/themes/modern/video.html:75
 msgid "Audio mode"
 msgstr ""
@@ -803,8 +804,8 @@ msgstr ""
 msgid "Online"
 msgstr ""
 
-#: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:430
+#: templates/themes/modern/components/m3_components.html:159
+#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:432
 msgid "views"
 msgstr ""
 
@@ -820,17 +821,17 @@ msgstr ""
 msgid "Favorites"
 msgstr ""
 
-#: templates/themes/modern/video.html:98
+#: templates/themes/modern/video.html:98 templates/themes/modern/video.html:100
 msgid "Share"
 msgstr ""
 
-#: templates/themes/modern/components/m3_components.html:127
-#: templates/themes/modern/video.html:144
+#: templates/themes/modern/components/m3_components.html:139
+#: templates/themes/modern/video.html:146
 msgid "Watch on Bilibili"
 msgstr ""
 
 #: static/themes/modern/js/download.js:927
-#: templates/themes/modern/video.html:170
+#: templates/themes/modern/video.html:172
 msgid "Download audio"
 msgstr ""
 
@@ -838,48 +839,48 @@ msgstr ""
 #: static/themes/modern/js/download.js:290
 #: static/themes/modern/js/download.js:446
 #: static/themes/modern/js/download.js:917
-#: templates/themes/modern/video.html:170
+#: templates/themes/modern/video.html:172
 msgid "Download"
 msgstr ""
 
 #: static/themes/modern/js/comments.js:125
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:193
+#: templates/themes/modern/video.html:195
 msgid "Comments"
 msgstr ""
 
-#: templates/themes/modern/video.html:232
+#: templates/themes/modern/video.html:234
 msgid "Loading comments..."
 msgstr ""
 
-#: templates/themes/modern/video.html:252
-#: templates/themes/modern/video.html:255
+#: templates/themes/modern/video.html:254
+#: templates/themes/modern/video.html:257
 msgid "Live chat"
 msgstr ""
 
-#: templates/themes/modern/video.html:264
+#: templates/themes/modern/video.html:266
 msgid "Connecting to chat..."
 msgstr ""
 
-#: templates/themes/modern/video.html:288
-#: templates/themes/modern/video.html:308
+#: templates/themes/modern/video.html:290
 #: templates/themes/modern/video.html:310
+#: templates/themes/modern/video.html:312
 msgid "Episodes"
 msgstr ""
 
-#: templates/themes/modern/video.html:299
-#: templates/themes/modern/video.html:351
-#: templates/themes/modern/video.html:356
+#: templates/themes/modern/video.html:301
+#: templates/themes/modern/video.html:353
+#: templates/themes/modern/video.html:358
 msgid "Collection"
 msgstr ""
 
-#: templates/themes/modern/video.html:317
-#: templates/themes/modern/video.html:365
+#: templates/themes/modern/video.html:319
+#: templates/themes/modern/video.html:367
 msgid "Autoplay next"
 msgstr ""
 
 #: static/themes/modern/js/download.js:750
-#: templates/themes/modern/video.html:409
+#: templates/themes/modern/video.html:411
 msgid "Recommended"
 msgstr ""
 
@@ -982,7 +983,7 @@ msgstr ""
 msgid "Load more replies"
 msgstr ""
 
-#: static/themes/modern/js/comments.js:35 static/themes/modern/js/player.js:779
+#: static/themes/modern/js/comments.js:35 static/themes/modern/js/player.js:808
 msgid "Load failed"
 msgstr ""
 
@@ -1157,16 +1158,16 @@ msgstr ""
 msgid "Live stream has ended"
 msgstr ""
 
-#: static/themes/modern/js/player.js:783
+#: static/themes/modern/js/player.js:812
 msgid "Retry"
 msgstr ""
 
-#: static/themes/modern/js/player.js:1831
+#: static/themes/modern/js/player.js:1944
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr ""
 
-#: static/themes/modern/js/player.js:1885
+#: static/themes/modern/js/player.js:1998
 msgid "Auto"
 msgstr ""
 
@@ -1239,5 +1240,37 @@ msgstr ""
 
 #: static/themes/modern/js/player_ui.js:1237
 msgid "Exit theater mode"
+msgstr ""
+
+#: static/themes/modern/js/share.js:184
+msgid "Share video"
+msgstr ""
+
+#: static/themes/modern/js/share.js:201
+msgid "Share destination"
+msgstr ""
+
+#: static/themes/modern/js/share.js:239
+msgid "Share link"
+msgstr ""
+
+#: static/themes/modern/js/share.js:286
+msgid "Start at"
+msgstr ""
+
+#: static/themes/modern/js/share.js:294
+msgid "Start time"
+msgstr ""
+
+#: static/themes/modern/js/share.js:316 static/themes/modern/js/share.js:425
+msgid "Link copied to clipboard"
+msgstr ""
+
+#: static/themes/modern/js/share.js:420
+msgid "Copied"
+msgstr ""
+
+#: static/themes/modern/js/share.js:427
+msgid "Failed to copy link"
 msgstr ""
 

@@ -54,17 +54,29 @@
 {% endmacro %}
 
 {# --- M3 Chip Macro (Read-only metrics or interactive trigger) --- #}
-{% macro m3_chip(label, icon='', href='', count='', is_interactive=False, cls='', id='', title='') %}
+{% macro m3_chip(label, icon='', href='', count='', is_interactive=False, cls='', id='', title='', aria_label='', aria_haspopup='') %}
     {% set base_class = 'inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium border border-outline-variant/40 bg-surface-container-low text-on-surface-variant transition-all duration-200 ' ~ ('hover:bg-surface-container hover:text-on-surface hover:shadow-xs active:scale-95 cursor-pointer ' if is_interactive else 'cursor-default ') ~ cls %}
     {% if href and is_interactive %}
         <a href="{{ href }}"
            {% if id %}id="{{ id }}"{% endif %}
            class="{{ base_class }}"
-           {% if title %}title="{{ title }}"{% endif %}>
+           {% if title %}title="{{ title }}"{% endif %}
+           {% if aria_label %}aria-label="{{ aria_label }}"{% endif %}>
             {% if icon %}<i class="icon {{ icon }} text-sm"></i>{% endif %}
             <span>{{ label }}</span>
             {% if count %}<span class="text-on-surface-variant/70 ml-0.5">{{ count }}</span>{% endif %}
         </a>
+    {% elif is_interactive %}
+        <button type="button"
+                {% if id %}id="{{ id }}"{% endif %}
+                class="{{ base_class }}"
+                {% if title %}title="{{ title }}"{% endif %}
+                {% if aria_label %}aria-label="{{ aria_label }}"{% endif %}
+                {% if aria_haspopup %}aria-haspopup="{{ aria_haspopup }}"{% endif %}>
+            {% if icon %}<i class="icon {{ icon }} text-sm"></i>{% endif %}
+            <span>{{ label }}</span>
+            {% if count %}<span class="text-on-surface-variant/70 ml-0.5">{{ count }}</span>{% endif %}
+        </button>
     {% else %}
         <div {% if id %}id="{{ id }}"{% endif %}
              class="{{ base_class }}"
