@@ -72,7 +72,7 @@
                             data-seed="{{ default_accent }}"
                             class="m3-seed-swatch md3-button md3-button-tonal">{{ _("Reset theme color") }}</button>
                     <!-- Custom Hex Color Input -->
-                    <label class="relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-outline-variant/40 cursor-pointer overflow-hidden bg-surface-container-high"
+                    <label class="relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-outline-variant/40 cursor-pointer overflow-hidden bg-surface-container-high focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary"
                            title="{{ _('Custom Color') }}">
                         <i class="icon ion-md-color-filter text-on-surface-variant text-lg"></i>
                         <input type="color"
@@ -137,7 +137,7 @@
                                 aria-label="{{ _('Preferred video codec') }}"
                                 aria-haspopup="listbox"
                                 aria-expanded="false"
-                                class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
+                                class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer">
                             <span id="select_preferred_codec_label"
                                   class="truncate">{{ _("Auto (AV1 → HEVC → AVC)") }}</span>
                             <i id="select_preferred_codec_chevron"
@@ -193,7 +193,7 @@
                                 aria-label="{{ _('Live player backend') }}"
                                 aria-haspopup="listbox"
                                 aria-expanded="false"
-                                class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
+                                class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer">
                             <span id="select_live_backend_label"
                                   class="truncate">{{ _("Auto (default: %(backend)s)")|format(backend=default_live_backend) }}</span>
                             <i id="select_live_backend_chevron"
@@ -244,7 +244,7 @@
                                     aria-label="{{ _('Bilibili content translation') }}"
                                     aria-haspopup="listbox"
                                     aria-expanded="false"
-                                    class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
+                                    class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer">
                                 <span id="select_bili_locale_label" class="truncate">{{ _("Off (Original)") }}</span>
                                 <i id="select_bili_locale_chevron"
                                    class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"></i>
