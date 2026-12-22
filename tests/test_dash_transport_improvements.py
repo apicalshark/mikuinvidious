@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 import miku.dash.common as dash_common
 import miku.dash.stream as dash_stream
 import miku.dash.warmup as dash_warmup
+import miku.media.stream as media_stream
 from miku.app import app
 from miku.core.config import get_default_config, load_config
 from miku.core.url_signing import sign_dash_track_url
@@ -540,8 +541,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(used, url2)
             self.assertEqual(resp.status_code, 206)
             await conn.close()
-            if dash_stream._discard_close_tasks:
-                await asyncio.gather(*list(dash_stream._discard_close_tasks), return_exceptions=True)
+            if media_stream.discard_close_tasks:
+                await asyncio.gather(*list(media_stream.discard_close_tasks), return_exceptions=True)
             self.assertEqual(cancel_count, 1)
             self.assertTrue(teardown_completed)
 
@@ -574,8 +575,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             self.assertIs(conn, c2)
             self.assertEqual(used, url2)
             self.assertEqual(resp.status_code, 206)
-            if dash_stream._discard_close_tasks:
-                await asyncio.gather(*list(dash_stream._discard_close_tasks), return_exceptions=True)
+            if media_stream.discard_close_tasks:
+                await asyncio.gather(*list(media_stream.discard_close_tasks), return_exceptions=True)
             self.assertTrue(c1.closed)
             await conn.close()
 
@@ -626,8 +627,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             )
             with self.assertRaises(asyncio.CancelledError):
                 await race_task
-            if dash_stream._discard_close_tasks:
-                await asyncio.gather(*list(dash_stream._discard_close_tasks), return_exceptions=True)
+            if media_stream.discard_close_tasks:
+                await asyncio.gather(*list(media_stream.discard_close_tasks), return_exceptions=True)
             self.assertEqual(cancel_count, 1)
             self.assertTrue(teardown_completed)
             self.assertTrue(winner_conn.closed)
@@ -668,8 +669,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(used, url_b)
             self.assertEqual(resp.status_code, 206)
             self.assertEqual(called, [url_a, url_c, url_b])
-            if dash_stream._discard_close_tasks:
-                await asyncio.gather(*list(dash_stream._discard_close_tasks), return_exceptions=True)
+            if media_stream.discard_close_tasks:
+                await asyncio.gather(*list(media_stream.discard_close_tasks), return_exceptions=True)
             self.assertTrue(c_conn.closed)
             await conn.close()
 
@@ -731,8 +732,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
                     hedge_delay=0.01,
                 )
             self.assertTrue(ctx.exception.forbidden)
-            if dash_stream._discard_close_tasks:
-                await asyncio.gather(*list(dash_stream._discard_close_tasks), return_exceptions=True)
+            if media_stream.discard_close_tasks:
+                await asyncio.gather(*list(media_stream.discard_close_tasks), return_exceptions=True)
             self.assertTrue(c_conn3.closed)
 
     async def test_hedge_mismatched_206_range_does_not_win_race(self):
@@ -763,8 +764,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             self.assertIs(conn, c_primary)
             self.assertEqual(used, url1)
             self.assertEqual(resp.status_code, 206)
-            if dash_stream._discard_close_tasks:
-                await asyncio.gather(*list(dash_stream._discard_close_tasks), return_exceptions=True)
+            if media_stream.discard_close_tasks:
+                await asyncio.gather(*list(media_stream.discard_close_tasks), return_exceptions=True)
             self.assertTrue(c_bad_hedge.closed)
             await conn.close()
 
@@ -901,8 +902,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 206)
             note_shy.assert_not_called()
             self.assertEqual(range_shy, set())
-            if dash_stream._discard_close_tasks:
-                await asyncio.gather(*list(dash_stream._discard_close_tasks), return_exceptions=True)
+            if media_stream.discard_close_tasks:
+                await asyncio.gather(*list(media_stream.discard_close_tasks), return_exceptions=True)
             self.assertTrue(c1.closed)
             await conn.close()
 

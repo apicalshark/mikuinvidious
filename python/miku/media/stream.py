@@ -3,6 +3,8 @@
 
 import asyncio
 import ssl
+import weakref
+from collections.abc import Callable
 from urllib.parse import urlparse
 
 # One shared client TLS context. ``ssl.create_default_context()`` reloads and
@@ -343,3 +345,56 @@ class CdnConnection:
             self._writer = None
             self._reader = None
         self._connected = False
+
+
+discard_close_tasks: set[asyncio.Task] = set()
+
+
+async def quiet_close_conn(conn) -> None:
+    try:
+        await conn.close()
+    except Exception:
+        pass
+
+
+def schedule_discarded_conn_close(loop: asyncio.AbstractEventLoop, conn) -> None:
+    if conn is None:
+        return
+    if loop.is_closed():
+        writer = getattr(conn, "writer", None)
+        if writer is not None:
+            try:
+                writer.close()
+            except Exception:
+                pass
+        return
+    try:
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        running = None
+    if running is loop:
+        task = loop.create_task(quiet_close_conn(conn))
+        discard_close_tasks.add(task)
+        task.add_done_callback(discard_close_tasks.discard)
+    else:
+        try:
+            loop.call_soon_threadsafe(schedule_discarded_conn_close, loop, conn)
+        except RuntimeError:
+            pass
+
+
+def finalize_stream_generator(
+    gen,
+    conn,
+    slot,
+    is_started: Callable[[], bool],
+    loop: asyncio.AbstractEventLoop | None = None,
+) -> weakref.finalize:
+    active_loop = loop if loop is not None else asyncio.get_running_loop()
+
+    def _on_discard() -> None:
+        slot.release()
+        if not is_started():
+            schedule_discarded_conn_close(active_loop, conn)
+
+    return weakref.finalize(gen, _on_discard)

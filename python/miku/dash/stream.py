@@ -3,7 +3,6 @@
 
 import asyncio
 import time
-import weakref
 from urllib.parse import urlparse
 
 from quart import Response, request
@@ -65,7 +64,16 @@ from miku.dash.fetch import (
 )
 from miku.dash.probe import _is_valid_probe_sample, maybe_schedule_dash_probe
 from miku.dash.warmup import dash_warmup_cache, schedule_next_segment_prefetch
-from miku.media.stream import CdnConnectError, CdnConnection, CdnProtocolError, CdnTimeoutError
+from miku.media.stream import (
+    CdnConnectError,
+    CdnConnection,
+    CdnProtocolError,
+    CdnTimeoutError,
+    discard_close_tasks,
+    finalize_stream_generator,
+    quiet_close_conn,
+    schedule_discarded_conn_close,
+)
 from miku.state import UPSTREAM_RESPONSE_BLACKLIST, Network, TicketManager
 
 
@@ -183,42 +191,6 @@ _POOL_MAX_IDLE = 8
 _POOL_IDLE_TTL = 30.0
 
 
-async def _quiet_close(conn) -> None:
-    try:
-        await conn.close()
-    except Exception:
-        pass
-
-
-_discard_close_tasks: set[asyncio.Task] = set()
-
-
-def _schedule_discarded_conn_close(loop: asyncio.AbstractEventLoop, conn) -> None:
-    if conn is None:
-        return
-    if loop.is_closed():
-        writer = getattr(conn, "writer", None)
-        if writer is not None:
-            try:
-                writer.close()
-            except Exception:
-                pass
-        return
-    try:
-        running = asyncio.get_running_loop()
-    except RuntimeError:
-        running = None
-    if running is loop:
-        task = loop.create_task(_quiet_close(conn))
-        _discard_close_tasks.add(task)
-        task.add_done_callback(_discard_close_tasks.discard)
-    else:
-        try:
-            loop.call_soon_threadsafe(_schedule_discarded_conn_close, loop, conn)
-        except RuntimeError:
-            pass
-
-
 class _PlaybackKeepAlivePool:
     """Idle, boundary-exact CDN connections reused by playback fragments."""
 
@@ -239,14 +211,14 @@ class _PlaybackKeepAlivePool:
             return None
         banked_at, conn = entry
         if time.monotonic() - banked_at > self._ttl:
-            await _quiet_close(conn)
+            await quiet_close_conn(conn)
             return None
         return conn
 
     async def give(self, url: str, proxy_url: str, conn) -> None:
         """Bank *conn* for the next fragment of *url*."""
         if self._closed or self._max_idle <= 0:
-            await _quiet_close(conn)
+            await quiet_close_conn(conn)
             return
         key = (proxy_url or "", url)
         to_close = []
@@ -262,7 +234,7 @@ class _PlaybackKeepAlivePool:
         if self._reaper is None or self._reaper.done():
             self._reaper = asyncio.get_running_loop().create_task(self._reap())
         for old_conn in to_close:
-            await _quiet_close(old_conn)
+            await quiet_close_conn(old_conn)
 
     async def _reap(self) -> None:
         """Close sockets that idled past the TTL, then stop when the pool empties."""
@@ -276,7 +248,7 @@ class _PlaybackKeepAlivePool:
             expired = [self._idle.pop(k)[1] for k in list(self._idle) if self._idle[k][0] < cutoff]
             self._expiring.extend(expired)
             for old_conn in expired:
-                await _quiet_close(old_conn)
+                await quiet_close_conn(old_conn)
                 self._expiring.remove(old_conn)
 
     async def close_all(self) -> None:
@@ -293,7 +265,7 @@ class _PlaybackKeepAlivePool:
         self._expiring = []
         self._idle.clear()
         for conn in conns:
-            await _quiet_close(conn)
+            await quiet_close_conn(conn)
 
 
 playback_pool = _PlaybackKeepAlivePool()
@@ -768,7 +740,7 @@ async def _failover_dash_conn(
                         f"(got {start}-{end}, need through {required_end}), trying next mirror"
                     )
                     _take(used)
-                    await _quiet_close(conn)
+                    await quiet_close_conn(conn)
                     last_error = RuntimeError(f"resume range too short on {used}")
                     continue
                 if expected is None or (start == expected and not verify_tail):
@@ -784,7 +756,7 @@ async def _failover_dash_conn(
                                     f"(got {start}-{end}, want {len(verify_tail)}B before {expected}), trying next mirror"
                                 )
                                 _take(used)
-                                await _quiet_close(conn)
+                                await quiet_close_conn(conn)
                                 last_error = RuntimeError(f"resume overlap too short ({skip} bytes) on {used}")
                                 continue
                             pre_skip = skip - len(verify_tail)
@@ -797,12 +769,12 @@ async def _failover_dash_conn(
                                     floor_watchdog=floor_watchdog,
                                 )
                             except BaseException:
-                                await _quiet_close(conn)
+                                await quiet_close_conn(conn)
                                 raise
                             if not ok:
                                 _take(used)
                                 _note_mirror_bad(used_host)
-                                await _quiet_close(conn)
+                                await quiet_close_conn(conn)
                                 print(
                                     f"[DashProxy] {label} {used_host} resume overlap byte mismatch "
                                     f"({len(verify_tail)}B at {expected}), trying next mirror"
@@ -827,7 +799,7 @@ async def _failover_dash_conn(
                         f"trying next mirror"
                     )
                     _take(used)
-                    await _quiet_close(conn)
+                    await quiet_close_conn(conn)
                     last_error = RuntimeError(f"resume overlap too large ({skip} bytes) on {used}")
                     continue
                 print(
@@ -836,13 +808,13 @@ async def _failover_dash_conn(
                     f"range={resp_headers.headers.get('content-range')}), trying next mirror"
                 )
                 _take(used)
-                await _quiet_close(conn)
+                await quiet_close_conn(conn)
                 last_error = RuntimeError(f"resume offset mismatch on {used}")
                 continue
             if status == 416:
                 total = _parse_416_total(resp_headers.headers.get("content-range"))
                 _take(used)
-                await _quiet_close(conn)
+                await quiet_close_conn(conn)
                 if expected is not None and total is not None and expected >= total:
                     raise _DashUpstreamError(
                         f"resume offset {expected} past EOF (total {total}) for {label}",
@@ -865,7 +837,7 @@ async def _failover_dash_conn(
                     if verify_tail:
                         if expected < len(verify_tail):
                             _take(used)
-                            await _quiet_close(conn)
+                            await quiet_close_conn(conn)
                             last_error = RuntimeError(f"resume overlap too short ({expected} bytes) on {used}")
                             continue
                         pre_skip = expected - len(verify_tail)
@@ -878,12 +850,12 @@ async def _failover_dash_conn(
                                 floor_watchdog=floor_watchdog,
                             )
                         except BaseException:
-                            await _quiet_close(conn)
+                            await quiet_close_conn(conn)
                             raise
                         if not ok:
                             _take(used)
                             _note_mirror_bad(used_host)
-                            await _quiet_close(conn)
+                            await quiet_close_conn(conn)
                             print(
                                 f"[DashProxy] {label} {used_host} 200 resume overlap byte mismatch "
                                 f"({len(verify_tail)}B at {expected}), trying next mirror"
@@ -910,7 +882,7 @@ async def _failover_dash_conn(
                         f"range={resp_headers.headers.get('content-range')}), trying next mirror"
                     )
                 _take(used)
-                await _quiet_close(conn)
+                await quiet_close_conn(conn)
                 last_error = RuntimeError(f"resume offset mismatch on {used}")
                 continue
             print(
@@ -919,7 +891,7 @@ async def _failover_dash_conn(
                 f"range={resp_headers.headers.get('content-range')}), trying next mirror"
             )
             _take(used)
-            await _quiet_close(conn)
+            await quiet_close_conn(conn)
             last_error = RuntimeError(f"resume offset mismatch on {used}")
             continue
         _take(used)
@@ -1047,7 +1019,7 @@ async def _collect_and_close_dash_tasks(tasks: set[asyncio.Task]) -> None:
     results = await asyncio.gather(*tasks, return_exceptions=True)
     for res in results:
         if isinstance(res, tuple) and len(res) >= 2 and res[1] is not None:
-            await _quiet_close(res[1])
+            await quiet_close_conn(res[1])
 
 
 async def _cancel_and_close_dash_tasks(tasks: set[asyncio.Task]) -> None:
@@ -1064,8 +1036,8 @@ def _schedule_cancel_and_close_dash_tasks(tasks: set[asyncio.Task]) -> None:
         if not t.done():
             t.cancel()
     cleanup = asyncio.get_running_loop().create_task(_collect_and_close_dash_tasks(set(tasks)))
-    _discard_close_tasks.add(cleanup)
-    cleanup.add_done_callback(_discard_close_tasks.discard)
+    discard_close_tasks.add(cleanup)
+    cleanup.add_done_callback(discard_close_tasks.discard)
 
 
 async def _race_dash_pair(
@@ -1217,7 +1189,7 @@ async def _fetch_dash_track(
                     except (CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError, TimeoutError) as exc:
                         reason = str(exc) or type(exc).__name__
                         print(f"[DashProxy] {label} {host} kept-alive reuse failed ({reason}), reconnecting")
-                        await _quiet_close(reused)
+                        await quiet_close_conn(reused)
                         conn = resp_headers = None
 
             outcomes: list[tuple] = []
@@ -1277,9 +1249,9 @@ async def _fetch_dash_track(
 
                 async def _close_loser(loser_conn, *, defer: bool = has_usable_outcome) -> None:
                     if defer:
-                        _schedule_discarded_conn_close(asyncio.get_running_loop(), loser_conn)
+                        schedule_discarded_conn_close(asyncio.get_running_loop(), loser_conn)
                     else:
-                        await _quiet_close(loser_conn)
+                        await quiet_close_conn(loser_conn)
 
                 for out_idx, (cand_url, cand_conn, cand_resp, cand_exc, fresh_handshake_ms) in enumerate(outcomes):
                     cand_host = urlparse(cand_url).hostname or cand_url
@@ -1404,9 +1376,9 @@ async def _fetch_dash_track(
             finally:
                 for leftover_conn in unclaimed_conns.values():
                     if defer_loser_close:
-                        _schedule_discarded_conn_close(asyncio.get_running_loop(), leftover_conn)
+                        schedule_discarded_conn_close(asyncio.get_running_loop(), leftover_conn)
                     else:
-                        await _quiet_close(leftover_conn)
+                        await quiet_close_conn(leftover_conn)
 
             if (
                 hedge_started
@@ -1434,7 +1406,7 @@ async def _fetch_dash_track(
                     rewrite_403_pools.discard(hedge_pool)
     finally:
         if deferred_eof_416 is not None:
-            _schedule_discarded_conn_close(asyncio.get_running_loop(), deferred_eof_416[0])
+            schedule_discarded_conn_close(asyncio.get_running_loop(), deferred_eof_416[0])
     raise _DashUpstreamError(
         f"all mirrors failed for {label}: {last_error}",
         forbidden=forbidden_seen,
@@ -1802,20 +1774,13 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                         # next fragment instead of paying another handshake.
                         await playback_pool.give(used_url, proxy_url, conn)
                     else:
-                        await _quiet_close(conn)
+                        await quiet_close_conn(conn)
                     return
             finally:
                 slot.release()
 
         gen = generate()
-        loop = asyncio.get_running_loop()
-
-        def _on_gen_discard(c=conn, s=slot, lp=loop):
-            s.release()
-            if not gen_started:
-                _schedule_discarded_conn_close(lp, c)
-
-        weakref.finalize(gen, _on_gen_discard)
+        finalize_stream_generator(gen, conn, slot, lambda: gen_started)
         stream_handed_off = True
         proxy_resp = Response(gen, status=resp_headers.status_code)
         proxy_resp.headers["Access-Control-Allow-Origin"] = "*"
