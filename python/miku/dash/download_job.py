@@ -540,12 +540,40 @@ def _release_legacy_ip_admission(client_ip: str | None) -> None:
         _legacy_ip_active.pop(client_ip, None)
 
 
-def _remove_job_tmpdir(job: _DownloadJob):
+def _detach_job_tmpdir(job: _DownloadJob) -> str | None:
     tmpdir = job.tmpdir
     job.tmpdir = None
     job.disk_bytes = 0
+    return tmpdir
+
+
+def _remove_job_tmpdir(job: _DownloadJob):
+    tmpdir = _detach_job_tmpdir(job)
     if tmpdir:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def _remove_tmpdirs_sync(tmpdirs: list[str]) -> None:
+    for tmpdir in tmpdirs:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def _measure_job_sizes_sync(items: list[tuple[str, str]]) -> list[tuple[str, str, int]]:
+    measured: list[tuple[str, str, int]] = []
+    for jid, outpath in items:
+        try:
+            size = os.path.getsize(outpath)
+        except OSError:
+            size = 0
+        measured.append((jid, outpath, size))
+    return measured
+
+
+def _close_file_quietly(fh) -> None:
+    try:
+        fh.close()
+    except OSError:
+        pass
 
 
 def _cleanup_orphaned_download_dirs_sync(active_tmpdirs: set[str]) -> int:
@@ -577,63 +605,74 @@ async def cleanup_orphaned_download_dirs() -> int:
     return removed
 
 
-def _job_ready_disk_bytes(job: _DownloadJob) -> int:
-    if job.disk_bytes > 0:
-        return job.disk_bytes
-    if job.outpath:
-        try:
-            size = os.path.getsize(job.outpath)
-            job.disk_bytes = size
-            return size
-        except OSError:
-            return 0
-    return 0
+def _evict_jobs_locked() -> list[str]:
+    now = time.time()
+    detached_tmpdirs: list[str] = []
+
+    def _evict(jid: str) -> None:
+        tmpdir = _detach_job_tmpdir(_download_jobs.pop(jid))
+        if tmpdir:
+            detached_tmpdirs.append(tmpdir)
+
+    for jid, job in list(_download_jobs.items()):
+        age = now - job.updated_at
+        if job.state == "ready" and age > _JOB_READY_TTL and job.active_streams == 0:
+            _evict(jid)
+        elif job.state in ("error", "cancelled") and age > _JOB_END_TTL:
+            _evict(jid)
+        elif job.state in ("queued", "resolving", "downloading", "muxing") and age > _JOB_STALL_TIMEOUT:
+            job.cancel_event.set()
+            if job.task is not None and job.task.done():
+                _evict(jid)
+
+    if len(_download_jobs) > 100:
+        terminal = sorted(
+            (
+                (j.updated_at, jid)
+                for jid, j in _download_jobs.items()
+                if j.state in ("ready", "error", "cancelled") and j.active_streams == 0
+            )
+        )
+        for _, jid in terminal[: len(_download_jobs) - 100]:
+            _evict(jid)
+
+    disk_budget = _max_download_disk_bytes()
+    ready_jobs = sorted(
+        ((j.updated_at, jid, max(0, j.disk_bytes)) for jid, j in _download_jobs.items() if j.state == "ready")
+    )
+    total_disk = sum(size for _, _, size in ready_jobs)
+    for _, jid, size in ready_jobs:
+        if total_disk <= disk_budget:
+            break
+        if _download_jobs[jid].active_streams > 0:
+            continue
+        _evict(jid)
+        total_disk -= size
+
+    return detached_tmpdirs
 
 
 async def _sweep_jobs():
     """Drop expired/terminal jobs and reap stalled ones. Called on every job endpoint hit."""
-    now = time.time()
+    detached_tmpdirs: list[str] = []
     async with _jobs_lock:
-        for jid, job in list(_download_jobs.items()):
-            age = now - job.updated_at
-            if job.state == "ready" and age > _JOB_READY_TTL and job.active_streams == 0:
-                _remove_job_tmpdir(job)
-                del _download_jobs[jid]
-            elif job.state in ("error", "cancelled") and age > _JOB_END_TTL:
-                _remove_job_tmpdir(job)
-                del _download_jobs[jid]
-            elif job.state in ("queued", "resolving", "downloading", "muxing") and age > _JOB_STALL_TIMEOUT:
-                # Stalled (e.g. hung upstream socket): ask the worker to abort.
-                job.cancel_event.set()
-                if job.task is not None and job.task.done():
-                    _remove_job_tmpdir(job)
-                    del _download_jobs[jid]
-        # Hard registry cap: drop oldest terminal jobs first.
-        if len(_download_jobs) > 100:
-            terminal = sorted(
-                (
-                    (j.updated_at, jid)
-                    for jid, j in _download_jobs.items()
-                    if j.state in ("ready", "error", "cancelled") and j.active_streams == 0
-                )
-            )
-            for _, jid in terminal[: len(_download_jobs) - 100]:
-                _remove_job_tmpdir(_download_jobs[jid])
-                del _download_jobs[jid]
-
-        disk_budget = _max_download_disk_bytes()
-        ready_jobs = sorted(
-            ((j.updated_at, jid, _job_ready_disk_bytes(j)) for jid, j in _download_jobs.items() if j.state == "ready")
-        )
-        total_disk = sum(size for _, _, size in ready_jobs)
-        for _, jid, size in ready_jobs:
-            if total_disk <= disk_budget:
-                break
-            if _download_jobs[jid].active_streams > 0:
-                continue
-            _remove_job_tmpdir(_download_jobs[jid])
-            del _download_jobs[jid]
-            total_disk -= size
+        missing_sizes = [
+            (jid, job.outpath)
+            for jid, job in _download_jobs.items()
+            if job.state == "ready" and job.disk_bytes <= 0 and job.outpath
+        ]
+        if not missing_sizes:
+            detached_tmpdirs = _evict_jobs_locked()
+    if missing_sizes:
+        resolved_sizes = await asyncio.to_thread(_measure_job_sizes_sync, missing_sizes)
+        async with _jobs_lock:
+            for jid, outpath, size in resolved_sizes:
+                job = _download_jobs.get(jid)
+                if job is not None and job.state == "ready" and job.disk_bytes <= 0 and job.outpath == outpath:
+                    job.disk_bytes = size
+            detached_tmpdirs = _evict_jobs_locked()
+    if detached_tmpdirs:
+        await asyncio.shield(asyncio.to_thread(_remove_tmpdirs_sync, detached_tmpdirs))
 
 
 async def _get_job(job_id: str) -> _DownloadJob | None:
@@ -1170,10 +1209,12 @@ async def _run_download_job(job: _DownloadJob):
         else:
             await _run_durl_job(job)
         job.throw_if_cancelled()
-        if not job.outpath or not os.path.exists(job.outpath):
+        if not job.outpath:
             raise RuntimeError("finished file missing")
         try:
             job.disk_bytes = await asyncio.to_thread(os.path.getsize, job.outpath)
+        except FileNotFoundError:
+            raise RuntimeError("finished file missing") from None
         except OSError:
             job.disk_bytes = 0
         job.throw_if_cancelled()
@@ -1234,37 +1275,52 @@ async def download_file(job_id):
             return jsonify({"error": "file no longer available"}), 410
         job.active_streams += 1
 
+    loop = asyncio.get_running_loop()
     f = None
     try:
         size = await asyncio.to_thread(os.path.getsize, outpath)
         f = await asyncio.to_thread(open, outpath, "rb")
     except OSError:
         if f is not None:
-            await asyncio.to_thread(f.close)
+            await asyncio.to_thread(_close_file_quietly, f)
         job.active_streams = max(0, job.active_streams - 1)
         return jsonify({"error": "file no longer available"}), 410
     except BaseException:
         if f is not None:
-            try:
-                f.close()
-            except OSError:
-                pass
+            if not loop.is_closed():
+                loop.run_in_executor(None, _close_file_quietly, f)
+            else:
+                _close_file_quietly(f)
         job.active_streams = max(0, job.active_streams - 1)
         raise
 
     released = False
     delivery_task = asyncio.current_task()
 
-    def cleanup(_task=None):
+    async def cleanup_async():
         nonlocal released
         if released:
             return
         released = True
-        delivery_task.remove_done_callback(cleanup)
+        if delivery_task is not None:
+            delivery_task.remove_done_callback(cleanup_sync)
         try:
-            f.close()
+            await asyncio.shield(asyncio.to_thread(_close_file_quietly, f))
         finally:
             job.active_streams = max(0, job.active_streams - 1)
+
+    def cleanup_sync(_task=None):
+        nonlocal released
+        if released:
+            return
+        released = True
+        if delivery_task is not None:
+            delivery_task.remove_done_callback(cleanup_sync)
+        job.active_streams = max(0, job.active_streams - 1)
+        if not loop.is_closed():
+            loop.run_in_executor(None, _close_file_quietly, f)
+        else:
+            _close_file_quietly(f)
 
     async def generate():
         try:
@@ -1274,16 +1330,17 @@ async def download_file(job_id):
                     break
                 yield chunk
         finally:
-            cleanup()
+            await cleanup_async()
 
     class DownloadBody(IterableBody):
         async def __aexit__(self, exc_type, exc_value, tb):
             try:
                 await super().__aexit__(exc_type, exc_value, tb)
             finally:
-                cleanup()
+                await cleanup_async()
 
-    delivery_task.add_done_callback(cleanup)
+    if delivery_task is not None:
+        delivery_task.add_done_callback(cleanup_sync)
 
     lower_out = outpath.lower()
     if lower_out.endswith(".flv"):

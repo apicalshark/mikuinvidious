@@ -5,6 +5,8 @@ import asyncio
 import os
 import shutil
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1053,6 +1055,326 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(u.endswith("/v_av1_fresh.m4s") for u in legacy_refresh_results[1]))
         finally:
             download_job._remove_job_tmpdir(job)
+
+    async def test_sweep_jobs_releases_lock_and_runs_rmtree_off_event_loop(self):
+        tmpdir = tempfile.mkdtemp(prefix="miku_test_sweep_offthread_")
+        loop_thread_id = threading.get_ident()
+        observed = []
+        real_rmtree = shutil.rmtree
+
+        def tracking_rmtree(path, *args, **kwargs):
+            observed.append((path, threading.get_ident(), download_job._jobs_lock.locked()))
+            return real_rmtree(path, *args, **kwargs)
+
+        try:
+            job = download_job._DownloadJob("BV1xx411c7mD", 0, 80)
+            job.state = "ready"
+            job.tmpdir = tmpdir
+            job.outpath = os.path.join(tmpdir, "out.mp4")
+            job.disk_bytes = 1024
+            job.updated_at = time.time() - download_job._JOB_READY_TTL - 10
+            async with download_job._jobs_lock:
+                download_job._download_jobs[job.job_id] = job
+
+            with patch.object(download_job.shutil, "rmtree", side_effect=tracking_rmtree):
+                await download_job._sweep_jobs()
+
+            self.assertEqual(len(observed), 1)
+            path, thread_id, was_locked = observed[0]
+            self.assertEqual(path, tmpdir)
+            self.assertNotEqual(thread_id, loop_thread_id)
+            self.assertFalse(was_locked)
+            self.assertIsNone(job.tmpdir)
+            self.assertEqual(job.disk_bytes, 0)
+            self.assertNotIn(job.job_id, download_job._download_jobs)
+            self.assertFalse(os.path.exists(tmpdir))
+        finally:
+            real_rmtree(tmpdir, ignore_errors=True)
+
+    async def test_sweep_jobs_resolves_missing_ready_sizes_off_event_loop_outside_lock(self):
+        d1 = tempfile.mkdtemp(prefix="miku_test_stat1_")
+        d2 = tempfile.mkdtemp(prefix="miku_test_stat2_")
+        loop_thread_id = threading.get_ident()
+        observed = []
+        real_getsize = os.path.getsize
+
+        def tracking_getsize(path):
+            observed.append((path, threading.get_ident(), download_job._jobs_lock.locked()))
+            return real_getsize(path)
+
+        try:
+            p1 = os.path.join(d1, "out.mp4")
+            p2 = os.path.join(d2, "out.mp4")
+            with open(p1, "wb") as f:
+                f.write(b"a" * (2 * 1024 * 1024))
+            with open(p2, "wb") as f:
+                f.write(b"b" * (2 * 1024 * 1024))
+
+            j1 = download_job._DownloadJob("BV1xx411c7mD", 0, 80)
+            j1.state = "ready"
+            j1.tmpdir = d1
+            j1.outpath = p1
+            j1.disk_bytes = 0
+            j1.updated_at -= 10
+
+            j2 = download_job._DownloadJob("BV1xx411c7mD", 1, 80)
+            j2.state = "ready"
+            j2.tmpdir = d2
+            j2.outpath = p2
+            j2.disk_bytes = 0
+
+            async with download_job._jobs_lock:
+                download_job._download_jobs[j1.job_id] = j1
+                download_job._download_jobs[j2.job_id] = j2
+
+            with (
+                patch.dict(shared.appconf["site"], {"max_download_disk_mb": 3}),
+                patch.object(download_job.os.path, "getsize", side_effect=tracking_getsize),
+            ):
+                await download_job._sweep_jobs()
+
+            self.assertEqual(len(observed), 2)
+            for _, thread_id, was_locked in observed:
+                self.assertNotEqual(thread_id, loop_thread_id)
+                self.assertFalse(was_locked)
+            self.assertNotIn(j1.job_id, download_job._download_jobs)
+            self.assertIn(j2.job_id, download_job._download_jobs)
+            self.assertEqual(j2.disk_bytes, 2 * 1024 * 1024)
+            self.assertFalse(os.path.exists(d1))
+            self.assertTrue(os.path.exists(d2))
+        finally:
+            shutil.rmtree(d1, ignore_errors=True)
+            shutil.rmtree(d2, ignore_errors=True)
+
+    async def test_sweep_jobs_allows_concurrent_lock_acquisition_during_rmtree(self):
+        tmpdir = tempfile.mkdtemp(prefix="miku_test_sweep_concurrent_")
+        rmtree_started = threading.Event()
+        rmtree_finished = threading.Event()
+        real_rmtree = shutil.rmtree
+
+        def slow_rmtree(path, *args, **kwargs):
+            rmtree_started.set()
+            time.sleep(0.08)
+            try:
+                return real_rmtree(path, *args, **kwargs)
+            finally:
+                rmtree_finished.set()
+
+        try:
+            expired_job = download_job._DownloadJob("BV1xx411c7mD", 0, 80)
+            expired_job.state = "ready"
+            expired_job.tmpdir = tmpdir
+            expired_job.disk_bytes = 1024
+            expired_job.updated_at = time.time() - download_job._JOB_READY_TTL - 10
+
+            live_job = download_job._DownloadJob("BV1xx411c7mD", 1, 80)
+            live_job.state = "ready"
+            live_job.disk_bytes = 1024
+
+            async with download_job._jobs_lock:
+                download_job._download_jobs[expired_job.job_id] = expired_job
+                download_job._download_jobs[live_job.job_id] = live_job
+
+            with patch.object(download_job.shutil, "rmtree", side_effect=slow_rmtree):
+                sweep_task = asyncio.create_task(download_job._sweep_jobs())
+                async with asyncio.timeout(2.0):
+                    while not rmtree_started.is_set():
+                        await asyncio.sleep(0.002)
+
+                found = await download_job._get_job(live_job.job_id)
+                self.assertIs(found, live_job)
+                self.assertFalse(rmtree_finished.is_set())
+
+                await sweep_task
+
+            self.assertTrue(rmtree_finished.is_set())
+            self.assertFalse(os.path.exists(tmpdir))
+        finally:
+            real_rmtree(tmpdir, ignore_errors=True)
+
+    async def test_sweep_jobs_shields_rmtree_from_cancellation(self):
+        tmpdir = tempfile.mkdtemp(prefix="miku_test_sweep_shield_")
+        rmtree_started = threading.Event()
+        rmtree_finished = threading.Event()
+        real_rmtree = shutil.rmtree
+
+        def slow_rmtree(path, *args, **kwargs):
+            rmtree_started.set()
+            time.sleep(0.05)
+            try:
+                return real_rmtree(path, *args, **kwargs)
+            finally:
+                rmtree_finished.set()
+
+        try:
+            expired_job = download_job._DownloadJob("BV1xx411c7mD", 0, 80)
+            expired_job.state = "ready"
+            expired_job.tmpdir = tmpdir
+            expired_job.disk_bytes = 1024
+            expired_job.updated_at = time.time() - download_job._JOB_READY_TTL - 10
+            async with download_job._jobs_lock:
+                download_job._download_jobs[expired_job.job_id] = expired_job
+
+            with patch.object(download_job.shutil, "rmtree", side_effect=slow_rmtree):
+                sweep_task = asyncio.create_task(download_job._sweep_jobs())
+                async with asyncio.timeout(2.0):
+                    while not rmtree_started.is_set():
+                        await asyncio.sleep(0.002)
+                sweep_task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await sweep_task
+
+                async with asyncio.timeout(2.0):
+                    while not rmtree_finished.is_set():
+                        await asyncio.sleep(0.005)
+
+            self.assertFalse(os.path.exists(tmpdir))
+        finally:
+            real_rmtree(tmpdir, ignore_errors=True)
+
+    async def test_run_download_job_uses_off_thread_getsize_without_sync_exists(self):
+        loop_thread_id = threading.get_ident()
+        real_getsize = os.path.getsize
+
+        def forbid_exists(_path):
+            raise AssertionError("synchronous os.path.exists should not be called")
+
+        tmpdir_missing = tempfile.mkdtemp(prefix="miku_test_missing_")
+        tmpdir_ok = tempfile.mkdtemp(prefix="miku_test_present_")
+        try:
+            seen_threads = []
+
+            def tracking_getsize(path):
+                seen_threads.append(threading.get_ident())
+                return real_getsize(path)
+
+            missing_job = download_job._DownloadJob("BV1xx411c7mD", 0, 80)
+
+            async def fake_missing_durl(j):
+                j.tmpdir = tmpdir_missing
+                j.outpath = os.path.join(tmpdir_missing, "does_not_exist.mp4")
+
+            with (
+                patch.object(download_job, "_load_dash_data", AsyncMock(return_value={})),
+                patch.object(download_job, "_run_durl_job", fake_missing_durl),
+                patch.object(download_job, "_sweep_jobs", AsyncMock()),
+                patch.object(download_job.os.path, "exists", side_effect=forbid_exists),
+                patch.object(download_job.os.path, "getsize", side_effect=tracking_getsize),
+            ):
+                await download_job._run_download_job(missing_job)
+
+            self.assertEqual(missing_job.state, "error")
+            self.assertIn("finished file missing", missing_job.error)
+            self.assertEqual(len(seen_threads), 1)
+            self.assertNotEqual(seen_threads[0], loop_thread_id)
+
+            seen_threads.clear()
+            ok_job = download_job._DownloadJob("BV1xx411c7mD", 1, 80)
+            ok_path = os.path.join(tmpdir_ok, "out.mp4")
+
+            async def fake_ok_durl(j):
+                j.tmpdir = tmpdir_ok
+                j.outpath = ok_path
+                with open(ok_path, "wb") as f:
+                    f.write(b"0123456789")
+
+            with (
+                patch.object(download_job, "_load_dash_data", AsyncMock(return_value={})),
+                patch.object(download_job, "_run_durl_job", fake_ok_durl),
+                patch.object(download_job, "_sweep_jobs", AsyncMock()),
+                patch.object(download_job.os.path, "exists", side_effect=forbid_exists),
+                patch.object(download_job.os.path, "getsize", side_effect=tracking_getsize),
+            ):
+                await download_job._run_download_job(ok_job)
+
+            self.assertEqual(ok_job.state, "ready")
+            self.assertEqual(ok_job.disk_bytes, 10)
+            self.assertEqual(len(seen_threads), 1)
+            self.assertNotEqual(seen_threads[0], loop_thread_id)
+        finally:
+            shutil.rmtree(tmpdir_missing, ignore_errors=True)
+            shutil.rmtree(tmpdir_ok, ignore_errors=True)
+
+    async def test_download_file_closes_handle_off_thread_in_async_and_abrupt_cancel(self):
+        tmpdir = tempfile.mkdtemp(prefix="miku_test_dl_close_")
+        outpath = os.path.join(tmpdir, "out.mp4")
+        with open(outpath, "wb") as f:
+            f.write(b"video-payload")
+
+        loop_thread_id = threading.get_ident()
+        real_open = open
+
+        class _TrackingFile:
+            def __init__(self, fh, close_threads, closed_evt):
+                self._fh = fh
+                self._close_threads = close_threads
+                self._closed_evt = closed_evt
+
+            def read(self, n=-1):
+                return self._fh.read(n)
+
+            def close(self):
+                self._close_threads.append(threading.get_ident())
+                try:
+                    return self._fh.close()
+                finally:
+                    self._closed_evt.set()
+
+        try:
+            job = download_job._DownloadJob("BV1xx411c7mD", 0, 80)
+            job.state = "ready"
+            job.actual_qn = 80
+            job.tmpdir = tmpdir
+            job.outpath = outpath
+            job.disk_bytes = os.path.getsize(outpath)
+            async with download_job._jobs_lock:
+                download_job._download_jobs[job.job_id] = job
+
+            async_close_threads = []
+            async_closed = threading.Event()
+
+            def tracking_open_async(path, mode="r", *args, **kwargs):
+                fh = real_open(path, mode, *args, **kwargs)
+                if path == outpath and mode == "rb":
+                    return _TrackingFile(fh, async_close_threads, async_closed)
+                return fh
+
+            with patch("builtins.open", side_effect=tracking_open_async):
+                async with app.test_request_context(f"/download/file/{job.job_id}"):
+                    resp = await download_job.download_file(job.job_id)
+                data = b"".join([c async for c in resp.response])
+
+            self.assertEqual(data, b"video-payload")
+            self.assertTrue(async_closed.is_set())
+            self.assertEqual(len(async_close_threads), 1)
+            self.assertNotEqual(async_close_threads[0], loop_thread_id)
+            self.assertEqual(job.active_streams, 0)
+
+            abrupt_close_threads = []
+            abrupt_closed = threading.Event()
+
+            def tracking_open_abrupt(path, mode="r", *args, **kwargs):
+                fh = real_open(path, mode, *args, **kwargs)
+                if path == outpath and mode == "rb":
+                    return _TrackingFile(fh, abrupt_close_threads, abrupt_closed)
+                return fh
+
+            async def open_without_consuming():
+                async with app.test_request_context(f"/download/file/{job.job_id}"):
+                    return await download_job.download_file(job.job_id)
+
+            with patch("builtins.open", side_effect=tracking_open_abrupt):
+                child = asyncio.create_task(open_without_consuming())
+                await child
+                async with asyncio.timeout(2.0):
+                    while not abrupt_closed.is_set():
+                        await asyncio.sleep(0.005)
+
+            self.assertEqual(len(abrupt_close_threads), 1)
+            self.assertNotEqual(abrupt_close_threads[0], loop_thread_id)
+            self.assertEqual(job.active_streams, 0)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 class TestDownloadsAllowed(unittest.TestCase):
