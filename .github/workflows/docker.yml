@@ -50,6 +50,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Compute version
         id: vars
@@ -112,10 +113,15 @@ jobs:
 
       - name: Export digest
         if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
-          touch "/tmp/digests/${digest#sha256:}"
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Invalid or missing build digest: $DIGEST" >&2
+            exit 1
+          fi
+          touch "/tmp/digests/${DIGEST#sha256:}"
 
       - name: Upload digest artifact
         if: github.event_name != 'pull_request'
@@ -168,9 +174,36 @@ jobs:
 
       - name: Create manifest list and push
         working-directory: /tmp/digests
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
-          docker buildx imagetools create $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}@sha256:%s ' *)
+          shopt -s nullglob
+
+          tags_raw=$(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          tag_args=()
+          while IFS= read -r tag; do
+            if [ -n "$tag" ]; then
+              tag_args+=(-t "$tag")
+            fi
+          done <<< "$tags_raw"
+
+          if [ "${#tag_args[@]}" -eq 0 ]; then
+            echo "No image tags found in DOCKER_METADATA_OUTPUT_JSON" >&2
+            exit 1
+          fi
+
+          digest_files=(*)
+          if [ "${#digest_files[@]}" -eq 0 ]; then
+            echo "No digest files found in /tmp/digests" >&2
+            exit 1
+          fi
+
+          digest_args=()
+          for digest in "${digest_files[@]}"; do
+            digest_args+=("${REGISTRY}/${REPOSITORY_OWNER}/${IMAGE_NAME}@sha256:${digest}")
+          done
+
+          docker buildx imagetools create "${tag_args[@]}" "${digest_args[@]}"
 
       - name: Inspect image
         env:
