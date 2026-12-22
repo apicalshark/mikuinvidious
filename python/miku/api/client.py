@@ -713,7 +713,7 @@ class Api:
             if cookie_str:
                 headers["Cookie"] = cookie_str
 
-            if not self.curl and (self.wbi or "/x/player/" in self.url):
+            if not self.curl and (self.wbi or "/x/player/" in self.url or "/pgc/player/" in self.url):
                 # Player parity: web clients attach device metadata to unified
                 # requests (player_core.*.js `r0` middleware).
                 headers.setdefault("x-bili-device-req-json", _DEVICE_REQ_JSON)
