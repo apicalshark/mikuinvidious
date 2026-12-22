@@ -175,8 +175,8 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
                 headers={"content-type": "application/vnd.apple.mpegurl"},
             )
 
-        async def fake_redis_get(key):
-            if key == "miku_live_hls_12345":
+        async def fake_redis_get(cache_name):
+            if cache_name == "miku_live_hls_12345":
                 return cdn_url
             return None
 
