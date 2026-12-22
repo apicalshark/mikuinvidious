@@ -44,7 +44,7 @@
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className =
-            "comment-expand-btn text-xs font-medium text-primary hover:underline cursor-pointer mt-0.5";
+            "comment-expand-btn inline-flex items-center min-h-6 py-1 text-xs font-medium text-primary hover:underline cursor-pointer mt-0.5";
           btn.dataset.expanded = "0";
           btn.textContent = MSG_SHOW_MORE;
           el.insertAdjacentElement("afterend", btn);
@@ -177,7 +177,7 @@
       const more = document.createElement("button");
       more.type = "button";
       more.className =
-        "sub-more-btn mt-2 flex items-center gap-1 text-xs text-on-surface-variant/70 hover:text-primary transition-colors cursor-pointer";
+        "sub-more-btn mt-2 flex items-center gap-1 min-h-6 py-1 text-xs text-on-surface-variant/70 hover:text-primary transition-colors cursor-pointer";
       more.dataset.next = "2";
       const label = document.createElement("span");
       label.textContent = MSG_MORE_REPLIES;

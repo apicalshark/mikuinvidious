@@ -59,6 +59,7 @@
             {% endif %}
             {% if not is_audio %}
                 <div id="danmaku-container"
+                     aria-hidden="true"
                      class="absolute inset-0 pointer-events-none z-10 overflow-hidden"></div>
             {% endif %}
             <div data-player-gesture-layer class="absolute inset-0 z-15"></div>
@@ -110,7 +111,7 @@
                         <button type="button"
                                 data-time-toggle
                                 data-time-duration-compact
-                                class="hidden shrink-0 cursor-pointer rounded px-1 py-0.5 text-xs text-white tabular-nums outline-none transition-colors hover:text-white/80 focus-visible:ring-2 focus-visible:ring-white @max-md:inline">
+                                class="hidden shrink-0 cursor-pointer items-center min-h-6 rounded px-1 py-0.5 text-xs text-white tabular-nums outline-none transition-colors hover:text-white/80 focus-visible:ring-2 focus-visible:ring-white @max-md:inline-flex">
                             0:00
                         </button>
                     </div>
@@ -219,7 +220,7 @@
                                     data-live-btn
                                     title="{{ _('LIVE') }}"
                                     class="flex h-10 cursor-pointer items-center gap-2 rounded-full bg-black/30 px-3.5 text-xs font-semibold tracking-wider text-white uppercase outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white">
-                                <span class="size-2 rounded-full bg-red-500 animate-pulse"
+                                <span class="size-2 rounded-full bg-red-500 animate-pulse motion-reduce:animate-none"
                                       aria-hidden="true"></span>
                                 <span>{{ _("LIVE") }}</span>
                             </button>
@@ -285,6 +286,7 @@
                                 aria-label="{{ _('Settings') }}"
                                 title="{{ _('Settings') }}"
                                 aria-haspopup="menu"
+                                aria-controls="quality-menu"
                                 aria-expanded="false"
                                 class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                             <svg class="size-5"
@@ -304,6 +306,7 @@
                                     data-pip-btn
                                     aria-label="{{ _('Picture-in-Picture') }}"
                                     title="{{ _('Picture-in-Picture') }}"
+                                    aria-pressed="false"
                                     class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 <svg class="size-5"
                                      viewBox="0 0 24 24"
@@ -387,11 +390,13 @@
             <div id="quality-menu"
                  inert
                  role="menu"
+                 aria-labelledby="quality-btn"
                  class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none origin-bottom-right z-35 p-1.5 min-w-56 rounded-2xl shadow-2xl ring-1 ring-white/10 bg-[rgb(24_24_24/0.94)] text-sm text-white">
                 <div id="quality-list"
                      class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto custom-scrollbar"></div>
             </div>
             <div id="autoplay-overlay"
+                 inert
                  class="absolute inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-xs opacity-0 pointer-events-none transition-opacity duration-300">
                 <button type="button"
                         id="autoplay-unlock-btn"

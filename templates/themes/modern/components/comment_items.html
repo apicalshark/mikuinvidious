@@ -31,7 +31,7 @@
                 <span class="flex items-center gap-1 hover:text-primary transition-colors cursor-default"><i class="icon ion-ios-thumbs-up"></i> {{ rep['like']|intsep }}</span>
                 {% set rcount = rep.get('rcount', 0) %}
                 {% if rcount > 0 %}
-                    <button class="sub-comment-toggle flex items-center gap-1 hover:text-primary transition-colors cursor-pointer"
+                    <button class="sub-comment-toggle flex items-center gap-1 min-h-6 py-1 hover:text-primary transition-colors cursor-pointer"
                             data-vid="{{ comment_vid|default(vid) }}"
                             data-root="{{ rep['rpid'] }}"
                             data-count="{{ rcount }}"

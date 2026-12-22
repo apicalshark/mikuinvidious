@@ -984,9 +984,9 @@
     var d = ensureSheet();
     if (percent === null || percent === undefined) {
       d.bar.style.width = "100%";
-      d.bar.classList.add("animate-pulse");
+      d.bar.classList.add("animate-pulse", "motion-reduce:animate-none");
     } else {
-      d.bar.classList.remove("animate-pulse");
+      d.bar.classList.remove("animate-pulse", "motion-reduce:animate-none");
       d.bar.style.width = Math.max(0, Math.min(100, percent)) + "%";
     }
   }

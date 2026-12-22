@@ -91,7 +91,7 @@
             <div class="absolute inset-0 bg-linear-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300">
             </div>
             {% if is_live %}
-                <span class="absolute bottom-2 right-2 bg-red-600/90 backdrop-blur-md text-white text-xs px-2.5 py-0.5 rounded-lg font-bold shadow-xs uppercase tracking-wider animate-pulse">
+                <span class="absolute bottom-2 right-2 bg-red-600/90 backdrop-blur-md text-white text-xs px-2.5 py-0.5 rounded-lg font-bold shadow-xs uppercase tracking-wider animate-pulse motion-reduce:animate-none">
                     LIVE
                 </span>
             {% elif duration %}
@@ -113,7 +113,7 @@
                     <div class="flex justify-between items-center text-xs text-on-surface-variant">
                         {% if author_id %}
                             <a href="/space/{{ author_id }}"
-                               class="hover:text-primary truncate max-w-[70%] flex items-center gap-1.5 transition-colors">
+                               class="hover:text-primary truncate max-w-[70%] inline-flex items-center min-h-6 gap-1.5 transition-colors">
                                 <div class="w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center shrink-0">
                                     <i class="icon ion-ios-person text-xs"></i>
                                 </div>
