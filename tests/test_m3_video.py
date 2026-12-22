@@ -234,7 +234,7 @@ class TestM3Video(unittest.TestCase):
         self.assertIn('id="player-placeholder-wrapper"', rendered)
         self.assertIn('id="player-wrapper"', rendered)
         self.assertIn("aspect-video", rendered)
-        self.assertIn("max-height: 85vh", rendered)
+        self.assertIn("max-h-[85vh]", rendered)
         self.assertIn("miku-m3-spinner", rendered)
         self.assertIn("Resolving video URL...", rendered)
         self.assertNotIn('<video id="player"', rendered)

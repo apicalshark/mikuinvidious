@@ -219,7 +219,6 @@ window.helpers = window.helpers || {
     };
   })(),
 
-<<<<<<< HEAD
   cleanQualityLabel: function (text) {
     if (!text) return "";
     return String(text)
