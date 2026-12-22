@@ -60,4 +60,4 @@ jobs:
         run: npm run check:compile
 
       - name: Run unit test suite
-        run: uv run python tools/run_tests.py --fail-on-skip
+        run: npm test -- --fail-on-skip
