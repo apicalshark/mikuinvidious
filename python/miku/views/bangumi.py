@@ -278,6 +278,17 @@ async def bangumi_play(ep_id):
             "duration": safe_int(current_ep.get("duration")),
         }
 
+        ep_cache_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
+        if ep_cache_ttl > 0:
+            try:
+                await shared.cache_set(
+                    f"pgc:ep:{ep_id}",
+                    {"pic": vinfo["pic"], "title": vinfo["title"], "cid": cid},
+                    ep_cache_ttl,
+                )
+            except Exception:
+                pass
+
         # Construct vset (episode list)
         vset = [{"page": 1, "part": current_ep.get("long_title", current_ep.get("title"))}]
 

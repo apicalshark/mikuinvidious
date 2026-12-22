@@ -319,40 +319,47 @@ def _is_html_block_response(resp) -> bool:
     return False
 
 
-@rate_limit(**RATE_LIMITS["normal"])
-async def _subtitle_list_res_impl(vid, idx=0):
+async def get_cached_subtitle_entries(vid: str, idx=0, *, video_obj=None) -> list[dict]:
     cred = shared.appcred
-    if vid.isdigit() or not (cred and cred.sessdata):
-        return jsonify([])
+    if not vid or vid.isdigit() or not (cred and cred.sessdata):
+        return []
     if not _is_valid_vid(vid):
-        return jsonify([])
+        return []
     try:
         idx_int = int(idx)
     except TypeError, ValueError:
-        return jsonify([])
+        return []
     if idx_int < 0:
-        return jsonify([])
+        return []
 
     key = f"miku_sublist_{vid}_{idx_int}"
     cached = await _read_cached_sublist(key)
     if cached is not None:
-        return jsonify(cached)
+        return cached
 
     async def _fetch_entries() -> list[dict]:
         cached_inside = await _read_cached_sublist(key)
         if cached_inside is not None:
             return cached_inside
         try:
-            v = make_video(vid, cred)
+            v = video_obj if video_obj is not None else make_video(vid, cred)
             subs = await v.get_subtitle_meta(page_index=idx_int)
             entries = _subtitle_entries(subs)
-            await appredis.setex(key, 1800, pydantic_core.to_json(entries).decode())
+            try:
+                await appredis.setex(key, 1800, pydantic_core.to_json(entries).decode())
+            except Exception:
+                pass
             return entries
         except Exception as e:
             print(f"Subtitle list error for {vid}:{idx}: {e}")
             return []
 
-    entries = await _subtitle_list_sf.do(f"{vid}:{idx_int}", _fetch_entries)
+    return await _subtitle_list_sf.do(f"{vid}:{idx_int}", _fetch_entries)
+
+
+@rate_limit(**RATE_LIMITS["normal"])
+async def _subtitle_list_res_impl(vid, idx=0):
+    entries = await get_cached_subtitle_entries(vid, idx)
     return jsonify(entries)
 
 

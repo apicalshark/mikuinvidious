@@ -201,44 +201,106 @@ async def api_component_player(vid, idx):
     # veto the PGC path. Defined here because get_dash_data() above
     # closes over it and runs after this block.
     pgc_cid = None
-    try:
-        if ep_id:
-            from miku.api.client import Api
+    bili_locale = get_request_bili_locale(request.cookies)
+    cache_vid = av2bv(vid[2:]) if vid.startswith("av") else vid
 
-            api = Api(
-                "https://api.bilibili.com/pgc/view/web/season",
-                "GET",
-                verify=(not not (appcred and appcred.sessdata)),
-                credential=appcred,
-            )
-            api.params = {"ep_id": ep_id}
-            pgc_data = await api.request()
-            res = pgc_data.get("result", pgc_data)
-            eps = res.get("episodes", [])
-            current_ep = next((e for e in eps if e["id"] == ep_id), None)
-            if not current_ep:
-                for section in res.get("section", []):
-                    for ep in section.get("episodes", []):
-                        if ep["id"] == ep_id:
-                            current_ep = ep
-                            break
-                    if current_ep:
-                        break
+    def _video_cache_key(target_idx: int) -> str:
+        return (
+            f"video:data:{cache_vid}:{target_idx}:{bili_locale}"
+            if bili_locale
+            else f"video:data:{cache_vid}:{target_idx}"
+        )
 
-            if current_ep:
-                vinfo = {
-                    "pic": current_ep.get("cover") or res.get("cover"),
-                    "title": f"{res.get('title', '')} - {current_ep.get('title', '')}",
-                }
-                pgc_cid = current_ep.get("cid")
-            else:
-                vinfo = await v.get_info()
+    async def _get_ugc_vinfo() -> dict:
+        video_ttl = cache_minutes("video_minutes") * 60
+        if video_ttl > 0:
+            for target_idx in (idx, 0) if idx > 0 else (idx,):
+                try:
+                    cached = await cache_get(_video_cache_key(target_idx), video_ttl)
+                except Exception:
+                    cached = None
+                if (
+                    isinstance(cached, dict)
+                    and isinstance(cached.get("vinfo"), dict)
+                    and (cached["vinfo"].get("bvid") or cached["vinfo"].get("title"))
+                ):
+                    return cached["vinfo"]
+        try:
+            return await v.get_info()
+        except Exception:
+            return {"pic": ""}
+
+    if ep_id:
+        pgc_ttl = cache_minutes("bangumi_minutes", 60) * 60
+        cached_ep = None
+        if pgc_ttl > 0:
+            try:
+                cached_ep = await cache_get(f"pgc:ep:{ep_id}", pgc_ttl)
+            except Exception:
+                cached_ep = None
+        if isinstance(cached_ep, dict) and (
+            cached_ep.get("pic") or cached_ep.get("title") or cached_ep.get("cid") is not None
+        ):
+            vinfo = {
+                "pic": cached_ep.get("pic") or "",
+                "title": cached_ep.get("title") or "",
+            }
+            pgc_cid = cached_ep.get("cid")
         else:
-            vinfo = await v.get_info()
-    except Exception:
-        vinfo = {"pic": ""}
+            try:
+                from miku.api.client import Api
 
-    dash_data = await get_dash_data()
+                api = Api(
+                    "https://api.bilibili.com/pgc/view/web/season",
+                    "GET",
+                    verify=(not not (appcred and appcred.sessdata)),
+                    credential=appcred,
+                )
+                api.params = {"ep_id": ep_id}
+                pgc_data = await api.request()
+                res = pgc_data.get("result", pgc_data)
+                eps = res.get("episodes", [])
+                current_ep = next((e for e in eps if e["id"] == ep_id), None)
+                if not current_ep:
+                    for section in res.get("section", []):
+                        for ep in section.get("episodes", []):
+                            if ep["id"] == ep_id:
+                                current_ep = ep
+                                break
+                        if current_ep:
+                            break
+
+                if current_ep:
+                    vinfo = {
+                        "pic": current_ep.get("cover") or res.get("cover"),
+                        "title": f"{res.get('title', '')} - {current_ep.get('title', '')}",
+                    }
+                    pgc_cid = current_ep.get("cid")
+                    if pgc_ttl > 0:
+                        try:
+                            await cache_set(
+                                f"pgc:ep:{ep_id}",
+                                {"pic": vinfo["pic"], "title": vinfo["title"], "cid": pgc_cid},
+                                pgc_ttl,
+                            )
+                        except Exception:
+                            pass
+                else:
+                    vinfo = await _get_ugc_vinfo()
+            except Exception:
+                vinfo = {"pic": ""}
+
+        dash_data, subtitles = await asyncio.gather(
+            get_dash_data(),
+            _get_subtitles(v, idx, vid=vid),
+        )
+    else:
+        vinfo, dash_data, subtitles = await asyncio.gather(
+            _get_ugc_vinfo(),
+            get_dash_data(),
+            _get_subtitles(v, idx, vid=vid),
+        )
+
     from miku.dash import extract_download_options, has_valid_dash_tracks
 
     audio_only = request.args.get("audio_only") == "1"
@@ -286,14 +348,14 @@ async def api_component_player(vid, idx):
         is_live=False,
         is_dash=is_dash,
         dash_url=dash_url,
-        subtitles=await _get_subtitles(v, idx),
+        subtitles=subtitles,
         paywall=paywall,
         is_audio=audio_only,
         download_options=download_options,
     )
 
 
-async def _get_subtitles(v, idx) -> list:
+async def _get_subtitles(v, idx, vid: str | None = None) -> list:
     """Best-effort subtitle list for the player (never delays rendering).
 
     Login-gated like PipePipe's ``ai_subtitle`` cookie function: anonymous
@@ -304,11 +366,22 @@ async def _get_subtitles(v, idx) -> list:
 
         if not (_cred and _cred.sessdata):
             return []
-        async with asyncio.timeout(6.0):
-            subs = await v.get_subtitle_meta(page_index=idx)
-        from miku.media.res import _subtitle_entries
+        resolved_vid = vid
+        if not resolved_vid:
+            get_bvid = getattr(v, "get_bvid", None)
+            candidate = get_bvid() if callable(get_bvid) else None
+            if isinstance(candidate, str) and candidate:
+                resolved_vid = candidate
+            else:
+                for attr in ("_bvid", "bvid"):
+                    val = getattr(v, attr, None)
+                    if isinstance(val, str) and val:
+                        resolved_vid = val
+                        break
+        from miku.media.res import get_cached_subtitle_entries
 
-        return _subtitle_entries(subs)
+        async with asyncio.timeout(6.0):
+            return await get_cached_subtitle_entries(resolved_vid or "", idx, video_obj=v)
     except Exception as e:
         print(f"[Player] subtitle list failed: {e}")
         return []
