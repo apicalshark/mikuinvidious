@@ -67,7 +67,7 @@
       var data;
       try {
         data = JSON.parse(event.data);
-      } catch (_e) {
+      } catch {
         return;
       }
       if (!data || typeof data !== "object") return;
