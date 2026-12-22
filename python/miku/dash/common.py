@@ -10,7 +10,12 @@ from quart import Blueprint
 
 from miku import state as shared
 from miku.core.config import parse_bool
-from miku.core.dns_cache import is_allowed_url_host, is_safe_public_url
+from miku.core.dns_cache import (
+    BILIBILI_AKAMAI_HOSTS,
+    is_allowed_url_host,
+    is_safe_public_url,
+    resolve_safe_public_ips,
+)
 from miku.media.stream import CdnConnectError, CdnProtocolError, CdnTimeoutError
 from miku.services.credential import apply_cdn_cred_headers
 from miku.state import TicketManager, appconf
@@ -121,7 +126,7 @@ _ALLOWED_DASH_DOMAINS = [
     ".bilivideo.cn",
     ".bilibili.com",
     ".acgvideo.com",
-    ".akamaized.net",
+    *BILIBILI_AKAMAI_HOSTS,
     ".mountaintoys.cn",
 ]
 
@@ -575,6 +580,10 @@ async def _is_safe_dash_url_async(url: str) -> bool:
     candidate lists; call this before connecting/fetching.
     """
     return await is_safe_public_url(url, _ALLOWED_DASH_DOMAINS, use_dns_cache=True)
+
+
+async def _resolve_safe_dash_ips(url: str) -> tuple[str, tuple[str, ...]] | None:
+    return await resolve_safe_public_ips(url, _ALLOWED_DASH_DOMAINS, use_dns_cache=True)
 
 
 # Bilibili video IDs for Content-Disposition filenames (M2). Quart route
