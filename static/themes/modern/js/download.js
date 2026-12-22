@@ -51,7 +51,7 @@
         if (v === "0") return false;
         if (v === "1") return true;
       }
-    } catch (e) {
+    } catch {
       return true;
     }
     return !/(?:^|;\s*)best_audio=0(?:;|$)/.test(document.cookie || "");
@@ -1156,7 +1156,7 @@
         if (st.state === "ready") triggerDirectDownload(current.fileUrl);
         return;
       }
-    } catch (err) {
+    } catch {
       if (active !== current || active.jobId !== jobId) return;
       current.failures += 1;
       if (current.failures >= MAX_POLL_FAILURES) {
