@@ -39,8 +39,8 @@ Do not run tests indiscriminately. Evaluate the scope of your changes first:
 | Modification Scope | Required Actions | Strictly FORBIDDEN / Redundant Actions |
 | :--- | :--- | :--- |
 | **Documentation / Markdown only** (`*.md`, `doc/*`) | Check git status & file links | **DO NOT run unit tests, compileall, or linters.** |
-| **Frontend assets only** (`static/*`, `templates/*`) | `npm run lint:frontend`<br>`npm run build:css` (if Tailwind CSS modified)<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (to verify catalogs) | **DO NOT run Python unit tests.** |
-| **Python code modified** (`python/*`, `tests/*`) | `uv run ruff check python tests tools`<br>`uv run python -m compileall -q python tests tools`<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (if catalogs change)<br>`uv run python tools/run_tests.py` | Do not skip bytecode or ruff checks before PRs. |
+| **Frontend assets only** (`static/*`, `templates/*`, `tools/*.js`) | `npm run lint:frontend`<br>`npm run build:css` (if Tailwind CSS modified)<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (to verify catalogs) | **DO NOT run Python unit tests.** |
+| **Python code modified** (`python/*`, `tests/*`) | `uv run ruff check python tests tools`<br>`uv run ruff format --check python tests tools`<br>`uv run python -m compileall -q python tests tools`<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (if catalogs change)<br>`uv run python tools/run_tests.py` | Do not skip bytecode or ruff checks before PRs. |
 
 ### Command Reference
 
@@ -60,9 +60,10 @@ uv run python -m compileall -f python tests tools
 
 # Python Linting & Formatting (also available via npm run lint:python / format:python)
 uv run ruff check python tests tools
+uv run ruff format --check python tests tools
 uv run ruff format python tests tools
 
-# Frontend Linting & Formatting (When static JS/CSS/templates change)
+# Frontend Linting & Formatting (When static JS/CSS/templates or tools/*.js change)
 npm run lint:frontend
 npm run format:frontend
 npm run format        # runs format:python + format:frontend
