@@ -73,6 +73,7 @@ ignore = "J004,J018"
 [dependency-groups]
 dev = [
     "djlint>=1.47.1",
+    "pre-commit>=4.7.0",
     "ruff>=0.17.3",
 ]
 security = [
