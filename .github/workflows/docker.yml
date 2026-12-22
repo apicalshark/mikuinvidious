@@ -110,6 +110,7 @@ jobs:
           outputs: type=image,name=${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=build-${{ matrix.platform }}
           cache-to: type=gha,mode=max,scope=build-${{ matrix.platform }}
+          sbom: true
 
       - name: Export digest
         if: github.event_name != 'pull_request'
@@ -139,6 +140,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
 
     steps:
       - name: Download digests
@@ -173,6 +176,7 @@ jobs:
             type=raw,value=latest,enable=${{ (github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-')) || inputs.push_latest == true }}
 
       - name: Create manifest list and push
+        id: merge
         working-directory: /tmp/digests
         env:
           REPOSITORY_OWNER: ${{ github.repository_owner }}
@@ -205,9 +209,26 @@ jobs:
 
           docker buildx imagetools create "${tag_args[@]}" "${digest_args[@]}"
 
+          sha_tag=$(jq -cr --arg sha "${GITHUB_SHA:0:7}" '.tags[] | select(endswith(":" + $sha))' <<< "$DOCKER_METADATA_OUTPUT_JSON" | head -n 1)
+          if [ -z "$sha_tag" ]; then
+            echo "Failed to determine commit SHA tag from metadata output" >&2
+            exit 1
+          fi
+          digest=$(docker buildx imagetools inspect "$sha_tag" --format '{{.Manifest.Digest}}')
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Failed to resolve merged manifest digest from $sha_tag (got: $digest)" >&2
+            exit 1
+          fi
+          echo "sha_tag=$sha_tag" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.merge.outputs.digest }}
+          push-to-registry: true
+
       - name: Inspect image
-        env:
-          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          FIRST_TAG=$(printf '%s\n' "$TAGS" | head -n 1)
-          docker buildx imagetools inspect "${FIRST_TAG:?No image tags generated}"
+          docker buildx imagetools inspect "${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}@${{ steps.merge.outputs.digest }}"
