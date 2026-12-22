@@ -7,6 +7,8 @@ import html
 import re
 from urllib.parse import urlparse
 
+from miku.core.dns_cache import BILIBILI_AKAMAI_HOSTS, is_allowed_url_host
+
 
 def format_duration(seconds):
     if not seconds:
@@ -262,7 +264,7 @@ _REPLY_EMOTE_DOMAINS = (
     ".bilivideo.cn",
     ".bilibili.com",
     ".acgvideo.com",
-    ".akamaized.net",
+    *BILIBILI_AKAMAI_HOSTS,
 )
 
 _REPLY_EMOTE_SIZE1_STYLE = "display:inline-block;width:1.4em;height:1.4em;vertical-align:text-bottom;"
@@ -283,14 +285,12 @@ def _parse_reply_media_target(raw_url):
     url = raw_url.strip()
     if url.startswith("//"):
         url = "https:" + url
+    host = is_allowed_url_host(url, _REPLY_EMOTE_DOMAINS)
+    if host is None:
+        return None
     try:
         parts = urlparse(url)
     except ValueError:
-        return None
-    if parts.scheme not in ("http", "https"):
-        return None
-    host = (parts.hostname or "").lower()
-    if not host or not any(host == d.lstrip(".") or host.endswith(d) for d in _REPLY_EMOTE_DOMAINS):
         return None
     path = parts.path or "/"
     if re.search(r"[\s\"'<>\\^`{|}]", path):
