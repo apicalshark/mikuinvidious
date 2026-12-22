@@ -135,7 +135,7 @@ class AudioAndPlayerValidationTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="ok")),
             patch.object(views_video, "_get_subtitles", AsyncMock(return_value=[])),
             patch.object(views_video, "_resolve_progressive_sources", AsyncMock(return_value=[])),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value={})),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value={})),
         ):
             resp = await client.get("/api/component/player/BV17x411w7KC/0?ep_id=%C2%B2")
         self.assertEqual(resp.status_code, 200)
@@ -178,7 +178,7 @@ class AudioAndPlayerValidationTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video, "cache_set", AsyncMock(side_effect=fake_cache_set)),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", render_mock),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value={})),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value={})),
         ):
             resp1 = await client.get("/video/BV17x411w7KC?p=999")
             resp2 = await client.get("/video/BV17x411w7KC?p=888")

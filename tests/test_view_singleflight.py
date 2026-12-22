@@ -114,7 +114,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>video</html>")),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
         ):
 
             async def hit():
@@ -138,7 +138,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video.video, "Video", return_value=seq_video),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>video</html>")),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
         ):
             async with app.test_request_context("/video/BV1xx411c7xx"):
                 first = await views_video.video_view("BV1xx411c7xx")
@@ -165,7 +165,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video.video, "Video", return_value=timeout_video),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>ok</html>")),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
         ):
             async with app.test_request_context("/video/BV1xx411c7mD"):
                 resp = await views_video.video_view("BV1xx411c7mD")

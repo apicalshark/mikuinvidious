@@ -136,7 +136,7 @@ async def _resolve_progressive_sources(v, vid, idx, dash_data, ep_id, paywall, c
     if paywall:
         return []
     try:
-        from miku.dash import fetch_durl_supported_src
+        from miku.dash.fetch import fetch_durl_supported_src
 
         async with asyncio.timeout(20.0):
             return await fetch_durl_supported_src(v, vid, idx, play_data=dash_data, ep_id=ep_id, cid=cid)
@@ -180,7 +180,7 @@ async def api_component_player(vid, idx):
             if isinstance(cached_data, dict) and cached_data.get("dash"):
                 return cached_data
         try:
-            from miku.dash import video_get_dash_for_qn
+            from miku.dash.fetch import video_get_dash_for_qn
 
             async with asyncio.timeout(8.0):
                 data = await video_get_dash_for_qn(v, idx, ep_id=ep_id, cid=pgc_cid)
@@ -239,7 +239,8 @@ async def api_component_player(vid, idx):
         vinfo = {"pic": ""}
 
     dash_data = await get_dash_data()
-    from miku.dash import extract_download_options, has_valid_dash_tracks
+    from miku.dash.download_track import extract_download_options
+    from miku.dash.fetch import has_valid_dash_tracks
 
     audio_only = request.args.get("audio_only") == "1"
     paywall = bool((dash_data or {}).get("paywall"))
@@ -588,7 +589,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
 
         async def precache_dash():
             try:
-                from miku.dash import (
+                from miku.dash.fetch import (
                     fetch_durl_supported_src,
                     has_valid_dash_tracks,
                     video_get_dash_for_qn,

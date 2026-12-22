@@ -13,14 +13,21 @@ import curl_cffi.requests.exceptions as curl_exceptions
 import httpx
 from quart import Response, abort, g, jsonify, redirect, request, send_from_directory
 
+import miku.dash.download_job  # noqa: F401
+import miku.dash.mpd  # noqa: F401
+import miku.dash.stream  # noqa: F401
 import miku.media.res as res  # noqa: F401
 import miku.ui.filters as filters  # noqa: F401
-import miku.views as views  # noqa: F401
+import miku.views.audio  # noqa: F401
+import miku.views.home  # noqa: F401
+import miku.views.live  # noqa: F401
+import miku.views.space  # noqa: F401
+import miku.views.video  # noqa: F401
 from miku.api import exceptions
 from miku.core.config import downloads_allowed
 from miku.core.csrf import csrf_protect, inject_csrf_token
 from miku.core.rate_limit import RATE_LIMITS, add_rate_limit_headers, get_client_ip, rate_limit
-from miku.dash import dash_proxy_bp
+from miku.dash.common import dash_proxy_bp
 from miku.media.b23_resolver import resolve_b23_target
 from miku.media.proxy import proxy_bp
 from miku.state import (
@@ -291,7 +298,7 @@ async def dl_redirect():
     raw_title = (form.get("title") or "").strip()[:160]
 
     if is_xhr:
-        from miku.dash import DownloadCapacityError, create_download_job
+        from miku.dash.download_job import DownloadCapacityError, create_download_job
 
         try:
             job_id = await create_download_job(

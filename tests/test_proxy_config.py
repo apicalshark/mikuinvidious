@@ -304,13 +304,10 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
         media_client.aclose = AsyncMock()
         image_client = MagicMock(is_closed=False)
         image_client.aclose = AsyncMock()
-        sync_client = MagicMock(is_closed=False)
-        sync_client.close = MagicMock()
 
         Network._async_client = api_client
         Network._media_async_client = media_client
         Network._image_client = image_client
-        Network._sync_client = sync_client
 
         Network.set_proxy("http://127.0.0.1:18083")
         await asyncio.sleep(0)
@@ -318,11 +315,9 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(Network._async_client)
         self.assertIsNone(Network._media_async_client)
         self.assertIsNone(Network._image_client)
-        self.assertIsNone(Network._sync_client)
         api_client.aclose.assert_awaited_once()
         media_client.aclose.assert_awaited_once()
         image_client.aclose.assert_awaited_once()
-        sync_client.close.assert_called_once()
 
         media_client_2 = MagicMock(is_closed=False)
         media_client_2.aclose = AsyncMock()

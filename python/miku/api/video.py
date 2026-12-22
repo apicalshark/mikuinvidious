@@ -14,14 +14,14 @@ import math
 import random
 import re
 
-from miku.api.bvid import _av2bv_py, _bv2av_py, av2bv, bv2av
+from miku.api.bvid import av2bv, bv2av
 from miku.core.bili_locale import build_bili_locale_params
 
 from .client import HEADERS, Api, _build_cookie_header, _get_anonymous_cookies, get_bili_client
 from .credential import Credential
 from .exceptions import ApiException, ArgsException, ResponseCodeException
 
-__all__ = ["Video", "make_video", "_av2bv_py", "_bv2av_py", "av2bv", "bv2av"]
+__all__ = ["Video", "make_video", "av2bv", "bv2av"]
 
 
 # WebGL fingerprint data for dm_img parameters (anti-bot requirement)

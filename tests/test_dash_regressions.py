@@ -17,7 +17,6 @@ import miku.dash.download_track as dash_download_track
 import miku.dash.fetch as dash_fetch
 import miku.dash.mpd as dash_mpd
 import miku.dash.stream as dash_stream
-import miku.views as views
 import miku.views.video as views_video
 from miku.app import app
 from miku.core.url_signing import sign_dash_manifest_url
@@ -359,7 +358,7 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
             warnings.catch_warnings(record=True) as caught,
         ):
             warnings.simplefilter("always", RuntimeWarning)
-            async with views.app.test_request_context("/video/BV1xx411c7xx"):
+            async with app.test_request_context("/video/BV1xx411c7xx"):
                 with self.assertRaises(asyncio.CancelledError):
                     await views_video.video_view("BV1xx411c7xx", 0)
             gc.collect()
@@ -400,7 +399,7 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
                 views_video, "render_template_with_theme", new=AsyncMock(return_value="<html>OK</html>")
             ) as mock_render,
         ):
-            async with views.app.test_request_context("/video/BV1xx411c7xx"):
+            async with app.test_request_context("/video/BV1xx411c7xx"):
                 resp = await views_video.video_view("BV1xx411c7xx", 0)
                 self.assertEqual(resp, "<html>OK</html>")
                 _, kwargs = mock_render.call_args

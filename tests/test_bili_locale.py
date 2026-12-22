@@ -256,7 +256,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video, "cache_set", mock_cache_set),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", fake_render),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value={})),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value={})),
         ):
             resp = await client.get("/video/BV17x411w7KC", headers={"Cookie": "bili_locale=en"})
 

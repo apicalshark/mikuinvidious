@@ -10,7 +10,6 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import miku.api.client as api_client
-import miku.views as views
 import miku.views.space as views_space
 from miku.api import user
 from miku.api.exceptions import ResponseCodeException
@@ -61,7 +60,7 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                     patch.object(views_space, "cache_minutes", return_value=0),
                     patch.object(views_space, "render_template_with_theme", render),
                 ):
-                    async with views.app.test_request_context("/space/123"):
+                    async with app.test_request_context("/space/123"):
                         response = await views_space.space_view("123")
                 self.assertEqual(response.status_code, 200)
                 context = render.await_args.kwargs
@@ -95,7 +94,7 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                 return FakeResp()
 
         with (
-            patch.object(api_client, "get_curl_client", AsyncMock(return_value=FakeClient())),
+            patch.object(api_client, "get_bili_client", AsyncMock(return_value=FakeClient())),
             patch.object(api_client, "_get_anonymous_cookies", AsyncMock(return_value={})),
         ):
             res = await user.User(uid=430426421).get_videos_app_cursor(ps=28)
@@ -256,11 +255,11 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "cache_get", side_effect=fake_cache_get),
             patch.object(views_space, "cache_set", side_effect=fake_cache_set),
         ):
-            async with views.app.test_request_context("/space/12345"):
+            async with app.test_request_context("/space/12345"):
                 html_resp = await views_space.space_view("12345")
             html = await html_resp.get_data(as_text=True)
 
-            async with views.app.test_request_context("/space/12345/json"):
+            async with app.test_request_context("/space/12345/json"):
                 json_resp = await views_space.space_json_feed("12345")
             json_data = await json_resp.get_json()
 
@@ -832,7 +831,7 @@ class SpaceSearchTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "cache_get", cache_get_mock),
             patch.object(views_space, "cache_set", cache_set_mock),
         ):
-            async with views.app.test_request_context("/space/123?q=Miku"):
+            async with app.test_request_context("/space/123?q=Miku"):
                 resp = await views_space.space_view("123")
 
         self.assertEqual(resp.status_code, 200)
@@ -934,7 +933,7 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 patch.object(views_space, "cache_minutes", return_value=0),
             ):
-                async with views.app.test_request_context("/space/12345"):
+                async with app.test_request_context("/space/12345"):
                     resp = await views_space.space_view("12345")
         finally:
             server.shutdown()
@@ -1012,7 +1011,7 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(api_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_b3"})),
                 patch.object(views_space, "cache_minutes", return_value=0),
             ):
-                async with views.app.test_request_context("/space/12345"):
+                async with app.test_request_context("/space/12345"):
                     resp = await views_space.space_view("12345")
         finally:
             server.shutdown()

@@ -1,9 +1,9 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Shared application state, runtime configuration, and service facades.
+"""Shared application state and runtime configuration.
 
-This module provides the central entrypoint and backward-compatibility facade
-for configuration, client pools, caching, and template rendering.
+This module provides the central runtime state for configuration,
+client pools, caching, and template rendering.
 """
 
 from __future__ import annotations
@@ -26,7 +26,6 @@ from miku.core.config import (
     _int_env,
     compute_app_version,
     compute_asset_version,
-    compute_commit_url,
     deep_update,
     load_config,
 )
@@ -38,11 +37,6 @@ from miku.core.config import (
 )
 from miku.core.fingerprints import get_app_headers
 from miku.services.cache import (
-    SimpleCache,
-    safe_json_loads,
-    versioned_key,
-)
-from miku.services.cache import (
     cache_get as _svc_cache_get,
 )
 from miku.services.cache import (
@@ -51,6 +45,7 @@ from miku.services.cache import (
 from miku.services.cache import (
     cache_set as _svc_cache_set,
 )
+from miku.services.cache import safe_json_loads
 from miku.services.credential import decrypt_if_encrypted, init_credentials
 from miku.services.network import (
     Network,
@@ -73,9 +68,6 @@ from miku.ui.renderer import (
 # 1. Load runtime configuration
 appconf = load_config()
 
-# Backward-compatibility alias for internal versioned key helper
-_versioned_key = versioned_key
-
 
 def cache_minutes(key: str, default: int = 5) -> int:
     """Read a [cache] TTL (in minutes); invalid values fall back to default."""
@@ -92,21 +84,12 @@ def get_common_headers(bili_conf):
     return get_app_headers(bili_conf)
 
 
-COMMON_HEADERS = get_common_headers({})
-
 # 2. Version and asset resolution
-_compute_asset_version = compute_asset_version
-_compute_app_version = compute_app_version
-_compute_commit_url = compute_commit_url
-
 ASSET_VERSION = compute_asset_version()
 APP_VERSION, GIT_COMMIT = compute_app_version()
 
 # 3. Fast-fail Redis client
 appredis = create_redis_client(appconf)
-
-# 4. View cache
-appcache = SimpleCache(appredis)
 
 
 async def cache_get(key: str, max_age_seconds: float):
@@ -124,18 +107,13 @@ async def cache_set(key: str, payload: dict, ttl_seconds: int):
     await _svc_cache_set(appredis, key, payload, ttl_seconds)
 
 
-# 5. Global HTTP client backward-compatibility helper
-def get_global_httpx_client(async_client: bool = True):
-    return Network.get_async_client() if async_client else Network.get_sync_client()
-
-
-# 6. Credentials initialization
+# 4. Credentials initialization
 appcred = init_credentials(appconf)
 
-# 7. Quart application setup
+# 5. Quart application setup
 app = create_app(appconf)
 
-# 8. Configure global proxy for bilibili_api
+# 6. Configure global proxy for bilibili_api
 configure_bilibili_api_proxy(Network.get_proxy())
 
 __all__ = [
@@ -143,21 +121,14 @@ __all__ = [
     "ASSET_VERSION",
     "CACHE_SCHEMA_VERSION",
     "CACHE_STALE_GRACE_SECONDS",
-    "COMMON_HEADERS",
     "GIT_COMMIT",
     "Network",
     "REDIS_RETRY",
     "REDIS_SOCKET_TIMEOUT",
-    "SimpleCache",
     "TicketManager",
     "UPSTREAM_RESPONSE_BLACKLIST",
-    "_compute_app_version",
-    "_compute_asset_version",
-    "_compute_commit_url",
     "_int_env",
-    "_versioned_key",
     "app",
-    "appcache",
     "appconf",
     "appcred",
     "appredis",
@@ -173,7 +144,6 @@ __all__ = [
     "downloads_allowed",
     "get_bili_ticket",
     "get_common_headers",
-    "get_global_httpx_client",
     "image_limiter",
     "render_template",
     "render_template_with_theme",
