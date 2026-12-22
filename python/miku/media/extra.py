@@ -472,49 +472,58 @@ def article_to_html(article_text):
 """Convert the article to any file."""
 
 
-# Allowed output formats for pandoc (prevents command injection)
-ALLOWED_PANDOC_FORMATS = {
-    "markdown",
-    "markdown_github",
-    "markdown_mmd",
-    "markdown_phpextra",
-    "markdown_strict",
-    "commonmark",
-    "gfm",
-    "plain",
-    "html",
-    "html5",
-    "docx",
-    "odt",
-    "epub",
-    "epub3",
-    "latex",
-    "beamer",
-    "pdf",
-    "rtf",
-    "texinfo",
-    "man",
-    "asciidoc",
-    "asciidoctor",
-    "org",
-    "jira",
-    "mediawiki",
-    "dokuwiki",
-    "textile",
-    "opml",
-    "tei",
-    "fb2",
-    "haddock",
-    "ipynb",
-    "json",
-    "typst",
+PANDOC_FORMAT_META = {
+    "markdown": ("text/markdown; charset=utf-8", "md", False),
+    "markdown_github": ("text/markdown; charset=utf-8", "md", False),
+    "markdown_mmd": ("text/markdown; charset=utf-8", "md", False),
+    "markdown_phpextra": ("text/markdown; charset=utf-8", "md", False),
+    "markdown_strict": ("text/markdown; charset=utf-8", "md", False),
+    "commonmark": ("text/markdown; charset=utf-8", "md", False),
+    "gfm": ("text/markdown; charset=utf-8", "md", False),
+    "plain": ("text/plain; charset=utf-8", "txt", False),
+    "html": ("text/html; charset=utf-8", "html", False),
+    "html5": ("text/html; charset=utf-8", "html", False),
+    "docx": ("application/octet-stream", "docx", True),
+    "odt": ("application/octet-stream", "odt", True),
+    "epub": ("application/octet-stream", "epub", True),
+    "epub3": ("application/octet-stream", "epub", True),
+    "latex": ("text/plain; charset=utf-8", "tex", False),
+    "beamer": ("text/plain; charset=utf-8", "tex", False),
+    "pdf": ("application/octet-stream", "pdf", True),
+    "rtf": ("text/plain; charset=utf-8", "rtf", False),
+    "texinfo": ("text/plain; charset=utf-8", "texi", False),
+    "man": ("text/plain; charset=utf-8", "man", False),
+    "asciidoc": ("text/plain; charset=utf-8", "adoc", False),
+    "asciidoctor": ("text/plain; charset=utf-8", "adoc", False),
+    "org": ("text/plain; charset=utf-8", "org", False),
+    "jira": ("text/plain; charset=utf-8", "txt", False),
+    "mediawiki": ("text/plain; charset=utf-8", "wiki", False),
+    "dokuwiki": ("text/plain; charset=utf-8", "txt", False),
+    "textile": ("text/plain; charset=utf-8", "textile", False),
+    "opml": ("text/plain; charset=utf-8", "opml", False),
+    "tei": ("text/plain; charset=utf-8", "tei", False),
+    "fb2": ("text/plain; charset=utf-8", "fb2", False),
+    "haddock": ("text/plain; charset=utf-8", "txt", False),
+    "ipynb": ("application/json; charset=utf-8", "ipynb", False),
+    "json": ("application/json; charset=utf-8", "json", False),
+    "typst": ("text/plain; charset=utf-8", "typ", False),
 }
+
+ALLOWED_PANDOC_FORMATS = set(PANDOC_FORMAT_META)
+
+_DEFAULT_PANDOC_FORMAT_META = ("application/octet-stream", "bin", True)
+
+
+def get_pandoc_format_meta(dest_fmt: str) -> tuple[str, str, bool]:
+    return PANDOC_FORMAT_META.get(dest_fmt, _DEFAULT_PANDOC_FORMAT_META)
 
 
 async def article_to_any(article_text, dest_fmt):
-    # Validate dest_fmt against allowlist to prevent command injection
     if dest_fmt not in ALLOWED_PANDOC_FORMATS:
         raise ValueError(f"Unsupported output format: {dest_fmt}")
+
+    _content_type, _ext, is_binary = get_pandoc_format_meta(dest_fmt)
+    empty_result = b"" if is_binary else ""
 
     cmd = ["pandoc", "-f", "html", "-t", dest_fmt, "-"]
     p = None
@@ -525,11 +534,17 @@ async def article_to_any(article_text, dest_fmt):
         async with asyncio.timeout(_PANDOC_TIMEOUT):
             stdout, stderr = await p.communicate(input=article_to_html(article_text).encode("utf-8"))
         if p.returncode != 0:
-            print(f"[Pandoc] Error converting article: {stderr.decode('utf-8')}")
-        return stdout.decode("utf-8")
+            print(f"[Pandoc] Error converting article: {stderr.decode('utf-8', errors='replace')}")
+            return empty_result
+        if is_binary:
+            return stdout
+        text = stdout.decode("utf-8")
+        if dest_fmt in {"html", "html5"}:
+            return sanitize_html(text)
+        return text
     except Exception as e:
         print(f"[Pandoc] Exception in article_to_any: {e}")
-        return ""
+        return empty_result
     finally:
         if p and p.returncode is None:
             try:

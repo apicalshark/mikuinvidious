@@ -218,7 +218,7 @@ graph TD
 - **`miku/media/image_cache.py`**: High-performance disk-based LRU image cache with automatic capacity pruning.
 - **`miku/media/stream.py`**: Raw TCP socket helpers with persistent `_TLS_CONTEXT` for low-latency streaming.
 - **`miku/media/live_manager.py`**: Persistent live FLV stream buffering via `Network.get_media_async_client()`, `gotcha` route failover (`ov`/`ovb`/`cn`/`cnb`), and heartbeat injection.
-- **`miku/core/dns_cache.py`**: Async stale-while-revalidate DNS resolver preventing SSRF attacks and inline latency spikes.
+- **`miku/core/dns_cache.py`**: Async stale-while-revalidate DNS resolver and IP-pinning context preventing SSRF and DNS rebinding (`PinnedAsyncNetworkBackend` pins direct `httpx` connections, while proxied `httpx` traffic delegates target resolution to the configured proxy).
 - **`miku/media/danmaku.py`**: Fetches, decodes protobuf, and converts Bilibili live/video danmaku.
 - **`miku/media/b23_resolver.py`**: Resolves `b23.tv` short links server-side to prevent client tracking.
 - **`miku/core/ip_slots.py`**: Concurrency controller balancing outbound requests across IP pools.
