@@ -158,6 +158,7 @@ class TestDownloadAccessControl(unittest.IsolatedAsyncioTestCase):
             # 2. GET /proxy/download/...
             resp2 = await client.get("/proxy/download/BV1xx411c7mD/1/80")
             self.assertEqual(resp2.status_code, 403)
+            self.assertIn("downloads are disabled", await resp2.get_data(as_text=True))
 
             # 3. Direct create_download_job
             with self.assertRaises(RuntimeError) as ctx:
@@ -165,6 +166,63 @@ class TestDownloadAccessControl(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Downloads are disabled", str(ctx.exception))
         finally:
             appconf["site"]["site_allow_download"] = orig_site_conf
+
+    async def test_proxy_download_blocks_cross_origin_get_and_accepts_signed_redirect(self):
+        import miku.dash.download_job as download_job
+
+        cross_origin_headers = {
+            "Origin": "https://untrusted.example",
+            "Referer": "https://untrusted.example/page",
+            "Sec-Fetch-Site": "cross-site",
+        }
+        load_dash = AsyncMock(return_value=None)
+        dl_track = AsyncMock()
+        mux_tracks = AsyncMock()
+        durl_fallback = AsyncMock(return_value=("ok", 200))
+
+        with (
+            patch.dict(appconf["site"], {"site_allow_download": True}),
+            patch.dict(appconf["rate_limit"], {"enabled": False}),
+            patch.object(download_job, "_load_dash_data", load_dash),
+            patch.object(download_job, "_download_track_file", dl_track),
+            patch.object(download_job, "_mux_tracks", mux_tracks),
+            patch.object(download_job, "_proxy_download_durl_fallback", durl_fallback),
+        ):
+            client = app.test_client()
+            post_resp = await client.post(
+                "/download",
+                headers=cross_origin_headers,
+                form={"id": "BV1xx411c7mD", "cvid": "0", "qual": "80"},
+            )
+            self.assertEqual(post_resp.status_code, 403)
+
+            get_resp = await client.get(
+                "/proxy/download/BV1xx411c7mD/0/80",
+                headers=cross_origin_headers,
+            )
+            self.assertEqual(get_resp.status_code, 403)
+            load_dash.assert_not_awaited()
+            dl_track.assert_not_awaited()
+            mux_tracks.assert_not_awaited()
+
+            tok = "e" * 64
+            async with client.session_transaction() as sess:
+                sess[CSRF_TOKEN_KEY] = tok
+
+            signed_post = await client.post(
+                "/download",
+                headers={"X-CSRF-Token": tok},
+                form={"id": "BV1xx411c7mD", "cvid": "0", "qual": "80", "title": "Sample Video"},
+            )
+            self.assertEqual(signed_post.status_code, 302)
+            location = signed_post.headers.get("Location") or ""
+            self.assertTrue(location.startswith("/proxy/download/BV1xx411c7mD/0/80?"))
+            self.assertIn("exp=", location)
+            self.assertIn("sig=", location)
+
+            signed_get = await client.get(location)
+            self.assertEqual(signed_get.status_code, 200)
+            load_dash.assert_awaited_once_with("BV1xx411c7mD", 0)
 
 
 class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
@@ -210,6 +268,66 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(resp3.status_code, 302)
         self.assertEqual(resp3.headers.get("Location"), "/video/BV1xx411c7mD?param=test")
+
+    async def test_backslash_and_non_slash_referers_redirect_to_preferences(self):
+        client = app.test_client()
+        tok = "e" * 64
+        async with client.session_transaction() as sess:
+            sess[CSRF_TOKEN_KEY] = tok
+
+        unsafe_referers = [
+            r"\\example.invalid/canary",
+            r"\/example.invalid/canary",
+            r"/\example.invalid/canary",
+            r"/\example.invalid/canary?foo=bar",
+            r"///example.invalid/canary",
+            r"/video\evil",
+            "",
+            "relative/path",
+            "example.invalid/canary",
+            " /video/BV1xx411c7mD",
+            "\t/video/BV1xx411c7mD",
+            "/\x00/example.invalid",
+            "/\t/example.invalid",
+            "https://localhost//evil.com",
+            "javascript:/preferences",
+        ]
+
+        for referer in unsafe_referers:
+            with self.subTest(referer=referer):
+                resp = await client.post(
+                    "/set_lang",
+                    headers={"Host": "localhost", "Referer": referer, "X-CSRF-Token": tok},
+                    form={"lang": "en"},
+                )
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp.headers.get("Location"), "/preferences")
+
+        resp_no_referer = await client.post(
+            "/set_lang",
+            headers={"X-CSRF-Token": tok},
+            form={"lang": "en"},
+        )
+        self.assertEqual(resp_no_referer.status_code, 302)
+        self.assertEqual(resp_no_referer.headers.get("Location"), "/preferences")
+
+    async def test_same_origin_full_referer_preserves_path_and_strips_lang(self):
+        client = app.test_client()
+        tok = "f" * 64
+        async with client.session_transaction() as sess:
+            sess[CSRF_TOKEN_KEY] = tok
+
+        resp = await client.post(
+            "/set_lang",
+            headers={
+                "Host": "localhost",
+                "Referer": "https://localhost/video/BV1xx411c7mD?param=test&lang=zh-CN",
+                "X-CSRF-Token": tok,
+            },
+            form={"lang": "en"},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.headers.get("Location"), "/video/BV1xx411c7mD?param=test")
 
 
 if __name__ == "__main__":
