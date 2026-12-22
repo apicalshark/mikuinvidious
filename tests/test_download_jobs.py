@@ -16,6 +16,7 @@ import miku.dash.fetch as dash_fetch
 import miku.state as shared
 from miku.app import app
 from miku.core.config import downloads_allowed, get_default_config
+from miku.core.url_signing import sign_download_ticket
 
 
 class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
@@ -101,7 +102,8 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         }
 
         async def run_proxy_dl():
-            async with app.test_request_context("/proxy/download/BV1xx411c7mD/0/80"):
+            exp, sig = sign_download_ticket("BV1xx411c7mD", 0, 80)
+            async with app.test_request_context(f"/proxy/download/BV1xx411c7mD/0/80?exp={exp}&sig={sig}"):
                 return await download_job.proxy_download("BV1xx411c7mD", 0, 80)
 
         with (
@@ -524,7 +526,8 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
             patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
             patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(side_effect=asyncio.CancelledError)),
         ):
-            async with app.test_request_context("/proxy/download/BV1xx411c7mD/0/80"):
+            exp, sig = sign_download_ticket("BV1xx411c7mD", 0, 80)
+            async with app.test_request_context(f"/proxy/download/BV1xx411c7mD/0/80?exp={exp}&sig={sig}"):
                 with self.assertRaises(asyncio.CancelledError):
                     await download_job.proxy_download("BV1xx411c7mD", 0, 80)
         self.assertNotIn(ip, download_job._legacy_ip_active)
@@ -917,7 +920,8 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         ):
             client = app.test_client()
             for mode in ("audio", "video_only"):
-                resp = await client.get(f"/proxy/download/BV1xx411c7mD/0/80?mode={mode}")
+                exp, sig = sign_download_ticket("BV1xx411c7mD", 0, 80, mode=mode)
+                resp = await client.get(f"/proxy/download/BV1xx411c7mD/0/80?mode={mode}&exp={exp}&sig={sig}")
                 self.assertEqual(resp.status_code, 400)
                 self.assertIn("DASH", await resp.get_data(as_text=True))
             durl_fallback_mock.assert_not_awaited()
@@ -1046,7 +1050,10 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
                 patch.object(download_job, "_remux_video_track", side_effect=fake_remux_video),
             ):
                 client = app.test_client()
-                resp = await client.get("/proxy/download/BV1xx411c7mD/0/80?mode=video_only&v_cid=13")
+                exp, sig = sign_download_ticket("BV1xx411c7mD", 0, 80, mode="video_only", v_cid=13)
+                resp = await client.get(
+                    f"/proxy/download/BV1xx411c7mD/0/80?mode=video_only&v_cid=13&exp={exp}&sig={sig}"
+                )
                 self.assertEqual(resp.status_code, 200)
 
             self.assertEqual(len(legacy_refresh_results), 2)
@@ -1375,6 +1382,55 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(job.active_streams, 0)
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
+
+    async def test_proxy_download_rejects_unsigned_tampered_and_expired_tickets(self):
+        load_dash = AsyncMock()
+        acquire_ip = AsyncMock()
+        mkdtemp_mock = MagicMock()
+        dl_track = AsyncMock()
+        mux_tracks = AsyncMock()
+
+        valid_exp, valid_sig = sign_download_ticket(
+            "BV1xx411c7mD", 0, 80, mode="video", v_cid=13, a_qn=30280, a_cid=0, title="Demo"
+        )
+        expired_exp, expired_sig = sign_download_ticket("BV1xx411c7mD", 0, 80, exp=1)
+
+        bad_urls = [
+            "/proxy/download/BV1xx411c7mD/0/80",
+            f"/proxy/download/BV1xx411c7mD/0/80?exp={valid_exp}",
+            f"/proxy/download/BV1xx411c7mD/0/80?sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?exp=notanint&sig={valid_sig}",
+            f"/proxy/download/BV1yy411c7mD/0/80?mode=video&v_cid=13&a_qn=30280&a_cid=0&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=7&a_qn=30280&a_cid=0&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=13&a_qn=30216&a_cid=0&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=13&a_qn=30280&a_cid=1&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=13&a_qn=30280&a_cid=0&title=Evil&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/112?mode=video&v_cid=13&a_qn=30280&a_cid=0&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=13&a_qn=30280&a_cid=0&title=Demo&exp={valid_exp + 60}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?exp={valid_exp}&sig={expired_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?exp={expired_exp}&sig={expired_sig}",
+        ]
+
+        with (
+            patch.dict(shared.appconf["site"], {"site_allow_download": True}),
+            patch.dict(shared.appconf["rate_limit"], {"enabled": False}),
+            patch.object(download_job, "_load_dash_data", load_dash),
+            patch.object(download_job, "_try_acquire_legacy_ip_admission", acquire_ip),
+            patch.object(download_job.tempfile, "mkdtemp", mkdtemp_mock),
+            patch.object(download_job, "_download_track_file", dl_track),
+            patch.object(download_job, "_mux_tracks", mux_tracks),
+        ):
+            client = app.test_client()
+            for url in bad_urls:
+                with self.subTest(url=url):
+                    resp = await client.get(url)
+                    self.assertEqual(resp.status_code, 403)
+
+        load_dash.assert_not_awaited()
+        acquire_ip.assert_not_awaited()
+        mkdtemp_mock.assert_not_called()
+        dl_track.assert_not_awaited()
+        mux_tracks.assert_not_awaited()
 
 
 class TestDownloadsAllowed(unittest.TestCase):

@@ -16,6 +16,7 @@ from miku import state as shared
 from miku.core.config import downloads_allowed
 from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit
+from miku.core.url_signing import verify_download_ticket
 from miku.dash.common import (
     _DOWNLOAD_CANCELLED,
     _FREE_DOWNLOAD_MAX_QN,
@@ -128,6 +129,20 @@ async def proxy_download(vid, idx, qual):
     v_cid = _parse_optional_int(request.args.get("v_cid"))
     a_qn_req = _parse_optional_int(request.args.get("a_qn"))
     a_cid_req = _parse_optional_int(request.args.get("a_cid"))
+    title = request.args.get("title")
+    if not verify_download_ticket(
+        request.args.get("sig"),
+        request.args.get("exp"),
+        vid,
+        idx,
+        qual,
+        mode=mode,
+        v_cid=v_cid,
+        a_qn=a_qn_req,
+        a_cid=a_cid_req,
+        title=title,
+    ):
+        return Response("Forbidden: invalid or expired download ticket", status=403)
 
     max_qn = min(qual, _FREE_DOWNLOAD_MAX_QN) if qual > 0 else _FREE_DOWNLOAD_MAX_QN
     dash_data = await _load_dash_data(vid, idx)
@@ -338,9 +353,7 @@ async def proxy_download(vid, idx, qual):
 
         resp = Response(generate())
         resp.headers["Content-Type"] = out_mime
-        resp.headers["Content-Disposition"] = _build_content_disposition(
-            vid, idx, actual_qn, ext=out_ext, title=request.args.get("title")
-        )
+        resp.headers["Content-Disposition"] = _build_content_disposition(vid, idx, actual_qn, ext=out_ext, title=title)
         resp.headers["X-Accel-Buffering"] = "no"
         response_owns_cleanup = True
         return resp
