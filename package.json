@@ -5,6 +5,8 @@
   "scripts": {
     "build:css": "tailwindcss -i static/themes/modern/css/tailwind-input.css -o static/themes/modern/css/main.css --minify",
     "check:css": "node tools/check-css.js",
+    "build:icons": "uv run python tools/subset_ionicons.py",
+    "check:icons": "uv run python tools/subset_ionicons.py --check",
     "build:i18n": "uv run pybabel extract -F babel.cfg -o locales/messages.pot python templates static/themes/modern/js && uv run python tools/pomerge.py && uv run python tools/po2json.py",
     "check:i18n": "uv run python tools/pomerge.py --check && uv run python tools/po2json.py --check",
     "check:static": "node tools/sync-static.js --check",
@@ -38,6 +40,7 @@
     "@tailwindcss/typography": "^0.5.20",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
+    "ionicons": "4.6.3",
     "prettier": "^3.10.3",
     "tailwindcss": "^4.3.4"
   },
