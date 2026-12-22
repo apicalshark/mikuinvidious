@@ -199,15 +199,23 @@ async def set_lang_api():
     lang = normalize_supported(raw)
     if lang is None:
         return Response("Unsupported language", status=400)
-    redirect_to = request.headers.get("Referer") or "/preferences"
-    if redirect_to:
-        parsed = urlparse(redirect_to)
-        # Prevent open redirect: only allow redirect if netloc is empty or matches request host,
-        # and ensure path starts with a single / (not scheme-relative //)
-        if parsed.netloc and parsed.netloc != request.host:
-            redirect_to = "/preferences"
-        else:
-            path = parsed.path if parsed.path and not parsed.path.startswith(("//", "/\\")) else "/preferences"
+    raw_referer = request.headers.get("Referer") or ""
+    redirect_to = "/preferences"
+    if (
+        raw_referer
+        and not raw_referer[0].isspace()
+        and not raw_referer.startswith("//")
+        and not any(ord(c) < 0x20 or ord(c) == 0x7F for c in raw_referer)
+    ):
+        parsed = urlparse(raw_referer)
+        path = parsed.path
+        if (
+            (not parsed.scheme or parsed.scheme in ("http", "https"))
+            and (not parsed.netloc or parsed.netloc == request.host)
+            and path.startswith("/")
+            and not path.startswith(("//", "/\\"))
+            and "\\" not in path
+        ):
             q = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k != "lang"]
             clean_query = urlencode(q)
             redirect_to = urlunparse(parsed._replace(scheme="", netloc="", path=path, query=clean_query))
