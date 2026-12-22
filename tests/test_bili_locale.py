@@ -535,7 +535,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
             patch.object(media_res, "make_video", return_value=EmptyPbAndXmlVideo()),
-            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, empty_xml])),
+            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, "[]"])),
             patch.object(media_res.appredis, "setex", AsyncMock()),
         ):
             resp_cached = await client.get(url, headers={"Cookie": "bili_locale=en"})
@@ -568,7 +568,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
             patch.object(media_res, "make_video", return_value=IncompletePbVideo()),
-            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, empty_xml])),
+            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, "[]"])),
             patch.object(media_res.appredis, "setex", AsyncMock()),
         ):
             resp_incomplete = await client.get(url, headers={"Cookie": "bili_locale=en"})
@@ -600,7 +600,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         data = await resp.get_json()
         self.assertEqual(data[0]["text"], "Fallback text")
         written_keys = [call.args[0] for call in setex_mock.await_args_list]
-        self.assertIn("miku_danmaku_xml_BV17x411w7KC_0", written_keys)
+        self.assertIn("miku_danmaku_json_BV17x411w7KC_0", written_keys)
         self.assertNotIn("miku_danmaku_json_BV17x411w7KC_0_en", written_keys)
 
         class EmptyPbVideo:
@@ -622,8 +622,39 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             resp2 = await client.get(url, headers={"Cookie": "bili_locale=en"})
         self.assertEqual(resp2.status_code, 200)
         written_keys2 = [call.args[0] for call in setex_empty.await_args_list]
-        self.assertIn("miku_danmaku_xml_BV17x411w7KC_0", written_keys2)
+        self.assertIn("miku_danmaku_json_BV17x411w7KC_0", written_keys2)
         self.assertIn("miku_danmaku_json_BV17x411w7KC_0_en", written_keys2)
+
+        cached_default_json = '[{"text":"Cached Default","mode":"rtl","time":1.5,"style":{}}]'
+        setex_fail_cached = AsyncMock()
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.object(media_res, "make_video", return_value=FailingPbVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, cached_default_json])),
+            patch.object(media_res.appredis, "setex", setex_fail_cached),
+            patch.object(media_res, "parse_danmaku", side_effect=AssertionError("must not parse cached JSON")),
+        ):
+            resp3 = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp3.status_code, 200)
+        self.assertEqual((await resp3.get_json())[0]["text"], "Cached Default")
+        setex_fail_cached.assert_not_awaited()
+
+        setex_empty_cached = AsyncMock()
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.object(media_res, "make_video", return_value=EmptyPbVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, cached_default_json])),
+            patch.object(media_res.appredis, "setex", setex_empty_cached),
+            patch.object(media_res, "parse_danmaku", side_effect=AssertionError("must not parse cached JSON")),
+        ):
+            resp4 = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp4.status_code, 200)
+        self.assertEqual((await resp4.get_json())[0]["text"], "Cached Default")
+        setex_empty_cached.assert_awaited_once_with(
+            "miku_danmaku_json_BV17x411w7KC_0_en",
+            media_res.DANMAKU_CACHE_TTL,
+            cached_default_json,
+        )
 
     async def test_space_page2_singleflight_key_includes_bili_locale(self):
         seen_keys = []
