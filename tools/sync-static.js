@@ -76,7 +76,7 @@ const includeMaps = process.argv.includes("--with-maps");
 let failed = 0;
 
 function withoutMapPointer(content) {
-  return content.replace(/\/\/[#@]\s*sourceMappingURL=\S+\s*$/, "");
+  return content.replace(/\/\/[#@]\s*sourceMappingURL=\S+\s*$/, "").replace(/\s*$/, "\n");
 }
 
 function syncEntry({ pkg, src, dest, map }) {
@@ -124,7 +124,7 @@ function syncEntry({ pkg, src, dest, map }) {
     } else {
       // Strip pointer; drop any map left over from a --with-maps run.
       const content = fs.readFileSync(to, "utf8");
-      const updated = withoutMapPointer(content).replace(/\s*$/, "\n");
+      const updated = withoutMapPointer(content);
       if (updated !== content) fs.writeFileSync(to, updated);
       if (map && fs.existsSync(`${to}.map`)) fs.rmSync(`${to}.map`);
     }
