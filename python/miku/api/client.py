@@ -426,18 +426,6 @@ def refresh_bili_ticket():
 
 
 # ---------------------------------------------------------------------------
-# Auto buvid
-# ---------------------------------------------------------------------------
-
-
-async def _get_buvid():
-    client = await get_bili_client()
-    resp = await client.get(_SPI_URL, headers=HEADERS)
-    data = resp.json().get("data") or {}
-    return data.get("b_3", ""), data.get("b_4", "")
-
-
-# ---------------------------------------------------------------------------
 # Anonymous cookie set (buvid3, buvid4, b_nut, b_lsid, _uuid, buvid_fp)
 # ---------------------------------------------------------------------------
 
@@ -620,10 +608,6 @@ class Api:
 
     def update_params(self, **kwargs) -> Api:
         self.params = kwargs
-        return self
-
-    def update_headers(self, **kwargs) -> Api:
-        self.headers = kwargs
         return self
 
     def _prepare_params(self):

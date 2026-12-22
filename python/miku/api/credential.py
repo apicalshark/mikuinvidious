@@ -95,12 +95,6 @@ class Credential:
     def has_buvid3(self) -> bool:
         return self.buvid3 is not None and self.buvid3 != ""
 
-    def has_buvid4(self) -> bool:
-        return self.buvid4 is not None and self.buvid4 != ""
-
-    def has_dedeuserid(self) -> bool:
-        return self.dedeuserid is not None and self.dedeuserid != ""
-
     def has_ac_time_value(self) -> bool:
         return self.ac_time_value is not None and self.ac_time_value != ""
 
@@ -111,18 +105,6 @@ class Credential:
     def raise_for_no_bili_jct(self):
         if not self.has_bili_jct():
             raise ArgsException("Missing bili_jct parameter")
-
-    def raise_for_no_buvid3(self):
-        if not self.has_buvid3():
-            raise ArgsException("Missing buvid3 parameter")
-
-    def raise_for_no_buvid4(self):
-        if not self.has_buvid4():
-            raise ArgsException("Missing buvid4 parameter")
-
-    def raise_for_no_dedeuserid(self):
-        if not self.has_dedeuserid():
-            raise ArgsException("Missing DedeUserID parameter")
 
     def raise_for_no_ac_time_value(self):
         if not self.has_ac_time_value():
@@ -324,15 +306,6 @@ class Credential:
             if value
         ]
         return f"<Credential cookies: {', '.join(present) or 'none'}>"
-
-
-def _ensure_event_loop():
-    try:
-        return asyncio.get_running_loop()
-    except RuntimeError:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        return loop
 
 
 def sync(coroutine):
