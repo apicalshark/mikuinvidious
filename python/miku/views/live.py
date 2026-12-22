@@ -11,6 +11,7 @@ import miku.media.transformers as transformers
 from miku.api import live, live_area
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
+from miku.core.singleflight import SingleflightGroup
 from miku.media.live_manager import expand_live_url_candidates, normalize_live_cdn_route
 from miku.state import app, appconf, appcred, appredis, cache_get, cache_set, render_template_with_theme
 
@@ -512,7 +513,7 @@ def _extract_live_urls(play_data):
     return flv or flv_hevc, hls_master
 
 
-_live_room_inflight: dict[tuple[int, bool], asyncio.Task] = {}
+_live_room_sf: SingleflightGroup[dict] = SingleflightGroup(cancel_on_empty=False)
 
 
 async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: bool | None = None) -> dict:
@@ -745,15 +746,10 @@ async def live_room_view(room_id):
                 return Response(html, status=200, content_type="text/html", headers={"X-Cache": "HIT"})
 
         inflight_key = (room_id, prefer_hls)
-        task = _live_room_inflight.get(inflight_key)
-        if task is None:
-            task = asyncio.create_task(_build_live_room_data(room_id, cache_key, prefer_hls=prefer_hls))
-            _live_room_inflight[inflight_key] = task
-            task.add_done_callback(lambda _t, _key=inflight_key: _live_room_inflight.pop(_key, None))
-        try:
-            room_data = await asyncio.shield(task)
-        except asyncio.CancelledError:
-            raise
+        room_data = await _live_room_sf.do(
+            inflight_key,
+            lambda: _build_live_room_data(room_id, cache_key, prefer_hls=prefer_hls),
+        )
 
         return await render_template_with_theme(
             "video.html",

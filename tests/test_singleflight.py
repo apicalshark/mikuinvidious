@@ -161,6 +161,41 @@ class TestSingleflightGroup(unittest.IsolatedAsyncioTestCase):
             t.join(timeout=2.0)
         self.assertEqual(other_result, ["other-ok"])
 
+    async def test_hashable_keys_and_cancel_on_empty_false_completes_detached(self):
+        sf = SingleflightGroup(cancel_on_empty=False)
+        started = asyncio.Event()
+        release = asyncio.Event()
+        finished = asyncio.Event()
+        calls = 0
+
+        async def work():
+            nonlocal calls
+            calls += 1
+            started.set()
+            await release.wait()
+            finished.set()
+            return "populated"
+
+        key = (12345, True)
+        waiter = asyncio.create_task(sf.do(key, work))
+        await asyncio.wait_for(started.wait(), timeout=1.0)
+        self.assertTrue(sf.is_in_flight(key))
+        self.assertEqual(sf.in_flight_count, 1)
+
+        waiter.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiter
+
+        self.assertTrue(sf.is_in_flight(key))
+        joiner = asyncio.create_task(sf.do(key, work))
+        release.set()
+        self.assertEqual(await asyncio.wait_for(joiner, timeout=1.0), "populated")
+        await asyncio.wait_for(finished.wait(), timeout=1.0)
+        await asyncio.sleep(0)
+        self.assertEqual(calls, 1)
+        self.assertFalse(sf.is_in_flight(key))
+        self.assertEqual(sf.in_flight_count, 0)
+
 
 class TestBoundedNegativeCache(unittest.TestCase):
     def test_lru_eviction_and_ttl_expiry(self):

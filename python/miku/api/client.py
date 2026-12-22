@@ -37,7 +37,7 @@ from miku.core.fingerprints import (
 from miku.core.fingerprints import (
     get_cdn_headers as build_cdn_headers,
 )
-from miku.services.concurrency import Singleflight
+from miku.core.singleflight import Singleflight
 
 from .credential import Credential
 from .exceptions import NetworkException, ResponseCodeException

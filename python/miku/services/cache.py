@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import functools
 import re
 import time
@@ -14,6 +13,7 @@ import pydantic_core
 from quart import request
 
 from miku.core.config import CACHE_SCHEMA_VERSION, CACHE_STALE_GRACE_SECONDS
+from miku.core.singleflight import Singleflight
 
 
 def safe_json_loads(data: str | bytes, default: Any = None) -> Any:
@@ -115,7 +115,7 @@ class SimpleCache:
 
     def __init__(self, redis_client=None) -> None:
         self._redis = redis_client
-        self._inflight: dict[str, list] = {}
+        self._singleflight: Singleflight[Any] = Singleflight()
 
     def set_redis(self, redis_client) -> None:
         self._redis = redis_client
@@ -127,27 +127,6 @@ class SimpleCache:
         import miku.state as shared
 
         return shared.appredis
-
-    def _settle(self, cache_key: str, fut: asyncio.Future, ok: bool, payload: Any) -> None:
-        """Settle joiners of cache_key iff fut is still the live entry."""
-        entry = self._inflight.get(cache_key)
-        if entry is not None and entry[0] is fut:
-            del self._inflight[cache_key]
-            if entry[1] and not fut.done():
-                if ok:
-                    fut.set_result(payload)
-                else:
-                    fut.set_exception(payload)
-
-    def _join(self, cache_key: str) -> tuple[asyncio.Future, bool]:
-        """Register on the in-flight render for cache_key; returns (future, is_owner)."""
-        entry = self._inflight.get(cache_key)
-        if entry is None:
-            entry = [asyncio.get_running_loop().create_future(), 0]
-            self._inflight[cache_key] = entry
-            return entry[0], True
-        entry[1] += 1
-        return entry[0], False
 
     def cached(self, timeout: int = 300, key_prefix: str = "view/%s"):
         """Decorator to serve cached HTML or render once across concurrent misses."""
@@ -164,31 +143,16 @@ class SimpleCache:
                 except Exception:
                     pass
 
-                fut, owner = self._join(cache_key)
-                if not owner:
-                    try:
-                        return await asyncio.shield(fut)
-                    except asyncio.CancelledError:
-                        cur = self._inflight.get(cache_key)
-                        if cur is not None and cur[0] is fut and cur[1] > 0:
-                            cur[1] -= 1
-                        raise
-
-                try:
+                async def _render():
                     response = await f(*args, **kwargs)
                     if isinstance(response, str):
                         try:
                             await self.redis.setex(cache_key, timeout, response)
                         except Exception:
                             pass
-                    self._settle(cache_key, fut, True, response)
                     return response
-                except asyncio.CancelledError:
-                    self._settle(cache_key, fut, False, RuntimeError("cached render cancelled"))
-                    raise
-                except Exception as exc:
-                    self._settle(cache_key, fut, False, exc)
-                    raise
+
+                return await self._singleflight.execute(cache_key, _render)
 
             return decorated_function
 

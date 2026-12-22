@@ -334,7 +334,7 @@ async def bangumi_play(ep_id):
 # scrapes, so results are cached by season, theme and locale and concurrent
 # misses for the same variant share one in-flight build (singleflight).
 NYAA_CACHE_TTL = 3600
-_nyaa_inflight: dict[str, asyncio.Task] = {}
+_nyaa_sf: SingleflightGroup[tuple[dict, bool]] = SingleflightGroup(cancel_on_empty=False)
 
 
 def _empty_nyaa_payload() -> dict:
@@ -357,14 +357,8 @@ async def bangumi_nyaa_api(ssid):
     if isinstance(cached, dict) and "sidebar_html" in cached and "ep_torrents" in cached:
         return jsonify({"sidebar_html": cached["sidebar_html"], "ep_torrents": cached["ep_torrents"]})
 
-    task = _nyaa_inflight.get(cache_key)
-    if task is None:
-        task = asyncio.create_task(_build_nyaa_payload(ssid, cache_key))
-        _nyaa_inflight[cache_key] = task
-        task.add_done_callback(lambda _t, _key=cache_key: _nyaa_inflight.pop(_key, None))
     try:
-        # Shielded: a disconnecting caller must not cancel the shared build.
-        payload, _cacheable = await asyncio.shield(task)
+        payload, _cacheable = await _nyaa_sf.do(cache_key, lambda: _build_nyaa_payload(ssid, cache_key))
     except asyncio.CancelledError:
         raise
     except Exception as e:

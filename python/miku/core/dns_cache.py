@@ -23,6 +23,8 @@ import socket
 import time
 from urllib.parse import urlparse
 
+from miku.core.singleflight import Singleflight
+
 DNS_CACHE_TTL = 120.0
 # How far past the TTL a stale answer may be served while it revalidates.
 # Only allowlisted Bilibili CDN domains reach this cache, so staleness is a
@@ -31,12 +33,8 @@ DNS_STALE_GRACE = 300.0
 ALLOWED_HTTP_SCHEMES = frozenset({"http", "https"})
 
 _cache: dict[str, tuple[float, list]] = {}
-# hostname -> [future, waiter_count]; the future is settled only when someone
-# waits on it, so unobserved failures never log "exception was never retrieved".
-_inflight: dict[str, list] = {}
-# hostname -> background revalidation task (one per host at a time).
+_dns_sf: Singleflight[list] = Singleflight()
 _refreshing: dict[str, asyncio.Task] = {}
-_lock = asyncio.Lock()
 
 
 def is_public_ip(ip: str | ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -90,21 +88,6 @@ def is_allowed_url_host(
     return None
 
 
-def _settle(hostname: str, fut: asyncio.Future, ok: bool, payload) -> None:
-    """Settle joiners of *hostname* iff *fut* is still the live entry.
-
-    Synchronous so it also runs safely under cancellation.
-    """
-    entry = _inflight.get(hostname)
-    if entry is not None and entry[0] is fut:
-        del _inflight[hostname]
-        if entry[1] and not fut.done():
-            if ok:
-                fut.set_result(payload)
-            else:
-                fut.set_exception(payload)
-
-
 async def resolve_host(hostname: str):
     """Return ``getaddrinfo`` results for *hostname*.
 
@@ -151,51 +134,22 @@ async def _refresh(hostname: str) -> None:
 
 async def _lookup(hostname: str):
     """Resolve *hostname* now, coalescing concurrent callers behind one lookup."""
-    async with _lock:
+
+    def _fresh_hit() -> tuple[bool, list | None]:
         hit = _cache.get(hostname)
         if hit is not None and time.monotonic() - hit[0] < DNS_CACHE_TTL:
-            return hit[1]
-        entry = _inflight.get(hostname)
-        if entry is None:
-            fut = asyncio.get_running_loop().create_future()
-            _inflight[hostname] = [fut, 0]
-            owner = True
-        else:
-            entry[1] += 1
-            fut = entry[0]
-            owner = False
+            return True, hit[1]
+        return False, None
 
-    if not owner:
-        # Shield: a cancelled joiner must not cancel the shared future for
-        # the remaining joiners (Task.cancel propagates to the awaited fut).
-        try:
-            return await asyncio.shield(fut)
-        except BaseException:
-            # No longer waiting: stop counting so a later failure doesn't
-            # set an exception nobody observes. Best-effort — the entry may
-            # already be settled and popped.
-            entry = _inflight.get(hostname)
-            if entry is not None and entry[0] is fut and entry[1] > 0:
-                entry[1] -= 1
-            raise
+    def _store(infos: list) -> None:
+        _cache[hostname] = (time.monotonic(), infos)
 
-    try:
-        infos = await asyncio.to_thread(socket.getaddrinfo, hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
-    except asyncio.CancelledError:
-        # A disconnected client cancels the owner: settle joiners with a
-        # retryable error (their guards treat it as a failed lookup) instead
-        # of leaving them blocked on a dead future forever.
-        _settle(hostname, fut, False, RuntimeError("dns lookup cancelled"))
-        raise
-    except BaseException as e:
-        _settle(hostname, fut, False, e)
-        raise
-    else:
-        entry = _inflight.get(hostname)
-        if entry is not None and entry[0] is fut:
-            _cache[hostname] = (time.monotonic(), infos)
-        _settle(hostname, fut, True, infos)
-        return infos
+    return await _dns_sf.execute(
+        hostname,
+        lambda: asyncio.to_thread(socket.getaddrinfo, hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM),
+        precheck=_fresh_hit,
+        on_result=_store,
+    )
 
 
 async def is_safe_public_url(
@@ -233,8 +187,4 @@ def clear_cache() -> None:
     for task in list(_refreshing.values()):
         task.cancel()
     _refreshing.clear()
-    entries = list(_inflight.items())
-    _inflight.clear()
-    for hostname, (fut, waiters) in entries:
-        if waiters and not fut.done():
-            fut.set_exception(RuntimeError(f"dns cache cleared for {hostname!r}"))
+    _dns_sf.clear()

@@ -627,7 +627,7 @@ class DnsStaleWhileRevalidateTests(unittest.IsolatedAsyncioTestCase):
                 await owner
             with self.assertRaises(RuntimeError):
                 await asyncio.wait_for(joiner, 1)
-            self.assertNotIn(self.HOST, dns_cache._inflight)
+            self.assertFalse(dns_cache._dns_sf.is_in_flight(self.HOST))
             thread_release.set()
 
     async def test_clear_cache_settles_pending_inflight_waiters(self):
@@ -651,7 +651,7 @@ class DnsStaleWhileRevalidateTests(unittest.IsolatedAsyncioTestCase):
             dns_cache.clear_cache()
             with self.assertRaises(RuntimeError):
                 await asyncio.wait_for(joiner, 1)
-            self.assertEqual(dns_cache._inflight, {})
+            self.assertEqual(dns_cache._dns_sf.in_flight_count, 0)
             thread_release.set()
             await owner
 
