@@ -1235,6 +1235,32 @@ msgstr "件のリソース"
 msgid "No related resources found on Nyaa"
 msgstr "Nyaaに関連リソースが見つかりません"
 
+#: templates/themes/modern/base.html:164
+msgid "Skip to main content"
+msgstr "メインコンテンツへスキップ"
+
+#: templates/themes/modern/base.html:175
+msgid "Mobile navigation"
+msgstr "モバイルナビゲーション"
+
+#: templates/themes/modern/base.html:238
+msgid "Primary navigation"
+msgstr "メインナビゲーション"
+
+#: templates/themes/modern/home.html:5
+msgid "Home"
+msgstr "ホーム"
+
+#: templates/themes/modern/search.html:11
+#: templates/themes/modern/search_article.html:9
+#: templates/themes/modern/search_user.html:9
+msgid "Search results"
+msgstr "検索結果"
+
+#: templates/themes/modern/components/m3_components.html:187
+msgid "Pagination"
+msgstr "ページネーション"
+
 #~ msgid "Personalization settings"
 #~ msgstr "個人設定"
 

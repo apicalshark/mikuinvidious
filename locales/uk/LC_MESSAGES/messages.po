@@ -1276,6 +1276,32 @@ msgstr "ресурсів"
 msgid "No related resources found on Nyaa"
 msgstr "На Nyaa не знайдено пов’язаних ресурсів"
 
+#: templates/themes/modern/base.html:164
+msgid "Skip to main content"
+msgstr "Перейти до основного вмісту"
+
+#: templates/themes/modern/base.html:175
+msgid "Mobile navigation"
+msgstr "Мобільна навігація"
+
+#: templates/themes/modern/base.html:238
+msgid "Primary navigation"
+msgstr "Основна навігація"
+
+#: templates/themes/modern/home.html:5
+msgid "Home"
+msgstr "Головна"
+
+#: templates/themes/modern/search.html:11
+#: templates/themes/modern/search_article.html:9
+#: templates/themes/modern/search_user.html:9
+msgid "Search results"
+msgstr "Результати пошуку"
+
+#: templates/themes/modern/components/m3_components.html:187
+msgid "Pagination"
+msgstr "Нумерація сторінок"
+
 #~ msgid "No articles yet"
 #~ msgstr "Статей поки немає"
 

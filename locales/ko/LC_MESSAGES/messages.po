@@ -1237,6 +1237,32 @@ msgstr "리소스"
 msgid "No related resources found on Nyaa"
 msgstr "Nyaa에서 관련 리소스를 찾을 수 없습니다"
 
+#: templates/themes/modern/base.html:164
+msgid "Skip to main content"
+msgstr "본문으로 건너뛰기"
+
+#: templates/themes/modern/base.html:175
+msgid "Mobile navigation"
+msgstr "모바일 탐색"
+
+#: templates/themes/modern/base.html:238
+msgid "Primary navigation"
+msgstr "기본 탐색"
+
+#: templates/themes/modern/home.html:5
+msgid "Home"
+msgstr "홈"
+
+#: templates/themes/modern/search.html:11
+#: templates/themes/modern/search_article.html:9
+#: templates/themes/modern/search_user.html:9
+msgid "Search results"
+msgstr "검색 결과"
+
+#: templates/themes/modern/components/m3_components.html:187
+msgid "Pagination"
+msgstr "페이지네이션"
+
 #~ msgid "No articles yet"
 #~ msgstr "아직 기사가 없습니다"
 

@@ -8,11 +8,12 @@
             <div class="overflow-x-auto rounded-xl">
                 {# djlint:off H022 #}
                 <table id="jslicense-labels1" class="w-full text-left text-sm">
+                    <caption class="sr-only">{{ _("JavaScript license information") }}</caption>
                     <thead class="bg-surface-variant/20 text-on-surface font-bold">
                         <tr>
-                            <th class="p-4">{{ _("Script file") }}</th>
-                            <th class="p-4">{{ _("License") }}</th>
-                            <th class="p-4">{{ _("Source code") }}</th>
+                            <th scope="col" class="p-4">{{ _("Script file") }}</th>
+                            <th scope="col" class="p-4">{{ _("License") }}</th>
+                            <th scope="col" class="p-4">{{ _("Source code") }}</th>
                         </tr>
                     </thead>
                     <tbody class="bg-surface dark:bg-surface-variant/10 text-on-surface-variant">

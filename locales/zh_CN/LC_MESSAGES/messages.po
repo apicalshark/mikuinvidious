@@ -1235,6 +1235,32 @@ msgstr "个资源"
 msgid "No related resources found on Nyaa"
 msgstr "未在 Nyaa 找到相关资源"
 
+#: templates/themes/modern/base.html:164
+msgid "Skip to main content"
+msgstr "跳转到主要内容"
+
+#: templates/themes/modern/base.html:175
+msgid "Mobile navigation"
+msgstr "移动端导航"
+
+#: templates/themes/modern/base.html:238
+msgid "Primary navigation"
+msgstr "主导航"
+
+#: templates/themes/modern/home.html:5
+msgid "Home"
+msgstr "首页"
+
+#: templates/themes/modern/search.html:11
+#: templates/themes/modern/search_article.html:9
+#: templates/themes/modern/search_user.html:9
+msgid "Search results"
+msgstr "搜索结果"
+
+#: templates/themes/modern/components/m3_components.html:187
+msgid "Pagination"
+msgstr "分页"
+
 #~ msgid "Personalization settings"
 #~ msgstr "个性化设置"
 

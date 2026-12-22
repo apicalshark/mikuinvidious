@@ -202,10 +202,10 @@
                         {% include "themes/modern/components/meta_part.html" %}
                     {% else %}
                         <div class="bg-surface-container-low text-on-surface rounded-3xl p-5 md:p-6 shadow-xs">
-                            <h3 class="text-lg font-bold mb-4 text-on-surface flex items-center gap-2">
+                            <h2 class="text-lg font-bold mb-4 text-on-surface flex items-center gap-2">
                                 <i class="icon ion-ios-chatbubbles"></i>
                                 {{ _("Comments") }} ({{ vcomments['page']['count'] }})
-                            </h3>
+                            </h2>
 
                             <div class="space-y-6">
                                 {% if vcomments["replies"] %}
@@ -265,10 +265,10 @@
                     <!-- Header: shrink-0 added so it doesn't collapse -->
                     <div class="shrink-0 p-3 border-b border-primary/30 flex items-center justify-between bg-surface dark:bg-black/10"
                          title="{{ _('Live chat') }}">
-                        <h3 class="font-bold text-on-surface flex items-center gap-2 uppercase text-base tracking-wider">
+                        <h2 class="font-bold text-on-surface flex items-center gap-2 uppercase text-base tracking-wider">
                             <i class="icon ion-md-chatbubbles text-primary"></i>
                             {{ _("Live chat") }}
-                        </h3>
+                        </h2>
                         <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
                     </div>
                     <!-- Messages Area: break-words break-all added -->
@@ -320,7 +320,7 @@
                              {% if has_season %}id="playlist-panel-parts" role="tabpanel" aria-labelledby="playlist-tab-parts"{% endif %}>
                             <div class="flex items-center justify-between mb-3">
                                 {% if not has_season %}
-                                    <h3 class="font-bold text-on-surface">{{ _("Episodes") }} ({{ vset|length }})</h3>
+                                    <h2 class="text-lg font-bold text-on-surface">{{ _("Episodes") }} ({{ vset|length }})</h2>
                                 {% else %}
                                     <span class="text-xs font-medium text-on-surface-variant">{{ _("Episodes") }} ({{ vset|length }})</span>
                                 {% endif %}
@@ -362,10 +362,10 @@
                              {% if has_parts %}id="playlist-panel-collection" role="tabpanel" aria-labelledby="playlist-tab-collection" class="hidden"{% endif %}>
                             <div class="flex items-center justify-between gap-2 mb-3">
                                 {% if not has_parts %}
-                                    <h3 class="font-bold text-on-surface truncate"
+                                    <h2 class="text-lg font-bold text-on-surface truncate"
                                         title="{{ season['title'] }}">
                                         {{ season['title'] or _("Collection") }} ({{ season['ep_count'] }})
-                                    </h3>
+                                    </h2>
                                 {% else %}
                                     <span class="text-xs font-medium text-on-surface-variant truncate"
                                           title="{{ season['title'] }}">
@@ -421,10 +421,10 @@
 
             <!-- Recommendations -->
             <div class="bg-surface-container-low text-on-surface rounded-3xl p-4 md:p-5 shadow-xs">
-                <h3 class="font-bold text-on-surface mb-4 flex items-center gap-2">
+                <h2 class="text-lg font-bold text-on-surface mb-4 flex items-center gap-2">
                     <i class="icon ion-md-flame text-primary"></i>
                     {{ _("Recommended") }}
-                </h3>
+                </h2>
                 <div class="space-y-3">
                     {% for rv in vrelated %}
                         {% set rv_link = '/bangumi/play/' + rv['bvid'] if rv['bvid'].startswith('ep') else ('/video/' + rv['bvid'] + ('?listen=1' if is_audio else '')) %}

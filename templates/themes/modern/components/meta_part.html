@@ -3,10 +3,10 @@
     <div class="bg-surface dark:bg-background rounded-2xl p-4 md:p-6 shadow-xs mb-6">
         {% set active_mode = vcomments.get('mode', 3) %}
         <div class="flex items-center justify-between gap-4 mb-4">
-            <h3 class="text-lg font-bold text-on-surface flex items-center gap-2">
+            <h2 class="text-lg font-bold text-on-surface flex items-center gap-2">
                 <i class="icon ion-ios-chatbubbles"></i>
                 {{ _("Comments") }} ({{ vcomments['page']['count'] }})
-            </h3>
+            </h2>
             <div class="flex items-center gap-2 text-xs font-medium"
                  id="comments-sort-bar"
                  data-vid="{{ comment_vid|default(vid) }}"
