@@ -1288,6 +1288,8 @@ const ctx = {{
   VodBufferController: class {{ start() {{}} stop() {{}} }},
   DANMAKU_STORAGE_KEY: "miku_player_danmaku",
   playerStorageGet: () => null,
+  getInitialStartTime: () => null,
+  scheduleInitialSeek: () => {{}},
   setupVodQuality: () => {{}},
   setupAutoNext: () => {{}},
   setupMediaSession: () => {{}},
