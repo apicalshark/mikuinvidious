@@ -133,9 +133,18 @@ _PROGRESSIVE_MIRROR_HOSTS = (
     "upos-sz-mirror08h.bilivideo.com",
     "upos-sz-mirrorali.bilivideo.com",
     "upos-sz-mirrorcos.bilivideo.com",
-    "upos-sz-mirrorhw.bilivideo.com",
     "upos-sz-mirrorbos.bilivideo.com",
 )
+
+_PROGRESSIVE_FAILOVER_STATUSES = frozenset((301, 302, 303, 307, 308, 403, 412, 514))
+
+
+def _is_acceptable_progressive_status(status_code: int, req_headers: dict | None) -> bool:
+    if status_code in (200, 206):
+        return True
+    if status_code == 304 and req_headers:
+        return any(k.lower() in ("if-modified-since", "if-none-match") and v for k, v in req_headers.items())
+    return False
 
 
 def _synthesize_progressive_mirrors(url: str) -> list[str]:
@@ -178,7 +187,7 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
             with pinned_dns_context(bak_host, bak_ips):
                 conn, rh = await _establish_cdn_connection(bak_url, headers, proxy_url)
             if conn is not None:
-                if rh.status_code not in [403, 404, 412, 514] and rh.status_code < 500:
+                if _is_acceptable_progressive_status(rh.status_code, headers):
                     return conn, rh
                 await conn.close()
     if primary_url:
@@ -191,7 +200,7 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
             with pinned_dns_context(mirror_host, mirror_ips):
                 conn, rh = await _cdn_handshake(mirror_url, headers, proxy_url, f"progressive mirror qn={vqn}")
             if conn is not None:
-                if rh.status_code not in [403, 404, 412, 514] and rh.status_code < 500:
+                if _is_acceptable_progressive_status(rh.status_code, headers):
                     return conn, rh
                 await conn.close()
     return None, None
@@ -1572,8 +1581,13 @@ async def proxy_main(subpath):
         apply_cdn_cred_headers(headers, shared.appcred, ticket)
 
         # Forward headers from client
+        forward_headers = (
+            ("range", "if-range", "x-playback-session-id")
+            if is_live
+            else ("range", "if-range", "x-playback-session-id", "if-modified-since", "if-none-match")
+        )
         for k, v in request.headers.items():
-            if k.lower() in ["range", "if-range", "x-playback-session-id"]:
+            if k.lower() in forward_headers:
                 headers[k.lower()] = v
 
         is_hls_live = is_live and (_is_live_hls_url(url) or request.args.get("format") == "hls")
@@ -1698,8 +1712,8 @@ async def proxy_main(subpath):
                         return Response("Upstream error", status=502)
                     print(f"[Proxy] Retry status: {resp_headers.status_code}")
 
-                # If still 403 after retry, try backup URL, mirrors, then lower qualities
-                if resp_headers.status_code in [403, 412, 514] and not is_live:
+                # If still 403/412/514 after retry or redirected on VOD, try backup URL, mirrors, then lower qualities
+                if resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES and not is_live:
                     await conn.close()
 
                     async def try_url(target_url: str, label: str) -> tuple:
@@ -1715,7 +1729,7 @@ async def proxy_main(subpath):
                             await c.connect()
                             await c.send_request()
                             rh = await c.read_response_headers()
-                            if rh.status_code not in [403, 404, 412, 514] and rh.status_code < 500:
+                            if _is_acceptable_progressive_status(rh.status_code, headers):
                                 print(f"[Proxy] {label} succeeded ({rh.status_code})")
                                 return c, rh
                             await c.close()
@@ -1740,7 +1754,7 @@ async def proxy_main(subpath):
                             await appredis.delete(bak_key)
 
                     # 1b) Try synthesized .bilivideo.{com,cn} mirrors before lowering quality
-                    if resp_headers.status_code in [403, 412, 514]:
+                    if resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES:
                         for mirror_url in _synthesize_progressive_mirrors(url):
                             if mirror_url == bak_url:
                                 continue
@@ -1750,7 +1764,7 @@ async def proxy_main(subpath):
                                 break
 
                     # 2) If backup and mirrors also failed, try lower quality URLs from Redis
-                    if resp_headers.status_code in [403, 412, 514]:
+                    if resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES:
                         print("[Proxy] Backup also failed, trying lower qualities...")
                         QUALITY_ORDER = [64, 32, 16]
                         try:
@@ -1782,7 +1796,9 @@ async def proxy_main(subpath):
                                     break
                         if not fallback_url:
                             print(f"[Proxy] All quality fallbacks failed for {vid}_{vidx}")
-                            return Response("Upstream returned 403 and no fallback available", status=502)
+                            return Response(
+                                f"Upstream returned {resp_headers.status_code} and no fallback available", status=502
+                            )
 
                 if is_hls_live:
                     if resp_headers.status_code in (301, 302, 303, 307, 308):
