@@ -82,6 +82,76 @@
     return [L, C, H];
   }
 
+  function linearToSrgb(c) {
+    const clamped = Math.max(0, Math.min(1, c));
+    return clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+  }
+
+  function oklchToRgb(L, C, H) {
+    const hRad = (H * Math.PI) / 180;
+    const a = C * Math.cos(hRad);
+    const b = C * Math.sin(hRad);
+
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+
+    const lr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const lb = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+
+    return [linearToSrgb(lr), linearToSrgb(lg), linearToSrgb(lb)];
+  }
+
+  function relativeLuminance(r, g, b) {
+    return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+  }
+
+  function contrastRatio(rgb1, rgb2) {
+    const l1 = relativeLuminance(rgb1[0], rgb1[1], rgb1[2]);
+    const l2 = relativeLuminance(rgb2[0], rgb2[1], rgb2[2]);
+    const lighter = Math.max(l1, l2);
+    const darker = Math.min(l1, l2);
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
+  function getContrastingInk(bgRgb, minRatio = 4.5) {
+    const whiteRgb = [1, 1, 1];
+    const darkRgb = hexToRgb("#1a1a1a");
+    const whiteRatio = contrastRatio(bgRgb, whiteRgb);
+    if (whiteRatio >= minRatio) return "#ffffff";
+    const darkRatio = contrastRatio(bgRgb, darkRgb);
+    return darkRatio >= whiteRatio ? "#1a1a1a" : "#ffffff";
+  }
+
+  function clampLightPrimary(startL, C, H, surfaceHighRgb, minRatio = 4.5) {
+    const whiteRgb = [1, 1, 1];
+    const targetRatio = minRatio + 0.05;
+    const roundedC = Number(C.toFixed(3));
+    const roundedH = Math.round(H);
+    let targetL = Number(startL.toFixed(3));
+    let rgb = oklchToRgb(targetL, roundedC, roundedH);
+
+    while (
+      targetL > 0.15 &&
+      (contrastRatio(rgb, whiteRgb) < targetRatio ||
+        contrastRatio(rgb, surfaceHighRgb) < targetRatio)
+    ) {
+      targetL = Number(Math.max(0.15, targetL - 0.005).toFixed(3));
+      rgb = oklchToRgb(targetL, roundedC, roundedH);
+    }
+
+    return {
+      L: targetL,
+      rgb,
+      css: `oklch(${targetL.toFixed(3)} ${roundedC.toFixed(3)} ${roundedH})`,
+    };
+  }
+
   function hexToOklch(hex) {
     try {
       const [r, g, b] = hexToRgb(hex);
@@ -128,10 +198,14 @@
           "--player-on-primary": "#000000",
         };
       } else {
+        const [sakL, sakC, sakH] = hexToOklch("#a85383");
+        const sakuraSurfaceHighRgb = oklchToRgb(0.96, 0.009, 350);
+        const clampedSakura = clampLightPrimary(sakL, sakC, sakH, sakuraSurfaceHighRgb, 4.5);
+        const sakuraOnPrimary = getContrastingInk(clampedSakura.rgb, 4.5);
         return {
           "--theme-primary": "#a85383",
-          "--md-sys-color-primary": "#a85383",
-          "--md-sys-color-on-primary": "white",
+          "--md-sys-color-primary": clampedSakura.css,
+          "--md-sys-color-on-primary": sakuraOnPrimary,
           "--md-sys-color-primary-container": "color-mix(in srgb, #a85383, white 65%)",
           "--md-sys-color-on-primary-container": "color-mix(in srgb, #a85383, black 80%)",
           "--md-sys-color-secondary": "color-mix(in srgb, #a85383, #605D62 30%)",
@@ -203,16 +277,18 @@
         "--player-on-primary": playerOnPrimary,
       };
     } else {
-      const targetL = Math.min(L, 0.61);
-      const balancedPrimary = `oklch(${targetL.toFixed(2)} ${c.toFixed(3)} ${h})`;
       const cLow = Math.max(0.003, Math.min(0.005, c * 0.025));
       const cMid = Math.max(0.005, Math.min(0.008, c * 0.04));
       const cHigh = Math.max(0.007, Math.min(0.012, c * 0.06));
       const cHighest = Math.max(0.01, Math.min(0.016, c * 0.08));
+      const surfaceHighRgb = oklchToRgb(0.96, cHigh, h);
+      const clampedPrimary = clampLightPrimary(Math.min(L, 0.61), c, h, surfaceHighRgb, 4.5);
+      const balancedPrimary = clampedPrimary.css;
+      const onPrimary = getContrastingInk(clampedPrimary.rgb, 4.5);
       return {
         "--theme-primary": hex,
         "--md-sys-color-primary": balancedPrimary,
-        "--md-sys-color-on-primary": "#ffffff",
+        "--md-sys-color-on-primary": onPrimary,
         "--md-sys-color-primary-container": `oklch(0.92 ${(c * 0.4).toFixed(3)} ${h})`,
         "--md-sys-color-on-primary-container": `oklch(0.20 ${(c * 0.6).toFixed(3)} ${h})`,
         "--md-sys-color-secondary": `oklch(0.55 ${(c * 0.4).toFixed(3)} ${h})`,
@@ -302,7 +378,12 @@
     isDefault,
     isSakura,
     computeTokens,
+    hexToRgb,
     hexToOklch,
+    oklchToRgb,
+    relativeLuminance,
+    contrastRatio,
+    getContrastingInk,
     getStoredSeed,
     applyTokens,
     setSeedColor,

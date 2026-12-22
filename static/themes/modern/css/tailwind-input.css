@@ -471,33 +471,41 @@
   .bili-lv-0,
   .bili-lv-1 {
     background-color: #bfbfbf;
+    color: #1a1a1a;
   }
 
   .bili-lv-2 {
     background-color: #95ddb2;
+    color: #1a1a1a;
   }
 
   .bili-lv-3 {
     background-color: #92d1e5;
+    color: #1a1a1a;
   }
 
   .bili-lv-4 {
     background-color: #ffb37c;
+    color: #1a1a1a;
   }
 
   .bili-lv-5 {
-    background-color: #ff6c00;
+    background-color: #c2410c;
   }
 
   .bili-lv-6 {
-    background-color: #ff0000;
+    background-color: #d40000;
   }
 
   .bili-lv-senior {
-    background: linear-gradient(90deg, #ff6b00 0%, #ff0000 100%);
+    background: linear-gradient(90deg, #c2410c 0%, #d40000 100%);
   }
 
   .bili-vip-name {
+    color: #bd1e59;
+  }
+
+  .dark .bili-vip-name {
     color: var(--color-sakura, #fb7299);
   }
 

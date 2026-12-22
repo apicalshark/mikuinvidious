@@ -18,7 +18,7 @@
         <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 p-4 bg-surface-container rounded-3xl">
             {% for f in filter_meta %}
                 <div class="flex flex-col gap-1.5 relative">
-                    <label class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant/40">{{ f['title'] }}</label>
+                    <label class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant">{{ f['title'] }}</label>
                     <select data-key="{{ f['key'] }}"
                             class="bangumi-filter w-full bg-surface-variant/30 dark:bg-black/40 hover:bg-surface-variant/50 rounded-xl text-xs font-bold text-on-surface dark:text-white py-2.5 px-3 transition-colors cursor-pointer outline-hidden focus:ring-2 focus:ring-primary/40 appearance-none">
                         {% for opt in f['list'] %}
@@ -29,7 +29,7 @@
                             </option>
                         {% endfor %}
                     </select>
-                    <div class="absolute bottom-3 right-3 pointer-events-none text-on-surface-variant/40">
+                    <div class="absolute bottom-3 right-3 pointer-events-none text-on-surface-variant">
                         <i class="icon ion-ios-arrow-down text-sm"></i>
                     </div>
                 </div>
@@ -37,7 +37,7 @@
 
             <!-- Sort Filter -->
             <div class="flex flex-col gap-1.5 relative">
-                <label class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant/40">{{ _("Sort") }}</label>
+                <label class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant">{{ _("Sort") }}</label>
                 <select data-key="order"
                         class="bangumi-filter w-full bg-surface-variant/30 dark:bg-black/40 hover:bg-surface-variant/50 rounded-xl text-xs font-bold text-on-surface dark:text-white py-2.5 px-3 transition-colors cursor-pointer outline-hidden focus:ring-2 focus:ring-primary/40 appearance-none">
                     {% for o in order_meta %}
@@ -48,7 +48,7 @@
                         </option>
                     {% endfor %}
                 </select>
-                <div class="absolute bottom-3 right-3 pointer-events-none text-on-surface-variant/40">
+                <div class="absolute bottom-3 right-3 pointer-events-none text-on-surface-variant">
                     <i class="icon ion-ios-arrow-down text-sm"></i>
                 </div>
             </div>
@@ -85,7 +85,7 @@
                             <i class="icon ion-ios-star text-[10px]"></i>
                             <span>{{ b['score'] or '?.?' }}</span>
                         </div>
-                        <span class="text-on-surface-variant/40">{{ b['index_show'] }}</span>
+                        <span class="text-on-surface-variant">{{ b['index_show'] }}</span>
                     </div>
                 </div>
             </div>
