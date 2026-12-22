@@ -1652,6 +1652,129 @@ function showAutoplayOverlay(video) {
   };
 }
 
+function buildWatchHistoryPayload(video, completedOverride) {
+  if (window.is_live || !window.current_vid || !video) return null;
+  const meta = window.video_meta || {};
+  const vid = String(window.current_vid);
+  const idx = Number.isFinite(Number(window.idx)) ? Math.max(0, Math.floor(Number(window.idx))) : 0;
+  const duration =
+    Number.isFinite(video.duration) && video.duration > 0
+      ? video.duration
+      : Number(meta.duration) || 0;
+  const position =
+    Number.isFinite(video.currentTime) && video.currentTime >= 0 ? video.currentTime : 0;
+  const completed = Boolean(completedOverride) || Boolean(video.ended);
+  if (!completed && position < 1 && duration <= 0) return null;
+  return {
+    vid,
+    idx,
+    title: meta.title || document.title.replace(/\s*-\s*MikuInvidious\s*$/, "") || vid,
+    author: meta.author || "",
+    authorId: meta.authorId || "",
+    authorAvatar: meta.authorAvatar || "",
+    thumbnail: meta.thumbnail || "",
+    partTitle: meta.partTitle || "",
+    duration,
+    position: completed && duration > 0 ? duration : position,
+    completed,
+    isLive: false,
+  };
+}
+
+function saveWatchProgress(video, completedOverride) {
+  const H = window.MikuWatchHistory;
+  if (!H || window.is_live) return;
+  const payload = buildWatchHistoryPayload(video, completedOverride);
+  if (!payload) return;
+  H.saveProgress(payload).catch(() => {});
+}
+
+function setupWatchHistoryAndResume(video) {
+  if (typeof window._mikuHistoryCleanup === "function") {
+    window._mikuHistoryCleanup();
+    window._mikuHistoryCleanup = null;
+  }
+  const H = window.MikuWatchHistory;
+  if (window.is_live || !H || !window.current_vid || !video) return;
+
+  const flushProgress = () => saveWatchProgress(video, false);
+  let onResumeMeta = null;
+  window.addEventListener("pagehide", flushProgress);
+  window.addEventListener("beforeunload", flushProgress);
+  window._mikuHistoryCleanup = () => {
+    window.removeEventListener("pagehide", flushProgress);
+    window.removeEventListener("beforeunload", flushProgress);
+    if (onResumeMeta) {
+      video.removeEventListener("loadedmetadata", onResumeMeta);
+      onResumeMeta = null;
+    }
+  };
+
+  H.purgeExpired().catch(() => {});
+
+  if (!H.isAutoResumeEnabled() || H.hasExplicitTimestamp()) return;
+
+  const vid = String(window.current_vid);
+  const idx = Number.isFinite(Number(window.idx)) ? Math.max(0, Math.floor(Number(window.idx))) : 0;
+
+  H.getEntry(vid, idx)
+    .then((entry) => {
+      const initialDur =
+        Number.isFinite(video.duration) && video.duration > 0
+          ? video.duration
+          : Number(window.video_meta?.duration) || 0;
+      if (!H.shouldResume(entry, initialDur)) return;
+
+      let applied = false;
+      const applyResume = () => {
+        if (applied) return;
+        const actualDur =
+          Number.isFinite(video.duration) && video.duration > 0 ? video.duration : initialDur;
+        if (!H.shouldResume(entry, actualDur)) return;
+        applied = true;
+        try {
+          video.currentTime = entry.position;
+        } catch {
+          return;
+        }
+        window.MikuPlayerUI?.showResumeToast(entry.position, () => {
+          try {
+            video.currentTime = 0;
+          } catch {
+            /* ignore */
+          }
+          const meta = window.video_meta || {};
+          H.saveProgress({
+            vid,
+            idx,
+            title: meta.title || entry.title,
+            author: meta.author || entry.author,
+            authorId: meta.authorId || entry.authorId,
+            authorAvatar: meta.authorAvatar || entry.authorAvatar,
+            thumbnail: meta.thumbnail || entry.thumbnail,
+            partTitle: meta.partTitle || entry.partTitle,
+            duration: actualDur,
+            position: 0,
+            completed: false,
+            isLive: false,
+          }).catch(() => {});
+        });
+      };
+
+      if (video.readyState >= 1) {
+        applyResume();
+      } else {
+        onResumeMeta = () => {
+          video.removeEventListener("loadedmetadata", onResumeMeta);
+          onResumeMeta = null;
+          applyResume();
+        };
+        video.addEventListener("loadedmetadata", onResumeMeta);
+      }
+    })
+    .catch(() => {});
+}
+
 async function initMikuPlayer() {
   const video = document.getElementById("player");
   const danmakuContainer = document.getElementById("danmaku-container");
@@ -1699,7 +1822,12 @@ async function initMikuPlayer() {
     window.MikuPlayerUI.mount(controller, video, {
       isLive: Boolean(window.is_live),
       isAudio: Boolean(window.is_audio),
+      onSaveProgress: (completed) => saveWatchProgress(video, completed),
     });
+  }
+
+  if (!window.is_live) {
+    setupWatchHistoryAndResume(video);
   }
 
   if (window.vodBufferController) {

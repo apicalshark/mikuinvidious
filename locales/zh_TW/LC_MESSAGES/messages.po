@@ -1,3 +1,4 @@
+
 msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
@@ -1337,6 +1338,34 @@ msgstr ""
 msgid "Show less"
 msgstr ""
 
+#: templates/themes/modern/components/nyaa_part.html:6
+msgid "Nyaa resources"
+msgstr "Nyaa 資源"
+
+#: templates/themes/modern/components/nyaa_part.html:8
+msgid "Expanded search scope"
+msgstr "已擴大搜尋範圍"
+
+#: templates/themes/modern/components/nyaa_part.html:48
+msgid "Resources for episode "
+msgstr "第"
+
+#: templates/themes/modern/components/nyaa_part.html:50
+msgid "resources"
+msgstr "個資源"
+
+#: templates/themes/modern/components/nyaa_part.html:79
+msgid "No related resources found on Nyaa"
+msgstr "在 Nyaa 上找不到相關資源"
+
+#: static/themes/modern/js/player_ui.js:1216
+msgid "Exit Picture-in-Picture"
+msgstr "退出子母畫面"
+
+#: static/themes/modern/js/player_ui.js:1242
+msgid "Exit theater mode"
+msgstr "退出寬螢幕模式"
+
 #~ msgid "Personalization settings"
 #~ msgstr "個性化設置"
 
@@ -1469,17 +1498,3 @@ msgstr ""
 #~ msgid "Exit theater mode"
 #~ msgstr "退出寬螢幕模式"
 
-#~ msgid "Nyaa resources"
-#~ msgstr "Nyaa 資源"
-
-#~ msgid "Expanded search scope"
-#~ msgstr "已擴大搜尋範圍"
-
-#~ msgid "Resources for episode "
-#~ msgstr "第"
-
-#~ msgid "resources"
-#~ msgstr "個資源"
-
-#~ msgid "No related resources found on Nyaa"
-#~ msgstr "在 Nyaa 上找不到相關資源"

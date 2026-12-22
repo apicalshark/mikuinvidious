@@ -960,6 +960,7 @@ const ctx = {{
   playerStorageGet: () => null,
   setupVodQuality: () => {{}},
   setupAutoNext: () => {{}},
+  setupWatchHistoryAndResume: () => {{}},
   toggleDanmaku: () => {{}},
 }};
 

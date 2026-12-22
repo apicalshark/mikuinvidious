@@ -1,3 +1,4 @@
+
 msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
@@ -47,17 +48,23 @@ msgstr "Livliste konnte nicht abgerufen werden. Bitte versuche es später erneut
 
 #: python/miku/ui/i18n_strings.py:26
 msgid "Failed to fetch this user's profile. Please try again later."
-msgstr "Profil dieses Benutzers konnte nicht abgerufen werden. Bitte versuche es später erneut."
+msgstr ""
+"Profil dieses Benutzers konnte nicht abgerufen werden. Bitte versuche es "
+"später erneut."
 
 #: python/miku/ui/i18n_strings.py:27
 msgid "Failed to load bangumi info. Please check your network or try again later."
-msgstr "Bangumi-Info konnte nicht geladen werden. Bitte prüfe dein Netzwerk oder versuche es später erneut."
+msgstr ""
+"Bangumi-Info konnte nicht geladen werden. Bitte prüfe dein Netzwerk oder "
+"versuche es später erneut."
 
 #: python/miku/ui/i18n_strings.py:28
 msgid ""
 "Failed to load the live room. Please check your network or try again "
 "later."
-msgstr "Liveraum konnte nicht geladen werden. Bitte prüfe dein Netzwerk oder versuche es später erneut."
+msgstr ""
+"Liveraum konnte nicht geladen werden. Bitte prüfe dein Netzwerk oder "
+"versuche es später erneut."
 
 #: python/miku/ui/i18n_strings.py:29
 msgid "Failed to resolve the redirect target."
@@ -67,13 +74,17 @@ msgstr "Weiterleitungsziel konnte nicht aufgelöst werden."
 msgid ""
 "Failed to resolve the short link. Please check your network connection or"
 " proxy settings."
-msgstr "Kurzlink konnte nicht aufgelöst werden. Bitte prüfe deine Netzwerkverbindung oder Proxy-Einstellungen."
+msgstr ""
+"Kurzlink konnte nicht aufgelöst werden. Bitte prüfe deine "
+"Netzwerkverbindung oder Proxy-Einstellungen."
 
 #: python/miku/ui/i18n_strings.py:31
 msgid ""
 "Internal server error. Please try again later or contact the "
 "administrator."
-msgstr "Interner Serverfehler. Bitte versuche es später erneut oder wende dich an den Administrator."
+msgstr ""
+"Interner Serverfehler. Bitte versuche es später erneut oder wende dich an"
+" den Administrator."
 
 #: python/miku/ui/i18n_strings.py:32
 msgid "Invalid request parameters. Please check and try again."
@@ -133,7 +144,9 @@ msgstr "Bitte gib einen Suchbegriff ein und versuche es erneut."
 
 #: python/miku/ui/i18n_strings.py:46
 msgid "Please try refreshing the page, or check the server network connection."
-msgstr "Bitte aktualisiere die Seite oder prüfe die Netzwerkverbindung des Servers."
+msgstr ""
+"Bitte aktualisiere die Seite oder prüfe die Netzwerkverbindung des "
+"Servers."
 
 #: python/miku/ui/i18n_strings.py:47
 msgid "Search failed"
@@ -151,7 +164,9 @@ msgstr "Space konnte nicht geladen werden"
 msgid ""
 "The article you requested most likely does not exist. Please check your "
 "request."
-msgstr "Der angeforderte Artikel existiert höchstwahrscheinlich nicht. Bitte prüfe deine Anfrage."
+msgstr ""
+"Der angeforderte Artikel existiert höchstwahrscheinlich nicht. Bitte "
+"prüfe deine Anfrage."
 
 #: python/miku/ui/i18n_strings.py:51
 msgid "The requested page does not exist."
@@ -165,7 +180,9 @@ msgstr "Die angeforderte Ressource existiert nicht."
 msgid ""
 "This content is usually unavailable in your region or has been removed by"
 " Bilibili. Please try again later."
-msgstr "Dieser Inhalt ist in deiner Region meist nicht verfügbar oder wurde von Bilibili entfernt. Bitte versuche es später erneut."
+msgstr ""
+"Dieser Inhalt ist in deiner Region meist nicht verfügbar oder wurde von "
+"Bilibili entfernt. Bitte versuche es später erneut."
 
 #: python/miku/ui/i18n_strings.py:57
 msgid "This content may be region-restricted or removed."
@@ -175,7 +192,9 @@ msgstr "Dieser Inhalt ist möglicherweise regional gesperrt oder entfernt."
 msgid ""
 "This video may have been deleted, is under review, or is region-"
 "restricted."
-msgstr "Dieses Video wurde möglicherweise gelöscht, wird geprüft oder ist regional gesperrt."
+msgstr ""
+"Dieses Video wurde möglicherweise gelöscht, wird geprüft oder ist "
+"regional gesperrt."
 
 #: python/miku/ui/i18n_strings.py:59
 msgid "Video load failed"
@@ -397,7 +416,9 @@ msgstr "Link-Konverter"
 msgid ""
 "Convert b23.tv shortlinks and Bilibili URLs into clean, tracking-free "
 "links and MikuInvidious pages."
-msgstr "Wandle b23.tv-Kurzlinks und Bilibili-URLs in saubere, trackingfreie Links und MikuInvidious-Seiten um."
+msgstr ""
+"Wandle b23.tv-Kurzlinks und Bilibili-URLs in saubere, trackingfreie Links"
+" und MikuInvidious-Seiten um."
 
 #: templates/themes/modern/convert.html:22
 msgid "Bilibili Link or Share Text"
@@ -405,7 +426,9 @@ msgstr "Bilibili-Link oder Freigabetext"
 
 #: templates/themes/modern/convert.html:29
 msgid "Paste a b23.tv shortlink, bilibili.com URL, or app share text..."
-msgstr "Füge einen b23.tv-Kurzlink, eine bilibili.com-URL oder einen App-Freigabetext ein..."
+msgstr ""
+"Füge einen b23.tv-Kurzlink, eine bilibili.com-URL oder einen App-"
+"Freigabetext ein..."
 
 #: templates/themes/modern/convert.html:39
 msgid "Convert"
@@ -467,7 +490,10 @@ msgid ""
 "Check your request. If you believe this is a site issue, contact the "
 "administrator. If you are the administrator, consider reporting it via "
 "the source code link below."
-msgstr "Prüfe deine Anfrage. Wenn du meinst, dass es ein Websiteproblem ist, wende dich an den Administrator. Wenn du der Administrator bist, melde es über den Quellcode-Link unten."
+msgstr ""
+"Prüfe deine Anfrage. Wenn du meinst, dass es ein Websiteproblem ist, "
+"wende dich an den Administrator. Wenn du der Administrator bist, melde es"
+" über den Quellcode-Link unten."
 
 #: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:265
 msgid "Back to home"
@@ -493,7 +519,9 @@ msgstr "MikuInvidious ist ein freies Bilibili-Frontend."
 msgid ""
 "This is a MikuInvidious fork that supports pasting Bilibili links "
 "directly into the search box."
-msgstr "Dieser MikuInvidious-Fork unterstützt das direkte Einfügen von Bilibili-Links in das Suchfeld."
+msgstr ""
+"Dieser MikuInvidious-Fork unterstützt das direkte Einfügen von Bilibili-"
+"Links in das Suchfeld."
 
 #: templates/themes/modern/home.html:19
 msgid "To convert a Bilibili link to MikuInvidious, replace"
@@ -547,7 +575,9 @@ msgstr "JavaScript-Lizenzinformationen"
 msgid ""
 "License information for the free JavaScript software used on this site is"
 " listed below."
-msgstr "Lizenzinformationen für die auf dieser Seite verwendete freie JavaScript-Software findest du unten."
+msgstr ""
+"Lizenzinformationen für die auf dieser Seite verwendete freie JavaScript-"
+"Software findest du unten."
 
 #: templates/themes/modern/licenses.html:14
 msgid "Script file"
@@ -577,7 +607,9 @@ msgstr "Suche automatisch in vereinfachtes Chinesisch umwandeln"
 
 #: templates/themes/modern/pref.html:153
 msgid "Automatically convert keywords to Simplified Chinese when searching"
-msgstr "Suchbegriffe bei der Suche automatisch in vereinfachtes Chinesisch umwandeln"
+msgstr ""
+"Suchbegriffe bei der Suche automatisch in vereinfachtes Chinesisch "
+"umwandeln"
 
 #: templates/themes/modern/pref.html:167
 msgid "Pin best audio quality"
@@ -587,7 +619,9 @@ msgstr "Beste Audioqualität anpinnen"
 msgid ""
 "Always play the highest available audio track instead of following video "
 "quality"
-msgstr "Immer die beste verfügbare Audiospur wiedergeben, statt der Videoqualität zu folgen"
+msgstr ""
+"Immer die beste verfügbare Audiospur wiedergeben, statt der Videoqualität"
+" zu folgen"
 
 #: templates/themes/modern/pref.html:182
 msgid "Lock video resolution"
@@ -597,7 +631,9 @@ msgstr "Videoauflösung sperren"
 msgid ""
 "Always play the highest available video track instead of auto-switching "
 "quality"
-msgstr "Immer die höchste verfügbare Videospur abspielen statt automatischer Qualitätsanpassung"
+msgstr ""
+"Immer die höchste verfügbare Videospur abspielen statt automatischer "
+"Qualitätsanpassung"
 
 #: templates/themes/modern/read.html:12
 msgid "Illustrations"
@@ -700,13 +736,18 @@ msgstr "RSS-Feed"
 msgid ""
 "Video list temporarily unavailable — Bilibili rate-limited this instance."
 " Profile shown; videos should return in a few minutes."
-msgstr "Videoliste vorübergehend nicht verfügbar — Bilibili hat diese Instanz ratenlimitiert. Profil wird angezeigt; Videos sollten in wenigen Minuten zurückkehren."
+msgstr ""
+"Videoliste vorübergehend nicht verfügbar — Bilibili hat diese Instanz "
+"ratenlimitiert. Profil wird angezeigt; Videos sollten in wenigen Minuten "
+"zurückkehren."
 
 #: templates/themes/modern/space.html:118
 msgid ""
 "Video list could not be loaded due to a network error. Profile shown; "
 "please retry shortly."
-msgstr "Videoliste konnte wegen eines Netzwerkfehlers nicht geladen werden. Profil wird angezeigt; bitte versuche es in Kürze erneut."
+msgstr ""
+"Videoliste konnte wegen eines Netzwerkfehlers nicht geladen werden. "
+"Profil wird angezeigt; bitte versuche es in Kürze erneut."
 
 #: templates/themes/modern/space.html:140
 msgid "Nothing to show right now — see notice above."
@@ -714,7 +755,9 @@ msgstr "Derzeit gibt es nichts anzuzeigen — siehe Hinweis oben."
 
 #: templates/themes/modern/space.html:142
 msgid "Nothing to show right now — loading failed, see notice above."
-msgstr "Derzeit gibt es nichts anzuzeigen — Laden fehlgeschlagen, siehe Hinweis oben."
+msgstr ""
+"Derzeit gibt es nichts anzuzeigen — Laden fehlgeschlagen, siehe Hinweis "
+"oben."
 
 #: templates/themes/modern/space.html:146
 msgid "This user has no videos yet."
@@ -1173,7 +1216,9 @@ msgstr "Bevorzugter Videocodec"
 msgid ""
 "Preferred codec for playback and downloads (falls back automatically if "
 "unavailable)"
-msgstr "Bevorzugter Codec für Wiedergabe und Downloads (weicht automatisch aus, falls nicht verfügbar)"
+msgstr ""
+"Bevorzugter Codec für Wiedergabe und Downloads (weicht automatisch aus, "
+"falls nicht verfügbar)"
 
 #: templates/themes/modern/pref.html:205
 msgid "Auto (AV1 → HEVC → AVC)"
@@ -1187,7 +1232,9 @@ msgstr "Live-Player-Backend"
 msgid ""
 "Player engine used for live streams (falls back automatically if "
 "unavailable)"
-msgstr "Wiedergabe-Engine für Livestreams (weicht automatisch aus, falls nicht verfügbar)"
+msgstr ""
+"Wiedergabe-Engine für Livestreams (weicht automatisch aus, falls nicht "
+"verfügbar)"
 
 #: templates/themes/modern/pref.html:225
 #, python-format
@@ -1338,6 +1385,34 @@ msgstr ""
 msgid "Show less"
 msgstr ""
 
+#: templates/themes/modern/components/nyaa_part.html:6
+msgid "Nyaa resources"
+msgstr "Nyaa-Ressourcen"
+
+#: templates/themes/modern/components/nyaa_part.html:8
+msgid "Expanded search scope"
+msgstr "Erweiterter Suchbereich"
+
+#: templates/themes/modern/components/nyaa_part.html:48
+msgid "Resources for episode "
+msgstr "Ressourcen für Episode "
+
+#: templates/themes/modern/components/nyaa_part.html:50
+msgid "resources"
+msgstr "Ressourcen"
+
+#: templates/themes/modern/components/nyaa_part.html:79
+msgid "No related resources found on Nyaa"
+msgstr "Keine zugehörigen Ressourcen auf Nyaa gefunden"
+
+#: static/themes/modern/js/player_ui.js:1216
+msgid "Exit Picture-in-Picture"
+msgstr "Bild-in-Bild beenden"
+
+#: static/themes/modern/js/player_ui.js:1242
+msgid "Exit theater mode"
+msgstr "Kinomodus beenden"
+
 #~ msgid "No articles yet"
 #~ msgstr "Noch keine Artikel"
 
@@ -1454,17 +1529,3 @@ msgstr ""
 #~ msgid "Exit theater mode"
 #~ msgstr "Kinomodus beenden"
 
-#~ msgid "Nyaa resources"
-#~ msgstr "Nyaa-Ressourcen"
-
-#~ msgid "Expanded search scope"
-#~ msgstr "Erweiterter Suchbereich"
-
-#~ msgid "Resources for episode "
-#~ msgstr "Ressourcen für Episode "
-
-#~ msgid "resources"
-#~ msgstr "Ressourcen"
-
-#~ msgid "No related resources found on Nyaa"
-#~ msgstr "Keine zugehörigen Ressourcen auf Nyaa gefunden"

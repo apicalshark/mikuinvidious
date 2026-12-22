@@ -1,3 +1,4 @@
+
 msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
@@ -700,7 +701,9 @@ msgstr "RSS 피드"
 msgid ""
 "Video list temporarily unavailable — Bilibili rate-limited this instance."
 " Profile shown; videos should return in a few minutes."
-msgstr "영상 목록을 일시적으로 사용할 수 없습니다——Bilibili에서 이 인스턴스에 속도 제한을 적용했습니다. 프로필은 표시됩니다. 몇 분 후 영상이 복구될 것입니다."
+msgstr ""
+"영상 목록을 일시적으로 사용할 수 없습니다——Bilibili에서 이 인스턴스에 속도 제한을 적용했습니다. 프로필은 표시됩니다. 몇 "
+"분 후 영상이 복구될 것입니다."
 
 #: templates/themes/modern/space.html:118
 msgid ""
@@ -1337,6 +1340,34 @@ msgstr ""
 msgid "Show less"
 msgstr ""
 
+#: templates/themes/modern/components/nyaa_part.html:6
+msgid "Nyaa resources"
+msgstr "Nyaa 리소스"
+
+#: templates/themes/modern/components/nyaa_part.html:8
+msgid "Expanded search scope"
+msgstr "확장 검색 범위"
+
+#: templates/themes/modern/components/nyaa_part.html:48
+msgid "Resources for episode "
+msgstr "회차 리소스 "
+
+#: templates/themes/modern/components/nyaa_part.html:50
+msgid "resources"
+msgstr "리소스"
+
+#: templates/themes/modern/components/nyaa_part.html:79
+msgid "No related resources found on Nyaa"
+msgstr "Nyaa에서 관련 리소스를 찾을 수 없습니다"
+
+#: static/themes/modern/js/player_ui.js:1216
+msgid "Exit Picture-in-Picture"
+msgstr "PIP 모드 종료"
+
+#: static/themes/modern/js/player_ui.js:1242
+msgid "Exit theater mode"
+msgstr "영화관 모드 종료"
+
 #~ msgid "No articles yet"
 #~ msgstr "아직 기사가 없습니다"
 
@@ -1451,17 +1482,3 @@ msgstr ""
 #~ msgid "Exit theater mode"
 #~ msgstr "영화관 모드 종료"
 
-#~ msgid "Nyaa resources"
-#~ msgstr "Nyaa 리소스"
-
-#~ msgid "Expanded search scope"
-#~ msgstr "확장 검색 범위"
-
-#~ msgid "Resources for episode "
-#~ msgstr "회차 리소스 "
-
-#~ msgid "resources"
-#~ msgstr "리소스"
-
-#~ msgid "No related resources found on Nyaa"
-#~ msgstr "Nyaa에서 관련 리소스를 찾을 수 없습니다"

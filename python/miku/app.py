@@ -361,6 +361,11 @@ async def webmanifest():
     )
 
 
+@app.route("/history")
+async def history_view():
+    return await render_template_with_theme("history.html")
+
+
 @app.route("/preferences")
 async def pref_view():
     from miku.core.bili_locale import BILIBILI_LOCALES, get_default_bili_locale, is_bili_locale_enabled

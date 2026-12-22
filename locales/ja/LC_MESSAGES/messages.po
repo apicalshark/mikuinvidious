@@ -1,3 +1,4 @@
+
 msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
@@ -1337,6 +1338,34 @@ msgstr ""
 msgid "Show less"
 msgstr ""
 
+#: templates/themes/modern/components/nyaa_part.html:6
+msgid "Nyaa resources"
+msgstr "Nyaaリソース"
+
+#: templates/themes/modern/components/nyaa_part.html:8
+msgid "Expanded search scope"
+msgstr "検索範囲を拡大しました"
+
+#: templates/themes/modern/components/nyaa_part.html:48
+msgid "Resources for episode "
+msgstr "エピソード"
+
+#: templates/themes/modern/components/nyaa_part.html:50
+msgid "resources"
+msgstr "件のリソース"
+
+#: templates/themes/modern/components/nyaa_part.html:79
+msgid "No related resources found on Nyaa"
+msgstr "Nyaaに関連リソースが見つかりません"
+
+#: static/themes/modern/js/player_ui.js:1216
+msgid "Exit Picture-in-Picture"
+msgstr "ピクチャーインピクチャーを終了"
+
+#: static/themes/modern/js/player_ui.js:1242
+msgid "Exit theater mode"
+msgstr "シアターモードを終了"
+
 #~ msgid "Personalization settings"
 #~ msgstr "個人設定"
 
@@ -1469,17 +1498,3 @@ msgstr ""
 #~ msgid "Exit theater mode"
 #~ msgstr "シアターモードを終了"
 
-#~ msgid "Nyaa resources"
-#~ msgstr "Nyaaリソース"
-
-#~ msgid "Expanded search scope"
-#~ msgstr "検索範囲を拡大しました"
-
-#~ msgid "Resources for episode "
-#~ msgstr "エピソード"
-
-#~ msgid "resources"
-#~ msgstr "件のリソース"
-
-#~ msgid "No related resources found on Nyaa"
-#~ msgstr "Nyaaに関連リソースが見つかりません"
