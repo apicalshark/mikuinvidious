@@ -99,7 +99,7 @@
   function storageGet(key) {
     try {
       return localStorage.getItem(key);
-    } catch (e) {
+    } catch {
       return null;
     }
   }
@@ -107,7 +107,7 @@
   function storageSet(key, value) {
     try {
       localStorage.setItem(key, value);
-    } catch (e) {}
+    } catch {}
   }
 
   function normalizeDanmakuKeywords(list) {
@@ -163,7 +163,7 @@
     if (rawStr) {
       try {
         parsed = JSON.parse(rawStr);
-      } catch (e) {
+      } catch {
         parsed = null;
       }
     }
@@ -195,7 +195,7 @@
     danmakuListeners.forEach((fn) => {
       try {
         fn(current, reason);
-      } catch (e) {}
+      } catch {}
     });
   }
 

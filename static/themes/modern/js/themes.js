@@ -500,7 +500,7 @@ function initPreferences() {
         const raw = localStorage.getItem(DM_SETTINGS_KEY);
         if (raw) parsed = JSON.parse(raw);
         legacySize = localStorage.getItem(DM_LEGACY_SIZE_KEY);
-      } catch (e) {
+      } catch {
         parsed = null;
       }
       const obj = parsed && typeof parsed === "object" ? parsed : {};
@@ -546,7 +546,7 @@ function initPreferences() {
     function writeDmSettings(settings) {
       try {
         localStorage.setItem(DM_SETTINGS_KEY, JSON.stringify(settings));
-      } catch (e) {}
+      } catch {}
     }
 
     let dmSettings = readDmSettings();
@@ -723,7 +723,7 @@ async function setLanguage(lang) {
       const url = new URL(window.location.href);
       url.searchParams.delete("lang");
       return url.toString();
-    } catch (e) {
+    } catch {
       return window.location.href;
     }
   };
@@ -767,7 +767,7 @@ document.querySelectorAll(".lang-option").forEach((opt) => {
     if (menu && menu.hidePopover) {
       try {
         menu.hidePopover();
-      } catch (err) {}
+      } catch {}
     }
     setLanguage(opt.dataset.lang);
   });
