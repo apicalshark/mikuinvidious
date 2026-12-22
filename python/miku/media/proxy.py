@@ -240,6 +240,46 @@ _ALLOWED_IMAGE_TYPES = frozenset(
         "image/avif",
     }
 )
+_ALLOWED_MEDIA_TYPES = frozenset(
+    {
+        "video/mp4",
+        "video/mp2t",
+        "video/x-flv",
+        "video/webm",
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/mpeg",
+        "audio/aac",
+        "audio/flac",
+        "audio/x-flac",
+        "audio/webm",
+        "audio/ogg",
+        "application/vnd.apple.mpegurl",
+        "application/x-mpegurl",
+        "application/octet-stream",
+    }
+)
+
+
+def _sanitize_media_content_type(raw_content_type: str | None, url: str, status_code: int) -> str:
+    base_ct = (raw_content_type or "").split(";", 1)[0].strip().lower()
+    if base_ct in ("", "application/octet-stream"):
+        if status_code in (200, 206):
+            path_lower = urlparse(url).path.lower()
+            if path_lower.endswith((".m4s", ".mp4")):
+                return "video/mp4"
+            if path_lower.endswith(".m4a"):
+                return "audio/mp4"
+            if path_lower.endswith(".flac"):
+                return "audio/flac"
+            if path_lower.endswith(".ts"):
+                return "video/mp2t"
+            if path_lower.endswith(".flv"):
+                return "video/x-flv"
+        return "application/octet-stream"
+    if base_ct in _ALLOWED_MEDIA_TYPES:
+        return base_ct
+    return "application/octet-stream"
 
 
 _NEGATIVE_CACHE_TTL_SECONDS = 60.0
@@ -1315,25 +1355,24 @@ async def proxy_live_hls():
             proxy_resp = Response(gen, status=resp_headers.status_code)
             proxy_resp.headers["Access-Control-Allow-Origin"] = "*"
             proxy_resp.headers["X-Accel-Buffering"] = "no"
+            raw_ct = None
             for k, v in resp_headers.headers.items():
-                if k.lower() in UPSTREAM_RESPONSE_BLACKLIST:
+                k_lower = k.lower()
+                if k_lower in UPSTREAM_RESPONSE_BLACKLIST:
                     continue
-                if k.lower() in [
-                    "content-type",
+                if k_lower == "content-type":
+                    raw_ct = v
+                    continue
+                if k_lower in [
                     "content-length",
                     "content-range",
                     "accept-ranges",
                     "cache-control",
                 ]:
                     proxy_resp.headers[k] = v
-            if resp_headers.status_code in (200, 206):
-                current_ct = proxy_resp.headers.get("Content-Type", "").lower()
-                if not current_ct or "application/octet-stream" in current_ct:
-                    path_lower = urlparse(target_url).path.lower()
-                    if path_lower.endswith((".m4s", ".mp4")):
-                        proxy_resp.headers["Content-Type"] = "video/mp4"
-                    elif path_lower.endswith(".ts"):
-                        proxy_resp.headers["Content-Type"] = "video/mp2t"
+            proxy_resp.headers["Content-Type"] = _sanitize_media_content_type(
+                raw_ct, target_url, resp_headers.status_code
+            )
             return proxy_resp
         except Exception:
             await conn.close()
@@ -1741,11 +1780,15 @@ async def proxy_main(subpath):
                     else:
                         proxy_resp.headers["Content-Type"] = "video/x-flv"
 
+                raw_ct = None
                 for k, v in resp_headers.headers.items():
-                    if k.lower() in UPSTREAM_RESPONSE_BLACKLIST:
+                    k_lower = k.lower()
+                    if k_lower in UPSTREAM_RESPONSE_BLACKLIST:
                         continue
-                    if k in [
-                        "content-type",
+                    if k_lower == "content-type":
+                        raw_ct = v
+                        continue
+                    if k_lower in [
                         "content-length",
                         "content-range",
                         "accept-ranges",
@@ -1753,19 +1796,14 @@ async def proxy_main(subpath):
                         "last-modified",
                         "cache-control",
                     ]:
-                        if is_live and k in ["content-type", "connection"]:
-                            continue
-                        if is_hls_live and k == "cache-control":
+                        if is_hls_live and k_lower == "cache-control":
                             continue
                         proxy_resp.headers[k] = v
 
-                if resp_headers.status_code in [200, 206] and not is_live:
-                    current_ct = proxy_resp.headers.get("Content-Type", "").lower()
-                    if not current_ct or "application/octet-stream" in current_ct:
-                        if ".mp4" in url.lower():
-                            proxy_resp.headers["Content-Type"] = "video/mp4"
-                        elif ".flv" in url.lower():
-                            proxy_resp.headers["Content-Type"] = "video/x-flv"
+                if not is_live:
+                    proxy_resp.headers["Content-Type"] = _sanitize_media_content_type(
+                        raw_ct, url, resp_headers.status_code
+                    )
 
                 return proxy_resp
             except Exception as e:
