@@ -15,12 +15,17 @@
         </div>
 
         <!-- Filters Grid -->
-        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 p-4 bg-surface-container rounded-3xl">
+        <form method="get"
+              action="/bangumi"
+              class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 p-4 bg-surface-container rounded-3xl">
+            <input type="hidden" name="type" value="{{ current_type }}" />
             {% for f in filter_meta %}
                 <div class="flex flex-col gap-1.5 relative">
-                    <label class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant/40">{{ f['title'] }}</label>
-                    <select data-key="{{ f['key'] }}"
-                            class="bangumi-filter w-full bg-surface-variant/30 dark:bg-black/40 hover:bg-surface-variant/50 rounded-xl text-xs font-bold text-on-surface dark:text-white py-2.5 px-3 transition-colors cursor-pointer outline-hidden focus:ring-2 focus:ring-primary/40 appearance-none">
+                    <label for="bangumi-filter-{{ f['key'] }}"
+                           class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant/40">{{ f['title'] }}</label>
+                    <select id="bangumi-filter-{{ f['key'] }}"
+                            name="{{ f['key'] }}"
+                            class="w-full bg-surface-variant/30 dark:bg-black/40 hover:bg-surface-variant/50 rounded-xl text-xs font-bold text-on-surface dark:text-white py-2.5 px-3 transition-colors cursor-pointer outline-hidden focus:ring-2 focus:ring-primary/40 appearance-none">
                         {% for opt in f['list'] %}
                             <option value="{{ opt['value'] }}"
                                     {{ 'selected' if current_filters[f['key']]|string == opt['value']|string }}
@@ -30,16 +35,18 @@
                         {% endfor %}
                     </select>
                     <div class="absolute bottom-3 right-3 pointer-events-none text-on-surface-variant/40">
-                        <i class="icon ion-ios-arrow-down text-sm"></i>
+                        <i class="icon ion-ios-arrow-down text-sm" aria-hidden="true"></i>
                     </div>
                 </div>
             {% endfor %}
 
             <!-- Sort Filter -->
             <div class="flex flex-col gap-1.5 relative">
-                <label class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant/40">{{ _("Sort") }}</label>
-                <select data-key="order"
-                        class="bangumi-filter w-full bg-surface-variant/30 dark:bg-black/40 hover:bg-surface-variant/50 rounded-xl text-xs font-bold text-on-surface dark:text-white py-2.5 px-3 transition-colors cursor-pointer outline-hidden focus:ring-2 focus:ring-primary/40 appearance-none">
+                <label for="bangumi-filter-order"
+                       class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant/40">{{ _("Sort") }}</label>
+                <select id="bangumi-filter-order"
+                        name="order"
+                        class="w-full bg-surface-variant/30 dark:bg-black/40 hover:bg-surface-variant/50 rounded-xl text-xs font-bold text-on-surface dark:text-white py-2.5 px-3 transition-colors cursor-pointer outline-hidden focus:ring-2 focus:ring-primary/40 appearance-none">
                     {% for o in order_meta %}
                         <option value="{{ o['key'] }}"
                                 {{ 'selected' if current_order == o['key'] }}
@@ -49,10 +56,17 @@
                     {% endfor %}
                 </select>
                 <div class="absolute bottom-3 right-3 pointer-events-none text-on-surface-variant/40">
-                    <i class="icon ion-ios-arrow-down text-sm"></i>
+                    <i class="icon ion-ios-arrow-down text-sm" aria-hidden="true"></i>
                 </div>
             </div>
-        </div>
+
+            <div class="flex flex-col justify-end">
+                <button type="submit"
+                        class="md3-button md3-button-filled rounded-xl! w-full h-[38px]! text-xs! px-4!">
+                    {{ _("Apply") }}
+                </button>
+            </div>
+        </form>
     </div>
 
     <!-- Results Grid -->

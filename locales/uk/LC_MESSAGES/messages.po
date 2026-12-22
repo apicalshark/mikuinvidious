@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: uk\n"
@@ -248,7 +248,7 @@ msgstr "прочитань"
 
 #: static/themes/modern/js/comments.js:317
 #: templates/themes/modern/author.html:112
-#: templates/themes/modern/bangumi_index.html:101
+#: templates/themes/modern/bangumi_index.html:115
 #: templates/themes/modern/search.html:67
 #: templates/themes/modern/search_article.html:85
 #: templates/themes/modern/search_user.html:58
@@ -258,7 +258,7 @@ msgstr "Попередня сторінка"
 
 #: static/themes/modern/js/comments.js:324
 #: templates/themes/modern/author.html:118
-#: templates/themes/modern/bangumi_index.html:108
+#: templates/themes/modern/bangumi_index.html:122
 #: templates/themes/modern/search.html:73
 #: templates/themes/modern/search_article.html:91
 #: templates/themes/modern/search_user.html:64
@@ -298,7 +298,7 @@ msgstr "Шоу"
 msgid "Documentary"
 msgstr "Документальні"
 
-#: templates/themes/modern/bangumi_index.html:40
+#: templates/themes/modern/bangumi_index.html:46
 msgid "Sort"
 msgstr "Сортування"
 
@@ -318,19 +318,19 @@ msgstr "Опису поки немає"
 msgid "Episode list"
 msgstr "Список епізодів"
 
-#: templates/themes/modern/bangumi_view.html:58
+#: templates/themes/modern/bangumi_view.html:57
 msgid "Episode "
 msgstr "Епізод "
 
-#: templates/themes/modern/bangumi_view.html:88
+#: templates/themes/modern/bangumi_view.html:89
 msgid "Searching Nyaa..."
 msgstr "Пошук на Nyaa..."
 
-#: static/themes/modern/js/bangumi.js:27
+#: templates/themes/modern/bangumi_view.html:67
 msgid "Nyaa Magnet Resources"
 msgstr "Магніт-ресурси Nyaa"
 
-#: static/themes/modern/js/bangumi.js:38 static/themes/modern/js/bangumi.js:133
+#: static/themes/modern/js/bangumi.js:29 static/themes/modern/js/bangumi.js:111
 msgid "Failed to load Nyaa resources"
 msgstr "Не вдалося завантажити ресурси Nyaa"
 
@@ -473,7 +473,7 @@ msgid ""
 "the source code link below."
 msgstr "Перевірте свій запит. Якщо вважаєте, що це проблема сайту, зверніться до адміністратора. Якщо ви адміністратор, повідомте про це за посиланням на сирцевий код нижче."
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "На головну"
 
@@ -530,7 +530,7 @@ msgid "Audio mode"
 msgstr "Аудіорежим"
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:430
+#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:447
 msgid "views"
 msgstr "переглядів"
 
@@ -749,36 +749,36 @@ msgstr "Завантажити"
 
 #: static/themes/modern/js/comments.js:125
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:193
+#: templates/themes/modern/video.html:210
 msgid "Comments"
 msgstr "Коментарі"
 
-#: templates/themes/modern/video.html:232
+#: templates/themes/modern/video.html:249
 msgid "Loading comments..."
 msgstr "Завантаження коментарів..."
 
-#: templates/themes/modern/video.html:252
-#: templates/themes/modern/video.html:255
+#: templates/themes/modern/video.html:269
+#: templates/themes/modern/video.html:272
 msgid "Live chat"
 msgstr "Живий чат"
 
-#: templates/themes/modern/video.html:264
+#: templates/themes/modern/video.html:281
 msgid "Connecting to chat..."
 msgstr "Підключення до чату..."
 
-#: templates/themes/modern/video.html:288
-#: templates/themes/modern/video.html:308
-#: templates/themes/modern/video.html:310
+#: templates/themes/modern/video.html:305
+#: templates/themes/modern/video.html:325
+#: templates/themes/modern/video.html:327
 msgid "Episodes"
 msgstr "Епізоди"
 
-#: templates/themes/modern/video.html:317
-#: templates/themes/modern/video.html:365
+#: templates/themes/modern/video.html:334
+#: templates/themes/modern/video.html:382
 msgid "Autoplay next"
 msgstr "Автовідтворення наступного"
 
 #: static/themes/modern/js/download.js:750
-#: templates/themes/modern/video.html:409
+#: templates/themes/modern/video.html:426
 msgid "Recommended"
 msgstr "Рекомендоване"
 
@@ -847,7 +847,7 @@ msgstr "Ресурси колекції"
 msgid "Resources for episode "
 msgstr "Ресурси для епізоду "
 
-#: templates/themes/modern/components/nyaa_part.html:50
+#: templates/themes/modern/components/nyaa_part.html:51
 msgid "resources"
 msgstr "ресурсів"
 
@@ -1003,9 +1003,9 @@ msgstr "Популярні"
 msgid "Search videos..."
 msgstr "Шукати відео..."
 
-#: templates/themes/modern/video.html:299
-#: templates/themes/modern/video.html:351
-#: templates/themes/modern/video.html:356
+#: templates/themes/modern/video.html:316
+#: templates/themes/modern/video.html:368
+#: templates/themes/modern/video.html:373
 msgid "Collection"
 msgstr "Колекція"
 
@@ -1014,6 +1014,8 @@ msgid "Pinned"
 msgstr "Закріплено"
 
 #: static/themes/modern/js/comments.js:32
+#: static/themes/modern/js/player_ui.js:2022
+#: templates/themes/modern/video.html:192
 msgid "Show more"
 msgstr "Показати більше"
 
@@ -1227,16 +1229,28 @@ msgstr "Використовувати назву відео як ім'я фай
 msgid "Retry"
 msgstr "Повторити"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
+msgstr ""
+
+#: templates/themes/modern/bangumi_index.html:66
+msgid "Apply"
+msgstr ""
+
+#: templates/themes/modern/video.html:181
+msgid "Video description"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:2022
+msgid "Show less"
 msgstr ""
 
 #~ msgid "No articles yet"

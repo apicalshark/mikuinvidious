@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ja\n"
@@ -247,7 +247,7 @@ msgstr "回閲覧"
 
 #: static/themes/modern/js/comments.js:317
 #: templates/themes/modern/author.html:112
-#: templates/themes/modern/bangumi_index.html:101
+#: templates/themes/modern/bangumi_index.html:115
 #: templates/themes/modern/search.html:67
 #: templates/themes/modern/search_article.html:85
 #: templates/themes/modern/search_user.html:58
@@ -257,7 +257,7 @@ msgstr "前のページ"
 
 #: static/themes/modern/js/comments.js:324
 #: templates/themes/modern/author.html:118
-#: templates/themes/modern/bangumi_index.html:108
+#: templates/themes/modern/bangumi_index.html:122
 #: templates/themes/modern/search.html:73
 #: templates/themes/modern/search_article.html:91
 #: templates/themes/modern/search_user.html:64
@@ -297,7 +297,7 @@ msgstr "バラエティ"
 msgid "Documentary"
 msgstr "ドキュメンタリー"
 
-#: templates/themes/modern/bangumi_index.html:40
+#: templates/themes/modern/bangumi_index.html:46
 msgid "Sort"
 msgstr "並び替え"
 
@@ -317,19 +317,19 @@ msgstr "あらすじがまだありません"
 msgid "Episode list"
 msgstr "エピソード一覧"
 
-#: templates/themes/modern/bangumi_view.html:58
+#: templates/themes/modern/bangumi_view.html:57
 msgid "Episode "
 msgstr "第"
 
-#: templates/themes/modern/bangumi_view.html:88
+#: templates/themes/modern/bangumi_view.html:89
 msgid "Searching Nyaa..."
 msgstr "Nyaaを検索中..."
 
-#: static/themes/modern/js/bangumi.js:27
+#: templates/themes/modern/bangumi_view.html:67
 msgid "Nyaa Magnet Resources"
 msgstr "Nyaa Magnet リソース"
 
-#: static/themes/modern/js/bangumi.js:38 static/themes/modern/js/bangumi.js:133
+#: static/themes/modern/js/bangumi.js:29 static/themes/modern/js/bangumi.js:111
 msgid "Failed to load Nyaa resources"
 msgstr "Nyaaリソースの読み込みに失敗"
 
@@ -472,7 +472,7 @@ msgid ""
 "the source code link below."
 msgstr "リクエストを確認してください。サイトの問題だと思われる場合は管理者に連絡してください。管理者の方は下のソースコードリンクから報告を検討してください。"
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "ホームに戻る"
 
@@ -529,7 +529,7 @@ msgid "Audio mode"
 msgstr "オーディオモード"
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:430
+#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:447
 msgid "views"
 msgstr "回再生"
 
@@ -748,36 +748,36 @@ msgstr "ダウンロード"
 
 #: static/themes/modern/js/comments.js:125
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:193
+#: templates/themes/modern/video.html:210
 msgid "Comments"
 msgstr "コメント"
 
-#: templates/themes/modern/video.html:232
+#: templates/themes/modern/video.html:249
 msgid "Loading comments..."
 msgstr "コメントを読み込み中..."
 
-#: templates/themes/modern/video.html:252
-#: templates/themes/modern/video.html:255
+#: templates/themes/modern/video.html:269
+#: templates/themes/modern/video.html:272
 msgid "Live chat"
 msgstr "ライブチャット"
 
-#: templates/themes/modern/video.html:264
+#: templates/themes/modern/video.html:281
 msgid "Connecting to chat..."
 msgstr "チャットに接続中..."
 
-#: templates/themes/modern/video.html:288
-#: templates/themes/modern/video.html:308
-#: templates/themes/modern/video.html:310
+#: templates/themes/modern/video.html:305
+#: templates/themes/modern/video.html:325
+#: templates/themes/modern/video.html:327
 msgid "Episodes"
 msgstr "エピソード"
 
-#: templates/themes/modern/video.html:317
-#: templates/themes/modern/video.html:365
+#: templates/themes/modern/video.html:334
+#: templates/themes/modern/video.html:382
 msgid "Autoplay next"
 msgstr "自動連続再生"
 
 #: static/themes/modern/js/download.js:750
-#: templates/themes/modern/video.html:409
+#: templates/themes/modern/video.html:426
 msgid "Recommended"
 msgstr "おすすめ動画"
 
@@ -844,7 +844,7 @@ msgstr "コレクションリソース"
 msgid "Resources for episode "
 msgstr "エピソード"
 
-#: templates/themes/modern/components/nyaa_part.html:50
+#: templates/themes/modern/components/nyaa_part.html:51
 msgid "resources"
 msgstr "件のリソース"
 
@@ -1000,9 +1000,9 @@ msgstr "人気順"
 msgid "Search videos..."
 msgstr "動画を検索..."
 
-#: templates/themes/modern/video.html:299
-#: templates/themes/modern/video.html:351
-#: templates/themes/modern/video.html:356
+#: templates/themes/modern/video.html:316
+#: templates/themes/modern/video.html:368
+#: templates/themes/modern/video.html:373
 msgid "Collection"
 msgstr "コレクション"
 
@@ -1011,6 +1011,8 @@ msgid "Pinned"
 msgstr "固定"
 
 #: static/themes/modern/js/comments.js:32
+#: static/themes/modern/js/player_ui.js:2022
+#: templates/themes/modern/video.html:192
 msgid "Show more"
 msgstr "もっと見る"
 
@@ -1224,16 +1226,28 @@ msgstr "動画タイトルをファイル名にする"
 msgid "Retry"
 msgstr "再試行"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
+msgstr ""
+
+#: templates/themes/modern/bangumi_index.html:66
+msgid "Apply"
+msgstr ""
+
+#: templates/themes/modern/video.html:181
+msgid "Video description"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:2022
+msgid "Show less"
 msgstr ""
 
 #~ msgid "Personalization settings"

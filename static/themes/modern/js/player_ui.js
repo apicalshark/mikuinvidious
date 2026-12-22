@@ -1999,6 +1999,43 @@
         });
       });
     });
+
+    document.querySelectorAll("[data-description-toggle]").forEach((btn) => {
+      const targetId = btn.getAttribute("aria-controls");
+      const desc = targetId ? document.getElementById(targetId) : null;
+      if (!desc) return;
+
+      const labelEl = btn.querySelector("[data-description-toggle-label]");
+      const iconEl = btn.querySelector("[data-description-toggle-icon]");
+      let expanded = btn.getAttribute("aria-expanded") === "true";
+
+      const syncVisibility = () => {
+        const shouldShow = expanded || desc.scrollHeight > desc.clientHeight + 1;
+        btn.classList.toggle("hidden", !shouldShow);
+        btn.classList.toggle("inline-flex", shouldShow);
+      };
+
+      const applyState = () => {
+        desc.classList.toggle("max-h-40", !expanded);
+        btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+        if (labelEl) {
+          labelEl.textContent = expanded ? t("Show less") : t("Show more");
+        }
+        if (iconEl) {
+          iconEl.classList.toggle("rotate-180", expanded);
+        }
+        syncVisibility();
+      };
+
+      btn.addEventListener("click", () => {
+        expanded = !expanded;
+        applyState();
+      });
+
+      applyState();
+      window.addEventListener("resize", syncVisibility);
+      window.addEventListener("load", syncVisibility);
+    });
   });
 })();
 

@@ -39,35 +39,35 @@
             {% if ep_torrents %}
                 <div class="grid grid-cols-1 gap-4">
                     {% for ep_num, torrents in ep_torrents.items() | sort %}
-                        <div class="bg-surface-variant/30 rounded-xl overflow-hidden group">
-                            <div class="p-3 px-4 flex items-center justify-between cursor-default">
+                        <details class="bg-surface-variant/30 rounded-xl overflow-hidden group">
+                            <summary class="p-3 px-4 flex items-center justify-between cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden hover:bg-surface-variant/40 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-[-2px] transition-colors">
                                 <div class="flex items-center gap-3">
                                     <span class="w-10 h-10 flex items-center justify-center bg-primary/10 text-primary font-bold rounded-lg">
                                         {{ ep_num }}
                                     </span>
                                     <span class="font-medium">{{ _("Resources for episode ") ~ ep_num }}</span>
                                 </div>
-                                <span class="text-xs opacity-50">{{ torrents|length }} {{ _("resources") }}</span>
-                            </div>
-
-                            <div class="grid grid-rows-[0fr] group-hover:grid-rows-[1fr] transition-all duration-300 ease-in-out">
-                                <div class="overflow-hidden">
-                                    <div class="p-3 pt-0 grid grid-cols-1 md:grid-cols-2 gap-2">
-                                        {% for t in torrents %}
-                                            <a href="{{ t.magnet }}"
-                                               class="flex items-center justify-between p-2 px-3 bg-surface hover:bg-primary/5 rounded-lg border border-transparent hover:border-primary/10 transition-all text-xs">
-                                                <span class="truncate pr-4 opacity-80"
-                                                      title="{{ t.title }}">{{ t.title }}</span>
-                                                <div class="flex items-center gap-2 shrink-0">
-                                                    <span class="opacity-40">{{ t.size }}</span>
-                                                    <i class="icon ion-md-magnet text-primary/60"></i>
-                                                </div>
-                                            </a>
-                                        {% endfor %}
-                                    </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <span class="text-xs opacity-50">{{ torrents|length }} {{ _("resources") }}</span>
+                                    <i class="icon ion-ios-arrow-down text-sm opacity-60 transition-transform duration-200 group-open:rotate-180"
+                                       aria-hidden="true"></i>
                                 </div>
+                            </summary>
+
+                            <div class="p-3 pt-0 grid grid-cols-1 md:grid-cols-2 gap-2">
+                                {% for t in torrents %}
+                                    <a href="{{ t.magnet }}"
+                                       class="flex items-center justify-between p-2 px-3 bg-surface hover:bg-primary/5 rounded-lg border border-transparent hover:border-primary/10 transition-all text-xs">
+                                        <span class="truncate pr-4 opacity-80"
+                                              title="{{ t.title }}">{{ t.title }}</span>
+                                        <div class="flex items-center gap-2 shrink-0">
+                                            <span class="opacity-40">{{ t.size }}</span>
+                                            <i class="icon ion-md-magnet text-primary/60" aria-hidden="true"></i>
+                                        </div>
+                                    </a>
+                                {% endfor %}
                             </div>
-                        </div>
+                        </details>
                     {% endfor %}
                 </div>
             {% endif %}
