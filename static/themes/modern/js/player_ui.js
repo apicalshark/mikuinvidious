@@ -1909,7 +1909,7 @@
       },
       { signal }
     );
-    if (!isLive) {
+    if (!isLive && typeof window.addEventListener === "function") {
       const flushResumeOnUnload = () => {
         if (resumeHandlers && typeof resumeHandlers.onSave === "function") {
           resumeHandlers.onSave("unload");
