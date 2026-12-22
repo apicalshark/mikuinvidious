@@ -185,6 +185,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
                 "text/html; charset=utf-8",
                 "application/xhtml+xml",
                 "image/svg+xml",
+                "application/javascript",
             ):
                 with self.subTest(status_code=status_code, bad_ct=bad_ct):
                     conn = _FakeCdnConn([b"<script>alert(1)</script>"])
@@ -205,6 +206,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
                     self.assertEqual(resp.status_code, status_code)
                     self.assertEqual(resp.headers.get("Content-Type"), "application/octet-stream")
+                    self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
                     self.assertTrue(conn.closed)
 
     async def test_proxy_live_hls_preserves_allowlisted_media_types_and_infers_on_200_206(self):
@@ -227,6 +229,12 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
                 206,
                 {},
                 "video/mp2t",
+            ),
+            (
+                "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s",
+                200,
+                {"Content-Type": "VIDEO/MP4; charset=utf-8"},
+                "video/mp4",
             ),
             (
                 "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s",
@@ -253,6 +261,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(resp.status_code, status_code)
                 self.assertEqual(resp.headers.get("Content-Type"), expected_ct)
+                self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
                 self.assertTrue(conn.closed)
 
     async def test_proxy_video_blocks_non_media_content_types(self):
@@ -264,6 +273,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
                 "text/html; charset=utf-8",
                 "application/xhtml+xml",
                 "image/svg+xml",
+                "application/javascript",
             ):
                 with self.subTest(status_code=status_code, bad_ct=bad_ct):
                     conn = _FakeCdnConn([b"<script>alert(1)</script>"])
@@ -282,6 +292,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
                     self.assertEqual(resp.status_code, status_code)
                     self.assertEqual(resp.headers.get("Content-Type"), "application/octet-stream")
+                    self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
                     self.assertTrue(conn.closed)
 
     async def test_proxy_video_preserves_allowlisted_media_types_and_infers_on_200_206(self):
@@ -313,6 +324,54 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             ),
             (
                 "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1",
+                200,
+                {"Content-Type": "VIDEO/MP4; charset=utf-8"},
+                "video/mp4",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.flac?e=1",
+                200,
+                {"content-type": "audio/flac"},
+                "audio/flac",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.flac?e=1",
+                200,
+                {"content-type": "audio/x-flac"},
+                "audio/x-flac",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.m4a?e=1",
+                200,
+                {"content-type": "audio/x-m4a"},
+                "audio/x-m4a",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.m4a?e=1",
+                200,
+                {},
+                "audio/mp4",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.m4a?e=1",
+                206,
+                {"content-type": "application/octet-stream"},
+                "audio/mp4",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.flac?e=1",
+                200,
+                {},
+                "audio/flac",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.flac?e=1",
+                206,
+                {"content-type": "application/octet-stream"},
+                "audio/flac",
+            ),
+            (
+                "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1",
                 404,
                 {},
                 "application/octet-stream",
@@ -333,4 +392,5 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(resp.status_code, status_code)
                 self.assertEqual(resp.headers.get("Content-Type"), expected_ct)
+                self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
                 self.assertTrue(conn.closed)

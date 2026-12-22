@@ -247,8 +247,11 @@ _ALLOWED_MEDIA_TYPES = frozenset(
         "video/x-flv",
         "video/webm",
         "audio/mp4",
+        "audio/x-m4a",
         "audio/mpeg",
         "audio/aac",
+        "audio/flac",
+        "audio/x-flac",
         "audio/webm",
         "audio/ogg",
         "application/vnd.apple.mpegurl",
@@ -265,6 +268,10 @@ def _sanitize_media_content_type(raw_content_type: str | None, url: str, status_
             path_lower = urlparse(url).path.lower()
             if path_lower.endswith((".m4s", ".mp4")):
                 return "video/mp4"
+            if path_lower.endswith(".m4a"):
+                return "audio/mp4"
+            if path_lower.endswith(".flac"):
+                return "audio/flac"
             if path_lower.endswith(".ts"):
                 return "video/mp2t"
             if path_lower.endswith(".flv"):
