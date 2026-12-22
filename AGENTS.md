@@ -27,6 +27,11 @@ Detailed specs: [`doc/architecture.md`](doc/architecture.md) | [`doc/dash_archit
 
 ## Development, Testing & Verification Commands
 
+### CI & Security Audit Coverage
+
+- **Push & PR Triggers:** `.github/workflows/ci.yml` (`CI`) and `.github/workflows/review.yml` (`Security audit`) run on pushes to `exp` and `ng`, on all `pull_request` events, and via `workflow_dispatch` (with `review.yml` also running weekly on Mondays).
+- **Concurrency:** Both workflows set `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` so superseded pull request runs cancel automatically while sequential merges/pushes to `exp` and `ng` run to completion.
+
 ### Verification Decision Matrix (MANDATORY)
 
 Do not run tests indiscriminately. Evaluate the scope of your changes first:
@@ -40,6 +45,12 @@ Do not run tests indiscriminately. Evaluate the scope of your changes first:
 ### Command Reference
 
 ```bash
+# Full CI Parity (matches .github/workflows/ci.yml)
+npm run lint          # runs lint:python + lint:frontend
+npm run check:i18n    # verifies .po/.json translation catalogs
+npm run check:compile # bytecode compilation check
+npm test              # Python unit test suite
+
 # Python Test Suite (Run ONLY when python/* or tests/* change)
 uv run python tools/run_tests.py
 
@@ -47,13 +58,14 @@ uv run python tools/run_tests.py
 # Verify affected imports separately in the configured application environment.
 uv run python -m compileall -f python tests tools
 
-# Python Linting & Formatting
+# Python Linting & Formatting (also available via npm run lint:python / format:python)
 uv run ruff check python tests tools
 uv run ruff format python tests tools
 
 # Frontend Linting & Formatting (When static JS/CSS/templates change)
 npm run lint:frontend
 npm run format:frontend
+npm run format        # runs format:python + format:frontend
 
 # CSS & Static Asset Rebuild (When tailwind styles or vendored libs change)
 npm run build:css     # after editing static/themes/modern/css/tailwind-input.css
@@ -62,6 +74,13 @@ npm run sync:static   # after bumping packages in package.json
 # i18n Translation Check & Build
 npm run check:i18n
 npm run build:i18n
+
+# Security Audit Parity (matches .github/workflows/review.yml)
+uv export --frozen --no-dev --no-emit-project -o /tmp/requirements-frozen.txt && uvx pip-audit --disable-pip -r /tmp/requirements-frozen.txt --desc on
+npm audit --omit=dev --audit-level=high
+npm audit signatures
+uvx bandit -r python/miku -ll -ii -s B104,B413,B704
+docker run --rm -w /repo -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir --redact -v .
 ```
 
 ---
