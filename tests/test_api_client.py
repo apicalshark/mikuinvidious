@@ -450,6 +450,7 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
                         "GET",
                         send_cookies=False,
                         timeout=0.1,
+                        retries=0,
                     ).result
         finally:
             release.set()
@@ -595,6 +596,124 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ctx3.exception.code, 412)
 
         self.assertTrue(all(c is None for c in seen_cookies))
+
+    async def test_get_retries_once_on_transient_transport_errors(self):
+        for exc_cls in (curl_exceptions.Timeout, curl_exceptions.ConnectionError):
+            with self.subTest(exc=exc_cls.__name__):
+                calls = 0
+
+                def handler(exc_cls=exc_cls, **kwargs):
+                    nonlocal calls
+                    calls += 1
+                    if calls == 1:
+                        raise exc_cls("transient failure")
+                    return _FakeResponse(200, json_data={"code": 0, "data": {"recovered": True}})
+
+                fake_client = _FakeAsyncSession(handler)
+                sleep_mock = AsyncMock()
+                with (
+                    patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+                    patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+                    patch.object(bili_client.asyncio, "sleep", sleep_mock),
+                ):
+                    res = await bili_client.Api("https://api.bilibili.com/x/web-interface/view", "GET").result
+
+                self.assertEqual(res, {"recovered": True})
+                self.assertEqual(calls, 2)
+                sleep_mock.assert_awaited_once()
+
+    async def test_get_raises_after_exhausting_transient_retries(self):
+        calls = 0
+
+        def handler(**kwargs):
+            nonlocal calls
+            calls += 1
+            raise curl_exceptions.Timeout("still timed out")
+
+        fake_client = _FakeAsyncSession(handler)
+        sleep_mock = AsyncMock()
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(bili_client.asyncio, "sleep", sleep_mock),
+        ):
+            with self.assertRaises(curl_exceptions.Timeout):
+                await bili_client.Api("https://api.bilibili.com/x/web-interface/view", "GET").result
+
+        self.assertEqual(calls, 2)
+        sleep_mock.assert_awaited_once()
+
+    async def test_post_does_not_retry_on_transient_transport_errors(self):
+        for exc_cls in (curl_exceptions.Timeout, curl_exceptions.ConnectionError):
+            with self.subTest(exc=exc_cls.__name__):
+                calls = 0
+
+                def handler(exc_cls=exc_cls, **kwargs):
+                    nonlocal calls
+                    calls += 1
+                    raise exc_cls("post failure")
+
+                fake_client = _FakeAsyncSession(handler)
+                sleep_mock = AsyncMock()
+                with (
+                    patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+                    patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+                    patch.object(bili_client.asyncio, "sleep", sleep_mock),
+                ):
+                    with self.assertRaises(exc_cls):
+                        await bili_client.Api(
+                            "https://api.bilibili.com/x/test",
+                            "POST",
+                            no_csrf=True,
+                        ).result
+
+                self.assertEqual(calls, 1)
+                sleep_mock.assert_not_awaited()
+
+    async def test_http_risk_control_and_non_403_response_code_do_not_retry(self):
+        for status in (412, 429):
+            with self.subTest(status=status):
+                calls = 0
+
+                def handler(status=status, **kwargs):
+                    nonlocal calls
+                    calls += 1
+                    return _FakeResponse(status, text="risk control")
+
+                fake_client = _FakeAsyncSession(handler)
+                sleep_mock = AsyncMock()
+                with (
+                    patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+                    patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+                    patch.object(bili_client.asyncio, "sleep", sleep_mock),
+                ):
+                    with self.assertRaises(NetworkException) as ctx:
+                        await bili_client.Api("https://api.bilibili.com/x/test", "GET").result
+
+                self.assertEqual(ctx.exception.code, status)
+                self.assertEqual(calls, 1)
+                sleep_mock.assert_not_awaited()
+
+        code_calls = 0
+
+        def code_handler(**kwargs):
+            nonlocal code_calls
+            code_calls += 1
+            return _FakeResponse(200, json_data={"code": -404, "message": "not found"})
+
+        fake_client = _FakeAsyncSession(code_handler)
+        sleep_mock = AsyncMock()
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(bili_client.asyncio, "sleep", sleep_mock),
+        ):
+            with self.assertRaises(ResponseCodeException) as ctx:
+                await bili_client.Api("https://api.bilibili.com/x/test", "GET").result
+
+        self.assertEqual(ctx.exception.code, -404)
+        self.assertEqual(code_calls, 1)
+        sleep_mock.assert_not_awaited()
 
 
 class TestCredentialRefresh(unittest.IsolatedAsyncioTestCase):

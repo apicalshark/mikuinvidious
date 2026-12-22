@@ -188,9 +188,9 @@ class Credential:
         dedeuserid and ac_time_value).
         """
         try:
-            from Crypto.Cipher import PKCS1_OAEP
-            from Crypto.Hash import SHA256
-            from Crypto.PublicKey import RSA
+            from Crypto.Cipher import PKCS1_OAEP  # nosec B413
+            from Crypto.Hash import SHA256  # nosec B413
+            from Crypto.PublicKey import RSA  # nosec B413
         except ImportError as exc:
             raise CookiesRefreshException("Cookie refresh requires pycryptodome: uv sync --extra refresh") from exc
 

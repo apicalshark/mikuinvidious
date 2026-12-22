@@ -196,6 +196,108 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovered.status_code, 200)
         self.assertEqual(recovered.headers.get("X-Cache"), "HIT")
 
+    async def test_video_view_retries_get_info_once_on_timeout_and_caches_result(self):
+        fake_vinfo = {
+            "bvid": "BV1JLUEzREP1",
+            "title": "Recovered Video",
+            "owner": {"mid": 1, "name": "Up"},
+        }
+        flaky_video = MagicMock()
+        flaky_video.get_info = AsyncMock(side_effect=[TimeoutError(), dict(fake_vinfo)])
+        flaky_video.get_tags = AsyncMock(return_value=[{"tag_name": "miku"}])
+        flaky_video.get_related = AsyncMock(return_value=[])
+        flaky_video.get_pages = AsyncMock(return_value=[{"page": 1, "part": "P1", "cid": 100}])
+
+        cache_set_mock = AsyncMock()
+        sleep_mock = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", cache_set_mock),
+            patch.object(views_video.video, "Video", return_value=flaky_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>ok</html>")),
+            patch.object(views_video.asyncio, "sleep", sleep_mock),
+            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+        ):
+            async with app.test_request_context("/video/BV1JLUEzREP1"):
+                resp = await views_video.video_view("BV1JLUEzREP1")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("X-Cache"), "MISS")
+        self.assertEqual(flaky_video.get_info.await_count, 2)
+        sleep_mock.assert_awaited_once()
+        cache_set_mock.assert_awaited_once()
+
+    async def test_video_view_timeout_exhaustion_uses_stale_cache_or_returns_500_uncached(self):
+        fake_vinfo = {
+            "bvid": "BV1JLUEzREP1",
+            "title": "Stale Video",
+            "owner": {"mid": 1, "name": "Up"},
+        }
+        stale_cached = {
+            "vinfo": dict(fake_vinfo),
+            "vtags": [],
+            "vrelated": [],
+            "vset": [{"page": 1, "part": "P1"}],
+        }
+
+        stale_video = MagicMock()
+        stale_video.get_info = AsyncMock(side_effect=[TimeoutError(), TimeoutError()])
+        stale_video.get_tags = AsyncMock(return_value=[])
+        stale_video.get_related = AsyncMock(return_value=[])
+        stale_video.get_pages = AsyncMock(return_value=[])
+
+        cache_set_stale = AsyncMock()
+        sleep_stale = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(stale_cached, True))),
+            patch.object(views_video, "cache_set", cache_set_stale),
+            patch.object(views_video.video, "Video", return_value=stale_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>stale</html>")),
+            patch.object(views_video.asyncio, "sleep", sleep_stale),
+        ):
+            async with app.test_request_context("/video/BV1JLUEzREP1"):
+                stale_resp = await views_video.video_view("BV1JLUEzREP1")
+
+        self.assertEqual(stale_resp.status_code, 200)
+        self.assertEqual(stale_resp.headers.get("X-Cache"), "STALE")
+        self.assertEqual(stale_video.get_info.await_count, 2)
+        sleep_stale.assert_awaited_once()
+        cache_set_stale.assert_not_awaited()
+
+        err_video = MagicMock()
+        err_video.get_info = AsyncMock(side_effect=[TimeoutError(), TimeoutError()])
+        err_video.get_tags = AsyncMock(return_value=[])
+        err_video.get_related = AsyncMock(return_value=[])
+        err_video.get_pages = AsyncMock(return_value=[])
+
+        cache_set_err = AsyncMock()
+        sleep_err = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(views_video, "cache_set", cache_set_err),
+            patch.object(views_video.video, "Video", return_value=err_video),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>err</html>")),
+            patch.object(views_video.asyncio, "sleep", sleep_err),
+        ):
+            async with app.test_request_context("/video/BV1JLUEzREP1"):
+                err_resp = await views_video.video_view("BV1JLUEzREP1")
+
+        self.assertIsInstance(err_resp, tuple)
+        self.assertEqual(err_resp[1], 500)
+        self.assertEqual(err_video.get_info.await_count, 2)
+        sleep_err.assert_awaited_once()
+        cache_set_err.assert_not_awaited()
+
     async def test_space_and_author_views_coalesce_cold_misses(self):
         space_gate = _SlowGate()
 
