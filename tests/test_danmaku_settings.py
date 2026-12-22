@@ -148,6 +148,7 @@ class MockEl extends EventTarget {{
       if (sel === "[data-danmaku-keyword-chips]") return el.hasAttribute("data-danmaku-keyword-chips");
       if (sel === "#danmaku-opacity-slider") return el.id === "danmaku-opacity-slider" || el.attrs.get("id") === "danmaku-opacity-slider";
       if (sel === "#danmaku-opacity-value") return el.id === "danmaku-opacity-value" || el.attrs.get("id") === "danmaku-opacity-value";
+      if (sel === "#danmaku-settings-keyword-input") return el.id === "danmaku-settings-keyword-input" || el.attrs.get("id") === "danmaku-settings-keyword-input";
       if (sel === "button[data-dm-area]") return el.tagName === "BUTTON" && el.dataset.dmArea != null;
       if (sel === "button[data-danmaku-area]") return el.tagName === "BUTTON" && el.dataset.danmakuArea != null;
       if (sel === "button[data-dm-speed]") return el.tagName === "BUTTON" && el.dataset.dmSpeed != null;
@@ -250,6 +251,10 @@ if (!dmView || dmView.dataset.menuView !== "danmaku-settings") {{
 
 const opacitySlider = dmView.querySelector("[data-danmaku-opacity-slider]");
 const opacityValue = dmView.querySelector("[data-danmaku-opacity-value]");
+const keywordInput = dmView.querySelector("#danmaku-settings-keyword-input");
+if (!keywordInput) {{
+  throw new Error("Expected #danmaku-settings-keyword-input inside danmaku-settings submenu");
+}}
 const areaBtns = dmView.querySelectorAll("button[data-dm-area]");
 const speedBtns = dmView.querySelectorAll("button[data-dm-speed]");
 const typeBtns = dmView.querySelectorAll("button[data-dm-type]");
@@ -265,20 +270,38 @@ if (dmToggled || dKey.defaultPrevented) {{
   throw new Error("Expected D shortcut to be blocked while focus is inside settings menu");
 }}
 
-const tabKey = new Event("keydown", {{ cancelable: true }});
-tabKey.key = "Tab";
-Object.defineProperty(tabKey, "target", {{ value: opacitySlider }});
-settingsMenu.dispatchEvent(tabKey);
-if (settingsBtn.getAttribute("aria-expanded") !== "true") {{
-  throw new Error("Expected Tab inside danmaku-settings submenu not to close settings menu");
+opacitySlider.focus();
+for (const shiftKey of [false, true]) {{
+  const tabKey = new Event("keydown", {{ cancelable: true }});
+  tabKey.key = "Tab";
+  tabKey.shiftKey = shiftKey;
+  Object.defineProperty(tabKey, "target", {{ value: opacitySlider }});
+  settingsMenu.dispatchEvent(tabKey);
+  if (settingsBtn.getAttribute("aria-expanded") !== "true" || tabKey.defaultPrevented) {{
+    throw new Error("Expected Tab/Shift+Tab inside danmaku-settings submenu not to close or block settings menu");
+  }}
 }}
 
-const arrowKey = new Event("keydown", {{ cancelable: true }});
-arrowKey.key = "ArrowDown";
-Object.defineProperty(arrowKey, "target", {{ value: opacitySlider }});
-settingsMenu.dispatchEvent(arrowKey);
-if (arrowKey.defaultPrevented) {{
-  throw new Error("Expected ArrowDown inside danmaku-settings submenu not to be hijacked");
+for (const keyName of ["ArrowUp", "ArrowDown"]) {{
+  opacitySlider.focus();
+  const arrowKey = new Event("keydown", {{ cancelable: true }});
+  arrowKey.key = keyName;
+  Object.defineProperty(arrowKey, "target", {{ value: opacitySlider }});
+  settingsMenu.dispatchEvent(arrowKey);
+  if (arrowKey.defaultPrevented || doc.activeElement !== opacitySlider) {{
+    throw new Error("Expected " + keyName + " on opacity slider not to be hijacked");
+  }}
+}}
+
+for (const keyName of ["Home", "End"]) {{
+  keywordInput.focus();
+  const navKey = new Event("keydown", {{ cancelable: true }});
+  navKey.key = keyName;
+  Object.defineProperty(navKey, "target", {{ value: keywordInput }});
+  settingsMenu.dispatchEvent(navKey);
+  if (navKey.defaultPrevented || doc.activeElement !== keywordInput) {{
+    throw new Error("Expected " + keyName + " on keyword input not to be hijacked");
+  }}
 }}
 
 const events = [];
@@ -339,6 +362,15 @@ Object.defineProperty(escEvt, "target", {{ value: opacitySlider }});
 doc.dispatchEvent(escEvt);
 if (settingsBtn.getAttribute("aria-expanded") !== "false" || doc.activeElement !== settingsBtn) {{
   throw new Error("Expected Escape to close settings menu and restore focus to trigger button");
+}}
+
+settingsBtn.dispatchEvent(clickEvt());
+const mainTabEvt = new Event("keydown", {{ cancelable: true }});
+mainTabEvt.key = "Tab";
+Object.defineProperty(mainTabEvt, "target", {{ value: settingsMenu }});
+settingsMenu.dispatchEvent(mainTabEvt);
+if (settingsBtn.getAttribute("aria-expanded") !== "false") {{
+  throw new Error("Expected Tab on main settings menu view to close settings menu");
 }}
 
 window.MikuPlayerUI.destroy();

@@ -3904,12 +3904,16 @@
             if (!isDanmakuView) closeSettings();
             return;
           }
+          const targetTag = e.target?.tagName;
+          const activeTag = document.activeElement?.tagName;
           if (
             isDanmakuView ||
-            (e.target &&
-              (e.target.tagName === "INPUT" ||
-                e.target.tagName === "TEXTAREA" ||
-                e.target.tagName === "SELECT"))
+            targetTag === "INPUT" ||
+            targetTag === "TEXTAREA" ||
+            targetTag === "SELECT" ||
+            activeTag === "INPUT" ||
+            activeTag === "TEXTAREA" ||
+            activeTag === "SELECT"
           ) {
             return;
           }
