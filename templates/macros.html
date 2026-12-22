@@ -168,7 +168,7 @@
                 {% if not is_live %}
                     <div class="flex items-center gap-3 {{ 'px-0' if is_audio else 'px-2' }} text-white text-xs tabular-nums">
                         <span data-time-current-compact
-                              class="{{ 'inline text-white/70' if is_audio else 'hidden @max-md:inline' }} shrink-0">0:00</span>
+                              class="{{ 'inline text-white/70' if is_audio else 'hidden @max-lg:inline' }} shrink-0">0:00</span>
                         <div class="min-w-0 flex-1">
                             <div data-scrubber
                                  role="slider"
@@ -204,21 +204,21 @@
                         <button type="button"
                                 data-time-toggle
                                 data-time-duration-compact
-                                class="{{ 'inline-flex text-white/70' if is_audio else 'hidden @max-md:inline-flex text-white' }} shrink-0 cursor-pointer items-center min-h-6 rounded px-1 py-0.5 text-xs tabular-nums outline-none transition-colors hover:text-white focus-visible:ring-2 focus-visible:ring-white">
+                                class="{{ 'inline-flex text-white/70' if is_audio else 'hidden @max-lg:inline-flex text-white' }} shrink-0 cursor-pointer items-center min-h-6 rounded px-1 py-0.5 text-xs tabular-nums outline-none transition-colors hover:text-white focus-visible:ring-2 focus-visible:ring-white">
                             0:00
                         </button>
                     </div>
                 {% endif %}
-                <div class="flex items-center gap-2 {{ 'pt-0.5' if is_audio else 'pt-1' }}">
-                    <div class="flex min-w-0 items-center gap-2">
+                <div class="flex items-center justify-between gap-1.5 @max-md:gap-1 {{ 'pt-0.5' if is_audio else 'pt-1' }}">
+                    <div class="flex shrink-0 items-center gap-2 @max-md:gap-1">
                         <span data-transport-pill
-                              class="flex h-10 items-center rounded-full {{ '' if is_audio else 'bg-black/30' }}">
+                              class="flex h-10 {{ '' if is_audio else '@max-md:h-9 bg-black/30' }} items-center rounded-full">
                             {% if not is_live and prev_url %}
                                 <a href="{{ prev_url }}"
                                    data-prev-part
                                    aria-label="{{ _('Previous part') }}"
                                    title="{{ _('Previous part') }}"
-                                   class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                   class="relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                     <svg class="size-5"
                                          viewBox="0 0 24 24"
                                          fill="none"
@@ -236,7 +236,7 @@
                                     data-play-btn
                                     aria-label="{{ _('Play') }}"
                                     title="{{ _('Play') }}"
-                                    class="{{ 'miku-audio-play-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 shadow-sm focus-visible:ring-2 focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
+                                    class="{{ 'miku-audio-play-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 shadow-sm focus-visible:ring-2 focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 <svg data-icon-play
                                      class="size-5 fill-current"
                                      viewBox="0 0 24 24"
@@ -267,7 +267,7 @@
                                    data-next-part
                                    aria-label="{{ _('Next part') }}"
                                    title="{{ _('Next part') }}"
-                                   class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                   class="relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                     <svg class="size-5"
                                          viewBox="0 0 24 24"
                                          fill="none"
@@ -283,7 +283,7 @@
                             {% endif %}
                         </span>
                         <div data-volume-group
-                             class="group/volume flex h-10 items-center rounded-full {{ 'bg-white/5 hover:bg-white/10' if is_audio else 'bg-black/30' }} transition-[padding,background-color] duration-200 ease-out @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
+                             class="group/volume flex h-10 items-center rounded-full {{ 'bg-white/5 hover:bg-white/10' if is_audio else '@max-md:hidden bg-black/30' }} transition-[padding,background-color] duration-200 ease-out @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
                             <button type="button"
                                     data-mute-btn
                                     aria-label="{{ _('Mute') }}"
@@ -351,7 +351,7 @@
                             <button type="button"
                                     data-live-btn
                                     title="{{ _('LIVE') }}"
-                                    class="flex h-10 cursor-pointer items-center gap-2 rounded-full bg-black/30 px-3.5 text-xs font-semibold tracking-wider text-white uppercase outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="flex h-10 @max-md:h-9 @max-md:px-2.5 cursor-pointer items-center gap-2 @max-md:gap-1.5 rounded-full bg-black/30 px-3.5 text-xs font-semibold tracking-wider text-white uppercase outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white">
                                 <span class="size-2 rounded-full bg-red-500 animate-pulse motion-reduce:animate-none"
                                       aria-hidden="true"></span>
                                 <span>{{ _("LIVE") }}</span>
@@ -359,7 +359,7 @@
                         {% elif not is_audio %}
                             <button type="button"
                                     data-time-toggle
-                                    class="flex h-10 cursor-pointer items-center gap-1 rounded-full bg-black/30 px-4 font-medium text-sm text-white tabular-nums outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white @max-md:hidden">
+                                    class="flex h-10 cursor-pointer items-center gap-1 rounded-full bg-black/30 px-4 font-medium text-sm text-white tabular-nums outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white @max-lg:hidden">
                                 <span data-time-current>0:00</span>
                                 <span class="text-white/50">/</span>
                                 <span data-time-duration>0:00</span>
@@ -367,7 +367,7 @@
                         {% endif %}
                     </div>
                     <div aria-hidden="true" class="flex-1"></div>
-                    <div class="flex h-10 items-center {{ 'gap-1' if is_audio else 'rounded-full bg-black/30 px-1' }}">
+                    <div class="flex h-10 shrink-0 items-center {{ 'gap-1' if is_audio else '@max-md:h-9 rounded-full bg-black/30 px-1 @max-md:px-0.5' }}">
                         {% if not is_live %}
                             <button type="button"
                                     data-loop-btn
@@ -375,7 +375,7 @@
                                     aria-label="{{ _('Loop') }}"
                                     title="{{ _('Loop') }}"
                                     aria-pressed="false"
-                                    class="miku-bar-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="miku-bar-btn relative inline-flex {{ '' if is_audio else '@max-md:hidden' }} size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 <svg class="size-5"
                                      viewBox="0 0 24 24"
                                      fill="none"
@@ -397,7 +397,7 @@
                                     aria-label="{{ _('Toggle danmaku') }}"
                                     title="{{ _('Toggle danmaku') }}"
                                     aria-pressed="true"
-                                    class="miku-bar-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="miku-bar-btn relative inline-flex @max-md:hidden size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 <svg class="size-5"
                                      viewBox="0 0 24 24"
                                      fill="none"
@@ -430,7 +430,7 @@
                                     aria-expanded="false"
                                     aria-pressed="false"
                                     aria-controls="captions-menu"
-                                    class="miku-bar-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="miku-bar-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 <svg class="size-5"
                                      viewBox="0 0 24 24"
                                      fill="none"
@@ -451,7 +451,7 @@
                                 aria-haspopup="menu"
                                 aria-controls="quality-menu"
                                 aria-expanded="false"
-                                class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                class="relative inline-flex size-10 {{ '' if is_audio else '@max-md:size-9' }} shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                             <svg class="size-5"
                                  viewBox="0 0 24 24"
                                  fill="none"
@@ -472,7 +472,7 @@
                                     aria-expanded="false"
                                     aria-pressed="false"
                                     aria-controls="miku-player-drawer"
-                                    class="miku-bar-btn hidden relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="miku-bar-btn hidden relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 {% if is_live %}
                                     <svg class="size-5"
                                          viewBox="0 0 24 24"
@@ -507,7 +507,7 @@
                                     aria-label="{{ _('Picture-in-Picture') }}"
                                     title="{{ _('Picture-in-Picture') }}"
                                     aria-pressed="false"
-                                    class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="relative inline-flex @max-md:hidden size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 <svg class="size-5"
                                      viewBox="0 0 24 24"
                                      fill="none"
@@ -553,7 +553,7 @@
                                     data-fullscreen-btn
                                     aria-label="{{ _('Fullscreen') }}"
                                     title="{{ _('Fullscreen') }}"
-                                    class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 <svg data-icon-fs-enter
                                      class="size-5"
                                      viewBox="0 0 24 24"
@@ -594,16 +594,18 @@
                      aria-label="{{ _('Captions') }}"
                      class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none origin-bottom-right z-35 p-1.5 min-w-56 max-w-[calc(100%-1rem)] rounded-2xl shadow-2xl ring-1 ring-white/10 bg-[rgb(24_24_24/0.94)] text-sm text-white">
                     <div id="captions-list"
-                         class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto custom-scrollbar"></div>
+                         class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto overscroll-contain custom-scrollbar">
+                    </div>
                 </div>
             {% endif %}
             <div id="quality-menu"
                  inert
                  role="menu"
                  aria-labelledby="quality-btn"
-                 class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'origin-top-right' if is_audio else 'origin-bottom-right' }} z-35 p-1.5 min-w-56 rounded-2xl shadow-2xl ring-1 ring-white/10 bg-[rgb(24_24_24/0.94)] text-sm text-white">
+                 class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'origin-top-right' if is_audio else 'origin-bottom-right' }} z-35 p-1.5 min-w-56 max-w-[calc(100%-1rem)] rounded-2xl shadow-2xl ring-1 ring-white/10 bg-[rgb(24_24_24/0.94)] text-sm text-white">
                 <div id="quality-list"
-                     class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto custom-scrollbar"></div>
+                     class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto overscroll-contain custom-scrollbar">
+                </div>
             </div>
             <div data-shortcuts-modal
                  inert
@@ -814,12 +816,12 @@
                 <div data-mobile-sheet-backdrop
                      class="absolute inset-0 bg-black/55 transition-opacity duration-200"></div>
                 <div data-mobile-sheet-panel
-                     class="relative z-10 flex max-h-[60vh] w-full flex-col gap-4 overflow-y-auto rounded-t-2xl border-t border-white/10 bg-[#1f1f22] px-4 pt-3 pb-6 text-white shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none">
+                     class="relative z-10 flex max-h-[85dvh] w-full flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-2xl border-t border-white/10 bg-[#1f1f22] px-4 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] text-white shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none">
                     <div data-mobile-sheet-handle
-                         class="flex w-full cursor-grab touch-none justify-center py-1 active:cursor-grabbing">
+                         class="flex shrink-0 w-full cursor-grab touch-none justify-center py-1 active:cursor-grabbing">
                         <div class="h-1 w-9 rounded-full bg-white/30"></div>
                     </div>
-                    <div class="flex items-center justify-between">
+                    <div class="flex shrink-0 items-center justify-between">
                         <h2 class="text-base font-semibold text-white">{{ _("Player Controls") }}</h2>
                         <button type="button"
                                 data-mobile-sheet-close
@@ -838,7 +840,7 @@
                             </svg>
                         </button>
                     </div>
-                    <div class="flex items-center gap-3">
+                    <div class="flex shrink-0 items-center gap-3">
                         <button type="button"
                                 data-mobile-mute-btn
                                 aria-label="{{ _('Mute') }}"
@@ -890,7 +892,7 @@
                               class="w-10 shrink-0 text-right text-sm font-medium text-white tabular-nums">100%</span>
                     </div>
                     {% if not is_live %}
-                        <div class="flex flex-col gap-2">
+                        <div class="flex shrink-0 flex-col gap-2">
                             <span class="text-xs font-medium text-white/65">{{ _("Playback speed") }}</span>
                             <div data-mobile-speed-pills
                                  class="flex items-center justify-between gap-2">
@@ -903,9 +905,50 @@
                                 {% endfor %}
                             </div>
                         </div>
+                        {% if not is_audio %}
+                            <div class="flex shrink-0 min-h-12 w-full items-center justify-between px-1 py-1">
+                                <span class="flex items-center gap-3">
+                                    <svg class="size-5 text-white/75"
+                                         viewBox="0 0 24 24"
+                                         fill="none"
+                                         stroke="currentColor"
+                                         stroke-width="2"
+                                         stroke-linecap="round"
+                                         stroke-linejoin="round"
+                                         aria-hidden="true">
+                                        <polyline points="17 1 21 5 17 9" />
+                                        <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                                        <polyline points="7 23 3 19 7 15" />
+                                        <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                                    </svg>
+                                    <span class="text-sm font-medium text-white">{{ _("Loop") }}</span>
+                                </span>
+                                <button type="button"
+                                        data-mobile-loop-switch
+                                        role="switch"
+                                        aria-checked="false"
+                                        aria-label="{{ _('Loop') }}"
+                                        class="flex h-8 w-[52px] cursor-pointer items-center justify-start rounded-full bg-white/20 p-1 transition-colors duration-200">
+                                    <span data-mobile-loop-knob
+                                          class="flex size-6 items-center justify-center rounded-full bg-white/70 shadow-sm transition-transform duration-200">
+                                        <svg data-mobile-loop-check
+                                             class="hidden size-3.5 text-[var(--player-primary,#ff97b5)]"
+                                             viewBox="0 0 24 24"
+                                             fill="none"
+                                             stroke="currentColor"
+                                             stroke-width="3"
+                                             stroke-linecap="round"
+                                             stroke-linejoin="round"
+                                             aria-hidden="true">
+                                            <path d="M20 6 9 17l-5-5" />
+                                        </svg>
+                                    </span>
+                                </button>
+                            </div>
+                        {% endif %}
                     {% endif %}
                     {% if not is_audio %}
-                        <div class="flex flex-col gap-1">
+                        <div class="flex shrink-0 flex-col gap-1">
                             <button type="button"
                                     data-mobile-quality-row
                                     aria-expanded="false"
@@ -942,7 +985,7 @@
                             <div data-mobile-quality-options
                                  class="hidden flex-wrap gap-2 px-1 pt-1 pb-2"></div>
                         </div>
-                        <div class="flex min-h-12 w-full items-center justify-between px-1 py-1">
+                        <div class="flex shrink-0 min-h-12 w-full items-center justify-between px-1 py-1">
                             <span class="flex items-center gap-3">
                                 <svg class="size-5 text-white/75"
                                      viewBox="0 0 24 24"
@@ -980,7 +1023,7 @@
                                 </span>
                             </button>
                         </div>
-                        <div class="flex flex-col gap-1">
+                        <div class="flex shrink-0 flex-col gap-1">
                             <button type="button"
                                     data-mobile-danmaku-settings-row
                                     aria-expanded="false"

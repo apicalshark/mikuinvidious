@@ -684,6 +684,9 @@
     const mobileDanmakuSwitch = root.querySelector("[data-mobile-danmaku-switch]");
     const mobileDanmakuKnob = root.querySelector("[data-mobile-danmaku-knob]");
     const mobileDanmakuCheck = root.querySelector("[data-mobile-danmaku-check]");
+    const mobileLoopSwitch = root.querySelector("[data-mobile-loop-switch]");
+    const mobileLoopKnob = root.querySelector("[data-mobile-loop-knob]");
+    const mobileLoopCheck = root.querySelector("[data-mobile-loop-check]");
     const mobileDanmakuSettingsRow = root.querySelector("[data-mobile-danmaku-settings-row]");
     const mobileDanmakuSettingsChevron = root.querySelector(
       "[data-mobile-danmaku-settings-chevron]"
@@ -1565,6 +1568,7 @@
         v.hidden = !on;
         if (on) v.dataset.menuDir = dir || "forward";
       });
+      listEl.scrollTop = 0;
       if (!reduce && typeof listEl.animate === "function") {
         const nextW = listEl.offsetWidth;
         const nextH = listEl.offsetHeight;
@@ -1591,24 +1595,42 @@
       return visibleMenuItemsIn(settingsList);
     }
 
+    function positionSettingsMenu(viewName) {
+      if (!settingsMenu || !settingsBtn) return;
+      const isDanmakuView = viewName === "danmaku-settings";
+      const brect = settingsBtn.getBoundingClientRect();
+      const crect = root.getBoundingClientRect();
+      settingsMenu.style.right = Math.max(8, crect.right - brect.right) + "px";
+      if (isAudio) {
+        settingsMenu.style.bottom = "auto";
+        settingsMenu.style.top = Math.max(48, brect.bottom - crect.top + 8) + "px";
+        if (settingsList) {
+          settingsList.style.maxHeight = "320px";
+        }
+        return;
+      }
+      settingsMenu.style.top = "";
+      const bottom = Math.max(48, crect.bottom - brect.top + 10);
+      settingsMenu.style.bottom = bottom + "px";
+      if (settingsList && crect.height > 0) {
+        const maxCap = isDanmakuView ? 420 : 320;
+        const { paddingTop, paddingBottom } = window.getComputedStyle(settingsMenu);
+        const available =
+          crect.height -
+          bottom -
+          (parseFloat(paddingTop) || 0) -
+          (parseFloat(paddingBottom) || 0) -
+          8;
+        settingsList.style.maxHeight = Math.max(0, Math.min(available, maxCap)) + "px";
+      }
+    }
+
     function switchMenuView(name, dir) {
       if (settingsMenu) {
         const isDanmakuView = name === "danmaku-settings";
         settingsMenu.classList.toggle("w-72", isDanmakuView);
         if (settingsList && !isAudio) {
-          const maxCap = isDanmakuView ? 420 : 320;
-          const brect = settingsBtn ? settingsBtn.getBoundingClientRect() : null;
-          const crect = root.getBoundingClientRect();
-          if (brect && crect.height > 0) {
-            const bottom = Math.max(48, crect.bottom - brect.top + 10);
-            const { paddingTop, paddingBottom } = window.getComputedStyle(settingsMenu);
-            const available =
-              crect.height -
-              bottom -
-              parseFloat(paddingTop || "0") -
-              parseFloat(paddingBottom || "0");
-            settingsList.style.maxHeight = clamp(available, 120, maxCap) + "px";
-          }
+          positionSettingsMenu(name);
         }
       }
       switchMenuViewIn(
@@ -1788,6 +1810,20 @@
           lv.textContent = active ? t("On") : t("Off");
           lv.style.color = active ? "var(--player-primary, var(--theme-primary, #ff97b5))" : "";
         }
+      }
+      if (mobileLoopSwitch) {
+        mobileLoopSwitch.setAttribute("aria-checked", active ? "true" : "false");
+        mobileLoopSwitch.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
+        mobileLoopSwitch.classList.toggle("justify-end", active);
+        mobileLoopSwitch.classList.toggle("bg-white/20", !active);
+        mobileLoopSwitch.classList.toggle("justify-start", !active);
+      }
+      if (mobileLoopKnob) {
+        mobileLoopKnob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
+        mobileLoopKnob.classList.toggle("bg-white/70", !active);
+      }
+      if (mobileLoopCheck) {
+        mobileLoopCheck.classList.toggle("hidden", !active);
       }
     }
 
@@ -2716,6 +2752,7 @@
       showControls(false);
       syncVolumeState();
       syncSpeedMenu();
+      syncLoopState();
       syncMobileQualityOptions();
       syncDanmakuSettingsPanels();
       setDanmakuActive(window.dm_status !== false);
@@ -2957,8 +2994,12 @@
       captionsMenu.style.bottom = bottom + "px";
       if (captionsList) {
         const available =
-          crect.height - bottom - (parseFloat(paddingTop) || 0) - (parseFloat(paddingBottom) || 0);
-        captionsList.style.maxHeight = clamp(available, 0, 320) + "px";
+          crect.height -
+          bottom -
+          (parseFloat(paddingTop) || 0) -
+          (parseFloat(paddingBottom) || 0) -
+          8;
+        captionsList.style.maxHeight = Math.max(0, Math.min(available, 320)) + "px";
       }
     }
 
@@ -3012,26 +3053,7 @@
       syncSpeedMenu();
       syncDanmakuControls();
       syncLoopState();
-      const brect = settingsBtn.getBoundingClientRect();
-      const crect = root.getBoundingClientRect();
-      settingsMenu.style.right = Math.max(8, crect.right - brect.right) + "px";
-      if (isAudio) {
-        settingsMenu.style.bottom = "auto";
-        settingsMenu.style.top = Math.max(48, brect.bottom - crect.top + 8) + "px";
-        if (settingsList) {
-          settingsList.style.maxHeight = "320px";
-        }
-      } else {
-        settingsMenu.style.top = "";
-        const bottom = Math.max(48, crect.bottom - brect.top + 10);
-        settingsMenu.style.bottom = bottom + "px";
-        if (settingsList) {
-          const { paddingTop, paddingBottom } = window.getComputedStyle(settingsMenu);
-          const available =
-            crect.height - bottom - parseFloat(paddingTop) - parseFloat(paddingBottom);
-          settingsList.style.maxHeight = clamp(available, 0, 320) + "px";
-        }
-      }
+      positionSettingsMenu("main");
       settingsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
       settingsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
       settingsMenu.inert = false;
@@ -3521,6 +3543,16 @@
           { signal }
         );
       }
+      if (mobileLoopSwitch) {
+        mobileLoopSwitch.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            toggleLoop(false);
+          },
+          { signal }
+        );
+      }
       if (mobileDanmakuSwitch) {
         mobileDanmakuSwitch.addEventListener(
           "click",
@@ -3557,8 +3589,15 @@
         );
       }
       if (mobileSheetPanel) {
+        let sheetDragOnHandle = false;
         const startSheetDrag = (e) => {
-          if (e.target && e.target.closest && e.target.closest("[data-mobile-volume-slider]")) {
+          if (
+            e.target &&
+            e.target.closest &&
+            e.target.closest(
+              'input, select, textarea, [role="slider"], [data-mobile-volume-slider]'
+            )
+          ) {
             return;
           }
           const onHandle = Boolean(
@@ -3566,21 +3605,33 @@
             (e.target === mobileSheetHandle || mobileSheetHandle.contains?.(e.target))
           );
           if (!onHandle && mobileSheetPanel.scrollTop > 0) return;
+          sheetDragOnHandle = onHandle;
           sheetDragPointerId = e.pointerId;
           sheetDragStartY = e.clientY;
           sheetDragDeltaY = 0;
         };
         const moveSheetDrag = (e) => {
           if (sheetDragPointerId !== e.pointerId) return;
+          if (!sheetDragOnHandle && mobileSheetPanel.scrollTop > 0) {
+            sheetDragPointerId = null;
+            sheetDragDeltaY = 0;
+            mobileSheetPanel.style.transform = "";
+            return;
+          }
           const dy = e.clientY - sheetDragStartY;
           if (dy > 0) {
             sheetDragDeltaY = dy;
             mobileSheetPanel.style.transform = `translateY(${dy}px)`;
+          } else if (!sheetDragOnHandle && dy < -8) {
+            sheetDragPointerId = null;
+            sheetDragDeltaY = 0;
+            mobileSheetPanel.style.transform = "";
           }
         };
         const endSheetDrag = (e) => {
           if (sheetDragPointerId !== e.pointerId) return;
           sheetDragPointerId = null;
+          sheetDragOnHandle = false;
           if (sheetDragDeltaY >= SHEET_DISMISS_THRESHOLD_PX) {
             closeMobileSheet();
           } else {
@@ -3593,6 +3644,20 @@
         mobileSheetPanel.addEventListener("pointerup", endSheetDrag, { signal });
         mobileSheetPanel.addEventListener("pointercancel", endSheetDrag, { signal });
       }
+    }
+
+    const handleViewportResize = () => {
+      if (settingsOpen && !mobileSheetOpen) {
+        const activeView = settingsList?.querySelector("[data-menu-view]:not([hidden])");
+        positionSettingsMenu(activeView?.dataset?.menuView || "main");
+      }
+      if (captionsOpen) {
+        positionCaptionsMenu();
+      }
+    };
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("resize", handleViewportResize, { signal });
+      window.addEventListener("orientationchange", handleViewportResize, { signal });
     }
 
     if (timeToggleBtns && timeToggleBtns.length > 0 && !isLive) {

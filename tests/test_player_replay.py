@@ -680,7 +680,7 @@ const keydown = (receiver, target, key) => {{
 settingsBtn.dispatchEvent(clickEvt);
 const main = settingsList.querySelector("[data-menu-view]:not([hidden])");
 const [resolution, speed] = main.querySelectorAll("button:not(:disabled)");
-if (settingsList.style.maxHeight !== "148px" || doc.activeElement !== resolution) {{
+if (settingsList.style.maxHeight !== "140px" || doc.activeElement !== resolution) {{
   throw new Error("Expected settings to fit above the controls and focus its first row");
 }}
 if (!keydown(settingsMenu, resolution, "ArrowDown") || doc.activeElement !== speed) {{
@@ -698,7 +698,7 @@ window.MikuPlayerUI.closeSettings();
 if (doc.activeElement !== settingsBtn) throw new Error("Expected focus to return to Settings");
 root.getBoundingClientRect = () => ({{ right: 600, bottom: 600, top: 0, height: 600, width: 600 }});
 settingsBtn.dispatchEvent(clickEvt);
-if (settingsList.style.maxHeight !== "148px") {{
+if (settingsList.style.maxHeight !== "140px") {{
   throw new Error("Expected the menu to stay above the controls when their offset changes");
 }}
 window.MikuPlayerUI.closeSettings();

@@ -492,9 +492,15 @@ html[data-miku-css-fullscreen="true"] {
 }
 #quality-list [data-menu-view],
 #captions-list [data-menu-view] {
+  flex-shrink: 0;
   /* The shell glides through widths narrower than the content mid-flight;
-     never rewrap rows during the transition — clip instead. */
-  overflow: hidden;
+     never rewrap rows during the transition — clip horizontally only so
+     vertical scrolling inside #quality-list / #captions-list still works. */
+  overflow-x: hidden;
+  overflow-y: visible;
+}
+[data-mobile-sheet-panel] > * {
+  flex-shrink: 0;
 }
 #quality-list [data-menu-view] button,
 #captions-list [data-menu-view] button {
