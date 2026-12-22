@@ -8,6 +8,7 @@ by MikuInvidious: get_info, get_tags, get_related, get_pages, get_cid,
 get_aid, get_danmaku_xml, get_subtitle_meta and playurl resolution helpers.
 """
 
+import asyncio
 import base64
 import json as _json
 import math
@@ -100,6 +101,7 @@ class Video:
             raise ArgsException("Provide at least one of bvid and aid.")
         self.credential = credential if credential is not None else Credential()
         self._info = None
+        self._info_task: asyncio.Task | None = None
 
     def set_bvid(self, bvid: str) -> None:
         if not isinstance(bvid, str) or not re.fullmatch(r"BV[a-zA-Z0-9]{10}", bvid):
@@ -130,25 +132,37 @@ class Video:
     def get_aid(self) -> int:
         return self._aid
 
+    async def _fetch_info(self, *, bili_locale: str | None = None) -> dict:
+        try:
+            api = {
+                "url": "https://api.bilibili.com/x/web-interface/wbi/view",
+                "method": "GET",
+                "verify": False,
+                "wbi": True,
+            }
+            params = {"bvid": self._bvid}
+            locale_params = build_bili_locale_params(bili_locale)
+            if locale_params:
+                params.update(locale_params)
+            resp = await Api(**api, credential=self.credential).update_params(**params).result
+            self._info = resp
+            return resp
+        finally:
+            if self._info_task is asyncio.current_task():
+                self._info_task = None
+
     async def get_info(self, *, bili_locale: str | None = None) -> dict:
-        api = {
-            "url": "https://api.bilibili.com/x/web-interface/wbi/view",
-            "method": "GET",
-            "verify": False,
-            "wbi": True,
-        }
-        params = {"bvid": self._bvid}
-        locale_params = build_bili_locale_params(bili_locale)
-        if locale_params:
-            params.update(locale_params)
-        resp = await Api(**api, credential=self.credential).update_params(**params).result
-        self._info = resp
-        return resp
+        task = self._info_task
+        if task is None or task.done():
+            task = asyncio.create_task(self._fetch_info(bili_locale=bili_locale))
+            self._info_task = task
+            task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+        return await asyncio.shield(task)
 
     async def _get_info_cached(self) -> dict:
-        if self._info is None:
-            return await self.get_info()
-        return self._info
+        if self._info is not None:
+            return self._info
+        return await self.get_info()
 
     async def get_tags(self, page_index=0, cid=None) -> list:
         if cid is None:
