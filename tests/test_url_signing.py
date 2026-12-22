@@ -12,12 +12,14 @@ from miku.core.url_signing import (
     sign_danmaku_url,
     sign_dash_manifest_url,
     sign_dash_track_url,
+    sign_download_ticket,
     sign_pic_target,
     sign_subtitle_list_url,
     sign_subtitle_vtt_url,
     verify_danmaku_sig,
     verify_dash_manifest_sig,
     verify_dash_track_sig,
+    verify_download_ticket,
     verify_signed_pic_subpath,
     verify_subtitle_list_sig,
     verify_subtitle_vtt_sig,
@@ -158,6 +160,207 @@ class TestUrlSigning(unittest.TestCase):
         slash_signed = sign_pic_target("i0.hdslb.com/bfs/a/b.jpg")
         slash_sig = slash_signed.split("/")[4]
         self.assertIsNone(verify_signed_pic_subpath(f"s/{slash_sig}/i0.hdslb.com/bfs/a%2Fb.jpg"))
+
+    def test_download_ticket_signing_and_verification(self):
+        exp, sig = sign_download_ticket(
+            "BV1xx411c7mD",
+            0,
+            80,
+            mode="video",
+            v_cid=13,
+            a_qn=30280,
+            a_cid=0,
+            title="Test: Video Title",
+            exp=2000000000,
+        )
+        self.assertEqual(exp, 2000000000)
+        self.assertTrue(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=0,
+                title="Test: Video Title",
+                now=2000000000,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=0,
+                title="Test: Video Title",
+                now=2000000001,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                1,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=0,
+                title="Test: Video Title",
+                now=1999999999,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                0,
+                112,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=0,
+                title="Test: Video Title",
+                now=1999999999,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="audio",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=0,
+                title="Test: Video Title",
+                now=1999999999,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1yy411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=0,
+                title="Test: Video Title",
+                now=1999999999,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp + 60),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=0,
+                title="Test: Video Title",
+                now=2000000001,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=7,
+                a_qn=30280,
+                a_cid=0,
+                title="Test: Video Title",
+                now=1999999999,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30216,
+                a_cid=0,
+                title="Test: Video Title",
+                now=1999999999,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=1,
+                title="Test: Video Title",
+                now=1999999999,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=0,
+                title="Tampered",
+                now=1999999999,
+            )
+        )
+        for bad_exp in (None, "", "abc", "-1", "2000000000.5", " 2000000000 ", True, False, -10):
+            self.assertFalse(
+                verify_download_ticket(
+                    sig,
+                    bad_exp,
+                    "BV1xx411c7mD",
+                    0,
+                    80,
+                    mode="video",
+                    v_cid=13,
+                    a_qn=30280,
+                    a_cid=0,
+                    title="Test: Video Title",
+                    now=1999999999,
+                )
+            )
+
+        empty_exp, empty_sig = sign_download_ticket("BV1xx411c7mD", 0, 80, title="", exp=2000000000)
+        self.assertTrue(
+            verify_download_ticket(empty_sig, str(empty_exp), "BV1xx411c7mD", 0, 80, title=None, now=1999999999)
+        )
+        self.assertFalse(verify_download_ticket(None, str(empty_exp), "BV1xx411c7mD", 0, 80, now=1999999999))
 
 
 class TestSpaceArticleCacheResign(unittest.IsolatedAsyncioTestCase):
