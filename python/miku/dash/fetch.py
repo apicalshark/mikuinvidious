@@ -707,8 +707,15 @@ async def _refresh_dash_data(vid, idx) -> dict | None:
 
 # Signature expiry params, in the official player's isUrlExpired check order
 # (core.*.js): expires | wsTime | txTime | um_deadline | deadline. The spell
-# varies by CDN edge, so all five must be tried.
-_EXPIRY_PARAM_NAMES = ("expires", "wsTime", "txTime", "um_deadline", "deadline")
+# varies by CDN edge, so all five must be tried; Wangsu (wsTime) and Tencent
+# (txTime) encode Unix timestamps in base-16 hex.
+_EXPIRY_PARAM_BASES = (
+    ("expires", 10),
+    ("wsTime", 16),
+    ("txTime", 16),
+    ("um_deadline", 10),
+    ("deadline", 10),
+)
 
 # Refresh playurl this far ahead of actual expiry: segments in flight when the
 # signature dies would 403 mid-body.
@@ -727,10 +734,10 @@ def _playurl_url_expiry(url: str | None) -> int | None:
         params = parse_qs(urlparse(url).query)
     except Exception:
         return None
-    for name in _EXPIRY_PARAM_NAMES:
+    for name, base in _EXPIRY_PARAM_BASES:
         for raw in params.get(name) or []:
             try:
-                ts = int(str(raw).strip())
+                ts = int(str(raw).strip(), base)
             except TypeError, ValueError:
                 continue
             if ts > 0:

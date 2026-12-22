@@ -1963,5 +1963,96 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dash_common._dash_host_pool("upos-sz-302kodo.bilivideo.com"), "qiniu-kodo")
 
 
+class PlayurlExpiryParsing(unittest.TestCase):
+    def test_decimal_expiry_params(self):
+        for param, expected in (
+            ("expires", 1800000100),
+            ("um_deadline", 1800000200),
+            ("deadline", 1800000300),
+        ):
+            url = f"https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?{param}={expected}"
+            self.assertEqual(dash_fetch._playurl_url_expiry(url), expected)
+
+    def test_hex_wstime_and_txtime_variants(self):
+        cases = (
+            ("wsTime", "69a1b2c3", 0x69A1B2C3),
+            ("wsTime", "69A1B2C3", 0x69A1B2C3),
+            ("wsTime", "0x69a1b2c3", 0x69A1B2C3),
+            ("wsTime", "%2069a1b2c3%20", 0x69A1B2C3),
+            ("wsTime", "69999999", 0x69999999),
+            ("txTime", "69f00d12", 0x69F00D12),
+            ("txTime", "69F00D12", 0x69F00D12),
+            ("txTime", "0x69f00d12", 0x69F00D12),
+            ("txTime", "69999999", 0x69999999),
+        )
+        for param, raw, expected in cases:
+            url = f"https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?{param}={raw}"
+            self.assertEqual(dash_fetch._playurl_url_expiry(url), expected, f"{param}={raw}")
+
+    def test_priority_order_and_invalid_fallthrough(self):
+        base = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s"
+        self.assertEqual(
+            dash_fetch._playurl_url_expiry(f"{base}?expires=1800000100&wsTime=69a1b2c3&txTime=69f00d12"),
+            1800000100,
+        )
+        self.assertEqual(
+            dash_fetch._playurl_url_expiry(f"{base}?wsTime=69a1b2c3&txTime=69f00d12&deadline=1800000300"),
+            0x69A1B2C3,
+        )
+        self.assertEqual(
+            dash_fetch._playurl_url_expiry(f"{base}?wsTime=not-hex&deadline=1800000300"),
+            1800000300,
+        )
+        self.assertEqual(
+            dash_fetch._playurl_url_expiry(f"{base}?wsTime=0&txTime=-10&um_deadline=1800000200"),
+            1800000200,
+        )
+
+    def test_malformed_non_positive_and_missing_return_none(self):
+        base = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s"
+        for url in (
+            None,
+            "",
+            base,
+            f"{base}?wsTime=xyz",
+            f"{base}?txTime=0",
+            f"{base}?wsTime=-69a1b2c3",
+            f"{base}?expires=69a1b2c3",
+            f"{base}?deadline=0",
+            f"{base}?um_deadline=-1",
+        ):
+            self.assertIsNone(dash_fetch._playurl_url_expiry(url), f"expected None for {url!r}")
+
+    def test_dash_data_urls_stale_with_hex_and_decimal_timestamps(self):
+        now = 0x69999000
+        fresh_digit_hex = {
+            "dash": {
+                "video": [{"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/v.m4s?wsTime=69999999"}],
+                "audio": [{"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s?txTime=69a1b2c3"}],
+            }
+        }
+        expired_hex = {
+            "dash": {
+                "video": [{"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/v.m4s?wsTime=69998f00"}],
+                "audio": [{"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s?txTime=69a1b2c3"}],
+            }
+        }
+        expired_decimal = {
+            "dash": {
+                "video": [{"base_url": f"https://upos-sz-mirrorcosov.bilivideo.com/v.m4s?expires={now + 30}"}],
+            }
+        }
+        unknown_scheme = {
+            "dash": {
+                "video": [{"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/v.m4s?wsTime=nothex"}],
+            }
+        }
+        with patch.object(dash_fetch.time, "time", return_value=float(now)):
+            self.assertFalse(dash_fetch._dash_data_urls_stale(fresh_digit_hex))
+            self.assertTrue(dash_fetch._dash_data_urls_stale(expired_hex))
+            self.assertTrue(dash_fetch._dash_data_urls_stale(expired_decimal))
+            self.assertFalse(dash_fetch._dash_data_urls_stale(unknown_scheme))
+
+
 if __name__ == "__main__":
     unittest.main()
