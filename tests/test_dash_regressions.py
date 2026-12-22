@@ -538,7 +538,7 @@ class DashSingleflightCancellationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
-    def test_dash_candidate_urls_prioritizes_direct_cdn_over_akamai_and_mcdn(self):
+    def test_dash_candidate_urls_includes_upstream_akamai_in_tier1_for_non_mainland(self):
         from urllib.parse import urlparse
 
         from miku.dash.common import _DEAD_DASH_CDN_SET, _TIER1_DASH_CDNS, _TIER2_DASH_CDNS
@@ -552,18 +552,57 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 "https://upos-sz-mirrorcosov.bilivideo.com/track.m4s",
             ],
         }
-        candidates = _dash_candidate_urls(track)
-        hosts = [urlparse(u).hostname for u in candidates]
-        akam_idx = hosts.index("upos-hz-mirrorakam.akamaized.net")
-        mcdn_idx = hosts.index("d1.mcdn.bilivideo.cn")
-        for h in _TIER1_DASH_CDNS:
-            self.assertIn(h, hosts[:akam_idx])
-        for h in _TIER2_DASH_CDNS:
-            idx = hosts.index(h)
-            self.assertGreater(idx, akam_idx)
-            self.assertLess(idx, mcdn_idx)
-        for h in _DEAD_DASH_CDN_SET:
-            self.assertNotIn(h, hosts)
+        for region in ("overseas_hk_tw", "overseas", "hk_tw", "auto"):
+            with (
+                self.subTest(region=region),
+                patch.dict(dash_common.appconf, {"dash": {"cdn_region": region, "custom_cdn_mirrors": []}}),
+            ):
+                candidates = _dash_candidate_urls(track)
+                hosts = [urlparse(u).hostname for u in candidates]
+                tier1_cfg, tier2_cfg = dash_common._get_dash_cdn_tiers()
+                expected_tier1_count = len(set(tier1_cfg)) + 1
+                akam_idx = hosts.index("upos-hz-mirrorakam.akamaized.net")
+                mcdn_idx = hosts.index("d1.mcdn.bilivideo.cn")
+                self.assertLess(akam_idx, expected_tier1_count)
+                for h in tier1_cfg:
+                    self.assertIn(h, hosts[:expected_tier1_count])
+                for h in tier2_cfg:
+                    idx = hosts.index(h)
+                    self.assertGreaterEqual(idx, expected_tier1_count)
+                    self.assertLess(idx, mcdn_idx)
+                for h in _DEAD_DASH_CDN_SET:
+                    self.assertNotIn(h, hosts)
+
+        with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "overseas_hk_tw", "custom_cdn_mirrors": []}}):
+            hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
+            for h in _TIER1_DASH_CDNS:
+                self.assertIn(h, hosts[: len(_TIER1_DASH_CDNS) + 1])
+            for h in _TIER2_DASH_CDNS:
+                self.assertGreater(hosts.index(h), hosts.index("upos-hz-mirrorakam.akamaized.net"))
+
+    def test_dash_candidate_urls_mainland_keeps_bilivideo_tier1_ahead_of_akamai(self):
+        from urllib.parse import urlparse
+
+        from miku.dash.stream import _dash_candidate_urls
+
+        dash_common._host_locked_os.clear()
+        track = {
+            "base_url": "https://upos-hz-mirrorakam.akamaized.net/track.m4s",
+            "backup_url": [
+                "https://d1.mcdn.bilivideo.cn/track.m4s",
+                "https://upos-sz-mirrorcosov.bilivideo.com/track.m4s",
+            ],
+        }
+        with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "mainland", "custom_cdn_mirrors": []}}):
+            candidates = _dash_candidate_urls(track)
+            hosts = [urlparse(u).hostname for u in candidates]
+            akam_idx = hosts.index("upos-hz-mirrorakam.akamaized.net")
+            mcdn_idx = hosts.index("d1.mcdn.bilivideo.cn")
+            self.assertGreater(akam_idx, 0)
+            for h in hosts[:akam_idx]:
+                self.assertTrue(h.endswith((".bilivideo.com", ".bilivideo.cn")))
+            self.assertLess(akam_idx, hosts.index("upos-sz-mirrorcosov.bilivideo.com"))
+            self.assertLess(akam_idx, mcdn_idx)
 
     def test_is_mcdn_url_parses_host_query_and_path(self):
         self.assertTrue(dash_common._is_mcdn_url("https://node.szbdyd.com/video.m4s"))

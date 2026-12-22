@@ -549,6 +549,25 @@ def _is_direct_cdn_url(url: str) -> bool:
     )
 
 
+def _is_akamai_cdn_url(url: str) -> bool:
+    """Detect upstream Akamai CDN URLs (e.g. *.akamaized.net)."""
+    if not url or _is_mcdn_url(url):
+        return False
+    try:
+        h = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return h.endswith(".akamaized.net")
+
+
+def _is_tier1_direct_dash_url(url: str, *, region: str | None = None) -> bool:
+    """Detect URLs eligible for Tier 1 direct candidate ranking."""
+    if _is_direct_cdn_url(url):
+        return True
+    active_region = _get_dash_cdn_region() if region is None else region
+    return active_region != "mainland" and _is_akamai_cdn_url(url)
+
+
 def _pick_stable_dash_url(primary: str | None, backups) -> str | None:
     """Prefer a direct high-speed CDN URL, then non-M-CDN (PipePipe ``pickStableStreamUrl``).
 
