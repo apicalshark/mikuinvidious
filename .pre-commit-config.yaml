@@ -1,0 +1,56 @@
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check
+        language: system
+        types_or: [python, pyi]
+        files: ^(python|tests|tools)/
+
+      - id: ruff-format-check
+        name: ruff format --check
+        entry: uv run ruff format --check
+        language: system
+        types_or: [python, pyi]
+        files: ^(python|tests|tools)/
+
+      - id: compileall
+        name: python -m compileall
+        entry: uv run python -m compileall -q
+        language: system
+        types: [python]
+        files: ^(python|tests|tools)/
+
+      - id: prettier-check
+        name: prettier --check
+        entry: npx --no-install prettier --check
+        language: system
+        files: ^static/themes/modern/(js/.*\.js|css/.*\.css)$
+        exclude: (^static/themes/modern/css/main\.css$|\.min\.(js|css)$)
+
+      - id: djlint-check
+        name: djlint --check
+        entry: uv run djlint --check
+        language: system
+        files: ^templates/.*\.html$
+
+      - id: check-i18n
+        name: check i18n catalogs
+        entry: npm run check:i18n
+        language: system
+        files: ^(locales/|babel\.cfg$)
+        pass_filenames: false
+
+      - id: bandit
+        name: bandit (Python SAST)
+        entry: uvx bandit -r python/miku -ll -ii -s B104,B413,B704
+        language: system
+        types: [python]
+        files: ^python/miku/
+        pass_filenames: false

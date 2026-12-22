@@ -43,6 +43,23 @@ Do not run tests indiscriminately. Evaluate the scope of your changes first:
 | **Python code modified** (`python/*`, `tests/*`) | `uv run ruff check python tests tools`<br>`uv run ruff format --check python tests tools`<br>`uv run python -m compileall -q python tests tools`<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (if catalogs change)<br>`uv run python tools/run_tests.py` (or `--fail-on-skip` when `redis-server` is on `PATH` to match CI) | Do not skip bytecode or ruff checks before PRs. |
 | **Docker / container workflow modified** (`Dockerfile`, `.dockerignore`, `.github/workflows/docker.yml`) | `docker build .` (verify image builds cleanly) | **DO NOT run Python unit tests or frontend linters unless app/frontend files also changed.** |
 
+### Pre-commit Hooks (Local CI & Security Guardrails)
+
+The repository ships a `.pre-commit-config.yaml` managed via `uv` (`pre-commit` in `[dependency-groups] dev`) that mirrors `.github/workflows/ci.yml` and `.github/workflows/review.yml` on staged files only (matching the Verification Decision Matrix above; `npm test` is intentionally excluded from hooks to keep commits fast):
+
+- **Python (`python/`, `tests/`, `tools/`):** `ruff check`, `ruff format --check`, and `python -m compileall -q`.
+- **Frontend (`static/themes/modern/js/*.js`, `static/themes/modern/css/*.css`, `templates/*.html`):** `prettier --check` (excluding `static/themes/modern/css/main.css` and `*.min.{js,css}` per `.prettierignore`) and `djlint --check`.
+- **i18n (`locales/`, `babel.cfg`):** `npm run check:i18n`.
+- **Security:** Gitleaks `v8.30.1` against `.gitleaks.toml` on staged changes, and Bandit (`uvx bandit -r python/miku -ll -ii -s B104,B413,B704`) when `python/miku/` Python files change.
+
+```bash
+# One-time setup (installs git hooks and builds hook environments)
+uv run pre-commit install --install-hooks
+
+# Manual full-repository check
+uv run pre-commit run --all-files
+```
+
 ### Command Reference
 
 ```bash
