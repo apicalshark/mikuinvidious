@@ -106,15 +106,113 @@ class TestDanmakuEndpointCaching(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(data1), 1)
             self.assertEqual(data1[0]["text"], "Cached Danmaku")
             self.assertEqual(mock_get_xml.await_count, 1)
-            self.assertEqual(store.get("miku_danmaku_xml_BV1xx411c7mD_0"), xml_payload)
-            self.assertEqual(ttls.get("miku_danmaku_xml_BV1xx411c7mD_0"), res.DANMAKU_CACHE_TTL)
+            cached_payload = store.get("miku_danmaku_json_BV1xx411c7mD_0")
+            self.assertIsNotNone(cached_payload)
+            self.assertEqual(ttls.get("miku_danmaku_json_BV1xx411c7mD_0"), res.DANMAKU_CACHE_TTL)
+            import pydantic_core
 
-            # Second request must hit Redis cache and NOT call upstream get_danmaku_xml
+            self.assertEqual(pydantic_core.from_json(cached_payload), data1)
+
             r2 = await self.client.get(dm_url)
             self.assertEqual(r2.status_code, 200)
+            self.assertEqual(r2.mimetype, "application/json")
             data2 = await r2.get_json()
             self.assertEqual(data2, data1)
             self.assertEqual(mock_get_xml.await_count, 1)
+
+    async def test_danmaku_default_cache_hit_skips_parse_and_jsonify(self):
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        import miku.media.res as res
+        import pydantic_core
+        from miku.core.url_signing import sign_danmaku_url
+
+        expected = parse_danmaku('<i><d p="1.5,1,25,16777215,1600000000">Hit</d></i>')
+        raw_bytes = pydantic_core.to_json(expected)
+        raw_str = raw_bytes.decode("utf-8")
+
+        for cached_val in (raw_str, raw_bytes):
+            with self.subTest(cached_type=type(cached_val).__name__):
+                res._danmaku_neg_cache.clear()
+                mock_parse = MagicMock(side_effect=AssertionError("parse_danmaku must not run on cache hit"))
+                mock_jsonify = MagicMock(side_effect=AssertionError("jsonify must not run on cache hit"))
+                with (
+                    patch.object(res.appredis, "get", AsyncMock(return_value=cached_val)),
+                    patch.object(res, "parse_danmaku", mock_parse),
+                    patch.object(res, "jsonify", mock_jsonify),
+                ):
+                    r = await self.client.get(sign_danmaku_url("BV1xx411c7mD", 0))
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.mimetype, "application/json")
+                self.assertEqual(await r.get_json(), expected)
+                mock_parse.assert_not_called()
+                mock_jsonify.assert_not_called()
+
+    async def test_danmaku_localized_cache_hit_skips_from_json_and_jsonify(self):
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        import miku.app
+        import miku.media.res as res
+        import pydantic_core
+        from miku.core.url_signing import sign_danmaku_url
+
+        expected = parse_danmaku('<i><d p="1.5,1,25,16777215,1600000000">Localized Hit</d></i>')
+        raw_bytes = pydantic_core.to_json(expected)
+        raw_str = raw_bytes.decode("utf-8")
+
+        for cached_val in (raw_str, raw_bytes):
+            with self.subTest(cached_type=type(cached_val).__name__):
+                res._danmaku_neg_cache.clear()
+                mock_from_json = MagicMock(side_effect=AssertionError("from_json must not run on cache hit"))
+                mock_jsonify = MagicMock(side_effect=AssertionError("jsonify must not run on cache hit"))
+                with (
+                    patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
+                    patch.object(res.appredis, "get", AsyncMock(return_value=cached_val)),
+                    patch.object(res.pydantic_core, "from_json", mock_from_json),
+                    patch.object(res, "jsonify", mock_jsonify),
+                ):
+                    r = await self.client.get(
+                        sign_danmaku_url("BV1xx411c7mD", 0),
+                        headers={"Cookie": "bili_locale=en"},
+                    )
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.mimetype, "application/json")
+                self.assertEqual(await r.get_json(), expected)
+                mock_from_json.assert_not_called()
+                mock_jsonify.assert_not_called()
+
+    async def test_danmaku_malformed_redis_values_fall_through_to_upstream(self):
+        from unittest.mock import AsyncMock, patch
+
+        import miku.media.res as res
+        from miku.core.url_signing import sign_danmaku_url
+
+        fresh_xml = '<i><d p="2.0,1,25,16777215,1600000000">Fresh</d></i>'
+        for bad_val in (
+            "",
+            b"",
+            "[",
+            b"[",
+            '{"not": "array"}',
+            b'{"not": "array"}',
+            "<!DOCTYPE html><html>blocked</html>",
+            b"<html>blocked</html>",
+            '<i><d p="1.0,1,25,16777215">legacy xml</d></i>',
+        ):
+            with self.subTest(bad_val=bad_val):
+                res._danmaku_neg_cache.clear()
+                mock_get_xml = AsyncMock(return_value=fresh_xml)
+                with (
+                    patch.object(res.appredis, "get", AsyncMock(return_value=bad_val)),
+                    patch.object(res.appredis, "setex", AsyncMock()),
+                    patch("miku.api.video.Video.get_danmaku_xml", mock_get_xml),
+                ):
+                    r = await self.client.get(sign_danmaku_url("BV1xx411c7mD", 0))
+                self.assertEqual(r.status_code, 200)
+                data = await r.get_json()
+                self.assertEqual(len(data), 1)
+                self.assertEqual(data[0]["text"], "Fresh")
+                mock_get_xml.assert_awaited_once()
 
     async def test_danmaku_res_does_not_cache_html_block_page(self):
         from unittest.mock import AsyncMock, patch

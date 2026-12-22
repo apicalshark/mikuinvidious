@@ -212,7 +212,7 @@ class CacheWrites(unittest.IsolatedAsyncioTestCase):
             await client.get(dm_url)
             cache_write.assert_not_awaited()
             await client.get(dm_url)
-            cache_write.assert_awaited_once_with("miku_danmaku_xml_BV1xx411c7mD_0", res.DANMAKU_CACHE_TTL, "  <i></i>")
+            cache_write.assert_awaited_once_with("miku_danmaku_json_BV1xx411c7mD_0", res.DANMAKU_CACHE_TTL, b"[]")
 
     async def test_nyaa_caches_only_present_results(self):
         import miku.views.bangumi as b

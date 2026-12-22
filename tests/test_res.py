@@ -429,8 +429,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(res._subtitle_neg_cache.get("BV1xx411c7mD:0:es-ES"))
 
     async def test_res_rechecks_positive_cache_inside_singleflight(self):
-        xml = '<i><d p="1.0,1,25,16777215,0,0,0,0">cached</d></i>'
-        reads = [None, xml.encode("utf-8")]
+        reads = [None, b'[{"text":"cached","mode":"rtl","time":1.0,"style":{}}]']
         fake_video = MagicMock()
         fake_video.get_danmaku_xml = AsyncMock(return_value="")
         with (
