@@ -47,10 +47,12 @@ Do not run tests indiscriminately. Evaluate the scope of your changes first:
 
 ```bash
 # Full CI Parity (matches .github/workflows/ci.yml)
-npm run lint          # runs lint:python + lint:frontend
-npm run check:i18n    # verifies .po/.json translation catalogs
-npm run check:compile # bytecode compilation check
-npm test              # Python unit test suite
+npm run lint                    # runs lint:python + lint:frontend
+npm run check:css               # verifies Tailwind CSS bundle has no drift
+npm run check:i18n              # verifies .po/.json translation catalogs
+npm run check:static            # verifies vendored static/ assets match node_modules
+npm run check:compile           # bytecode compilation check
+npm test -- --fail-on-skip      # Python unit test suite (requires redis-server on PATH)
 
 # Python Test Suite (Run ONLY when python/* or tests/* change)
 # tests/test_audio_cache.py requires `redis-server` on PATH (skipped otherwise).
@@ -83,12 +85,12 @@ npm run check:static  # verify vendored static/ assets match node_modules
 npm run check:i18n
 npm run build:i18n
 
-# Security Audit Parity (matches .github/workflows/review.yml)
-uv export --frozen --no-dev --all-extras --no-emit-project -o /tmp/requirements-frozen.txt && uvx pip-audit --disable-pip -r /tmp/requirements-frozen.txt --desc on
+# Security Audit Parity (locked `security` dependency group, matches .github/workflows/review.yml)
+uv export --frozen --no-dev --all-extras --no-emit-project -o /tmp/requirements-frozen.txt && uv run --locked --only-group security pip-audit --disable-pip -r /tmp/requirements-frozen.txt --desc on
 npm audit --omit=dev --audit-level=high
 npm audit signatures
-uvx --python 3.15 bandit -r python tools -ll -ii
-docker run --rm -w /repo -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir --redact -v .
+uv run --locked --only-group security bandit -r python tools -ll -ii
+docker run --rm -w /repo -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f dir --redact -v .
 ```
 
 ---

@@ -21,29 +21,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.15"
 
       - name: Export frozen requirements from uv.lock
         run: uv export --frozen --no-dev --all-extras --no-emit-project -o /tmp/requirements-frozen.txt
 
-      - name: Install pip-audit
-        run: pip install --no-cache-dir pip-audit
-
       - name: Audit locked dependencies
-        run: pip-audit --disable-pip -r /tmp/requirements-frozen.txt --desc on
+        run: uv run --locked --only-group security pip-audit --disable-pip -r /tmp/requirements-frozen.txt --desc on
 
   npm-audit:
     name: npm audit (JS deps)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -62,17 +62,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          enable-cache: true
           python-version: "3.15"
 
       - name: Run Bandit static security analysis
         run: |
           set -o pipefail
-          uvx --python 3.15 bandit -r python tools -ll -ii | tee /tmp/bandit.out
+          uv run --locked --only-group security bandit -r python tools -ll -ii | tee /tmp/bandit.out
           if ! grep -q '^Files skipped (0):$' /tmp/bandit.out; then
             echo "::error::Bandit skipped one or more files (possible Python version / AST mismatch)."
             exit 1
@@ -83,7 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Scan repository for leaked secrets
-        run: docker run --rm -w /repo -v "${{ github.workspace }}:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir --redact -v .
+        run: docker run --rm -w /repo -v "${{ github.workspace }}:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f dir --redact -v .
