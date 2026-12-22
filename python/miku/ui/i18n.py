@@ -19,6 +19,7 @@ comments, danmaku, Bilibili filter vocab, Nyaa titles) is never translated;
 only UI chrome goes through ``_()``.
 """
 
+import functools
 import json
 import os
 from pathlib import Path
@@ -58,6 +59,7 @@ _CJK_BASES = frozenset({"zh", "ja", "ko"})
 # config.toml value from shared) and read through supported_locales() so every
 # consumer — resolution, /set_lang validation, template menus — shares one list.
 _SUPPORTED: tuple[str, ...] = ()
+_LOCALE_CHOICES: tuple[tuple[str, str], ...] = ()
 
 
 def _canonicalize_tag(value: str) -> str | None:
@@ -119,16 +121,46 @@ def discover_available_locales() -> tuple[str, ...]:
     return tuple(found)
 
 
+@functools.lru_cache(maxsize=64)
+def _parse_babel_locale(locale: str):
+    try:
+        from babel import Locale
+
+        return Locale.parse(locale.replace("-", "_"))
+    except Exception:
+        return None
+
+
+@functools.lru_cache(maxsize=64)
+def _babel_display_name(locale: str) -> str | None:
+    parsed = _parse_babel_locale(locale)
+    if parsed is None:
+        return None
+    try:
+        return parsed.get_display_name(parsed)
+    except Exception:
+        return None
+
+
+@functools.lru_cache(maxsize=64)
+def _plural_rule(locale: str):
+    parsed = _parse_babel_locale(locale)
+    if parsed is None:
+        return None
+    try:
+        return parsed.plural_form
+    except Exception:
+        return None
+
+
 def _display_label(locale: str) -> str:
     """Endonym for a locale: explicit override, else Babel, else raw tag."""
     if locale in LOCALE_LABELS:
         return LOCALE_LABELS[locale]
-    try:
-        from babel import Locale
-
-        return Locale.parse(locale.replace("-", "_")).get_display_name(locale)
-    except Exception:
-        return LOCALE_LABELS.get(locale.lower(), locale)
+    name = _babel_display_name(locale)
+    if name:
+        return name
+    return LOCALE_LABELS.get(locale.lower(), locale)
 
 
 def parse_supported_locales(raw: str | None) -> tuple[str, ...]:
@@ -149,8 +181,9 @@ def set_supported_locales(raw: str | None) -> tuple[str, ...]:
     An explicit spec (env/config) wins; an empty/unset spec auto-discovers
     from ``locales/``; with neither, fall back to ``("en",)``.
     """
-    global _SUPPORTED
+    global _SUPPORTED, _LOCALE_CHOICES
     _SUPPORTED = parse_supported_locales(raw) or discover_available_locales() or ("en",)
+    _LOCALE_CHOICES = tuple((locale, _display_label(locale)) for locale in _SUPPORTED)
     return _SUPPORTED
 
 
@@ -161,7 +194,7 @@ def supported_locales() -> tuple[str, ...]:
 
 def locale_choices() -> list[tuple[str, str]]:
     """Return ``(tag, label)`` pairs for the language menus, in allowlist order."""
-    return [(locale, _display_label(locale)) for locale in _SUPPORTED]
+    return list(_LOCALE_CHOICES)
 
 
 def normalize_locale(value: str | None) -> str | None:
@@ -266,12 +299,13 @@ def _locale_dir(locale: str) -> str:
 
 def _plural_tag(locale: str, n: int) -> str:
     """CLDR plural category for n in a locale (Babel; safe fallback)."""
-    try:
-        from babel import Locale
-
-        return Locale.parse(locale.replace("-", "_")).plural_form(n)
-    except Exception:
-        return "one" if n == 1 else "other"
+    rule = _plural_rule(locale)
+    if rule is not None:
+        try:
+            return rule(n)
+        except Exception:
+            pass
+    return "one" if n == 1 else "other"
 
 
 def gettext_msg(locale: str, msgid: str) -> str:
