@@ -117,8 +117,8 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           mkdir -p /tmp/digests
-          if [ -z "$DIGEST" ]; then
-            echo "Missing build digest" >&2
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Invalid or missing build digest: $DIGEST" >&2
             exit 1
           fi
           touch "/tmp/digests/${DIGEST#sha256:}"
