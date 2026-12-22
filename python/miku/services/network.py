@@ -12,14 +12,85 @@ import h2.connection
 import h2.errors
 import h2.exceptions
 import h2.settings
+import httpcore
 import httpx
 
 from miku.api.client import request_settings
+from miku.core.dns_cache import get_pinned_ips
 
 # Concurrency limiter for outbound image proxy requests
 image_limiter = asyncio.Semaphore(50)
 
 _HTTP2_PATCHED = False
+
+
+class PinnedAsyncNetworkBackend(httpcore.AsyncNetworkBackend):
+    """httpcore network backend that dials pre-validated pinned IPs for allowlisted hosts."""
+
+    def __init__(self, inner: httpcore.AsyncNetworkBackend) -> None:
+        self._inner = inner
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options=None,
+    ):
+        pinned = get_pinned_ips(host)
+        if not pinned:
+            return await self._inner.connect_tcp(
+                host=host,
+                port=port,
+                timeout=timeout,
+                local_address=local_address,
+                socket_options=socket_options,
+            )
+
+        last_exc: Exception | None = None
+        for ip in pinned:
+            try:
+                return await self._inner.connect_tcp(
+                    host=ip,
+                    port=port,
+                    timeout=timeout,
+                    local_address=local_address,
+                    socket_options=socket_options,
+                )
+            except Exception as exc:
+                last_exc = exc
+        assert last_exc is not None
+        raise last_exc
+
+    async def connect_unix_socket(
+        self,
+        path: str,
+        timeout: float | None = None,
+        socket_options=None,
+    ):
+        return await self._inner.connect_unix_socket(
+            path=path,
+            timeout=timeout,
+            socket_options=socket_options,
+        )
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+def _install_pinned_network_backend(client: httpx.AsyncClient) -> None:
+    transports = [getattr(client, "_transport", None)]
+    mounts = getattr(client, "_mounts", None)
+    if isinstance(mounts, dict):
+        transports.extend(mounts.values())
+    for transport in transports:
+        pool = getattr(transport, "_pool", None)
+        if pool is None:
+            continue
+        backend = getattr(pool, "_network_backend", None)
+        if backend is not None and not isinstance(backend, PinnedAsyncNetworkBackend):
+            pool._network_backend = PinnedAsyncNetworkBackend(backend)
 
 
 class _H2StreamLimiter:
@@ -364,6 +435,7 @@ class Network:
                         limits=httpx.Limits(max_connections=100, max_keepalive_connections=30),
                         follow_redirects=False,
                     )
+                    _install_pinned_network_backend(cls._async_client)
         return cls._async_client
 
     @classmethod
@@ -380,6 +452,7 @@ class Network:
                         limits=httpx.Limits(max_connections=100, max_keepalive_connections=30),
                         follow_redirects=False,
                     )
+                    _install_pinned_network_backend(cls._media_async_client)
         return cls._media_async_client
 
     @classmethod
@@ -397,6 +470,7 @@ class Network:
                         limits=httpx.Limits(max_connections=150, max_keepalive_connections=50),
                         follow_redirects=False,
                     )
+                    _install_pinned_network_backend(cls._image_client)
         return cls._image_client
 
     @classmethod
