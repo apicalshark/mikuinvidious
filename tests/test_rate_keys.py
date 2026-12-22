@@ -21,6 +21,7 @@ class RateKeys(unittest.IsolatedAsyncioTestCase):
             (["/read/cv1", "/opus/2"], 60),
             (["/space/1", "/space/2/"], 60),
             (["/space/1/json", "/space/2/json"], 60),
+            (["/space/1/atom", "/space/2/atom"], 60),
             (["/author/1", "/author/2/"], 60),
             (["/audio/au1", "/audio/au2"], 60),
             (["/audio_list/am1", "/audio_list/am2:1"], 60),

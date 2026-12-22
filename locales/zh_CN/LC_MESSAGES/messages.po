@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:24+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -212,11 +212,11 @@ msgstr "直播"
 msgid "Toggle danmaku"
 msgstr "切换弹幕"
 
-#: templates/themes/modern/author.html:35 templates/themes/modern/space.html:56
+#: templates/themes/modern/author.html:35 templates/themes/modern/space.html:64
 msgid "This user has no bio yet."
 msgstr "这个人很懒，什么都没有写。"
 
-#: templates/themes/modern/author.html:43 templates/themes/modern/space.html:64
+#: templates/themes/modern/author.html:43 templates/themes/modern/space.html:82
 msgid "Bilibili Space"
 msgstr "哔哩哔哩空间"
 
@@ -224,7 +224,7 @@ msgstr "哔哩哔哩空间"
 #: templates/themes/modern/search.html:15
 #: templates/themes/modern/search_article.html:12
 #: templates/themes/modern/search_user.html:12
-#: templates/themes/modern/space.html:83
+#: templates/themes/modern/space.html:106
 msgid "Videos"
 msgstr "视频"
 
@@ -232,7 +232,7 @@ msgstr "视频"
 #: templates/themes/modern/search.html:19
 #: templates/themes/modern/search_article.html:16
 #: templates/themes/modern/search_user.html:16
-#: templates/themes/modern/space.html:69
+#: templates/themes/modern/space.html:87
 msgid "Articles"
 msgstr "专栏"
 
@@ -251,7 +251,7 @@ msgstr "次阅读"
 #: templates/themes/modern/search.html:67
 #: templates/themes/modern/search_article.html:85
 #: templates/themes/modern/search_user.html:58
-#: templates/themes/modern/space.html:158
+#: templates/themes/modern/space.html:181
 msgid "Previous page"
 msgstr "上一页"
 
@@ -261,7 +261,7 @@ msgstr "上一页"
 #: templates/themes/modern/search.html:73
 #: templates/themes/modern/search_article.html:91
 #: templates/themes/modern/search_user.html:64
-#: templates/themes/modern/space.html:164
+#: templates/themes/modern/space.html:187
 msgid "Next page"
 msgstr "下一页"
 
@@ -333,63 +333,63 @@ msgstr "Nyaa Magnet 资源"
 msgid "Failed to load Nyaa resources"
 msgstr "无法加载 Nyaa 资源"
 
-#: templates/themes/modern/base.html:177 templates/themes/modern/base.html:234
+#: templates/themes/modern/base.html:184 templates/themes/modern/base.html:248
 msgid "Bangumi"
 msgstr "番剧"
 
-#: templates/themes/modern/base.html:182 templates/themes/modern/base.html:239
+#: templates/themes/modern/base.html:189 templates/themes/modern/base.html:253
 msgid "Toggle theme"
 msgstr "切换主题"
 
-#: templates/themes/modern/base.html:187 templates/themes/modern/base.html:245
+#: templates/themes/modern/base.html:194 templates/themes/modern/base.html:259
 msgid "Language"
 msgstr "语言"
 
-#: templates/themes/modern/base.html:202 templates/themes/modern/base.html:261
+#: templates/themes/modern/base.html:209 templates/themes/modern/base.html:275
 #: templates/themes/modern/pref.html:2 templates/themes/modern/pref.html:11
 msgid "Preferences"
 msgstr "偏好设置"
 
-#: templates/themes/modern/base.html:225
+#: templates/themes/modern/base.html:232
 #: templates/themes/modern/components/m3_components.html:177
 msgid "Search for something?"
 msgstr "想要搜索点什么？"
 
-#: templates/themes/modern/base.html:294
+#: templates/themes/modern/base.html:308
 msgid "Original source code"
 msgstr "原始项目源代码"
 
-#: templates/themes/modern/base.html:296
+#: templates/themes/modern/base.html:310
 msgid "Modified source code"
 msgstr "修改后的源代码"
 
-#: templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:313
 #: templates/themes/modern/licenses.html:14
 msgid "Source code"
 msgstr "源代码"
 
-#: templates/themes/modern/base.html:305
+#: templates/themes/modern/base.html:319
 msgid "Documentation"
 msgstr "文档"
 
-#: templates/themes/modern/base.html:310
+#: templates/themes/modern/base.html:324
 msgid "Link converter"
 msgstr "链接转换器"
 
-#: templates/themes/modern/base.html:316
+#: templates/themes/modern/base.html:330
 msgid "Proudly released under AGPLv3"
 msgstr "自豪地以 AGPLv3 发布"
 
-#: templates/themes/modern/base.html:322
+#: templates/themes/modern/base.html:336
 msgid "View JavaScript licenses"
 msgstr "查看 JavaScript 许可证"
 
-#: templates/themes/modern/base.html:328 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:342 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "隐私条款"
 
-#: templates/themes/modern/base.html:336
+#: templates/themes/modern/base.html:350
 msgid "Donate"
 msgstr "赞助我们"
 
@@ -472,7 +472,7 @@ msgid ""
 "the source code link below."
 msgstr "请检查您的请求。如果您认为这是网站问题，请联系管理员。如果您是管理员，请考虑通过下方源代码链接反馈。"
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:323
 msgid "Back to home"
 msgstr "返回首页"
 
@@ -480,7 +480,7 @@ msgstr "返回首页"
 #: templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:3
 #: templates/themes/modern/search_user.html:3
-#: templates/themes/modern/space.html:97
+#: templates/themes/modern/space.html:120
 msgid "Search"
 msgstr "搜索"
 
@@ -519,17 +519,17 @@ msgid "suffix."
 msgstr "后面。"
 
 #: templates/themes/modern/components/m3_components.html:127
-#: templates/themes/modern/video.html:144
+#: templates/themes/modern/video.html:169
 msgid "Watch on Bilibili"
 msgstr "在哔哩哔哩上观看"
 
 #: templates/themes/modern/components/m3_components.html:135
-#: templates/themes/modern/video.html:75
+#: templates/themes/modern/video.html:81
 msgid "Audio mode"
 msgstr "音频模式"
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:430
+#: templates/themes/modern/video.html:99 templates/themes/modern/video.html:455
 msgid "views"
 msgstr "次播放"
 
@@ -655,7 +655,7 @@ msgid "Most comments"
 msgstr "最多评论"
 
 #: templates/themes/modern/search.html:40
-#: templates/themes/modern/space.html:144
+#: templates/themes/modern/space.html:167
 msgid "No results found"
 msgstr "没有搜索到相关内容"
 
@@ -690,51 +690,47 @@ msgstr "最高等级"
 msgid "No users found"
 msgstr "没有搜索到相关用户"
 
-#: templates/themes/modern/space.html:74
-msgid "RSS Feed"
-msgstr "RSS Feed"
-
-#: templates/themes/modern/space.html:114
+#: templates/themes/modern/space.html:137
 msgid ""
 "Video list temporarily unavailable — Bilibili rate-limited this instance."
 " Profile shown; videos should return in a few minutes."
 msgstr "视频列表暂时不可用——Bilibili 已限制此站点的请求。个人资料仍正常显示；视频应会在几分钟后恢复。"
 
-#: templates/themes/modern/space.html:118
+#: templates/themes/modern/space.html:141
 msgid ""
 "Video list could not be loaded due to a network error. Profile shown; "
 "please retry shortly."
 msgstr "因网络错误，无法加载视频列表。个人资料仍正常显示；请稍后再试。"
 
-#: templates/themes/modern/space.html:140
+#: templates/themes/modern/space.html:163
 msgid "Nothing to show right now — see notice above."
 msgstr "暂无内容可显示——请参见上方通知。"
 
-#: templates/themes/modern/space.html:142
+#: templates/themes/modern/space.html:165
 msgid "Nothing to show right now — loading failed, see notice above."
 msgstr "暂无内容可显示——加载失败，请参见上方通知。"
 
-#: templates/themes/modern/space.html:146
+#: templates/themes/modern/space.html:169
 msgid "This user has no videos yet."
 msgstr "这个用户还没有视频。"
 
-#: templates/themes/modern/video.html:93
+#: templates/themes/modern/video.html:99
 msgid "Online"
 msgstr "在线"
 
-#: templates/themes/modern/video.html:95
+#: templates/themes/modern/video.html:101
 msgid "Likes"
 msgstr "点赞"
 
-#: templates/themes/modern/video.html:96
+#: templates/themes/modern/video.html:102
 msgid "Coins"
 msgstr "硬币"
 
-#: templates/themes/modern/video.html:97
+#: templates/themes/modern/video.html:103
 msgid "Favorites"
 msgstr "收藏"
 
-#: templates/themes/modern/video.html:98
+#: templates/themes/modern/video.html:104
 msgid "Share"
 msgstr "分享"
 
@@ -742,42 +738,42 @@ msgstr "分享"
 #: static/themes/modern/js/download.js:290
 #: static/themes/modern/js/download.js:446
 #: static/themes/modern/js/download.js:917
-#: templates/themes/modern/video.html:170
+#: templates/themes/modern/video.html:195
 msgid "Download"
 msgstr "下载"
 
 #: static/themes/modern/js/comments.js:125
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:193
+#: templates/themes/modern/video.html:218
 msgid "Comments"
 msgstr "评论"
 
-#: templates/themes/modern/video.html:232
+#: templates/themes/modern/video.html:257
 msgid "Loading comments..."
 msgstr "正在加载评论..."
 
-#: templates/themes/modern/video.html:252
-#: templates/themes/modern/video.html:255
+#: templates/themes/modern/video.html:277
+#: templates/themes/modern/video.html:280
 msgid "Live chat"
 msgstr "实时聊天"
 
-#: templates/themes/modern/video.html:264
+#: templates/themes/modern/video.html:289
 msgid "Connecting to chat..."
 msgstr "正在连接到聊天室..."
 
-#: templates/themes/modern/video.html:288
-#: templates/themes/modern/video.html:308
-#: templates/themes/modern/video.html:310
+#: templates/themes/modern/video.html:313
+#: templates/themes/modern/video.html:333
+#: templates/themes/modern/video.html:335
 msgid "Episodes"
 msgstr "选集"
 
-#: templates/themes/modern/video.html:317
-#: templates/themes/modern/video.html:365
+#: templates/themes/modern/video.html:342
+#: templates/themes/modern/video.html:390
 msgid "Autoplay next"
 msgstr "自动连播"
 
 #: static/themes/modern/js/download.js:750
-#: templates/themes/modern/video.html:409
+#: templates/themes/modern/video.html:434
 msgid "Recommended"
 msgstr "推荐视频"
 
@@ -803,12 +799,12 @@ msgstr "加载更多评论"
 msgid "Load failed"
 msgstr "加载失败"
 
-#: templates/themes/modern/video.html:75
+#: templates/themes/modern/video.html:81
 msgid "Video mode"
 msgstr "视频模式"
 
 #: static/themes/modern/js/download.js:927
-#: templates/themes/modern/video.html:170
+#: templates/themes/modern/video.html:195
 msgid "Download audio"
 msgstr "下载音频"
 
@@ -880,7 +876,7 @@ msgstr "下载视频"
 #: static/themes/modern/js/download.js:299
 #: static/themes/modern/js/download.js:302
 #: static/themes/modern/js/download.js:480
-#: templates/themes/modern/space.html:104
+#: templates/themes/modern/space.html:127
 msgid "Close"
 msgstr "关闭"
 
@@ -996,13 +992,14 @@ msgstr "评论加载失败，请稍后再试"
 msgid "Hot"
 msgstr "热门"
 
-#: templates/themes/modern/space.html:93 templates/themes/modern/space.html:94
+#: templates/themes/modern/space.html:116
+#: templates/themes/modern/space.html:117
 msgid "Search videos..."
 msgstr "搜索视频..."
 
-#: templates/themes/modern/video.html:299
-#: templates/themes/modern/video.html:351
-#: templates/themes/modern/video.html:356
+#: templates/themes/modern/video.html:324
+#: templates/themes/modern/video.html:376
+#: templates/themes/modern/video.html:381
 msgid "Collection"
 msgstr "合集"
 
@@ -1224,17 +1221,94 @@ msgstr "使用视频标题作为文件名"
 msgid "Retry"
 msgstr "重试"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr "Bilibili 内容翻译语言"
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr "关闭（原文）"
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "向 Bilibili 请求视频标题、简介与分集翻译"
+
+#: templates/themes/modern/base.html:177 templates/themes/modern/base.html:178
+#: templates/themes/modern/base.html:241 templates/themes/modern/base.html:242
+#: templates/themes/modern/pref.html:286
+#: templates/themes/modern/subscriptions.html:5
+#: templates/themes/modern/subscriptions.html:13
+msgid "Subscriptions"
+msgstr ""
+
+#: templates/themes/modern/pref.html:289
+msgid ""
+"Import or export your browser-local creator subscriptions as OPML 2.0 "
+"(Atom feeds) or JSON."
+msgstr ""
+
+#: templates/themes/modern/pref.html:297
+#: templates/themes/modern/subscriptions.html:84
+msgid "Import OPML / JSON"
+msgstr ""
+
+#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/subscriptions.html:43
+msgid "Export OPML"
+msgstr ""
+
+#: templates/themes/modern/pref.html:313
+#: templates/themes/modern/subscriptions.html:37
+msgid "Export JSON"
+msgstr ""
+
+#: templates/themes/modern/space.html:75 templates/themes/modern/video.html:156
+msgid "Subscribe"
+msgstr ""
+
+#: templates/themes/modern/space.html:92 templates/themes/modern/video.html:159
+#: templates/themes/modern/video.html:160
+msgid "Atom Feed"
+msgstr ""
+
+#: templates/themes/modern/space.html:97
+msgid "JSON Feed"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:21
+msgid "Refresh"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:27
+msgid "Import"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:49
+msgid "Creator filter"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:62
+msgid "Loading subscriptions..."
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:70
+msgid "No subscriptions yet"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:72
+msgid ""
+"Click Subscribe on any creator's channel or video page to follow their "
+"uploads locally in your browser, or import an OPML or JSON subscription "
+"list."
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:78
+msgid "Browse home"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:90
+msgid "Subscribed videos"
+msgstr ""
 
 #~ msgid "Personalization settings"
 #~ msgstr "个性化设置"
@@ -1346,3 +1420,6 @@ msgstr "向 Bilibili 请求视频标题、简介与分集翻译"
 
 #~ msgid "Request Bilibili's translated titles on the homepage feed"
 #~ msgstr "向 Bilibili 请求首页推荐视频的翻译标题"
+
+#~ msgid "RSS Feed"
+#~ msgstr "RSS Feed"

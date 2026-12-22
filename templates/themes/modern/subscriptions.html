@@ -1,0 +1,103 @@
+{% extends "themes/modern/base.html" %}
+{% from 'macros.html' import m3_spinner with context %}
+
+{% block head %}
+    <title>{{ _("Subscriptions") }} - MikuInvidious</title>
+    <meta name="referrer" content="never" />
+{% endblock %}
+
+{% block content %}
+    <div id="subscriptions-page" class="space-y-6">
+        <section class="flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-baseline gap-3">
+                <h1 class="text-2xl md:text-3xl font-bold tracking-tight text-on-surface">{{ _("Subscriptions") }}</h1>
+                <span id="subs-creator-count" class="text-sm text-on-surface-variant"></span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button"
+                        id="subs-refresh-btn"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface text-sm font-medium transition-all duration-200 active:scale-95">
+                    <i class="icon ion-ios-refresh text-base"></i>
+                    <span>{{ _("Refresh") }}</span>
+                </button>
+                <button type="button"
+                        data-sub-import-trigger="subs-import-file"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface text-sm font-medium transition-all duration-200 active:scale-95">
+                    <i class="icon ion-ios-cloud-upload text-base"></i>
+                    <span>{{ _("Import") }}</span>
+                </button>
+                <input type="file"
+                       id="subs-import-file"
+                       accept=".opml,.xml,.json,text/xml,application/xml,application/json"
+                       class="hidden" />
+                <button type="button"
+                        data-sub-export-json
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface text-sm font-medium transition-all duration-200 active:scale-95">
+                    <i class="icon ion-ios-code-download text-base"></i>
+                    <span>{{ _("Export JSON") }}</span>
+                </button>
+                <button type="button"
+                        data-sub-export-opml
+                        class="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-primary text-on-primary hover:opacity-95 text-sm font-medium transition-all duration-200 active:scale-95 shadow-xs">
+                    <i class="icon ion-md-download text-base"></i>
+                    <span>{{ _("Export OPML") }}</span>
+                </button>
+            </div>
+        </section>
+
+        <section id="subs-creator-strip"
+                 aria-label="{{ _('Creator filter') }}"
+                 class="hidden flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+        </section>
+
+        <div id="subs-degraded-banner"
+             role="status"
+             class="hidden flex items-center gap-3 px-4 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm">
+            <i class="icon ion-ios-warning text-amber-600 dark:text-amber-400 text-lg shrink-0"></i>
+            <p id="subs-degraded-text"></p>
+        </div>
+
+        <div id="subs-loading"
+             class="hidden flex flex-col items-center justify-center py-14 space-y-3">
+            {{ m3_spinner("36px") }}
+            <p class="text-sm text-on-surface-variant">{{ _("Loading subscriptions...") }}</p>
+        </div>
+
+        <div id="subs-empty-state"
+             class="hidden bg-surface-container-low rounded-3xl p-8 md:p-12 text-center space-y-4 max-w-xl mx-auto">
+            <div class="w-14 h-14 rounded-full bg-primary-container text-on-primary-container inline-flex items-center justify-center mx-auto">
+                <i class="icon ion-ios-albums text-3xl"></i>
+            </div>
+            <h2 class="text-xl font-bold text-on-surface">{{ _("No subscriptions yet") }}</h2>
+            <p class="text-sm text-on-surface-variant leading-relaxed">
+                {{ _("Click Subscribe on any creator's channel or video page to follow their uploads locally in your browser, or import an OPML or JSON subscription list.") }}
+            </p>
+            <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <a href="/"
+                   class="md3-button md3-button-filled inline-flex items-center gap-2">
+                    <i class="icon ion-ios-home text-lg"></i>
+                    <span>{{ _("Browse home") }}</span>
+                </a>
+                <button type="button"
+                        data-sub-import-trigger="subs-import-file"
+                        class="md3-button md3-button-tonal inline-flex items-center gap-2">
+                    <i class="icon ion-ios-cloud-upload text-lg"></i>
+                    <span>{{ _("Import OPML / JSON") }}</span>
+                </button>
+            </div>
+        </div>
+
+        <section id="subs-video-grid"
+                 aria-label="{{ _('Subscribed videos') }}"
+                 class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+        </section>
+    </div>
+
+    <div id="subs-toast"
+         role="status"
+         aria-live="polite"
+         class="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-full bg-on-surface text-surface text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-200 flex items-center gap-2 shadow-lg">
+        <i class="icon ion-logo-rss text-amber-400 text-base"></i>
+        <span id="subs-toast-text"></span>
+    </div>
+{% endblock %}

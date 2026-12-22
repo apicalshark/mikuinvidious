@@ -17,6 +17,14 @@
     <meta name="twitter:description" content="{{ uinfo['sign'] }}" />
     <meta name="twitter:image" content="{{ uinfo['face']|pic }}" />
     <link rel="alternate" href="https://space.bilibili.com/{{ uinfo['mid'] }}" />
+    <link rel="alternate"
+          type="application/atom+xml"
+          title="{{ uinfo['name'] }} (Atom)"
+          href="{{ site_url }}/space/{{ uinfo['mid'] }}/atom" />
+    <link rel="alternate"
+          type="application/feed+json"
+          title="{{ uinfo['name'] }} (JSON Feed)"
+          href="{{ site_url }}/space/{{ uinfo['mid'] }}/json" />
 {% endblock %}
 
 {% block content %}
@@ -56,6 +64,16 @@
                 <div class="text-on-surface-variant text-sm leading-relaxed max-w-3xl whitespace-pre-line">{{ uinfo['sign'] or _("This user has no bio yet.") }}</div>
                 <!-- Actions -->
                 <div class="flex flex-wrap justify-center md:justify-start gap-2.5 pt-1">
+                    <button type="button"
+                            data-subscribe-btn
+                            data-mid="{{ uinfo['mid'] }}"
+                            data-name="{{ uinfo['name'] }}"
+                            data-avatar="{{ (uinfo['face'] ~ '@64w_64h.webp')|pic if uinfo.get('face') else '' }}"
+                            aria-pressed="false"
+                            class="px-4 py-2 rounded-full bg-primary text-on-primary hover:opacity-95 transition-all text-sm font-medium flex items-center gap-2 shadow-xs">
+                        <i data-sub-icon class="icon ion-ios-notifications"></i>
+                        <span data-sub-label>{{ _("Subscribe") }}</span>
+                    </button>
                     <a href="https://space.bilibili.com/{{ uinfo['mid'] }}"
                        target="_blank"
                        rel="noopener noreferrer"
@@ -68,10 +86,15 @@
                         <i class="icon ion-ios-paper text-primary"></i>
                         <span>{{ _("Articles") }}</span>
                     </a>
-                    <a href="/space/{{ uinfo['mid'] }}/json"
+                    <a href="/space/{{ uinfo['mid'] }}/atom"
                        class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
                         <i class="icon ion-logo-rss text-amber-500"></i>
-                        <span>{{ _("RSS Feed") }}</span>
+                        <span>{{ _("Atom Feed") }}</span>
+                    </a>
+                    <a href="/space/{{ uinfo['mid'] }}/json"
+                       class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
+                        <i class="icon ion-ios-code text-on-surface-variant"></i>
+                        <span>{{ _("JSON Feed") }}</span>
                     </a>
                 </div>
             </div>

@@ -4,9 +4,11 @@
 import asyncio
 import copy
 import datetime
+import html
 import re
 import urllib.parse
 import uuid
+import xml.etree.ElementTree as ET
 
 import pydantic_core
 from quart import Response, redirect, request, url_for
@@ -19,7 +21,7 @@ from miku.core.bili_locale import get_request_bili_locale, normalize_bili_locale
 from miku.core.fingerprints import CHROME_UA, get_article_scrape_headers
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
-from miku.core.url_signing import resign_pic_url, resign_pic_urls_in_html
+from miku.core.url_signing import build_signed_pic_url, resign_pic_url, resign_pic_urls_in_html
 from miku.media.extra import (
     article_to_any,
     article_to_html,
@@ -317,21 +319,31 @@ async def space_tab_redirect(mid, tab):
     return redirect(url_for("space_view", mid=mid))
 
 
-@app.route("/space/<mid>/json")
-@rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("space_json"))
-async def space_json_feed(mid):
-    if not _is_valid_mid(mid):
-        return Response(
-            pydantic_core.to_json({"error": "Invalid user ID"}),
-            status=404,
-            content_type="application/json",
-        )
+_XML_ILLEGAL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_ATOM_NS = "http://www.w3.org/2005/Atom"
+
+
+def _xml_safe(value) -> str:
+    if value is None:
+        return ""
+    return _XML_ILLEGAL_CHARS_RE.sub("", str(value))
+
+
+def _iso_utc_from_ts(ts) -> str:
+    try:
+        numeric = float(ts) if ts not in (None, "") else 0.0
+    except TypeError, ValueError:
+        numeric = 0.0
+    return datetime.datetime.fromtimestamp(numeric, tz=datetime.UTC).isoformat()
+
+
+async def _fetch_space_feed_data(mid: str):
     cache_ttl = cache_minutes("space_json_minutes") * 60
     cache_hit = False
+    degraded = False
+    stale = False
     uinfo = uvids = None
     if cache_ttl > 0:
-        # Served from the same unified payload as /space/<mid> (page 1):
-        # whichever route misses first pays for the one upstream fetch.
         uinfo, uvids = await _read_space_data(mid, cache_ttl)
         cache_hit = uinfo is not None
     if not cache_hit:
@@ -343,15 +355,114 @@ async def space_json_feed(mid):
                 if isinstance(res_val, BaseException):
                     raise res_val
             uinfo, uvids = uinfo_res, uvids_res
-        except Exception as e:
-            print(f"[Space] Error fetching space data for {mid}: {e}")
-            return Response(
-                pydantic_core.to_json({"error": str(e)}),
-                status=502,
-                content_type="application/json",
+        except Exception:
+            if cache_ttl > 0:
+                suinfo, suvids, is_stale = await _read_space_data_stale(mid, cache_ttl)
+                if is_stale and isinstance(suinfo, dict) and isinstance(suvids, dict):
+                    return suinfo, suvids, cache_ttl, False, True, True
+            raise
+    return uinfo, uvids, cache_ttl, cache_hit, degraded, stale
+
+
+def _build_space_atom_xml(mid: str, uinfo: dict, uvids: dict, site_url: str) -> bytes:
+    base_url = site_url.rstrip("/")
+    feed_url = f"{base_url}/space/{mid}/atom"
+    home_url = f"{base_url}/space/{mid}"
+    creator_name = _xml_safe(uinfo.get("name") or "Unknown")
+    sign = _xml_safe(uinfo.get("sign") or "")
+    face_url = _xml_safe(uinfo.get("face") or "")
+    vlist = uvids.get("list", {}).get("vlist", [])
+    if not isinstance(vlist, list):
+        vlist = []
+
+    latest_ts = 0.0
+    for v in vlist:
+        if not isinstance(v, dict):
+            continue
+        try:
+            ts = float(v.get("created") or 0)
+        except TypeError, ValueError:
+            ts = 0.0
+        if ts > latest_ts:
+            latest_ts = ts
+    feed_updated = (
+        datetime.datetime.fromtimestamp(latest_ts, tz=datetime.UTC).isoformat()
+        if latest_ts > 0
+        else datetime.datetime.now(datetime.UTC).isoformat()
+    )
+
+    feed_el = ET.Element("feed", {"xmlns": _ATOM_NS})
+    ET.SubElement(feed_el, "id").text = feed_url
+    ET.SubElement(feed_el, "title").text = creator_name
+    if sign:
+        ET.SubElement(feed_el, "subtitle").text = sign
+    ET.SubElement(feed_el, "link", {"rel": "alternate", "type": "text/html", "href": home_url})
+    ET.SubElement(feed_el, "link", {"rel": "self", "type": "application/atom+xml", "href": feed_url})
+    ET.SubElement(feed_el, "updated").text = feed_updated
+    author_el = ET.SubElement(feed_el, "author")
+    ET.SubElement(author_el, "name").text = creator_name
+    ET.SubElement(author_el, "uri").text = home_url
+    if face_url:
+        ET.SubElement(feed_el, "icon").text = face_url
+    ET.SubElement(feed_el, "generator").text = "MikuInvidious"
+
+    for v in vlist:
+        if not isinstance(v, dict):
+            continue
+        bvid = _xml_safe(v.get("bvid") or "")
+        if not bvid:
+            continue
+        title = _xml_safe(v.get("title") or bvid)
+        desc = _xml_safe(v.get("description") or title)
+        pic = _xml_safe(v.get("pic") or "")
+        entry_author = _xml_safe(v.get("author") or creator_name)
+        entry_url = f"{base_url}/video/{bvid}"
+        external_url = f"https://www.bilibili.com/video/{bvid}"
+        published = _iso_utc_from_ts(v.get("created", 0))
+
+        entry_el = ET.SubElement(feed_el, "entry")
+        ET.SubElement(entry_el, "id").text = entry_url
+        ET.SubElement(entry_el, "title").text = title
+        ET.SubElement(entry_el, "link", {"rel": "alternate", "type": "text/html", "href": entry_url})
+        ET.SubElement(entry_el, "link", {"rel": "related", "type": "text/html", "href": external_url})
+        ET.SubElement(entry_el, "published").text = published
+        ET.SubElement(entry_el, "updated").text = published
+        e_author = ET.SubElement(entry_el, "author")
+        ET.SubElement(e_author, "name").text = entry_author
+        ET.SubElement(e_author, "uri").text = home_url
+        ET.SubElement(entry_el, "summary").text = desc
+        content_parts = []
+        if pic:
+            content_parts.append(
+                f'<p><img src="{html.escape(pic, quote=True)}" alt="{html.escape(title, quote=True)}"/></p>'
             )
-    else:
-        degraded = False
+        content_parts.append(f'<p><a href="{html.escape(entry_url, quote=True)}">{html.escape(title)}</a></p>')
+        if desc and desc != title:
+            content_parts.append(f"<p>{html.escape(desc)}</p>")
+        content_el = ET.SubElement(entry_el, "content", {"type": "html"})
+        content_el.text = "".join(content_parts)
+
+    return ET.tostring(feed_el, encoding="utf-8", xml_declaration=True)
+
+
+@app.route("/space/<mid>/json")
+@rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("space_json"))
+async def space_json_feed(mid):
+    if not _is_valid_mid(mid):
+        return Response(
+            pydantic_core.to_json({"error": "Invalid user ID"}),
+            status=404,
+            content_type="application/json",
+        )
+    try:
+        uinfo, uvids, cache_ttl, cache_hit, degraded, stale = await _fetch_space_feed_data(mid)
+    except Exception as e:
+        print(f"[Space] Error fetching space data for {mid}: {e}")
+        return Response(
+            pydantic_core.to_json({"error": str(e)}),
+            status=502,
+            content_type="application/json",
+        )
     if not isinstance(uinfo, dict) or not isinstance(uvids, dict):
         return Response(
             pydantic_core.to_json({"error": "Unexpected response format from Bilibili API"}),
@@ -359,7 +470,7 @@ async def space_json_feed(mid):
             content_type="application/json",
         )
 
-    site_url = appconf["site"]["site_url"]
+    site_url = appconf["site"]["site_url"].rstrip("/")
     feed_url = f"{site_url}/space/{mid}/json"
     home_url = f"{site_url}/space/{mid}"
     face_url = uinfo.get("face", "")
@@ -368,6 +479,7 @@ async def space_json_feed(mid):
     for v in uvids.get("list", {}).get("vlist", []):
         bvid = v.get("bvid", "")
         title = v.get("title", "")
+        pic = v.get("pic", "")
         items.append(
             {
                 "id": bvid,
@@ -375,33 +487,69 @@ async def space_json_feed(mid):
                 "external_url": f"https://www.bilibili.com/video/{bvid}",
                 "title": title,
                 "content_text": title,
-                "date_published": datetime.datetime.fromtimestamp(v.get("created", 0), tz=datetime.UTC).isoformat(),
-                "image": v.get("pic", ""),
+                "date_published": _iso_utc_from_ts(v.get("created", 0)),
+                "image": pic,
+                "_pic_proxy": build_signed_pic_url(f"{pic}@320w") if pic else "",
+                "_duration": v.get("duration", ""),
+                "_views": v.get("play", 0),
+                "_created": v.get("created", 0),
             }
         )
 
+    is_degraded_response = (degraded and not items) or stale
     feed = {
         "version": "https://jsonfeed.org/version/1.1",
         "title": f"{uinfo.get('name', 'Unknown')}",
         "home_page_url": home_url,
         "feed_url": feed_url,
         "favicon": face_url,
+        "_mid": str(mid),
+        "_favicon_proxy": build_signed_pic_url(f"{face_url}@64w_64h.webp") if face_url else "",
         "description": uinfo.get("sign", ""),
         "items": items,
     }
-    if degraded and not items:
-        # Machine-readable sibling of the space.html banner: upstream
-        # rate-limited us, so an empty item list means "throttled", not
-        # "no videos". (Underscore prefix = JSON Feed custom extension.)
+    if is_degraded_response:
         feed["_degraded"] = "risk-control"
 
     raw = pydantic_core.to_json(feed)
-    # Payload caching already happened via _write_space_data above (healthy
-    # payloads only); the feed itself is cheaply rebuilt from cached data.
-    feed_headers = {"X-Degraded": "risk-control"} if degraded and not items else {}
+    feed_headers = {"X-Degraded": "risk-control"} if is_degraded_response else {}
     if cache_ttl > 0:
-        feed_headers["X-Cache"] = "HIT" if cache_hit else "MISS"
+        feed_headers["X-Cache"] = "STALE" if stale else ("HIT" if cache_hit else "MISS")
     return Response(raw, status=200, content_type="application/feed+json", headers=feed_headers)
+
+
+@app.route("/space/<mid>/atom")
+@rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("space_atom"))
+async def space_atom_feed(mid):
+    if not _is_valid_mid(mid):
+        return Response("Invalid user ID", status=404, content_type="text/plain; charset=utf-8")
+    try:
+        uinfo, uvids, cache_ttl, cache_hit, degraded, stale = await _fetch_space_feed_data(mid)
+    except Exception as e:
+        print(f"[Space] Error fetching space atom feed for {mid}: {e}")
+        return Response("Failed to fetch channel feed", status=502, content_type="text/plain; charset=utf-8")
+    if not isinstance(uinfo, dict) or not isinstance(uvids, dict):
+        return Response(
+            "Unexpected response format from Bilibili API",
+            status=502,
+            content_type="text/plain; charset=utf-8",
+        )
+
+    site_url = appconf["site"]["site_url"]
+    vlist = uvids.get("list", {}).get("vlist", [])
+    is_degraded_response = (degraded and not vlist) or stale
+    raw = _build_space_atom_xml(mid, uinfo, uvids, site_url)
+    feed_headers = {"X-Degraded": "risk-control"} if is_degraded_response else {}
+    if cache_ttl > 0:
+        feed_headers["X-Cache"] = "STALE" if stale else ("HIT" if cache_hit else "MISS")
+    return Response(raw, status=200, content_type="application/atom+xml; charset=utf-8", headers=feed_headers)
+
+
+@app.route("/subscriptions")
+@app.route("/subscriptions/")
+@rate_limit(**RATE_LIMITS["normal"])
+async def subscriptions_view():
+    return await render_template_with_theme("subscriptions.html")
 
 
 def _unique_title_opus_map(items: list) -> dict[str, str]:

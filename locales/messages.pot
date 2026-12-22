@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:24+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -254,11 +254,11 @@ msgstr ""
 msgid "Browser blocked autoplay"
 msgstr ""
 
-#: templates/themes/modern/author.html:35 templates/themes/modern/space.html:56
+#: templates/themes/modern/author.html:35 templates/themes/modern/space.html:64
 msgid "This user has no bio yet."
 msgstr ""
 
-#: templates/themes/modern/author.html:43 templates/themes/modern/space.html:64
+#: templates/themes/modern/author.html:43 templates/themes/modern/space.html:82
 msgid "Bilibili Space"
 msgstr ""
 
@@ -266,7 +266,7 @@ msgstr ""
 #: templates/themes/modern/search.html:15
 #: templates/themes/modern/search_article.html:12
 #: templates/themes/modern/search_user.html:12
-#: templates/themes/modern/space.html:83
+#: templates/themes/modern/space.html:106
 msgid "Videos"
 msgstr ""
 
@@ -274,7 +274,7 @@ msgstr ""
 #: templates/themes/modern/search.html:19
 #: templates/themes/modern/search_article.html:16
 #: templates/themes/modern/search_user.html:16
-#: templates/themes/modern/space.html:69
+#: templates/themes/modern/space.html:87
 msgid "Articles"
 msgstr ""
 
@@ -293,7 +293,7 @@ msgstr ""
 #: templates/themes/modern/search.html:67
 #: templates/themes/modern/search_article.html:85
 #: templates/themes/modern/search_user.html:58
-#: templates/themes/modern/space.html:158
+#: templates/themes/modern/space.html:181
 msgid "Previous page"
 msgstr ""
 
@@ -303,7 +303,7 @@ msgstr ""
 #: templates/themes/modern/search.html:73
 #: templates/themes/modern/search_article.html:91
 #: templates/themes/modern/search_user.html:64
-#: templates/themes/modern/space.html:164
+#: templates/themes/modern/space.html:187
 msgid "Next page"
 msgstr ""
 
@@ -371,67 +371,75 @@ msgstr ""
 #: templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:3
 #: templates/themes/modern/search_user.html:3
-#: templates/themes/modern/space.html:97
+#: templates/themes/modern/space.html:120
 msgid "Search"
 msgstr ""
 
-#: templates/themes/modern/base.html:177 templates/themes/modern/base.html:234
+#: templates/themes/modern/base.html:177 templates/themes/modern/base.html:178
+#: templates/themes/modern/base.html:241 templates/themes/modern/base.html:242
+#: templates/themes/modern/pref.html:286
+#: templates/themes/modern/subscriptions.html:5
+#: templates/themes/modern/subscriptions.html:13
+msgid "Subscriptions"
+msgstr ""
+
+#: templates/themes/modern/base.html:184 templates/themes/modern/base.html:248
 msgid "Bangumi"
 msgstr ""
 
-#: templates/themes/modern/base.html:182 templates/themes/modern/base.html:239
+#: templates/themes/modern/base.html:189 templates/themes/modern/base.html:253
 msgid "Toggle theme"
 msgstr ""
 
-#: templates/themes/modern/base.html:187 templates/themes/modern/base.html:245
+#: templates/themes/modern/base.html:194 templates/themes/modern/base.html:259
 msgid "Language"
 msgstr ""
 
-#: templates/themes/modern/base.html:202 templates/themes/modern/base.html:261
+#: templates/themes/modern/base.html:209 templates/themes/modern/base.html:275
 #: templates/themes/modern/pref.html:2 templates/themes/modern/pref.html:11
 msgid "Preferences"
 msgstr ""
 
-#: templates/themes/modern/base.html:225
+#: templates/themes/modern/base.html:232
 #: templates/themes/modern/components/m3_components.html:177
 msgid "Search for something?"
 msgstr ""
 
-#: templates/themes/modern/base.html:294
+#: templates/themes/modern/base.html:308
 msgid "Original source code"
 msgstr ""
 
-#: templates/themes/modern/base.html:296
+#: templates/themes/modern/base.html:310
 msgid "Modified source code"
 msgstr ""
 
-#: templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:313
 #: templates/themes/modern/licenses.html:14
 msgid "Source code"
 msgstr ""
 
-#: templates/themes/modern/base.html:305
+#: templates/themes/modern/base.html:319
 msgid "Documentation"
 msgstr ""
 
-#: templates/themes/modern/base.html:310
+#: templates/themes/modern/base.html:324
 msgid "Link converter"
 msgstr ""
 
-#: templates/themes/modern/base.html:316
+#: templates/themes/modern/base.html:330
 msgid "Proudly released under AGPLv3"
 msgstr ""
 
-#: templates/themes/modern/base.html:322
+#: templates/themes/modern/base.html:336
 msgid "View JavaScript licenses"
 msgstr ""
 
-#: templates/themes/modern/base.html:328 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:342 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr ""
 
-#: templates/themes/modern/base.html:336
+#: templates/themes/modern/base.html:350
 msgid "Donate"
 msgstr ""
 
@@ -502,7 +510,7 @@ msgid ""
 "the source code link below."
 msgstr ""
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:323
 msgid "Back to home"
 msgstr ""
 
@@ -645,16 +653,37 @@ msgstr ""
 msgid "Auto (default: %(backend)s)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
+msgstr ""
+
+#: templates/themes/modern/pref.html:289
+msgid ""
+"Import or export your browser-local creator subscriptions as OPML 2.0 "
+"(Atom feeds) or JSON."
+msgstr ""
+
+#: templates/themes/modern/pref.html:297
+#: templates/themes/modern/subscriptions.html:84
+msgid "Import OPML / JSON"
+msgstr ""
+
+#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/subscriptions.html:43
+msgid "Export OPML"
+msgstr ""
+
+#: templates/themes/modern/pref.html:313
+#: templates/themes/modern/subscriptions.html:37
+msgid "Export JSON"
 msgstr ""
 
 #: templates/themes/modern/read.html:12
@@ -715,7 +744,7 @@ msgid "Most comments"
 msgstr ""
 
 #: templates/themes/modern/search.html:40
-#: templates/themes/modern/space.html:144
+#: templates/themes/modern/space.html:167
 msgid "No results found"
 msgstr ""
 
@@ -750,11 +779,21 @@ msgstr ""
 msgid "No users found"
 msgstr ""
 
-#: templates/themes/modern/space.html:74
-msgid "RSS Feed"
+#: templates/themes/modern/space.html:75 templates/themes/modern/video.html:156
+msgid "Subscribe"
 msgstr ""
 
-#: templates/themes/modern/space.html:93 templates/themes/modern/space.html:94
+#: templates/themes/modern/space.html:92 templates/themes/modern/video.html:159
+#: templates/themes/modern/video.html:160
+msgid "Atom Feed"
+msgstr ""
+
+#: templates/themes/modern/space.html:97
+msgid "JSON Feed"
+msgstr ""
+
+#: templates/themes/modern/space.html:116
+#: templates/themes/modern/space.html:117
 msgid "Search videos..."
 msgstr ""
 
@@ -762,75 +801,110 @@ msgstr ""
 #: static/themes/modern/js/download.js:299
 #: static/themes/modern/js/download.js:302
 #: static/themes/modern/js/download.js:480
-#: templates/themes/modern/space.html:104
+#: templates/themes/modern/space.html:127
 msgid "Close"
 msgstr ""
 
-#: templates/themes/modern/space.html:114
+#: templates/themes/modern/space.html:137
 msgid ""
 "Video list temporarily unavailable — Bilibili rate-limited this instance."
 " Profile shown; videos should return in a few minutes."
 msgstr ""
 
-#: templates/themes/modern/space.html:118
+#: templates/themes/modern/space.html:141
 msgid ""
 "Video list could not be loaded due to a network error. Profile shown; "
 "please retry shortly."
 msgstr ""
 
-#: templates/themes/modern/space.html:140
+#: templates/themes/modern/space.html:163
 msgid "Nothing to show right now — see notice above."
 msgstr ""
 
-#: templates/themes/modern/space.html:142
+#: templates/themes/modern/space.html:165
 msgid "Nothing to show right now — loading failed, see notice above."
 msgstr ""
 
-#: templates/themes/modern/space.html:146
+#: templates/themes/modern/space.html:169
 msgid "This user has no videos yet."
 msgstr ""
 
-#: templates/themes/modern/video.html:75
+#: templates/themes/modern/subscriptions.html:21
+msgid "Refresh"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:27
+msgid "Import"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:49
+msgid "Creator filter"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:62
+msgid "Loading subscriptions..."
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:70
+msgid "No subscriptions yet"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:72
+msgid ""
+"Click Subscribe on any creator's channel or video page to follow their "
+"uploads locally in your browser, or import an OPML or JSON subscription "
+"list."
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:78
+msgid "Browse home"
+msgstr ""
+
+#: templates/themes/modern/subscriptions.html:90
+msgid "Subscribed videos"
+msgstr ""
+
+#: templates/themes/modern/video.html:81
 msgid "Video mode"
 msgstr ""
 
 #: templates/themes/modern/components/m3_components.html:135
-#: templates/themes/modern/video.html:75
+#: templates/themes/modern/video.html:81
 msgid "Audio mode"
 msgstr ""
 
-#: templates/themes/modern/video.html:93
+#: templates/themes/modern/video.html:99
 msgid "Online"
 msgstr ""
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:430
+#: templates/themes/modern/video.html:99 templates/themes/modern/video.html:455
 msgid "views"
 msgstr ""
 
-#: templates/themes/modern/video.html:95
+#: templates/themes/modern/video.html:101
 msgid "Likes"
 msgstr ""
 
-#: templates/themes/modern/video.html:96
+#: templates/themes/modern/video.html:102
 msgid "Coins"
 msgstr ""
 
-#: templates/themes/modern/video.html:97
+#: templates/themes/modern/video.html:103
 msgid "Favorites"
 msgstr ""
 
-#: templates/themes/modern/video.html:98
+#: templates/themes/modern/video.html:104
 msgid "Share"
 msgstr ""
 
 #: templates/themes/modern/components/m3_components.html:127
-#: templates/themes/modern/video.html:144
+#: templates/themes/modern/video.html:169
 msgid "Watch on Bilibili"
 msgstr ""
 
 #: static/themes/modern/js/download.js:927
-#: templates/themes/modern/video.html:170
+#: templates/themes/modern/video.html:195
 msgid "Download audio"
 msgstr ""
 
@@ -838,48 +912,48 @@ msgstr ""
 #: static/themes/modern/js/download.js:290
 #: static/themes/modern/js/download.js:446
 #: static/themes/modern/js/download.js:917
-#: templates/themes/modern/video.html:170
+#: templates/themes/modern/video.html:195
 msgid "Download"
 msgstr ""
 
 #: static/themes/modern/js/comments.js:125
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:193
+#: templates/themes/modern/video.html:218
 msgid "Comments"
 msgstr ""
 
-#: templates/themes/modern/video.html:232
+#: templates/themes/modern/video.html:257
 msgid "Loading comments..."
 msgstr ""
 
-#: templates/themes/modern/video.html:252
-#: templates/themes/modern/video.html:255
+#: templates/themes/modern/video.html:277
+#: templates/themes/modern/video.html:280
 msgid "Live chat"
 msgstr ""
 
-#: templates/themes/modern/video.html:264
+#: templates/themes/modern/video.html:289
 msgid "Connecting to chat..."
 msgstr ""
 
-#: templates/themes/modern/video.html:288
-#: templates/themes/modern/video.html:308
-#: templates/themes/modern/video.html:310
+#: templates/themes/modern/video.html:313
+#: templates/themes/modern/video.html:333
+#: templates/themes/modern/video.html:335
 msgid "Episodes"
 msgstr ""
 
-#: templates/themes/modern/video.html:299
-#: templates/themes/modern/video.html:351
-#: templates/themes/modern/video.html:356
+#: templates/themes/modern/video.html:324
+#: templates/themes/modern/video.html:376
+#: templates/themes/modern/video.html:381
 msgid "Collection"
 msgstr ""
 
-#: templates/themes/modern/video.html:317
-#: templates/themes/modern/video.html:365
+#: templates/themes/modern/video.html:342
+#: templates/themes/modern/video.html:390
 msgid "Autoplay next"
 msgstr ""
 
 #: static/themes/modern/js/download.js:750
-#: templates/themes/modern/video.html:409
+#: templates/themes/modern/video.html:434
 msgid "Recommended"
 msgstr ""
 
