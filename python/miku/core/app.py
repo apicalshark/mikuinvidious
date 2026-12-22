@@ -45,6 +45,33 @@ class PydanticCoreJSONProvider(JSONProvider):
         return pydantic_core.from_json(s)
 
 
+class _TrustedProxySchemeMiddleware:
+    def __init__(self, asgi_app) -> None:
+        self._asgi_app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self._asgi_app(scope, receive, send)
+
+        client = scope.get("client")
+        peer_ip = client[0] if isinstance(client, (tuple, list)) and client else None
+        if isinstance(peer_ip, str) and peer_ip:
+            from miku.core.rate_limit import _peer_is_trusted_proxy
+
+            if _peer_is_trusted_proxy(peer_ip):
+                proto: str | None = None
+                for name, value in scope.get("headers", ()):
+                    if name.lower() == b"x-forwarded-proto":
+                        for token in value.decode("latin-1").split(","):
+                            candidate = token.strip().lower()
+                            if candidate:
+                                proto = candidate
+                if proto in ("http", "https"):
+                    scope = {**scope, "scheme": proto}
+
+        return await self._asgi_app(scope, receive, send)
+
+
 class _BodySizeLimitMiddleware:
     def __init__(self, asgi_app, app: Quart) -> None:
         self._asgi_app = asgi_app
@@ -154,5 +181,6 @@ def create_app(config: dict[str, Any] | None = None) -> Quart:
         app.config["SESSION_COOKIE_SECURE"] = site_url.startswith("https://")
 
     app.asgi_app = _BodySizeLimitMiddleware(app.asgi_app, app)
+    app.asgi_app = _TrustedProxySchemeMiddleware(app.asgi_app)
 
     return app
