@@ -39,7 +39,7 @@ Do not run tests indiscriminately. Evaluate the scope of your changes first:
 | Modification Scope | Required Actions | Strictly FORBIDDEN / Redundant Actions |
 | :--- | :--- | :--- |
 | **Documentation / Markdown only** (`*.md`, `doc/*`) | Check git status & file links | **DO NOT run unit tests, compileall, or linters.** |
-| **Frontend assets only** (`static/*`, `templates/*`, `tools/*.js`) | `npm run lint:frontend`<br>`npm run build:css` (if Tailwind CSS modified)<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (to verify catalogs)<br>`npm run check:static` (to verify vendored assets match `package-lock.json`) | **DO NOT run Python unit tests.** |
+| **Frontend assets only** (`static/*`, `templates/*`, `tools/*.js`) | `npm run lint:frontend`<br>`npm run build:css` (if Tailwind CSS or template/JS utility classes modified)<br>`npm run check:css` (to verify `static/themes/modern/css/main.css` is up to date)<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (to verify catalogs)<br>`npm run check:static` (to verify vendored assets match `package-lock.json`) | **DO NOT run Python unit tests.** |
 | **Python code modified** (`python/*`, `tests/*`) | `uv run ruff check python tests tools`<br>`uv run ruff format --check python tests tools`<br>`uv run python -m compileall -q python tests tools`<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (if catalogs change)<br>`uv run python tools/run_tests.py` | Do not skip bytecode or ruff checks before PRs. |
 
 ### Command Reference
@@ -68,8 +68,9 @@ npm run lint:frontend
 npm run format:frontend
 npm run format        # runs format:python + format:frontend
 
-# CSS & Static Asset Rebuild (When tailwind styles or vendored libs change)
-npm run build:css     # after editing static/themes/modern/css/tailwind-input.css
+# CSS & Static Asset Check & Rebuild (When tailwind styles, templates/JS classes, or vendored libs change)
+npm run check:css     # verify static/themes/modern/css/main.css is up to date
+npm run build:css     # after editing static/themes/modern/css/tailwind-input.css or Tailwind classes in templates/JS
 npm run sync:static   # after bumping packages in package.json
 npm run check:static  # verify vendored static/ assets match node_modules
 
