@@ -104,6 +104,9 @@ Outbound network proxy for upstream Bilibili APIs and separate media/image CDN r
 | `media_proxy_url` | `MEDIA_PROXY_URL` | (None) | Optional separate proxy URL for media streaming and image proxying (`Network.get_media_proxy()` across DASH, progressive VOD, live FLV/HLS, downloads, and `/proxy/pic/`). |
 | `media_direct` | `MEDIA_DIRECT` | `false` | When `true`, forces media streaming and image proxying to connect directly (`proxy=None`), overriding both `proxy_url` and `media_proxy_url` while keeping API requests on `proxy_url`. |
 
+> [!NOTE]
+> **DNS Pinning & Proxies:** `PinnedAsyncNetworkBackend` pins direct `httpx` connections to validated public IPs from `miku/core/dns_cache.py`, while proxied `httpx` traffic delegates target hostname resolution to the configured proxy.
+
 ---
 
 ## `[render]`
@@ -170,7 +173,7 @@ Sliding-window rate limiting per IP address (bounded in-memory by default for si
 | :--- | :--- | :--- | :--- |
 | `enabled` | `RATE_LIMIT_ENABLED` | `false` | Master toggle for rate limiting. |
 | `backend` | `RATE_LIMIT_BACKEND` | `memory` | Rate limiter backend: `memory` (bounded in-process buckets) or `redis` (shared Redis counters with 30s in-memory fallback on errors). |
-| `trusted_proxies` | `TRUSTED_PROXIES` | `127.0.0.1/8,::1/128` | Comma-separated list of IP addresses or CIDR blocks whose `X-Forwarded-For` header is trusted for client IP extraction (`get_client_ip()`). |
+| `trusted_proxies` | `TRUSTED_PROXIES` | `127.0.0.1/8,::1/128` | Comma-separated list of IP addresses or CIDR blocks whose `X-Forwarded-For` header is trusted for client IP extraction (`get_client_ip()`) and whose `X-Forwarded-Proto` header is trusted for ASGI request scheme normalization. |
 | `limits.<profile>.limit` | `RATE_LIMIT_<PROFILE>_LIMIT` | See below | Maximum requests allowed per window for profile `<profile>` (`strict`, `normal`, `loose`, `search`, `proxy`, `auth`). |
 | `limits.<profile>.window` | `RATE_LIMIT_<PROFILE>_WINDOW` | See below | Sliding window duration in seconds for profile `<profile>`. |
 
@@ -183,7 +186,7 @@ Default profile limits (`[rate_limit.limits.<profile>]`):
 - `auth`: `5` requests / `300`s (`RATE_LIMIT_AUTH_LIMIT`, `RATE_LIMIT_AUTH_WINDOW`)
 
 > [!IMPORTANT]
-> **Reverse Proxy Trust (`TRUSTED_PROXIES`):** `rate_limit.py` trusts forwarding headers **only** from peers matching `trusted_proxies` (defaulting to loopback `127.0.0.1/8,::1/128`; private networks are **not** implicitly trusted). When deploying behind Caddy or Nginx in Docker, include the proxy container's subnet in `TRUSTED_PROXIES` (for example, `compose.yml` pins the `miku_net` bridge to `172.30.0.0/24` and sets `TRUSTED_PROXIES=127.0.0.1/8,::1/128,172.30.0.0/24`) so `rate_limit` and `PerIpSlotLimiter` see real client IPs instead of the proxy's IP. Ensure your reverse proxy overwrites/strips untrusted `X-Forwarded-For` headers at the edge.
+> **Reverse Proxy Trust (`TRUSTED_PROXIES`):** `rate_limit.py` and the ASGI scheme-normalization middleware trust forwarding headers **only** from peers matching `trusted_proxies` (defaulting to loopback `127.0.0.1/8,::1/128`; private networks are **not** implicitly trusted). When deploying behind Caddy or Nginx in Docker, include the proxy container's subnet in `TRUSTED_PROXIES` (for example, `compose.yml` pins the `miku_net` bridge to `172.30.0.0/24` and sets `TRUSTED_PROXIES=127.0.0.1/8,::1/128,172.30.0.0/24`) so `rate_limit` and `PerIpSlotLimiter` see real client IPs instead of the proxy's IP, and HTTPS requests preserve `https` scheme detection. Ensure your reverse proxy overwrites/strips untrusted `X-Forwarded-For` and `X-Forwarded-Proto` headers at the edge.
 
 ---
 

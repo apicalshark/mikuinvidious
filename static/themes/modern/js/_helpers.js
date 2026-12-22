@@ -38,8 +38,8 @@ Math.sign =
     return x > 0 ? 1 : -1;
   };
 if (
-  !window.hasOwnProperty("HTMLDetailsElement") &&
-  !window.hasOwnProperty("mockHTMLDetailsElement")
+  !Object.prototype.hasOwnProperty.call(window, "HTMLDetailsElement") &&
+  !Object.prototype.hasOwnProperty.call(window, "mockHTMLDetailsElement")
 ) {
   window.mockHTMLDetailsElement = true;
   const style = "details:not([open]) > :not(summary) {display: none}";
@@ -203,7 +203,7 @@ window.helpers = window.helpers || {
     let localStorageIsUsable = false;
     try {
       localStorageIsUsable = !!localStorage.setItem;
-    } catch (e) {}
+    } catch {}
 
     if (localStorageIsUsable) {
       return {
@@ -211,7 +211,7 @@ window.helpers = window.helpers || {
           if (!localStorage[key]) return;
           try {
             return JSON.parse(decodeURIComponent(localStorage[key]));
-          } catch (e) {
+          } catch {
             // Erase non parsable value
             helpers.storage.remove(key);
           }
@@ -239,7 +239,7 @@ window.helpers = window.helpers || {
           if (cookieBody.length === 0) return;
           try {
             return JSON.parse(decodeURIComponent(cookieBody));
-          } catch (e) {
+          } catch {
             // Erase non parsable value
             helpers.storage.remove(key);
           }
@@ -319,13 +319,13 @@ window.I18n = window.I18n || {
     var catalog = this._catalog();
     var num = Number(n);
     var val = Object.prototype.hasOwnProperty.call(catalog, singular) ? catalog[singular] : null;
-    var s = null;
+    var s;
     if (Array.isArray(val) && val.length) {
       var order = (catalog.__plural && catalog.__plural.order) || ["one", "other"];
       var tag = num === 1 ? "one" : "other";
       try {
         tag = new Intl.PluralRules((window.I18N && window.I18N.locale) || "en").select(num);
-      } catch (e) {
+      } catch {
         /* keep English-style fallback tag */
       }
       var idx = order.indexOf(tag);
@@ -354,7 +354,7 @@ window.MikuPlaybackResume =
     function storageGet(key) {
       try {
         return window.localStorage.getItem(key);
-      } catch (e) {
+      } catch {
         return null;
       }
     }
@@ -366,7 +366,7 @@ window.MikuPlaybackResume =
     function storageRemove(key) {
       try {
         window.localStorage.removeItem(key);
-      } catch (e) {
+      } catch {
         return;
       }
     }
@@ -379,7 +379,7 @@ window.MikuPlaybackResume =
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
           return parsed;
         }
-      } catch (e) {
+      } catch {
         return {};
       }
       return {};
@@ -411,7 +411,7 @@ window.MikuPlaybackResume =
         try {
           storageSet(BUFFER_KEY, JSON.stringify(map));
           return true;
-        } catch (e) {
+        } catch {
           if (keys.length <= 1) return false;
           var dropCount = Math.max(1, Math.floor(keys.length / 4));
           trimToCap(map, keys.length - dropCount);
@@ -437,7 +437,7 @@ window.MikuPlaybackResume =
       var normalized = VALID_MODES.indexOf(mode) >= 0 ? mode : DEFAULT_MODE;
       try {
         storageSet(MODE_KEY, normalized);
-      } catch (e) {
+      } catch {
         return normalized;
       }
       if (normalized === "off") {
@@ -568,7 +568,7 @@ window.MikuPlaybackResume =
             if (parsed !== null) return parsed;
           }
         }
-      } catch (e) {
+      } catch {
         return null;
       }
       return null;
