@@ -253,6 +253,36 @@ class TestUrlSigning(unittest.TestCase):
             verify_download_ticket(
                 sig,
                 str(exp),
+                "BV1yy411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=0,
+                title="Test: Video Title",
+                now=1999999999,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp + 60),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=0,
+                title="Test: Video Title",
+                now=2000000001,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
                 "BV1xx411c7mD",
                 0,
                 80,
@@ -260,6 +290,36 @@ class TestUrlSigning(unittest.TestCase):
                 v_cid=7,
                 a_qn=30280,
                 a_cid=0,
+                title="Test: Video Title",
+                now=1999999999,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30216,
+                a_cid=0,
+                title="Test: Video Title",
+                now=1999999999,
+            )
+        )
+        self.assertFalse(
+            verify_download_ticket(
+                sig,
+                str(exp),
+                "BV1xx411c7mD",
+                0,
+                80,
+                mode="video",
+                v_cid=13,
+                a_qn=30280,
+                a_cid=1,
                 title="Test: Video Title",
                 now=1999999999,
             )

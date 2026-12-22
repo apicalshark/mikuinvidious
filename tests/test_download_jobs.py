@@ -1068,7 +1068,9 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         dl_track = AsyncMock()
         mux_tracks = AsyncMock()
 
-        valid_exp, valid_sig = sign_download_ticket("BV1xx411c7mD", 0, 80, mode="video", v_cid=13, title="Demo")
+        valid_exp, valid_sig = sign_download_ticket(
+            "BV1xx411c7mD", 0, 80, mode="video", v_cid=13, a_qn=30280, a_cid=0, title="Demo"
+        )
         expired_exp, expired_sig = sign_download_ticket("BV1xx411c7mD", 0, 80, exp=1)
 
         bad_urls = [
@@ -1076,9 +1078,14 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
             f"/proxy/download/BV1xx411c7mD/0/80?exp={valid_exp}",
             f"/proxy/download/BV1xx411c7mD/0/80?sig={valid_sig}",
             f"/proxy/download/BV1xx411c7mD/0/80?exp=notanint&sig={valid_sig}",
-            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=7&title=Demo&exp={valid_exp}&sig={valid_sig}",
-            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=13&title=Evil&exp={valid_exp}&sig={valid_sig}",
-            f"/proxy/download/BV1xx411c7mD/0/112?mode=video&v_cid=13&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1yy411c7mD/0/80?mode=video&v_cid=13&a_qn=30280&a_cid=0&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=7&a_qn=30280&a_cid=0&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=13&a_qn=30216&a_cid=0&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=13&a_qn=30280&a_cid=1&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=13&a_qn=30280&a_cid=0&title=Evil&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/112?mode=video&v_cid=13&a_qn=30280&a_cid=0&title=Demo&exp={valid_exp}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?mode=video&v_cid=13&a_qn=30280&a_cid=0&title=Demo&exp={valid_exp + 60}&sig={valid_sig}",
+            f"/proxy/download/BV1xx411c7mD/0/80?exp={valid_exp}&sig={expired_sig}",
             f"/proxy/download/BV1xx411c7mD/0/80?exp={expired_exp}&sig={expired_sig}",
         ]
 
