@@ -35,7 +35,7 @@
   function sanitizeText(value, maxLen) {
     if (value === null || value === undefined) return "";
     return String(value)
-      .replace(/[\x00-\x1f\x7f]/g, "")
+      .replace(/\p{Cc}/gu, "")
       .trim()
       .slice(0, maxLen || 120);
   }
@@ -96,7 +96,7 @@
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return dedupeChannels(parsed);
       if (parsed && Array.isArray(parsed.channels)) return dedupeChannels(parsed.channels);
-    } catch (e) {}
+    } catch {}
     return [];
   }
 
@@ -110,7 +110,7 @@
           channels: clean,
         })
       );
-    } catch (e) {}
+    } catch {}
     return clean;
   }
 
@@ -300,10 +300,10 @@
     let data;
     try {
       data = JSON.parse(text);
-    } catch (e) {
+    } catch {
       return { channels: [], error: t("Invalid JSON file.") };
     }
-    let rawList = [];
+    let rawList;
     if (Array.isArray(data)) {
       rawList = data;
     } else if (data && Array.isArray(data.subscriptions)) {
@@ -317,7 +317,7 @@
     const found = [];
     rawList.forEach(function (entry) {
       if (!entry || typeof entry !== "object") return;
-      let mid = "";
+      let mid;
       if (entry.mid !== undefined && isValidMid(String(entry.mid).trim())) {
         mid = String(entry.mid).trim();
       } else {
@@ -552,7 +552,7 @@
       if (!raw) return {};
       const parsed = JSON.parse(raw);
       return parsed && typeof parsed === "object" ? parsed : {};
-    } catch (e) {
+    } catch {
       return {};
     }
   }
@@ -560,13 +560,13 @@
   function writeSessionFeedCache(cacheObj) {
     try {
       window.sessionStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(cacheObj));
-    } catch (e) {}
+    } catch {}
   }
 
   function clearSessionFeedCache() {
     try {
       window.sessionStorage.removeItem(SESSION_CACHE_KEY);
-    } catch (e) {}
+    } catch {}
   }
 
   function formatViews(views) {
@@ -1014,7 +1014,7 @@
                 creatorAvatar: res.faviconProxy || ch.avatar,
               });
             });
-          } catch (e) {
+          } catch {
             if (gen !== loadGeneration) return;
             degradedList.push(ch.name);
           }

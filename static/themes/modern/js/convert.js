@@ -31,7 +31,7 @@
     try {
       document.execCommand("copy");
       if (cb) cb();
-    } catch (_e) {
+    } catch {
       // Clipboard fallback may fail in restricted contexts.
     }
     document.body.removeChild(ta);

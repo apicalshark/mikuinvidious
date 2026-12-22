@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import io
 import os
@@ -26,7 +27,7 @@ def _configure_env() -> None:
         sys.path.insert(0, tests_str)
 
 
-def _run_module_batch(module_names: list[str]) -> tuple[bool, str]:
+def _run_module_batch(module_names: list[str]) -> tuple[bool, str, int, list[tuple[str, str]]]:
     _configure_env()
 
     import_buf = io.StringIO()
@@ -39,44 +40,71 @@ def _run_module_batch(module_names: list[str]) -> tuple[bool, str]:
     runner_buf = io.StringIO()
     runner = unittest.TextTestRunner(stream=runner_buf, verbosity=0, buffer=True)
     result = runner.run(suite)
+    skipped = [(test.id() if hasattr(test, "id") else str(test), reason) for test, reason in result.skipped]
     if not result.wasSuccessful():
-        return False, runner_buf.getvalue()
-    return True, ""
+        return False, runner_buf.getvalue(), result.testsRun, skipped
+    return True, "", result.testsRun, skipped
+
+
+def _report_results(
+    results: list[tuple[bool, str, int, list[tuple[str, str]]]],
+    *,
+    fail_on_skip: bool,
+) -> int:
+    all_ok = True
+    failed_outputs: list[str] = []
+    total_run = 0
+    skipped_tests: list[tuple[str, str]] = []
+
+    for ok, output, tests_run, skipped in results:
+        if not ok:
+            all_ok = False
+            if output:
+                failed_outputs.append(output)
+        total_run += tests_run
+        skipped_tests.extend(skipped)
+
+    if failed_outputs:
+        sys.stderr.write("\n".join(failed_outputs))
+
+    for test_id, reason in skipped_tests:
+        print(f"SKIPPED: {test_id} ({reason})")
+
+    print(f"Ran {total_run} tests ({len(skipped_tests)} skipped)")
+
+    if not all_ok:
+        return 1
+    if fail_on_skip and skipped_tests:
+        sys.stderr.write(f"ERROR: {len(skipped_tests)} test(s) skipped with --fail-on-skip\n")
+        return 1
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("NO_PROXY", "localhost,127.0.0.1,::1")
     os.environ.setdefault("no_proxy", "localhost,127.0.0.1,::1")
-    targets = argv if argv is not None else sys.argv[1:]
 
-    if targets:
-        ok, output = _run_module_batch(targets)
-        if not ok and output:
-            sys.stderr.write(output)
-        return 0 if ok else 1
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fail-on-skip", action="store_true")
+    parser.add_argument("targets", nargs="*")
+    args = parser.parse_args(argv)
+
+    if args.targets:
+        return _report_results([_run_module_batch(args.targets)], fail_on_skip=args.fail_on_skip)
 
     modules = sorted(p.stem for p in TESTS_DIR.glob("test_*.py"))
     workers = min(4, os.cpu_count() or 2, len(modules))
     if workers <= 1:
-        ok, output = _run_module_batch(modules)
-        if not ok and output:
-            sys.stderr.write(output)
-        return 0 if ok else 1
+        return _report_results([_run_module_batch(modules)], fail_on_skip=args.fail_on_skip)
 
     buckets: list[list[str]] = [[] for _ in range(workers)]
     for idx, mod in enumerate(modules):
         buckets[idx % workers].append(mod)
 
-    failed_outputs: list[str] = []
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        for ok, output in pool.map(_run_module_batch, buckets):
-            if not ok and output:
-                failed_outputs.append(output)
+        results = list(pool.map(_run_module_batch, buckets))
 
-    if failed_outputs:
-        sys.stderr.write("\n".join(failed_outputs))
-        return 1
-    return 0
+    return _report_results(results, fail_on_skip=args.fail_on_skip)
 
 
 if __name__ == "__main__":
