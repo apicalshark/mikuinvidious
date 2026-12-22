@@ -150,33 +150,3 @@
         </div>
     </div>
 {% endmacro %}
-
-{# --- M3 Popover Macro (Native HTML Popover API) --- #}
-{% macro m3_popover(id, trigger_id='', cls='') %}
-    <div id="{{ id }}"
-         popover="auto"
-         class="m3-popover bg-surface-container-high text-on-surface rounded-2xl shadow-2xl border border-outline-variant/20 p-2 min-w-[180px] backdrop-blur-md transition-all duration-200 {{ cls }}">
-        {{ caller() }}
-    </div>
-{% endmacro %}
-
-{# --- M3 Search Bar Macro --- #}
-{% macro m3_search_bar(q='', placeholder='') %}
-    <form class="w-full" action="/search" method="get">
-        <div class="relative group flex items-center">
-            <span class="absolute left-3.5 flex items-center text-on-surface-variant group-focus-within:text-primary transition-colors pointer-events-none">
-                <i class="icon ion-ios-search text-lg"></i>
-            </span>
-            <input type="search"
-                   id="searchbox"
-                   name="q"
-                   autocomplete="off"
-                   autocorrect="off"
-                   autocapitalize="none"
-                   spellcheck="false"
-                   placeholder="{{ placeholder or _('Search for something?') }}"
-                   value="{{ q }}"
-                   class="w-full pl-10 pr-4 py-2.5 rounded-full bg-surface-container text-on-surface text-sm placeholder-on-surface-variant/70 focus:bg-surface-container-high focus:outline-hidden focus:ring-2 focus:ring-primary/40 transition-all shadow-xs border-none appearance-none" />
-        </div>
-    </form>
-{% endmacro %}

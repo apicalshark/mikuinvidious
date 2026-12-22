@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:20+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko\n"
@@ -351,7 +351,6 @@ msgid "Preferences"
 msgstr "설정"
 
 #: templates/themes/modern/base.html:225
-#: templates/themes/modern/components/m3_components.html:177
 msgid "Search for something?"
 msgstr "검색어를 입력하세요?"
 
@@ -472,7 +471,7 @@ msgid ""
 "the source code link below."
 msgstr "요청을 확인해 주세요. 사이트 문제라고 생각되면 관리자에게 문의하세요. 관리자인 경우 아래 소스 코드 링크를 통해 보고해 주세요."
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "홈으로 돌아가기"
 
@@ -827,30 +826,9 @@ msgstr "아직 댓글이 없거나 불러오지 못했습니다"
 msgid "Comments are closed by the uploader."
 msgstr "업로더가 댓글을 닫았습니다."
 
-#: templates/themes/modern/components/nyaa_part.html:6
-msgid "Nyaa resources"
-msgstr "Nyaa 리소스"
-
-#: templates/themes/modern/components/nyaa_part.html:8
-msgid "Expanded search scope"
-msgstr "확장 검색 범위"
-
-#: templates/themes/modern/components/nyaa_part.html:17
 #: templates/themes/modern/components/nyaa_sidebar.html:4
 msgid "Collection resources"
 msgstr "모음 리소스"
-
-#: templates/themes/modern/components/nyaa_part.html:48
-msgid "Resources for episode "
-msgstr "회차 리소스 "
-
-#: templates/themes/modern/components/nyaa_part.html:50
-msgid "resources"
-msgstr "리소스"
-
-#: templates/themes/modern/components/nyaa_part.html:79
-msgid "No related resources found on Nyaa"
-msgstr "Nyaa에서 관련 리소스를 찾을 수 없습니다"
 
 #: templates/themes/modern/components/nyaa_sidebar.html:7
 msgid "Nyaa"
@@ -1224,15 +1202,15 @@ msgstr "동영상 제목을 파일 이름으로 사용"
 msgid "Retry"
 msgstr "다시 시도"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr ""
 
@@ -1328,3 +1306,18 @@ msgstr ""
 
 #~ msgid "Request Bilibili's translated titles on the homepage feed"
 #~ msgstr ""
+
+#~ msgid "Nyaa resources"
+#~ msgstr "Nyaa 리소스"
+
+#~ msgid "Expanded search scope"
+#~ msgstr "확장 검색 범위"
+
+#~ msgid "Resources for episode "
+#~ msgstr "회차 리소스 "
+
+#~ msgid "resources"
+#~ msgstr "리소스"
+
+#~ msgid "No related resources found on Nyaa"
+#~ msgstr "Nyaa에서 관련 리소스를 찾을 수 없습니다"

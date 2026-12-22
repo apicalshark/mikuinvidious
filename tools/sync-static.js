@@ -31,11 +31,6 @@ const MANIFEST = [
     dest: "vjs/mpegts.js",
     map: "mpegts.js.map",
   },
-  {
-    pkg: "hls-video-element",
-    src: "hls-video-element/dist/hls-video-element.js",
-    dest: "vjs/hls-video-element.js",
-  },
   { pkg: "opencc-js", src: "opencc-js/dist/umd/full.js", dest: "opencc-js/opencc.js" },
   // dashjs v5 ships legacy (UMD global `dashjs`, used by player.js) and
   // modern (ESM) builds; plain <script> tags need the legacy UMD bundle.
@@ -51,12 +46,6 @@ const MANIFEST = [
     dest: "vjs/dash.all.min.js.LICENSE.txt",
   },
   { pkg: "danmaku", src: "danmaku/dist/danmaku.min.js", dest: "danmakujs/danmaku.min.js" },
-  { pkg: "danmaku", src: "danmaku/dist/danmaku.dom.min.js", dest: "danmakujs/danmaku.dom.min.js" },
-  {
-    pkg: "danmaku",
-    src: "danmaku/dist/danmaku.canvas.min.js",
-    dest: "danmakujs/danmaku.canvas.min.js",
-  },
 ];
 
 function pkgVersion(pkg) {

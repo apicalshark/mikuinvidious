@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:20+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: uk\n"
@@ -352,7 +352,6 @@ msgid "Preferences"
 msgstr "Налаштування"
 
 #: templates/themes/modern/base.html:225
-#: templates/themes/modern/components/m3_components.html:177
 msgid "Search for something?"
 msgstr "Щось шукаєте?"
 
@@ -473,7 +472,7 @@ msgid ""
 "the source code link below."
 msgstr "Перевірте свій запит. Якщо вважаєте, що це проблема сайту, зверніться до адміністратора. Якщо ви адміністратор, повідомте про це за посиланням на сирцевий код нижче."
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "На головну"
 
@@ -830,30 +829,9 @@ msgstr "Коментарів поки немає або не вдалося за
 msgid "Comments are closed by the uploader."
 msgstr "Завантажувач закрив коментарі."
 
-#: templates/themes/modern/components/nyaa_part.html:6
-msgid "Nyaa resources"
-msgstr "Ресурси Nyaa"
-
-#: templates/themes/modern/components/nyaa_part.html:8
-msgid "Expanded search scope"
-msgstr "Розширена область пошуку"
-
-#: templates/themes/modern/components/nyaa_part.html:17
 #: templates/themes/modern/components/nyaa_sidebar.html:4
 msgid "Collection resources"
 msgstr "Ресурси колекції"
-
-#: templates/themes/modern/components/nyaa_part.html:48
-msgid "Resources for episode "
-msgstr "Ресурси для епізоду "
-
-#: templates/themes/modern/components/nyaa_part.html:50
-msgid "resources"
-msgstr "ресурсів"
-
-#: templates/themes/modern/components/nyaa_part.html:79
-msgid "No related resources found on Nyaa"
-msgstr "На Nyaa не знайдено пов’язаних ресурсів"
 
 #: templates/themes/modern/components/nyaa_sidebar.html:7
 msgid "Nyaa"
@@ -1227,15 +1205,15 @@ msgstr "Використовувати назву відео як ім'я фай
 msgid "Retry"
 msgstr "Повторити"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr ""
 
@@ -1331,3 +1309,18 @@ msgstr ""
 
 #~ msgid "Request Bilibili's translated titles on the homepage feed"
 #~ msgstr ""
+
+#~ msgid "Nyaa resources"
+#~ msgstr "Ресурси Nyaa"
+
+#~ msgid "Expanded search scope"
+#~ msgstr "Розширена область пошуку"
+
+#~ msgid "Resources for episode "
+#~ msgstr "Ресурси для епізоду "
+
+#~ msgid "resources"
+#~ msgstr "ресурсів"
+
+#~ msgid "No related resources found on Nyaa"
+#~ msgstr "На Nyaa не знайдено пов’язаних ресурсів"
