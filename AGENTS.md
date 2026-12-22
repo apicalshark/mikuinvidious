@@ -27,6 +27,11 @@ Detailed specs: [`doc/architecture.md`](doc/architecture.md) | [`doc/dash_archit
 
 ## Development, Testing & Verification Commands
 
+### CI & Security Audit Coverage
+
+- **Push & PR Triggers:** `.github/workflows/ci.yml` (`CI`) and `.github/workflows/review.yml` (`Security audit`) run on pushes to `exp` and `ng`, on all `pull_request` events, and via `workflow_dispatch` (with `review.yml` also running weekly on Mondays).
+- **Concurrency:** Both workflows set `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` so superseded pull request runs cancel automatically while sequential merges/pushes to `exp` and `ng` run to completion.
+
 ### Verification Decision Matrix (MANDATORY)
 
 Do not run tests indiscriminately. Evaluate the scope of your changes first:
@@ -34,34 +39,58 @@ Do not run tests indiscriminately. Evaluate the scope of your changes first:
 | Modification Scope | Required Actions | Strictly FORBIDDEN / Redundant Actions |
 | :--- | :--- | :--- |
 | **Documentation / Markdown only** (`*.md`, `doc/*`) | Check git status & file links | **DO NOT run unit tests, compileall, or linters.** |
-| **Frontend assets only** (`static/*`, `templates/*`) | `npm run lint:frontend`<br>`npm run build:css` (if Tailwind CSS modified)<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (to verify catalogs) | **DO NOT run Python unit tests.** |
-| **Python code modified** (`python/*`, `tests/*`) | `uv run ruff check python tests tools`<br>`uv run python -m compileall -q python tests tools`<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (if catalogs change)<br>`uv run python tools/run_tests.py` | Do not skip bytecode or ruff checks before PRs. |
+| **Frontend assets only** (`static/*`, `templates/*`, `tools/*.js`, `eslint.config.js`) | `npm run lint:frontend` (ESLint, Prettier, `djlint --check --lint`)<br>`npm run build:css` (if Tailwind CSS or template/JS utility classes modified)<br>`npm run check:css` (to verify `static/themes/modern/css/main.css` is up to date)<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (to verify catalogs)<br>`npm run check:static` (to verify vendored assets match `package-lock.json`) | **DO NOT run Python unit tests.** |
+| **Python code modified** (`python/*`, `tests/*`) | `uv run ruff check python tests tools`<br>`uv run ruff format --check python tests tools`<br>`uv run python -m compileall -q python tests tools`<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (if catalogs change)<br>`uv run python tools/run_tests.py` (or `--fail-on-skip` when `redis-server` is on `PATH` to match CI) | Do not skip bytecode or ruff checks before PRs. |
+| **Docker / container workflow modified** (`Dockerfile`, `.dockerignore`, `.github/workflows/docker.yml`) | `docker build .` (verify image builds cleanly) | **DO NOT run Python unit tests or frontend linters unless app/frontend files also changed.** |
 
 ### Command Reference
 
 ```bash
+# Full CI Parity (matches .github/workflows/ci.yml)
+npm run lint                    # runs lint:python + lint:frontend
+npm run check:css               # verifies Tailwind CSS bundle has no drift
+npm run check:i18n              # verifies .po/.json translation catalogs
+npm run check:static            # verifies vendored static/ assets match node_modules
+npm run check:compile           # bytecode compilation check
+npm test -- --fail-on-skip      # Python unit test suite (requires redis-server on PATH)
+
 # Python Test Suite (Run ONLY when python/* or tests/* change)
+# tests/test_audio_cache.py requires `redis-server` on PATH (skipped otherwise).
 uv run python tools/run_tests.py
+uv run python tools/run_tests.py --fail-on-skip   # CI-strict mode: fails if any test is skipped
 
 # Bytecode Compilation Check (Syntax Errors; Does Not Verify Imports)
 # Verify affected imports separately in the configured application environment.
 uv run python -m compileall -f python tests tools
 
-# Python Linting & Formatting
+# Python Linting & Formatting (also available via npm run lint:python / format:python)
 uv run ruff check python tests tools
+uv run ruff format --check python tests tools
 uv run ruff format python tests tools
 
-# Frontend Linting & Formatting (When static JS/CSS/templates change)
+# Frontend Linting & Formatting (ESLint, Prettier, djlint --check --lint; static JS/CSS/templates, tools/*.js, eslint.config.js)
 npm run lint:frontend
+npx eslint .
+uv run djlint templates --lint
 npm run format:frontend
+npm run format        # runs format:python + format:frontend
 
-# CSS & Static Asset Rebuild (When tailwind styles or vendored libs change)
-npm run build:css     # after editing static/themes/modern/css/tailwind-input.css
+# CSS & Static Asset Check & Rebuild (When tailwind styles, templates/JS classes, or vendored libs change)
+npm run check:css     # verify static/themes/modern/css/main.css is up to date
+npm run build:css     # after editing static/themes/modern/css/tailwind-input.css or Tailwind classes in templates/JS
 npm run sync:static   # after bumping packages in package.json
+npm run check:static  # verify vendored static/ assets match node_modules
 
 # i18n Translation Check & Build
 npm run check:i18n
 npm run build:i18n
+
+# Security Audit Parity (locked `security` dependency group, matches .github/workflows/review.yml)
+uv export --frozen --no-dev --all-extras --no-emit-project -o /tmp/requirements-frozen.txt && uv run --locked --only-group security pip-audit --disable-pip -r /tmp/requirements-frozen.txt --desc on
+npm audit --omit=dev --audit-level=high
+npm audit signatures
+uv run --locked --only-group security bandit -r python tools -ll -ii
+docker run --rm -w /repo -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f dir --redact -v .
 ```
 
 ---

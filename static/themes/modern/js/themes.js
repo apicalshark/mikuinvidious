@@ -550,7 +550,7 @@ async function setLanguage(lang) {
       const url = new URL(window.location.href);
       url.searchParams.delete("lang");
       return url.toString();
-    } catch (e) {
+    } catch {
       return window.location.href;
     }
   };
@@ -594,7 +594,7 @@ document.querySelectorAll(".lang-option").forEach((opt) => {
     if (menu && menu.hidePopover) {
       try {
         menu.hidePopover();
-      } catch (err) {}
+      } catch {}
     }
     setLanguage(opt.dataset.lang);
   });
