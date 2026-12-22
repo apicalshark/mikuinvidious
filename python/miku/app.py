@@ -20,6 +20,7 @@ from miku.api import exceptions
 from miku.core.config import downloads_allowed
 from miku.core.csrf import csrf_protect, inject_csrf_token
 from miku.core.rate_limit import RATE_LIMITS, add_rate_limit_headers, get_client_ip, rate_limit
+from miku.core.url_signing import sign_download_ticket
 from miku.dash import dash_proxy_bp
 from miku.media.b23_resolver import resolve_b23_target
 from miku.media.proxy import proxy_bp
@@ -311,6 +312,16 @@ async def dl_redirect():
             return jsonify({"error": str(exc)}), 403
         return jsonify({"job_id": job_id})
 
+    exp, sig = sign_download_ticket(
+        bvid,
+        int(cvid),
+        int(qual),
+        mode=mode,
+        v_cid=v_cid,
+        a_qn=a_qn,
+        a_cid=a_cid,
+        title=raw_title or None,
+    )
     query = {"mode": mode}
     if v_cid is not None:
         query["v_cid"] = v_cid
@@ -320,6 +331,8 @@ async def dl_redirect():
         query["a_cid"] = a_cid
     if raw_title:
         query["title"] = raw_title
+    query["exp"] = exp
+    query["sig"] = sig
     return redirect(f"/proxy/download/{bvid}/{cvid}/{qual}?{urlencode(query)}", code=302)
 
 
