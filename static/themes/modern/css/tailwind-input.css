@@ -4,9 +4,32 @@
 
 /* Restore v3 behavior: pointer cursor on buttons (v4 preflight dropped it) */
 @layer base {
+  :root {
+    --focus-ring-width: 2px;
+    --focus-ring-offset: 2px;
+    --focus-ring-color: var(--md-sys-color-primary);
+    --focus-ring-halo: var(--md-sys-color-surface);
+  }
+
+  html {
+    scroll-padding-top: 5rem;
+  }
+
+  @media (max-width: 767.98px) {
+    html {
+      scroll-padding-top: 8.5rem;
+    }
+  }
+
   button,
   [role="button"] {
     cursor: pointer;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex], [role="button"]):focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+    box-shadow: 0 0 0 var(--focus-ring-offset) var(--focus-ring-halo);
   }
 }
 
@@ -102,8 +125,6 @@
 
   #searchbox,
   #searchbox:focus {
-    outline: none !important;
-    box-shadow: none !important;
     border: none !important;
   }
 
@@ -144,7 +165,6 @@
   .md3-icon-button:focus-visible {
     background-color: color-mix(in srgb, var(--md-sys-color-on-surface-variant), transparent 85%);
     color: var(--md-sys-color-primary);
-    box-shadow: 0 0 0 2px var(--md-sys-color-outline);
   }
 
   .md3-icon-button:active {
@@ -211,7 +231,6 @@
     user-select: none;
     -webkit-tap-highlight-color: transparent;
     border: none;
-    outline: none;
     flex-shrink: 0;
   }
 
@@ -262,7 +281,6 @@
       var(--md-sys-color-secondary-container),
       var(--md-sys-color-on-secondary-container) 12%
     );
-    box-shadow: 0 0 0 2px var(--md-sys-color-primary);
   }
 
   .md3-button-tonal:active {
@@ -287,7 +305,6 @@
 
   .md3-button-tonal.is-on:focus-visible {
     background-color: color-mix(in srgb, var(--md-sys-color-primary), white 10%);
-    box-shadow: 0 0 0 2px var(--md-sys-color-primary);
   }
 
   .md3-button-tonal.is-on:active {
@@ -332,6 +349,19 @@
   .md3-button-text:active {
     background-color: color-mix(in srgb, var(--md-sys-color-primary), transparent 88%);
     transform: scale(0.96);
+  }
+
+  .md3-button:focus-visible,
+  .md3-button-filled:focus-visible,
+  .md3-button-tonal:focus-visible,
+  .md3-button-tonal.is-on:focus-visible,
+  .md3-button-outlined:focus-visible,
+  .md3-button-text:focus-visible,
+  .md3-icon-button:focus-visible,
+  .md3-icon-button-small:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+    box-shadow: 0 0 0 var(--focus-ring-offset) var(--focus-ring-halo);
   }
 
   /* Popover Anchor Positioning */

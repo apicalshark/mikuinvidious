@@ -26,7 +26,7 @@
                               rows="3"
                               required
                               placeholder="{{ _('Paste a b23.tv shortlink, bilibili.com URL, or app share text...') }}"
-                              class="w-full px-4 py-3 rounded-2xl bg-surface-container border border-outline-variant/40 focus:border-primary text-on-surface placeholder:text-on-surface-variant/50 resize-y transition-colors outline-hidden focus:ring-2 focus:ring-primary/40">{{ url or '' }}</textarea>
+                              class="w-full px-4 py-3 rounded-2xl bg-surface-container border border-outline-variant/40 focus:border-primary text-on-surface placeholder:text-on-surface-variant/50 resize-y transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{{ url or '' }}</textarea>
                 </div>
 
                 <div class="flex gap-3">
@@ -70,7 +70,7 @@
                                    readonly
                                    id="clean_url_input"
                                    value="{{ result.clean_url if result else '' }}"
-                                   class="grow px-3 py-2 text-xs md:text-sm font-mono rounded-xl bg-surface-container-high border border-outline-variant/30 text-on-surface select-all overflow-ellipsis outline-hidden focus:ring-2 focus:ring-primary/40" />
+                                   class="grow px-3 py-2 text-xs md:text-sm font-mono rounded-xl bg-surface-container-high border border-outline-variant/30 text-on-surface select-all overflow-ellipsis focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
                             <button type="button"
                                     id="copy_clean_btn"
                                     class="md3-button md3-button-tonal shrink-0 text-xs px-3 py-2 flex items-center gap-1.5"
@@ -89,7 +89,7 @@
                                    readonly
                                    id="local_url_input"
                                    value="{{ result.local_path if result else '' }}"
-                                   class="grow px-3 py-2 text-xs md:text-sm font-mono rounded-xl bg-surface-container-high border border-outline-variant/30 text-on-surface select-all overflow-ellipsis outline-hidden focus:ring-2 focus:ring-primary/40" />
+                                   class="grow px-3 py-2 text-xs md:text-sm font-mono rounded-xl bg-surface-container-high border border-outline-variant/30 text-on-surface select-all overflow-ellipsis focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
                             <button type="button"
                                     id="copy_local_btn"
                                     class="md3-button md3-button-tonal shrink-0 text-xs px-3 py-2 flex items-center gap-1.5"
