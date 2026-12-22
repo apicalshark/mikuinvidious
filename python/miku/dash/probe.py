@@ -20,6 +20,7 @@ from miku.dash.common import (
     _is_host_locked_url,
     _is_mcdn_url,
     _is_rewritable_bilivideo_host,
+    _is_safe_dash_url,
     _is_safe_dash_url_async,
     _note_mirror_bad,
     _note_mirror_calibrated,
@@ -99,6 +100,49 @@ def _pick_pool_representatives(sample_url: str, hosts: Sequence[str] | None = No
     return reps
 
 
+def _is_valid_extra_probe_url(url: str | None) -> bool:
+    if not url or not isinstance(url, str):
+        return False
+    if _is_mcdn_url(url) or _is_dead_dash_url(url):
+        return False
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower()
+    if not host or _is_rewritable_bilivideo_host(host):
+        return False
+    if not _is_safe_dash_url(url):
+        return False
+    expiry = _playurl_url_expiry(url)
+    if expiry is not None and time.time() > expiry - 10:
+        return False
+    return True
+
+
+def _pick_extra_probe_urls(
+    extra_urls: Sequence[str] | None,
+    *,
+    seen_pools: set[str] | None = None,
+) -> list[tuple[str, str]]:
+    if not extra_urls:
+        return []
+    pools = set(seen_pools) if seen_pools is not None else set()
+    picked: list[tuple[str, str]] = []
+    for url in extra_urls:
+        if not _is_valid_extra_probe_url(url):
+            continue
+        host = (urlparse(url).hostname or "").lower()
+        pool = _dash_host_pool(host)
+        if not pool or pool in pools:
+            continue
+        pools.add(pool)
+        picked.append((host, url))
+    return picked
+
+
 _DEFAULT_IS_SAFE_DASH_URL_ASYNC = _is_safe_dash_url_async
 
 
@@ -111,16 +155,15 @@ async def _resolve_probe_url_ips(url: str) -> tuple[bool, str | None, tuple[str,
     return bool(await _is_safe_dash_url_async(url)), None, None
 
 
-async def _probe_single_host(
+async def _probe_single_url(
     host: str,
-    parsed_sample,
+    probe_url: str,
     base_headers: dict,
     proxy_url: str,
     range_bytes: int,
     timeout: float,
     sem: asyncio.Semaphore,
 ) -> tuple[str, dict]:
-    probe_url = urlunparse(parsed_sample._replace(netloc=host))
     if _is_dead_dash_url(probe_url):
         return host, {"skipped": True}
     ok, pinned_host, pinned_ips = await _resolve_probe_url_ips(probe_url)
@@ -203,9 +246,25 @@ async def _probe_single_host(
                     pass
 
 
+async def _probe_single_host(
+    host: str,
+    parsed_sample,
+    base_headers: dict,
+    proxy_url: str,
+    range_bytes: int,
+    timeout: float,
+    sem: asyncio.Semaphore,
+) -> tuple[str, dict]:
+    if not _is_rewritable_bilivideo_host(host):
+        return host, {"skipped": True}
+    probe_url = urlunparse(parsed_sample._replace(netloc=host))
+    return await _probe_single_url(host, probe_url, base_headers, proxy_url, range_bytes, timeout, sem)
+
+
 async def probe_dash_pools(
-    sample_url: str,
+    sample_url: str | None,
     *,
+    extra_urls: Sequence[str] | None = None,
     proxy_url: str | None = None,
     hosts: Sequence[str] | None = None,
     range_bytes: int = _PROBE_RANGE_BYTES,
@@ -213,32 +272,45 @@ async def probe_dash_pools(
     concurrency: int = _PROBE_CONCURRENCY,
 ) -> dict[str, dict]:
     """Probe one representative host per CDN pool and feed calibrated scores."""
-    if not _is_valid_probe_sample(sample_url):
-        return {}
-    parsed = urlparse(sample_url)
-    sample_host = (parsed.hostname or "").lower()
-    reps = _pick_pool_representatives(sample_url, hosts=hosts)
-    if not reps:
+    parsed = None
+    sample_host = ""
+    reps: list[str] = []
+    if _is_valid_probe_sample(sample_url):
+        parsed = urlparse(sample_url)
+        sample_host = (parsed.hostname or "").lower()
+        reps = _pick_pool_representatives(sample_url, hosts=hosts)
+
+    seen_pools = {_dash_host_pool(h) for h in reps if _dash_host_pool(h)}
+    extra_targets = _pick_extra_probe_urls(extra_urls, seen_pools=seen_pools)
+    if not reps and not extra_targets:
         return {}
 
     headers = await _build_dash_cdn_headers()
     sem = asyncio.Semaphore(max(1, int(concurrency)))
-    raw_results = await asyncio.gather(
-        *(_probe_single_host(host, parsed, headers, proxy_url or "", range_bytes, timeout, sem) for host in reps)
-    )
+    probe_coros = []
+    rewritten_flags: list[bool] = []
+    for host in reps:
+        probe_coros.append(_probe_single_host(host, parsed, headers, proxy_url or "", range_bytes, timeout, sem))
+        rewritten_flags.append(host != sample_host)
+    for host, extra_url in extra_targets:
+        probe_coros.append(_probe_single_url(host, extra_url, headers, proxy_url or "", range_bytes, timeout, sem))
+        rewritten_flags.append(False)
+
+    raw_results = await asyncio.gather(*probe_coros)
 
     results: dict[str, dict] = {}
-    ok_hosts: list[str] = []
+    rewritten_ok_hosts: list[str] = []
     forbidden_hosts: list[str] = []
     transport_or_5xx_hosts: list[str] = []
 
-    for host, info in raw_results:
+    for (host, info), is_rewritten in zip(raw_results, rewritten_flags, strict=True):
         if info.get("skipped"):
             continue
         results[host] = info
         status = info.get("status")
         if status in (200, 206) and info.get("bytes", 0) > 0:
-            ok_hosts.append(host)
+            if is_rewritten:
+                rewritten_ok_hosts.append(host)
             _note_mirror_calibrated(host, info["latency_ms"])
             _note_mirror_ok(host, info["bytes"], info["elapsed_body"], latency_ms=info["latency_ms"])
         elif status in (403, 412):
@@ -249,18 +321,26 @@ async def probe_dash_pools(
     for host in transport_or_5xx_hosts:
         _note_mirror_bad(host)
 
-    has_rewritten_ok = any(h != sample_host for h in ok_hosts)
-    if has_rewritten_ok or len(ok_hosts) >= 2:
+    has_rewritten_ok = bool(rewritten_ok_hosts)
+    if has_rewritten_ok:
         for host in forbidden_hosts:
             _note_mirror_bad(host)
 
     return results
 
 
-async def _run_background_probe(sample_url: str, proxy_url: str | None) -> None:
+async def _run_background_probe(
+    sample_url: str | None,
+    proxy_url: str | None,
+    *,
+    extra_urls: Sequence[str] | None = None,
+) -> None:
     global _last_probe_at
     try:
-        results = await probe_dash_pools(sample_url, proxy_url=proxy_url)
+        if extra_urls:
+            results = await probe_dash_pools(sample_url, extra_urls=extra_urls, proxy_url=proxy_url)
+        else:
+            results = await probe_dash_pools(sample_url, proxy_url=proxy_url)
         has_ok = any(r.get("status") in (200, 206) and r.get("bytes", 0) > 0 for r in results.values())
         if not has_ok:
             _last_probe_at = time.monotonic() - _PROBE_COOLDOWN_SEC + _PROBE_RETRY_COOLDOWN_SEC
@@ -270,13 +350,20 @@ async def _run_background_probe(sample_url: str, proxy_url: str | None) -> None:
         _last_probe_at = time.monotonic() - _PROBE_COOLDOWN_SEC + _PROBE_RETRY_COOLDOWN_SEC
 
 
-def maybe_schedule_dash_probe(sample_url: str, proxy_url: str | None = None) -> asyncio.Task | None:
+def maybe_schedule_dash_probe(
+    sample_url: str | None,
+    proxy_url: str | None = None,
+    *,
+    extra_urls: Sequence[str] | None = None,
+) -> asyncio.Task | None:
     """Schedule a coalesced background calibration probe when cdn_region == 'auto'."""
     global _probe_task, _last_probe_at, _last_probe_proxy
 
     if _get_dash_cdn_region() != "auto":
         return None
-    if not _is_valid_probe_sample(sample_url):
+    valid_sample = sample_url if _is_valid_probe_sample(sample_url) else None
+    valid_extras = tuple(url for _, url in _pick_extra_probe_urls(extra_urls))
+    if valid_sample is None and not valid_extras:
         return None
 
     norm_proxy = proxy_url or None
@@ -299,7 +386,7 @@ def maybe_schedule_dash_probe(sample_url: str, proxy_url: str | None = None) -> 
 
     _last_probe_proxy = norm_proxy
     _last_probe_at = now
-    task = loop.create_task(_run_background_probe(sample_url, norm_proxy))
+    task = loop.create_task(_run_background_probe(valid_sample, norm_proxy, extra_urls=valid_extras))
     _probe_task = task
 
     def _on_done(done_task: asyncio.Task) -> None:

@@ -28,15 +28,17 @@ from miku.dash.common import (
     _build_dash_cdn_headers,
     _dash_host_pool,
     _expected_resume_start,
+    _get_dash_cdn_region,
     _get_dash_hedge_delay,
     _get_dash_overlap_verify_bytes,
     _get_dash_warmup_enabled,
     _interleave_by_pool,
     _is_dead_dash_url,
-    _is_direct_cdn_url,
     _is_mcdn_url,
+    _is_rewritable_bilivideo_host,
     _is_safe_dash_url,
     _is_safe_dash_url_async,
+    _is_tier1_direct_dash_url,
     _is_tier2_dash_url,
     _is_valid_vid,
     _mirror_range_shy_at,
@@ -65,7 +67,7 @@ from miku.dash.fetch import (
     _refresh_dash_data,
     has_valid_dash_tracks,
 )
-from miku.dash.probe import _is_valid_probe_sample, maybe_schedule_dash_probe
+from miku.dash.probe import _is_valid_extra_probe_url, _is_valid_probe_sample, maybe_schedule_dash_probe
 from miku.dash.warmup import dash_warmup_cache, schedule_next_segment_prefetch
 from miku.media.stream import (
     CdnConnectError,
@@ -119,10 +121,18 @@ def _dash_candidate_urls(track: dict) -> list:
             raw_urls.append(url)
 
     seed_url = next(
-        (u for u in raw_urls if _is_direct_cdn_url(u) and not _is_dead_dash_url(u) and _is_safe_dash_url(u)),
+        (
+            u
+            for u in raw_urls
+            if _is_rewritable_bilivideo_host(urlparse(u).hostname)
+            and not _is_mcdn_url(u)
+            and not _is_dead_dash_url(u)
+            and _is_safe_dash_url(u)
+        ),
         None,
     )
     tier1_syn, tier2_syn = _synthesize_dash_mirrors(seed_url) if seed_url else ([], [])
+    region = _get_dash_cdn_region()
 
     tier1_direct, tier1_other, tier2_urls, dead_urls, mcdn_urls = [], [], [], [], []
     seen = set()
@@ -131,7 +141,7 @@ def _dash_candidate_urls(track: dict) -> list:
         if (
             isinstance(url, str)
             and url
-            and _is_direct_cdn_url(url)
+            and _is_tier1_direct_dash_url(url, region=region)
             and not _is_mcdn_url(url)
             and not _is_dead_dash_url(url)
         ):
@@ -146,7 +156,7 @@ def _dash_candidate_urls(track: dict) -> list:
             dead_urls.append(url)
         elif _is_tier2_dash_url(url):
             tier2_urls.append(url)
-        elif _is_direct_cdn_url(url):
+        elif _is_tier1_direct_dash_url(url, region=region):
             tier1_direct.append(url)
         else:
             tier1_other.append(url)
@@ -1629,10 +1639,12 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         urls, verified_safe_urls = await _filter_eager_safe_dash_urls(urls, upstream_urls=upstream_urls)
         if not urls:
             return Response("Forbidden: Invalid proxy target", status=403)
+        safe_upstream_urls = upstream_urls.intersection(verified_safe_urls)
         probe_sample = next(
-            (u for u in upstream_urls.intersection(verified_safe_urls) if _is_valid_probe_sample(u)),
+            (u for u in safe_upstream_urls if _is_valid_probe_sample(u)),
             None,
         )
+        probe_extra_urls = tuple(u for u in urls if u in safe_upstream_urls and _is_valid_extra_probe_url(u))
 
         headers = await _build_dash_cdn_headers()
 
@@ -1644,8 +1656,11 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         headers["range"] = f"bytes={parsed_range[0]}-{parsed_range[1]}"
 
         proxy_url = Network.get_media_proxy()
-        if probe_sample is not None:
-            maybe_schedule_dash_probe(probe_sample, proxy_url=proxy_url)
+        if probe_sample is not None or probe_extra_urls:
+            if probe_extra_urls:
+                maybe_schedule_dash_probe(probe_sample, proxy_url=proxy_url, extra_urls=probe_extra_urls)
+            else:
+                maybe_schedule_dash_probe(probe_sample, proxy_url=proxy_url)
         label = f"{vid}:{idx} {media_type}/{qn}/{cid}"
         seen_403_hosts: set[str] = set()
         try:
