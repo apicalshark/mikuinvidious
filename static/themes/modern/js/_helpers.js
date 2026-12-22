@@ -340,4 +340,258 @@ window.I18n = window.I18n || {
   },
 };
 
+window.MikuPlaybackResume =
+  window.MikuPlaybackResume ||
+  (function () {
+    var BUFFER_KEY = "miku_playback_resume_v1";
+    var MODE_KEY = "miku_playback_resume_mode";
+    var MAX_ENTRIES = 100;
+    var MIN_RESUME_SECONDS = 5;
+    var COMPLETION_RATIO = 0.9;
+    var VALID_MODES = ["ask", "auto", "off"];
+    var DEFAULT_MODE = "ask";
+
+    function storageGet(key) {
+      try {
+        return window.localStorage.getItem(key);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function storageSet(key, value) {
+      window.localStorage.setItem(key, value);
+    }
+
+    function storageRemove(key) {
+      try {
+        window.localStorage.removeItem(key);
+      } catch (e) {
+        return;
+      }
+    }
+
+    function readMap() {
+      var raw = storageGet(BUFFER_KEY);
+      if (!raw) return {};
+      try {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return parsed;
+        }
+      } catch (e) {
+        return {};
+      }
+      return {};
+    }
+
+    function trimToCap(map, cap) {
+      var keys = Object.keys(map);
+      if (keys.length <= cap) return map;
+      keys.sort(function (a, b) {
+        var ta = Number(map[a] && map[a].updatedAt) || 0;
+        var tb = Number(map[b] && map[b].updatedAt) || 0;
+        return ta - tb;
+      });
+      var removeCount = keys.length - cap;
+      for (var i = 0; i < removeCount; i++) {
+        delete map[keys[i]];
+      }
+      return map;
+    }
+
+    function writeMap(map) {
+      trimToCap(map, MAX_ENTRIES);
+      var keys = Object.keys(map);
+      if (keys.length === 0) {
+        storageRemove(BUFFER_KEY);
+        return true;
+      }
+      while (keys.length > 0) {
+        try {
+          storageSet(BUFFER_KEY, JSON.stringify(map));
+          return true;
+        } catch (e) {
+          if (keys.length <= 1) return false;
+          var dropCount = Math.max(1, Math.floor(keys.length / 4));
+          trimToCap(map, keys.length - dropCount);
+          keys = Object.keys(map);
+        }
+      }
+      return false;
+    }
+
+    function makeKey(vid, idx) {
+      if (!vid) return "";
+      var partIdx = Number(idx);
+      if (!Number.isFinite(partIdx) || partIdx < 0) partIdx = 0;
+      return String(vid) + ":" + String(Math.floor(partIdx));
+    }
+
+    function getMode() {
+      var raw = (storageGet(MODE_KEY) || "").toLowerCase();
+      return VALID_MODES.indexOf(raw) >= 0 ? raw : DEFAULT_MODE;
+    }
+
+    function setMode(mode) {
+      var normalized = VALID_MODES.indexOf(mode) >= 0 ? mode : DEFAULT_MODE;
+      try {
+        storageSet(MODE_KEY, normalized);
+      } catch (e) {
+        return normalized;
+      }
+      if (normalized === "off") {
+        clearAll();
+      }
+      return normalized;
+    }
+
+    function remove(vid, idx) {
+      var key = makeKey(vid, idx);
+      if (!key) return false;
+      var map = readMap();
+      if (!Object.prototype.hasOwnProperty.call(map, key)) return false;
+      delete map[key];
+      return writeMap(map);
+    }
+
+    function clearAll() {
+      storageRemove(BUFFER_KEY);
+    }
+
+    function count() {
+      return Object.keys(readMap()).length;
+    }
+
+    function get(vid, idx) {
+      if (getMode() === "off") return null;
+      var key = makeKey(vid, idx);
+      if (!key) return null;
+      var map = readMap();
+      var entry = map[key];
+      if (!entry || typeof entry !== "object") return null;
+      var position = Number(entry.position);
+      var duration = Number(entry.duration);
+      var updatedAt = Number(entry.updatedAt) || 0;
+      if (!Number.isFinite(position) || position < 0) return null;
+      if (!Number.isFinite(duration) || duration < 0) duration = 0;
+      return { position: position, duration: duration, updatedAt: updatedAt };
+    }
+
+    function getResumable(vid, idx, currentDuration) {
+      var entry = get(vid, idx);
+      if (!entry) return null;
+      if (entry.position < MIN_RESUME_SECONDS) return null;
+      var duration =
+        Number.isFinite(currentDuration) && currentDuration > 0 ? currentDuration : entry.duration;
+      if (!Number.isFinite(duration) || duration <= 0) return null;
+      if (entry.position / duration >= COMPLETION_RATIO) {
+        remove(vid, idx);
+        return null;
+      }
+      return {
+        position: entry.position,
+        duration: duration,
+        updatedAt: entry.updatedAt,
+      };
+    }
+
+    function save(vid, idx, position, duration, now) {
+      if (getMode() === "off") return false;
+      var key = makeKey(vid, idx);
+      if (!key) return false;
+      var pos = Number(position);
+      var dur = Number(duration);
+      if (!Number.isFinite(pos) || !Number.isFinite(dur) || dur <= 0 || pos < 0) {
+        return false;
+      }
+      if (pos / dur >= COMPLETION_RATIO) {
+        remove(vid, idx);
+        return false;
+      }
+      if (pos < MIN_RESUME_SECONDS) {
+        return false;
+      }
+      var map = readMap();
+      map[key] = {
+        position: Math.round(pos * 10) / 10,
+        duration: Math.round(dur * 10) / 10,
+        updatedAt: Number.isFinite(now) ? now : Date.now(),
+      };
+      return writeMap(map);
+    }
+
+    function resetPosition(vid, idx, duration, now) {
+      if (getMode() === "off") return false;
+      var key = makeKey(vid, idx);
+      if (!key) return false;
+      var map = readMap();
+      var prev = map[key];
+      var dur = Number(duration);
+      if (!Number.isFinite(dur) || dur <= 0) {
+        dur = prev && Number.isFinite(Number(prev.duration)) ? Number(prev.duration) : 0;
+      }
+      map[key] = {
+        position: 0,
+        duration: Math.round(dur * 10) / 10,
+        updatedAt: Number.isFinite(now) ? now : Date.now(),
+      };
+      return writeMap(map);
+    }
+
+    function parseTimestampParam(raw) {
+      if (raw == null) return null;
+      var str = String(raw).trim().toLowerCase();
+      if (!str) return null;
+      if (/^\d+(\.\d+)?$/.test(str)) {
+        var num = Number(str);
+        return Number.isFinite(num) && num >= 0 ? num : null;
+      }
+      var match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/.exec(str);
+      if (!match || (!match[1] && !match[2] && !match[3])) return null;
+      var total =
+        (match[1] ? Number(match[1]) * 3600 : 0) +
+        (match[2] ? Number(match[2]) * 60 : 0) +
+        (match[3] ? Number(match[3]) : 0);
+      return Number.isFinite(total) && total >= 0 ? total : null;
+    }
+
+    function parseExplicitStartTime(search) {
+      try {
+        var params = new URLSearchParams(
+          typeof search === "string" ? search : window.location.search
+        );
+        var keys = ["t", "start", "time_continue"];
+        for (var i = 0; i < keys.length; i++) {
+          if (params.has(keys[i])) {
+            var parsed = parseTimestampParam(params.get(keys[i]));
+            if (parsed !== null) return parsed;
+          }
+        }
+      } catch (e) {
+        return null;
+      }
+      return null;
+    }
+
+    return {
+      BUFFER_KEY: BUFFER_KEY,
+      MODE_KEY: MODE_KEY,
+      MAX_ENTRIES: MAX_ENTRIES,
+      MIN_RESUME_SECONDS: MIN_RESUME_SECONDS,
+      COMPLETION_RATIO: COMPLETION_RATIO,
+      makeKey: makeKey,
+      getMode: getMode,
+      setMode: setMode,
+      get: get,
+      getResumable: getResumable,
+      save: save,
+      resetPosition: resetPosition,
+      remove: remove,
+      clearAll: clearAll,
+      count: count,
+      parseExplicitStartTime: parseExplicitStartTime,
+    };
+  })();
+
 /* @license-end */

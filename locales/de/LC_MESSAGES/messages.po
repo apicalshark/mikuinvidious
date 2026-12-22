@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 02:59+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: de\n"
@@ -185,30 +185,30 @@ msgstr "Video konnte nicht geladen werden"
 msgid "Resolving video URL..."
 msgstr "Video-URL wird aufgelöst …"
 
-#: static/themes/modern/js/player_ui.js:808
-#: static/themes/modern/js/player_ui.js:835
-#: static/themes/modern/js/player_ui.js:1060
-#: static/themes/modern/js/player_ui.js:1079
+#: static/themes/modern/js/player_ui.js:838
+#: static/themes/modern/js/player_ui.js:865
+#: static/themes/modern/js/player_ui.js:1090
+#: static/themes/modern/js/player_ui.js:1109
 msgid "Resolution"
 msgstr "Auflösung"
 
-#: templates/macros.html:401
+#: templates/macros.html:449
 msgid "Click to play"
 msgstr "Klicken zum Abspielen"
 
-#: templates/macros.html:402
+#: templates/macros.html:450
 msgid "Browser blocked autoplay"
 msgstr "Browser hat Autoplay blockiert"
 
-#: templates/macros.html:201
+#: templates/macros.html:249
 msgid "Volume"
 msgstr "Lautstärke"
 
-#: templates/macros.html:220 templates/macros.html:224
+#: templates/macros.html:268 templates/macros.html:272
 msgid "LIVE"
 msgstr "LIVE"
 
-#: templates/macros.html:241 templates/macros.html:242
+#: templates/macros.html:289 templates/macros.html:290
 msgid "Toggle danmaku"
 msgstr "Danmaku umschalten"
 
@@ -472,7 +472,7 @@ msgid ""
 "the source code link below."
 msgstr "Prüfe deine Anfrage. Wenn du meinst, dass es ein Websiteproblem ist, wende dich an den Administrator. Wenn du der Administrator bist, melde es über den Quellcode-Link unten."
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:344
 msgid "Back to home"
 msgstr "Zurück zur Startseite"
 
@@ -781,8 +781,8 @@ msgstr "Nächste automatisch abspielen"
 msgid "Recommended"
 msgstr "Empfohlen"
 
-#: static/themes/modern/js/player_ui.js:390 templates/macros.html:123
-#: templates/macros.html:124
+#: static/themes/modern/js/player_ui.js:420 templates/macros.html:171
+#: templates/macros.html:172
 msgid "Play"
 msgstr "Abspielen"
 
@@ -938,37 +938,37 @@ msgstr "Stream beendet"
 msgid "Live stream has ended"
 msgstr "Livestream beendet"
 
-#: static/themes/modern/js/player.js:1831
+#: static/themes/modern/js/player.js:1840
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "Auto (%(height)sp)"
 
-#: static/themes/modern/js/player.js:1885
+#: static/themes/modern/js/player.js:1894
 msgid "Auto"
 msgstr "Auto"
 
-#: static/themes/modern/js/player_ui.js:812
-#: static/themes/modern/js/player_ui.js:906
+#: static/themes/modern/js/player_ui.js:842
+#: static/themes/modern/js/player_ui.js:936
 msgid "Audio"
 msgstr "Audio"
 
-#: static/themes/modern/js/player_ui.js:731
-#: static/themes/modern/js/player_ui.js:815
+#: static/themes/modern/js/player_ui.js:761
+#: static/themes/modern/js/player_ui.js:845
 msgid "Playback speed"
 msgstr "Wiedergabegeschwindigkeit"
 
-#: static/themes/modern/js/player_ui.js:581
-#: static/themes/modern/js/player_ui.js:1752
+#: static/themes/modern/js/player_ui.js:611
+#: static/themes/modern/js/player_ui.js:1788
 #: static/themes/modern/js/themes.js:219 static/themes/modern/js/themes.js:231
 #: static/themes/modern/js/themes.js:247 static/themes/modern/js/themes.js:257
 msgid "On"
 msgstr "An"
 
-#: static/themes/modern/js/player_ui.js:581
-#: static/themes/modern/js/player_ui.js:1752
+#: static/themes/modern/js/player_ui.js:611
+#: static/themes/modern/js/player_ui.js:1788
 #: static/themes/modern/js/themes.js:222 static/themes/modern/js/themes.js:234
 #: static/themes/modern/js/themes.js:244 static/themes/modern/js/themes.js:260
-#: templates/macros.html:276
+#: templates/macros.html:324 templates/themes/modern/pref.html:174
 msgid "Off"
 msgstr "Aus"
 
@@ -1024,77 +1024,77 @@ msgstr "Kommentarbilder"
 msgid "Open image %(index)s of %(total)s"
 msgstr "Bild %(index)s von %(total)s öffnen"
 
-#: templates/macros.html:89
+#: templates/macros.html:137
 msgid "Seek"
 msgstr "Springen"
 
-#: static/themes/modern/js/player_ui.js:415 templates/macros.html:156
-#: templates/macros.html:157
+#: static/themes/modern/js/player_ui.js:445 templates/macros.html:204
+#: templates/macros.html:205
 msgid "Mute"
 msgstr "Stummschalten"
 
-#: templates/macros.html:285 templates/macros.html:286
+#: templates/macros.html:333 templates/macros.html:334
 msgid "Settings"
 msgstr "Einstellungen"
 
-#: static/themes/modern/js/player_ui.js:1211 templates/macros.html:305
-#: templates/macros.html:306
+#: static/themes/modern/js/player_ui.js:1241 templates/macros.html:353
+#: templates/macros.html:354
 msgid "Picture-in-Picture"
 msgstr "Bild-in-Bild"
 
-#: static/themes/modern/js/player_ui.js:1237 templates/macros.html:322
-#: templates/macros.html:323
+#: static/themes/modern/js/player_ui.js:1267 templates/macros.html:370
+#: templates/macros.html:371
 msgid "Theater mode"
 msgstr "Kinomodus"
 
-#: static/themes/modern/js/player_ui.js:1181 templates/macros.html:351
-#: templates/macros.html:352
+#: static/themes/modern/js/player_ui.js:1211 templates/macros.html:399
+#: templates/macros.html:400
 msgid "Fullscreen"
 msgstr "Vollbild"
 
-#: static/themes/modern/js/player_ui.js:390
+#: static/themes/modern/js/player_ui.js:420
 msgid "Replay"
 msgstr "Erneut abspielen"
 
-#: static/themes/modern/js/player_ui.js:390
+#: static/themes/modern/js/player_ui.js:420
 msgid "Pause"
 msgstr "Pause"
 
-#: static/themes/modern/js/player_ui.js:415
+#: static/themes/modern/js/player_ui.js:445
 msgid "Unmute"
 msgstr "Ton einschalten"
 
-#: static/themes/modern/js/player_ui.js:1181
+#: static/themes/modern/js/player_ui.js:1211
 msgid "Exit fullscreen"
 msgstr "Vollbild beenden"
 
-#: static/themes/modern/js/player_ui.js:1211
+#: static/themes/modern/js/player_ui.js:1241
 msgid "Exit Picture-in-Picture"
 msgstr "Bild-in-Bild beenden"
 
-#: static/themes/modern/js/player_ui.js:1237
+#: static/themes/modern/js/player_ui.js:1267
 msgid "Exit theater mode"
 msgstr "Kinomodus beenden"
 
-#: static/themes/modern/js/player_ui.js:773
-#: static/themes/modern/js/player_ui.js:821
-#: static/themes/modern/js/player_ui.js:1066
+#: static/themes/modern/js/player_ui.js:803
+#: static/themes/modern/js/player_ui.js:851
+#: static/themes/modern/js/player_ui.js:1096
 msgid "Danmaku size"
 msgstr "Danmaku-Größe"
 
-#: static/themes/modern/js/player_ui.js:25
+#: static/themes/modern/js/player_ui.js:26
 msgid "Small"
 msgstr "Klein"
 
-#: static/themes/modern/js/player_ui.js:26
+#: static/themes/modern/js/player_ui.js:27
 msgid "Large"
 msgstr "Groß"
 
-#: static/themes/modern/js/player_ui.js:27
+#: static/themes/modern/js/player_ui.js:28
 msgid "Medium"
 msgstr "Mittel"
 
-#: templates/macros.html:273 templates/macros.html:274
+#: templates/macros.html:321 templates/macros.html:322
 msgid "Captions"
 msgstr "\\\"Untertitel\\\""
 
@@ -1183,36 +1183,36 @@ msgstr "Nur Video (stumm)"
 msgid "Remuxing video, please wait..."
 msgstr "Video wird neu gemuxt, bitte warten …"
 
-#: static/themes/modern/js/player_ui.js:840
-#: static/themes/modern/js/player_ui.js:892
+#: static/themes/modern/js/player_ui.js:870
+#: static/themes/modern/js/player_ui.js:922
 msgid "Codec"
 msgstr "Codec"
 
-#: templates/themes/modern/pref.html:134 templates/themes/modern/pref.html:140
+#: templates/themes/modern/pref.html:192 templates/themes/modern/pref.html:198
 msgid "Preferred video codec"
 msgstr "Bevorzugter Videocodec"
 
-#: templates/themes/modern/pref.html:135
+#: templates/themes/modern/pref.html:193
 msgid ""
 "Preferred codec for playback and downloads (falls back automatically if "
 "unavailable)"
 msgstr "Bevorzugter Codec für Wiedergabe und Downloads (weicht automatisch aus, falls nicht verfügbar)"
 
-#: templates/themes/modern/pref.html:145 templates/themes/modern/pref.html:157
+#: templates/themes/modern/pref.html:203 templates/themes/modern/pref.html:215
 msgid "Auto (AV1 → HEVC → AVC)"
 msgstr "Automatisch (AV1 → HEVC → AVC)"
 
-#: templates/themes/modern/pref.html:190 templates/themes/modern/pref.html:196
+#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:254
 msgid "Live player backend"
 msgstr "Live-Player-Backend"
 
-#: templates/themes/modern/pref.html:191
+#: templates/themes/modern/pref.html:249
 msgid ""
 "Player engine used for live streams (falls back automatically if "
 "unavailable)"
 msgstr "Wiedergabe-Engine für Livestreams (weicht automatisch aus, falls nicht verfügbar)"
 
-#: templates/themes/modern/pref.html:201 templates/themes/modern/pref.html:213
+#: templates/themes/modern/pref.html:259 templates/themes/modern/pref.html:271
 #, python-format
 msgid "Auto (default: %(backend)s)"
 msgstr "Automatisch (Standard: %(backend)s)"
@@ -1225,16 +1225,67 @@ msgstr "Videotitel als Dateinamen verwenden"
 msgid "Retry"
 msgstr "Erneut versuchen"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:297 templates/themes/modern/pref.html:305
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:309 templates/themes/modern/pref.html:321
 msgid "Off (Original)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:298
 msgid "Request Bilibili's translated titles and descriptions"
+msgstr ""
+
+#: templates/macros.html:83 templates/themes/modern/pref.html:135
+#: templates/themes/modern/pref.html:141
+msgid "Playback resume"
+msgstr ""
+
+#: templates/macros.html:101
+msgid "Resume"
+msgstr ""
+
+#: templates/macros.html:106
+msgid "Start over"
+msgstr ""
+
+#: templates/macros.html:110 templates/macros.html:111
+msgid "Dismiss resume prompt"
+msgstr ""
+
+#: templates/themes/modern/pref.html:136
+msgid "Remember playback position locally in this browser (up to 100 videos)"
+msgstr ""
+
+#: templates/themes/modern/pref.html:146 templates/themes/modern/pref.html:158
+msgid "Ask before resuming"
+msgstr ""
+
+#: templates/themes/modern/pref.html:166
+msgid "Auto-resume"
+msgstr ""
+
+#: templates/themes/modern/pref.html:185
+msgid "Clear saved positions"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:346
+#, python-format
+msgid "Resume from %(time)s"
+msgstr ""
+
+#: static/themes/modern/js/themes.js:414
+#, python-format
+msgid "Saved positions: %(count)s"
+msgstr ""
+
+#: static/themes/modern/js/themes.js:415
+msgid "No saved positions"
+msgstr ""
+
+#: static/themes/modern/js/themes.js:435 static/themes/modern/js/themes.js:444
+msgid "Saved positions cleared"
 msgstr ""
 
 #~ msgid "No articles yet"

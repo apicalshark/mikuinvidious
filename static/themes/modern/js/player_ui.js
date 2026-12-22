@@ -7,6 +7,7 @@
   const RAPID_SEEK_WINDOW_MS = 1000;
   const MOUSE_CLICK_DELAY_MS = 220;
   const TOUCH_DOUBLE_TAP_MS = 280;
+  const RESUME_SAVE_INTERVAL_MS = 5000;
   const VOLUME_STORAGE_KEY = "miku_player_volume";
   const MUTED_STORAGE_KEY = "miku_player_muted";
   const THEATER_STORAGE_KEY = "miku_player_theater";
@@ -222,6 +223,11 @@
     const hudPill = root.querySelector("[data-player-hud-pill]");
     const hudIcon = root.querySelector("[data-player-hud-icon]");
     const hudText = root.querySelector("[data-player-hud-text]");
+    const resumePrompt = root.querySelector("[data-resume-prompt]");
+    const resumeLabel = root.querySelector("[data-resume-label]");
+    const resumeAcceptBtn = root.querySelector("[data-resume-accept]");
+    const resumeRestartBtn = root.querySelector("[data-resume-restart]");
+    const resumeDismissBtn = root.querySelector("[data-resume-dismiss]");
     const bottomBar = root.querySelector("[data-skin-bottom]");
     const playBtn = root.querySelector("[data-play-btn]");
     const iconPlay = root.querySelector("[data-icon-play]");
@@ -283,6 +289,9 @@
     let seekAccum = 0;
     let savedVolume = 1;
     let showRemainingTime = storageGet(TIME_REMAINING_STORAGE_KEY) === "1";
+    let resumeCallbacks = null;
+    let resumeHandlers = null;
+    let lastResumeSaveAt = 0;
 
     getDanmakuScale();
 
@@ -322,6 +331,27 @@
       if (!spinner) return;
       spinner.classList.toggle("hidden", !visible);
       spinner.classList.toggle("flex", visible);
+    }
+
+    function hideResumePrompt() {
+      resumeCallbacks = null;
+      if (!resumePrompt) return;
+      resumePrompt.classList.add("hidden");
+      resumePrompt.classList.remove("flex");
+    }
+
+    function showResumePrompt(seconds, callbacks) {
+      if (isLive || !resumePrompt || !resumeLabel) return;
+      resumeCallbacks = callbacks || null;
+      resumeLabel.textContent = t("Resume from %(time)s", { time: formatTime(seconds) });
+      resumePrompt.classList.remove("hidden");
+      resumePrompt.classList.add("flex");
+      showControls(true);
+    }
+
+    function setResumeHandlers(handlers) {
+      resumeHandlers = handlers || null;
+      lastResumeSaveAt = 0;
     }
 
     function clearStallTimer() {
@@ -1383,6 +1413,12 @@
         (e) => {
           e.stopPropagation();
           if (scrubPointerId !== null) return;
+          if (resumePrompt && !resumePrompt.classList.contains("hidden")) {
+            hideResumePrompt();
+            if (resumeHandlers && typeof resumeHandlers.onUserSeek === "function") {
+              resumeHandlers.onUserSeek();
+            }
+          }
           scrubPointerId = e.pointerId;
           scrubber.setAttribute("data-dragging", "");
           scrubber.setAttribute("data-pointing", "");
@@ -1764,6 +1800,52 @@
       { signal }
     );
 
+    if (resumePrompt && !isLive) {
+      resumePrompt.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+        },
+        { signal }
+      );
+      if (resumeAcceptBtn) {
+        resumeAcceptBtn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            const cb = resumeCallbacks && resumeCallbacks.onResume;
+            hideResumePrompt();
+            if (typeof cb === "function") cb();
+          },
+          { signal }
+        );
+      }
+      if (resumeRestartBtn) {
+        resumeRestartBtn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            const cb = resumeCallbacks && resumeCallbacks.onStartOver;
+            hideResumePrompt();
+            if (typeof cb === "function") cb();
+          },
+          { signal }
+        );
+      }
+      if (resumeDismissBtn) {
+        resumeDismissBtn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            const cb = resumeCallbacks && resumeCallbacks.onDismiss;
+            hideResumePrompt();
+            if (typeof cb === "function") cb();
+          },
+          { signal }
+        );
+      }
+    }
+
     video.addEventListener("play", syncPlayState, { signal });
     video.addEventListener(
       "pause",
@@ -1771,10 +1853,26 @@
         clearStallTimer();
         setSpinnerVisible(false);
         syncPlayState();
+        if (!isLive && resumeHandlers && typeof resumeHandlers.onSave === "function") {
+          lastResumeSaveAt = Date.now();
+          resumeHandlers.onSave("pause");
+        }
       },
       { signal }
     );
-    video.addEventListener("ended", syncPlayState, { signal });
+    video.addEventListener(
+      "ended",
+      () => {
+        syncPlayState();
+        if (!isLive) {
+          hideResumePrompt();
+          if (resumeHandlers && typeof resumeHandlers.onEnded === "function") {
+            resumeHandlers.onEnded();
+          }
+        }
+      },
+      { signal }
+    );
     video.addEventListener("volumechange", syncVolumeState, { signal });
     video.addEventListener("ratechange", syncSpeedMenu, { signal });
     video.addEventListener(
@@ -1801,9 +1899,25 @@
           updateScrubberVisual(video.currentTime, video.duration);
         }
         syncBufferBar();
+        if (!isLive && resumeHandlers && typeof resumeHandlers.onSave === "function") {
+          const now = Date.now();
+          if (now - lastResumeSaveAt >= RESUME_SAVE_INTERVAL_MS) {
+            lastResumeSaveAt = now;
+            resumeHandlers.onSave("timeupdate");
+          }
+        }
       },
       { signal }
     );
+    if (!isLive) {
+      const flushResumeOnUnload = () => {
+        if (resumeHandlers && typeof resumeHandlers.onSave === "function") {
+          resumeHandlers.onSave("unload");
+        }
+      };
+      window.addEventListener("pagehide", flushResumeOnUnload, { signal });
+      window.addEventListener("beforeunload", flushResumeOnUnload, { signal });
+    }
     video.addEventListener("progress", syncBufferBar, { signal });
     video.addEventListener(
       "loadstart",
@@ -1890,6 +2004,9 @@
       toggleSettings,
       setDanmakuActive,
       showHud,
+      showResumePrompt,
+      hideResumePrompt,
+      setResumeHandlers,
       setupVodMenu,
       setVideoCodecs,
       syncVideoCodec,
@@ -1932,6 +2049,15 @@
     },
     showHud(iconName, text) {
       activeInstance?.showHud(iconName, text);
+    },
+    showResumePrompt(seconds, callbacks) {
+      activeInstance?.showResumePrompt(seconds, callbacks);
+    },
+    hideResumePrompt() {
+      activeInstance?.hideResumePrompt();
+    },
+    setResumeHandlers(handlers) {
+      activeInstance?.setResumeHandlers(handlers);
     },
     setupVodMenu(options) {
       activeInstance?.setupVodMenu(options);

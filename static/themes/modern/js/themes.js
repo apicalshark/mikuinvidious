@@ -274,6 +274,9 @@ function initPreferences() {
     storageKey,
     allowedValues,
     defaultValue,
+    useCookie = true,
+    getInitialValue,
+    onSelect,
   }) {
     const dropdown = document.getElementById(dropdownId);
     const btn = document.getElementById(btnId);
@@ -283,6 +286,7 @@ function initPreferences() {
     if (!dropdown || !btn || !label || !menu) return;
 
     function writePreferenceCookie(val) {
+      if (!useCookie) return;
       const secureFlag = location.protocol === "https:" ? "; Secure" : "";
       document.cookie =
         storageKey +
@@ -295,14 +299,20 @@ function initPreferences() {
     }
 
     const options = Array.from(menu.querySelectorAll(`[${attrName}]`));
-    const cookieVal = (getCookie(storageKey) || "").toLowerCase();
-    const storageVal = (helpers.storage.get(storageKey) || "").toLowerCase();
-    const hasValidCookie = allowedValues.includes(cookieVal);
-    const hasValidStorage = allowedValues.includes(storageVal);
-    let currentValue = hasValidCookie ? cookieVal : hasValidStorage ? storageVal : defaultValue;
+    let currentValue = defaultValue;
+    if (typeof getInitialValue === "function") {
+      const initial = String(getInitialValue() || "").toLowerCase();
+      currentValue = allowedValues.includes(initial) ? initial : defaultValue;
+    } else {
+      const cookieVal = useCookie ? (getCookie(storageKey) || "").toLowerCase() : "";
+      const storageVal = (helpers.storage.get(storageKey) || "").toLowerCase();
+      const hasValidCookie = useCookie && allowedValues.includes(cookieVal);
+      const hasValidStorage = allowedValues.includes(storageVal);
+      currentValue = hasValidCookie ? cookieVal : hasValidStorage ? storageVal : defaultValue;
 
-    if (!hasValidCookie && hasValidStorage) {
-      writePreferenceCookie(currentValue);
+      if (useCookie && !hasValidCookie && hasValidStorage) {
+        writePreferenceCookie(currentValue);
+      }
     }
 
     function syncDropdown(val) {
@@ -352,8 +362,12 @@ function initPreferences() {
         const raw = opt.dataset[datasetKey];
         const val = allowedValues.includes(raw) ? raw : defaultValue;
         syncDropdown(val);
-        helpers.storage.set(storageKey, val);
-        writePreferenceCookie(val);
+        if (typeof onSelect === "function") {
+          onSelect(val);
+        } else {
+          helpers.storage.set(storageKey, val);
+          writePreferenceCookie(val);
+        }
         closeMenu();
       });
     });
@@ -384,6 +398,52 @@ function initPreferences() {
     allowedValues: ["auto", "av1", "hevc", "avc"],
     defaultValue: "auto",
   });
+
+  const resumeStatusEl = document.getElementById("playback_resume_status");
+  const clearResumeBtn = document.getElementById("clear_playback_resume");
+
+  function syncPlaybackResumeStatus(clearedMessage) {
+    if (!resumeStatusEl || !window.MikuPlaybackResume) return;
+    if (clearedMessage) {
+      resumeStatusEl.textContent = clearedMessage;
+      return;
+    }
+    const savedCount = window.MikuPlaybackResume.count();
+    resumeStatusEl.textContent =
+      savedCount > 0
+        ? I18n.t("Saved positions: %(count)s", { count: savedCount })
+        : I18n.t("No saved positions");
+  }
+
+  initPrefDropdown({
+    dropdownId: "playback_resume_dropdown",
+    btnId: "select_playback_resume_btn",
+    labelId: "select_playback_resume_label",
+    chevronId: "select_playback_resume_chevron",
+    menuId: "select_playback_resume_menu",
+    attrName: "data-playback-resume-value",
+    datasetKey: "playbackResumeValue",
+    storageKey: "miku_playback_resume_mode",
+    allowedValues: ["ask", "auto", "off"],
+    defaultValue: "ask",
+    useCookie: false,
+    getInitialValue: () =>
+      window.MikuPlaybackResume ? window.MikuPlaybackResume.getMode() : "ask",
+    onSelect: (val) => {
+      if (window.MikuPlaybackResume) {
+        window.MikuPlaybackResume.setMode(val);
+        syncPlaybackResumeStatus(val === "off" ? I18n.t("Saved positions cleared") : "");
+      }
+    },
+  });
+
+  if (clearResumeBtn && window.MikuPlaybackResume) {
+    syncPlaybackResumeStatus();
+    clearResumeBtn.addEventListener("click", function () {
+      window.MikuPlaybackResume.clearAll();
+      syncPlaybackResumeStatus(I18n.t("Saved positions cleared"));
+    });
+  }
 
   initPrefDropdown({
     dropdownId: "live_backend_dropdown",

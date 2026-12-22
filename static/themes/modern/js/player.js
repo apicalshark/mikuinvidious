@@ -1593,6 +1593,15 @@ async function initMikuPlayer() {
 
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
+    const hasPlayableVodSource = Boolean(
+      (window.is_dash && window.dash_url) ||
+      currentSrc ||
+      (Array.isArray(window.supported_src) && window.supported_src.length > 0)
+    );
+
+    if (hasPlayableVodSource) {
+      setupPlaybackResume(video);
+    }
 
     if (window.is_dash && window.dash_url) {
       window.dashManager = new DashPlayerManager(video, window.dash_url);
@@ -2030,6 +2039,147 @@ function setupAutoNext(video) {
       window.location.href = `/video/${colContinueCb.dataset.nextBvid}${suffix}`;
     }
   });
+}
+
+let _resumeCleanupController = null;
+
+function seekVodWhenReady(video, targetTime, shouldPlay, signal) {
+  const applySeek = () => {
+    try {
+      const dur = Number(video.duration);
+      const maxTime = Number.isFinite(dur) && dur > 0 ? Math.max(0, dur - 0.5) : targetTime;
+      video.currentTime = Math.min(targetTime, maxTime);
+    } catch (e) {
+      return;
+    }
+    if (shouldPlay && video.paused) {
+      video.play().catch(() => {});
+    }
+  };
+  if (video.readyState >= 1) {
+    applySeek();
+  } else {
+    video.addEventListener("loadedmetadata", applySeek, { once: true, signal });
+  }
+}
+
+function setupPlaybackResume(video) {
+  if (_resumeCleanupController) {
+    _resumeCleanupController.abort();
+    _resumeCleanupController = null;
+  }
+  window.MikuPlayerUI?.hideResumePrompt();
+  window.MikuPlayerUI?.setResumeHandlers(null);
+
+  if (window.is_live || !video || !window.MikuPlaybackResume || !window.current_vid) {
+    return;
+  }
+
+  const resumeStore = window.MikuPlaybackResume;
+  const mode = resumeStore.getMode();
+  if (mode === "off") {
+    return;
+  }
+
+  const vid = window.current_vid;
+  const idx = window.idx;
+  const ac = new AbortController();
+  _resumeCleanupController = ac;
+  const signal = ac.signal;
+
+  let resumePromptPending = false;
+  let initialSeekPending = false;
+
+  const saveCurrentPosition = () => {
+    if (window.is_live || resumePromptPending || initialSeekPending) return;
+    if (resumeStore.getMode() === "off") return;
+    if (video.ended) {
+      resumeStore.remove(vid, idx);
+      return;
+    }
+    resumeStore.save(vid, idx, video.currentTime, video.duration);
+  };
+
+  window.MikuPlayerUI?.setResumeHandlers({
+    onSave: saveCurrentPosition,
+    onEnded: () => {
+      resumePromptPending = false;
+      initialSeekPending = false;
+      resumeStore.remove(vid, idx);
+    },
+    onUserSeek: () => {
+      resumePromptPending = false;
+    },
+  });
+
+  const explicitStart = resumeStore.parseExplicitStartTime(window.location.search);
+  if (explicitStart !== null) {
+    if (explicitStart > 0) {
+      initialSeekPending = true;
+      const applyExplicit = () => {
+        initialSeekPending = false;
+        seekVodWhenReady(video, explicitStart, false, signal);
+      };
+      if (video.readyState >= 1) {
+        applyExplicit();
+      } else {
+        video.addEventListener("loadedmetadata", applyExplicit, { once: true, signal });
+      }
+    }
+    return;
+  }
+
+  const savedPreview = resumeStore.getResumable(vid, idx, video.duration);
+  if (!savedPreview) {
+    return;
+  }
+
+  const handleMetadataReady = () => {
+    const entry = resumeStore.getResumable(vid, idx, video.duration);
+    if (!entry) {
+      initialSeekPending = false;
+      resumePromptPending = false;
+      return;
+    }
+    const currentMode = resumeStore.getMode();
+    if (currentMode === "auto") {
+      initialSeekPending = false;
+      seekVodWhenReady(video, entry.position, false, signal);
+      return;
+    }
+    if (currentMode === "ask") {
+      initialSeekPending = false;
+      resumePromptPending = true;
+      window.MikuPlayerUI?.showResumePrompt(entry.position, {
+        onResume: () => {
+          resumePromptPending = false;
+          seekVodWhenReady(video, entry.position, true, signal);
+        },
+        onStartOver: () => {
+          resumePromptPending = false;
+          resumeStore.resetPosition(vid, idx, video.duration);
+          try {
+            video.currentTime = 0;
+          } catch (e) {
+            return;
+          }
+          if (video.paused) {
+            video.play().catch(() => {});
+          }
+        },
+        onDismiss: () => {
+          resumePromptPending = false;
+        },
+      });
+    }
+  };
+
+  if (video.readyState >= 1) {
+    handleMetadataReady();
+  } else {
+    initialSeekPending = true;
+    video.addEventListener("loadedmetadata", handleMetadataReady, { once: true, signal });
+  }
 }
 
 window.initMikuPlayer = initMikuPlayer;

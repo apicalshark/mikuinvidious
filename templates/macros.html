@@ -76,6 +76,54 @@
                     <span data-player-hud-text></span>
                 </div>
             </div>
+            {% if not is_live %}
+                <div id="resume-prompt"
+                     data-resume-prompt
+                     role="region"
+                     aria-label="{{ _('Playback resume') }}"
+                     class="hidden absolute bottom-20 left-4 z-35 max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 sm:gap-2.5 rounded-full bg-[rgb(24_24_28/0.9)] backdrop-blur-md border border-[var(--player-primary,#ff97b5)]/40 pl-3.5 pr-2 py-1.5 text-xs sm:text-sm text-white shadow-xl">
+                    <svg class="size-5 shrink-0 text-[var(--player-primary,#ff97b5)]"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="2"
+                         stroke-linecap="round"
+                         stroke-linejoin="round"
+                         aria-hidden="true">
+                        <circle cx="12" cy="12" r="10" />
+                        <polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none" />
+                    </svg>
+                    <span data-resume-label
+                          class="font-medium text-white whitespace-nowrap tabular-nums"></span>
+                    <button type="button"
+                            data-resume-accept
+                            class="rounded-full bg-[var(--player-primary,#ff97b5)] text-[var(--player-on-primary,#000)] hover:opacity-90 px-3.5 py-1 text-xs font-semibold active:scale-95 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                        {{ _("Resume") }}
+                    </button>
+                    <button type="button"
+                            data-resume-restart
+                            class="rounded-full px-2.5 py-1 text-xs font-medium text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                        {{ _("Start over") }}
+                    </button>
+                    <button type="button"
+                            data-resume-dismiss
+                            aria-label="{{ _('Dismiss resume prompt') }}"
+                            title="{{ _('Dismiss resume prompt') }}"
+                            class="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-white/70 hover:bg-white/15 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                        <svg class="size-4"
+                             viewBox="0 0 24 24"
+                             fill="none"
+                             stroke="currentColor"
+                             stroke-width="2"
+                             stroke-linecap="round"
+                             stroke-linejoin="round"
+                             aria-hidden="true">
+                            <line x1="18" y1="6" x2="6" y2="18" />
+                            <line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
+                    </button>
+                </div>
+            {% endif %}
             <div data-skin-bottom
                  data-visible
                  class="@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/80 to-transparent px-2 pt-10 pb-1.5 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden">
