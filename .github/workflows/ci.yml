@@ -44,6 +44,9 @@ jobs:
       - name: Check i18n catalogs
         run: npm run check:i18n
 
+      - name: Check Ionicons subset
+        run: npm run check:icons
+
       - name: Check bytecode compilation
         run: npm run check:compile
 

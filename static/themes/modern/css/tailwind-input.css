@@ -1,4 +1,5 @@
 @import "tailwindcss" source(none);
+@import "./ionicons-subset.css";
 
 @plugin "@tailwindcss/typography";
 
