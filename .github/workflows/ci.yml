@@ -38,6 +38,12 @@ jobs:
           uv sync --locked
           npm ci --ignore-scripts
 
+      - name: Install Redis server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends redis-server
+          sudo systemctl stop redis-server || sudo service redis-server stop || true
+
       - name: Run lint checks
         run: npm run lint
 
@@ -54,4 +60,4 @@ jobs:
         run: npm run check:compile
 
       - name: Run unit test suite
-        run: npm test
+        run: uv run python tools/run_tests.py --fail-on-skip
