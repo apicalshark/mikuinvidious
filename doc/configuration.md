@@ -104,6 +104,9 @@ Outbound network proxy for upstream Bilibili APIs and separate media/image CDN r
 | `media_proxy_url` | `MEDIA_PROXY_URL` | (None) | Optional separate proxy URL for media streaming and image proxying (`Network.get_media_proxy()` across DASH, progressive VOD, live FLV/HLS, downloads, and `/proxy/pic/`). |
 | `media_direct` | `MEDIA_DIRECT` | `false` | When `true`, forces media streaming and image proxying to connect directly (`proxy=None`), overriding both `proxy_url` and `media_proxy_url` while keeping API requests on `proxy_url`. |
 
+> [!NOTE]
+> **DNS Pinning & Proxies:** `PinnedAsyncNetworkBackend` pins direct `httpx` connections to validated public IPs from `miku/core/dns_cache.py`, while proxied `httpx` traffic delegates target hostname resolution to the configured proxy.
+
 ---
 
 ## `[render]`
