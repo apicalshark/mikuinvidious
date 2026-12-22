@@ -846,16 +846,9 @@
         const videoOpts = document.createElement("div");
         videoOpts.dataset.videoOptions = "1";
         videoOpts.className = "flex flex-col gap-0.5";
-        const cleanQualityLabel = (text) =>
-          String(text || "")
-            .replace(
-              /\s*(?:超高清|超清|高清|清晰|流畅|流暢|标清|標清|极速|極速|高码率|高碼率|高帧率|高幀率)/g,
-              ""
-            )
-            .replace(/(\d+)P\b/g, "$1p")
-            .trim();
         sorted.forEach((src, idx) => {
-          const cleanLabel = cleanQualityLabel(src.new_description) || src.new_description;
+          const cleanLabel =
+            window.helpers.cleanQualityLabel(src.new_description) || src.new_description;
           const btn = makeOptionButton(
             cleanLabel,
             { videoQn: src.quality, qn: src.quality },

@@ -218,6 +218,55 @@ window.helpers = window.helpers || {
       },
     };
   })(),
+
+  cleanQualityLabel: function (text) {
+    if (!text) return "";
+    return String(text)
+      .replace(
+        /\s*(?:超高清|超清|高清|清晰|流畅|流暢|标清|標清|极速|極速|高码率|高碼率|高帧率|高幀率)/g,
+        ""
+      )
+      .replace(/(\d+)P\b/g, "$1p")
+      .trim();
+  },
+
+  getPreferredCodec: function () {
+    try {
+      const m = (document.cookie || "").match(/(?:^|;\s*)preferred_codec=([^;]+)/);
+      const cv = m ? String(m[1]).toLowerCase() : "";
+      if (cv === "av1" || cv === "hevc" || cv === "avc" || cv === "auto") return cv;
+    } catch (e) {
+      void e;
+    }
+    try {
+      if (window.helpers && window.helpers.storage) {
+        const v = String(window.helpers.storage.get("preferred_codec") || "").toLowerCase();
+        if (v === "av1" || v === "hevc" || v === "avc" || v === "auto") return v;
+      }
+    } catch (e) {
+      void e;
+    }
+    return "auto";
+  },
+
+  codecPriorityOrder: function (pref) {
+    if (pref === "hevc") return ["HEVC", "AVC", "AV1"];
+    if (pref === "avc") return ["AVC", "HEVC", "AV1"];
+    return ["AV1", "HEVC", "AVC"];
+  },
+
+  videoCodecRank: function (codecLabel, pref) {
+    const order = window.helpers.codecPriorityOrder(pref);
+    const idx = order.indexOf(String(codecLabel || "").toUpperCase());
+    return idx >= 0 ? order.length - idx : 0;
+  },
+
+  formatResolutionTier: function (height) {
+    if (height >= 4320) return "8K";
+    if (height >= 2160) return "4K";
+    if (height > 0) return height + "p";
+    return "";
+  },
 };
 
 // Minimal gettext-style lookup against the server-injected catalog

@@ -87,67 +87,17 @@
     }
   }
 
-  function preferredCodec() {
-    var m = (document.cookie || "").match(/(?:^|;\s*)preferred_codec=([^;]+)/);
-    var cv = m ? String(m[1]).toLowerCase() : "";
-    if (cv === "av1" || cv === "hevc" || cv === "avc" || cv === "auto") return cv;
-    try {
-      if (typeof helpers !== "undefined" && helpers.storage) {
-        var v = String(helpers.storage.get("preferred_codec") || "").toLowerCase();
-        if (v === "av1" || v === "hevc" || v === "avc" || v === "auto") return v;
-      }
-    } catch (e) {
-      void e;
-    }
-    return "auto";
-  }
-
-  function videoCodecRank(codecLabel, pref) {
-    var c = String(codecLabel || "").toUpperCase();
-    if (pref === "hevc") {
-      if (c === "HEVC") return 3;
-      if (c === "AVC") return 2;
-      if (c === "AV1") return 1;
-      return 0;
-    }
-    if (pref === "avc") {
-      if (c === "AVC") return 3;
-      if (c === "HEVC") return 2;
-      if (c === "AV1") return 1;
-      return 0;
-    }
-    if (c === "AV1") return 3;
-    if (c === "HEVC") return 2;
-    if (c === "AVC") return 1;
-    return 0;
-  }
-
-  function cleanQualityLabel(text) {
-    if (!text) return "";
-    return String(text)
-      .replace(
-        /\s*(?:超高清|超清|高清|清晰|流畅|流暢|标清|標清|极速|極速|高码率|高碼率|高帧率|高幀率)/g,
-        ""
-      )
-      .replace(/(\d+)P\b/g, "$1p")
-      .trim();
-  }
-
   function buildNormalizedOptions(data) {
     var videosRaw = (data && Array.isArray(data.videos) ? data.videos : []).slice();
     var audiosRaw = (data && Array.isArray(data.audios) ? data.audios : []).slice();
     var progRaw = (data && Array.isArray(data.progressive) ? data.progressive : []).slice();
-    var prefCodec = preferredCodec();
+    var prefCodec = window.helpers.getPreferredCodec();
 
     var videos = videosRaw.map(function (v, idx) {
       var resLabel =
-        v.height >= 4320
-          ? "8K"
-          : v.height >= 2160
-            ? "4K"
-            : v.height > 0
-              ? v.height + "p"
-              : cleanQualityLabel(v.description) || I18n.t("Video");
+        window.helpers.formatResolutionTier(v.height) ||
+        window.helpers.cleanQualityLabel(v.description) ||
+        I18n.t("Video");
       var fpsLabel = v.fps > 30 ? " " + v.fps + "fps" : "";
       var kbps = v.bandwidth > 0 ? Math.round(v.bandwidth / 1000) + " kbps" : "";
       var codecLabel = v.codec_label || "VIDEO";
@@ -172,7 +122,9 @@
       if (b.height !== a.height) return b.height - a.height;
       if (b.qual !== a.qual) return b.qual - a.qual;
       if (b.fps !== a.fps) return b.fps - a.fps;
-      var rDiff = videoCodecRank(b.codecLabel, prefCodec) - videoCodecRank(a.codecLabel, prefCodec);
+      var rDiff =
+        window.helpers.videoCodecRank(b.codecLabel, prefCodec) -
+        window.helpers.videoCodecRank(a.codecLabel, prefCodec);
       if (rDiff !== 0) return rDiff;
       return b.bandwidth - a.bandwidth;
     });
@@ -230,7 +182,7 @@
         id: "prog-" + p.quality + "-" + idx,
         qual: p.quality,
         container: ext,
-        label: cleanQualityLabel(p.new_description) || I18n.t("Video"),
+        label: window.helpers.cleanQualityLabel(p.new_description) || I18n.t("Video"),
         detail: ext.toUpperCase(),
         sizeBytes: 0,
         sizeText: I18n.t("Unknown size"),
