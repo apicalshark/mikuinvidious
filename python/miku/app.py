@@ -20,6 +20,7 @@ from miku.api import exceptions
 from miku.core.config import downloads_allowed
 from miku.core.csrf import csrf_protect, inject_csrf_token
 from miku.core.rate_limit import RATE_LIMITS, add_rate_limit_headers, get_client_ip, rate_limit
+from miku.core.url_signing import sign_download_ticket
 from miku.dash import dash_proxy_bp
 from miku.media.b23_resolver import resolve_b23_target
 from miku.media.proxy import proxy_bp
@@ -123,8 +124,7 @@ def inject_csp_nonce():
 async def set_lang_cookie(response):
     lang = getattr(g, "set_lang_cookie", None)
     if lang:
-        is_secure = request.is_secure or request.headers.get("X-Forwarded-Proto") == "https"
-        response.set_cookie("lang", lang, path="/", max_age=3600 * 24 * 30, samesite="Lax", secure=is_secure)
+        response.set_cookie("lang", lang, path="/", max_age=3600 * 24 * 30, samesite="Lax", secure=request.is_secure)
     return response
 
 
@@ -138,11 +138,7 @@ async def add_security_headers(response):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-    # L3: the app sits behind Caddy (plain HTTP app:8080), so
-    # request.is_secure is always false in production. Honor the
-    # X-Forwarded-Proto header like the lang cookie already does.
-    forwarded_proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
-    if request.is_secure or forwarded_proto == "https":
+    if request.is_secure:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
 
     # Skip CSP for AJAX/fragment requests (they have different nonces)
@@ -155,7 +151,7 @@ async def add_security_headers(response):
     )
 
     # Add CSP header with nonce (skip for AJAX fragment requests)
-    if not is_ajax:
+    if not is_ajax and "Content-Security-Policy" not in response.headers:
         csp_nonce = getattr(g, "csp_nonce", "")
         if csp_nonce:
             csp = (
@@ -199,22 +195,28 @@ async def set_lang_api():
     lang = normalize_supported(raw)
     if lang is None:
         return Response("Unsupported language", status=400)
-    redirect_to = request.headers.get("Referer") or "/preferences"
-    if redirect_to:
-        parsed = urlparse(redirect_to)
-        # Prevent open redirect: only allow redirect if netloc is empty or matches request host,
-        # and ensure path starts with a single / (not scheme-relative //)
-        if parsed.netloc and parsed.netloc != request.host:
-            redirect_to = "/preferences"
-        else:
-            path = parsed.path if parsed.path and not parsed.path.startswith(("//", "/\\")) else "/preferences"
+    raw_referer = request.headers.get("Referer") or ""
+    redirect_to = "/preferences"
+    if (
+        raw_referer
+        and not raw_referer[0].isspace()
+        and not raw_referer.startswith("//")
+        and not any(ord(c) < 0x20 or ord(c) == 0x7F for c in raw_referer)
+    ):
+        parsed = urlparse(raw_referer)
+        path = parsed.path
+        if (
+            (not parsed.scheme or parsed.scheme in ("http", "https"))
+            and (not parsed.netloc or parsed.netloc == request.host)
+            and path.startswith("/")
+            and not path.startswith("//")
+            and "\\" not in path
+        ):
             q = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k != "lang"]
             clean_query = urlencode(q)
             redirect_to = urlunparse(parsed._replace(scheme="", netloc="", path=path, query=clean_query))
     resp = redirect(redirect_to)
-    forwarded = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
-    is_secure = request.is_secure or forwarded == "https"
-    resp.set_cookie("lang", lang, path="/", max_age=3600 * 24 * 30, samesite="Lax", secure=is_secure)
+    resp.set_cookie("lang", lang, path="/", max_age=3600 * 24 * 30, samesite="Lax", secure=request.is_secure)
     return resp
 
 
@@ -311,6 +313,16 @@ async def dl_redirect():
             return jsonify({"error": str(exc)}), 403
         return jsonify({"job_id": job_id})
 
+    exp, sig = sign_download_ticket(
+        bvid,
+        int(cvid),
+        int(qual),
+        mode=mode,
+        v_cid=v_cid,
+        a_qn=a_qn,
+        a_cid=a_cid,
+        title=raw_title or None,
+    )
     query = {"mode": mode}
     if v_cid is not None:
         query["v_cid"] = v_cid
@@ -320,6 +332,8 @@ async def dl_redirect():
         query["a_cid"] = a_cid
     if raw_title:
         query["title"] = raw_title
+    query["exp"] = exp
+    query["sig"] = sig
     return redirect(f"/proxy/download/{bvid}/{cvid}/{qual}?{urlencode(query)}", code=302)
 
 
