@@ -36,7 +36,8 @@ _ALLOWED_SUBTITLE_SUFFIXES = (
     ".bilibili.com",
     ".biliapi.net",
     ".acgvideo.com",
-    ".akamaized.net",
+    "upos-hz-mirrorakam.akamaized.net",
+    "upos-sz-mirrorakam.akamaized.net",
 )
 
 
@@ -411,6 +412,9 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
             if not await _is_safe_subtitle_url(bcc_url):
                 return 404, ""
 
+            # httpx keeps its HTTP/2 connection pool intact without socket pinning;
+            # subtitle routes rely on deployment-level egress controls (see compose.yml
+            # and doc/setup.md) for DNS-rebinding defense.
             client = await shared.Network.get_async_client()
             resp = await client.get(
                 bcc_url,

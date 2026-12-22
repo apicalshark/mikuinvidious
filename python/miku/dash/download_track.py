@@ -26,6 +26,7 @@ from miku.dash.common import (
     _pace_delay,
     _parse_content_range_full,
     _parse_content_range_start,
+    _resolve_safe_dash_ips_async,
     _segment_mirror_order,
     _TrackCut,
 )
@@ -288,13 +289,23 @@ def _pick_download_tracks(
     return video, audio
 
 
-async def _open_cdn_track(url: str, headers: dict, proxy_url: str):
+async def _open_cdn_track(
+    url: str,
+    headers: dict,
+    proxy_url: str,
+    *,
+    pinned_ips: tuple[str, ...] | None = None,
+):
     """Connect + send request + read headers, with one bili_ticket refresh retry.
 
     Returns ``(conn, resp_headers)``; the caller owns ``conn.close()``.
     """
+    if pinned_ips is None:
+        pinned_ips = await _resolve_safe_dash_ips_async(url)
+        if pinned_ips is None:
+            raise CdnConnectError("Unsafe or unresolvable DASH target")
     headers = dict(headers)
-    conn = CdnConnection(url, headers=headers, proxy_url=proxy_url)
+    conn = CdnConnection(url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips)
     try:
         await conn.connect()
         await conn.send_request()
@@ -309,7 +320,7 @@ async def _open_cdn_track(url: str, headers: dict, proxy_url: str):
             headers["x-bili-ticket"] = ticket
         else:
             headers.pop("x-bili-ticket", None)
-        conn = CdnConnection(url, headers=headers, proxy_url=proxy_url)
+        conn = CdnConnection(url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips)
         try:
             await conn.connect()
             await conn.send_request()

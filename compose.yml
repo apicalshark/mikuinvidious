@@ -118,6 +118,13 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+    # SSRF / DNS-rebinding egress guard (required for httpx image/subtitle routes):
+    # Apply host-level DOCKER-USER firewall rules blocking outbound connections from
+    # 172.30.0.0/24 to RFC 1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16),
+    # loopback (127.0.0.0/8, ::1/128), and link-local / ULA (169.254.0.0/16,
+    # fc00::/7, fe80::/10) while permitting established replies and intra-bridge
+    # traffic to redis:6379. See doc/setup.md ("Outbound Egress Filtering") for
+    # ready-to-apply iptables and nftables rules.
 
 volumes:
   caddy_data:

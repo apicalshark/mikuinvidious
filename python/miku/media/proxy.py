@@ -20,7 +20,7 @@ from quart import Blueprint, Response, has_request_context, request
 
 from miku import state as shared
 from miku.api.live import ScreenResolution
-from miku.core.dns_cache import is_safe_public_url
+from miku.core.dns_cache import is_safe_public_url, resolve_safe_public_ips
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
@@ -84,9 +84,23 @@ def _schedule_discarded_conn_close(loop: asyncio.AbstractEventLoop, conn) -> Non
             pass
 
 
-async def _cdn_handshake(target_url: str, headers: dict, proxy_url: str | None, label: str):
+async def _cdn_handshake(
+    target_url: str,
+    headers: dict,
+    proxy_url: str | None,
+    label: str,
+    *,
+    pinned_ips: tuple[str, ...] | None = None,
+):
     """Connect + send request + read headers; (conn, headers) or (None, None)."""
-    c = CdnConnection(target_url, headers=headers, proxy_url=proxy_url, read_timeout=PROXY_READ_TIMEOUT)
+    conn_kwargs: dict = {
+        "headers": headers,
+        "proxy_url": proxy_url,
+        "read_timeout": PROXY_READ_TIMEOUT,
+    }
+    if pinned_ips is not None:
+        conn_kwargs["pinned_ips"] = pinned_ips
+    c = CdnConnection(target_url, **conn_kwargs)
     try:
         await c.connect()
         await c.send_request()
@@ -98,13 +112,24 @@ async def _cdn_handshake(target_url: str, headers: dict, proxy_url: str | None, 
         return None, None
 
 
-async def _establish_cdn_connection(url: str, headers: dict, proxy_url: str | None):
+async def _establish_cdn_connection(
+    url: str,
+    headers: dict,
+    proxy_url: str | None,
+    *,
+    pinned_ips: tuple[str, ...] | None = None,
+):
     """Handshake with retries: 3 attempts with backoff. (conn, headers) or (None, None).
 
     A single WARP/SOCKS blip must not 502 the request.
     """
     for attempt in range(3):
-        conn, resp_headers = await _cdn_handshake(url, headers, proxy_url, f"primary attempt {attempt + 1}/3")
+        if pinned_ips is not None:
+            conn, resp_headers = await _cdn_handshake(
+                url, headers, proxy_url, f"primary attempt {attempt + 1}/3", pinned_ips=pinned_ips
+            )
+        else:
+            conn, resp_headers = await _cdn_handshake(url, headers, proxy_url, f"primary attempt {attempt + 1}/3")
         if conn is not None:
             return conn, resp_headers
         await asyncio.sleep(0.5 * (attempt + 1))
@@ -167,17 +192,29 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
     if bak_url:
         if isinstance(bak_url, bytes):
             bak_url = bak_url.decode()
-        if await is_safe_proxy_url(bak_url):
-            conn, rh = await _establish_cdn_connection(bak_url, headers, proxy_url)
+        ok, bak_ips = await _resolve_safe_proxy_ips(bak_url)
+        if ok:
+            if bak_ips is not None:
+                conn, rh = await _establish_cdn_connection(bak_url, headers, proxy_url, pinned_ips=bak_ips)
+            else:
+                conn, rh = await _establish_cdn_connection(bak_url, headers, proxy_url)
             if conn is not None:
                 if rh.status_code not in [403, 404, 412, 514] and rh.status_code < 500:
                     return conn, rh
                 await conn.close()
     if primary_url:
         for mirror_url in _synthesize_progressive_mirrors(primary_url):
-            if mirror_url == bak_url or not await is_safe_proxy_url(mirror_url):
+            if mirror_url == bak_url:
                 continue
-            conn, rh = await _cdn_handshake(mirror_url, headers, proxy_url, f"progressive mirror qn={vqn}")
+            ok, mirror_ips = await _resolve_safe_proxy_ips(mirror_url)
+            if not ok:
+                continue
+            if mirror_ips is not None:
+                conn, rh = await _cdn_handshake(
+                    mirror_url, headers, proxy_url, f"progressive mirror qn={vqn}", pinned_ips=mirror_ips
+                )
+            else:
+                conn, rh = await _cdn_handshake(mirror_url, headers, proxy_url, f"progressive mirror qn={vqn}")
             if conn is not None:
                 if rh.status_code not in [403, 404, 412, 514] and rh.status_code < 500:
                     return conn, rh
@@ -192,7 +229,8 @@ _ALLOWED_PROXY_DOMAINS = (
     ".bilivideo.cn",
     ".bilibili.com",
     ".acgvideo.com",
-    ".akamaized.net",
+    "upos-hz-mirrorakam.akamaized.net",
+    "upos-sz-mirrorakam.akamaized.net",
 )
 
 # Verified fast HTTP/2 BFS image CDN mirrors (~290-540ms p50 on 30-image bursts):
@@ -590,9 +628,20 @@ def _get_image_mirror_candidates(url: str) -> list[str]:
     return [url, *fallbacks]
 
 
-async def is_safe_proxy_url(url: str) -> bool:
+async def _default_is_safe_proxy_url(url: str) -> bool:
     """Validate that a URL is safe to proxy (not pointing to internal/private IPs)."""
     return await is_safe_public_url(url, _ALLOWED_PROXY_DOMAINS, use_dns_cache=False)
+
+
+is_safe_proxy_url = _default_is_safe_proxy_url
+
+
+async def _resolve_safe_proxy_ips(url: str) -> tuple[bool, tuple[str, ...] | None]:
+    """Validate *url* and return ``(is_safe, pinned_ips)`` using a single DNS lookup."""
+    if is_safe_proxy_url is _default_is_safe_proxy_url:
+        ips = await resolve_safe_public_ips(url, _ALLOWED_PROXY_DOMAINS, use_dns_cache=False)
+        return (ips is not None), ips
+    return await is_safe_proxy_url(url), None
 
 
 async def _fetch_with_origin_guard(
@@ -670,6 +719,9 @@ async def _fetch_image_once(
     MAX_REDIRECTS = 3
     try:
         while True:
+            # httpx keeps its HTTP/2 connection pool intact without socket pinning;
+            # image proxy routes rely on deployment-level egress controls (see
+            # compose.yml and doc/setup.md) for DNS-rebinding defense.
             req = client.build_request("GET", current_url, headers=headers)
             # Headers are validated before reading body; release handshake_lock
             # immediately once the initial connection/TLS/H2 handshake finishes.
@@ -1055,9 +1107,15 @@ async def _follow_hls_redirects(conn, resp_headers, current_url: str, headers: d
             target_url = urljoin(current_url, location)
         except ValueError:
             return None, None, current_url, Response("Forbidden: Invalid redirect target", status=403)
-        if not await is_safe_proxy_url(target_url):
+        ok, redirect_ips = await _resolve_safe_proxy_ips(target_url)
+        if not ok:
             return None, None, current_url, Response("Forbidden: Invalid redirect target", status=403)
-        next_conn, next_headers = await _cdn_handshake(target_url, headers, proxy_url, "hls redirect")
+        if redirect_ips is not None:
+            next_conn, next_headers = await _cdn_handshake(
+                target_url, headers, proxy_url, "hls redirect", pinned_ips=redirect_ips
+            )
+        else:
+            next_conn, next_headers = await _cdn_handshake(target_url, headers, proxy_url, "hls redirect")
         if next_conn is None:
             return None, None, target_url, Response("Upstream error", status=502)
         conn, resp_headers, current_url = next_conn, next_headers, target_url
@@ -1157,11 +1215,18 @@ async def _connect_hls_with_failover(
     backup_urls: list[str],
     headers: dict[str, str],
     proxy_url: str | None,
+    *,
+    primary_pinned_ips: tuple[str, ...] | None = None,
 ):
     """Connect to an HLS live URL, rotating backup URLs on failure or 403/404/412/514/5xx."""
     final_url = primary_url
     tried: set[str] = {primary_url}
-    conn, resp_headers = await _establish_cdn_connection(primary_url, headers, proxy_url)
+    if primary_pinned_ips is not None:
+        conn, resp_headers = await _establish_cdn_connection(
+            primary_url, headers, proxy_url, pinned_ips=primary_pinned_ips
+        )
+    else:
+        conn, resp_headers = await _establish_cdn_connection(primary_url, headers, proxy_url)
 
     if conn is not None:
         if resp_headers.status_code in [403, 412, 514]:
@@ -1173,7 +1238,12 @@ async def _connect_hls_with_failover(
                 headers.pop("x-bili-ticket", None)
             headers["session_id"] = TicketManager._generate_session_id()
             headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
-            conn, resp_headers = await _cdn_handshake(primary_url, headers, proxy_url, "live-hls ticket retry")
+            if primary_pinned_ips is not None:
+                conn, resp_headers = await _cdn_handshake(
+                    primary_url, headers, proxy_url, "live-hls ticket retry", pinned_ips=primary_pinned_ips
+                )
+            else:
+                conn, resp_headers = await _cdn_handshake(primary_url, headers, proxy_url, "live-hls ticket retry")
 
         if conn is not None and resp_headers.status_code in (301, 302, 303, 307, 308):
             conn, resp_headers, final_url, err_resp = await _follow_hls_redirects(
@@ -1202,9 +1272,13 @@ async def _connect_hls_with_failover(
         if not bak_url or bak_url in tried:
             continue
         tried.add(bak_url)
-        if not await is_safe_proxy_url(bak_url):
+        ok, bak_ips = await _resolve_safe_proxy_ips(bak_url)
+        if not ok:
             continue
-        b_conn, b_rh = await _cdn_handshake(bak_url, headers, proxy_url, "live-hls backup")
+        if bak_ips is not None:
+            b_conn, b_rh = await _cdn_handshake(bak_url, headers, proxy_url, "live-hls backup", pinned_ips=bak_ips)
+        else:
+            b_conn, b_rh = await _cdn_handshake(bak_url, headers, proxy_url, "live-hls backup")
         if b_conn is None:
             continue
         b_final = bak_url
@@ -1230,7 +1304,8 @@ async def proxy_live_hls():
     target_url = request.args.get("u")
     if not verify_live_hls_url(sig, target_url):
         return Response("Forbidden: Invalid signature", status=403)
-    if not await is_safe_proxy_url(target_url):
+    ok, target_ips = await _resolve_safe_proxy_ips(target_url)
+    if not ok:
         return Response("Forbidden: Invalid proxy target", status=403)
 
     slot = direct_stream_slots.try_acquire(get_client_ip(request))
@@ -1253,7 +1328,7 @@ async def proxy_live_hls():
         cdn_route = normalize_live_cdn_route(live_conf.get("cdn_route")) if isinstance(live_conf, dict) else "auto"
         gotcha_backups = [u for u in synthesize_gotcha_urls(target_url, preferred_route=cdn_route) if u != target_url]
         conn, resp_headers, target_url, err_resp = await _connect_hls_with_failover(
-            target_url, gotcha_backups, headers, proxy_url
+            target_url, gotcha_backups, headers, proxy_url, primary_pinned_ips=target_ips
         )
         if err_resp is not None:
             return err_resp
@@ -1420,7 +1495,8 @@ async def proxy_main(subpath):
         if isinstance(url, bytes):
             url = url.decode()
 
-        if not await is_safe_proxy_url(url):
+        ok, url_pinned_ips = await _resolve_safe_proxy_ips(url)
+        if not ok:
             return Response("Forbidden: Invalid proxy target", status=403)
 
         live_backup_urls = await _load_live_backup_urls(matched_bak_key, url) if is_live else []
@@ -1531,12 +1607,17 @@ async def proxy_main(subpath):
 
             if is_hls_live:
                 conn, resp_headers, url, err_resp = await _connect_hls_with_failover(
-                    url, live_backup_urls, headers, proxy_url
+                    url, live_backup_urls, headers, proxy_url, primary_pinned_ips=url_pinned_ips
                 )
                 if err_resp is not None:
                     return err_resp
             else:
-                conn, resp_headers = await _establish_cdn_connection(url, headers, proxy_url)
+                if url_pinned_ips is not None:
+                    conn, resp_headers = await _establish_cdn_connection(
+                        url, headers, proxy_url, pinned_ips=url_pinned_ips
+                    )
+                else:
+                    conn, resp_headers = await _establish_cdn_connection(url, headers, proxy_url)
                 if conn is None:
                     # Primary unreachable (transport-level, not URL staleness — so the
                     # backup key is kept) — try the backup URL and mirrors before 502.
@@ -1563,7 +1644,12 @@ async def proxy_main(subpath):
                         headers.pop("x-bili-ticket", None)
                     headers["session_id"] = TicketManager._generate_session_id()
                     headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
-                    conn, resp_headers = await _cdn_handshake(url, headers, proxy_url, "ticket-refresh retry")
+                    if url_pinned_ips is not None:
+                        conn, resp_headers = await _cdn_handshake(
+                            url, headers, proxy_url, "ticket-refresh retry", pinned_ips=url_pinned_ips
+                        )
+                    else:
+                        conn, resp_headers = await _cdn_handshake(url, headers, proxy_url, "ticket-refresh retry")
                     if conn is None:
                         return Response("Upstream error", status=502)
                     print(f"[Proxy] Retry status: {resp_headers.status_code}")
@@ -1573,12 +1659,18 @@ async def proxy_main(subpath):
                     await conn.close()
 
                     async def try_url(target_url: str, label: str) -> tuple:
-                        if not await is_safe_proxy_url(target_url):
+                        ok_fb, fb_ips = await _resolve_safe_proxy_ips(target_url)
+                        if not ok_fb:
                             print(f"[Proxy] {label} rejected unsafe fallback URL")
                             return None, None
-                        c = CdnConnection(
-                            target_url, headers=headers, proxy_url=proxy_url, read_timeout=PROXY_READ_TIMEOUT
-                        )
+                        conn_kwargs: dict = {
+                            "headers": headers,
+                            "proxy_url": proxy_url,
+                            "read_timeout": PROXY_READ_TIMEOUT,
+                        }
+                        if fb_ips is not None:
+                            conn_kwargs["pinned_ips"] = fb_ips
+                        c = CdnConnection(target_url, **conn_kwargs)
                         try:
                             await c.connect()
                             await c.send_request()

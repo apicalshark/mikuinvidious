@@ -23,9 +23,12 @@ from miku.dash.common import (
     _note_mirror_bad,
     _note_mirror_calibrated,
     _note_mirror_ok,
+    _resolve_safe_dash_ips_async,
 )
 from miku.dash.fetch import _playurl_url_expiry
 from miku.media.stream import CdnConnectError, CdnConnection, CdnProtocolError, CdnTimeoutError
+
+_DEFAULT_IS_SAFE_DASH_URL_ASYNC = _is_safe_dash_url_async
 
 _PROBE_RANGE_BYTES = 262144
 _PROBE_TIMEOUT_SEC = 2.5
@@ -107,7 +110,14 @@ async def _probe_single_host(
     sem: asyncio.Semaphore,
 ) -> tuple[str, dict]:
     probe_url = urlunparse(parsed_sample._replace(netloc=host))
-    if _is_dead_dash_url(probe_url) or not await _is_safe_dash_url_async(probe_url):
+    if _is_dead_dash_url(probe_url):
+        return host, {"skipped": True}
+    pinned_ips: tuple[str, ...] | None = None
+    if _is_safe_dash_url_async is _DEFAULT_IS_SAFE_DASH_URL_ASYNC:
+        pinned_ips = await _resolve_safe_dash_ips_async(probe_url)
+        if pinned_ips is None:
+            return host, {"skipped": True}
+    elif not await _is_safe_dash_url_async(probe_url):
         return host, {"skipped": True}
 
     host_headers = dict(base_headers)
@@ -121,13 +131,15 @@ async def _probe_single_host(
         conn = None
         t0 = time.monotonic()
         try:
-            conn = CdnConnection(
-                probe_url,
-                headers=host_headers,
-                proxy_url=proxy_url,
-                connect_timeout=timeout,
-                read_timeout=timeout,
-            )
+            conn_kwargs: dict = {
+                "headers": host_headers,
+                "proxy_url": proxy_url,
+                "connect_timeout": timeout,
+                "read_timeout": timeout,
+            }
+            if pinned_ips is not None:
+                conn_kwargs["pinned_ips"] = pinned_ips
+            conn = CdnConnection(probe_url, **conn_kwargs)
             async with asyncio.timeout(timeout):
                 await conn.connect()
                 await conn.send_request()

@@ -134,6 +134,46 @@ It is recommended to **disable HTTP/3** in Caddy if you experience `ERR_QUIC_PRO
 }
 ```
 
+### Outbound Egress Filtering (SSRF Defense-in-Depth)
+
+Raw-socket media streaming routes (`CdnConnection` across `/proxy/video/`, `/proxy/live_hls`, and `/proxy/dash/`) pin their TCP connections directly to validated public IPs. Pooled `httpx` routes (cover image proxying under `/proxy/pic/` and subtitle fetching under `/res/subtitle/`) keep standard HTTP/2 connection pooling without socket pinning, so production deployments should enforce host-level egress filtering to block outbound connections from the `app` container to private, loopback, and link-local ranges (RFC 1918, RFC 3927, RFC 4193).
+
+With the default `compose.yml` bridge subnet (`172.30.0.0/24`), apply the following `DOCKER-USER` rules on the Docker host (permitting established replies and intra-bridge `redis` traffic on `172.30.0.0/24`, while dropping all other outbound private/loopback/link-local destinations):
+
+#### `iptables` / `ip6tables`
+
+```bash
+# Allow established/related replies and intra-bridge traffic (app <-> redis/caddy)
+sudo iptables -I DOCKER-USER 1 -s 172.30.0.0/24 -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+sudo iptables -I DOCKER-USER 2 -s 172.30.0.0/24 -d 172.30.0.0/24 -j RETURN
+
+# Block outbound RFC 1918, loopback, and link-local ranges from miku_net
+for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8 169.254.0.0/16; do
+  sudo iptables -I DOCKER-USER 3 -s 172.30.0.0/24 -d "$cidr" -j DROP
+done
+
+# IPv6 (if Docker IPv6 networking is enabled on miku_net)
+for cidr6 in ::1/128 fc00::/7 fe80::/10; do
+  sudo ip6tables -I DOCKER-USER 1 -d "$cidr6" -m conntrack --ctstate NEW -j DROP
+done
+```
+
+#### `nftables`
+
+```nft
+table inet miku_egress {
+    chain forward {
+        type filter hook forward priority -10; policy accept;
+        ip saddr 172.30.0.0/24 ct state established,related accept
+        ip saddr 172.30.0.0/24 ip daddr 172.30.0.0/24 accept
+        ip saddr 172.30.0.0/24 ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, 169.254.0.0/16 } drop
+        ip6 daddr { ::1/128, fc00::/7, fe80::/10 } ct state new drop
+    }
+}
+```
+
+> **Note:** If you route upstream traffic through a host-local proxy such as Cloudflare WARP (`socks5://127.0.0.1:1080` or host-gateway IP), add an explicit allow rule for that proxy's IP and port before the `DROP` rules.
+
 ---
 
 ## 4. Manual Installation (Development/Advanced)

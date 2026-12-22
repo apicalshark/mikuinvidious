@@ -14,7 +14,8 @@ never lands inline on a fragment. Past the grace the lookup blocks again, so
 a hostname that has been re-pointed is not served from memory indefinitely.
 Concurrent lookups for the same hostname coalesce (singleflight).
 ``proxy.is_safe_proxy_url`` bypasses this cache so each approval checks a
-fresh resolution. Neither path pins the connection to the checked address.
+fresh resolution. Raw-socket ``CdnConnection`` paths pin their TCP dials to
+the validated IP addresses returned by ``resolve_safe_public_ips``.
 """
 
 import asyncio
@@ -82,10 +83,11 @@ def is_allowed_url_host(
     if not host:
         return None
     for domain in allowed_domains:
+        is_suffix = domain.startswith(".")
         norm_domain = domain.lstrip(".").rstrip(".").lower()
         if not norm_domain:
             continue
-        if host == norm_domain or host.endswith(f".{norm_domain}"):
+        if host == norm_domain or (is_suffix and host.endswith(f".{norm_domain}")):
             return host
     return None
 
@@ -198,6 +200,46 @@ async def _lookup(hostname: str):
         return infos
 
 
+async def resolve_safe_public_ips(
+    url: str,
+    allowed_domains: tuple[str, ...] | list[str] | frozenset[str],
+    *,
+    allowed_schemes: frozenset[str] = ALLOWED_HTTP_SCHEMES,
+    use_dns_cache: bool = True,
+) -> tuple[str, ...] | None:
+    """Validate *url* against *allowed_domains* and return deduplicated public IPs.
+
+    Returns a non-empty tuple of globally routable IP strings in resolution order
+    if every resolved address is public, or ``None`` if the URL is disallowed,
+    DNS resolution fails, or any resolved address is non-public.
+    """
+    host = is_allowed_url_host(url, allowed_domains, allowed_schemes=allowed_schemes)
+    if host is None:
+        return None
+    try:
+        if use_dns_cache:
+            addr_infos = await resolve_host(host)
+        else:
+            addr_infos = await asyncio.to_thread(socket.getaddrinfo, host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    except Exception:
+        return None
+    if not addr_infos:
+        return None
+    ips: list[str] = []
+    seen: set[str] = set()
+    for info in addr_infos:
+        sockaddr = info[4] if len(info) > 4 else None
+        if not sockaddr:
+            return None
+        ip = sockaddr[0]
+        if not is_public_ip(ip):
+            return None
+        if ip not in seen:
+            seen.add(ip)
+            ips.append(ip)
+    return tuple(ips) if ips else None
+
+
 async def is_safe_public_url(
     url: str,
     allowed_domains: tuple[str, ...] | list[str] | frozenset[str],
@@ -206,25 +248,15 @@ async def is_safe_public_url(
     use_dns_cache: bool = True,
 ) -> bool:
     """Return True iff *url* matches *allowed_domains* and resolves only to public IPs."""
-    host = is_allowed_url_host(url, allowed_domains, allowed_schemes=allowed_schemes)
-    if host is None:
-        return False
-    try:
-        if use_dns_cache:
-            addr_infos = await resolve_host(host)
-        else:
-            addr_infos = await asyncio.to_thread(socket.getaddrinfo, host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
-    except Exception:
-        return False
-    if not addr_infos:
-        return False
-    for info in addr_infos:
-        sockaddr = info[4] if len(info) > 4 else None
-        if not sockaddr:
-            return False
-        if not is_public_ip(sockaddr[0]):
-            return False
-    return True
+    return (
+        await resolve_safe_public_ips(
+            url,
+            allowed_domains,
+            allowed_schemes=allowed_schemes,
+            use_dns_cache=use_dns_cache,
+        )
+        is not None
+    )
 
 
 def clear_cache() -> None:

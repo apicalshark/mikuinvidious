@@ -296,7 +296,8 @@ _REPLY_EMOTE_DOMAINS = (
     ".bilivideo.cn",
     ".bilibili.com",
     ".acgvideo.com",
-    ".akamaized.net",
+    "upos-hz-mirrorakam.akamaized.net",
+    "upos-sz-mirrorakam.akamaized.net",
 )
 
 _REPLY_EMOTE_SIZE1_STYLE = "display:inline-block;width:1.4em;height:1.4em;vertical-align:text-bottom;"
@@ -323,8 +324,10 @@ def _parse_reply_media_target(raw_url):
         return None
     if parts.scheme not in ("http", "https"):
         return None
-    host = (parts.hostname or "").lower()
-    if not host or not any(host == d.lstrip(".") or host.endswith(d) for d in _REPLY_EMOTE_DOMAINS):
+    host = (parts.hostname or "").rstrip(".").lower()
+    if not host or not any(
+        host == d.lstrip(".") or (d.startswith(".") and host.endswith(d)) for d in _REPLY_EMOTE_DOMAINS
+    ):
         return None
     path = parts.path or "/"
     if re.search(r"[\s\"'<>\\^`{|}]", path):

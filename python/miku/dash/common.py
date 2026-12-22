@@ -10,7 +10,7 @@ from quart import Blueprint
 
 from miku import state as shared
 from miku.core.config import parse_bool
-from miku.core.dns_cache import is_allowed_url_host, is_safe_public_url
+from miku.core.dns_cache import is_allowed_url_host, is_safe_public_url, resolve_safe_public_ips
 from miku.media.stream import CdnConnectError, CdnProtocolError, CdnTimeoutError
 from miku.services.credential import apply_cdn_cred_headers
 from miku.state import TicketManager, appconf
@@ -121,7 +121,8 @@ _ALLOWED_DASH_DOMAINS = [
     ".bilivideo.cn",
     ".bilibili.com",
     ".acgvideo.com",
-    ".akamaized.net",
+    "upos-hz-mirrorakam.akamaized.net",
+    "upos-sz-mirrorakam.akamaized.net",
     ".mountaintoys.cn",
 ]
 
@@ -569,6 +570,11 @@ def _pick_stable_dash_url(primary: str | None, backups) -> str | None:
 
 def _is_safe_dash_url(url: str) -> bool:
     return is_allowed_url_host(url, _ALLOWED_DASH_DOMAINS) is not None
+
+
+async def _resolve_safe_dash_ips_async(url: str) -> tuple[str, ...] | None:
+    """Validate DASH URL and return cached/resolved public IPs for socket pinning."""
+    return await resolve_safe_public_ips(url, _ALLOWED_DASH_DOMAINS, use_dns_cache=True)
 
 
 async def _is_safe_dash_url_async(url: str) -> bool:

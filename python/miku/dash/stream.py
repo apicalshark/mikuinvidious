@@ -50,6 +50,7 @@ from miku.dash.common import (
     _parse_content_range_full,
     _parse_range_start,
     _pick_stable_dash_url,
+    _resolve_safe_dash_ips_async,
     _shard_dash_urls,
     _shift_dash_range,
     _shift_dash_range_with_overlap,
@@ -67,6 +68,8 @@ from miku.dash.probe import _is_valid_probe_sample, maybe_schedule_dash_probe
 from miku.dash.warmup import dash_warmup_cache, schedule_next_segment_prefetch
 from miku.media.stream import CdnConnectError, CdnConnection, CdnProtocolError, CdnTimeoutError
 from miku.state import UPSTREAM_RESPONSE_BLACKLIST, Network, TicketManager
+
+_DEFAULT_IS_SAFE_DASH_URL_ASYNC = _is_safe_dash_url_async
 
 
 def _dash_upstream_urls(track: dict) -> frozenset[str]:
@@ -322,7 +325,14 @@ def _dash_conn_bankable(conn, resp_headers, served: int) -> bool:
     return announced == served
 
 
-async def _fetch_dash_attempt(url: str, headers: dict, proxy_url: str, timeout: float = DASH_ATTEMPT_TIMEOUT):
+async def _fetch_dash_attempt(
+    url: str,
+    headers: dict,
+    proxy_url: str,
+    timeout: float = DASH_ATTEMPT_TIMEOUT,
+    *,
+    pinned_ips: tuple[str, ...] | None = None,
+):
     """Connect + request + read headers for one candidate URL.
 
     Bounded by ``timeout`` so a stalled edge fails fast and
@@ -330,7 +340,10 @@ async def _fetch_dash_attempt(url: str, headers: dict, proxy_url: str, timeout: 
     the caller owns ``conn.close()``. Raises ``TimeoutError`` on stall
     (closed connection included) and propagates other errors.
     """
-    conn = CdnConnection(url, headers=headers, proxy_url=proxy_url)
+    conn_kwargs: dict = {"headers": headers, "proxy_url": proxy_url}
+    if pinned_ips is not None:
+        conn_kwargs["pinned_ips"] = pinned_ips
+    conn = CdnConnection(url, **conn_kwargs)
     try:
         async with asyncio.timeout(timeout):
             resp_headers = await _dash_handshake(conn)
@@ -338,6 +351,9 @@ async def _fetch_dash_attempt(url: str, headers: dict, proxy_url: str, timeout: 
     except BaseException:
         await conn.close()
         raise
+
+
+_DEFAULT_FETCH_DASH_ATTEMPT = _fetch_dash_attempt
 
 
 async def _dash_handshake(conn: CdnConnection):
@@ -1031,10 +1047,22 @@ def _pick_hedge_candidate(
     return None
 
 
-async def _run_dash_attempt_outcome(url: str, headers: dict, proxy_url: str, timeout: float):
+async def _run_dash_attempt_outcome(
+    url: str,
+    headers: dict,
+    proxy_url: str,
+    timeout: float,
+    *,
+    pinned_ips: tuple[str, ...] | None = None,
+):
     attempt_started = time.monotonic()
     try:
-        conn, resp_headers = await _fetch_dash_attempt(url, headers, proxy_url, timeout=timeout)
+        if pinned_ips is not None and _fetch_dash_attempt is _DEFAULT_FETCH_DASH_ATTEMPT:
+            conn, resp_headers = await _fetch_dash_attempt(
+                url, headers, proxy_url, timeout=timeout, pinned_ips=pinned_ips
+            )
+        else:
+            conn, resp_headers = await _fetch_dash_attempt(url, headers, proxy_url, timeout=timeout)
         elapsed_ms = (time.monotonic() - attempt_started) * 1000.0
         return url, conn, resp_headers, None, elapsed_ms
     except (TimeoutError, CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError) as exc:
@@ -1077,9 +1105,13 @@ async def _race_dash_pair(
     timeout: float,
     hedge_delay: float,
     allow_earlier_206_start: bool = False,
+    primary_pinned_ips: tuple[str, ...] | None = None,
+    hedge_pinned_ips: tuple[str, ...] | None = None,
 ) -> tuple[list[tuple], bool]:
     done_order: list[asyncio.Task] = []
-    primary_task = asyncio.create_task(_run_dash_attempt_outcome(primary_url, headers, proxy_url, timeout))
+    primary_task = asyncio.create_task(
+        _run_dash_attempt_outcome(primary_url, headers, proxy_url, timeout, pinned_ips=primary_pinned_ips)
+    )
     primary_task.add_done_callback(done_order.append)
     hedge_task: asyncio.Task | None = None
     transferred: set[asyncio.Task] = set()
@@ -1088,7 +1120,9 @@ async def _race_dash_pair(
         if done:
             return [primary_task.result()], False
 
-        hedge_task = asyncio.create_task(_run_dash_attempt_outcome(hedge_url, headers, proxy_url, timeout))
+        hedge_task = asyncio.create_task(
+            _run_dash_attempt_outcome(hedge_url, headers, proxy_url, timeout, pinned_ips=hedge_pinned_ips)
+        )
         hedge_task.add_done_callback(done_order.append)
         done, pending = await asyncio.wait({primary_task, hedge_task}, return_when=asyncio.FIRST_COMPLETED)
 
@@ -1131,6 +1165,9 @@ async def _race_dash_pair(
         active -= transferred
         await _cancel_and_close_dash_tasks(active)
         raise
+
+
+_DEFAULT_RACE_DASH_PAIR = _race_dash_pair
 
 
 async def _fetch_dash_track(
@@ -1198,7 +1235,20 @@ async def _fetch_dash_track(
                     f" {len(urls) - index} mirror(s) left untried"
                 )
                 break
-            if verified_safe_urls is not None and url not in verified_safe_urls:
+            need_pin = (
+                verified_safe_urls is not None
+                and _is_safe_dash_url_async is _DEFAULT_IS_SAFE_DASH_URL_ASYNC
+                and _fetch_dash_attempt is _DEFAULT_FETCH_DASH_ATTEMPT
+            )
+            url_pinned_ips: tuple[str, ...] | None = None
+            if need_pin:
+                url_pinned_ips = await _resolve_safe_dash_ips_async(url)
+                if url_pinned_ips is None:
+                    if failed_urls is not None:
+                        failed_urls.add(url)
+                    continue
+                verified_safe_urls.add(url)
+            elif verified_safe_urls is not None and url not in verified_safe_urls:
                 if not await _is_safe_dash_url_async(url):
                     if failed_urls is not None:
                         failed_urls.add(url)
@@ -1237,14 +1287,28 @@ async def _fetch_dash_track(
                         verified_safe_urls,
                     )
                 if hedge_url is not None:
+                    hedge_pinned_ips: tuple[str, ...] | None = None
+                    if need_pin:
+                        hedge_pinned_ips = await _resolve_safe_dash_ips_async(hedge_url)
+                        if hedge_pinned_ips is None:
+                            hedge_url = None
+                if hedge_url is not None:
+                    race_kwargs: dict = {
+                        "timeout": handshake_timeout,
+                        "hedge_delay": hedge_delay,
+                        "allow_earlier_206_start": allow_earlier_206_start,
+                    }
+                    if _race_dash_pair is _DEFAULT_RACE_DASH_PAIR:
+                        if url_pinned_ips is not None:
+                            race_kwargs["primary_pinned_ips"] = url_pinned_ips
+                        if hedge_pinned_ips is not None:
+                            race_kwargs["hedge_pinned_ips"] = hedge_pinned_ips
                     outcomes, hedge_started = await _race_dash_pair(
                         url,
                         hedge_url,
                         headers,
                         proxy_url,
-                        timeout=handshake_timeout,
-                        hedge_delay=hedge_delay,
-                        allow_earlier_206_start=allow_earlier_206_start,
+                        **race_kwargs,
                     )
                     if hedge_started:
                         hedge_index = urls.index(hedge_url, index + 1)
@@ -1258,7 +1322,11 @@ async def _fetch_dash_track(
                             tried += 1
                             hedge_counted_in_tried = True
                 else:
-                    outcomes = [await _run_dash_attempt_outcome(url, headers, proxy_url, handshake_timeout)]
+                    outcomes = [
+                        await _run_dash_attempt_outcome(
+                            url, headers, proxy_url, handshake_timeout, pinned_ips=url_pinned_ips
+                        )
+                    ]
 
             ticket_was_refreshed = ticket_refreshed
             prev_403_hosts = set(seen_403_hosts) if hedge_started else None
