@@ -113,6 +113,9 @@ class TestM3Video(unittest.TestCase):
         )
         self.assertIn('data-danmaku-url="/res/danmaku/s/test/BV1test:2"', rendered_signed)
         self.assertIn('src="/res/subtitle/s/test/BV1test:2:zh-CN"', rendered_signed)
+        self.assertIn('id="captions-btn"', rendered_signed)
+        self.assertIn('id="captions-menu"', rendered_signed)
+        self.assertNotIn("data-captions-select", rendered_signed)
 
     def test_video_template_renders_audio_mode_and_progressive_audio(self):
         template = self.env.get_template("themes/modern/video.html")

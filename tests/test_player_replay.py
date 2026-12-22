@@ -2288,5 +2288,348 @@ window.MikuPlayerUI.destroy();
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
+    def test_captions_popover_styling_and_persistence(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div") {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{
+      _props: new Map(),
+      setProperty(k, v) {{ this._props.set(k, String(v)); this[k] = String(v); }},
+      getPropertyValue(k) {{ return this._props.get(k) || ""; }},
+    }};
+    this.textContent = "";
+    this.hidden = false;
+    this.inert = false;
+    this.children = [];
+    this.offsetWidth = 240;
+    this.offsetHeight = 160;
+    this.classList = {{
+      _set: new Set(),
+      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
+      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
+      toggle(c, force) {{
+        if (force === undefined) {{
+          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+        }} else if (force) {{
+          this._set.add(c);
+        }} else {{
+          this._set.delete(c);
+        }}
+      }},
+      contains(c) {{ return this._set.has(c); }},
+    }};
+  }}
+  get innerHTML() {{ return this._innerHTML || ""; }}
+  set innerHTML(v) {{
+    this._innerHTML = String(v);
+    if (v === "") this.children = [];
+  }}
+  setAttribute(k, v) {{
+    this.attrs.set(k, String(v));
+    if (k.startsWith("data-")) {{
+      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      this.dataset[camel] = String(v);
+    }}
+  }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  removeAttribute(k) {{ this.attrs.delete(k); }}
+  hasAttribute(k) {{ return this.attrs.has(k); }}
+  focus() {{ document.activeElement = this; }}
+  contains(el) {{ return el === this || this._all().includes(el); }}
+  closest(sel) {{
+    let cur = this;
+    while (cur) {{
+      if (sel.includes(".hidden") && cur.classList.contains("hidden")) return cur;
+      if (sel.includes("[role='menu']") && cur.getAttribute("role") === "menu") return cur;
+      if (sel.includes("a, button") && cur.tagName === "BUTTON") return cur;
+      cur = cur.parentNode || null;
+    }}
+    return null;
+  }}
+  appendChild(child) {{
+    if (child && child.isFragment) {{
+      child.children.forEach((c) => {{ c.parentNode = this; this.children.push(c); }});
+    }} else if (child) {{
+      child.parentNode = this;
+      this.children.push(child);
+    }}
+    return child;
+  }}
+  getBoundingClientRect() {{ return {{ left: 0, right: 640, top: 0, bottom: 360, width: 640, height: 360 }}; }}
+  _all() {{
+    const out = [];
+    const walk = (node) => {{
+      for (const ch of node.children || []) {{
+        out.push(ch);
+        walk(ch);
+      }}
+    }};
+    walk(this);
+    return out;
+  }}
+  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+  querySelectorAll(sel) {{
+    return this._all().filter((el) => {{
+      if (sel === "[data-menu-view]") return el.dataset.menuView != null;
+      if (sel === "[data-menu-view]:not([hidden])") return el.dataset.menuView != null && !el.hidden;
+      if (sel === "button:not(:disabled)") return el.tagName === "BUTTON" && !el.disabled;
+      if (sel === "button[data-caption-track]") return el.tagName === "BUTTON" && el.dataset.captionTrack != null;
+      if (sel === "button[data-caption-font-size]") return el.tagName === "BUTTON" && el.dataset.captionFontSize != null;
+      if (sel === "button[data-caption-bg-opacity]") return el.tagName === "BUTTON" && el.dataset.captionBgOpacity != null;
+      if (sel === "button[data-caption-position]") return el.tagName === "BUTTON" && el.dataset.captionPosition != null;
+      if (sel === "[data-caption-settings-nav]") return el.dataset.captionSettingsNav != null;
+      if (sel === "[data-caption-reset]") return el.dataset.captionReset != null;
+      if (sel === "span") return el.tagName === "SPAN";
+      return false;
+    }});
+  }}
+}}
+
+const store = new Map();
+globalThis.localStorage = {{
+  getItem: (k) => store.get(k) ?? null,
+  setItem: (k, v) => {{ store.set(k, String(v)); }},
+}};
+
+const doc = new EventTarget();
+doc.getElementById = () => null;
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
+globalThis.document = doc;
+globalThis.Element = MockEl;
+globalThis.window = {{
+  I18n: {{ t: (k) => k }},
+  getComputedStyle: () => ({{ paddingTop: "6px", paddingBottom: "6px" }}),
+}};
+
+function makePlayerHarness(tracksSpec) {{
+  const root = new MockEl("div");
+  const bottomBar = new MockEl("div");
+  const captionsBtn = new MockEl("button");
+  captionsBtn.setAttribute("aria-pressed", "false");
+  captionsBtn.setAttribute("aria-expanded", "false");
+  captionsBtn.getBoundingClientRect = () => ({{ right: 540, top: 310 }});
+  const captionsMenu = new MockEl("div");
+  captionsMenu.setAttribute("role", "menu");
+  captionsMenu.inert = true;
+  const captionsList = new MockEl("div");
+  captionsMenu.appendChild(captionsList);
+
+  const settingsBtn = new MockEl("button");
+  settingsBtn.setAttribute("aria-expanded", "false");
+  settingsBtn.getBoundingClientRect = () => ({{ right: 590, top: 310 }});
+  const settingsMenu = new MockEl("div");
+  settingsMenu.setAttribute("role", "menu");
+  settingsMenu.inert = true;
+  const settingsList = new MockEl("div");
+  settingsMenu.appendChild(settingsList);
+
+  root.appendChild(bottomBar);
+  root.appendChild(captionsBtn);
+  root.appendChild(captionsMenu);
+  root.appendChild(settingsBtn);
+  root.appendChild(settingsMenu);
+
+  const rootMap = {{
+    "[data-skin-bottom]": bottomBar,
+    "#captions-btn": captionsBtn,
+    "#captions-menu": captionsMenu,
+    "#captions-list": captionsList,
+    "#quality-btn": settingsBtn,
+    "#quality-menu": settingsMenu,
+    "#quality-list": settingsList,
+  }};
+  root.querySelector = (sel) => rootMap[sel] || null;
+  root.querySelectorAll = () => [];
+
+  const video = new MockEl("video");
+  video.currentTime = 10;
+  video.duration = 120;
+  video.paused = false;
+  video.ended = false;
+  video.volume = 1;
+  video.muted = false;
+  video.buffered = {{ length: 0 }};
+
+  const trackEls = tracksSpec.map((spec) => {{
+    const track = {{ kind: "subtitles", language: spec.srclang, label: spec.label, mode: "disabled" }};
+    const el = new MockEl("track");
+    el.srclang = spec.srclang;
+    el.label = spec.label;
+    el.track = track;
+    return el;
+  }});
+  video.textTracks = trackEls.map((el) => el.track);
+  video.querySelectorAll = (sel) => (sel.includes("track[kind='subtitles']") ? trackEls : []);
+
+  return {{ root, video, captionsBtn, captionsMenu, captionsList, settingsBtn, settingsMenu, settingsList, trackEls }};
+}}
+
+globalThis.NodeList = {{ prototype: {{}} }};
+if (!globalThis.window.HTMLDetailsElement) {{
+  globalThis.window.HTMLDetailsElement = function () {{}};
+}}
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+
+const clickEvt = () => {{
+  const e = new Event("click");
+  e.stopPropagation = () => {{}};
+  return e;
+}};
+const keydown = (receiver, target, key) => {{
+  const e = new Event("keydown", {{ cancelable: true }});
+  e.key = key;
+  Object.defineProperty(e, "target", {{ value: target }});
+  receiver.dispatchEvent(e);
+  return e.defaultPrevented;
+}};
+
+const h1 = makePlayerHarness([
+  {{ srclang: "en", label: "English" }},
+  {{ srclang: "ja", label: "Japanese" }},
+]);
+window.MikuPlayerUI.mount(h1.root, h1.video, {{ isLive: false }});
+window.MikuPlayerUI.setupVodMenu({{ sources: [{{ quality: 80, new_description: "1080P" }}], isDash: false }});
+
+if (h1.captionsBtn.getAttribute("aria-pressed") !== "false") {{
+  throw new Error("Expected captions button aria-pressed=false initially");
+}}
+
+h1.settingsBtn.dispatchEvent(clickEvt());
+if (h1.settingsBtn.getAttribute("aria-expanded") !== "true") {{
+  throw new Error("Expected settings menu to open");
+}}
+h1.captionsBtn.dispatchEvent(clickEvt());
+if (h1.captionsBtn.getAttribute("aria-expanded") !== "true" || h1.settingsBtn.getAttribute("aria-expanded") !== "false") {{
+  throw new Error("Expected opening captions menu to close settings menu");
+}}
+
+const mainItems = h1.captionsList.querySelector("[data-menu-view]:not([hidden])").querySelectorAll("button:not(:disabled)");
+if (doc.activeElement !== mainItems[0]) {{
+  throw new Error("Expected first captions menu item (Off) to receive focus");
+}}
+if (!keydown(h1.captionsMenu, mainItems[0], "ArrowDown") || doc.activeElement !== mainItems[1]) {{
+  throw new Error("Expected ArrowDown to move focus to English track");
+}}
+if (!keydown(h1.captionsMenu, mainItems[1], "End") || doc.activeElement !== mainItems[mainItems.length - 1]) {{
+  throw new Error("Expected End to move focus to Caption settings row");
+}}
+if (!keydown(h1.captionsMenu, doc.activeElement, "Home") || doc.activeElement !== mainItems[0]) {{
+  throw new Error("Expected Home to move focus back to Off");
+}}
+
+mainItems[1].dispatchEvent(clickEvt());
+if (h1.trackEls[0].track.mode !== "showing" || h1.trackEls[1].track.mode !== "disabled") {{
+  throw new Error("Expected English track to be showing");
+}}
+if (h1.captionsBtn.getAttribute("aria-pressed") !== "true") {{
+  throw new Error("Expected captions button aria-pressed=true when track is showing");
+}}
+if (h1.captionsBtn.getAttribute("aria-expanded") !== "false") {{
+  throw new Error("Expected selecting a track to close captions menu");
+}}
+if (store.get("miku_player_captions_enabled") !== "1" || store.get("miku_player_captions_lang") !== "en") {{
+  throw new Error("Expected enabled state and srclang to persist in localStorage");
+}}
+
+h1.captionsBtn.dispatchEvent(clickEvt());
+const settingsNav = h1.captionsList.querySelector("[data-caption-settings-nav]");
+settingsNav.dispatchEvent(clickEvt());
+const styleView = h1.captionsList.querySelector("[data-menu-view]:not([hidden])");
+if (!styleView || styleView.dataset.menuView !== "settings") {{
+  throw new Error("Expected Caption settings sub-view to be visible");
+}}
+
+const font125 = h1.captionsList.querySelectorAll("button[data-caption-font-size]").find((b) => b.dataset.captionFontSize === "125%");
+const bg50 = h1.captionsList.querySelectorAll("button[data-caption-bg-opacity]").find((b) => b.dataset.captionBgOpacity === "50%");
+const posHigh = h1.captionsList.querySelectorAll("button[data-caption-position]").find((b) => b.dataset.captionPosition === "high");
+font125.dispatchEvent(clickEvt());
+bg50.dispatchEvent(clickEvt());
+posHigh.dispatchEvent(clickEvt());
+
+if (
+  h1.root.style.getPropertyValue("--miku-cue-font-size") !== "125%" ||
+  h1.root.style.getPropertyValue("--miku-cue-bg") !== "rgb(0 0 0 / 0.5)" ||
+  h1.root.style.getPropertyValue("--miku-cue-offset") !== "-5rem"
+) {{
+  throw new Error("Expected CSS custom properties to update immediately on #miku-player");
+}}
+
+const backBtn = styleView.querySelectorAll("button:not(:disabled)")[0];
+backBtn.dispatchEvent(clickEvt());
+if (doc.activeElement !== settingsNav) {{
+  throw new Error("Expected back button to restore focus to Caption settings row");
+}}
+
+keydown(doc, settingsNav, "Escape");
+if (h1.captionsBtn.getAttribute("aria-expanded") !== "false" || doc.activeElement !== h1.captionsBtn) {{
+  throw new Error("Expected Escape to close captions menu and return focus to captions button");
+}}
+
+keydown(doc, h1.root, "c");
+if (h1.trackEls[0].track.mode !== "disabled" || h1.captionsBtn.getAttribute("aria-pressed") !== "false") {{
+  throw new Error("Expected 'c' shortcut to turn captions off");
+}}
+keydown(doc, h1.root, "c");
+if (h1.trackEls[0].track.mode !== "showing" || h1.captionsBtn.getAttribute("aria-pressed") !== "true") {{
+  throw new Error("Expected second 'c' shortcut to restore last active English track");
+}}
+
+const h2 = makePlayerHarness([
+  {{ srclang: "ja", label: "Japanese" }},
+  {{ srclang: "en", label: "English" }},
+]);
+window.MikuPlayerUI.mount(h2.root, h2.video, {{ isLive: false }});
+if (h2.trackEls[1].track.mode !== "showing" || h2.captionsBtn.getAttribute("aria-pressed") !== "true") {{
+  throw new Error("Expected new video mount to auto-enable saved srclang 'en'");
+}}
+if (
+  h2.root.style.getPropertyValue("--miku-cue-font-size") !== "125%" ||
+  h2.root.style.getPropertyValue("--miku-cue-bg") !== "rgb(0 0 0 / 0.5)" ||
+  h2.root.style.getPropertyValue("--miku-cue-offset") !== "-5rem"
+) {{
+  throw new Error("Expected saved caption styles to persist across mount/reload");
+}}
+
+h2.captionsBtn.dispatchEvent(clickEvt());
+h2.captionsList.querySelector("[data-caption-settings-nav]").dispatchEvent(clickEvt());
+h2.captionsList.querySelector("[data-caption-reset]").dispatchEvent(clickEvt());
+if (
+  h2.root.style.getPropertyValue("--miku-cue-font-size") !== "100%" ||
+  h2.root.style.getPropertyValue("--miku-cue-bg") !== "rgb(0 0 0 / 0.75)" ||
+  h2.root.style.getPropertyValue("--miku-cue-offset") !== "0rem"
+) {{
+  throw new Error("Expected Reset to restore default caption style properties");
+}}
+
+const outsideClick = new Event("click");
+Object.defineProperty(outsideClick, "target", {{ value: new MockEl("div") }});
+doc.dispatchEvent(outsideClick);
+if (h2.captionsBtn.getAttribute("aria-expanded") !== "false") {{
+  throw new Error("Expected outside click to close captions menu");
+}}
+
+window.MikuPlayerUI.destroy();
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
