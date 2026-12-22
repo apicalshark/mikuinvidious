@@ -1,4 +1,4 @@
-{% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None) %}
+{% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None, prev_url='', next_url='') %}
     <div id="player-wrapper"
          class="relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video"
          style="max-height: 85vh">
@@ -91,19 +91,28 @@
                                  aria-valuemax="0"
                                  aria-valuenow="0"
                                  class="group/slider relative flex h-5 w-full cursor-pointer touch-none items-center outline-none">
-                                <div class="relative h-1 w-full origin-center overflow-hidden rounded-full bg-white/25 transition-transform duration-150 ease-out motion-reduce:transition-none group-data-[pointing]/slider:scale-y-150 group-data-[dragging]/slider:scale-y-150">
+                                <div data-scrubber-track
+                                     class="relative h-1 w-full origin-center overflow-hidden rounded-full bg-white/25 transition-transform duration-150 ease-out motion-reduce:transition-none group-data-[pointing]/slider:scale-y-150 group-data-[dragging]/slider:scale-y-150">
                                     <div data-scrubber-buffer
                                          class="absolute inset-y-0 left-0 w-0 bg-white/40"></div>
                                     <div data-scrubber-fill
                                          class="absolute inset-y-0 left-0 w-0 bg-[var(--player-primary,#ff97b5)]">
                                     </div>
+                                    <div data-scrubber-chapters class="pointer-events-none absolute inset-0"></div>
                                 </div>
                                 <div data-scrubber-thumb
                                      class="absolute left-0 size-3.5 -translate-x-1/2 scale-50 rounded-full bg-[var(--player-primary,#ff97b5)] opacity-0 outline-none transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none group-focus-visible/slider:scale-100 group-focus-visible/slider:opacity-100 group-focus-visible/slider:ring-2 group-focus-visible/slider:ring-white/70 group-data-[pointing]/slider:scale-100 group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:scale-100 group-data-[dragging]/slider:opacity-100">
                                 </div>
                                 <div data-scrubber-tooltip
                                      class="pointer-events-none absolute bottom-full left-0 mb-2 -translate-x-1/2 rounded bg-black/85 px-2 py-0.5 text-xs text-white tabular-nums opacity-0 transition-opacity duration-100 motion-reduce:transition-none group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:opacity-100">
-                                    0:00
+                                    <div data-scrubber-preview
+                                         class="hidden overflow-hidden rounded-lg bg-black/90 mb-1.5"
+                                         style="width: 160px;
+                                                height: 90px"></div>
+                                    <div data-scrubber-chapter
+                                         class="hidden max-w-44 truncate text-[11px] font-medium text-white/95 text-center">
+                                    </div>
+                                    <div data-scrubber-time class="text-center tabular-nums">0:00</div>
                                 </div>
                             </div>
                         </div>
@@ -117,7 +126,27 @@
                 {% endif %}
                 <div class="flex items-center gap-2 pt-1">
                     <div class="flex min-w-0 items-center gap-2">
-                        <span class="flex h-10 items-center rounded-full bg-black/30">
+                        <span data-transport-pill
+                              class="flex h-10 items-center rounded-full bg-black/30">
+                            {% if not is_live and prev_url %}
+                                <a href="{{ prev_url }}"
+                                   data-prev-part
+                                   aria-label="{{ _('Previous part') }}"
+                                   title="{{ _('Previous part') }}"
+                                   class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    <svg class="size-5"
+                                         viewBox="0 0 24 24"
+                                         fill="none"
+                                         stroke="currentColor"
+                                         stroke-width="2"
+                                         stroke-linecap="round"
+                                         stroke-linejoin="round"
+                                         aria-hidden="true">
+                                        <polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none" />
+                                        <line x1="5" y1="5" x2="5" y2="19" />
+                                    </svg>
+                                </a>
+                            {% endif %}
                             <button type="button"
                                     data-play-btn
                                     aria-label="{{ _('Play') }}"
@@ -148,6 +177,25 @@
                                     <path d="M3 3v5h5" />
                                 </svg>
                             </button>
+                            {% if not is_live and next_url %}
+                                <a href="{{ next_url }}"
+                                   data-next-part
+                                   aria-label="{{ _('Next part') }}"
+                                   title="{{ _('Next part') }}"
+                                   class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    <svg class="size-5"
+                                         viewBox="0 0 24 24"
+                                         fill="none"
+                                         stroke="currentColor"
+                                         stroke-width="2"
+                                         stroke-linecap="round"
+                                         stroke-linejoin="round"
+                                         aria-hidden="true">
+                                        <polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none" />
+                                        <line x1="19" y1="5" x2="19" y2="19" />
+                                    </svg>
+                                </a>
+                            {% endif %}
                         </span>
                         <div data-volume-group
                              class="group/volume flex h-10 items-center rounded-full bg-black/30 transition-[padding] duration-200 ease-out @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
@@ -235,6 +283,28 @@
                     </div>
                     <div aria-hidden="true" class="flex-1"></div>
                     <div class="flex h-10 items-center rounded-full bg-black/30 px-1">
+                        {% if not is_live %}
+                            <button type="button"
+                                    data-loop-btn
+                                    aria-label="{{ _('Loop') }}"
+                                    title="{{ _('Loop') }}"
+                                    aria-pressed="false"
+                                    class="miku-bar-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                <svg class="size-5"
+                                     viewBox="0 0 24 24"
+                                     fill="none"
+                                     stroke="currentColor"
+                                     stroke-width="2"
+                                     stroke-linecap="round"
+                                     stroke-linejoin="round"
+                                     aria-hidden="true">
+                                    <polyline points="17 1 21 5 17 9" />
+                                    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                                    <polyline points="7 23 3 19 7 15" />
+                                    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                                </svg>
+                            </button>
+                        {% endif %}
                         {% if not is_audio %}
                             <button type="button"
                                     id="danmaku-toggle"
@@ -300,6 +370,43 @@
                             </svg>
                         </button>
                         {% if not is_audio %}
+                            <button type="button"
+                                    data-drawer-toggle
+                                    aria-label="{{ _('Live chat') if is_live else _('Episodes') }}"
+                                    title="{{ _('Live chat') if is_live else _('Episodes') }}"
+                                    aria-expanded="false"
+                                    aria-pressed="false"
+                                    aria-controls="miku-player-drawer"
+                                    class="miku-bar-btn hidden relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                {% if is_live %}
+                                    <svg class="size-5"
+                                         viewBox="0 0 24 24"
+                                         fill="none"
+                                         stroke="currentColor"
+                                         stroke-width="2"
+                                         stroke-linecap="round"
+                                         stroke-linejoin="round"
+                                         aria-hidden="true">
+                                        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                                    </svg>
+                                {% else %}
+                                    <svg class="size-5"
+                                         viewBox="0 0 24 24"
+                                         fill="none"
+                                         stroke="currentColor"
+                                         stroke-width="2"
+                                         stroke-linecap="round"
+                                         stroke-linejoin="round"
+                                         aria-hidden="true">
+                                        <line x1="8" y1="6" x2="21" y2="6" />
+                                        <line x1="8" y1="12" x2="21" y2="12" />
+                                        <line x1="8" y1="18" x2="21" y2="18" />
+                                        <line x1="3" y1="6" x2="3.01" y2="6" />
+                                        <line x1="3" y1="12" x2="3.01" y2="12" />
+                                        <line x1="3" y1="18" x2="3.01" y2="18" />
+                                    </svg>
+                                {% endif %}
+                            </button>
                             <button type="button"
                                     data-pip-btn
                                     aria-label="{{ _('Picture-in-Picture') }}"
@@ -391,6 +498,41 @@
                 <div id="quality-list"
                      class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto custom-scrollbar"></div>
             </div>
+            {% if not is_audio %}
+                <aside id="miku-player-drawer"
+                       data-player-drawer
+                       role="dialog"
+                       aria-label="{{ _('Live chat') if is_live else _('Episodes') }}"
+                       aria-hidden="true"
+                       inert
+                       class="hidden absolute top-4 right-4 bottom-24 z-35 w-80 max-w-[calc(100%-2rem)] flex-col rounded-2xl bg-[rgb(24_24_28/0.82)] backdrop-blur-md border border-white/15 text-white shadow-2xl overflow-hidden">
+                    <div class="shrink-0 flex items-center justify-between gap-2 px-4 py-3 border-b border-white/10">
+                        <h2 data-player-drawer-title
+                            class="text-sm font-semibold text-white truncate">
+                            {{ _("Live chat") if is_live else _("Episodes") }}
+                        </h2>
+                        <button type="button"
+                                data-drawer-close
+                                aria-label="{{ _('Close') }}"
+                                title="{{ _('Close') }}"
+                                class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/75 hover:bg-white/15 hover:text-white active:scale-95 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white">
+                            <svg class="size-4"
+                                 viewBox="0 0 24 24"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 stroke-width="2"
+                                 stroke-linecap="round"
+                                 stroke-linejoin="round"
+                                 aria-hidden="true">
+                                <line x1="18" y1="6" x2="6" y2="18" />
+                                <line x1="6" y1="6" x2="18" y2="18" />
+                            </svg>
+                        </button>
+                    </div>
+                    <div data-player-drawer-body
+                         class="flex-1 min-h-0 flex flex-col overflow-hidden"></div>
+                </aside>
+            {% endif %}
             <div id="autoplay-overlay"
                  class="absolute inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-xs opacity-0 pointer-events-none transition-opacity duration-300">
                 <button type="button"

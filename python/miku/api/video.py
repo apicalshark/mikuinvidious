@@ -303,15 +303,7 @@ class Video:
         }
         return await self._request_playurl(api, params, "get_dash_playurl")
 
-    async def get_subtitle_meta(self, page_index=None, cid=None) -> list:
-        """Fetch subtitle metadata (PipePipe ``GET_SUBTITLE_META_URL``).
-
-        Wbi-signed ``/x/player/wbi/v2`` returns ``data.subtitle.subtitles``:
-        ``[{lan, lan_doc, subtitle_url (BCC JSON), ai_status, ...}]``.
-        Like PipePipe's ``ai_subtitle`` cookie gate, callers should only
-        invoke this when logged in (``credential.sessdata`` set) — anonymous
-        requests get an empty list. Returns [] when none exist.
-        """
+    async def get_player_v2(self, page_index=None, cid=None) -> dict:
         if cid is None:
             if page_index is None:
                 raise ArgsException("Provide at least one of page_index and cid.")
@@ -329,12 +321,48 @@ class Video:
             "verify": False,
             "wbi": True,
         }
-        data = await self._request_playurl(api, params, "get_subtitle_meta")
+        data = await self._request_playurl(api, params, "get_player_v2")
         if is_gaia_risk_response(data):
-            raise ResponseCodeException(-352, "Gaia risk control blocked subtitle lookup")
+            raise ResponseCodeException(-352, "Gaia risk control blocked player v2 lookup")
         if not isinstance(data, dict):
-            raise ApiException("Empty or invalid subtitle metadata response")
+            raise ApiException("Empty or invalid player v2 response")
+        return data
+
+    async def get_subtitle_meta(self, page_index=None, cid=None) -> list:
+        """Fetch subtitle metadata (PipePipe ``GET_SUBTITLE_META_URL``).
+
+        Wbi-signed ``/x/player/wbi/v2`` returns ``data.subtitle.subtitles``:
+        ``[{lan, lan_doc, subtitle_url (BCC JSON), ai_status, ...}]``.
+        Like PipePipe's ``ai_subtitle`` cookie gate, callers should only
+        invoke this when logged in (``credential.sessdata`` set) — anonymous
+        requests get an empty list. Returns [] when none exist.
+        """
+        data = await self.get_player_v2(page_index=page_index, cid=cid)
         return (data.get("subtitle") or {}).get("subtitles") or []
+
+    async def get_view_points(self, page_index=None, cid=None) -> list:
+        data = await self.get_player_v2(page_index=page_index, cid=cid)
+        view_points = data.get("view_points")
+        return view_points if isinstance(view_points, list) else []
+
+    async def get_videoshot(self, page_index=None, cid=None) -> dict:
+        if cid is None:
+            if page_index is None:
+                raise ArgsException("Provide at least one of page_index and cid.")
+            cid = await self._get_cid_by_index(page_index)
+        api = {
+            "url": "https://api.bilibili.com/x/player/videoshot",
+            "method": "GET",
+            "verify": False,
+        }
+        params = {
+            "bvid": self._bvid,
+            "aid": self._aid,
+            "cid": cid,
+            "index": 1,
+        }
+        data = await Api(**api, credential=self.credential).update_params(**params).result
+        return data if isinstance(data, dict) else {}
 
     async def get_danmaku_xml(self, page_index=None, cid=None) -> str:
         """Fetch raw danmaku XML (deflate-compressed, decoded to str).

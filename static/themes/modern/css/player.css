@@ -42,6 +42,70 @@ audio#player {
   color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
+[data-loop-btn][aria-pressed="true"]::before,
+[data-drawer-toggle][aria-pressed="true"]::before {
+  background: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 18%,
+    transparent
+  );
+}
+
+.miku-chapter-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.85);
+}
+
+[data-scrubber-tooltip][data-rich="1"] {
+  padding: 0.375rem;
+  border-radius: 0.75rem;
+  background: rgb(24 24 28 / 0.92);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+[data-player-drawer] [data-in-drawer] {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+[data-player-drawer] [data-playlist-content] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0.75rem;
+}
+
+[data-player-drawer] [data-playlist-panel]:not(.hidden) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+}
+
+[data-player-drawer] [data-playlist-panel] > .overflow-y-auto {
+  flex: 1 1 0%;
+  max-height: none;
+}
+
+[data-player-drawer] .text-on-surface {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+[data-player-drawer] .text-on-surface-variant {
+  color: rgba(255, 255, 255, 0.68);
+}
+
+[data-player-drawer] #live-chat-container {
+  background: transparent;
+  padding: 0.5rem 0.75rem;
+}
+
 [data-player-hud-pill][data-hud-active] {
   display: inline-flex;
   animation: miku-hud-pop 650ms cubic-bezier(0.2, 0, 0, 1) forwards;

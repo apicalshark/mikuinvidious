@@ -1590,6 +1590,14 @@ async function initMikuPlayer() {
   } else {
     setupVodQuality(video, qualityList, label);
     setupAutoNext(video);
+    if (!window.is_progressive_audio && window.current_vid) {
+      fetch(`/api/component/timeline/${encodeURIComponent(window.current_vid)}/${window.idx || 0}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data) window.MikuPlayerUI?.setTimelineData(data);
+        })
+        .catch(() => {});
+    }
 
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
@@ -1991,29 +1999,39 @@ function toggleDanmaku() {
 function setupAutoNext(video) {
   const continueCb = document.getElementById("continue");
   const colContinueCb = document.getElementById("collection-continue");
-  const syncAvSwitch = (checked) => {
-    const avswitch = document.getElementById("avswitch");
-    if (!avswitch) return;
-    try {
-      const u = new URL(avswitch.getAttribute("href"), window.location.origin);
-      if (checked) u.searchParams.set("ato", "1");
-      else u.searchParams.delete("ato");
-      avswitch.setAttribute("href", u.pathname + u.search);
-    } catch {
-      /* ignore */
-    }
+  const syncAutoplayLinks = (checked) => {
+    const links = [
+      document.getElementById("avswitch"),
+      ...document.querySelectorAll("[data-prev-part], [data-next-part]"),
+    ].filter(Boolean);
+    links.forEach((link) => {
+      try {
+        const u = new URL(link.getAttribute("href"), window.location.origin);
+        if (checked) u.searchParams.set("ato", "1");
+        else u.searchParams.delete("ato");
+        link.setAttribute("href", u.pathname + u.search);
+      } catch {
+        /* ignore */
+      }
+    });
   };
   if (continueCb && !continueCb.dataset.atoInit) {
     continueCb.checked = Boolean(window.ato);
     continueCb.dataset.atoInit = "1";
-    continueCb.addEventListener("change", () => syncAvSwitch(continueCb.checked));
+    continueCb.addEventListener("change", () => syncAutoplayLinks(continueCb.checked));
   }
   if (colContinueCb && !colContinueCb.dataset.atoInit) {
     colContinueCb.checked = Boolean(window.ato);
     colContinueCb.dataset.atoInit = "1";
-    colContinueCb.addEventListener("change", () => syncAvSwitch(colContinueCb.checked));
+    colContinueCb.addEventListener("change", () => syncAutoplayLinks(colContinueCb.checked));
   }
   video.addEventListener("ended", function () {
+    if (video.loop) {
+      video.currentTime = 0;
+      const p = video.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+      return;
+    }
     const vid = String(window.current_vid || "");
     if (continueCb?.checked && window.idx + 1 < window.total_pages) {
       window.idx += 1;
