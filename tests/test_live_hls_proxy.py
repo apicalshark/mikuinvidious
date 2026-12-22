@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 from miku.app import app
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url
 from miku.media.proxy import _rewrite_hls_playlist
+from miku.media.stream import CdnProtocolError
 
 
 class _FakeCdnConn:
@@ -263,6 +264,61 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempted[0], seg_url)
         self.assertIn(ov_url, attempted)
         self.assertTrue(good_conn.closed)
+
+    async def test_proxy_live_hls_endpoint_ts_fallback_and_mid_body_cut_with_content_length(self):
+        seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.ts"
+        signed = sign_live_hls_url(seg_url)
+
+        class _TruncatingConn:
+            def __init__(self):
+                self.closed = False
+
+            async def iter_chunks(self):
+                yield b"part1"
+                raise CdnProtocolError("truncated")
+
+            async def close(self):
+                self.closed = True
+
+        conn = _TruncatingConn()
+        rh = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "application/octet-stream", "content-length": "100"},
+        )
+
+        client = app.test_client()
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", new=AsyncMock(return_value=(conn, rh))),
+        ):
+            resp = await client.get(signed)
+            body = await resp.get_data()
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("Content-Type"), "video/mp2t")
+        self.assertEqual(body, b"part1")
+        self.assertTrue(conn.closed)
+
+    async def test_proxy_live_hls_endpoint_oversized_playlist_returns_502(self):
+        playlist_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+        signed = sign_live_hls_url(playlist_url)
+        conn = _FakeCdnConn([b"x" * (2 * 1024 * 1024 + 1)])
+        rh = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "application/vnd.apple.mpegurl"},
+        )
+
+        client = app.test_client()
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", new=AsyncMock(return_value=(conn, rh))),
+        ):
+            resp = await client.get(signed)
+
+        self.assertEqual(resp.status_code, 502)
+        self.assertTrue(conn.closed)
 
     async def test_proxy_live_hls_blocks_non_media_content_types(self):
         seg_url = "https://tenant.akamaized.net/live-bvc/525756/seg1.m4s"

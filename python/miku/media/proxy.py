@@ -38,7 +38,7 @@ from miku.media.live_manager import (
     normalize_live_cdn_route,
     synthesize_gotcha_urls,
 )
-from miku.media.stream import CdnConnection, CdnProtocolError, CdnTimeoutError
+from miku.media.stream import CdnConnection, CdnProtocolError, CdnTimeoutError, finalize_stream_generator
 from miku.services.credential import apply_cdn_cred_headers, get_web_api_cookies
 from miku.state import (
     UPSTREAM_RESPONSE_BLACKLIST,
@@ -54,40 +54,113 @@ proxy_bp = Blueprint("proxy", __name__)
 
 MAX_IMAGE_SIZE = 15 * 1024 * 1024  # 15 MB maximum proxy image size
 PROXY_READ_TIMEOUT = 30.0
-_discard_close_tasks: set[asyncio.Task] = set()
+
+_HLS_SUB_ALLOWED_HEADERS = frozenset(
+    {
+        "content-length",
+        "content-range",
+        "accept-ranges",
+        "cache-control",
+    }
+)
+_PROXY_MAIN_ALLOWED_HEADERS = frozenset(
+    {
+        "content-length",
+        "content-range",
+        "accept-ranges",
+        "etag",
+        "last-modified",
+        "cache-control",
+    }
+)
 
 
-async def _quiet_close_conn(conn) -> None:
-    try:
-        await conn.close()
-    except Exception:
-        pass
-
-
-def _schedule_discarded_conn_close(loop: asyncio.AbstractEventLoop, conn) -> None:
-    if conn is None:
-        return
-    if loop.is_closed():
-        writer = getattr(conn, "writer", None)
-        if writer is not None:
-            try:
-                writer.close()
-            except Exception:
-                pass
-        return
-    try:
-        running = asyncio.get_running_loop()
-    except RuntimeError:
-        running = None
-    if running is loop:
-        task = loop.create_task(_quiet_close_conn(conn))
-        _discard_close_tasks.add(task)
-        task.add_done_callback(_discard_close_tasks.discard)
-    else:
+def _has_declared_content_length(headers: dict) -> bool:
+    cl = headers.get("content-length")
+    if cl is not None and str(cl).strip():
         try:
-            loop.call_soon_threadsafe(_schedule_discarded_conn_close, loop, conn)
-        except RuntimeError:
-            pass
+            return int(str(cl).strip()) >= 0
+        except ValueError:
+            return False
+    return False
+
+
+async def _build_hls_playlist_response(conn, target_url: str) -> Response:
+    try:
+        playlist_text = await _read_hls_playlist(conn)
+    except ValueError:
+        return Response("Upstream playlist too large", status=502)
+    finally:
+        await conn.close()
+    rewritten = await _rewrite_hls_playlist(playlist_text, target_url)
+    return Response(
+        rewritten,
+        status=200,
+        headers={
+            "Content-Type": "application/vnd.apple.mpegurl",
+            "Cache-Control": "no-store",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
+
+
+def _build_streaming_proxy_response(
+    conn,
+    resp_headers,
+    slot,
+    *,
+    allowed_headers: frozenset[str],
+    extra_headers: dict[str, str] | None = None,
+    sanitize_content_type_url: str | None = None,
+    log_url: str | None = None,
+) -> Response:
+    gen_started = False
+
+    async def generate():
+        nonlocal gen_started
+        gen_started = True
+        try:
+            async for chunk in conn.iter_chunks():
+                yield chunk
+        except asyncio.CancelledError, GeneratorExit:
+            raise
+        except (CdnProtocolError, CdnTimeoutError, TimeoutError, OSError) as e:
+            if not _has_declared_content_length(resp_headers.headers):
+                raise
+            if log_url:
+                print(f"[Proxy] Mid-body cut for {log_url[:80]}...: {e}")
+            return
+        finally:
+            await conn.close()
+            slot.release()
+
+    gen = generate()
+    finalize_stream_generator(gen, conn, slot, lambda: gen_started)
+
+    proxy_resp = Response(gen, status=resp_headers.status_code)
+    proxy_resp.headers["Access-Control-Allow-Origin"] = "*"
+    proxy_resp.headers["X-Accel-Buffering"] = "no"
+    if extra_headers:
+        for k, v in extra_headers.items():
+            proxy_resp.headers[k] = v
+
+    raw_ct = None
+    for k, v in resp_headers.headers.items():
+        k_lower = k.lower()
+        if k_lower in UPSTREAM_RESPONSE_BLACKLIST:
+            continue
+        if k_lower == "content-type":
+            raw_ct = v
+            continue
+        if k_lower in allowed_headers:
+            proxy_resp.headers[k] = v
+
+    if sanitize_content_type_url is not None:
+        proxy_resp.headers["Content-Type"] = _sanitize_media_content_type(
+            raw_ct, sanitize_content_type_url, resp_headers.status_code
+        )
+
+    return proxy_resp
 
 
 async def _cdn_handshake(target_url: str, headers: dict, proxy_url: str | None, label: str):
@@ -1395,79 +1468,16 @@ async def proxy_live_hls():
 
         try:
             if resp_headers.status_code == 200 and _is_hls_playlist_response(target_url, resp_headers):
-                try:
-                    playlist_text = await _read_hls_playlist(conn)
-                except ValueError:
-                    return Response("Upstream playlist too large", status=502)
-                finally:
-                    await conn.close()
-                rewritten = await _rewrite_hls_playlist(playlist_text, target_url)
-                return Response(
-                    rewritten,
-                    status=200,
-                    headers={
-                        "Content-Type": "application/vnd.apple.mpegurl",
-                        "Cache-Control": "no-store",
-                        "Access-Control-Allow-Origin": "*",
-                    },
-                )
+                return await _build_hls_playlist_response(conn, target_url)
 
-            gen_started = False
-
-            async def generate():
-                nonlocal gen_started
-                gen_started = True
-                try:
-                    async for chunk in conn.iter_chunks():
-                        yield chunk
-                except asyncio.CancelledError, GeneratorExit:
-                    raise
-                except CdnProtocolError, CdnTimeoutError, TimeoutError, OSError:
-                    cl = resp_headers.headers.get("content-length")
-                    has_content_length = False
-                    if cl is not None and str(cl).strip():
-                        try:
-                            has_content_length = int(str(cl).strip()) >= 0
-                        except ValueError:
-                            has_content_length = False
-                    if not has_content_length:
-                        raise
-                    return
-                finally:
-                    await conn.close()
-                    slot.release()
-
-            gen = generate()
-            loop = asyncio.get_running_loop()
-
-            def _on_gen_discard(c=conn, s=slot, lp=loop):
-                s.release()
-                if not gen_started:
-                    _schedule_discarded_conn_close(lp, c)
-
-            weakref.finalize(gen, _on_gen_discard)
-            handed_off = True
-            proxy_resp = Response(gen, status=resp_headers.status_code)
-            proxy_resp.headers["Access-Control-Allow-Origin"] = "*"
-            proxy_resp.headers["X-Accel-Buffering"] = "no"
-            raw_ct = None
-            for k, v in resp_headers.headers.items():
-                k_lower = k.lower()
-                if k_lower in UPSTREAM_RESPONSE_BLACKLIST:
-                    continue
-                if k_lower == "content-type":
-                    raw_ct = v
-                    continue
-                if k_lower in [
-                    "content-length",
-                    "content-range",
-                    "accept-ranges",
-                    "cache-control",
-                ]:
-                    proxy_resp.headers[k] = v
-            proxy_resp.headers["Content-Type"] = _sanitize_media_content_type(
-                raw_ct, target_url, resp_headers.status_code
+            proxy_resp = _build_streaming_proxy_response(
+                conn,
+                resp_headers,
+                slot,
+                allowed_headers=_HLS_SUB_ALLOWED_HEADERS,
+                sanitize_content_type_url=target_url,
             )
+            handed_off = True
             return proxy_resp
         except Exception:
             await conn.close()
@@ -1808,112 +1818,32 @@ async def proxy_main(subpath):
                         if err_resp is not None:
                             return err_resp
                     if resp_headers.status_code == 200 and _is_hls_playlist_response(url, resp_headers):
-                        try:
-                            playlist_text = await _read_hls_playlist(conn)
-                        except ValueError:
-                            return Response("Upstream playlist too large", status=502)
-                        finally:
-                            await conn.close()
-                        rewritten = await _rewrite_hls_playlist(playlist_text, url)
-                        return Response(
-                            rewritten,
-                            status=200,
-                            headers={
-                                "Content-Type": "application/vnd.apple.mpegurl",
-                                "Cache-Control": "no-store",
-                                "Access-Control-Allow-Origin": "*",
-                            },
-                        )
+                        return await _build_hls_playlist_response(conn, url)
 
-                gen_started = False
-
-                async def generate():
-                    nonlocal gen_started
-                    gen_started = True
-                    try:
-                        async for chunk in conn.iter_chunks():
-                            yield chunk
-                    except asyncio.CancelledError, GeneratorExit:
-                        # Client went away mid-stream: close upstream and let
-                        # cancellation propagate (no error log — this is normal).
-                        raise
-                    except (CdnProtocolError, CdnTimeoutError, TimeoutError, OSError) as e:
-                        # Mid-body cut: end the stream early WITHOUT raising only when
-                        # downstream Content-Length was declared, so the short body
-                        # surfaces as a length mismatch and the client/player can detect
-                        # truncation. If Content-Length was omitted (unframed/chunked/close-delimited),
-                        # propagate the read failure so the transfer does not appear complete.
-                        cl = resp_headers.headers.get("content-length")
-                        has_content_length = False
-                        if cl is not None and str(cl).strip():
-                            try:
-                                has_content_length = int(str(cl).strip()) >= 0
-                            except ValueError:
-                                has_content_length = False
-                        if not has_content_length:
-                            raise
-                        print(f"[Proxy] Mid-body cut for {url[:80]}...: {e}")
-                        return
-                    finally:
-                        await conn.close()
-                        slot.release()
-
-                gen = generate()
-                loop = asyncio.get_running_loop()
-
-                def _on_gen_discard(c=conn, s=slot, lp=loop):
-                    s.release()
-                    if not gen_started:
-                        _schedule_discarded_conn_close(lp, c)
-
-                # Never-iterated bodies skip the finally: release and close on collection.
-                weakref.finalize(gen, _on_gen_discard)
-                handed_off = True
-                proxy_resp = Response(
-                    gen,
-                    status=resp_headers.status_code,
-                )
-                proxy_resp.headers["Access-Control-Allow-Origin"] = "*"
-                proxy_resp.headers["X-Accel-Buffering"] = "no"
-
+                extra_headers: dict[str, str] = {}
                 if request.args.get("dl") == "1" and not is_live:
                     safe_vid = "".join(c for c in vid if c.isalnum() or c == "_")
-                    proxy_resp.headers["Content-Disposition"] = (
-                        f'attachment; filename="miku_{safe_vid}_p{vidx}_{vqn}.mp4"'
-                    )
+                    extra_headers["Content-Disposition"] = f'attachment; filename="miku_{safe_vid}_p{vidx}_{vqn}.mp4"'
 
+                allowed_headers = _PROXY_MAIN_ALLOWED_HEADERS
                 if is_live:
                     if is_hls_live:
-                        proxy_resp.headers["Content-Type"] = "application/vnd.apple.mpegurl"
-                        proxy_resp.headers["Cache-Control"] = "no-store"
+                        extra_headers["Content-Type"] = "application/vnd.apple.mpegurl"
+                        extra_headers["Cache-Control"] = "no-store"
+                        allowed_headers = allowed_headers - {"cache-control"}
                     else:
-                        proxy_resp.headers["Content-Type"] = "video/x-flv"
+                        extra_headers["Content-Type"] = "video/x-flv"
 
-                raw_ct = None
-                for k, v in resp_headers.headers.items():
-                    k_lower = k.lower()
-                    if k_lower in UPSTREAM_RESPONSE_BLACKLIST:
-                        continue
-                    if k_lower == "content-type":
-                        raw_ct = v
-                        continue
-                    if k_lower in [
-                        "content-length",
-                        "content-range",
-                        "accept-ranges",
-                        "etag",
-                        "last-modified",
-                        "cache-control",
-                    ]:
-                        if is_hls_live and k_lower == "cache-control":
-                            continue
-                        proxy_resp.headers[k] = v
-
-                if not is_live:
-                    proxy_resp.headers["Content-Type"] = _sanitize_media_content_type(
-                        raw_ct, url, resp_headers.status_code
-                    )
-
+                proxy_resp = _build_streaming_proxy_response(
+                    conn,
+                    resp_headers,
+                    slot,
+                    allowed_headers=allowed_headers,
+                    extra_headers=extra_headers,
+                    sanitize_content_type_url=None if is_live else url,
+                    log_url=url,
+                )
+                handed_off = True
                 return proxy_resp
             except Exception as e:
                 print(f"[Proxy] Error proxying {url}: {e}")

@@ -1,10 +1,20 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
+import gc
 import unittest
 from unittest.mock import AsyncMock, MagicMock
 
-from miku.media.stream import CdnConnection, CdnProtocolError, _http_connect_tunnel
+from miku.media.stream import (
+    CdnConnection,
+    CdnProtocolError,
+    _http_connect_tunnel,
+    discard_close_tasks,
+    finalize_stream_generator,
+    quiet_close_conn,
+    schedule_discarded_conn_close,
+)
 
 
 def _make_connected_conn(url: str, headers: dict | None = None) -> tuple[CdnConnection, MagicMock]:
@@ -71,6 +81,67 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(CdnProtocolError):
                     await _http_connect_tunnel(writer, reader, bad_host, 443, 5.0)
                 writer.write.assert_not_called()
+
+
+class TestDiscardedConnCleanup(unittest.IsolatedAsyncioTestCase):
+    async def test_quiet_close_conn_suppresses_errors(self):
+        conn = MagicMock()
+        conn.close = AsyncMock(side_effect=RuntimeError("boom"))
+        await quiet_close_conn(conn)
+        conn.close.assert_awaited_once()
+
+    async def test_schedule_discarded_conn_close_closes_on_running_loop(self):
+        conn = MagicMock()
+        conn.close = AsyncMock()
+        loop = asyncio.get_running_loop()
+        schedule_discarded_conn_close(loop, conn)
+        if discard_close_tasks:
+            await asyncio.gather(*list(discard_close_tasks), return_exceptions=True)
+        conn.close.assert_awaited_once()
+
+    async def test_schedule_discarded_conn_close_closed_loop_closes_writer(self):
+        closed_loop = MagicMock()
+        closed_loop.is_closed.return_value = True
+        writer = MagicMock()
+        conn = MagicMock(writer=writer)
+        schedule_discarded_conn_close(closed_loop, conn)
+        writer.close.assert_called_once()
+
+    async def test_finalize_stream_generator_closes_uniterated_conn_and_releases_slot(self):
+        conn = MagicMock()
+        conn.close = AsyncMock()
+        slot = MagicMock()
+        started = False
+
+        async def _gen():
+            yield b"x"
+
+        gen = _gen()
+        finalize_stream_generator(gen, conn, slot, lambda: started)
+        del gen
+        gc.collect()
+        if discard_close_tasks:
+            await asyncio.gather(*list(discard_close_tasks), return_exceptions=True)
+        slot.release.assert_called_once()
+        conn.close.assert_awaited_once()
+
+    async def test_finalize_stream_generator_skips_close_when_started(self):
+        conn = MagicMock()
+        conn.close = AsyncMock()
+        slot = MagicMock()
+        started = True
+
+        async def _gen():
+            yield b"x"
+
+        gen = _gen()
+        finalize_stream_generator(gen, conn, slot, lambda: started)
+        del gen
+        gc.collect()
+        if discard_close_tasks:
+            await asyncio.gather(*list(discard_close_tasks), return_exceptions=True)
+        slot.release.assert_called_once()
+        conn.close.assert_not_awaited()
 
 
 if __name__ == "__main__":
