@@ -11,14 +11,8 @@ from urllib.parse import urlparse
 import pydantic_core
 from bs4 import BeautifulSoup
 
-from miku.api.bvid import av2bv, bv2av  # noqa: F401
 from miku.core.url_signing import sign_pic_target
-from miku.ui.sanitizer import (
-    ALLOWED_ATTRIBUTES,  # noqa: F401
-    ALLOWED_STYLES,  # noqa: F401
-    ALLOWED_TAGS,  # noqa: F401
-    sanitize_html,
-)
+from miku.ui.sanitizer import sanitize_html
 
 _SAFE_COLOR_RE = re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,24})$")
 _CSS_VAR_FALLBACK_RE = re.compile(r"^var\(\s*--[a-zA-Z0-9_-]+\s*,\s*([^)]+?)\s*\)$")

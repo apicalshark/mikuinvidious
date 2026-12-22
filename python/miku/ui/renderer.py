@@ -12,7 +12,7 @@ from typing import Any
 
 from quart import current_app, render_template, request
 
-from miku.core.config import downloads_allowed, load_privacy_paragraphs
+from miku.core.config import compute_commit_url, downloads_allowed, load_privacy_paragraphs
 
 _THEME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 _HEX_ACCENT_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
@@ -96,7 +96,7 @@ async def render_template_with_theme(fp: str, **kwargs: Any) -> str:
         shared.appconf.get("site", {}).get("site_modified_source_code_url")
         or "https://0xacab.org/johnxina/mikuinvidious"
     )
-    commit_url = shared._compute_commit_url(repo_url, shared.GIT_COMMIT)
+    commit_url = compute_commit_url(repo_url, shared.GIT_COMMIT)
 
     cookie_accent = None
     try:

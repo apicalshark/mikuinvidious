@@ -7,10 +7,10 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import miku.api.comment as api_comment
-import miku.views as views
 import miku.views.space as views_space
 import miku.views.video as views_video
 from miku.api.exceptions import ResponseCodeException
+from miku.state import app
 
 
 class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
@@ -19,7 +19,7 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
             patch("miku.views.video.comment.get_comments", AsyncMock(side_effect=TimeoutError("upstream timeout"))),
             patch("miku.views.video.render_template_with_theme", AsyncMock(return_value="rendered_error_comments")),
         ):
-            async with views.app.test_request_context("/api/component/comments/BV1xx411c7xx/0/more?next=offset1"):
+            async with app.test_request_context("/api/component/comments/BV1xx411c7xx/0/more?next=offset1"):
                 result = await views_video.api_component_meta_more("BV1xx411c7xx", 0)
                 self.assertIsInstance(result, tuple)
                 self.assertEqual(result[1], 503)
@@ -36,7 +36,7 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
             patch("miku.views.video.comment.get_comments", AsyncMock(return_value=mock_comments)),
             patch("miku.views.video.render_template_with_theme", AsyncMock(return_value="rendered_comments")),
         ):
-            async with views.app.test_request_context("/api/component/comments/BV1xx411c7xx/0/more?next=offset1"):
+            async with app.test_request_context("/api/component/comments/BV1xx411c7xx/0/more?next=offset1"):
                 result = await views_video.api_component_meta_more("BV1xx411c7xx", 0)
                 self.assertEqual(result, "rendered_comments")
 
@@ -167,7 +167,7 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
             patch("miku.views.video.comment.get_comments", AsyncMock(side_effect=err)),
             patch("miku.views.video.render_template_with_theme", AsyncMock(return_value="ok")) as mock_render,
         ):
-            async with views.app.test_request_context("/api/component/meta/BV1xx411c7xx/0"):
+            async with app.test_request_context("/api/component/meta/BV1xx411c7xx/0"):
                 await views_video.api_component_meta("BV1xx411c7xx", 0)
             self.assertTrue(mock_render.await_args.kwargs["comments_closed"])
 

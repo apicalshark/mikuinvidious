@@ -732,7 +732,7 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
 
         fake_client = _FakeAsyncSession(handler)
         with (
-            patch.object(bili_client, "get_curl_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
             patch.object(bili_client, "get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
         ):
             with self.assertRaises(NetworkException) as ctx1:

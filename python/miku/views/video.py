@@ -131,7 +131,7 @@ async def _resolve_progressive_sources(v, vid, idx, dash_data, ep_id, paywall, c
     if paywall:
         return []
     try:
-        from miku.dash import fetch_durl_supported_src
+        from miku.dash.fetch import fetch_durl_supported_src
 
         async with asyncio.timeout(20.0):
             return await fetch_durl_supported_src(v, vid, idx, play_data=dash_data, ep_id=ep_id, cid=cid)
@@ -185,8 +185,8 @@ async def api_component_player(vid, idx):
         except Exception:
             return {"pic": ""}
 
-    from miku.dash import extract_download_options, has_valid_dash_tracks
-    from miku.dash.fetch import _load_dash_data
+    from miku.dash.download_track import extract_download_options
+    from miku.dash.fetch import _load_dash_data, has_valid_dash_tracks
 
     if ep_id:
         pgc_ttl = cache_minutes("bangumi_minutes", 60) * 60
@@ -660,7 +660,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
 
         async def precache_dash():
             try:
-                from miku.dash import (
+                from miku.dash.fetch import (
                     cache_dash_data,
                     fetch_durl_supported_src,
                     has_valid_dash_tracks,

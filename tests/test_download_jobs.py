@@ -745,7 +745,7 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
             patch.dict(shared.appconf["site"], {"site_allow_download": True}),
             patch.dict(shared.appconf["rate_limit"], {"enabled": False}),
             patch("miku.core.csrf.validate_csrf_token", return_value=True),
-            patch("miku.dash.create_download_job", new=AsyncMock(return_value="job-123")) as create_mock,
+            patch("miku.dash.download_job.create_download_job", new=AsyncMock(return_value="job-123")) as create_mock,
         ):
             client = app.test_client()
             resp = await client.post(

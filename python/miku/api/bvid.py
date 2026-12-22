@@ -77,8 +77,3 @@ def av2bv(x: int | str) -> str:
     r[3], r[9] = r[9], r[3]
     r[4], r[7] = r[7], r[4]
     return "".join(r)
-
-
-# Aliases for compatibility
-_bv2av_py = bv2av
-_av2bv_py = av2bv

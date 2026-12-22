@@ -47,7 +47,6 @@ __all__ = [
     "Api",
     "close_bili_client",
     "get_bili_client",
-    "get_curl_client",
     "request_settings",
     "get_bili_ticket",
     "refresh_bili_ticket",
@@ -302,11 +301,6 @@ async def close_bili_client(loop: asyncio.AbstractEventLoop | None = None) -> No
             _loop_anon_sf.pop(target_loop, None)
     if entry is not None and not _is_client_closed(entry.client):
         await entry.client.close()
-
-
-async def get_curl_client() -> AsyncSession:
-    """Alias: the impersonating client is now the only client (see above)."""
-    return await get_bili_client()
 
 
 # ---------------------------------------------------------------------------
@@ -635,7 +629,7 @@ class Api:
         self.headers = dict(headers or {})
         self.credential = credential if credential is not None else Credential()
         # curl=True routes through the shared Chrome-impersonating client
-        # (see get_curl_client). Callers then own their full ordered header
+        # (see get_bili_client). Callers then own their full ordered header
         # set, so the player-parity header injection below is skipped.
         self.curl = curl
         self.send_cookies = send_cookies
@@ -722,7 +716,7 @@ class Api:
                 json_content = request_data
                 request_data = None
 
-            client = await get_curl_client() if self.curl else await get_bili_client()
+            client = await get_bili_client()
             request_kwargs: dict[str, Any] = {
                 "method": self.method,
                 "url": request_url,
