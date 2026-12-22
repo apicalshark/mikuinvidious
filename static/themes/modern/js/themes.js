@@ -34,7 +34,9 @@ var searchbox = document.getElementById("searchbox");
 if (mobile_search_btn && search_container) {
   mobile_search_btn.addEventListener("click", function () {
     search_container.classList.toggle("hidden");
-    if (!search_container.classList.contains("hidden")) {
+    const isExpanded = !search_container.classList.contains("hidden");
+    mobile_search_btn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+    if (isExpanded) {
       searchbox.focus();
     }
   });
@@ -55,6 +57,7 @@ document.addEventListener("keydown", function (e) {
       !active.value.trim()
     ) {
       search_container.classList.add("hidden");
+      if (mobile_search_btn) mobile_search_btn.setAttribute("aria-expanded", "false");
     }
   }
 });
@@ -81,11 +84,18 @@ bindCookieToggle("toggle_lock_video", "lock_video");
 
 /** @param {THEME_DARK|THEME_LIGHT} theme */
 function setTheme(theme) {
-  const iconClass = theme === THEME_DARK ? "icon ion-ios-sunny" : "icon ion-ios-moon";
-  if (toggle_theme) toggle_theme.children[0].className = iconClass;
-  if (toggle_theme_mobile) toggle_theme_mobile.children[0].className = iconClass;
+  const isDark = theme === THEME_DARK;
+  const iconClass = isDark ? "icon ion-ios-sunny" : "icon ion-ios-moon";
+  if (toggle_theme) {
+    toggle_theme.children[0].className = iconClass;
+    toggle_theme.setAttribute("aria-pressed", isDark ? "true" : "false");
+  }
+  if (toggle_theme_mobile) {
+    toggle_theme_mobile.children[0].className = iconClass;
+    toggle_theme_mobile.setAttribute("aria-pressed", isDark ? "true" : "false");
+  }
 
-  if (theme === THEME_DARK) {
+  if (isDark) {
     document.documentElement.classList.add("dark");
     document.documentElement.classList.remove("light");
   } else {
@@ -93,7 +103,7 @@ function setTheme(theme) {
     document.documentElement.classList.add("light");
   }
   if (window.M3Theme) {
-    window.M3Theme.applyTokens(null, theme === THEME_DARK);
+    window.M3Theme.applyTokens(null, isDark);
   }
 }
 
@@ -572,7 +582,11 @@ document.querySelectorAll("[popover]").forEach((popover) => {
     if (e.newState === "open") updatePos();
   });
   popover.addEventListener("toggle", (e) => {
-    if (e.newState === "open") updatePos();
+    const isOpen = e.newState === "open";
+    document.querySelectorAll(`[popovertarget="${id}"]`).forEach((t) => {
+      t.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    });
+    if (isOpen) updatePos();
   });
 });
 

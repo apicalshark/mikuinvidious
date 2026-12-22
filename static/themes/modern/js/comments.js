@@ -46,6 +46,7 @@
           btn.className =
             "comment-expand-btn text-xs font-medium text-primary hover:underline cursor-pointer mt-0.5";
           btn.dataset.expanded = "0";
+          btn.setAttribute("aria-expanded", "false");
           btn.textContent = MSG_SHOW_MORE;
           el.insertAdjacentElement("afterend", btn);
         } else {
@@ -66,6 +67,7 @@
 
     function paintSubToggle(btn, slot, expanded) {
       btn.dataset.expanded = expanded ? "1" : "0";
+      btn.setAttribute("aria-expanded", expanded ? "true" : "false");
       const label = btn.querySelector("span");
       if (!label) return;
       if (expanded) {
@@ -284,6 +286,7 @@
     function paintSortButtons(activeMode) {
       document.querySelectorAll(".comment-sort-btn").forEach((btn) => {
         const isActive = String(btn.dataset.sort) === String(activeMode);
+        btn.setAttribute("aria-pressed", isActive ? "true" : "false");
         btn.classList.toggle("text-primary", isActive);
         btn.classList.toggle("font-bold", isActive);
         btn.classList.toggle("text-on-surface-variant", !isActive);
@@ -428,8 +431,10 @@
         const p = expandBtn.previousElementSibling;
         if (p && p.classList.contains("comment-text")) {
           const expanded = expandBtn.dataset.expanded === "1";
+          const nextExpanded = !expanded;
           p.classList.toggle("line-clamp-5", expanded);
-          expandBtn.dataset.expanded = expanded ? "0" : "1";
+          expandBtn.dataset.expanded = nextExpanded ? "1" : "0";
+          expandBtn.setAttribute("aria-expanded", nextExpanded ? "true" : "false");
           expandBtn.textContent = expanded ? MSG_SHOW_MORE : MSG_FOLD;
         }
         return;

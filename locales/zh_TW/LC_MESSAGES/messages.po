@@ -1,3 +1,4 @@
+
 msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
@@ -11,7 +12,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: python/miku/ui/i18n_strings.py:18
 msgid "Article does not exist or parse error"
@@ -1214,6 +1215,26 @@ msgstr "關閉（原文）"
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "向 Bilibili 請求影片標題、簡介與分集翻譯"
 
+#: templates/themes/modern/components/nyaa_part.html:6
+msgid "Nyaa resources"
+msgstr "Nyaa 資源"
+
+#: templates/themes/modern/components/nyaa_part.html:8
+msgid "Expanded search scope"
+msgstr "已擴大搜尋範圍"
+
+#: templates/themes/modern/components/nyaa_part.html:48
+msgid "Resources for episode "
+msgstr "第"
+
+#: templates/themes/modern/components/nyaa_part.html:50
+msgid "resources"
+msgstr "個資源"
+
+#: templates/themes/modern/components/nyaa_part.html:79
+msgid "No related resources found on Nyaa"
+msgstr "在 Nyaa 上找不到相關資源"
+
 #~ msgid "Personalization settings"
 #~ msgstr "個性化設置"
 
@@ -1339,3 +1360,4 @@ msgstr "向 Bilibili 請求影片標題、簡介與分集翻譯"
 
 #~ msgid "No related resources found on Nyaa"
 #~ msgstr "在 Nyaa 上找不到相關資源"
+
