@@ -172,11 +172,9 @@ _OVERSEAS_GLOBAL_DASH_CDNS = _OVERSEAS_DIRECT_DASH_CDNS
 _MAINLAND_DASH_CDNS = (
     "upos-sz-mirrorali.bilivideo.com",
     "upos-sz-mirrorcos.bilivideo.com",
-    "upos-sz-mirrorhw.bilivideo.com",
     "upos-sz-mirrorbos.bilivideo.com",
     "upos-sz-estgcos.bilivideo.com",
     "upos-sz-mirrorhwb.bilivideo.com",
-    "upos-sz-302kodo.bilivideo.com",
     "upos-tf-all-tx.bilivideo.com",
     "upos-tf-all-hw.bilivideo.com",
     "cn-sdjn-fx-01-01.bilivideo.com",

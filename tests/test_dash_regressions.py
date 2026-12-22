@@ -1874,17 +1874,24 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             dash_common._host_locked_os.clear()
 
     def test_default_dash_presets_exclude_broken_cf1ov_bstar_and_302kodo(self):
+        import miku.media.proxy as proxy
+
         broken = {
             "upos-sz-mirrorcf1ov.bilivideo.com",
             "upos-sz-mirroralibstar1.bilivideo.com",
             "upos-sz-mirrorcosbstar.bilivideo.com",
+            "upos-sz-mirrorhw.bilivideo.com",
+            "upos-sz-302kodo.bilivideo.com",
         }
-        for region in ("overseas_hk_tw", "overseas", "hk_tw", "auto"):
-            t1, t2 = dash_common._DASH_CDN_PRESETS[region]
+        for region, (t1, t2) in dash_common._DASH_CDN_PRESETS.items():
             for host in broken:
                 self.assertNotIn(host, t1, f"{host} should not be in tier1 for {region}")
                 self.assertNotIn(host, t2, f"{host} should not be in tier2 for {region}")
-        self.assertNotIn("upos-sz-302kodo.bilivideo.com", dash_common._DASH_CDN_PRESETS["auto"][0])
+        for redirect_host in ("upos-sz-mirrorhw.bilivideo.com", "upos-sz-302kodo.bilivideo.com"):
+            self.assertNotIn(redirect_host, dash_common._MAINLAND_DASH_CDNS)
+            self.assertNotIn(redirect_host, proxy._PROGRESSIVE_MIRROR_HOSTS)
+        self.assertEqual(dash_common._dash_host_pool("upos-sz-mirrorhw.bilivideo.com"), "hw-general")
+        self.assertEqual(dash_common._dash_host_pool("upos-sz-302kodo.bilivideo.com"), "qiniu-kodo")
 
 
 if __name__ == "__main__":
