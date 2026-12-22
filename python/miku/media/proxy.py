@@ -22,6 +22,7 @@ from miku import state as shared
 from miku.api.live import ScreenResolution
 from miku.core.dns_cache import (
     BILIBILI_AKAMAI_HOSTS,
+    is_allowed_url_host,
     is_safe_public_url,
     pinned_dns_context,
     resolve_safe_public_ips,
@@ -883,6 +884,10 @@ async def _run_singleflight_fetch(url: str, state: _LoopImageState) -> _ImageRes
             neg_expires_at=neg.neg_expires_at,
         )
 
+    ok, pinned_host, pinned_ips = await _resolve_safe_proxy_ips(url)
+    if not ok:
+        return _ImageResult(403, b"Forbidden", "text/plain; charset=utf-8")
+
     headers = get_common_headers(appconf["bili"]).copy()
     client = await Network.get_image_client()
     parsed = urlparse(url)
@@ -892,14 +897,15 @@ async def _run_singleflight_fetch(url: str, state: _LoopImageState) -> _ImageRes
     coordinator = state.coordinator
     coordinator.enter_primary()
     try:
-        result, should_retry = await _fetch_with_origin_guard(
-            client,
-            url,
-            url,
-            headers,
-            can_retry=bfs_eligible,
-            origin_locks=state.origin_locks,
-        )
+        with pinned_dns_context(pinned_host, pinned_ips):
+            result, should_retry = await _fetch_with_origin_guard(
+                client,
+                url,
+                url,
+                headers,
+                can_retry=bfs_eligible,
+                origin_locks=state.origin_locks,
+            )
     finally:
         coordinator.leave_primary()
 
@@ -955,8 +961,7 @@ def _verify_pic_request_url(req_path: str) -> str | None:
 
 
 async def _serve_verified_pic(url: str):
-    ok, pinned_host, pinned_ips = await _resolve_safe_proxy_ips(url)
-    if not ok:
+    if is_allowed_url_host(url, _ALLOWED_PROXY_DOMAINS) is None:
         return Response("Forbidden", status=403)
 
     # 1. Check local disk cache (fast path, bypasses semaphore and network)
@@ -973,8 +978,7 @@ async def _serve_verified_pic(url: str):
         return neg.to_response(x_cache_override="NEGATIVE-HIT")
 
     state = _get_loop_state()
-    with pinned_dns_context(pinned_host, pinned_ips):
-        result = await _pic_singleflight.do(url, lambda: _run_singleflight_fetch(url, state))
+    result = await _pic_singleflight.do(url, lambda: _run_singleflight_fetch(url, state))
     return result.to_response()
 
 
