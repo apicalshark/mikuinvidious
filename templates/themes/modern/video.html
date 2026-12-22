@@ -375,9 +375,11 @@
                             <div class="max-h-[60vh] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                                 {% for v in vset %}
                                     {% set part_href = ('/audio_list/' ~ vid ~ ':' ~ (v['page'] - 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (v['page'] - 1) ~ ('?listen=1' if is_audio else '')) %}
+                                    {% set is_curr_part = idx == (v['page'] - 1) %}
                                     <a href="{{ part_href }}"
-                                       {% if idx == (v['page'] - 1) %}aria-current="true"{% endif %}
-                                       class="flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if idx == (v['page']-1) else '' }}">
+                                       data-playlist-item
+                                       {% if is_curr_part %}aria-current="page"{% endif %}
+                                       class="flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if is_curr_part else '' }}">
                                         {% if v["first_frame"] %}
                                             <div class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
                                                 <img loading="lazy"
@@ -431,7 +433,8 @@
                                         {% for ep in sec['episodes'] %}
                                             {% set is_curr = ep['bvid'] == vid %}
                                             <a href="/video/{{ ep['bvid'] }}{{ '?listen=1' if is_audio else '' }}"
-                                               {% if is_curr %}aria-current="true"{% endif %}
+                                               data-playlist-item
+                                               {% if is_curr %}aria-current="page"{% endif %}
                                                class="flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if is_curr else '' }}">
                                                 {% if ep["pic"] %}
                                                     <div class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
