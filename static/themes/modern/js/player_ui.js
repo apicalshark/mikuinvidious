@@ -13,6 +13,7 @@
   const MUTED_STORAGE_KEY = "miku_player_muted";
   const SPEED_STORAGE_KEY = "miku_player_speed";
   const THEATER_STORAGE_KEY = "miku_player_theater";
+  const THEATER_MEDIA_QUERY = "(min-width: 1024px)";
   const TIME_REMAINING_STORAGE_KEY = "miku_player_time_remaining";
   const DANMAKU_SIZE_STORAGE_KEY = "miku_danmaku_size";
   const CAPTION_LANG_STORAGE_KEY = "miku_player_caption_lang";
@@ -1416,37 +1417,71 @@
       }
     }
 
+    const theaterMql =
+      typeof window.matchMedia === "function" ? window.matchMedia(THEATER_MEDIA_QUERY) : null;
+    let desiredTheater = !isAudio && storageGet(THEATER_STORAGE_KEY) === "1";
+
+    function isTheaterViewport() {
+      if (theaterMql) return theaterMql.matches;
+      return typeof window.innerWidth === "number" ? window.innerWidth >= 1024 : true;
+    }
+
     function setTheater(enabled, persist) {
       const layout = document.getElementById("video-layout");
-      if (!layout) return;
-      if (enabled && document.pictureInPictureElement === video) {
+      if (!layout || isAudio) return;
+      const allowed = isTheaterViewport();
+      if (persist && !allowed) return;
+      const active = Boolean(enabled && allowed);
+      const prevActive = layout.getAttribute("data-theater") === "true";
+      if (active && document.pictureInPictureElement === video) {
         document.exitPictureInPicture().catch(() => {});
       }
-      if (enabled) {
+      if (active) {
         layout.setAttribute("data-theater", "true");
       } else {
         layout.removeAttribute("data-theater");
       }
       if (theaterBtn) {
-        theaterBtn.setAttribute("aria-pressed", enabled ? "true" : "false");
-        setBtnLabel(theaterBtn, t("Theater mode"));
+        theaterBtn.setAttribute("aria-pressed", active ? "true" : "false");
+        setBtnLabel(theaterBtn, active ? t("Exit theater mode") : t("Theater mode"));
       }
-      if (iconTheaterEnter) iconTheaterEnter.classList.toggle("hidden", enabled);
-      if (iconTheaterExit) iconTheaterExit.classList.toggle("hidden", !enabled);
-      if (persist) storageSet(THEATER_STORAGE_KEY, enabled ? "1" : "0");
-      if (window.dm && typeof window.dm.resize === "function") {
+      if (iconTheaterEnter) iconTheaterEnter.classList.toggle("hidden", active);
+      if (iconTheaterExit) iconTheaterExit.classList.toggle("hidden", !active);
+      if (persist) {
+        desiredTheater = active;
+        storageSet(THEATER_STORAGE_KEY, active ? "1" : "0");
+      }
+      if (prevActive !== active && window.dm && typeof window.dm.resize === "function") {
         setTimeout(() => window.dm && window.dm.resize(), 120);
       }
     }
 
     function toggleTheater() {
+      if (isAudio || !isTheaterViewport()) return;
       const layout = document.getElementById("video-layout");
-      const current = Boolean(layout && layout.getAttribute("data-theater") === "true");
+      if (!layout) return;
+      const current = layout.getAttribute("data-theater") === "true";
       setTheater(!current, true);
     }
 
-    if (!isAudio && storageGet(THEATER_STORAGE_KEY) === "1") {
-      setTheater(true, false);
+    function syncTheaterViewport() {
+      if (isAudio) return;
+      const stored = storageGet(THEATER_STORAGE_KEY);
+      if (stored === "1") desiredTheater = true;
+      else if (stored === "0") desiredTheater = false;
+      setTheater(desiredTheater && isTheaterViewport(), false);
+    }
+
+    syncTheaterViewport();
+    if (theaterMql) {
+      if (typeof theaterMql.addEventListener === "function") {
+        theaterMql.addEventListener("change", syncTheaterViewport, { signal });
+      } else if (typeof theaterMql.addListener === "function") {
+        theaterMql.addListener(syncTheaterViewport);
+        signal.addEventListener("abort", () => theaterMql.removeListener(syncTheaterViewport), {
+          once: true,
+        });
+      }
     }
 
     if (playBtn) {
@@ -2110,7 +2145,7 @@
           e.preventDefault();
           toggleFullscreen();
         } else if ((key === "t" || key === "T") && !isAudio) {
-          if (!document.getElementById("video-layout")) return;
+          if (!document.getElementById("video-layout") || !isTheaterViewport()) return;
           e.preventDefault();
           toggleTheater();
         } else if ((key === "i" || key === "I") && !isAudio) {

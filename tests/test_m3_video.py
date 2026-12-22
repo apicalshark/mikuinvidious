@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import os
+import shutil
+import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -16,6 +19,8 @@ from jinja2 import Environment, FileSystemLoader
 
 ROOT = Path(__file__).resolve().parent.parent
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
+PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
+PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 
 
 class TestM3Video(unittest.TestCase):
@@ -266,6 +271,277 @@ class TestM3Video(unittest.TestCase):
         self.assertIn('<video id="player"', rendered_prog)
         self.assertIn('id="miku-player"', rendered_prog)
         self.assertIn('src="/proxy/video/au999_0_0"', rendered_prog)
+
+
+    def test_video_template_decouples_theater_stage_and_aligns_button_breakpoint(self):
+        from lxml import html as lxml_html
+
+        template = self.env.get_template("themes/modern/video.html")
+        rendered = template.render(
+            vid="BV1test",
+            vinfo={
+                "bvid": "BV1test",
+                "title": "Stage Test",
+                "pic": "http://example.com/pic.jpg",
+                "desc": "Desc",
+                "pubdate": 1600000000,
+                "tid": 1,
+                "tname": "Music",
+                "stat": {"view": 100, "like": 10, "coin": 5, "favorite": 3, "share": 1},
+                "owner": {"mid": 123, "name": "Creator", "face": "http://example.com/f.jpg"},
+            },
+            vset=[{"page": 1, "part": "P1"}],
+            idx=0,
+            is_live=False,
+            is_audio=False,
+            is_progressive_audio=False,
+            vtags=[],
+            vrelated=[],
+            supported_src=[{"quality": 80, "new_description": "1080P", "ext": ".mp4"}],
+            ato=False,
+            site_allow_download=False,
+            csrf_token="tok",
+            asset_version="1",
+            i18n_catalog={},
+            locale="en",
+            csp_nonce="nonce",
+            vcomments={"page": {"count": 0}, "replies": []},
+        )
+        doc = lxml_html.fromstring(rendered)
+        layout = doc.get_element_by_id("video-layout")
+        direct_child_ids = [child.get("id") for child in layout if isinstance(child.tag, str)]
+        self.assertEqual(direct_child_ids, ["video-stage", "video-details-col", "video-sidebar-col"])
+
+        theater_btns = doc.xpath("//button[@data-theater-btn]")
+        self.assertEqual(len(theater_btns), 1)
+        btn_classes = theater_btns[0].get("class", "").split()
+        self.assertIn("hidden", btn_classes)
+        self.assertIn("lg:inline-flex", btn_classes)
+        self.assertNotIn("@max-md:hidden", btn_classes)
+
+        css = PLAYER_CSS.read_text(encoding="utf-8")
+        self.assertIn("#video-layout[data-theater=\"true\"] > #video-stage", css)
+        self.assertIn("#video-layout[data-theater=\"true\"] > #video-details-col", css)
+        self.assertIn("#video-layout[data-theater=\"true\"] > #video-sidebar-col", css)
+
+    def test_player_ui_theater_breakpoint_and_resize_sync(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        script = """
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[1], "utf8");
+
+function makeClassList(initial = []) {
+  const set = new Set(initial);
+  return {
+    add: (...c) => c.forEach((x) => set.add(x)),
+    remove: (...c) => c.forEach((x) => set.delete(x)),
+    toggle: (c, force) => {
+      if (force === undefined) {
+        if (set.has(c)) { set.delete(c); return false; }
+        set.add(c); return true;
+      }
+      if (force) set.add(c); else set.delete(c);
+      return Boolean(force);
+    },
+    contains: (c) => set.has(c),
+  };
+}
+
+class Element {}
+globalThis.Element = Element;
+
+function makeEl(tag, attrs = {}) {
+  const listeners = new Map();
+  const attrMap = new Map(Object.entries(attrs));
+  return Object.assign(new Element(), {
+    tagName: tag.toUpperCase(),
+    classList: makeClassList(),
+    style: {},
+    dataset: {},
+    setAttribute(k, v) { attrMap.set(k, String(v)); },
+    getAttribute(k) { return attrMap.has(k) ? attrMap.get(k) : null; },
+    removeAttribute(k) { attrMap.delete(k); },
+    hasAttribute(k) { return attrMap.has(k); },
+    addEventListener(type, fn, opts) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+      if (opts && opts.signal) {
+        opts.signal.addEventListener("abort", () => listeners.get(type).delete(fn), { once: true });
+      }
+    },
+    dispatchEvent(evt) {
+      const set = listeners.get(evt.type);
+      if (set) {
+        for (const fn of [...set]) fn(evt);
+      }
+    },
+    contains(el) { return el === this; },
+    matches() { return false; },
+    closest() { return null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    focus() {},
+  });
+}
+
+const storage = new Map();
+const localStorage = {
+  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+  setItem: (k, v) => { storage.set(k, String(v)); },
+  removeItem: (k) => { storage.delete(k); },
+};
+
+const mqlListeners = new Set();
+const theaterMql = {
+  matches: true,
+  addEventListener(type, fn, opts) {
+    if (type !== "change") return;
+    mqlListeners.add(fn);
+    if (opts && opts.signal) {
+      opts.signal.addEventListener("abort", () => mqlListeners.delete(fn), { once: true });
+    }
+  },
+  setMatches(next) {
+    this.matches = next;
+    for (const fn of [...mqlListeners]) fn({ matches: next });
+  },
+};
+
+const docListeners = new Map();
+const layout = makeEl("div", { id: "video-layout" });
+const theaterBtn = makeEl("button", { "aria-pressed": "false" });
+const iconEnter = makeEl("svg");
+const iconExit = makeEl("svg");
+iconExit.classList.add("hidden");
+
+const root = makeEl("div", { id: "miku-player" });
+root.querySelector = (sel) => {
+  if (sel === "[data-theater-btn]") return theaterBtn;
+  if (sel === "[data-icon-theater-enter]") return iconEnter;
+  if (sel === "[data-icon-theater-exit]") return iconExit;
+  return null;
+};
+
+const video = makeEl("video", { id: "player" });
+video.paused = true;
+video.ended = false;
+video.muted = false;
+video.volume = 1;
+video.duration = 100;
+video.currentTime = 0;
+video.buffered = { length: 0 };
+video.readyState = 4;
+
+let dmResizeCalls = 0;
+const timers = [];
+
+globalThis.localStorage = localStorage;
+globalThis.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+globalThis.clearTimeout = () => {};
+globalThis.document = {
+  getElementById: (id) => (id === "video-layout" ? layout : null),
+  querySelectorAll: () => [],
+  addEventListener(type, fn, opts) {
+    if (!docListeners.has(type)) docListeners.set(type, new Set());
+    docListeners.get(type).add(fn);
+    if (opts && opts.signal) {
+      opts.signal.addEventListener("abort", () => docListeners.get(type).delete(fn), { once: true });
+    }
+  },
+  fullscreenElement: null,
+  pictureInPictureElement: null,
+  pictureInPictureEnabled: false,
+};
+globalThis.window = {
+  is_live: false,
+  is_audio: false,
+  matchMedia: (q) => (q === "(min-width: 1024px)" ? theaterMql : { matches: false }),
+  dm: { resize: () => { dmResizeCalls += 1; } },
+  addEventListener() {},
+  removeEventListener() {},
+  innerWidth: 1280,
+};
+globalThis.I18n = { t: (s) => s };
+
+const flushTimers = () => {
+  while (timers.length) timers.shift()();
+};
+
+const pressKey = (key) => {
+  let prevented = false;
+  const evt = {
+    key,
+    target: root,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    preventDefault() { prevented = true; },
+  };
+  for (const fn of [...(docListeners.get("keydown") || [])]) fn(evt);
+  return prevented;
+};
+
+eval(src);
+window.MikuPlayerUI.mount(root, video, { isLive: false, isAudio: false });
+flushTimers();
+dmResizeCalls = 0;
+
+if (layout.getAttribute("data-theater") !== null) {
+  throw new Error("Expected theater off initially");
+}
+
+// 1. Desktop (>= 1024px): pressing T enables theater mode and persists preference
+if (!pressKey("t")) throw new Error("Expected T shortcut to call preventDefault on desktop");
+flushTimers();
+if (layout.getAttribute("data-theater") !== "true") throw new Error("Expected data-theater=true");
+if (theaterBtn.getAttribute("aria-pressed") !== "true") throw new Error("Expected aria-pressed=true");
+if (localStorage.getItem("miku_player_theater") !== "1") throw new Error("Expected miku_player_theater=1");
+if (dmResizeCalls !== 1) throw new Error("Expected dm.resize once, got " + dmResizeCalls);
+
+// 2. Resize 1280 -> 800: clears data-theater, preserves preference, resizes danmaku
+window.innerWidth = 800;
+theaterMql.setMatches(false);
+flushTimers();
+if (layout.getAttribute("data-theater") !== null) throw new Error("Expected data-theater cleared below 1024px");
+if (theaterBtn.getAttribute("aria-pressed") !== "false") throw new Error("Expected aria-pressed=false below 1024px");
+if (localStorage.getItem("miku_player_theater") !== "1") throw new Error("Expected preference preserved below 1024px");
+if (dmResizeCalls !== 2) throw new Error("Expected dm.resize on collapse, got " + dmResizeCalls);
+
+// 3. Narrow viewport (< 1024px): pressing T and clicking button do not mutate DOM or storage
+if (pressKey("T")) throw new Error("Expected T shortcut ignored below 1024px");
+theaterBtn.dispatchEvent({ type: "click", stopPropagation() {} });
+if (layout.getAttribute("data-theater") !== null) throw new Error("Expected data-theater still null below 1024px");
+if (localStorage.getItem("miku_player_theater") !== "1") throw new Error("Expected preference untouched below 1024px");
+
+// 4. Resize 800 -> 1280: restores theater mode and resizes danmaku
+window.innerWidth = 1280;
+theaterMql.setMatches(true);
+flushTimers();
+if (layout.getAttribute("data-theater") !== "true") throw new Error("Expected data-theater restored at 1280px");
+if (theaterBtn.getAttribute("aria-pressed") !== "true") throw new Error("Expected aria-pressed restored at 1280px");
+if (dmResizeCalls !== 3) throw new Error("Expected dm.resize on restore, got " + dmResizeCalls);
+
+// 5. Audio mode stays excluded even at >= 1024px with saved preference
+layout.removeAttribute("data-theater");
+window.is_audio = true;
+window.MikuPlayerUI.mount(root, video, { isLive: false, isAudio: true });
+if (layout.getAttribute("data-theater") !== null) throw new Error("Expected audio mode excluded from theater");
+if (pressKey("t")) throw new Error("Expected T ignored in audio mode");
+"""
+        proc = subprocess.run(
+            [node_bin, "-e", script, str(PLAYER_UI_JS)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"Node theater test failed:\n{proc.stderr}\n{proc.stdout}")
 
 
 class TestAudioAndListenViews(unittest.IsolatedAsyncioTestCase):

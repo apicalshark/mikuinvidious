@@ -76,11 +76,32 @@ audio#player {
 }
 
 @media (min-width: 1024px) {
-  #video-layout[data-theater="true"] > div:first-child {
-    grid-column: 1 / -1;
+  #video-layout {
+    grid-template-rows: auto 1fr;
   }
-  #video-layout[data-theater="true"] > div:last-child {
+  #video-layout > #video-stage {
+    grid-column: 1 / 4;
+    grid-row: 1;
+  }
+  #video-layout > #video-details-col {
+    grid-column: 1 / 4;
+    grid-row: 2;
+  }
+  #video-layout > #video-sidebar-col {
+    grid-column: 4 / 5;
+    grid-row: 1 / span 2;
+  }
+  #video-layout[data-theater="true"] > #video-stage {
     grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  #video-layout[data-theater="true"] > #video-details-col {
+    grid-column: 1 / 4;
+    grid-row: 2;
+  }
+  #video-layout[data-theater="true"] > #video-sidebar-col {
+    grid-column: 4 / 5;
+    grid-row: 2;
   }
   #video-layout[data-theater="true"] #player-wrapper {
     max-height: 85vh;
