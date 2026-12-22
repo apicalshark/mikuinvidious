@@ -117,9 +117,6 @@ class SimpleCache:
         self._redis = redis_client
         self._singleflight: Singleflight[Any] = Singleflight()
 
-    def set_redis(self, redis_client) -> None:
-        self._redis = redis_client
-
     @property
     def redis(self):
         if self._redis is not None:

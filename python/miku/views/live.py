@@ -393,19 +393,6 @@ def _live_fetchable_qualities(qn_list, default_qn):
     return [d for d in qn_list if d.get("qn") == default_qn] or qn_list[:1]
 
 
-def _assemble_flv(codec):
-    """host + base_url + extra, AVC preferred (PipePipe pickLiveFlvUrl)."""
-    try:
-        base = codec.get("base_url") or ""
-        infos = codec.get("url_info") or []
-        if not base or not infos:
-            return ""
-        m = infos[0] or {}
-        return f"{m.get('host', '')}{base}{m.get('extra', '')}"
-    except Exception:
-        return ""
-
-
 def _assemble_codec_urls(codec) -> list[str]:
     urls: list[str] = []
     if not isinstance(codec, dict):
@@ -483,34 +470,6 @@ def _extract_live_candidates(play_data, *, cdn_route: str | None = None) -> tupl
     flv_cands = expand_live_url_candidates(flv_avc or flv_hevc, preferred_route=route)
     hls_cands = expand_live_url_candidates(hls_raw, preferred_route=route)
     return flv_cands, hls_cands
-
-
-def _extract_live_urls(play_data):
-    """Return (flv_url, hls_master_url) from a v2 getRoomPlayInfo payload."""
-    flv, flv_hevc, hls_master = None, None, None
-    for s in _extract_streams(play_data):
-        pname = s.get("protocol_name", "")
-        for f in s.get("format", []) or []:
-            fname = f.get("format_name", "")
-            if pname == "http_hls" and fname == "fmp4" and not hls_master:
-                mu = f.get("master_url") or ""
-                if mu:
-                    hls_master = mu
-            if pname == "http_stream" and fname == "flv":
-                for c in f.get("codec", []) or []:
-                    full = c.get("url") or _assemble_flv(c) or c.get("base_url") or ""
-                    if not full:
-                        continue
-                    if c.get("codec_name") == "avc":
-                        flv = full
-                        break
-                    if not flv_hevc:
-                        flv_hevc = full
-                if flv:
-                    break
-        if flv and hls_master:
-            break
-    return flv or flv_hevc, hls_master
 
 
 _live_room_sf: SingleflightGroup[dict] = SingleflightGroup(cancel_on_empty=False)

@@ -218,7 +218,6 @@ _AUTO_TIER1_DASH_CDNS = (
 
 _AUTO_TIER1_SET = frozenset(_AUTO_TIER1_DASH_CDNS)
 _TIER2_DASH_CDNS = _MAINLAND_DASH_CDNS
-_TIER2_DASH_CDN_SET = frozenset(_TIER2_DASH_CDNS)
 
 _DASH_HOST_POOLS: dict[str, str] = {
     "upos-sz-mirroraliov.bilivideo.com": "ali-ov",
@@ -657,7 +656,6 @@ async def _extract_ep_id(vi) -> str | None:
 
 
 _FREE_DOWNLOAD_MAX_QN = 80
-_DOWNLOAD_TOO_LARGE = -2
 
 # Fallback per-track download size cap (MB) when the hoster did not configure one.
 _DEFAULT_MAX_DOWNLOAD_MB = 1024
@@ -674,21 +672,6 @@ def _max_download_size_mb() -> int:
 def _max_download_track_bytes() -> int:
     """Hoster-configured per-track download cap in bytes."""
     return _max_download_size_mb() * 1024 * 1024
-
-
-def _download_size_status(headers: dict) -> int:
-    content_length = headers.get("content-length")
-    if content_length is None:
-        return 0
-    try:
-        parsed_content_length = int(content_length)
-    except ValueError:
-        return -1
-    if parsed_content_length < 0:
-        return -1
-    if parsed_content_length > _max_download_track_bytes():
-        return _DOWNLOAD_TOO_LARGE
-    return 0
 
 
 # Sentinel returned by _download_track_to_file when a job cancel was observed.
@@ -999,11 +982,6 @@ def _note_mirror_bad(host: str | None, *, cooldown: float | None = None):
                 _mirror_throughput_ts.pop(h, None)
 
 
-def _mirror_last_fail(host: str) -> float:
-    entry = _mirror_health.get(host)
-    return entry[2] if entry is not None else 0.0
-
-
 def _mirror_cooldown_until(host: str) -> float:
     entry = _mirror_health.get(host)
     return entry[1] if entry is not None else 0.0
@@ -1028,11 +1006,6 @@ def _mirror_is_sick(host: str | None) -> bool:
     if entry is None or entry[0] <= 0:
         return False
     return time.monotonic() < entry[1]
-
-
-def _mirror_ewma_bps(host: str) -> float:
-    entry = _mirror_health.get(host)
-    return float(entry[3]) if entry is not None else 0.0
 
 
 def _mirror_expected_ms(host: str, *, now: float | None = None) -> float:

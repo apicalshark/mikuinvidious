@@ -89,20 +89,6 @@ def danmaku_xml_fallback(xml_text):
     return results
 
 
-def danmaku_xml_conv(domtree):
-    results = []
-    for d in domtree.getElementsByTagName("d"):
-        res = danmaku_elem_conv(d)
-        if res:
-            results.append(res)
-    return results
-
-
-def danmaku_elem_conv(d):
-    text = d.firstChild.data if d.firstChild and d.firstChild.data else None
-    return _danmaku_entry(d.getAttribute("p"), text)
-
-
 def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
     val = 0
     shift = 0
