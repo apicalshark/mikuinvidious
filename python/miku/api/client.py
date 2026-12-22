@@ -20,6 +20,7 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 from weakref import WeakKeyDictionary
 
 from curl_cffi.requests import AsyncSession
+from curl_cffi.requests import exceptions as curl_exceptions
 
 from miku.api.wbi import _WBI_FALLBACK_TTL, OE, encode_wbi_query
 from miku.api.wbi import enc_wbi as _enc_wbi
@@ -561,6 +562,11 @@ async def _get_anonymous_cookies() -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
+_TRANSIENT_TRANSPORT_ERRORS = (curl_exceptions.Timeout, curl_exceptions.ConnectionError)
+_DEFAULT_GET_RETRIES = 1
+_TRANSIENT_RETRY_BACKOFF = 0.15
+
+
 class Api:
     """
     Represents a single Bilibili API request. Supports both the chained
@@ -591,6 +597,7 @@ class Api:
         curl=False,
         send_cookies: bool = True,
         timeout: float | tuple[float, float] | None = None,
+        retries: int = _DEFAULT_GET_RETRIES,
         **kwargs,
     ):
         self.url = url
@@ -613,6 +620,7 @@ class Api:
         self.curl = curl
         self.send_cookies = send_cookies
         self.timeout = timeout
+        self.retries = max(0, int(retries))
 
     def update_data(self, **kwargs) -> Api:
         self.data = kwargs
@@ -650,6 +658,7 @@ class Api:
 
         # Wbi signing (with -403 retry)
         wbi_retries = 3
+        transport_retries_left = self.retries if self.method == "GET" else 0
         for attempt in range(wbi_retries):
             if self.wbi:
                 assert parsed_url is not None
@@ -710,7 +719,15 @@ class Api:
                 request_kwargs["quote"] = False
             if self.timeout is not None:
                 request_kwargs["timeout"] = self.timeout
-            resp = await client.request(**request_kwargs)
+            while True:
+                try:
+                    resp = await client.request(**request_kwargs)
+                    break
+                except _TRANSIENT_TRANSPORT_ERRORS:
+                    if transport_retries_left <= 0:
+                        raise
+                    transport_retries_left -= 1
+                    await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF)
 
             if not byte:
                 try:
