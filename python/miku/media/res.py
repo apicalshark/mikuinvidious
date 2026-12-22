@@ -9,7 +9,12 @@ from quart import Response, jsonify, request
 from miku import state as shared
 from miku.api import video
 from miku.core.bili_locale import get_request_bili_locale
-from miku.core.dns_cache import is_safe_public_url
+from miku.core.dns_cache import (
+    BILIBILI_AKAMAI_HOSTS,
+    is_safe_public_url,
+    pinned_dns_context,
+    resolve_safe_public_ips,
+)
 from miku.core.fingerprints import FIXED_CHROME_UA
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
@@ -36,7 +41,7 @@ _ALLOWED_SUBTITLE_SUFFIXES = (
     ".bilibili.com",
     ".biliapi.net",
     ".acgvideo.com",
-    ".akamaized.net",
+    *BILIBILI_AKAMAI_HOSTS,
 )
 
 
@@ -54,6 +59,23 @@ async def _is_safe_subtitle_url(url: str) -> bool:
         allowed_schemes=frozenset({"https"}),
         use_dns_cache=False,
     )
+
+
+_DEFAULT_IS_SAFE_SUBTITLE_URL = _is_safe_subtitle_url
+
+
+async def _resolve_safe_subtitle_ips(url: str) -> tuple[bool, str | None, tuple[str, ...] | None]:
+    if _is_safe_subtitle_url is _DEFAULT_IS_SAFE_SUBTITLE_URL:
+        resolved = await resolve_safe_public_ips(
+            url,
+            _ALLOWED_SUBTITLE_SUFFIXES,
+            allowed_schemes=frozenset({"https"}),
+            use_dns_cache=False,
+        )
+        if resolved is None:
+            return False, None, None
+        return True, resolved[0], resolved[1]
+    return bool(await _is_safe_subtitle_url(url)), None, None
 
 
 DANMAKU_CACHE_TTL = 900
@@ -408,19 +430,21 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
                 return 404, ""
             if bcc_url.startswith("//"):
                 bcc_url = "https:" + bcc_url
-            if not await _is_safe_subtitle_url(bcc_url):
+            ok, pinned_host, pinned_ips = await _resolve_safe_subtitle_ips(bcc_url)
+            if not ok:
                 return 404, ""
 
             client = await shared.Network.get_async_client()
-            resp = await client.get(
-                bcc_url,
-                headers={
-                    "Referer": "https://www.bilibili.com",
-                    "User-Agent": FIXED_CHROME_UA,
-                },
-                timeout=15.0,
-                follow_redirects=False,
-            )
+            with pinned_dns_context(pinned_host, pinned_ips):
+                resp = await client.get(
+                    bcc_url,
+                    headers={
+                        "Referer": "https://www.bilibili.com",
+                        "User-Agent": FIXED_CHROME_UA,
+                    },
+                    timeout=15.0,
+                    follow_redirects=False,
+                )
             if resp.status_code in (404, 410):
                 if _is_html_block_response(resp):
                     return 502, ""

@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import contextlib
+import ipaddress
 import ssl
 from urllib.parse import urlparse
+
+from miku.core.dns_cache import format_host_literal, get_pinned_ips
 
 # One shared client TLS context. ``ssl.create_default_context()`` reloads and
 # parses the system CA bundle on every call (measured 3.9 ms), and a fresh
@@ -58,8 +62,17 @@ async def _socks5_handshake(writer, reader, target_host, target_port, timeout):
         if resp[1] != 0:
             raise CdnConnectError(f"SOCKS5: auth method {resp[1]} required")
 
-        target_bytes = target_host.encode("idna")
-        msg = b"\x05\x01\x00\x03" + bytes([len(target_bytes)]) + target_bytes + target_port.to_bytes(2, "big")
+        try:
+            ip_obj = ipaddress.ip_address(target_host)
+        except ValueError:
+            target_bytes = target_host.encode("idna")
+            addr_payload = b"\x03" + bytes([len(target_bytes)]) + target_bytes
+        else:
+            if isinstance(ip_obj, ipaddress.IPv4Address):
+                addr_payload = b"\x01" + ip_obj.packed
+            else:
+                addr_payload = b"\x04" + ip_obj.packed
+        msg = b"\x05\x01\x00" + addr_payload + target_port.to_bytes(2, "big")
         writer.write(msg)
         await writer.drain()
         resp = await reader.readexactly(4)
@@ -97,9 +110,10 @@ async def _http_connect_tunnel(writer, reader, target_host, target_port, timeout
     if not target_host:
         raise CdnProtocolError("Empty HTTP CONNECT target host")
     _validate_http_field(str(target_host), allow_space=False, allow_colon=True, label="tunnel target")
+    connect_host = format_host_literal(str(target_host))
     req = (
-        f"CONNECT {target_host}:{target_port} HTTP/1.1\r\n"
-        f"Host: {target_host}:{target_port}\r\n"
+        f"CONNECT {connect_host}:{target_port} HTTP/1.1\r\n"
+        f"Host: {connect_host}:{target_port}\r\n"
         f"Connection: close\r\n"
         f"\r\n"
     ).encode()
@@ -142,6 +156,7 @@ class CdnConnection:
         read_chunk_size: int = 64 * 1024,  # DO NOT CHANGE
         connect_timeout: float = 15.0,
         read_timeout: float | None = None,
+        pinned_ips: tuple[str, ...] | list[str] | None = None,
     ):
         self._url = url
         self._headers = headers or {}
@@ -150,34 +165,67 @@ class CdnConnection:
         self._connect_timeout = connect_timeout
         self._read_timeout = read_timeout
         self._host, self._port, self._path, self._use_tls = _parse_cdn_url(url)
+        if pinned_ips is not None:
+            self._pinned_ips: tuple[str, ...] | None = tuple(pinned_ips)
+        else:
+            self._pinned_ips = get_pinned_ips(self._host)
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._connected = False
         self._response = CdnResponse()
 
+    async def _discard_partial_writer(self) -> None:
+        if self._writer is not None:
+            writer = self._writer
+            self._writer = None
+            self._reader = None
+            with contextlib.suppress(Exception):
+                writer.close()
+                await writer.wait_closed()
+
     async def connect(self):
+        if self._pinned_ips is not None:
+            if not self._pinned_ips:
+                raise CdnConnectError("No pinned IP addresses available")
+            targets = list(self._pinned_ips)
+        else:
+            targets = [self._host]
+        last_exc: Exception | None = None
+
         async with asyncio.timeout(self._connect_timeout):
-            if self._proxy_url:
-                proxy_scheme, proxy_host, proxy_port = _parse_proxy_url(self._proxy_url)
-                self._reader, self._writer = await asyncio.open_connection(proxy_host, proxy_port)
-                if proxy_scheme.startswith("socks"):
-                    await _socks5_handshake(self._writer, self._reader, self._host, self._port, self._connect_timeout)
-                elif proxy_scheme == "http":
-                    await _http_connect_tunnel(
-                        self._writer, self._reader, self._host, self._port, self._connect_timeout
-                    )
-                else:
-                    raise CdnConnectError(f"Unsupported proxy scheme: {proxy_scheme}")
+            for target in targets:
+                try:
+                    if self._proxy_url:
+                        proxy_scheme, proxy_host, proxy_port = _parse_proxy_url(self._proxy_url)
+                        self._reader, self._writer = await asyncio.open_connection(proxy_host, proxy_port)
+                        if proxy_scheme.startswith("socks"):
+                            await _socks5_handshake(
+                                self._writer, self._reader, target, self._port, self._connect_timeout
+                            )
+                        elif proxy_scheme == "http":
+                            await _http_connect_tunnel(
+                                self._writer, self._reader, target, self._port, self._connect_timeout
+                            )
+                        else:
+                            raise CdnConnectError(f"Unsupported proxy scheme: {proxy_scheme}")
 
-                if self._use_tls:
-                    await self._writer.start_tls(_TLS_CONTEXT, server_hostname=self._host)
-            else:
-                ctx = _TLS_CONTEXT if self._use_tls else None
-                self._reader, self._writer = await asyncio.open_connection(
-                    self._host, self._port, ssl=ctx, server_hostname=self._host if ctx else None
-                )
+                        if self._use_tls:
+                            await self._writer.start_tls(_TLS_CONTEXT, server_hostname=self._host)
+                    else:
+                        ctx = _TLS_CONTEXT if self._use_tls else None
+                        self._reader, self._writer = await asyncio.open_connection(
+                            target, self._port, ssl=ctx, server_hostname=self._host if ctx else None
+                        )
+                    self._connected = True
+                    return
+                except BaseException as exc:
+                    await self._discard_partial_writer()
+                    if not isinstance(exc, Exception):
+                        raise
+                    last_exc = exc
 
-        self._connected = True
+        assert last_exc is not None
+        raise last_exc
 
     async def send_request(self):
         if not self._connected:
