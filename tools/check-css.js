@@ -20,7 +20,9 @@ function resolveTailwindCommand() {
         return { cmd: process.execPath, args: [cliEntry] };
       }
     }
-  } catch {}
+  } catch {
+    return { cmd: "tailwindcss", args: [] };
+  }
   return { cmd: "tailwindcss", args: [] };
 }
 
