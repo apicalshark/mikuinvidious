@@ -24,6 +24,7 @@ from miku.media.extra import (
     article_to_any,
     article_to_html,
     get_article_info,
+    get_pandoc_format_meta,
     merge_article_viewinfo,
     merge_opus_modules_info,
     opus_detail_to_arinfo,
@@ -946,7 +947,27 @@ async def read_view(cid):
     if "redirect_opus_id" in outcome:
         return redirect(url_for("opus_view", cid=outcome["redirect_opus_id"]))
     if "export_text" in outcome:
-        return await article_to_any(outcome["export_text"], want_format)
+        try:
+            exported = await article_to_any(outcome["export_text"], want_format)
+        except ValueError:
+            return await render_template_with_theme(
+                "error.html",
+                status="Invalid format",
+                desc="Unsupported export format",
+                suggest=None,
+            ), 400
+        if not exported:
+            return await render_template_with_theme(
+                "error.html",
+                status="Server error",
+                desc="Failed to export article",
+                suggest=None,
+            ), 502
+        content_type, ext, _is_binary = get_pandoc_format_meta(want_format)
+        response = Response(exported, content_type=content_type)
+        response.headers["Content-Disposition"] = f'attachment; filename="article-{cvid}.{ext}"'
+        response.headers["Content-Security-Policy"] = "sandbox"
+        return response
     if "error_status" in outcome:
         err_status = outcome["error_status"]
         if outcome.get("parse_error"):
