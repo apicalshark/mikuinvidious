@@ -76,7 +76,7 @@
           ? parsed.position
           : DEFAULT_CAPTION_STYLE.position,
       };
-    } catch (e) {
+    } catch {
       return { ...DEFAULT_CAPTION_STYLE };
     }
   }
@@ -226,9 +226,7 @@
       : "normal";
     const rawTypes = obj.types && typeof obj.types === "object" ? obj.types : {};
     const scrollEnabled =
-      rawTypes.scrolling !== undefined
-        ? rawTypes.scrolling !== false
-        : rawTypes.scroll !== false;
+      rawTypes.scrolling !== undefined ? rawTypes.scrolling !== false : rawTypes.scroll !== false;
     const normalizedKeywords = normalizeDanmakuKeywords(
       Array.isArray(obj.keywords)
         ? obj.keywords
@@ -1316,7 +1314,8 @@
         Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1;
       let nextRate = cur;
       if (delta > 0) {
-        nextRate = PLAYBACK_SPEEDS.find((r) => r > cur) ?? PLAYBACK_SPEEDS[PLAYBACK_SPEEDS.length - 1];
+        nextRate =
+          PLAYBACK_SPEEDS.find((r) => r > cur) ?? PLAYBACK_SPEEDS[PLAYBACK_SPEEDS.length - 1];
       } else {
         for (let i = PLAYBACK_SPEEDS.length - 1; i >= 0; i--) {
           if (PLAYBACK_SPEEDS[i] < cur) {
@@ -1789,9 +1788,7 @@
         const lv = settingsList.querySelector("[data-loop-value]");
         if (lv) {
           lv.textContent = active ? t("On") : t("Off");
-          lv.style.color = active
-            ? "var(--player-primary, var(--theme-primary, #ff97b5))"
-            : "";
+          lv.style.color = active ? "var(--player-primary, var(--theme-primary, #ff97b5))" : "";
         }
       }
     }
@@ -4895,7 +4892,9 @@
       const desc = targetId ? document.getElementById(targetId) : null;
       if (!desc) return;
 
-      const labelEl = btn.querySelector("[data-description-toggle-label], [data-desc-toggle-label]");
+      const labelEl = btn.querySelector(
+        "[data-description-toggle-label], [data-desc-toggle-label]"
+      );
       const iconEl = btn.querySelector("[data-description-toggle-icon], [data-desc-chevron]");
       let expanded = btn.getAttribute("aria-expanded") === "true";
 

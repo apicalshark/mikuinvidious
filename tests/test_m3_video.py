@@ -352,7 +352,6 @@ class TestM3Video(unittest.TestCase):
         self.assertIn('id="miku-player"', rendered_prog)
         self.assertIn('src="/proxy/video/au999_0_0"', rendered_prog)
 
-
     def test_video_template_decouples_theater_stage_and_aligns_button_breakpoint(self):
         from lxml import html as lxml_html
 
@@ -400,9 +399,9 @@ class TestM3Video(unittest.TestCase):
         self.assertNotIn("@max-md:hidden", btn_classes)
 
         css = PLAYER_CSS.read_text(encoding="utf-8")
-        self.assertIn("#video-layout[data-theater=\"true\"] > #video-stage", css)
-        self.assertIn("#video-layout[data-theater=\"true\"] > #video-details-col", css)
-        self.assertIn("#video-layout[data-theater=\"true\"] > #video-sidebar-col", css)
+        self.assertIn('#video-layout[data-theater="true"] > #video-stage', css)
+        self.assertIn('#video-layout[data-theater="true"] > #video-details-col', css)
+        self.assertIn('#video-layout[data-theater="true"] > #video-sidebar-col', css)
 
     def test_player_ui_theater_breakpoint_and_resize_sync(self):
         node_bin = shutil.which("node") or shutil.which("nodejs")

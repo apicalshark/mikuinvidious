@@ -2921,7 +2921,7 @@ function setupAutoNext(video) {
       }
     });
   };
-  let atoParam = null;
+  let atoParam;
   try {
     atoParam = new URLSearchParams(window.location.search).get("ato");
   } catch {

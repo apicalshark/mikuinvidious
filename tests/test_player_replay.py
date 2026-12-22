@@ -1610,7 +1610,6 @@ for (const evName of ["playing", "seeking", "timeupdate", "ended"]) {{
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
-
     def test_dash_resign_fetches_player_component_endpoint(self):
         node_bin = shutil.which("node") or shutil.which("nodejs")
         if not node_bin:
@@ -1817,7 +1816,6 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 """
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-
 
     def test_document_shortcuts_speed_persistence_frame_step_and_help_overlay(self):
         node_bin = shutil.which("node") or shutil.which("nodejs")
@@ -2210,7 +2208,6 @@ window.MikuPlayerUI.destroy();
 """
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-
 
     def test_speed_frame_step_playlist_and_cheatsheet_shortcuts(self):
         self.assertIn("PLAYBACK_SPEEDS", self.ui_src)
@@ -2620,7 +2617,6 @@ window.MikuPlayerUI.destroy();
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
-
     def test_captions_popover_styling_and_persistence(self):
         node_bin = shutil.which("node") or shutil.which("nodejs")
         if not node_bin:
@@ -2962,7 +2958,6 @@ window.MikuPlayerUI.destroy();
 """
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-
 
     def test_mediasession_registration_handlers_and_loop_autonext_guard(self):
         self.assertIn("navigator.mediaSession", self.src)
