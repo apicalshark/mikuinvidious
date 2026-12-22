@@ -1,5 +1,8 @@
 services:
   app:
+    # Pin a versioned release tag (e.g. v3.3.7.2) for reproducible deployments and rollbacks,
+    # or use :latest with pull_policy: always to track the newest stable release.
+    # image: ghcr.io/apicalshark/mikuinvidious:v3.3.7.2
     image: ghcr.io/apicalshark/mikuinvidious:latest
     pull_policy: always
     container_name: miku_app

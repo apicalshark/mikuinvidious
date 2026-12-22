@@ -96,14 +96,16 @@
     <!-- Pagination -->
     <div class="mt-10 flex items-center justify-center gap-4">
         {% if page > 1 %}
-            <button data-key="page"
+            <button type="button"
+                    data-key="page"
                     data-value="{{ page - 1 }}"
                     class="bangumi-page md3-button rounded-xl! md3-button-tonal">
                 <i class="icon ion-ios-arrow-back"></i> {{ _("Previous page") }}
             </button>
         {% endif %}
         {% if has_next %}
-            <button data-key="page"
+            <button type="button"
+                    data-key="page"
                     data-value="{{ page + 1 }}"
                     class="bangumi-page md3-button rounded-xl! md3-button-filled">
                 {{ _("Next page") }} <i class="icon ion-ios-arrow-forward"></i>
