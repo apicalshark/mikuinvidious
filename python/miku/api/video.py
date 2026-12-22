@@ -8,6 +8,7 @@ by MikuInvidious: get_info, get_tags, get_related, get_pages, get_cid,
 get_aid, get_danmaku_xml, get_subtitle_meta and playurl resolution helpers.
 """
 
+import asyncio
 import base64
 import json as _json
 import math
@@ -22,6 +23,8 @@ from .credential import Credential
 from .exceptions import ApiException, ArgsException, ResponseCodeException
 
 __all__ = ["Video", "make_video", "_av2bv_py", "_bv2av_py", "av2bv", "bv2av"]
+
+_DANMAKU_PB_CONCURRENCY = 5
 
 
 # WebGL fingerprint data for dm_img parameters (anti-bot requirement)
@@ -381,7 +384,13 @@ class Video:
         return text
 
     async def get_danmaku_pb(
-        self, page_index=None, cid=None, *, bili_locale: str | None = None, max_segments: int = 20
+        self,
+        page_index=None,
+        cid=None,
+        *,
+        bili_locale: str | None = None,
+        max_segments: int = 20,
+        concurrency: int = _DANMAKU_PB_CONCURRENCY,
     ) -> list[bytes]:
         self._danmaku_pb_incomplete = False
         self._danmaku_pb_exceeded_limit = False
@@ -416,23 +425,48 @@ class Video:
             headers["Cookie"] = cookie_str
         mixin = await get_wbi_mixin_key(self.credential)
         locale_params = build_bili_locale_params(bili_locale)
+        sem = asyncio.Semaphore(max(1, concurrency))
+        aborted = False
+
+        async def _fetch_segment(seg_idx: int):
+            nonlocal aborted
+            async with sem:
+                if aborted:
+                    return None
+                params = {
+                    "type": 1,
+                    "oid": cid,
+                    "pid": self._aid,
+                    "segment_index": seg_idx,
+                }
+                if locale_params:
+                    params.update(locale_params)
+                signed_params = enc_wbi(params, mixin)
+                try:
+                    resp = await client.get(
+                        "https://api.bilibili.com/x/v2/dm/wbi/web/seg.so",
+                        params=signed_params,
+                        headers=headers,
+                    )
+                except Exception:
+                    aborted = True
+                    raise
+                if resp.status_code != 200 or resp.headers.get("content-type", "").lower().startswith(
+                    ("text/html", "application/json")
+                ):
+                    aborted = True
+                return resp
+
+        results = await asyncio.gather(
+            *(_fetch_segment(seg_idx) for seg_idx in range(1, required_segments + 1)),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
         segments: list[bytes] = []
-        for seg_idx in range(1, required_segments + 1):
-            params = {
-                "type": 1,
-                "oid": cid,
-                "pid": self._aid,
-                "segment_index": seg_idx,
-            }
-            if locale_params:
-                params.update(locale_params)
-            signed_params = enc_wbi(params, mixin)
-            resp = await client.get(
-                "https://api.bilibili.com/x/v2/dm/wbi/web/seg.so",
-                params=signed_params,
-                headers=headers,
-            )
-            if resp.status_code != 200:
+        for resp in results:
+            if resp is None or resp.status_code != 200:
                 self._danmaku_pb_incomplete = True
                 break
             if resp.headers.get("content-type", "").lower().startswith(("text/html", "application/json")):

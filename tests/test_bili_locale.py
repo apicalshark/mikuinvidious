@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Unit tests for Bilibili overseas locale redirects and content translation preference."""
 
+import asyncio
 import json
+import time
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -515,6 +517,157 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(v._danmaku_pb_incomplete)
                 self.assertFalse(v._danmaku_pb_exceeded_limit)
                 mock_client.assert_not_awaited()
+
+    async def test_get_danmaku_pb_fetches_segments_concurrently_with_bounded_concurrency_and_order(self):
+        in_flight = 0
+        max_in_flight = 0
+
+        class FakeResp:
+            def __init__(self, payload: bytes):
+                self.status_code = 200
+                self.headers = {"content-type": "application/octet-stream"}
+                self.content = payload
+
+        class FakeClient:
+            async def get(self, url, *, params=None, headers=None):
+                nonlocal in_flight, max_in_flight
+                in_flight += 1
+                max_in_flight = max(max_in_flight, in_flight)
+                seg_idx = params["segment_index"]
+                try:
+                    await asyncio.sleep(0.025 if seg_idx % 2 == 1 else 0.005)
+                    return FakeResp(f"seg-{seg_idx}".encode())
+                finally:
+                    in_flight -= 1
+
+        v = video.Video(bvid="BV17x411w7KC")
+        v._info = {"duration": 3600, "pages": [{"cid": 999, "duration": 3600}]}
+        with (
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
+            patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
+        ):
+            segs = await v.get_danmaku_pb(0, bili_locale="en", concurrency=3)
+
+        self.assertEqual(max_in_flight, 3)
+        self.assertEqual(segs, [f"seg-{i}".encode() for i in range(1, 11)])
+        self.assertFalse(v._danmaku_pb_incomplete)
+
+    async def test_get_danmaku_pb_aborts_queued_segments_on_error(self):
+        class FakeResp:
+            def __init__(self, status_code: int, content_type: str, payload: bytes):
+                self.status_code = status_code
+                self.headers = {"content-type": content_type}
+                self.content = payload
+
+        class FakeClient:
+            def __init__(self, status_code: int, content_type: str):
+                self.status_code = status_code
+                self.content_type = content_type
+                self.started: list[int] = []
+
+            async def get(self, url, *, params=None, headers=None):
+                seg_idx = params["segment_index"]
+                self.started.append(seg_idx)
+                if seg_idx == 2:
+                    await asyncio.sleep(0.005)
+                    return FakeResp(self.status_code, self.content_type, b"error")
+                await asyncio.sleep(0.02)
+                return FakeResp(200, "application/octet-stream", f"seg-{seg_idx}".encode())
+
+        for failure_status, failure_ct in (
+            (503, "application/octet-stream"),
+            (200, "text/html; charset=utf-8"),
+        ):
+            with self.subTest(status=failure_status, content_type=failure_ct):
+                fake_client = FakeClient(failure_status, failure_ct)
+                v = video.Video(bvid="BV17x411w7KC")
+                v._info = {"duration": 3600, "pages": [{"cid": 999, "duration": 3600}]}
+                with (
+                    patch.object(video, "get_bili_client", AsyncMock(return_value=fake_client)),
+                    patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
+                    patch(
+                        "miku.api.client.get_wbi_mixin_key",
+                        AsyncMock(return_value="0123456789abcdef0123456789abcdef"),
+                    ),
+                ):
+                    segs = await v.get_danmaku_pb(0, bili_locale="en", concurrency=2)
+
+                self.assertEqual(segs, [b"seg-1"])
+                self.assertTrue(v._danmaku_pb_incomplete)
+                self.assertFalse(v._danmaku_pb_exceeded_limit)
+                self.assertEqual(set(fake_client.started), {1, 2})
+
+    async def test_get_danmaku_pb_propagates_transport_exception_and_aborts_queued(self):
+        started: set[int] = set()
+        completed: set[int] = set()
+
+        class FakeResp:
+            status_code = 200
+            headers = {"content-type": "application/octet-stream"}
+            content = b"seg-1"
+
+        class FakeClient:
+            async def get(self, url, *, params=None, headers=None):
+                seg_idx = params["segment_index"]
+                started.add(seg_idx)
+                if seg_idx == 2:
+                    await asyncio.sleep(0.005)
+                    raise RuntimeError("network failure")
+                await asyncio.sleep(0.02)
+                completed.add(seg_idx)
+                return FakeResp()
+
+        v = video.Video(bvid="BV17x411w7KC")
+        v._info = {"duration": 3600, "pages": [{"cid": 999, "duration": 3600}]}
+        with (
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
+            patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "network failure"):
+                await v.get_danmaku_pb(0, bili_locale="en", concurrency=2)
+
+        self.assertEqual(started, {1, 2})
+        self.assertEqual(completed, {1})
+
+    async def test_get_danmaku_pb_20_segments_timing_benchmark(self):
+        in_flight = 0
+        max_in_flight = 0
+
+        class FakeResp:
+            def __init__(self, payload: bytes):
+                self.status_code = 200
+                self.headers = {"content-type": "application/octet-stream"}
+                self.content = payload
+
+        class FakeClient:
+            async def get(self, url, *, params=None, headers=None):
+                nonlocal in_flight, max_in_flight
+                in_flight += 1
+                max_in_flight = max(max_in_flight, in_flight)
+                seg_idx = params["segment_index"]
+                try:
+                    await asyncio.sleep(0.05)
+                    return FakeResp(f"seg-{seg_idx}".encode())
+                finally:
+                    in_flight -= 1
+
+        v = video.Video(bvid="BV17x411w7KC")
+        v._info = {"duration": 7200, "pages": [{"cid": 999, "duration": 7200}]}
+        with (
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
+            patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
+        ):
+            t0 = time.perf_counter()
+            segs = await v.get_danmaku_pb(0, bili_locale="en")
+            elapsed = time.perf_counter() - t0
+
+        self.assertEqual(max_in_flight, 5)
+        self.assertEqual(segs, [f"seg-{i}".encode() for i in range(1, 21)])
+        self.assertFalse(v._danmaku_pb_incomplete)
+        self.assertLess(elapsed, 0.55)
 
     async def test_danmaku_locale_empty_pb_and_xml_sets_negative_cache(self):
         empty_xml = '<?xml version="1.0" encoding="UTF-8"?><i></i>'
