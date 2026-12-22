@@ -12,6 +12,10 @@
   const THEATER_STORAGE_KEY = "miku_player_theater";
   const TIME_REMAINING_STORAGE_KEY = "miku_player_time_remaining";
   const DANMAKU_SIZE_STORAGE_KEY = "miku_danmaku_size";
+  const SPEED_STORAGE_KEY = "miku_player_speed";
+  const CAPTION_LANG_STORAGE_KEY = "miku_player_caption_lang";
+  const DANMAKU_STORAGE_KEY = "miku_player_danmaku";
+  const PLAYBACK_SPEEDS = [2, 1.5, 1.25, 1, 0.75, 0.5];
 
   const DANMAKU_SIZES = [
     { key: "0.8", scale: 0.8 },
@@ -283,6 +287,7 @@
     let seekAccum = 0;
     let savedVolume = 1;
     let showRemainingTime = storageGet(TIME_REMAINING_STORAGE_KEY) === "1";
+    let captionUserChanged = false;
 
     getDanmakuScale();
 
@@ -294,6 +299,12 @@
     const storedMuted = storageGet(MUTED_STORAGE_KEY);
     if (storedMuted === "1") {
       video.muted = true;
+    }
+    if (!isLive) {
+      const storedSpeed = parseFloat(storageGet(SPEED_STORAGE_KEY));
+      if (PLAYBACK_SPEEDS.includes(storedSpeed)) {
+        video.playbackRate = storedSpeed;
+      }
     }
 
     function setBtnLabel(btn, text) {
@@ -570,6 +581,34 @@
         renderedSubtitles.findIndex((track) => track.mode === "showing") + 1;
     }
 
+    function saveCaptionPreference(track) {
+      captionUserChanged = true;
+      if (track) {
+        if (track.language) {
+          storageSet(CAPTION_LANG_STORAGE_KEY, track.language);
+        }
+      } else {
+        storageSet(CAPTION_LANG_STORAGE_KEY, "off");
+      }
+    }
+
+    function restoreSavedCaption() {
+      const savedLang = storageGet(CAPTION_LANG_STORAGE_KEY);
+      if (!savedLang) return false;
+      if (savedLang === "off") {
+        enforceSingleSubtitle(null);
+        return true;
+      }
+      const match = renderedSubtitles.find(
+        (track) => track && track.language && track.language === savedLang
+      );
+      if (match) {
+        enforceSingleSubtitle(match);
+        return true;
+      }
+      return false;
+    }
+
     function toggleCaptions() {
       if (renderedSubtitles.length === 0) return;
       const showing = Array.from(video.textTracks || []).some(
@@ -578,6 +617,7 @@
       );
       const preferredTrack = showing ? null : renderedSubtitles[0];
       enforceSingleSubtitle(preferredTrack);
+      saveCaptionPreference(preferredTrack);
       showHud("captions", preferredTrack ? preferredTrack.label || t("On") : t("Off"));
     }
 
@@ -732,9 +772,10 @@
       view.className = "flex flex-col gap-0.5";
       view.hidden = true;
       view.appendChild(makeSubmenuHeader(t("Playback speed"), "main"));
-      for (const rate of [2, 1.5, 1.25, 1, 0.75, 0.5]) {
+      for (const rate of PLAYBACK_SPEEDS) {
         const btn = makeOptionButton(rate + "x", { speedRate: rate }, () => {
           video.playbackRate = rate;
+          storageSet(SPEED_STORAGE_KEY, String(rate));
           syncSpeedMenu();
           closeSettings();
         });
@@ -1474,7 +1515,11 @@
     if (captionsSelect) {
       captionsSelect.addEventListener(
         "change",
-        () => enforceSingleSubtitle(renderedSubtitles[captionsSelect.selectedIndex - 1] || null),
+        () => {
+          const selected = renderedSubtitles[captionsSelect.selectedIndex - 1] || null;
+          enforceSingleSubtitle(selected);
+          saveCaptionPreference(selected);
+        },
         { signal }
       );
     }
@@ -1783,7 +1828,9 @@
       () => {
         updateScrubberVisual(video.currentTime, video.duration);
         syncBufferBar();
-        enforceSingleSubtitle();
+        if (captionUserChanged || !restoreSavedCaption()) {
+          enforceSingleSubtitle();
+        }
       },
       { signal }
     );
@@ -1867,8 +1914,15 @@
     syncVolumeState();
     syncFullscreenState();
     syncPipState();
-    syncCaptionsState();
-    setDanmakuActive(window.dm_status !== false);
+    if (!restoreSavedCaption()) {
+      syncCaptionsState();
+    }
+    syncSpeedMenu();
+    setDanmakuActive(
+      typeof window.dm_status === "boolean"
+        ? window.dm_status
+        : storageGet(DANMAKU_STORAGE_KEY) !== "0"
+    );
     if (!isLive) {
       updateScrubberVisual(video.currentTime, video.duration);
       syncBufferBar();

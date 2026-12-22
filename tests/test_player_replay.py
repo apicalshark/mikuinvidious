@@ -927,6 +927,7 @@ let mountCalls = 0;
 win.MikuPlayerUI = {{
   mount() {{ mountCalls += 1; }},
   applyDanmakuScale() {{}},
+  setDanmakuActive() {{}},
 }};
 win.is_live = false;
 win.is_audio = false;
@@ -955,6 +956,8 @@ const ctx = {{
   performance: {{ now: () => 0 }},
   HTMLMediaElement: {{ prototype: {{}} }},
   VodBufferController: class {{ start() {{}} stop() {{}} }},
+  DANMAKU_STORAGE_KEY: "miku_player_danmaku",
+  playerStorageGet: () => null,
   setupVodQuality: () => {{}},
   setupAutoNext: () => {{}},
   toggleDanmaku: () => {{}},
