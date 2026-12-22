@@ -265,10 +265,13 @@ class LiveStream:
                         await asyncio.sleep(min(retry_count * 2, 10))
                         continue
 
+                    pinned_host: str | None = None
+                    pinned_ips: tuple[str, ...] | None = None
                     if candidate_url != self.url:
                         import miku.media.proxy as media_proxy
 
-                        if not await media_proxy.is_safe_proxy_url(candidate_url):
+                        ok, pinned_host, pinned_ips = await media_proxy._resolve_safe_proxy_ips(candidate_url)
+                        if not ok:
                             print(f"[LiveManager] Unsafe backup URL skipped: {candidate_url[:80]}")
                             self._blocked_urls.add(candidate_url)
                             continue
@@ -282,122 +285,137 @@ class LiveStream:
                     current_url = candidate_url
                     redirects = 0
                     retry_delay = 0
+                    from miku.core.dns_cache import pinned_dns_context
+
                     while self.is_running:
                         redirect_next: str | None = None
-                        async with client.stream(
-                            "GET", current_url, headers=stream_headers, follow_redirects=False
-                        ) as resp:
-                            if resp.status_code in (301, 302, 303, 307, 308) and "location" in resp.headers:
-                                if redirects >= MAX_LIVE_REDIRECTS:
-                                    print(f"[LiveManager] Too many redirects: {current_url[:50]}")
-                                    self.status_code = 502
-                                    if len(self._candidates) > 1:
-                                        self._dead_urls.add(candidate_url)
-                                        if self._next_candidate() is not None or self._has_connected_once:
-                                            break
-                                    return
-                                next_url = urljoin(current_url, resp.headers["location"])
-                                import miku.media.proxy as media_proxy
-
-                                if not await media_proxy.is_safe_proxy_url(next_url):
-                                    print(f"[LiveManager] Unsafe redirect blocked: {next_url[:80]}")
-                                    self.status_code = 403
-                                    if len(self._candidates) > 1:
-                                        self._blocked_urls.add(candidate_url)
-                                        if self._next_candidate() is not None:
-                                            break
-                                        if self._has_connected_once and self._dead_urls:
-                                            break
-                                    return
-                                current = urlsplit(current_url)
-                                target = urlsplit(next_url)
-                                current_origin = (
-                                    current.scheme,
-                                    current.hostname,
-                                    current.port or (443 if current.scheme == "https" else 80),
-                                )
-                                target_origin = (
-                                    target.scheme,
-                                    target.hostname,
-                                    target.port or (443 if target.scheme == "https" else 80),
-                                )
-                                if current_origin != target_origin:
-                                    stream_headers = {k: v for k, v in stream_headers.items() if k.lower() != "cookie"}
-                                redirects += 1
-                                redirect_next = next_url
-                            else:
-                                self.status_code = resp.status_code
-                                self.resp_headers = dict(resp.headers)
-
-                                if self.status_code >= 400:
-                                    print(f"[LiveManager] Origin returned {self.status_code}: {current_url[:50]}")
-                                    if len(self._candidates) > 1:
-                                        self._dead_urls.add(candidate_url)
-                                        break
-                                    self.header_ready.set()
-                                    retry_count += 1
-                                    if retry_count >= max_retries:
-                                        return
-                                    retry_delay = 5
-                                    break
-
-                                print(f"[LiveManager] Stream connected (Attempt {retry_count + 1}): {current_url[:50]}")
-                                self._has_connected_once = True
-                                retry_count = 0
-
-                                last_signal_time = time.time()
-                                resp_iter = resp.aiter_bytes(chunk_size=16384)
-
-                                while self.is_running:
-                                    try:
-                                        async with asyncio.timeout(5.0):
-                                            chunk = await anext(resp_iter)
-                                    except StopAsyncIteration:
-                                        print(f"[LiveManager] Upstream reached EOF: {current_url[:50]}")
-                                        stream_ended_naturally = True
-                                        self.is_running = False
-                                        break
-                                    except TimeoutError:
-                                        if not self.clients and (time.time() - last_signal_time > 5.0):
-                                            print("[LiveManager] No clients for 5s during silence. Killing upstream.")
-                                            return
-                                        if len(self._candidates) > 1 and not self.header_ready.is_set():
+                        next_pinned_host: str | None = None
+                        next_pinned_ips: tuple[str, ...] | None = None
+                        with pinned_dns_context(pinned_host, pinned_ips):
+                            async with client.stream(
+                                "GET", current_url, headers=stream_headers, follow_redirects=False
+                            ) as resp:
+                                if resp.status_code in (301, 302, 303, 307, 308) and "location" in resp.headers:
+                                    if redirects >= MAX_LIVE_REDIRECTS:
+                                        print(f"[LiveManager] Too many redirects: {current_url[:50]}")
+                                        self.status_code = 502
+                                        if len(self._candidates) > 1:
                                             self._dead_urls.add(candidate_url)
+                                            if self._next_candidate() is not None or self._has_connected_once:
+                                                break
+                                        return
+                                    next_url = urljoin(current_url, resp.headers["location"])
+                                    import miku.media.proxy as media_proxy
+
+                                    ok, next_pinned_host, next_pinned_ips = await media_proxy._resolve_safe_proxy_ips(
+                                        next_url
+                                    )
+                                    if not ok:
+                                        print(f"[LiveManager] Unsafe redirect blocked: {next_url[:80]}")
+                                        self.status_code = 403
+                                        if len(self._candidates) > 1:
+                                            self._blocked_urls.add(candidate_url)
                                             if self._next_candidate() is not None:
                                                 break
-                                        continue
-
-                                    if self.clients:
-                                        last_signal_time = time.time()
-
-                                    if not self.clients and (time.time() - last_signal_time > 5.0):
-                                        print("[LiveManager] No clients for 5s. Killing upstream.")
+                                            if self._has_connected_once and self._dead_urls:
+                                                break
                                         return
+                                    current = urlsplit(current_url)
+                                    target = urlsplit(next_url)
+                                    current_origin = (
+                                        current.scheme,
+                                        current.hostname,
+                                        current.port or (443 if current.scheme == "https" else 80),
+                                    )
+                                    target_origin = (
+                                        target.scheme,
+                                        target.hostname,
+                                        target.port or (443 if target.scheme == "https" else 80),
+                                    )
+                                    if current_origin != target_origin:
+                                        stream_headers = {
+                                            k: v for k, v in stream_headers.items() if k.lower() != "cookie"
+                                        }
+                                    redirects += 1
+                                    redirect_next = next_url
+                                else:
+                                    self.status_code = resp.status_code
+                                    self.resp_headers = dict(resp.headers)
 
-                                    self._parse_flv_tags(chunk)
-                                    self.chunk_buffer.append(chunk)
-
-                                    if not self.header_ready.is_set():
+                                    if self.status_code >= 400:
+                                        print(f"[LiveManager] Origin returned {self.status_code}: {current_url[:50]}")
+                                        if len(self._candidates) > 1:
+                                            self._dead_urls.add(candidate_url)
+                                            break
                                         self.header_ready.set()
+                                        retry_count += 1
+                                        if retry_count >= max_retries:
+                                            return
+                                        retry_delay = 5
+                                        break
 
-                                    disconnected_client_ids = []
-                                    for cid, q in list(self.clients.items()):
+                                    print(
+                                        f"[LiveManager] Stream connected (Attempt {retry_count + 1}): {current_url[:50]}"
+                                    )
+                                    self._has_connected_once = True
+                                    retry_count = 0
+
+                                    last_signal_time = time.time()
+                                    resp_iter = resp.aiter_bytes(chunk_size=16384)
+
+                                    while self.is_running:
                                         try:
-                                            q.put_nowait(chunk)
-                                        except asyncio.QueueFull:
-                                            while not q.empty():
-                                                q.get_nowait()
-                                            self._send_burst(q, send_flv_header=False)
-                                        except Exception:
-                                            disconnected_client_ids.append(cid)
+                                            async with asyncio.timeout(5.0):
+                                                chunk = await anext(resp_iter)
+                                        except StopAsyncIteration:
+                                            print(f"[LiveManager] Upstream reached EOF: {current_url[:50]}")
+                                            stream_ended_naturally = True
+                                            self.is_running = False
+                                            break
+                                        except TimeoutError:
+                                            if not self.clients and (time.time() - last_signal_time > 5.0):
+                                                print(
+                                                    "[LiveManager] No clients for 5s during silence. Killing upstream."
+                                                )
+                                                return
+                                            if len(self._candidates) > 1 and not self.header_ready.is_set():
+                                                self._dead_urls.add(candidate_url)
+                                                if self._next_candidate() is not None:
+                                                    break
+                                            continue
 
-                                    for cid in disconnected_client_ids:
-                                        self.clients.pop(cid, None)
+                                        if self.clients:
+                                            last_signal_time = time.time()
 
-                                    self.last_active = time.time()
+                                        if not self.clients and (time.time() - last_signal_time > 5.0):
+                                            print("[LiveManager] No clients for 5s. Killing upstream.")
+                                            return
+
+                                        self._parse_flv_tags(chunk)
+                                        self.chunk_buffer.append(chunk)
+
+                                        if not self.header_ready.is_set():
+                                            self.header_ready.set()
+
+                                        disconnected_client_ids = []
+                                        for cid, q in list(self.clients.items()):
+                                            try:
+                                                q.put_nowait(chunk)
+                                            except asyncio.QueueFull:
+                                                while not q.empty():
+                                                    q.get_nowait()
+                                                self._send_burst(q, send_flv_header=False)
+                                            except Exception:
+                                                disconnected_client_ids.append(cid)
+
+                                        for cid in disconnected_client_ids:
+                                            self.clients.pop(cid, None)
+
+                                        self.last_active = time.time()
 
                         if redirect_next is not None:
                             current_url = redirect_next
+                            pinned_host, pinned_ips = next_pinned_host, next_pinned_ips
                             continue
                         break
 
