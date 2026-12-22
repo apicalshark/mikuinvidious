@@ -44,12 +44,12 @@ repos:
         name: check i18n catalogs
         entry: npm run check:i18n
         language: system
-        files: ^(locales/|babel\.cfg$)
+        files: ^(locales/|babel\.cfg$|tools/(pomerge|po2json)\.py$)
         pass_filenames: false
 
       - id: bandit
         name: bandit (Python SAST)
-        entry: uvx bandit -r python/miku -ll -ii -s B104,B413,B704
+        entry: uvx --python 3.15 bandit -r python/miku -ll -ii -s B104,B413,B704
         language: system
         types: [python]
         files: ^python/miku/

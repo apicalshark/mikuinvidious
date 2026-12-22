@@ -49,8 +49,8 @@ The repository ships a `.pre-commit-config.yaml` managed via `uv` (`pre-commit` 
 
 - **Python (`python/`, `tests/`, `tools/`):** `ruff check`, `ruff format --check`, and `python -m compileall -q`.
 - **Frontend (`static/themes/modern/js/*.js`, `static/themes/modern/css/*.css`, `templates/*.html`):** `prettier --check` (excluding `static/themes/modern/css/main.css` and `*.min.{js,css}` per `.prettierignore`) and `djlint --check`.
-- **i18n (`locales/`, `babel.cfg`):** `npm run check:i18n`.
-- **Security:** Gitleaks `v8.30.1` against `.gitleaks.toml` on staged changes, and Bandit (`uvx bandit -r python/miku -ll -ii -s B104,B413,B704`) when `python/miku/` Python files change.
+- **i18n (`locales/`, `babel.cfg`, `tools/pomerge.py`, `tools/po2json.py`):** `npm run check:i18n`.
+- **Security:** Gitleaks `v8.30.1` against `.gitleaks.toml` on staged changes (requires a local Go toolchain for `pre-commit install --install-hooks`), and Bandit (`uvx --python 3.15 bandit -r python/miku -ll -ii -s B104,B413,B704`) when `python/miku/` Python files change.
 
 ```bash
 # One-time setup (installs git hooks and builds hook environments)
