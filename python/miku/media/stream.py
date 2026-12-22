@@ -257,15 +257,17 @@ class CdnConnection:
         async with asyncio.timeout(self._connect_timeout):
             await self._writer.drain()
 
-    async def next_request(self, headers: dict) -> CdnResponse:
+    async def next_request(self, headers: dict, *, path: str | None = None) -> CdnResponse:
         """Send another request on this keep-alive connection.
 
         Only valid when the previous response body was fully consumed under
-        an exact Content-Length framing, leaving the socket precisely at the
-        next message boundary. If the server closed meanwhile, the send/read
-        raises (connect/protocol/timeout error) and the caller must fall back
-        to a fresh connection. Returns the new response headers.
+        an exact Content-Length or chunked framing, leaving the socket precisely
+        at the next message boundary. If the server closed meanwhile, the
+        send/read raises (connect/protocol/timeout error) and the caller must
+        fall back to a fresh connection. Returns the new response headers.
         """
+        if path is not None:
+            self._path = path
         self._headers = dict(headers)
         await self.send_request()
         return await self.read_response_headers()
@@ -338,8 +340,11 @@ class CdnConnection:
                 except ValueError as e:
                     raise CdnProtocolError(f"Bad chunk size: {hex_len!r}") from e
                 if chunk_size == 0:
-                    async with asyncio.timeout(self._read_timeout):
-                        await _read_line(self._reader)
+                    while True:
+                        async with asyncio.timeout(self._read_timeout):
+                            trailer = await _read_line(self._reader)
+                        if trailer in (b"", b"\r\n", b"\n"):
+                            break
                     break
                 remaining = chunk_size
                 while remaining > 0:

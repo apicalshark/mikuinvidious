@@ -649,6 +649,7 @@
     const settingsMenu = root.querySelector("#quality-menu");
     const settingsList = root.querySelector("#quality-list");
     const shortcutsModal = root.querySelector("[data-shortcuts-modal]");
+    const shortcutsPanel = root.querySelector("[data-shortcuts-panel]");
     const shortcutsCloseBtn = root.querySelector("[data-shortcuts-close]");
     const drawerToggleBtn = root.querySelector("[data-drawer-toggle]");
     const drawer = root.querySelector("[data-player-drawer]");
@@ -859,13 +860,23 @@
 
     function setBrightness(next) {
       brightness = clamp(next, MIN_BRIGHTNESS, MAX_BRIGHTNESS);
+      const pct = Math.round(brightness * 100);
       if (root.style && typeof root.style.setProperty === "function") {
-        root.style.setProperty("--player-brightness", brightness.toFixed(2));
+        if (pct === 100) {
+          root.style.removeProperty?.("--player-brightness");
+        } else {
+          root.style.setProperty("--player-brightness", brightness.toFixed(2));
+        }
+      }
+      if (pct === 100) {
+        root.removeAttribute?.("data-brightness-active");
+      } else {
+        root.setAttribute?.("data-brightness-active", "true");
       }
       if (root.dataset) {
-        root.dataset.brightness = String(Math.round(brightness * 100));
+        root.dataset.brightness = String(pct);
       }
-      return Math.round(brightness * 100);
+      return pct;
     }
 
     function syncLockBtnVisibility(visible) {
@@ -2761,6 +2772,56 @@
       });
     }
 
+    function clearMobileSheetHeight() {
+      if (!mobileSheetPanel || !mobileSheetPanel.style) return;
+      mobileSheetPanel.style.height = "";
+      mobileSheetPanel.style.maxHeight = "";
+    }
+
+    function syncMobileSheetHeight() {
+      if (!mobileSheetPanel || !mobileSheetPanel.style) return;
+      const vh = typeof window !== "undefined" ? Number(window.innerHeight) : 0;
+      if (isFullscreen() || isAudio || !Number.isFinite(vh) || vh <= 0) {
+        clearMobileSheetHeight();
+        return;
+      }
+      const detailsCol =
+        typeof document.getElementById === "function"
+          ? document.getElementById("video-details-col")
+          : null;
+      const playerWrapper =
+        typeof document.getElementById === "function"
+          ? document.getElementById("player-wrapper")
+          : null;
+      let anchorTop = null;
+      if (detailsCol && typeof detailsCol.getBoundingClientRect === "function") {
+        const rect = detailsCol.getBoundingClientRect();
+        if (rect && Number.isFinite(rect.top)) {
+          anchorTop = rect.top;
+        }
+      } else if (playerWrapper && typeof playerWrapper.getBoundingClientRect === "function") {
+        const rect = playerWrapper.getBoundingClientRect();
+        if (rect && Number.isFinite(rect.bottom)) {
+          anchorTop = rect.bottom;
+        }
+      }
+      if (anchorTop === null) {
+        clearMobileSheetHeight();
+        return;
+      }
+      if (anchorTop > 0 && anchorTop < vh) {
+        const targetHeight = Math.round(vh - anchorTop);
+        const clampedHeight = Math.min(Math.round(vh * 0.92), Math.max(240, targetHeight));
+        mobileSheetPanel.style.height = `${clampedHeight}px`;
+        mobileSheetPanel.style.maxHeight = `${clampedHeight}px`;
+      } else if (anchorTop <= 0) {
+        mobileSheetPanel.style.height = "85dvh";
+        mobileSheetPanel.style.maxHeight = "85dvh";
+      } else {
+        clearMobileSheetHeight();
+      }
+    }
+
     function openMobileSheet() {
       if (!mobileSheet) return;
       if (shortcutsOpen) closeShortcuts(false);
@@ -2773,6 +2834,7 @@
       syncDanmakuSettingsPanels();
       setDanmakuActive(window.dm_status !== false);
       if (mobileSheetPanel) mobileSheetPanel.style.transform = "";
+      syncMobileSheetHeight();
       mobileSheet.classList.remove("hidden");
       mobileSheet.classList.add("flex");
       mobileSheet.inert = false;
@@ -2784,6 +2846,7 @@
     function closeMobileSheet() {
       if (!mobileSheet) return;
       if (mobileSheetPanel) mobileSheetPanel.style.transform = "";
+      clearMobileSheetHeight();
       mobileSheet.classList.add("hidden");
       mobileSheet.classList.remove("flex");
       mobileSheet.inert = true;
@@ -3110,8 +3173,9 @@
       showControls(false);
       scheduleIdle();
       if (shortcutsModal) {
-        shortcutsModal.classList.remove("opacity-0", "pointer-events-none");
-        shortcutsModal.classList.add("opacity-100", "pointer-events-auto");
+        shortcutsModal.classList.remove("hidden", "opacity-0", "pointer-events-none");
+        shortcutsModal.classList.add("flex", "opacity-100", "pointer-events-auto");
+        shortcutsPanel?.classList.add("backdrop-blur-md");
         shortcutsModal.inert = false;
         shortcutsCloseBtn?.focus?.();
       } else {
@@ -3127,8 +3191,9 @@
     function closeShortcuts(restoreFocus = true) {
       if (!shortcutsOpen) return;
       if (shortcutsModal) {
-        shortcutsModal.classList.add("opacity-0", "pointer-events-none");
-        shortcutsModal.classList.remove("opacity-100", "pointer-events-auto");
+        shortcutsModal.classList.add("hidden", "opacity-0", "pointer-events-none");
+        shortcutsModal.classList.remove("flex", "opacity-100", "pointer-events-auto");
+        shortcutsPanel?.classList.remove("backdrop-blur-md");
         shortcutsModal.inert = true;
       } else if (helpDialog) {
         helpDialog.hidden = true;
@@ -3667,13 +3732,22 @@
         const activeView = settingsList?.querySelector("[data-menu-view]:not([hidden])");
         positionSettingsMenu(activeView?.dataset?.menuView || "main");
       }
+      if (mobileSheetOpen) {
+        syncMobileSheetHeight();
+      }
       if (captionsOpen) {
         positionCaptionsMenu();
+      }
+    };
+    const handleViewportScroll = () => {
+      if (mobileSheetOpen) {
+        syncMobileSheetHeight();
       }
     };
     if (typeof window.addEventListener === "function") {
       window.addEventListener("resize", handleViewportResize, { signal });
       window.addEventListener("orientationchange", handleViewportResize, { signal });
+      window.addEventListener("scroll", handleViewportScroll, { passive: true, signal });
     }
 
     if (timeToggleBtns && timeToggleBtns.length > 0 && !isLive) {

@@ -18,7 +18,10 @@ video#player {
   object-position: center center;
   background: #000;
   accent-color: var(--player-primary, var(--theme-primary, #ff97b5));
-  filter: brightness(var(--player-brightness, 1));
+}
+
+#miku-player[data-brightness-active="true"] video#player {
+  filter: brightness(var(--player-brightness));
 }
 
 video#player::cue {

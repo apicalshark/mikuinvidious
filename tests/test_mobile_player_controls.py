@@ -933,3 +933,283 @@ window.MikuPlayerUI.destroy();
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_video_compositing_performance_guards_brightness_and_closed_overlays(self):
+        # 1. CSS brightness filter must be gated behind data-brightness-active="true"
+        css_src = PLAYER_CSS.read_text(encoding="utf-8")
+        base_video_block = css_src.split("video#player {")[1].split("}")[0]
+        self.assertNotIn("filter:", base_video_block)
+        self.assertIn('#miku-player[data-brightness-active="true"] video#player', css_src)
+        gated_block = css_src.split('#miku-player[data-brightness-active="true"] video#player {')[1].split("}")[0]
+        self.assertIn("filter: brightness(var(--player-brightness));", gated_block)
+
+        # 2. Closed shortcuts modal & autoplay overlay must be hidden without active backdrop-blur
+        macros_src = MACROS_HTML.read_text(encoding="utf-8")
+        shortcuts_idx = macros_src.index("data-shortcuts-modal")
+        shortcuts_tag = macros_src[shortcuts_idx : macros_src.index(">", shortcuts_idx)]
+        self.assertIn("hidden", shortcuts_tag)
+        self.assertNotIn(" flex ", f" {shortcuts_tag} ")
+
+        panel_idx = macros_src.index("data-shortcuts-panel")
+        panel_tag = macros_src[panel_idx : macros_src.index(">", panel_idx)]
+        self.assertNotIn("backdrop-blur", panel_tag)
+
+        autoplay_idx = macros_src.index('id="autoplay-overlay"')
+        autoplay_tag = macros_src[autoplay_idx : macros_src.index(">", autoplay_idx)]
+        self.assertIn("hidden", autoplay_tag)
+        self.assertNotIn(" flex ", f" {autoplay_tag} ")
+        self.assertNotIn("backdrop-blur", autoplay_tag)
+
+        # 3. Verify runtime toggling in Node for brightness attribute, shortcuts modal, and autoplay overlay
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockClassList {{
+  constructor(...initial) {{ this._set = new Set(initial); }}
+  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
+  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
+  toggle(c, force) {{
+    if (force === undefined) {{
+      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+    }} else if (force) {{
+      this._set.add(c);
+    }} else {{
+      this._set.delete(c);
+    }}
+  }}
+  contains(c) {{ return this._set.has(c); }}
+}}
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div", classes = []) {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{
+      _props: new Map(),
+      setProperty(k, v) {{ this._props.set(k, v); this[k] = v; }},
+      removeProperty(k) {{ this._props.delete(k); delete this[k]; }},
+    }};
+    this.children = [];
+    this.textContent = "";
+    this.inert = false;
+    this.classList = new MockClassList(...classes);
+    this._rect = {{ left: 0, right: 400, top: 0, bottom: 225, width: 400, height: 225 }};
+  }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  removeAttribute(k) {{ this.attrs.delete(k); }}
+  hasAttribute(k) {{ return this.attrs.has(k); }}
+  getBoundingClientRect() {{ return this._rect; }}
+  setPointerCapture() {{}}
+  releasePointerCapture() {{}}
+  hasPointerCapture() {{ return false; }}
+  focus() {{}}
+  click() {{
+    const e = new Event("click");
+    e.stopPropagation = () => {{}};
+    this.dispatchEvent(e);
+  }}
+  contains(target) {{ return target === this; }}
+  closest() {{ return null; }}
+  querySelectorAll() {{ return []; }}
+  querySelector() {{ return null; }}
+}}
+
+const gestureLayer = new MockEl();
+const hudPill = new MockEl();
+const hudIcon = new MockEl();
+const hudText = new MockEl();
+const shortcutsModal = new MockEl("div", ["hidden", "opacity-0", "pointer-events-none"]);
+shortcutsModal.inert = true;
+const shortcutsPanel = new MockEl("div");
+const shortcutsClose = new MockEl("button");
+const mobileSheet = new MockEl("div", ["hidden"]);
+mobileSheet.inert = true;
+const mobileSheetPanel = new MockEl("div", ["overflow-y-auto", "overscroll-contain"]);
+const mobileSheetHandle = new MockEl("div");
+const settingsBtn = new MockEl("button");
+const settingsMenu = new MockEl("div");
+settingsMenu.inert = true;
+const video = new MockEl("video");
+video.duration = 120;
+video.currentTime = 10;
+video.volume = 1;
+video.muted = false;
+video.paused = false;
+video.playbackRate = 1;
+video.play = () => Promise.resolve();
+video.pause = () => {{}};
+
+const detailsCol = new MockEl("div");
+detailsCol._rect = {{ left: 0, right: 390, top: 260, bottom: 520, width: 390, height: 260 }};
+const playerWrapper = new MockEl("div");
+playerWrapper._rect = {{ left: 0, right: 390, top: 56, bottom: 276, width: 390, height: 220 }};
+const autoplayOverlay = new MockEl("div", ["hidden", "opacity-0", "pointer-events-none"]);
+autoplayOverlay.inert = true;
+const autoplayBtn = new MockEl("button");
+
+let detailsColPresent = true;
+let isMobile = true;
+const root = new MockEl("div");
+root._rect = {{ left: 0, right: 390, top: 56, bottom: 276, width: 390, height: 220 }};
+const selectors = {{
+  "[data-player-gesture-layer]": gestureLayer,
+  "[data-player-hud-pill]": hudPill,
+  "[data-player-hud-icon]": hudIcon,
+  "[data-player-hud-text]": hudText,
+  "[data-shortcuts-modal]": shortcutsModal,
+  "[data-shortcuts-panel]": shortcutsPanel,
+  "[data-shortcuts-close]": shortcutsClose,
+  "[data-mobile-sheet]": mobileSheet,
+  "[data-mobile-sheet-panel]": mobileSheetPanel,
+  "[data-mobile-sheet-handle]": mobileSheetHandle,
+  "#quality-btn": settingsBtn,
+  "#quality-menu": settingsMenu,
+}};
+root.querySelector = (sel) => selectors[sel] || null;
+root.querySelectorAll = () => [];
+
+globalThis.Element = MockEl;
+const windowTarget = new EventTarget();
+globalThis.window = Object.assign(windowTarget, {{
+  innerWidth: 390,
+  innerHeight: 844,
+  matchMedia: () => ({{ matches: isMobile }}),
+  localStorage: {{ getItem: () => null, setItem: () => {{}} }},
+  addEventListener: windowTarget.addEventListener.bind(windowTarget),
+  removeEventListener: windowTarget.removeEventListener.bind(windowTarget),
+  dispatchEvent: windowTarget.dispatchEvent.bind(windowTarget),
+}});
+const docTarget = new EventTarget();
+globalThis.document = Object.assign(docTarget, {{
+  documentElement: new MockEl("html"),
+  fullscreenElement: null,
+  activeElement: null,
+  getElementById: (id) => {{
+    if (id === "miku-player") return root;
+    if (id === "player") return video;
+    if (id === "video-details-col") return detailsColPresent ? detailsCol : null;
+    if (id === "player-wrapper") return playerWrapper;
+    if (id === "autoplay-overlay") return autoplayOverlay;
+    if (id === "autoplay-unlock-btn") return autoplayBtn;
+    return null;
+  }},
+  createElement: (tag) => new MockEl(tag),
+  querySelector: () => null,
+  querySelectorAll: () => [],
+}});
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+// 1. Brightness gating: absent at 100%, present when dimmed, removed when restored to 100%
+if (root.getAttribute("data-brightness-active") !== null) {{
+  throw new Error("Expected data-brightness-active absent initially");
+}}
+// Enter fullscreen so vertical touch swipe on left side adjusts brightness
+document.fullscreenElement = root;
+const mkTouch = (type, x, y, id = 1) => {{
+  const e = new Event(type, {{ cancelable: true }});
+  e.pointerType = "touch";
+  e.pointerId = id;
+  e.clientX = x;
+  e.clientY = y;
+  Object.defineProperty(e, "target", {{ value: gestureLayer }});
+  return e;
+}};
+gestureLayer.dispatchEvent(mkTouch("pointerdown", 60, 100, 1));
+gestureLayer.dispatchEvent(mkTouch("pointermove", 60, 160, 1));
+gestureLayer.dispatchEvent(mkTouch("pointerup", 60, 160, 1));
+if (root.getAttribute("data-brightness-active") !== "true") {{
+  throw new Error("Expected data-brightness-active='true' when dimmed, got: " + root.getAttribute("data-brightness-active"));
+}}
+// Swipe back up to restore 100% brightness
+gestureLayer.dispatchEvent(mkTouch("pointerdown", 60, 180, 2));
+gestureLayer.dispatchEvent(mkTouch("pointermove", 60, 20, 2));
+gestureLayer.dispatchEvent(mkTouch("pointerup", 60, 20, 2));
+if (root.getAttribute("data-brightness-active") !== null) {{
+  throw new Error("Expected data-brightness-active removed at 100%, got: " + root.getAttribute("data-brightness-active"));
+}}
+document.fullscreenElement = null;
+
+// 2. Shortcuts modal toggles hidden / flex and backdrop-blur-md cleanly
+const keyQ = new Event("keydown", {{ cancelable: true }});
+keyQ.key = "?";
+keyQ.shiftKey = true;
+document.dispatchEvent(keyQ);
+if (shortcutsModal.classList.contains("hidden") || !shortcutsModal.classList.contains("flex")) {{
+  throw new Error("Expected shortcutsModal visible with flex when open");
+}}
+if (!shortcutsPanel.classList.contains("backdrop-blur-md")) {{
+  throw new Error("Expected shortcutsPanel to add backdrop-blur-md when open");
+}}
+const keyEsc = new Event("keydown", {{ cancelable: true }});
+keyEsc.key = "Escape";
+document.dispatchEvent(keyEsc);
+if (!shortcutsModal.classList.contains("hidden") || shortcutsModal.classList.contains("flex")) {{
+  throw new Error("Expected shortcutsModal hidden without flex when closed");
+}}
+if (shortcutsPanel.classList.contains("backdrop-blur-md")) {{
+  throw new Error("Expected shortcutsPanel to remove backdrop-blur-md when closed");
+}}
+
+// 3. Mobile sheet dynamic height aligns with #video-details-col, updates on scroll/resize, falls back to #player-wrapper, clears on close
+settingsBtn.click();
+if (mobileSheetPanel.style.height !== "584px" || mobileSheetPanel.style.maxHeight !== "584px") {{
+  throw new Error("Expected mobile sheet height 584px (844 - 260), got: " + mobileSheetPanel.style.height);
+}}
+
+// Scroll past #video-details-col (top <= 0) -> 85dvh
+detailsCol._rect = {{ left: 0, right: 390, top: -40, bottom: 220, width: 390, height: 260 }};
+window.dispatchEvent(new Event("scroll"));
+if (mobileSheetPanel.style.height !== "85dvh" || mobileSheetPanel.style.maxHeight !== "85dvh") {{
+  throw new Error("Expected mobile sheet height 85dvh when scrolled past details col, got: " + mobileSheetPanel.style.height);
+}}
+
+// Near top (clamped to 92% of 844 = 776px)
+detailsCol._rect = {{ left: 0, right: 390, top: 20, bottom: 280, width: 390, height: 260 }};
+window.dispatchEvent(new Event("resize"));
+if (mobileSheetPanel.style.height !== "776px" || mobileSheetPanel.style.maxHeight !== "776px") {{
+  throw new Error("Expected mobile sheet height clamped to 776px, got: " + mobileSheetPanel.style.height);
+}}
+
+// Close clears inline height/maxHeight
+settingsBtn.click();
+if (mobileSheetPanel.style.height !== "" || mobileSheetPanel.style.maxHeight !== "") {{
+  throw new Error("Expected inline height/maxHeight cleared on closeMobileSheet");
+}}
+
+// Fallback to #player-wrapper bottom when #video-details-col is absent (844 - 276 = 568px)
+detailsColPresent = false;
+settingsBtn.click();
+if (mobileSheetPanel.style.height !== "568px" || mobileSheetPanel.style.maxHeight !== "568px") {{
+  throw new Error("Expected fallback mobile sheet height 568px from #player-wrapper.bottom, got: " + mobileSheetPanel.style.height);
+}}
+settingsBtn.click();
+
+// 4. Autoplay overlay toggles hidden / flex / backdrop-blur-xs in player.js
+const playerSrc = fs.readFileSync({str(player_js)!r}, "utf8");
+const fnStart = playerSrc.indexOf("function showAutoplayOverlay(");
+const fnEnd = playerSrc.indexOf("\\nfunction buildWatchHistoryPayload(");
+const showAutoplayOverlay = new Function("document", playerSrc.slice(fnStart, fnEnd) + "; return showAutoplayOverlay;")(document);
+showAutoplayOverlay(video);
+if (autoplayOverlay.classList.contains("hidden") || !autoplayOverlay.classList.contains("flex") || !autoplayOverlay.classList.contains("backdrop-blur-xs")) {{
+  throw new Error("Expected autoplayOverlay visible with flex and backdrop-blur-xs");
+}}
+autoplayBtn.onclick({{ stopPropagation() {{}} }});
+if (!autoplayOverlay.classList.contains("hidden") || autoplayOverlay.classList.contains("flex") || autoplayOverlay.classList.contains("backdrop-blur-xs")) {{
+  throw new Error("Expected autoplayOverlay hidden without flex or backdrop-blur-xs after unlock");
+}}
+
+window.MikuPlayerUI.destroy();
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)

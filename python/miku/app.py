@@ -75,10 +75,11 @@ async def shutdown_cleanup():
     from miku.dash.stream import playback_pool
     from miku.dash.warmup import dash_warmup_cache
     from miku.media.image_cache import image_cache
-    from miku.media.proxy import close_pic_proxy
+    from miku.media.proxy import close_pic_proxy, hls_keepalive_pool
 
     steps: list[tuple[str, Any]] = [
         ("close_pic_proxy", close_pic_proxy),
+        ("hls_keepalive_pool.close_all", hls_keepalive_pool.close_all),
         ("close_global_client", close_global_client),
         ("close_bili_client", close_bili_client),
         ("dash_warmup_cache.close", dash_warmup_cache.close),

@@ -1778,14 +1778,14 @@ function showAutoplayOverlay(video) {
   if (!overlay || !btn) return;
 
   overlay.inert = false;
-  overlay.classList.remove("opacity-0", "pointer-events-none");
-  overlay.classList.add("opacity-100", "pointer-events-auto");
+  overlay.classList.remove("hidden", "opacity-0", "pointer-events-none");
+  overlay.classList.add("flex", "backdrop-blur-xs", "opacity-100", "pointer-events-auto");
 
   btn.onclick = (e) => {
     e.stopPropagation();
     overlay.inert = true;
-    overlay.classList.add("opacity-0", "pointer-events-none");
-    overlay.classList.remove("opacity-100", "pointer-events-auto");
+    overlay.classList.add("hidden", "opacity-0", "pointer-events-none");
+    overlay.classList.remove("flex", "backdrop-blur-xs", "opacity-100", "pointer-events-auto");
     video.play().catch((err) => console.error("[Player] Manual play failed:", err));
   };
 }

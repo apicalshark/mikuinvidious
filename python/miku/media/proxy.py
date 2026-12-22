@@ -38,7 +38,13 @@ from miku.media.live_manager import (
     normalize_live_cdn_route,
     synthesize_gotcha_urls,
 )
-from miku.media.stream import CdnConnection, CdnProtocolError, CdnTimeoutError, finalize_stream_generator
+from miku.media.stream import (
+    CdnConnection,
+    CdnProtocolError,
+    CdnTimeoutError,
+    finalize_stream_generator,
+    quiet_close_conn,
+)
 from miku.services.credential import apply_cdn_cred_headers, get_web_api_cookies
 from miku.state import (
     UPSTREAM_RESPONSE_BLACKLIST,
@@ -75,6 +81,195 @@ _PROXY_MAIN_ALLOWED_HEADERS = frozenset(
 )
 
 
+_HLS_POOL_MAX_PER_ORIGIN = 4
+_HLS_POOL_MAX_TOTAL = 16
+_HLS_POOL_IDLE_TTL = 25.0
+
+
+def _hls_pool_origin_key(url: str, proxy_url: str | None) -> tuple[str, str, str, int] | None:
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme not in ("http", "https") or not host:
+        return None
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (proxy_url or "", scheme, host, port)
+
+
+def _url_request_path(url: str) -> str:
+    parsed = urlparse(url)
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    return path
+
+
+def _hls_conn_is_live(conn) -> bool:
+    if conn is None or not getattr(conn, "_connected", True):
+        return False
+    writer = getattr(conn, "_writer", None)
+    if writer is not None and writer.is_closing():
+        return False
+    return True
+
+
+def _hls_conn_reusable(conn, resp_headers) -> bool:
+    """True when *conn* can safely host another HTTP/1.1 keep-alive request."""
+    if resp_headers is None or not callable(getattr(conn, "next_request", None)):
+        return False
+    if not _hls_conn_is_live(conn):
+        return False
+    http_version = (getattr(resp_headers, "http_version", "") or "").upper()
+    if http_version and http_version != "HTTP/1.1":
+        return False
+    hdrs = getattr(resp_headers, "headers", None) or {}
+    conn_hdr = str(hdrs.get("connection", "")).lower()
+    if any(tok.strip() == "close" for tok in conn_hdr.split(",")):
+        return False
+    has_cl = _has_declared_content_length(hdrs)
+    is_chunked = str(hdrs.get("transfer-encoding", "")).lower().strip() == "chunked"
+    return has_cl or is_chunked
+
+
+@dataclass(slots=True)
+class _HlsLoopPool:
+    entries: dict[tuple[str, str, str, int], list[tuple[float, object]]] = field(default_factory=dict)
+    reaper: asyncio.Task | None = None
+    closed: bool = False
+
+
+class _HlsKeepAlivePool:
+    """Bounded, host-keyed HTTP/1.1 keep-alive pool for live HLS sub-requests."""
+
+    def __init__(
+        self,
+        max_per_origin: int = _HLS_POOL_MAX_PER_ORIGIN,
+        max_total: int = _HLS_POOL_MAX_TOTAL,
+        ttl: float = _HLS_POOL_IDLE_TTL,
+    ):
+        self._max_per_origin = max_per_origin
+        self._max_total = max_total
+        self._ttl = ttl
+        self._pools: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, _HlsLoopPool] = weakref.WeakKeyDictionary()
+
+    def _get_loop_pool(self, *, create: bool) -> _HlsLoopPool | None:
+        for lp in [k for k in list(self._pools) if k.is_closed()]:
+            self._pools.pop(lp, None)
+        loop = asyncio.get_running_loop()
+        pool = self._pools.get(loop)
+        if pool is None and create:
+            pool = _HlsLoopPool()
+            self._pools[loop] = pool
+        return pool
+
+    async def take(self, url: str, proxy_url: str | None):
+        origin = _hls_pool_origin_key(url, proxy_url)
+        if origin is None:
+            return None
+        pool = self._get_loop_pool(create=False)
+        if pool is None or pool.closed:
+            return None
+        bucket = pool.entries.get(origin)
+        if not bucket:
+            return None
+        now = time.monotonic()
+        stale: list[object] = []
+        chosen = None
+        while bucket:
+            banked_at, conn = bucket.pop()
+            if now - banked_at > self._ttl or not _hls_conn_is_live(conn):
+                stale.append(conn)
+                continue
+            chosen = conn
+            break
+        if not bucket:
+            pool.entries.pop(origin, None)
+        for old_conn in stale:
+            await quiet_close_conn(old_conn)
+        return chosen
+
+    async def give(self, url: str, proxy_url: str | None, conn) -> None:
+        origin = _hls_pool_origin_key(url, proxy_url)
+        if origin is None or self._max_total <= 0 or self._max_per_origin <= 0 or not _hls_conn_is_live(conn):
+            await quiet_close_conn(conn)
+            return
+        pool = self._get_loop_pool(create=True)
+        if pool is None or pool.closed:
+            await quiet_close_conn(conn)
+            return
+
+        to_close: list[object] = []
+        bucket = pool.entries.setdefault(origin, [])
+        bucket.append((time.monotonic(), conn))
+        while len(bucket) > self._max_per_origin:
+            to_close.append(bucket.pop(0)[1])
+
+        total = sum(len(b) for b in pool.entries.values())
+        while total > self._max_total:
+            oldest_origin = min(pool.entries, key=lambda k: pool.entries[k][0][0])
+            oldest_bucket = pool.entries[oldest_origin]
+            to_close.append(oldest_bucket.pop(0)[1])
+            if not oldest_bucket:
+                pool.entries.pop(oldest_origin, None)
+            total -= 1
+
+        if pool.reaper is None or pool.reaper.done():
+            pool.reaper = asyncio.get_running_loop().create_task(self._reap(pool))
+
+        for old_conn in to_close:
+            await quiet_close_conn(old_conn)
+
+    async def _reap(self, pool: _HlsLoopPool) -> None:
+        while pool.entries and not pool.closed:
+            try:
+                await asyncio.sleep(self._ttl)
+            except asyncio.CancelledError:
+                return
+            cutoff = time.monotonic() - self._ttl
+            expired: list[object] = []
+            for origin in list(pool.entries):
+                bucket = pool.entries[origin]
+                kept: list[tuple[float, object]] = []
+                for banked_at, conn in bucket:
+                    if banked_at < cutoff or not _hls_conn_is_live(conn):
+                        expired.append(conn)
+                    else:
+                        kept.append((banked_at, conn))
+                if kept:
+                    pool.entries[origin] = kept
+                else:
+                    pool.entries.pop(origin, None)
+            for old_conn in expired:
+                await quiet_close_conn(old_conn)
+
+    async def close_all(self) -> None:
+        for lp in [k for k in list(self._pools) if k.is_closed()]:
+            self._pools.pop(lp, None)
+        loop = asyncio.get_running_loop()
+        pool = self._pools.pop(loop, None)
+        if pool is None:
+            return
+        pool.closed = True
+        reaper = pool.reaper
+        pool.reaper = None
+        if reaper is not None and not reaper.done():
+            reaper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await reaper
+        conns = [conn for bucket in pool.entries.values() for _, conn in bucket]
+        pool.entries.clear()
+        for conn in conns:
+            await quiet_close_conn(conn)
+
+
+hls_keepalive_pool = _HlsKeepAlivePool()
+
+
 def _has_declared_content_length(headers: dict) -> bool:
     cl = headers.get("content-length")
     if cl is not None and str(cl).strip():
@@ -85,13 +280,25 @@ def _has_declared_content_length(headers: dict) -> bool:
     return False
 
 
-async def _build_hls_playlist_response(conn, target_url: str) -> Response:
+async def _build_hls_playlist_response(
+    conn,
+    target_url: str,
+    *,
+    resp_headers=None,
+    proxy_url: str | None = None,
+    reuse_pool: _HlsKeepAlivePool | None = None,
+) -> Response:
+    completed = False
     try:
         playlist_text = await _read_hls_playlist(conn)
+        completed = True
     except ValueError:
         return Response("Upstream playlist too large", status=502)
     finally:
-        await conn.close()
+        if completed and reuse_pool is not None and _hls_conn_reusable(conn, resp_headers):
+            await reuse_pool.give(target_url, proxy_url, conn)
+        else:
+            await conn.close()
     rewritten = await _rewrite_hls_playlist(playlist_text, target_url)
     return Response(
         rewritten,
@@ -113,15 +320,20 @@ def _build_streaming_proxy_response(
     extra_headers: dict[str, str] | None = None,
     sanitize_content_type_url: str | None = None,
     log_url: str | None = None,
+    reuse_pool: _HlsKeepAlivePool | None = None,
+    reuse_url: str | None = None,
+    reuse_proxy_url: str | None = None,
 ) -> Response:
     gen_started = False
 
     async def generate():
         nonlocal gen_started
         gen_started = True
+        completed = False
         try:
             async for chunk in conn.iter_chunks():
                 yield chunk
+            completed = True
         except asyncio.CancelledError, GeneratorExit:
             raise
         except (CdnProtocolError, CdnTimeoutError, TimeoutError, OSError) as e:
@@ -131,7 +343,15 @@ def _build_streaming_proxy_response(
                 print(f"[Proxy] Mid-body cut for {log_url[:80]}...: {e}")
             return
         finally:
-            await conn.close()
+            if (
+                completed
+                and reuse_pool is not None
+                and reuse_url is not None
+                and _hls_conn_reusable(conn, resp_headers)
+            ):
+                await reuse_pool.give(reuse_url, reuse_proxy_url, conn)
+            else:
+                await conn.close()
             slot.release()
 
     gen = generate()
@@ -1329,16 +1549,42 @@ def _is_hls_retryable_status(status_code: int) -> bool:
     return status_code in (400, 403, 404, 412, 514) or status_code >= 500
 
 
+async def _hls_handshake_with_pool(
+    target_url: str,
+    headers: dict[str, str],
+    proxy_url: str | None,
+    label: str,
+    *,
+    use_pool: bool,
+    establish: bool = False,
+):
+    if use_pool:
+        pooled = await hls_keepalive_pool.take(target_url, proxy_url)
+        if pooled is not None:
+            try:
+                rh = await pooled.next_request(headers, path=_url_request_path(target_url))
+                return pooled, rh
+            except Exception:
+                await quiet_close_conn(pooled)
+    if establish:
+        return await _establish_cdn_connection(target_url, headers, proxy_url)
+    return await _cdn_handshake(target_url, headers, proxy_url, label)
+
+
 async def _connect_hls_with_failover(
     primary_url: str,
     backup_urls: list[str],
     headers: dict[str, str],
     proxy_url: str | None,
+    *,
+    use_pool: bool = False,
 ):
     """Connect to an HLS live URL, rotating backup URLs on failure or 400/403/404/412/514/5xx."""
     final_url = primary_url
     tried: set[str] = {primary_url}
-    conn, resp_headers = await _establish_cdn_connection(primary_url, headers, proxy_url)
+    conn, resp_headers = await _hls_handshake_with_pool(
+        primary_url, headers, proxy_url, "live-hls primary", use_pool=use_pool, establish=True
+    )
 
     if conn is not None:
         if resp_headers.status_code in [403, 412, 514]:
@@ -1383,7 +1629,9 @@ async def _connect_hls_with_failover(
         if not ok:
             continue
         with pinned_dns_context(bak_host, bak_ips):
-            b_conn, b_rh = await _cdn_handshake(bak_url, headers, proxy_url, "live-hls backup")
+            b_conn, b_rh = await _hls_handshake_with_pool(
+                bak_url, headers, proxy_url, "live-hls backup", use_pool=use_pool, establish=False
+            )
         if b_conn is None:
             continue
         b_final = bak_url
@@ -1439,14 +1687,20 @@ async def proxy_live_hls():
         gotcha_backups = [u for u in synthesize_gotcha_urls(target_url, preferred_route=cdn_route) if u != target_url]
         with pinned_dns_context(pinned_host, pinned_ips):
             conn, resp_headers, target_url, err_resp = await _connect_hls_with_failover(
-                target_url, gotcha_backups, headers, proxy_url
+                target_url, gotcha_backups, headers, proxy_url, use_pool=True
             )
         if err_resp is not None:
             return err_resp
 
         try:
             if resp_headers.status_code == 200 and _is_hls_playlist_response(target_url, resp_headers):
-                return await _build_hls_playlist_response(conn, target_url)
+                return await _build_hls_playlist_response(
+                    conn,
+                    target_url,
+                    resp_headers=resp_headers,
+                    proxy_url=proxy_url,
+                    reuse_pool=hls_keepalive_pool,
+                )
 
             proxy_resp = _build_streaming_proxy_response(
                 conn,
@@ -1454,6 +1708,9 @@ async def proxy_live_hls():
                 slot,
                 allowed_headers=_HLS_SUB_ALLOWED_HEADERS,
                 sanitize_content_type_url=target_url,
+                reuse_pool=hls_keepalive_pool,
+                reuse_url=target_url,
+                reuse_proxy_url=proxy_url,
             )
             handed_off = True
             return proxy_resp
