@@ -6,6 +6,7 @@ import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qs, urlparse
 
 from miku.dash import common as dash_common
 from miku.dash import probe as dash_probe
@@ -321,10 +322,11 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
         class SpeedConn:
             def __init__(self, url, headers=None, proxy_url=None, **kwargs):
                 self.url = url
+                self.host = (urlparse(url).hostname or "").lower()
 
             async def connect(self):
                 probed_urls.append(self.url)
-                if "akamaized.net" in self.url:
+                if self.host.endswith(".akamaized.net"):
                     await asyncio.sleep(0.005)
                 else:
                     await asyncio.sleep(0.08)
@@ -336,7 +338,7 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
                 return SimpleNamespace(status_code=206, headers={"content-length": "262144"})
 
             async def iter_chunks(self):
-                if "akamaized.net" not in self.url:
+                if not self.host.endswith(".akamaized.net"):
                     await asyncio.sleep(0.12)
                 yield b"x" * 262144
 
@@ -358,7 +360,13 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn(akamai_url, probed_urls)
         self.assertNotIn(akamai_dup, probed_urls)
-        self.assertFalse(any("os=upos" in u and "akamaized.net" in u for u in probed_urls))
+        self.assertFalse(
+            any(
+                (urlparse(u).hostname or "").lower().endswith(".akamaized.net")
+                and "upos" in parse_qs(urlparse(u).query).get("os", [])
+                for u in probed_urls
+            )
+        )
         self.assertIn("upos-hz-mirrorakam.akamaized.net", results)
         self.assertIn("upos-hz-mirrorakam.akamaized.net", dash_common._mirror_calibrated)
         self.assertIn("upos-hz-mirrorakam.akamaized.net", dash_common._mirror_health)
@@ -384,6 +392,7 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
         class HostLockedWithAkamaiConn:
             def __init__(self, url, **kwargs):
                 self.url = url
+                self.host = (urlparse(url).hostname or "").lower()
 
             async def connect(self):
                 pass
@@ -392,7 +401,7 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
                 pass
 
             async def read_response_headers(self):
-                if "mirrorcosov" in self.url or "akamaized.net" in self.url:
+                if self.host in {"upos-sz-mirrorcosov.bilivideo.com", "upos-hz-mirrorakam.akamaized.net"}:
                     return SimpleNamespace(status_code=206, headers={"content-length": "131072"})
                 return SimpleNamespace(status_code=403, headers={})
 
@@ -414,8 +423,6 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(dash_common._mirror_is_sick("cn-hk-eq-01-03.bilivideo.com"))
 
     async def test_probe_single_host_refuses_non_bilivideo_rewrite(self):
-        from urllib.parse import urlparse
-
         parsed = urlparse("https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?os=upos")
         sem = asyncio.Semaphore(1)
         with patch.object(dash_probe, "CdnConnection") as mock_conn:
