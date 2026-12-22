@@ -2,7 +2,7 @@ name: Security audit
 
 on:
   push:
-    branches: [main, master, ng, stable]
+    branches: [exp, ng]
   pull_request:
   schedule:
     - cron: "0 6 * * 1"
@@ -10,7 +10,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
