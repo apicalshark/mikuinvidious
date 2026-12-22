@@ -167,7 +167,6 @@ _HK_TW_DASH_CDNS = (
 )
 
 _OVERSEAS_DIRECT_DASH_CDNS = (
-    "upos-sz-mirroraliov.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
     "upos-sz-mirror08h.bilivideo.com",
 )
@@ -184,7 +183,6 @@ _MAINLAND_DASH_CDNS = (
     "upos-tf-all-hw.bilivideo.com",
     "cn-sdjn-fx-01-01.bilivideo.com",
     "cn-hbwh-fx-01-01.bilivideo.com",
-    "cn-zjhz-cm-01-01.bilivideo.com",
     "cn-bj-fx-01-04.bilivideo.com",
     "cn-sccd-fx-01-01.bilivideo.com",
     "cn-fjfz-fx-01-01.bilivideo.com",
@@ -193,14 +191,12 @@ _MAINLAND_DASH_CDNS = (
     "cn-hbwh-cm-01-01.bilivideo.com",
     "cn-hncs-fx-01-01.bilivideo.com",
     "cn-sxxa-ct-03-02.bilivideo.com",
-    "cn-jxnc-cmcc-bcache-06.bilivideo.com",
     "upos-sz-mirrorcoso1.bilivideo.com",
     "upos-sz-mirror08ct.bilivideo.com",
     "upos-sz-mirrorbd.bilivideo.com",
 )
 
 _TIER1_DASH_CDNS = (
-    "upos-sz-mirroraliov.bilivideo.com",
     "cn-hk-eq-01-03.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
     "upos-sz-mirror08h.bilivideo.com",
@@ -217,7 +213,6 @@ _AUTO_TIER1_DASH_CDNS = (
     "upos-tf-all-tx.bilivideo.com",
     "cn-sdjn-fx-01-01.bilivideo.com",
     "cn-hbwh-fx-01-01.bilivideo.com",
-    "cn-zjhz-cm-01-01.bilivideo.com",
     "cn-bj-fx-01-04.bilivideo.com",
 )
 
@@ -307,7 +302,6 @@ _DASH_CDN_PRESETS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "hk_tw": (
         (
             *_HK_TW_DASH_CDNS,
-            "upos-sz-mirroraliov.bilivideo.com",
             "upos-sz-mirrorcosov.bilivideo.com",
             "upos-sz-mirror08h.bilivideo.com",
         ),
@@ -869,6 +863,7 @@ def _parse_416_total(cr: str | None) -> int | None:
 # Single worker, so a plain dict is fine.
 _MIRROR_COOLDOWNS = (30.0, 120.0, 300.0)
 _MIRROR_SICK_COOLDOWN = _MIRROR_COOLDOWNS[-1]
+_MIRROR_403_COOLDOWN = 1800.0
 _MIRROR_EWMA_ALPHA = 0.35
 _MIRROR_EWMA_MIN_BYTES = 64 * 1024
 _MIRROR_HEALTH_MAX = 1024

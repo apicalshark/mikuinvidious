@@ -14,6 +14,7 @@ from miku.core.url_signing import verify_dash_track_sig
 from miku.dash.common import (
     _CONTENT_RANGE_RE,
     _HOST_LOCK_MIN_REWRITE_403,
+    _MIRROR_403_COOLDOWN,
     _SAME_MIRROR_MAX_RESUMES,
     DASH_ATTEMPT_TIMEOUT,
     DASH_BODY_FLOOR_KBPS,
@@ -1136,6 +1137,7 @@ async def _fetch_dash_track(
     ticket_refreshed = False
     last_error: Exception | None = None
     seen_403_hosts = forbidden_403_hosts if forbidden_403_hosts is not None else set()
+    seen_403_pools: set[str] = {p for h in seen_403_hosts if (p := _dash_host_pool(h))}
     rewrite_403_pools: set[str] = set()
     forbidden_seen = bool(seen_403_hosts)
     pooled_checked = False
@@ -1290,14 +1292,24 @@ async def _fetch_dash_track(
                             failed_urls.add(cand_url)
                         if cand_resp.status_code == 403:
                             seen_403_hosts.add(cand_host)
+                            pool = _dash_host_pool(cand_host)
+                            if pool:
+                                seen_403_pools.add(pool)
                             if upstream_urls is not None and cand_url not in upstream_urls:
-                                pool = _dash_host_pool(cand_host)
                                 if pool and pool != "akamai":
                                     rewrite_403_pools.add(pool)
                         elif cand_resp.status_code in (514, 959):
                             _note_mirror_bad(cand_host, cooldown=300.0)
                         last_error = RuntimeError(f"CDN returned {cand_resp.status_code}")
-                        if not ticket_refreshed and not has_usable_outcome:
+                        is_synthesized_403 = (
+                            cand_resp.status_code == 403 and upstream_urls is not None and cand_url not in upstream_urls
+                        )
+                        has_untried_candidates = any(
+                            u not in hedged_urls and (urlparse(u).hostname or u) not in seen_403_hosts
+                            for u in urls[index + 1 :]
+                        )
+                        skip_ticket_refresh = is_synthesized_403 and len(seen_403_pools) < 2 and has_untried_candidates
+                        if not ticket_refreshed and not has_usable_outcome and not skip_ticket_refresh:
                             headers = await _refresh_dash_ticket(headers)
                             ticket_refreshed = True
                         print(f"[DashProxy] {label} {cand_host} -> {cand_resp.status_code}, trying next mirror")
@@ -1366,7 +1378,7 @@ async def _fetch_dash_track(
                                 _note_host_locked(cand_url)
                             for bad_host in seen_403_hosts:
                                 if bad_host != cand_host:
-                                    _note_mirror_bad(bad_host)
+                                    _note_mirror_bad(bad_host, cooldown=_MIRROR_403_COOLDOWN)
                         if fresh_handshake_ms > 0:
                             _note_mirror_latency(cand_host, fresh_handshake_ms)
                     elif cand_resp.status_code == 304 and (

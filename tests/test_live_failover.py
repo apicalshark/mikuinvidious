@@ -579,7 +579,9 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         mirrors = _synthesize_progressive_mirrors("https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1")
         self.assertTrue(len(mirrors) > 0)
-        self.assertIn("https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
+        self.assertIn("https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
+        self.assertIn("https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
+        self.assertNotIn("https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
         self.assertNotIn("https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
         self.assertTrue(all("akamaized" not in m for m in mirrors))
 
@@ -602,8 +604,8 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         primary_80 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
         bak_80 = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4?e=1"
         primary_64 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/64.mp4?e=1"
-        missing_mirror_80 = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/80.mp4?e=1"
-        mirror_80 = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/80.mp4?e=1"
+        missing_mirror_80 = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/80.mp4?e=1"
+        mirror_80 = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/80.mp4?e=1"
 
         redis_map = {
             "mikuinv_BV1xx411c7xx_0_80": primary_80.encode(),
