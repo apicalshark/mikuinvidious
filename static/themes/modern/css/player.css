@@ -160,6 +160,12 @@ audio#player {
   vertical-align: -0.125em;
   animation: miku-m3-rotate 1.4s linear infinite;
 }
+.miku-m3-spinner-24 {
+  --miku-spinner-size: 24px;
+}
+.miku-m3-spinner-32 {
+  --miku-spinner-size: 32px;
+}
 .miku-m3-spinner circle {
   fill: none;
   stroke: var(--player-primary, var(--theme-primary, #ff97b5));
