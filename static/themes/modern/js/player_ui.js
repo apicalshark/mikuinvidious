@@ -12,14 +12,23 @@
   const THEATER_STORAGE_KEY = "miku_player_theater";
   const TIME_REMAINING_STORAGE_KEY = "miku_player_time_remaining";
   const DANMAKU_SIZE_STORAGE_KEY = "miku_danmaku_size";
+  const DANMAKU_SETTINGS_STORAGE_KEY = "miku_danmaku_settings";
 
   const DANMAKU_SIZES = [
     { key: "0.8", scale: 0.8 },
     { key: "1", scale: 1 },
     { key: "1.25", scale: 1.25 },
   ];
+  const DANMAKU_AREAS = [25, 50, 75, 100];
+  const DANMAKU_SPEEDS = {
+    slow: 96,
+    normal: 144,
+    fast: 216,
+  };
   const DEFAULT_DANMAKU_SIZE_KEY = "0.8";
   const danmakuFontBaselines = new WeakMap();
+  const danmakuListeners = new Set();
+  let cachedDanmakuSettings = null;
 
   function getDanmakuSizeLabel(key) {
     if (key === "0.8") return t("Small");
@@ -101,10 +110,160 @@
     } catch (e) {}
   }
 
-  function getStoredDanmakuSizeEntry() {
-    const raw = storageGet(DANMAKU_SIZE_STORAGE_KEY);
+  function normalizeDanmakuKeywords(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      if (typeof list[i] !== "string") continue;
+      const trimmed = list[i].trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      out.push(trimmed);
+    }
+    return out;
+  }
+
+  function normalizeDanmakuSettings(raw, legacySize) {
+    const obj = raw && typeof raw === "object" ? raw : {};
+    const rawSize = typeof obj.size === "string" ? obj.size : legacySize;
+    const validSize = DANMAKU_SIZES.some((entry) => entry.key === rawSize)
+      ? rawSize
+      : DEFAULT_DANMAKU_SIZE_KEY;
+    const rawOpacity = Number(obj.opacity);
+    const opacity = Number.isFinite(rawOpacity) ? clamp(Math.round(rawOpacity), 10, 100) : 100;
+    const rawArea = Number(obj.area);
+    const area = DANMAKU_AREAS.includes(rawArea) ? rawArea : 100;
+    const speed = Object.prototype.hasOwnProperty.call(DANMAKU_SPEEDS, obj.speed)
+      ? obj.speed
+      : "normal";
+    const rawTypes = obj.types && typeof obj.types === "object" ? obj.types : {};
+    return {
+      enabled: obj.enabled !== false,
+      opacity,
+      area,
+      speed,
+      size: validSize,
+      types: {
+        scrolling: rawTypes.scrolling !== false,
+        top: rawTypes.top !== false,
+        bottom: rawTypes.bottom !== false,
+        colored: rawTypes.colored !== false,
+      },
+      keywords: normalizeDanmakuKeywords(obj.keywords),
+    };
+  }
+
+  function loadDanmakuSettings() {
+    const rawStr = storageGet(DANMAKU_SETTINGS_STORAGE_KEY);
+    const legacySize = storageGet(DANMAKU_SIZE_STORAGE_KEY);
+    let parsed = null;
+    if (rawStr) {
+      try {
+        parsed = JSON.parse(rawStr);
+      } catch (e) {
+        parsed = null;
+      }
+    }
+    const normalized = normalizeDanmakuSettings(parsed, legacySize);
+    if (!parsed && legacySize && DANMAKU_SIZES.some((entry) => entry.key === legacySize)) {
+      storageSet(DANMAKU_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+    }
+    cachedDanmakuSettings = normalized;
+    return normalized;
+  }
+
+  function getDanmakuSettings() {
+    if (!cachedDanmakuSettings) return loadDanmakuSettings();
+    return cachedDanmakuSettings;
+  }
+
+  function persistDanmakuSettings(next) {
+    cachedDanmakuSettings = next;
+    const sizeEntry =
+      DANMAKU_SIZES.find((entry) => entry.key === next.size) ||
+      DANMAKU_SIZES.find((entry) => entry.key === DEFAULT_DANMAKU_SIZE_KEY) ||
+      DANMAKU_SIZES[0];
+    window.dm_scale = sizeEntry.scale;
+    storageSet(DANMAKU_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+  }
+
+  function notifyDanmakuListeners(reason) {
+    const current = getDanmakuSettings();
+    danmakuListeners.forEach((fn) => {
+      try {
+        fn(current, reason);
+      } catch (e) {}
+    });
+  }
+
+  function updateDanmakuSettings(patch, reason) {
+    const cur = getDanmakuSettings();
+    const merged = {
+      ...cur,
+      ...(patch && typeof patch === "object" ? patch : {}),
+      types: {
+        ...cur.types,
+        ...(patch && patch.types && typeof patch.types === "object" ? patch.types : {}),
+      },
+    };
+    const normalized = normalizeDanmakuSettings(merged, cur.size);
+    persistDanmakuSettings(normalized);
+    if (activeInstance) {
+      activeInstance.syncDanmakuControls?.();
+    }
+    notifyDanmakuListeners(reason || "update");
+    return normalized;
+  }
+
+  function getDanmakuSpeedPx(speedKey) {
+    const key = speedKey || getDanmakuSettings().speed;
+    return DANMAKU_SPEEDS[key] || DANMAKU_SPEEDS.normal;
+  }
+
+  function isWhiteDanmakuColor(color) {
+    if (!color || typeof color !== "string") return true;
+    const normalized = color.trim().toLowerCase().replace(/\s+/g, "");
     return (
-      DANMAKU_SIZES.find((entry) => entry.key === raw) ||
+      normalized === "" ||
+      normalized === "#fff" ||
+      normalized === "#ffffff" ||
+      normalized === "white" ||
+      normalized === "rgb(255,255,255)"
+    );
+  }
+
+  function shouldShowDanmakuComment(comment, settings) {
+    if (!comment || typeof comment !== "object") return false;
+    const cfg = settings || getDanmakuSettings();
+    const types = cfg.types || {};
+    const rawMode = typeof comment.mode === "string" ? comment.mode : "rtl";
+    const mode = /^(ltr|top|bottom)$/i.test(rawMode) ? rawMode.toLowerCase() : "rtl";
+    if ((mode === "rtl" || mode === "ltr") && types.scrolling === false) return false;
+    if (mode === "top" && types.top === false) return false;
+    if (mode === "bottom" && types.bottom === false) return false;
+    if (types.colored === false) {
+      const style = comment.style && typeof comment.style === "object" ? comment.style : null;
+      const color = (style && (style.color || style.fillStyle)) || "#ffffff";
+      if (!isWhiteDanmakuColor(color)) return false;
+    }
+    const keywords = Array.isArray(cfg.keywords) ? cfg.keywords : [];
+    if (keywords.length > 0) {
+      const textLower = String(comment.text || "").toLowerCase();
+      for (let i = 0; i < keywords.length; i++) {
+        const kw = keywords[i];
+        if (kw && textLower.includes(kw.toLowerCase())) return false;
+      }
+    }
+    return true;
+  }
+
+  function getStoredDanmakuSizeEntry() {
+    const sizeKey = getDanmakuSettings().size;
+    return (
+      DANMAKU_SIZES.find((entry) => entry.key === sizeKey) ||
       DANMAKU_SIZES.find((entry) => entry.key === DEFAULT_DANMAKU_SIZE_KEY) ||
       DANMAKU_SIZES[0]
     );
@@ -183,6 +342,9 @@
       const origEmit = target.emit;
       target.emit = function (obj) {
         if (obj && typeof obj === "object") {
+          if (!shouldShowDanmakuComment(obj, getDanmakuSettings())) {
+            return this;
+          }
           scaleDanmakuComment(obj, getDanmakuScale(), false);
         }
         return origEmit.call(this, obj);
@@ -199,7 +361,11 @@
     if (target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) {
       return true;
     }
-    if (target.closest("[role='menu'], [role='menuitem'], [data-volume-slider]")) {
+    if (
+      target.closest(
+        "[role='menu'], [role='menuitem'], [role='dialog'], #danmaku-popover, [data-volume-slider]"
+      )
+    ) {
       return true;
     }
     const interactive = target.closest("a, button, [role='button'], [role='slider'], summary");
@@ -247,6 +413,14 @@
     const scrubberThumb = root.querySelector("[data-scrubber-thumb]");
     const scrubberTooltip = root.querySelector("[data-scrubber-tooltip]");
     const danmakuBtn = root.querySelector("#danmaku-toggle");
+    const danmakuSettingsBtn = root.querySelector("#danmaku-settings-btn");
+    const danmakuPopover = root.querySelector("#danmaku-popover");
+    const danmakuOpacitySlider = danmakuPopover
+      ? danmakuPopover.querySelector("#danmaku-opacity-slider")
+      : null;
+    const danmakuOpacityValue = danmakuPopover
+      ? danmakuPopover.querySelector("#danmaku-opacity-value")
+      : null;
     const captionsSelect = root.querySelector("[data-captions-select]");
     const renderedSubtitles =
       captionsSelect && typeof video.querySelectorAll === "function"
@@ -278,6 +452,7 @@
     let volumePointerId = null;
     let hasPlayedOnce = false;
     let settingsOpen = false;
+    let danmakuPopoverOpen = false;
     let menuInvoker = null;
     let lastSeekAt = 0;
     let seekAccum = 0;
@@ -348,6 +523,7 @@
         video.paused ||
         video.ended ||
         settingsOpen ||
+        danmakuPopoverOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
         pointerInBar
@@ -367,6 +543,7 @@
         video.paused ||
         video.ended ||
         settingsOpen ||
+        danmakuPopoverOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
         pointerInBar
@@ -754,15 +931,43 @@
       if (dv) dv.textContent = getDanmakuSizeLabel(key);
     }
 
+    function syncDanmakuPopover() {
+      if (!danmakuPopover) return;
+      const cfg = getDanmakuSettings();
+      if (danmakuOpacitySlider) danmakuOpacitySlider.value = String(cfg.opacity);
+      if (danmakuOpacityValue) danmakuOpacityValue.textContent = cfg.opacity + "%";
+      danmakuPopover.querySelectorAll("button[data-dm-area]").forEach((btn) => {
+        const active = Number(btn.dataset.dmArea) === cfg.area;
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      danmakuPopover.querySelectorAll("button[data-dm-speed]").forEach((btn) => {
+        const active = btn.dataset.dmSpeed === cfg.speed;
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      danmakuPopover.querySelectorAll("button[data-dm-size]").forEach((btn) => {
+        const active = btn.dataset.dmSize === cfg.size;
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      danmakuPopover.querySelectorAll("button[data-dm-type]").forEach((btn) => {
+        const key = btn.dataset.dmType;
+        const active = Boolean(cfg.types && cfg.types[key] !== false);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
+
+    function syncDanmakuControls() {
+      syncDanmakuSizeMenu();
+      syncDanmakuPopover();
+    }
+
     function setDanmakuSizeByKey(sizeKey) {
       const entry =
         DANMAKU_SIZES.find((item) => item.key === sizeKey) ||
         DANMAKU_SIZES.find((item) => item.key === DEFAULT_DANMAKU_SIZE_KEY) ||
         DANMAKU_SIZES[0];
-      storageSet(DANMAKU_SIZE_STORAGE_KEY, entry.key);
-      window.dm_scale = entry.scale;
+      updateDanmakuSettings({ size: entry.key }, "size");
       applyDanmakuScaleToInstance(window.dm);
-      syncDanmakuSizeMenu();
+      syncDanmakuControls();
     }
 
     function buildDanmakuSizeSubView() {
@@ -1120,8 +1325,63 @@
       if (rv) rv.textContent = labelText;
     }
 
+    function positionDanmakuPopover() {
+      if (!danmakuPopover || !danmakuSettingsBtn) return;
+      const brect = danmakuSettingsBtn.getBoundingClientRect();
+      const crect = root.getBoundingClientRect();
+      const srect = scrubber ? scrubber.getBoundingClientRect() : null;
+      const anchorTop = srect && srect.height > 0 ? Math.min(brect.top, srect.top) : brect.top;
+      const bottom = Math.max(48, Math.round(crect.bottom - anchorTop + 10));
+      const popWidth = Math.min(320, Math.max(200, Math.floor(crect.width - 16)));
+      const desiredRight = Math.max(8, Math.round(crect.right - brect.right));
+      const maxRight = Math.max(8, Math.floor(crect.width - popWidth - 8));
+      danmakuPopover.style.width = popWidth + "px";
+      danmakuPopover.style.right = Math.min(desiredRight, maxRight) + "px";
+      danmakuPopover.style.bottom = bottom + "px";
+      const available = crect.height - bottom - 12;
+      danmakuPopover.style.maxHeight = clamp(Math.floor(available), 120, 440) + "px";
+    }
+
+    function openDanmakuPopover() {
+      if (!danmakuPopover || !danmakuSettingsBtn) return;
+      if (settingsOpen) closeSettings();
+      showControls(false);
+      syncDanmakuPopover();
+      positionDanmakuPopover();
+      danmakuPopover.classList.remove("opacity-0", "pointer-events-none", "scale-95");
+      danmakuPopover.classList.add("opacity-100", "scale-100", "pointer-events-auto");
+      danmakuPopover.inert = false;
+      danmakuSettingsBtn.setAttribute("aria-expanded", "true");
+      danmakuPopoverOpen = true;
+      const firstControl = danmakuOpacitySlider || danmakuPopover.querySelector("button, input, a");
+      firstControl?.focus?.();
+    }
+
+    function closeDanmakuPopover(restoreFocus) {
+      if (!danmakuPopover || !danmakuSettingsBtn) return;
+      danmakuPopover.classList.add("opacity-0", "pointer-events-none", "scale-95");
+      danmakuPopover.classList.remove("opacity-100", "scale-100", "pointer-events-auto");
+      const shouldFocus =
+        restoreFocus ||
+        (typeof danmakuPopover.contains === "function" &&
+          danmakuPopover.contains(document.activeElement));
+      if (shouldFocus) {
+        danmakuSettingsBtn.focus?.();
+      }
+      danmakuPopover.inert = true;
+      danmakuSettingsBtn.setAttribute("aria-expanded", "false");
+      danmakuPopoverOpen = false;
+      scheduleIdle();
+    }
+
+    function toggleDanmakuPopover() {
+      if (danmakuPopoverOpen) closeDanmakuPopover(true);
+      else openDanmakuPopover();
+    }
+
     function openSettings() {
       if (!settingsMenu || !settingsBtn) return;
+      if (danmakuPopoverOpen) closeDanmakuPopover(false);
       menuInvoker = null;
       showControls(false);
       syncSpeedMenu();
@@ -1182,6 +1442,9 @@
       if (window.dm && typeof window.dm.resize === "function") {
         setTimeout(() => window.dm && window.dm.resize(), 120);
       }
+      if (danmakuPopoverOpen) {
+        setTimeout(() => danmakuPopoverOpen && positionDanmakuPopover(), 120);
+      }
     }
 
     function toggleFullscreen() {
@@ -1241,6 +1504,9 @@
       if (persist) storageSet(THEATER_STORAGE_KEY, enabled ? "1" : "0");
       if (window.dm && typeof window.dm.resize === "function") {
         setTimeout(() => window.dm && window.dm.resize(), 120);
+      }
+      if (danmakuPopoverOpen) {
+        setTimeout(() => danmakuPopoverOpen && positionDanmakuPopover(), 120);
       }
     }
 
@@ -1482,6 +1748,102 @@
       );
     }
 
+    if (danmakuSettingsBtn && danmakuPopover) {
+      danmakuSettingsBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          toggleDanmakuPopover();
+        },
+        { signal }
+      );
+      if (danmakuOpacitySlider) {
+        danmakuOpacitySlider.addEventListener(
+          "input",
+          (e) => {
+            const val = clamp(Math.round(Number(e.target.value)), 10, 100);
+            if (danmakuOpacityValue) danmakuOpacityValue.textContent = val + "%";
+            updateDanmakuSettings({ opacity: val }, "opacity");
+          },
+          { signal }
+        );
+      }
+      danmakuPopover.querySelectorAll("button[data-dm-area]").forEach((btn) => {
+        btn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            updateDanmakuSettings({ area: Number(btn.dataset.dmArea) }, "area");
+          },
+          { signal }
+        );
+      });
+      danmakuPopover.querySelectorAll("button[data-dm-speed]").forEach((btn) => {
+        btn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            updateDanmakuSettings({ speed: btn.dataset.dmSpeed }, "speed");
+          },
+          { signal }
+        );
+      });
+      danmakuPopover.querySelectorAll("button[data-dm-size]").forEach((btn) => {
+        btn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            setDanmakuSizeByKey(btn.dataset.dmSize);
+          },
+          { signal }
+        );
+      });
+      danmakuPopover.querySelectorAll("button[data-dm-type]").forEach((btn) => {
+        btn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            const key = btn.dataset.dmType;
+            const cur = getDanmakuSettings();
+            const nextVal = !(cur.types && cur.types[key] !== false);
+            updateDanmakuSettings({ types: { [key]: nextVal } }, "filter");
+          },
+          { signal }
+        );
+      });
+      document.addEventListener(
+        "click",
+        (e) => {
+          if (!danmakuPopoverOpen) return;
+          if (!danmakuSettingsBtn.contains(e.target) && !danmakuPopover.contains(e.target)) {
+            closeDanmakuPopover(false);
+          }
+        },
+        { signal }
+      );
+      window.addEventListener(
+        "resize",
+        () => {
+          if (danmakuPopoverOpen) positionDanmakuPopover();
+        },
+        { signal }
+      );
+    }
+
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener(
+        "storage",
+        (e) => {
+          if (e.key === DANMAKU_SETTINGS_STORAGE_KEY) {
+            loadDanmakuSettings();
+            syncDanmakuControls();
+            notifyDanmakuListeners("storage");
+          }
+        },
+        { signal }
+      );
+    }
+
     if (settingsBtn && settingsMenu) {
       settingsBtn.addEventListener(
         "click",
@@ -1619,6 +1981,10 @@
             closeSettings();
             return;
           }
+          if (danmakuPopoverOpen) {
+            closeDanmakuPopover(false);
+            return;
+          }
           if (e.pointerType === "touch") {
             const rect = gestureLayer.getBoundingClientRect();
             const relX = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
@@ -1674,6 +2040,11 @@
     document.addEventListener(
       "keydown",
       (e) => {
+        if (e.key === "Escape" && danmakuPopoverOpen && root.contains(e.target)) {
+          e.preventDefault();
+          closeDanmakuPopover(true);
+          return;
+        }
         if (e.key === "Escape" && settingsOpen && root.contains(e.target)) {
           e.preventDefault();
           closeSettings();
@@ -1867,7 +2238,10 @@
     syncFullscreenState();
     syncPipState();
     syncCaptionsState();
-    setDanmakuActive(window.dm_status !== false);
+    syncDanmakuPopover();
+    setDanmakuActive(
+      window.dm_status !== undefined ? window.dm_status !== false : getDanmakuSettings().enabled
+    );
     if (!isLive) {
       updateScrubberVisual(video.currentTime, video.duration);
       syncBufferBar();
@@ -1888,6 +2262,10 @@
       openSettings,
       closeSettings,
       toggleSettings,
+      openDanmakuPopover,
+      closeDanmakuPopover,
+      toggleDanmakuPopover,
+      syncDanmakuControls,
       setDanmakuActive,
       showHud,
       setupVodMenu,
@@ -1926,6 +2304,24 @@
     },
     toggleSettings() {
       activeInstance?.toggleSettings();
+    },
+    openDanmakuPopover() {
+      activeInstance?.openDanmakuPopover();
+    },
+    closeDanmakuPopover() {
+      activeInstance?.closeDanmakuPopover(false);
+    },
+    toggleDanmakuPopover() {
+      activeInstance?.toggleDanmakuPopover();
+    },
+    getDanmakuSettings,
+    updateDanmakuSettings,
+    getDanmakuSpeedPx,
+    shouldShowDanmakuComment,
+    onDanmakuSettingsChange(fn) {
+      if (typeof fn !== "function") return () => {};
+      danmakuListeners.add(fn);
+      return () => danmakuListeners.delete(fn);
     },
     setDanmakuActive(enabled) {
       activeInstance?.setDanmakuActive(enabled);

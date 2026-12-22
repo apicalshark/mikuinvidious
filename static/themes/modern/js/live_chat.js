@@ -73,7 +73,7 @@
       chatContainer.appendChild(msgEl);
 
       if (window.dm && window.dm_status) {
-        window.dm.emit({
+        var commentObj = {
           text: "\n" + data.text,
           mode: "rtl",
           style: {
@@ -83,7 +83,14 @@
             font: "25px sans-serif",
             whiteSpace: "pre",
           },
-        });
+        };
+        if (
+          !window.MikuPlayerUI ||
+          typeof window.MikuPlayerUI.shouldShowDanmakuComment !== "function" ||
+          window.MikuPlayerUI.shouldShowDanmakuComment(commentObj)
+        ) {
+          window.dm.emit(commentObj);
+        }
       }
 
       if (isAtBottom) {

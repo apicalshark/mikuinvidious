@@ -279,6 +279,52 @@
                 {% endif %}
             </div>
 
+            <section id="danmaku-blocklist"
+                     aria-labelledby="danmaku-blocklist-heading"
+                     class="p-5 rounded-2xl bg-surface-container space-y-4">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="text-left">
+                        <h2 id="danmaku-blocklist-heading"
+                            class="font-bold text-on-surface text-base flex items-center gap-2 m-0">
+                            <i class="icon ion-md-funnel text-primary text-lg"></i>
+                            {{ _("Danmaku Filters") }}
+                        </h2>
+                        <p class="text-xs text-on-surface-variant mt-1">
+                            {{ _("Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive).") }}
+                        </p>
+                    </div>
+                    <button type="button"
+                            id="danmaku-keyword-clear"
+                            class="md3-button md3-button-text h-8! px-3! text-xs! shrink-0 hidden">
+                        {{ _("Clear all") }}
+                    </button>
+                </div>
+
+                <form id="danmaku-keyword-form" class="flex items-center gap-2" novalidate>
+                    <label for="danmaku-keyword-input" class="sr-only">{{ _("Add blocked keyword") }}</label>
+                    <input type="text"
+                           id="danmaku-keyword-input"
+                           maxlength="100"
+                           autocomplete="off"
+                           placeholder="{{ _('Add blocked keyword...') }}"
+                           class="min-w-0 flex-1 h-10 rounded-full bg-surface-container-high text-on-surface placeholder:text-on-surface-variant/60 px-4 text-sm border border-outline-variant/40 focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors" />
+                    <button type="submit"
+                            id="danmaku-keyword-add"
+                            class="md3-button md3-button-filled h-10! px-5! text-sm! shrink-0">{{ _("Add") }}</button>
+                </form>
+
+                <p id="danmaku-keyword-error"
+                   role="alert"
+                   class="hidden text-xs font-medium text-red-500 dark:text-red-400 m-0"></p>
+
+                <div id="danmaku-keyword-list"
+                     class="flex flex-wrap gap-2"
+                     aria-live="polite"></div>
+
+                <p id="danmaku-keyword-empty"
+                   class="text-xs text-on-surface-variant/75 m-0">{{ _("No blocked keywords yet.") }}</p>
+            </section>
+
             <div class="pt-2 text-center">
                 <a href="/"
                    class="md3-button md3-button-filled inline-flex items-center gap-2">
