@@ -609,6 +609,179 @@ function initPreferences() {
     }
   }
 
+  const dmBlocklistForm = document.getElementById("danmaku-keyword-form");
+  const dmBlocklistInput = document.getElementById("danmaku-keyword-input");
+  const dmBlocklistList = document.getElementById("danmaku-keyword-list");
+  const dmBlocklistEmpty = document.getElementById("danmaku-keyword-empty");
+  const dmBlocklistError = document.getElementById("danmaku-keyword-error");
+  const dmBlocklistClear = document.getElementById("danmaku-keyword-clear");
+
+  if (dmBlocklistForm && dmBlocklistInput && dmBlocklistList) {
+    const DM_SETTINGS_KEY = "miku_danmaku_settings";
+    const DM_LEGACY_SIZE_KEY = "miku_danmaku_size";
+    const VALID_SIZES = ["0.8", "1", "1.25"];
+    const VALID_AREAS = [25, 50, 75, 100];
+    const VALID_SPEEDS = ["slow", "normal", "fast"];
+
+    function readDmSettings() {
+      let parsed = null;
+      let legacySize = null;
+      try {
+        const raw = localStorage.getItem(DM_SETTINGS_KEY);
+        if (raw) parsed = JSON.parse(raw);
+        legacySize = localStorage.getItem(DM_LEGACY_SIZE_KEY);
+      } catch {
+        parsed = null;
+      }
+      const obj = parsed && typeof parsed === "object" ? parsed : {};
+      const rawSize = typeof obj.size === "string" ? obj.size : legacySize;
+      const size = VALID_SIZES.includes(rawSize) ? rawSize : "0.8";
+      const rawOpacity = Number(obj.opacity);
+      const opacity = Number.isFinite(rawOpacity)
+        ? Math.min(100, Math.max(10, Math.round(rawOpacity)))
+        : 100;
+      const rawArea = Number(obj.area);
+      const area = VALID_AREAS.includes(rawArea) ? rawArea : 100;
+      const speed = VALID_SPEEDS.includes(obj.speed) ? obj.speed : "normal";
+      const rawTypes = obj.types && typeof obj.types === "object" ? obj.types : {};
+      const seen = new Set();
+      const keywords = [];
+      if (Array.isArray(obj.keywords)) {
+        for (let i = 0; i < obj.keywords.length; i++) {
+          if (typeof obj.keywords[i] !== "string") continue;
+          const trimmed = obj.keywords[i].trim();
+          if (!trimmed) continue;
+          const lower = trimmed.toLowerCase();
+          if (seen.has(lower)) continue;
+          seen.add(lower);
+          keywords.push(trimmed);
+        }
+      }
+      return {
+        enabled: obj.enabled !== false,
+        opacity,
+        area,
+        speed,
+        size,
+        types: {
+          scrolling: rawTypes.scrolling !== false,
+          top: rawTypes.top !== false,
+          bottom: rawTypes.bottom !== false,
+          colored: rawTypes.colored !== false,
+        },
+        keywords,
+      };
+    }
+
+    function writeDmSettings(settings) {
+      try {
+        localStorage.setItem(DM_SETTINGS_KEY, JSON.stringify(settings));
+      } catch {}
+    }
+
+    let dmSettings = readDmSettings();
+
+    function showKeywordError(msg) {
+      if (!dmBlocklistError) return;
+      if (msg) {
+        dmBlocklistError.textContent = msg;
+        dmBlocklistError.classList.remove("hidden");
+      } else {
+        dmBlocklistError.textContent = "";
+        dmBlocklistError.classList.add("hidden");
+      }
+    }
+
+    function renderKeywords() {
+      dmBlocklistList.innerHTML = "";
+      const keywords = dmSettings.keywords;
+      if (dmBlocklistEmpty) dmBlocklistEmpty.classList.toggle("hidden", keywords.length > 0);
+      if (dmBlocklistClear) dmBlocklistClear.classList.toggle("hidden", keywords.length === 0);
+
+      keywords.forEach((kw) => {
+        const chip = document.createElement("span");
+        chip.className =
+          "inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-medium max-w-full";
+        const label = document.createElement("span");
+        label.className = "truncate max-w-48";
+        label.textContent = kw;
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className =
+          "inline-flex items-center justify-center size-5 rounded-full hover:bg-on-secondary-container/15 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+        removeBtn.setAttribute("aria-label", I18n.t("Remove %(keyword)s", { keyword: kw }));
+        removeBtn.setAttribute("data-remove-keyword", kw);
+        const icon = document.createElement("i");
+        icon.className = "icon ion-md-close text-xs";
+        icon.setAttribute("aria-hidden", "true");
+        removeBtn.appendChild(icon);
+        removeBtn.addEventListener("click", () => {
+          dmSettings = {
+            ...dmSettings,
+            keywords: dmSettings.keywords.filter((item) => item.toLowerCase() !== kw.toLowerCase()),
+          };
+          writeDmSettings(dmSettings);
+          showKeywordError("");
+          renderKeywords();
+        });
+        chip.appendChild(label);
+        chip.appendChild(removeBtn);
+        dmBlocklistList.appendChild(chip);
+      });
+    }
+
+    dmBlocklistForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const raw = dmBlocklistInput.value.trim();
+      if (!raw) {
+        showKeywordError(I18n.t("Enter a keyword to block."));
+        dmBlocklistInput.focus();
+        return;
+      }
+      const lower = raw.toLowerCase();
+      if (dmSettings.keywords.some((item) => item.toLowerCase() === lower)) {
+        showKeywordError(I18n.t("That keyword is already blocked."));
+        dmBlocklistInput.focus();
+        return;
+      }
+      dmSettings = {
+        ...dmSettings,
+        keywords: [...dmSettings.keywords, raw],
+      };
+      writeDmSettings(dmSettings);
+      dmBlocklistInput.value = "";
+      showKeywordError("");
+      renderKeywords();
+      dmBlocklistInput.focus();
+    });
+
+    dmBlocklistInput.addEventListener("input", () => {
+      showKeywordError("");
+    });
+
+    if (dmBlocklistClear) {
+      dmBlocklistClear.addEventListener("click", () => {
+        dmSettings = {
+          ...dmSettings,
+          keywords: [],
+        };
+        writeDmSettings(dmSettings);
+        showKeywordError("");
+        renderKeywords();
+        dmBlocklistInput.focus();
+      });
+    }
+
+    addEventListener("storage", (e) => {
+      if (e.key === DM_SETTINGS_KEY) {
+        dmSettings = readDmSettings();
+        renderKeywords();
+      }
+    });
+
+    renderKeywords();
+  }
+
   if (searchOpenccPref === "1") {
     const searchForm = document.querySelector('form[action="/search"]');
     if (searchForm) {

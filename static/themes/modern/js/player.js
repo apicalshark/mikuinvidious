@@ -2100,70 +2100,190 @@ function initDanmaku(video, container, controller) {
   if (!container || !video || !controller) return;
 
   const generation = danmakuGeneration;
+  let rawDanmakuComments = [];
+  let listenersBound = false;
 
-  const startDanmaku = (ds) => {
+  const getSettings = () =>
+    window.MikuPlayerUI?.getDanmakuSettings?.() || {
+      enabled: playerStorageGet(DANMAKU_STORAGE_KEY) !== "0",
+      opacity: 100,
+      area: 100,
+      speed: "normal",
+      size: "0.8",
+      types: { scrolling: true, top: true, bottom: true, colored: true },
+      keywords: [],
+    };
+
+  const getSpeedPx = (speedKey) => window.MikuPlayerUI?.getDanmakuSpeedPx?.(speedKey) || 144;
+
+  const shouldShow = (comment, cfg) => {
+    if (typeof window.MikuPlayerUI?.shouldShowDanmakuComment === "function") {
+      return window.MikuPlayerUI.shouldShowDanmakuComment(comment, cfg);
+    }
+    return true;
+  };
+
+  const buildFilteredComments = (rawList, cfg) => {
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const c = rawList[i];
+      if (!shouldShow(c, cfg)) continue;
+      out.push({
+        text: c.text,
+        mode: c.mode,
+        time: c.time,
+        style: c.style && typeof c.style === "object" ? { ...c.style } : undefined,
+      });
+    }
+    return out;
+  };
+
+  const applyOpacity = (cfg) => {
+    container.style.opacity = String(cfg.opacity / 100);
+  };
+
+  const updateSize = () => {
+    if (generation !== danmakuGeneration || !window.dm || !video || !container) return;
+
+    const rect = controller.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
+    const cfg = getSettings();
+    Object.assign(container.style, {
+      width: "100%",
+      height: cfg.area + "%",
+      left: "0",
+      top: "0",
+    });
+
+    window.dm.resize();
+  };
+
+  const pruneLiveRunningComments = (cfg) => {
+    const dm = window.dm;
+    if (!dm || !dm._ || !Array.isArray(dm._.runningList)) return;
+    for (let i = dm._.runningList.length - 1; i >= 0; i--) {
+      const c = dm._.runningList[i];
+      if (!shouldShow(c, cfg)) {
+        if (c.node && c.node.parentNode) {
+          c.node.parentNode.removeChild(c.node);
+        }
+        dm._.runningList.splice(i, 1);
+      }
+    }
+  };
+
+  const mountDanmakuInstance = (cfg) => {
     if (generation !== danmakuGeneration) return;
+    if (window.dm && typeof window.dm.destroy === "function") {
+      window.dm.destroy();
+      window.dm = null;
+    }
 
+    const filtered = window.is_live ? [] : buildFilteredComments(rawDanmakuComments, cfg);
     window.dm = new Danmaku({
       container: container,
       media: video,
-      comments: ds,
+      comments: filtered,
       engine: "dom",
+      speed: getSpeedPx(cfg.speed),
     });
 
-    const danmakuEnabled = playerStorageGet(DANMAKU_STORAGE_KEY) !== "0";
+    const savedLegacy = playerStorageGet(DANMAKU_STORAGE_KEY);
+    const danmakuEnabled =
+      savedLegacy === "0" ? false : savedLegacy === "1" ? true : cfg.enabled !== false;
     window.dm_status = danmakuEnabled;
+    applyOpacity(cfg);
     window.MikuPlayerUI?.applyDanmakuScale(window.dm);
-    window.MikuPlayerUI?.setDanmakuActive(danmakuEnabled);
+    window.MikuPlayerUI?.setDanmakuActive(window.dm_status);
 
-    if (!danmakuEnabled) {
+    if (!window.dm_status) {
       window.dm.hide();
     } else if (!video.paused) {
       window.dm.show();
     }
 
-    const updateSize = () => {
-      if (generation !== danmakuGeneration || !window.dm || !video || !container) return;
+    updateSize();
+  };
 
-      const rect = controller.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
+  const startDanmaku = (ds) => {
+    if (generation !== danmakuGeneration) return;
+    rawDanmakuComments = Array.isArray(ds) ? ds : [];
+    const initialCfg = getSettings();
+    mountDanmakuInstance(initialCfg);
 
-      Object.assign(container.style, {
-        width: "100%",
-        height: "100%",
-        left: "0",
-        top: "0",
+    if (!listenersBound) {
+      listenersBound = true;
+      const listenerAc = new AbortController();
+      danmakuListenerController = listenerAc;
+      const { signal } = listenerAc;
+
+      const ro = new ResizeObserver(() => requestAnimationFrame(updateSize));
+      ro.observe(controller);
+      danmakuResizeObserver = ro;
+
+      video.addEventListener("loadedmetadata", updateSize, { signal });
+      video.addEventListener("resize", updateSize, { signal });
+
+      const onFullscreenChange = () => {
+        updateSize();
+        if (danmakuFullscreenTimer) clearTimeout(danmakuFullscreenTimer);
+        danmakuFullscreenTimer = setTimeout(() => {
+          danmakuFullscreenTimer = null;
+          updateSize();
+        }, 100);
+      };
+
+      ["fullscreenchange", "webkitfullscreenchange"].forEach((evt) => {
+        document.addEventListener(evt, onFullscreenChange, { signal });
       });
 
-      window.dm.resize();
-    };
+      window.addEventListener("resize", updateSize, { signal });
 
-    const listenerAc = new AbortController();
-    danmakuListenerController = listenerAc;
-    const { signal } = listenerAc;
-
-    const ro = new ResizeObserver(() => requestAnimationFrame(updateSize));
-    ro.observe(controller);
-    danmakuResizeObserver = ro;
-
-    video.addEventListener("loadedmetadata", updateSize, { signal });
-    video.addEventListener("resize", updateSize, { signal });
-
-    const onFullscreenChange = () => {
-      updateSize();
-      if (danmakuFullscreenTimer) clearTimeout(danmakuFullscreenTimer);
-      danmakuFullscreenTimer = setTimeout(() => {
-        danmakuFullscreenTimer = null;
-        updateSize();
-      }, 100);
-    };
-
-    ["fullscreenchange", "webkitfullscreenchange"].forEach((evt) => {
-      document.addEventListener(evt, onFullscreenChange, { signal });
-    });
-
-    window.addEventListener("resize", updateSize, { signal });
-    updateSize();
+      window.MikuPlayerUI?.onDanmakuSettingsChange?.((cfg, reason) => {
+        if (!window.dm) return;
+        if (reason === "opacity") {
+          applyOpacity(cfg);
+          return;
+        }
+        if (reason === "area") {
+          updateSize();
+          return;
+        }
+        if (reason === "speed") {
+          window.dm.speed = getSpeedPx(cfg.speed);
+          return;
+        }
+        if (reason === "size") {
+          return;
+        }
+        if (reason === "filter") {
+          if (window.is_live) {
+            pruneLiveRunningComments(cfg);
+          } else {
+            mountDanmakuInstance(cfg);
+          }
+          return;
+        }
+        if (reason === "storage") {
+          applyOpacity(cfg);
+          window.dm.speed = getSpeedPx(cfg.speed);
+          window.MikuPlayerUI?.applyDanmakuScale(window.dm);
+          if (window.is_live) {
+            pruneLiveRunningComments(cfg);
+            if (cfg.enabled !== window.dm_status) {
+              window.dm_status = cfg.enabled;
+              if (window.dm_status) window.dm.show();
+              else window.dm.hide();
+              window.MikuPlayerUI?.setDanmakuActive(window.dm_status);
+            }
+            updateSize();
+          } else {
+            mountDanmakuInstance(cfg);
+          }
+        }
+      });
+    }
   };
 
   if (window.is_live) {
@@ -2444,6 +2564,7 @@ function toggleDanmaku() {
   }
   window.dm_status = !window.dm_status;
   playerStorageSet(DANMAKU_STORAGE_KEY, window.dm_status ? "1" : "0");
+  window.MikuPlayerUI?.updateDanmakuSettings?.({ enabled: window.dm_status }, "enabled");
   window.MikuPlayerUI?.setDanmakuActive(window.dm_status);
 }
 
