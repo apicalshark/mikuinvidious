@@ -875,13 +875,13 @@
     var d = ensureSheet();
     if (percent === null || percent === undefined) {
       d.bar.style.width = "100%";
-      d.bar.classList.add("animate-pulse");
+      d.bar.classList.add("animate-pulse", "motion-reduce:animate-none");
       d.bar.removeAttribute("aria-valuenow");
       d.bar.setAttribute("aria-valuetext", I18n.t("In progress"));
     } else {
       var clamped = Math.max(0, Math.min(100, percent));
       var rounded = Math.round(clamped);
-      d.bar.classList.remove("animate-pulse");
+      d.bar.classList.remove("animate-pulse", "motion-reduce:animate-none");
       d.bar.style.width = clamped + "%";
       d.bar.setAttribute("aria-valuenow", String(rounded));
       d.bar.setAttribute("aria-valuetext", rounded + "%");

@@ -626,6 +626,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.setAttribute("role", "menuitem");
+      btn.setAttribute("aria-haspopup", "menu");
       btn.className =
         "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
       const left = document.createElement("span");
@@ -665,6 +666,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.setAttribute("role", "menuitem");
+      btn.setAttribute("aria-label", `${t("Back")}: ${titleText}`);
       btn.className =
         "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
       const chev = document.createElement("span");
@@ -680,6 +682,7 @@
       });
       frag.appendChild(btn);
       const sep = document.createElement("div");
+      sep.setAttribute("role", "separator");
       sep.className = "my-1 h-px bg-white/10";
       frag.appendChild(sep);
       return frag;
@@ -840,6 +843,7 @@
           makeMenuNavRow("resolution", t("Codec"), "data-codec-value", "video-codec")
         );
         const codecSep = document.createElement("div");
+        codecSep.setAttribute("role", "separator");
         codecSep.className = "my-1 h-px bg-white/10";
         codecRowWrap.appendChild(codecSep);
         videoView.appendChild(codecRowWrap);
@@ -1201,7 +1205,7 @@
       const supported = Boolean(document.pictureInPictureEnabled && !video.disablePictureInPicture);
       pipBtn.classList.toggle("hidden", !supported);
       const active = document.pictureInPictureElement === video;
-      setBtnLabel(pipBtn, active ? t("Exit Picture-in-Picture") : t("Picture-in-Picture"));
+      setBtnLabel(pipBtn, t("Picture-in-Picture"));
       pipBtn.setAttribute("aria-pressed", active ? "true" : "false");
     }
 
@@ -1227,7 +1231,7 @@
       }
       if (theaterBtn) {
         theaterBtn.setAttribute("aria-pressed", enabled ? "true" : "false");
-        setBtnLabel(theaterBtn, enabled ? t("Exit theater mode") : t("Theater mode"));
+        setBtnLabel(theaterBtn, t("Theater mode"));
       }
       if (iconTheaterEnter) iconTheaterEnter.classList.toggle("hidden", enabled);
       if (iconTheaterExit) iconTheaterExit.classList.toggle("hidden", !enabled);
@@ -1488,6 +1492,10 @@
         "keydown",
         (e) => {
           if (!settingsOpen || e.altKey || e.ctrlKey || e.metaKey) return;
+          if (e.key === "Tab") {
+            closeSettings();
+            return;
+          }
           const items = visibleMenuItems();
           if (!items.length) return;
           const index = items.indexOf(document.activeElement);
