@@ -25,12 +25,26 @@ const NM = path.join(ROOT, "node_modules");
 // basename next to src; copied as <dest>.map with the pointer rewritten) }
 const MANIFEST = [
   { pkg: "hls.js", src: "hls.js/dist/hls.min.js", dest: "vjs/hls.min.js", map: "hls.min.js.map" },
-  { pkg: "mpegts.js", src: "mpegts.js/dist/mpegts.js", dest: "vjs/mpegts.js", map: "mpegts.js.map" },
+  {
+    pkg: "mpegts.js",
+    src: "mpegts.js/dist/mpegts.js",
+    dest: "vjs/mpegts.js",
+    map: "mpegts.js.map",
+  },
   { pkg: "opencc-js", src: "opencc-js/dist/umd/full.js", dest: "opencc-js/opencc.js" },
   // dashjs v5 ships legacy (UMD global `dashjs`, used by player.js) and
   // modern (ESM) builds; plain <script> tags need the legacy UMD bundle.
-  { pkg: "dashjs", src: "dashjs/dist/legacy/umd/dash.all.min.js", dest: "vjs/dash.min.js", map: "dash.all.min.js.map" },
-  { pkg: "dashjs", src: "dashjs/dist/legacy/umd/dash.all.min.js.LICENSE.txt", dest: "vjs/dash.all.min.js.LICENSE.txt" },
+  {
+    pkg: "dashjs",
+    src: "dashjs/dist/legacy/umd/dash.all.min.js",
+    dest: "vjs/dash.min.js",
+    map: "dash.all.min.js.map",
+  },
+  {
+    pkg: "dashjs",
+    src: "dashjs/dist/legacy/umd/dash.all.min.js.LICENSE.txt",
+    dest: "vjs/dash.all.min.js.LICENSE.txt",
+  },
   { pkg: "danmaku", src: "danmaku/dist/danmaku.min.js", dest: "danmakujs/danmaku.min.js" },
 ];
 
@@ -51,7 +65,7 @@ const includeMaps = process.argv.includes("--with-maps");
 let failed = 0;
 
 function withoutMapPointer(content) {
-  return content.replace(/\/\/[#@]\s*sourceMappingURL=\S+\s*$/, "");
+  return content.replace(/\/\/[#@]\s*sourceMappingURL=\S+\s*$/, "").replace(/\s*$/, "\n");
 }
 
 function syncEntry({ pkg, src, dest, map }) {
@@ -93,13 +107,13 @@ function syncEntry({ pkg, src, dest, map }) {
       const content = fs.readFileSync(to, "utf8");
       const updated = content.replace(
         /\/\/[#@]\s*sourceMappingURL=\S+\s*$/,
-        `//# sourceMappingURL=${path.basename(mapTo)}`,
+        `//# sourceMappingURL=${path.basename(mapTo)}`
       );
       if (updated !== content) fs.writeFileSync(to, updated);
     } else {
       // Strip pointer; drop any map left over from a --with-maps run.
       const content = fs.readFileSync(to, "utf8");
-      const updated = withoutMapPointer(content).replace(/\s*$/, "\n");
+      const updated = withoutMapPointer(content);
       if (updated !== content) fs.writeFileSync(to, updated);
       if (map && fs.existsSync(`${to}.map`)) fs.rmSync(`${to}.map`);
     }
@@ -110,7 +124,11 @@ function syncEntry({ pkg, src, dest, map }) {
 for (const entry of MANIFEST) syncEntry(entry);
 
 if (failed > 0) {
-  console.error(checkOnly ? `${failed} file(s) out of date — run: npm run sync:static` : `${failed} file(s) failed`);
+  console.error(
+    checkOnly
+      ? `${failed} file(s) out of date — run: npm run sync:static`
+      : `${failed} file(s) failed`
+  );
   process.exit(1);
 }
 console.log(checkOnly ? "All vendored libs up to date." : "Done.");

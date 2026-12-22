@@ -2,13 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main, master, ng, stable]
+    branches: [exp, ng]
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -36,16 +36,28 @@ jobs:
       - name: Install dependencies
         run: |
           uv sync --locked
-          npm ci
+          npm ci --ignore-scripts
+
+      - name: Install Redis server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends redis-server
+          sudo systemctl stop redis-server || sudo service redis-server stop || true
 
       - name: Run lint checks
         run: npm run lint
 
+      - name: Check Tailwind CSS bundle
+        run: npm run check:css
+
       - name: Check i18n catalogs
         run: npm run check:i18n
+
+      - name: Check vendored static assets
+        run: npm run check:static
 
       - name: Check bytecode compilation
         run: npm run check:compile
 
       - name: Run unit test suite
-        run: npm test
+        run: npm test -- --fail-on-skip
