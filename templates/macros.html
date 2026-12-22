@@ -391,6 +391,165 @@
                 <div id="quality-list"
                      class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto custom-scrollbar"></div>
             </div>
+            <div data-shortcuts-modal
+                 inert
+                 role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="shortcuts-modal-title"
+                 class="absolute inset-0 z-45 flex items-center justify-center p-4 bg-black/55 opacity-0 pointer-events-none transition-opacity duration-150 ease-out motion-reduce:transition-none">
+                <div data-shortcuts-panel
+                     class="w-full max-w-[660px] max-h-full overflow-y-auto custom-scrollbar rounded-2xl ring-1 ring-white/15 backdrop-blur-md p-5 text-white">
+                    <div class="flex items-start justify-between gap-4 mb-4">
+                        <div>
+                            <h2 id="shortcuts-modal-title"
+                                class="text-lg font-semibold leading-6 text-white">{{ _("Keyboard shortcuts") }}</h2>
+                            <p class="text-xs text-white/70 mt-0.5">{{ _("Press Esc or ? to close") }}</p>
+                        </div>
+                        <button type="button"
+                                data-shortcuts-close
+                                aria-label="{{ _('Close keyboard shortcuts') }}"
+                                class="size-8 shrink-0 rounded-full bg-white/10 hover:bg-white/20 text-white/75 hover:text-white inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white">
+                            <svg class="size-4"
+                                 viewBox="0 0 24 24"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 stroke-width="2"
+                                 stroke-linecap="round"
+                                 stroke-linejoin="round"
+                                 aria-hidden="true">
+                                <line x1="18" y1="6" x2="6" y2="18" />
+                                <line x1="6" y1="6" x2="18" y2="18" />
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
+                        <div class="space-y-4">
+                            <div>
+                                <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
+                                    {{ _("Playback") }}
+                                </h3>
+                                <div class="space-y-1.5 text-xs">
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Play / Pause") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>Space</kbd>
+                                            <kbd>K</kbd>
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Playback speed") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>&lt;</kbd>
+                                            <kbd>&gt;</kbd>
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Frame step while paused") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>,</kbd>
+                                            <kbd>.</kbd>
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Jump to 0%–90%") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>0–9</kbd>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div>
+                                <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
+                                    {{ _("Seeking & volume") }}
+                                </h3>
+                                <div class="space-y-1.5 text-xs">
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Seek 5s") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>←</kbd>
+                                            <kbd>→</kbd>
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Seek 10s") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>J</kbd>
+                                            <kbd>L</kbd>
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Volume") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>↑</kbd>
+                                            <kbd>↓</kbd>
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Mute") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>M</kbd>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="space-y-4">
+                            <div>
+                                <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
+                                    {{ _("View & overlays") }}
+                                </h3>
+                                <div class="space-y-1.5 text-xs">
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Fullscreen") }}</span>
+                                        <kbd>F</kbd>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Theater mode") }}</span>
+                                        <kbd>T</kbd>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Picture-in-Picture") }}</span>
+                                        <kbd>I</kbd>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Captions") }}</span>
+                                        <kbd>C</kbd>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Toggle danmaku") }}</span>
+                                        <kbd>D</kbd>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Keyboard shortcuts") }}</span>
+                                        <kbd>?</kbd>
+                                    </div>
+                                </div>
+                            </div>
+                            <div>
+                                <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
+                                    {{ _("Parts & collections") }}
+                                </h3>
+                                <div class="space-y-1.5 text-xs">
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Previous part / episode") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>[</kbd>
+                                            <kbd>Shift+P</kbd>
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Next part / episode") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>]</kbd>
+                                            <kbd>Shift+N</kbd>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
             <div id="autoplay-overlay"
                  class="absolute inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-xs opacity-0 pointer-events-none transition-opacity duration-300">
                 <button type="button"

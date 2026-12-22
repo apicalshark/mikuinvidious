@@ -124,6 +124,28 @@ audio#player {
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
 }
 
+[data-shortcuts-panel] {
+  background: rgb(24 24 24 / 0.94);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
+}
+
+[data-shortcuts-modal] kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1rem;
+  white-space: nowrap;
+}
+
 .custom-scrollbar::-webkit-scrollbar {
   width: 4px;
 }

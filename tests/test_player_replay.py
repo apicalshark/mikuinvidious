@@ -843,6 +843,411 @@ if (!removed) {{
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_speed_frame_step_playlist_and_cheatsheet_shortcuts(self):
+        self.assertIn("PLAYBACK_SPEEDS", self.ui_src)
+        self.assertIn("stepPlaybackSpeed", self.ui_src)
+        self.assertIn("stepFrame", self.ui_src)
+        self.assertIn("navigatePlaylist", self.ui_src)
+        self.assertIn("data-shortcuts-modal", self.ui_src)
+
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div") {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{}};
+    this.textContent = "";
+    this._innerHTML = "";
+    this.hidden = false;
+    this.inert = false;
+    this.checked = false;
+    this.children = [];
+    this.parent = null;
+    this.offsetWidth = 100;
+    this.offsetHeight = 100;
+    this.classList = {{
+      _set: new Set(),
+      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
+      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
+      toggle(c, force) {{
+        if (force === undefined) {{
+          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+        }} else if (force) {{
+          this._set.add(c);
+        }} else {{
+          this._set.delete(c);
+        }}
+      }},
+      contains(c) {{ return this._set.has(c); }},
+    }};
+  }}
+  get innerHTML() {{ return this._innerHTML; }}
+  set innerHTML(v) {{
+    this._innerHTML = String(v);
+    if (v === "") this.children = [];
+  }}
+  setAttribute(k, v) {{
+    this.attrs.set(k, String(v));
+    if (k.startsWith("data-")) {{
+      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      this.dataset[camel] = String(v);
+    }}
+  }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  removeAttribute(k) {{ this.attrs.delete(k); }}
+  hasAttribute(k) {{ return this.attrs.has(k); }}
+  focus() {{ document.activeElement = this; }}
+  contains(el) {{ return el === this || this._all().includes(el); }}
+  closest(sel) {{
+    let cur = this;
+    while (cur) {{
+      if (sel.includes("[role='menu']") && cur.getAttribute("role") === "menu") return cur;
+      if (sel.includes("input") && cur.tagName === "INPUT") return cur;
+      if (sel.includes("a, button") && (cur.tagName === "BUTTON" || cur.tagName === "A")) return cur;
+      cur = cur.parent;
+    }}
+    return null;
+  }}
+  appendChild(child) {{
+    if (child && child.isFragment) {{
+      child.children.forEach((c) => {{ c.parent = this; this.children.push(c); }});
+    }} else if (child) {{
+      child.parent = this;
+      this.children.push(child);
+    }}
+    return child;
+  }}
+  getBoundingClientRect() {{ return {{ left: 0, right: 600, top: 0, bottom: 340, width: 600, height: 340 }}; }}
+  _all() {{
+    const out = [];
+    const walk = (node) => {{
+      for (const ch of node.children || []) {{
+        out.push(ch);
+        walk(ch);
+      }}
+    }};
+    walk(this);
+    return out;
+  }}
+  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+  querySelectorAll(sel) {{
+    return this._all().filter((el) => {{
+      if (sel === "[data-menu-view]") return el.dataset && el.dataset.menuView != null;
+      if (sel === "[data-menu-view]:not([hidden])") return el.dataset.menuView != null && !el.hidden;
+      if (sel === "button:not(:disabled)") return el.tagName === "BUTTON" && !el.disabled;
+      if (sel === "[data-speed-value]") return el.hasAttribute("data-speed-value");
+      if (sel === "button[data-speed-rate]") return el.tagName === "BUTTON" && el.dataset.speedRate != null;
+      if (sel === "[data-playlist-item]") return el.hasAttribute("data-playlist-item");
+      return false;
+    }});
+  }}
+}}
+
+const root = new MockEl("div");
+const hudPill = new MockEl("div");
+const hudIcon = new MockEl("span");
+const hudText = new MockEl("span");
+const bottomBar = new MockEl("div");
+const scrubber = new MockEl("div");
+const scrubberFill = new MockEl("div");
+const settingsBtn = new MockEl("button");
+const settingsMenu = new MockEl("div");
+settingsMenu.setAttribute("role", "menu");
+const settingsList = new MockEl("div");
+const shortcutsModal = new MockEl("div");
+shortcutsModal.inert = true;
+shortcutsModal.classList.add("opacity-0", "pointer-events-none");
+const shortcutsCloseBtn = new MockEl("button");
+
+root.appendChild(hudPill);
+root.appendChild(bottomBar);
+root.appendChild(settingsBtn);
+root.appendChild(settingsMenu);
+settingsMenu.appendChild(settingsList);
+root.appendChild(shortcutsModal);
+shortcutsModal.appendChild(shortcutsCloseBtn);
+
+const rootMap = {{
+  "[data-player-hud-pill]": hudPill,
+  "[data-player-hud-icon]": hudIcon,
+  "[data-player-hud-text]": hudText,
+  "[data-skin-bottom]": bottomBar,
+  "[data-scrubber]": scrubber,
+  "[data-scrubber-fill]": scrubberFill,
+  "#quality-btn": settingsBtn,
+  "#quality-menu": settingsMenu,
+  "#quality-list": settingsList,
+  "[data-shortcuts-modal]": shortcutsModal,
+  "[data-shortcuts-close]": shortcutsCloseBtn,
+}};
+root.querySelector = (sel) => rootMap[sel] || null;
+root.querySelectorAll = () => [];
+
+const partsPanel = new MockEl("div");
+partsPanel.setAttribute("data-playlist-panel", "parts");
+const p1 = new MockEl("a");
+p1.setAttribute("data-playlist-item", "");
+p1.setAttribute("href", "/video/BV1test:0");
+const p2 = new MockEl("a");
+p2.setAttribute("data-playlist-item", "");
+p2.setAttribute("href", "/video/BV1test:1");
+p2.setAttribute("aria-current", "page");
+const p3 = new MockEl("a");
+p3.setAttribute("data-playlist-item", "");
+p3.setAttribute("href", "/video/BV1test:2");
+partsPanel.appendChild(p1);
+partsPanel.appendChild(p2);
+partsPanel.appendChild(p3);
+
+const colPanel = new MockEl("div");
+colPanel.setAttribute("data-playlist-panel", "collection");
+colPanel.classList.add("hidden");
+const c1 = new MockEl("a");
+c1.setAttribute("data-playlist-item", "");
+c1.setAttribute("href", "/video/BV1colA?listen=1");
+c1.setAttribute("aria-current", "page");
+const c2 = new MockEl("a");
+c2.setAttribute("data-playlist-item", "");
+c2.setAttribute("href", "/video/BV1colB?listen=1");
+colPanel.appendChild(c1);
+colPanel.appendChild(c2);
+
+const continueCb = new MockEl("input");
+const colContinueCb = new MockEl("input");
+
+let activePanels = [partsPanel, colPanel];
+const doc = new EventTarget();
+doc.activeElement = root;
+doc.getElementById = (id) => {{
+  if (id === "continue") return continueCb;
+  if (id === "collection-continue") return colContinueCb;
+  return null;
+}};
+doc.querySelectorAll = (sel) => (sel === "[data-playlist-panel]" ? activePanels : []);
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
+
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+const idleTimers = [];
+globalThis.setTimeout = (fn, delay) => {{
+  if (delay === 2500) {{
+    const id = Symbol("idle");
+    idleTimers.push({{ id, fn }});
+    return id;
+  }}
+  return realSetTimeout(fn, delay);
+}};
+globalThis.clearTimeout = (id) => {{
+  if (typeof id === "symbol") {{
+    const idx = idleTimers.findIndex((t) => t.id === id);
+    if (idx !== -1) idleTimers.splice(idx, 1);
+  }} else {{
+    realClearTimeout(id);
+  }}
+}};
+
+globalThis.document = doc;
+globalThis.Element = MockEl;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
+globalThis.window = {{
+  I18n: {{ t: (k) => k }},
+  location: {{ origin: "https://miku.test", href: "https://miku.test/video/BV1test:1" }},
+  getComputedStyle: () => ({{ paddingTop: "6px", paddingBottom: "6px" }}),
+}};
+
+const video = new MockEl("video");
+video.currentTime = 10;
+video.duration = 100;
+video.paused = false;
+video.ended = false;
+video.volume = 1;
+video.muted = false;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+video.play = () => {{ video.paused = false; return Promise.resolve(); }};
+video.pause = () => {{ video.paused = true; }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+window.MikuPlayerUI.setupVodMenu({{ sources: [{{ quality: 80, new_description: "1080P" }}], isDash: false }});
+
+const keydown = (target, key, opts = {{}}) => {{
+  const e = new Event("keydown", {{ cancelable: true }});
+  e.key = key;
+  e.shiftKey = Boolean(opts.shiftKey);
+  e.altKey = Boolean(opts.altKey);
+  e.ctrlKey = Boolean(opts.ctrlKey);
+  e.metaKey = Boolean(opts.metaKey);
+  Object.defineProperty(e, "target", {{ value: target }});
+  doc.dispatchEvent(e);
+  return e.defaultPrevented;
+}};
+
+if (!keydown(root, ">", {{ shiftKey: true }}) || video.playbackRate !== 1.25 || hudText.textContent !== "1.25x") {{
+  throw new Error("Expected > to step playbackRate to 1.25x");
+}}
+if (settingsList.querySelector("[data-speed-value]").textContent !== "1.25x") {{
+  throw new Error("Expected syncSpeedMenu to update speed label");
+}}
+keydown(root, ".", {{ shiftKey: true }});
+keydown(root, ">", {{ shiftKey: true }});
+keydown(root, ">", {{ shiftKey: true }});
+if (video.playbackRate !== 2 || hudText.textContent !== "2x") {{
+  throw new Error("Expected playbackRate to clamp at 2x, got: " + video.playbackRate);
+}}
+for (let i = 0; i < 8; i++) keydown(root, "<", {{ shiftKey: true }});
+if (video.playbackRate !== 0.5 || hudText.textContent !== "0.5x") {{
+  throw new Error("Expected playbackRate to clamp at 0.5x, got: " + video.playbackRate);
+}}
+keydown(root, ",", {{ shiftKey: true }});
+if (video.playbackRate !== 0.5) throw new Error("Expected Shift+, to clamp at 0.5x");
+
+video.paused = false;
+video.currentTime = 10;
+if (keydown(root, ".") || video.currentTime !== 10 || video.paused) {{
+  throw new Error("Expected . during active playback to be a no-op");
+}}
+if (keydown(root, ",") || video.currentTime !== 10 || video.paused) {{
+  throw new Error("Expected , during active playback to be a no-op");
+}}
+
+video.paused = true;
+if (!keydown(root, ".") || Math.abs(video.currentTime - (10 + 1 / 30)) > 1e-6 || hudText.textContent !== "+1f") {{
+  throw new Error("Expected . while paused to advance by 1/30s, got: " + video.currentTime);
+}}
+if (!keydown(root, ",") || Math.abs(video.currentTime - 10) > 1e-6 || hudText.textContent !== "-1f") {{
+  throw new Error("Expected , while paused to rewind by 1/30s, got: " + video.currentTime);
+}}
+video.currentTime = 0;
+keydown(root, ",");
+if (video.currentTime !== 0) throw new Error("Expected frame step back to clamp at 0");
+
+if (!keydown(root, "]") || window.location.href !== "/video/BV1test:2") {{
+  throw new Error("Expected ] to navigate to next part, got: " + window.location.href);
+}}
+continueCb.checked = true;
+if (!keydown(root, "P", {{ shiftKey: true }}) || window.location.href !== "/video/BV1test:0?ato=1") {{
+  throw new Error("Expected Shift+P with #continue checked to preserve ?ato=1, got: " + window.location.href);
+}}
+p2.removeAttribute("aria-current");
+p1.setAttribute("aria-current", "page");
+window.location.href = "/video/BV1test:0";
+if (keydown(root, "[") || window.location.href !== "/video/BV1test:0") {{
+  throw new Error("Expected [ at first part to be a no-op");
+}}
+p1.removeAttribute("aria-current");
+p3.setAttribute("aria-current", "page");
+window.location.href = "/video/BV1test:2";
+if (keydown(root, "N", {{ shiftKey: true }}) || window.location.href !== "/video/BV1test:2") {{
+  throw new Error("Expected Shift+N at last part to be a no-op");
+}}
+
+partsPanel.classList.add("hidden");
+colPanel.classList.remove("hidden");
+colContinueCb.checked = true;
+if (!keydown(root, "N", {{ shiftKey: true }}) || window.location.href !== "/video/BV1colB?listen=1&ato=1") {{
+  throw new Error("Expected collection Shift+N to preserve listen=1 and ato=1, got: " + window.location.href);
+}}
+
+activePanels = [];
+window.location.href = "/video/BV1single";
+if (keydown(root, "]") || window.location.href !== "/video/BV1single") {{
+  throw new Error("Expected ] on single-part video to be a no-op");
+}}
+
+video.paused = false;
+window.MikuPlayerUI.openSettings();
+if (settingsMenu.inert !== false) throw new Error("Expected settings menu open");
+doc.activeElement = settingsList.querySelector("button:not(:disabled)");
+if (!keydown(doc.activeElement, "?", {{ shiftKey: true }})) {{
+  throw new Error("Expected ? to open shortcuts modal even while settings menu is open");
+}}
+if (settingsMenu.inert !== true || shortcutsModal.inert !== false) {{
+  throw new Error("Expected ? to close settings menu and open shortcuts modal");
+}}
+if (doc.activeElement !== shortcutsCloseBtn) {{
+  throw new Error("Expected shortcuts modal to focus close button");
+}}
+if (idleTimers.length !== 0) {{
+  throw new Error("Expected shortcuts modal to pause control auto-hide");
+}}
+
+const timeBefore = video.currentTime;
+const rateBefore = video.playbackRate;
+keydown(shortcutsCloseBtn, "k");
+keydown(shortcutsCloseBtn, "ArrowRight");
+keydown(shortcutsCloseBtn, ">", {{ shiftKey: true }});
+if (video.paused || video.currentTime !== timeBefore || video.playbackRate !== rateBefore) {{
+  throw new Error("Expected background player shortcuts to be blocked while shortcuts modal is open");
+}}
+
+if (!keydown(shortcutsCloseBtn, "Escape") || shortcutsModal.inert !== true) {{
+  throw new Error("Expected Escape to close shortcuts modal");
+}}
+if (doc.activeElement !== settingsBtn) {{
+  throw new Error("Expected Escape to restore focus to prior control");
+}}
+
+doc.activeElement = root;
+keydown(root, "?");
+if (shortcutsModal.inert !== false) throw new Error("Expected ? to reopen shortcuts modal");
+if (!keydown(shortcutsCloseBtn, "?") || shortcutsModal.inert !== true || doc.activeElement !== root) {{
+  throw new Error("Expected ? to toggle shortcuts modal closed and restore focus");
+}}
+
+keydown(root, "?");
+const backdropClick = new Event("click");
+backdropClick.stopPropagation = () => {{}};
+shortcutsModal.dispatchEvent(backdropClick);
+if (shortcutsModal.inert !== true || doc.activeElement !== root) {{
+  throw new Error("Expected backdrop click to close shortcuts modal and restore focus");
+}}
+
+keydown(root, "?");
+const closeClick = new Event("click");
+closeClick.stopPropagation = () => {{}};
+shortcutsCloseBtn.dispatchEvent(closeClick);
+if (shortcutsModal.inert !== true || doc.activeElement !== root) {{
+  throw new Error("Expected close button click to close shortcuts modal and restore focus");
+}}
+
+activePanels = [partsPanel];
+partsPanel.classList.remove("hidden");
+p3.removeAttribute("aria-current");
+p2.setAttribute("aria-current", "page");
+window.MikuPlayerUI.mount(root, video, {{ isLive: true }});
+video.playbackRate = 1;
+video.paused = true;
+video.currentTime = 20;
+window.location.href = "/live/123";
+for (const [k, s] of [[">", true], ["<", true], [".", false], [",", false], ["[", false], ["]", false], ["P", true], ["N", true]]) {{
+  if (keydown(root, k, {{ shiftKey: s }})) {{
+    throw new Error("Expected live stream to ignore shortcut: " + k);
+  }}
+}}
+if (video.playbackRate !== 1 || video.currentTime !== 20 || window.location.href !== "/live/123") {{
+  throw new Error("Expected live stream guards to leave playbackRate, currentTime, and location untouched");
+}}
+
+window.MikuPlayerUI.destroy();
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

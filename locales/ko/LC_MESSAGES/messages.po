@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 16:35+0800\n"
+"POT-Creation-Date: 2026-12-22 03:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko\n"
@@ -185,22 +185,22 @@ msgstr "영상을 불러오지 못했습니다"
 msgid "Resolving video URL..."
 msgstr "영상 URL을 해석하는 중..."
 
-#: static/themes/modern/js/player_ui.js:808
-#: static/themes/modern/js/player_ui.js:835
-#: static/themes/modern/js/player_ui.js:1060
-#: static/themes/modern/js/player_ui.js:1079
+#: static/themes/modern/js/player_ui.js:885
+#: static/themes/modern/js/player_ui.js:912
+#: static/themes/modern/js/player_ui.js:1137
+#: static/themes/modern/js/player_ui.js:1156
 msgid "Resolution"
 msgstr "화질"
 
-#: templates/macros.html:401
+#: templates/macros.html:560
 msgid "Click to play"
 msgstr "클릭하여 재생"
 
-#: templates/macros.html:402
+#: templates/macros.html:561
 msgid "Browser blocked autoplay"
 msgstr "브라우저가 자동 재생을 차단했습니다"
 
-#: templates/macros.html:201
+#: templates/macros.html:201 templates/macros.html:481
 msgid "Volume"
 msgstr "음량"
 
@@ -209,6 +209,7 @@ msgid "LIVE"
 msgstr "생방송"
 
 #: templates/macros.html:241 templates/macros.html:242
+#: templates/macros.html:519
 msgid "Toggle danmaku"
 msgstr "단막 전환"
 
@@ -472,7 +473,7 @@ msgid ""
 "the source code link below."
 msgstr "요청을 확인해 주세요. 사이트 문제라고 생각되면 관리자에게 문의하세요. 관리자인 경우 아래 소스 코드 링크를 통해 보고해 주세요."
 
-#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:282
+#: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:286
 msgid "Back to home"
 msgstr "홈으로 돌아가기"
 
@@ -529,7 +530,7 @@ msgid "Audio mode"
 msgstr "오디오 모드"
 
 #: templates/themes/modern/components/m3_components.html:147
-#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:430
+#: templates/themes/modern/video.html:93 templates/themes/modern/video.html:435
 msgid "views"
 msgstr "조회수"
 
@@ -772,16 +773,16 @@ msgid "Episodes"
 msgstr "회차"
 
 #: templates/themes/modern/video.html:317
-#: templates/themes/modern/video.html:365
+#: templates/themes/modern/video.html:368
 msgid "Autoplay next"
 msgstr "다음 자동 재생"
 
 #: static/themes/modern/js/download.js:750
-#: templates/themes/modern/video.html:409
+#: templates/themes/modern/video.html:414
 msgid "Recommended"
 msgstr "추천"
 
-#: static/themes/modern/js/player_ui.js:390 templates/macros.html:123
+#: static/themes/modern/js/player_ui.js:400 templates/macros.html:123
 #: templates/macros.html:124
 msgid "Play"
 msgstr "재생"
@@ -946,25 +947,25 @@ msgstr "자동 (%(height)sp)"
 msgid "Auto"
 msgstr "자동"
 
-#: static/themes/modern/js/player_ui.js:812
-#: static/themes/modern/js/player_ui.js:906
+#: static/themes/modern/js/player_ui.js:889
+#: static/themes/modern/js/player_ui.js:983
 msgid "Audio"
 msgstr "오디오"
 
-#: static/themes/modern/js/player_ui.js:731
-#: static/themes/modern/js/player_ui.js:815
+#: static/themes/modern/js/player_ui.js:808
+#: static/themes/modern/js/player_ui.js:892 templates/macros.html:440
 msgid "Playback speed"
 msgstr "재생 속도"
 
-#: static/themes/modern/js/player_ui.js:581
-#: static/themes/modern/js/player_ui.js:1752
+#: static/themes/modern/js/player_ui.js:658
+#: static/themes/modern/js/player_ui.js:1930
 #: static/themes/modern/js/themes.js:219 static/themes/modern/js/themes.js:231
 #: static/themes/modern/js/themes.js:247 static/themes/modern/js/themes.js:257
 msgid "On"
 msgstr "켬"
 
-#: static/themes/modern/js/player_ui.js:581
-#: static/themes/modern/js/player_ui.js:1752
+#: static/themes/modern/js/player_ui.js:658
+#: static/themes/modern/js/player_ui.js:1930
 #: static/themes/modern/js/themes.js:222 static/themes/modern/js/themes.js:234
 #: static/themes/modern/js/themes.js:244 static/themes/modern/js/themes.js:260
 #: templates/macros.html:276
@@ -1001,8 +1002,8 @@ msgid "Search videos..."
 msgstr "동영상 검색..."
 
 #: templates/themes/modern/video.html:299
-#: templates/themes/modern/video.html:351
-#: templates/themes/modern/video.html:356
+#: templates/themes/modern/video.html:354
+#: templates/themes/modern/video.html:359
 msgid "Collection"
 msgstr "컬렉션"
 
@@ -1027,8 +1028,8 @@ msgstr "이미지 %(index)s/%(total)s 열기"
 msgid "Seek"
 msgstr "탐색"
 
-#: static/themes/modern/js/player_ui.js:415 templates/macros.html:156
-#: templates/macros.html:157
+#: static/themes/modern/js/player_ui.js:425 templates/macros.html:156
+#: templates/macros.html:157 templates/macros.html:488
 msgid "Mute"
 msgstr "음소거"
 
@@ -1036,64 +1037,65 @@ msgstr "음소거"
 msgid "Settings"
 msgstr "설정"
 
-#: static/themes/modern/js/player_ui.js:1211 templates/macros.html:305
-#: templates/macros.html:306
+#: static/themes/modern/js/player_ui.js:1324 templates/macros.html:305
+#: templates/macros.html:306 templates/macros.html:511
 msgid "Picture-in-Picture"
 msgstr "PIP 모드"
 
-#: static/themes/modern/js/player_ui.js:1237 templates/macros.html:322
-#: templates/macros.html:323
+#: static/themes/modern/js/player_ui.js:1350 templates/macros.html:322
+#: templates/macros.html:323 templates/macros.html:507
 msgid "Theater mode"
 msgstr "영화관 모드"
 
-#: static/themes/modern/js/player_ui.js:1181 templates/macros.html:351
-#: templates/macros.html:352
+#: static/themes/modern/js/player_ui.js:1294 templates/macros.html:351
+#: templates/macros.html:352 templates/macros.html:503
 msgid "Fullscreen"
 msgstr "전체 화면"
 
-#: static/themes/modern/js/player_ui.js:390
+#: static/themes/modern/js/player_ui.js:400
 msgid "Replay"
 msgstr "다시 재생"
 
-#: static/themes/modern/js/player_ui.js:390
+#: static/themes/modern/js/player_ui.js:400
 msgid "Pause"
 msgstr "일시정지"
 
-#: static/themes/modern/js/player_ui.js:415
+#: static/themes/modern/js/player_ui.js:425
 msgid "Unmute"
 msgstr "음소거 해제"
 
-#: static/themes/modern/js/player_ui.js:1181
+#: static/themes/modern/js/player_ui.js:1294
 msgid "Exit fullscreen"
 msgstr "전체 화면 종료"
 
-#: static/themes/modern/js/player_ui.js:1211
+#: static/themes/modern/js/player_ui.js:1324
 msgid "Exit Picture-in-Picture"
 msgstr "PIP 모드 종료"
 
-#: static/themes/modern/js/player_ui.js:1237
+#: static/themes/modern/js/player_ui.js:1350
 msgid "Exit theater mode"
 msgstr "영화관 모드 종료"
 
-#: static/themes/modern/js/player_ui.js:773
-#: static/themes/modern/js/player_ui.js:821
-#: static/themes/modern/js/player_ui.js:1066
+#: static/themes/modern/js/player_ui.js:850
+#: static/themes/modern/js/player_ui.js:898
+#: static/themes/modern/js/player_ui.js:1143
 msgid "Danmaku size"
 msgstr "탄막 크기"
 
-#: static/themes/modern/js/player_ui.js:25
+#: static/themes/modern/js/player_ui.js:27
 msgid "Small"
 msgstr "작게"
 
-#: static/themes/modern/js/player_ui.js:26
+#: static/themes/modern/js/player_ui.js:28
 msgid "Large"
 msgstr "크게"
 
-#: static/themes/modern/js/player_ui.js:27
+#: static/themes/modern/js/player_ui.js:29
 msgid "Medium"
 msgstr "보통"
 
 #: templates/macros.html:273 templates/macros.html:274
+#: templates/macros.html:515
 msgid "Captions"
 msgstr "\\\"자막\\\""
 
@@ -1182,8 +1184,8 @@ msgstr "영상만 (무음)"
 msgid "Remuxing video, please wait..."
 msgstr "영상을 다시 먹싱하는 중입니다. 잠시 기다려 주세요..."
 
-#: static/themes/modern/js/player_ui.js:840
-#: static/themes/modern/js/player_ui.js:892
+#: static/themes/modern/js/player_ui.js:917
+#: static/themes/modern/js/player_ui.js:969
 msgid "Codec"
 msgstr "코덱"
 
@@ -1224,16 +1226,72 @@ msgstr "동영상 제목을 파일 이름으로 사용"
 msgid "Retry"
 msgstr "다시 시도"
 
-#: templates/themes/modern/pref.html:238 templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:239 templates/themes/modern/pref.html:247
 msgid "Bilibili content translation"
 msgstr ""
 
-#: templates/themes/modern/pref.html:248 templates/themes/modern/pref.html:260
+#: templates/themes/modern/pref.html:251 templates/themes/modern/pref.html:263
 msgid "Off (Original)"
 msgstr ""
 
-#: templates/themes/modern/pref.html:239
+#: templates/themes/modern/pref.html:240
 msgid "Request Bilibili's translated titles and descriptions"
+msgstr ""
+
+#: templates/macros.html:405 templates/macros.html:523
+msgid "Keyboard shortcuts"
+msgstr ""
+
+#: templates/macros.html:406
+msgid "Press Esc or ? to close"
+msgstr ""
+
+#: templates/macros.html:410
+msgid "Close keyboard shortcuts"
+msgstr ""
+
+#: templates/macros.html:429
+msgid "Playback"
+msgstr ""
+
+#: templates/macros.html:433
+msgid "Play / Pause"
+msgstr ""
+
+#: templates/macros.html:447
+msgid "Frame step while paused"
+msgstr ""
+
+#: templates/macros.html:454
+msgid "Jump to 0%–90%"
+msgstr ""
+
+#: templates/macros.html:463
+msgid "Seeking & volume"
+msgstr ""
+
+#: templates/macros.html:467
+msgid "Seek 5s"
+msgstr ""
+
+#: templates/macros.html:474
+msgid "Seek 10s"
+msgstr ""
+
+#: templates/macros.html:499
+msgid "View & overlays"
+msgstr ""
+
+#: templates/macros.html:530
+msgid "Parts & collections"
+msgstr ""
+
+#: templates/macros.html:534
+msgid "Previous part / episode"
+msgstr ""
+
+#: templates/macros.html:541
+msgid "Next part / episode"
 msgstr ""
 
 #~ msgid "No articles yet"

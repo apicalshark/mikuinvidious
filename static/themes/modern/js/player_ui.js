@@ -19,6 +19,8 @@
     { key: "1.25", scale: 1.25 },
   ];
   const DEFAULT_DANMAKU_SIZE_KEY = "0.8";
+  const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+  const FRAME_STEP_SEC = 1 / 30;
   const danmakuFontBaselines = new WeakMap();
 
   function getDanmakuSizeLabel(key) {
@@ -43,6 +45,8 @@
       '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>',
     danmaku:
       '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>',
+    speed:
+      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
   };
 
   const MENU_ICONS = {
@@ -258,6 +262,8 @@
     const settingsBtn = root.querySelector("#quality-btn");
     const settingsMenu = root.querySelector("#quality-menu");
     const settingsList = root.querySelector("#quality-list");
+    const shortcutsModal = root.querySelector("[data-shortcuts-modal]");
+    const shortcutsCloseBtn = root.querySelector("[data-shortcuts-close]");
     const pipBtn = root.querySelector("[data-pip-btn]");
     const theaterBtn = root.querySelector("[data-theater-btn]");
     const iconTheaterEnter = root.querySelector("[data-icon-theater-enter]");
@@ -279,6 +285,8 @@
     let hasPlayedOnce = false;
     let settingsOpen = false;
     let menuInvoker = null;
+    let shortcutsOpen = false;
+    let shortcutsInvoker = null;
     let lastSeekAt = 0;
     let seekAccum = 0;
     let savedVolume = 1;
@@ -348,6 +356,7 @@
         video.paused ||
         video.ended ||
         settingsOpen ||
+        shortcutsOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
         pointerInBar
@@ -367,6 +376,7 @@
         video.paused ||
         video.ended ||
         settingsOpen ||
+        shortcutsOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
         pointerInBar
@@ -545,6 +555,73 @@
         const sign = seekAccum > 0 ? "+" : "";
         showHud(seekAccum < 0 ? "seekBack" : "seekForward", sign + seekAccum + "s");
       }
+    }
+
+    function stepPlaybackSpeed(delta) {
+      if (isLive) return false;
+      const cur = Number(video.playbackRate) || 1;
+      let idx = PLAYBACK_SPEEDS.indexOf(cur);
+      if (idx === -1) {
+        idx = PLAYBACK_SPEEDS.reduce(
+          (best, rate, i) =>
+            Math.abs(rate - cur) < Math.abs(PLAYBACK_SPEEDS[best] - cur) ? i : best,
+          0
+        );
+      }
+      const nextRate = PLAYBACK_SPEEDS[clamp(idx + delta, 0, PLAYBACK_SPEEDS.length - 1)];
+      video.playbackRate = nextRate;
+      syncSpeedMenu();
+      showHud("speed", nextRate + "x");
+      return true;
+    }
+
+    function stepFrame(delta) {
+      if (!canSeek() || !video.paused) return false;
+      const target = clamp(video.currentTime + delta * FRAME_STEP_SEC, 0, video.duration);
+      video.currentTime = target;
+      updateScrubberVisual(target, video.duration);
+      showHud(delta < 0 ? "seekBack" : "seekForward", delta < 0 ? "-1f" : "+1f");
+      return true;
+    }
+
+    function navigatePlaylist(delta) {
+      if (isLive || typeof document.querySelectorAll !== "function") return false;
+      const panels = Array.from(document.querySelectorAll("[data-playlist-panel]"));
+      const activePanel = panels.find(
+        (panel) => !panel.hidden && !panel.classList?.contains("hidden")
+      );
+      if (!activePanel || typeof activePanel.querySelectorAll !== "function") return false;
+      const items = Array.from(activePanel.querySelectorAll("[data-playlist-item]"));
+      const currentIdx = items.findIndex((el) => el.getAttribute("aria-current") === "page");
+      if (currentIdx === -1) return false;
+      const targetItem = items[currentIdx + delta];
+      if (!targetItem) return false;
+      const href = targetItem.getAttribute("href");
+      if (!href) return false;
+      const panelType =
+        activePanel.dataset?.playlistPanel || activePanel.getAttribute?.("data-playlist-panel");
+      const autoCb =
+        panelType === "collection"
+          ? document.getElementById("collection-continue")
+          : document.getElementById("continue");
+      let dest = href;
+      if (autoCb?.checked) {
+        try {
+          const origin =
+            window.location?.origin && window.location.origin !== "null"
+              ? window.location.origin
+              : "http://localhost";
+          const url = new URL(href, origin);
+          url.searchParams.set("ato", "1");
+          dest = url.pathname + url.search + url.hash;
+        } catch {
+          dest = href + (href.includes("?") ? "&ato=1" : "?ato=1");
+        }
+      }
+      if (window.location) {
+        window.location.href = dest;
+      }
+      return true;
     }
 
     function enforceSingleSubtitle(preferredTrack) {
@@ -729,7 +806,7 @@
       view.className = "flex flex-col gap-0.5";
       view.hidden = true;
       view.appendChild(makeSubmenuHeader(t("Playback speed"), "main"));
-      for (const rate of [2, 1.5, 1.25, 1, 0.75, 0.5]) {
+      for (const rate of [...PLAYBACK_SPEEDS].reverse()) {
         const btn = makeOptionButton(rate + "x", { speedRate: rate }, () => {
           video.playbackRate = rate;
           syncSpeedMenu();
@@ -1122,6 +1199,7 @@
 
     function openSettings() {
       if (!settingsMenu || !settingsBtn) return;
+      if (shortcutsOpen) closeShortcuts(false);
       menuInvoker = null;
       showControls(false);
       syncSpeedMenu();
@@ -1164,6 +1242,42 @@
     function toggleSettings() {
       if (settingsOpen) closeSettings();
       else openSettings();
+    }
+
+    function openShortcuts() {
+      if (!shortcutsModal || shortcutsOpen) return;
+      shortcutsOpen = true;
+      if (settingsOpen) closeSettings();
+      shortcutsInvoker = document.activeElement instanceof Element ? document.activeElement : null;
+      showControls(false);
+      scheduleIdle();
+      shortcutsModal.classList.remove("opacity-0", "pointer-events-none");
+      shortcutsModal.classList.add("opacity-100", "pointer-events-auto");
+      shortcutsModal.inert = false;
+      shortcutsCloseBtn?.focus?.();
+    }
+
+    function closeShortcuts(restoreFocus = true) {
+      if (!shortcutsModal || !shortcutsOpen) return;
+      shortcutsModal.classList.add("opacity-0", "pointer-events-none");
+      shortcutsModal.classList.remove("opacity-100", "pointer-events-auto");
+      shortcutsModal.inert = true;
+      shortcutsOpen = false;
+      const invoker = shortcutsInvoker;
+      shortcutsInvoker = null;
+      if (restoreFocus) {
+        if (invoker && typeof invoker.focus === "function" && invoker !== shortcutsModal) {
+          invoker.focus();
+        } else {
+          root.focus?.();
+        }
+      }
+      scheduleIdle();
+    }
+
+    function toggleShortcuts() {
+      if (shortcutsOpen) closeShortcuts(true);
+      else openShortcuts();
     }
 
     function setDanmakuActive(enabled) {
@@ -1611,10 +1725,38 @@
       { signal }
     );
 
+    if (shortcutsModal) {
+      shortcutsModal.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          if (e.target === shortcutsModal) {
+            closeShortcuts(true);
+          }
+        },
+        { signal }
+      );
+    }
+
+    if (shortcutsCloseBtn) {
+      shortcutsCloseBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          closeShortcuts(true);
+        },
+        { signal }
+      );
+    }
+
     if (gestureLayer) {
       gestureLayer.addEventListener(
         "pointerup",
         (e) => {
+          if (shortcutsOpen) {
+            closeShortcuts(true);
+            return;
+          }
           if (settingsOpen) {
             closeSettings();
             return;
@@ -1674,9 +1816,34 @@
     document.addEventListener(
       "keydown",
       (e) => {
+        if (shortcutsOpen) {
+          if (e.key === "Escape" || (e.key === "?" && !e.altKey && !e.ctrlKey && !e.metaKey)) {
+            e.preventDefault();
+            closeShortcuts(true);
+          }
+          return;
+        }
         if (e.key === "Escape" && settingsOpen && root.contains(e.target)) {
           e.preventDefault();
           closeSettings();
+          return;
+        }
+        if (
+          e.key === "?" &&
+          !e.defaultPrevented &&
+          !e.altKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          e.target instanceof Element &&
+          root.contains(e.target) &&
+          !e.target.closest(
+            "input, textarea, select, [contenteditable=''], [contenteditable='true']"
+          )
+        ) {
+          if (shortcutsModal) {
+            e.preventDefault();
+            toggleShortcuts();
+          }
           return;
         }
         if (e.key === "Tab" && e.target === root) showControls(false);
@@ -1685,6 +1852,18 @@
         if (key === " " || key === "k" || key === "K") {
           e.preventDefault();
           togglePlay(true);
+        } else if (key === "<" || (e.shiftKey && key === ",")) {
+          if (stepPlaybackSpeed(-1)) e.preventDefault();
+        } else if (key === ">" || (e.shiftKey && key === ".")) {
+          if (stepPlaybackSpeed(1)) e.preventDefault();
+        } else if (key === "," && !e.shiftKey) {
+          if (stepFrame(-1)) e.preventDefault();
+        } else if (key === "." && !e.shiftKey) {
+          if (stepFrame(1)) e.preventDefault();
+        } else if (key === "[" || (e.shiftKey && (key === "P" || key === "p"))) {
+          if (navigatePlaylist(-1)) e.preventDefault();
+        } else if (key === "]" || (e.shiftKey && (key === "N" || key === "n"))) {
+          if (navigatePlaylist(1)) e.preventDefault();
         } else if (key === "ArrowLeft") {
           if (!canSeek()) return;
           e.preventDefault();
@@ -1888,6 +2067,9 @@
       openSettings,
       closeSettings,
       toggleSettings,
+      openShortcuts,
+      closeShortcuts,
+      toggleShortcuts,
       setDanmakuActive,
       showHud,
       setupVodMenu,
@@ -1926,6 +2108,15 @@
     },
     toggleSettings() {
       activeInstance?.toggleSettings();
+    },
+    openShortcuts() {
+      activeInstance?.openShortcuts();
+    },
+    closeShortcuts(restoreFocus) {
+      activeInstance?.closeShortcuts(restoreFocus);
+    },
+    toggleShortcuts() {
+      activeInstance?.toggleShortcuts();
     },
     setDanmakuActive(enabled) {
       activeInstance?.setDanmakuActive(enabled);
