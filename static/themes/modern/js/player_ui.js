@@ -3733,7 +3733,11 @@
         positionSettingsMenu(activeView?.dataset?.menuView || "main");
       }
       if (mobileSheetOpen) {
-        syncMobileSheetHeight();
+        if (!isMobileViewport()) {
+          closeMobileSheet();
+        } else {
+          syncMobileSheetHeight();
+        }
       }
       if (captionsOpen) {
         positionCaptionsMenu();

@@ -115,6 +115,9 @@ def _hls_conn_is_live(conn) -> bool:
     writer = getattr(conn, "_writer", None)
     if writer is not None and writer.is_closing():
         return False
+    reader = getattr(conn, "_reader", None)
+    if reader is not None and reader.at_eof():
+        return False
     return True
 
 
@@ -343,16 +346,18 @@ def _build_streaming_proxy_response(
                 print(f"[Proxy] Mid-body cut for {log_url[:80]}...: {e}")
             return
         finally:
-            if (
-                completed
-                and reuse_pool is not None
-                and reuse_url is not None
-                and _hls_conn_reusable(conn, resp_headers)
-            ):
-                await reuse_pool.give(reuse_url, reuse_proxy_url, conn)
-            else:
-                await conn.close()
-            slot.release()
+            try:
+                if (
+                    completed
+                    and reuse_pool is not None
+                    and reuse_url is not None
+                    and _hls_conn_reusable(conn, resp_headers)
+                ):
+                    await reuse_pool.give(reuse_url, reuse_proxy_url, conn)
+                else:
+                    await conn.close()
+            finally:
+                slot.release()
 
     gen = generate()
     finalize_stream_generator(gen, conn, slot, lambda: gen_started)

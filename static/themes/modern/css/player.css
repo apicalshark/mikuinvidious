@@ -103,9 +103,13 @@ audio#player {
   padding: 0.375rem;
   border-radius: 0.75rem;
   background: rgb(24 24 28 / 0.92);
-  backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+[data-scrubber][data-pointing] [data-scrubber-tooltip][data-rich="1"],
+[data-scrubber][data-dragging] [data-scrubber-tooltip][data-rich="1"] {
+  backdrop-filter: blur(12px);
 }
 
 [data-scrubber-preview] {

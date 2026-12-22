@@ -819,3 +819,108 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(establish_urls, [host_b_url, host_a_url])
         finally:
             await hls_keepalive_pool.close_all()
+
+    async def test_hls_conn_is_live_rejects_eof_reader_and_never_banks_in_pool(self):
+        import asyncio
+
+        from miku.media.proxy import (
+            _build_streaming_proxy_response,
+            _hls_conn_is_live,
+            hls_keepalive_pool,
+        )
+
+        await hls_keepalive_pool.close_all()
+        seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-eof.m4s"
+
+        class _MockWriter:
+            def __init__(self, closing: bool = False):
+                self._closing = closing
+
+            def is_closing(self) -> bool:
+                return self._closing
+
+        class _MockReader:
+            def __init__(self, eof: bool = False):
+                self._eof = eof
+
+            def at_eof(self) -> bool:
+                return self._eof
+
+        class _EofCheckConn:
+            def __init__(self, *, eof: bool):
+                self._connected = True
+                self._writer = _MockWriter(closing=False)
+                self._reader = _MockReader(eof=eof)
+                self.closed = False
+
+            async def close(self):
+                self._connected = False
+                self.closed = True
+
+        eof_conn = _EofCheckConn(eof=True)
+        live_conn = _EofCheckConn(eof=False)
+
+        self.assertFalse(_hls_conn_is_live(eof_conn))
+        self.assertTrue(_hls_conn_is_live(live_conn))
+
+        try:
+            # Half-closed (at_eof() == True) socket must be closed and never banked
+            await hls_keepalive_pool.give(seg_url, None, eof_conn)
+            self.assertTrue(eof_conn.closed)
+            self.assertIsNone(await hls_keepalive_pool.take(seg_url, None))
+
+            # A socket that transitions to EOF while idle in the pool must be rejected and closed on take()
+            await hls_keepalive_pool.give(seg_url, None, live_conn)
+            self.assertFalse(live_conn.closed)
+            live_conn._reader._eof = True
+            self.assertFalse(_hls_conn_is_live(live_conn))
+            self.assertIsNone(await hls_keepalive_pool.take(seg_url, None))
+            self.assertTrue(live_conn.closed)
+        finally:
+            await hls_keepalive_pool.close_all()
+
+        # _build_streaming_proxy_response must still release its slot if CancelledError fires in give()
+        released = False
+
+        class _Slot:
+            def release(self):
+                nonlocal released
+                released = True
+
+        class _CancellingPool:
+            async def give(self, url, proxy_url, conn):
+                raise asyncio.CancelledError
+
+        class _KeepAliveChunkConn:
+            def __init__(self):
+                self._connected = True
+                self._writer = _MockWriter(closing=False)
+                self._reader = _MockReader(eof=False)
+
+            async def iter_chunks(self):
+                yield b"chunk"
+
+            async def next_request(self, headers, *, path=None):
+                return None
+
+            async def close(self):
+                self._connected = False
+
+        resp_headers = SimpleNamespace(
+            status_code=200,
+            http_version="HTTP/1.1",
+            headers={"content-type": "video/mp4", "content-length": "5"},
+        )
+        proxy_resp = _build_streaming_proxy_response(
+            _KeepAliveChunkConn(),
+            resp_headers,
+            _Slot(),
+            allowed_headers=frozenset({"content-length"}),
+            reuse_pool=_CancellingPool(),
+            reuse_url=seg_url,
+            reuse_proxy_url=None,
+        )
+        with self.assertRaises(asyncio.CancelledError):
+            async for _ in proxy_resp.response:
+                pass
+        self.assertTrue(released)

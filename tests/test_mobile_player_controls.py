@@ -943,6 +943,17 @@ window.MikuPlayerUI.destroy();
         gated_block = css_src.split('#miku-player[data-brightness-active="true"] video#player {')[1].split("}")[0]
         self.assertIn("filter: brightness(var(--player-brightness));", gated_block)
 
+        # 1b. Scrubber tooltip backdrop-filter must only apply during active pointing or dragging
+        tooltip_rich_block = css_src.split('[data-scrubber-tooltip][data-rich="1"] {')[1].split("}")[0]
+        self.assertNotIn("backdrop-filter", tooltip_rich_block)
+        active_tooltip_selector = (
+            '[data-scrubber][data-pointing] [data-scrubber-tooltip][data-rich="1"],\n'
+            '[data-scrubber][data-dragging] [data-scrubber-tooltip][data-rich="1"] {'
+        )
+        self.assertIn(active_tooltip_selector, css_src)
+        active_tooltip_block = css_src.split(active_tooltip_selector)[1].split("}")[0]
+        self.assertIn("backdrop-filter: blur(12px);", active_tooltip_block)
+
         # 2. Closed shortcuts modal & autoplay overlay must be hidden without active backdrop-blur
         macros_src = MACROS_HTML.read_text(encoding="utf-8")
         shortcuts_idx = macros_src.index("data-shortcuts-modal")
@@ -1193,7 +1204,20 @@ settingsBtn.click();
 if (mobileSheetPanel.style.height !== "568px" || mobileSheetPanel.style.maxHeight !== "568px") {{
   throw new Error("Expected fallback mobile sheet height 568px from #player-wrapper.bottom, got: " + mobileSheetPanel.style.height);
 }}
-settingsBtn.click();
+
+// Resizing from mobile (< 768px) to desktop (>= 768px) closes the open mobile sheet and resets aria-expanded
+isMobile = false;
+window.innerWidth = 1024;
+window.dispatchEvent(new Event("resize"));
+if (!mobileSheet.classList.contains("hidden") || mobileSheet.classList.contains("flex") || !mobileSheet.inert) {{
+  throw new Error("Expected mobile-to-desktop resize to close open mobile sheet");
+}}
+if (settingsBtn.getAttribute("aria-expanded") !== "false") {{
+  throw new Error("Expected settingsBtn aria-expanded='false' after mobile-to-desktop resize, got: " + settingsBtn.getAttribute("aria-expanded"));
+}}
+if (mobileSheetPanel.style.height !== "" || mobileSheetPanel.style.maxHeight !== "") {{
+  throw new Error("Expected inline mobile sheet height cleared on mobile-to-desktop resize");
+}}
 
 // 4. Autoplay overlay toggles hidden / flex / backdrop-blur-xs in player.js
 const playerSrc = fs.readFileSync({str(player_js)!r}, "utf8");
