@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-22 12:01+0000\n"
+"POT-Creation-Date: 2026-12-22 16:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -181,27 +181,27 @@ msgstr "该影片可能已被删除、审核中，或是受到地区限制。"
 msgid "Video load failed"
 msgstr "视频加载出错"
 
-#: templates/macros.html:37 templates/themes/modern/video.html:100
+#: templates/macros.html:37 templates/themes/modern/video.html:98
 msgid "Resolving video URL..."
 msgstr "正在解析视频地址..."
 
-#: static/themes/modern/js/player_ui.js:2340
-#: static/themes/modern/js/player_ui.js:2378
-#: static/themes/modern/js/player_ui.js:2607
-#: static/themes/modern/js/player_ui.js:2628
+#: static/themes/modern/js/player_ui.js:2400
+#: static/themes/modern/js/player_ui.js:2438
+#: static/themes/modern/js/player_ui.js:2667
+#: static/themes/modern/js/player_ui.js:2688
 msgid "Resolution"
 msgstr "解析度"
 
-#: templates/macros.html:1034
+#: templates/macros.html:1081
 msgid "Click to play"
 msgstr "点击以开始播放"
 
-#: templates/macros.html:1035
+#: templates/macros.html:1082
 msgid "Browser blocked autoplay"
 msgstr "浏览器已阻止自动播放"
 
-#: templates/macros.html:334 templates/macros.html:701
-#: templates/macros.html:876
+#: templates/macros.html:334 templates/macros.html:703
+#: templates/macros.html:879
 msgid "Volume"
 msgstr "音量"
 
@@ -210,7 +210,7 @@ msgid "LIVE"
 msgstr "直播"
 
 #: templates/macros.html:397 templates/macros.html:398
-#: templates/macros.html:739 templates/macros.html:965
+#: templates/macros.html:741 templates/macros.html:1012
 msgid "Toggle danmaku"
 msgstr "切换弹幕"
 
@@ -218,7 +218,7 @@ msgstr "切换弹幕"
 msgid "This user has no bio yet."
 msgstr "这个人很懒，什么都没有写。"
 
-#: templates/themes/modern/author.html:44 templates/themes/modern/space.html:78
+#: templates/themes/modern/author.html:44 templates/themes/modern/space.html:77
 msgid "Bilibili Space"
 msgstr "哔哩哔哩空间"
 
@@ -226,7 +226,7 @@ msgstr "哔哩哔哩空间"
 #: templates/themes/modern/search.html:19
 #: templates/themes/modern/search_article.html:17
 #: templates/themes/modern/search_user.html:17
-#: templates/themes/modern/space.html:97
+#: templates/themes/modern/space.html:96
 msgid "Videos"
 msgstr "视频"
 
@@ -234,7 +234,7 @@ msgstr "视频"
 #: templates/themes/modern/search.html:25
 #: templates/themes/modern/search_article.html:23
 #: templates/themes/modern/search_user.html:23
-#: templates/themes/modern/space.html:83
+#: templates/themes/modern/space.html:82
 msgid "Articles"
 msgstr "专栏"
 
@@ -324,66 +324,66 @@ msgstr "正在从 Nyaa 搜索资源..."
 msgid "Failed to load Nyaa resources"
 msgstr "无法加载 Nyaa 资源"
 
-#: templates/themes/modern/base.html:185 templates/themes/modern/base.html:186
-#: templates/themes/modern/base.html:268 templates/themes/modern/base.html:269
+#: templates/themes/modern/base.html:232 templates/themes/modern/base.html:233
+#: templates/themes/modern/base.html:298
 msgid "Bangumi"
 msgstr "番剧"
 
-#: templates/themes/modern/base.html:207 templates/themes/modern/base.html:208
-#: templates/themes/modern/base.html:290 templates/themes/modern/base.html:291
+#: templates/themes/modern/base.html:254 templates/themes/modern/base.html:255
+#: templates/themes/modern/base.html:319
 msgid "Toggle theme"
 msgstr "切换主题"
 
-#: templates/themes/modern/base.html:215 templates/themes/modern/base.html:216
-#: templates/themes/modern/base.html:299 templates/themes/modern/base.html:300
+#: templates/themes/modern/base.html:263 templates/themes/modern/base.html:264
+#: templates/themes/modern/base.html:338
 msgid "Language"
 msgstr "语言"
 
-#: templates/themes/modern/base.html:233 templates/themes/modern/base.html:234
-#: templates/themes/modern/base.html:318 templates/themes/modern/base.html:319
-#: templates/themes/modern/pref.html:2 templates/themes/modern/pref.html:11
+#: templates/themes/modern/base.html:282 templates/themes/modern/base.html:283
+#: templates/themes/modern/base.html:343 templates/themes/modern/pref.html:2
+#: templates/themes/modern/pref.html:11
 msgid "Preferences"
 msgstr "偏好设置"
 
-#: templates/themes/modern/base.html:258
+#: templates/themes/modern/base.html:222
 msgid "Search for something?"
 msgstr "想要搜索点什么？"
 
-#: templates/themes/modern/base.html:356
+#: templates/themes/modern/base.html:378
 msgid "Original source code"
 msgstr "原始项目源代码"
 
-#: templates/themes/modern/base.html:358
+#: templates/themes/modern/base.html:380
 msgid "Modified source code"
 msgstr "修改后的源代码"
 
-#: templates/themes/modern/base.html:361
+#: templates/themes/modern/base.html:383
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "源代码"
 
-#: templates/themes/modern/base.html:367
+#: templates/themes/modern/base.html:389
 msgid "Documentation"
 msgstr "文档"
 
-#: templates/themes/modern/base.html:372
+#: templates/themes/modern/base.html:394
 msgid "Link converter"
 msgstr "链接转换器"
 
-#: templates/themes/modern/base.html:378
+#: templates/themes/modern/base.html:400
 msgid "Proudly released under AGPLv3"
 msgstr "自豪地以 AGPLv3 发布"
 
-#: templates/themes/modern/base.html:384
+#: templates/themes/modern/base.html:406
 msgid "View JavaScript licenses"
 msgstr "查看 JavaScript 许可证"
 
-#: templates/themes/modern/base.html:390 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:412 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "隐私条款"
 
-#: templates/themes/modern/base.html:398
+#: templates/themes/modern/base.html:420
 msgid "Donate"
 msgstr "赞助我们"
 
@@ -473,11 +473,11 @@ msgstr "请检查您的请求。如果您认为这是网站问题，请联系管
 msgid "Back to home"
 msgstr "返回首页"
 
-#: templates/themes/modern/base.html:178 templates/themes/modern/base.html:179
-#: templates/themes/modern/base.html:246 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:179 templates/themes/modern/base.html:180
+#: templates/themes/modern/base.html:210 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
-#: templates/themes/modern/space.html:111
+#: templates/themes/modern/space.html:110
 msgid "Search"
 msgstr "搜索"
 
@@ -519,22 +519,22 @@ msgstr "后面。"
 #: static/themes/modern/js/player.js:1591 templates/macros.html:30
 #: templates/themes/modern/components/m3_components.html:139
 #: templates/themes/modern/components/m3_components.html:140
+#: templates/themes/modern/video.html:206
 #: templates/themes/modern/video.html:209
-#: templates/themes/modern/video.html:212
 msgid "Watch on Bilibili"
 msgstr "在哔哩哔哩上观看"
 
 #: templates/themes/modern/components/m3_components.html:148
 #: templates/themes/modern/components/m3_components.html:149
-#: templates/themes/modern/video.html:124
-#: templates/themes/modern/video.html:125
+#: templates/themes/modern/video.html:122
+#: templates/themes/modern/video.html:123
 msgid "Audio mode"
 msgstr "音频模式"
 
-#: static/themes/modern/js/subscriptions.js:752
+#: static/themes/modern/js/subscriptions.js:740
 #: templates/themes/modern/components/m3_components.html:161
-#: templates/themes/modern/video.html:145
-#: templates/themes/modern/video.html:547
+#: templates/themes/modern/video.html:143
+#: templates/themes/modern/video.html:544
 msgid "views"
 msgstr "次播放"
 
@@ -662,7 +662,7 @@ msgid "Most comments"
 msgstr "最多评论"
 
 #: templates/themes/modern/search.html:48
-#: templates/themes/modern/space.html:158
+#: templates/themes/modern/space.html:157
 msgid "No results found"
 msgstr "没有搜索到相关内容"
 
@@ -697,51 +697,51 @@ msgstr "最高等级"
 msgid "No users found"
 msgstr "没有搜索到相关用户"
 
-#: templates/themes/modern/space.html:128
+#: templates/themes/modern/space.html:127
 msgid ""
 "Video list temporarily unavailable — Bilibili rate-limited this instance."
 " Profile shown; videos should return in a few minutes."
 msgstr "视频列表暂时不可用——Bilibili 已限制此站点的请求。个人资料仍正常显示；视频应会在几分钟后恢复。"
 
-#: templates/themes/modern/space.html:132
+#: templates/themes/modern/space.html:131
 msgid ""
 "Video list could not be loaded due to a network error. Profile shown; "
 "please retry shortly."
 msgstr "因网络错误，无法加载视频列表。个人资料仍正常显示；请稍后再试。"
 
-#: templates/themes/modern/space.html:154
+#: templates/themes/modern/space.html:153
 msgid "Nothing to show right now — see notice above."
 msgstr "暂无内容可显示——请参见上方通知。"
 
-#: templates/themes/modern/space.html:156
+#: templates/themes/modern/space.html:155
 msgid "Nothing to show right now — loading failed, see notice above."
 msgstr "暂无内容可显示——加载失败，请参见上方通知。"
 
-#: templates/themes/modern/space.html:160
+#: templates/themes/modern/space.html:159
 msgid "This user has no videos yet."
 msgstr "这个用户还没有视频。"
 
-#: templates/themes/modern/video.html:145
+#: templates/themes/modern/video.html:143
 msgid "Online"
 msgstr "在线"
 
 #: templates/themes/modern/components/comment_items.html:32
 #: templates/themes/modern/components/sub_comments.html:34
-#: templates/themes/modern/read.html:57 templates/themes/modern/video.html:147
-#: templates/themes/modern/video.html:315
+#: templates/themes/modern/read.html:57 templates/themes/modern/video.html:145
+#: templates/themes/modern/video.html:312
 msgid "Likes"
 msgstr "点赞"
 
-#: templates/themes/modern/read.html:60 templates/themes/modern/video.html:148
+#: templates/themes/modern/read.html:60 templates/themes/modern/video.html:146
 msgid "Coins"
 msgstr "硬币"
 
-#: templates/themes/modern/read.html:63 templates/themes/modern/video.html:149
+#: templates/themes/modern/read.html:63 templates/themes/modern/video.html:147
 msgid "Favorites"
 msgstr "收藏"
 
-#: templates/themes/modern/read.html:66 templates/themes/modern/video.html:150
-#: templates/themes/modern/video.html:152
+#: templates/themes/modern/read.html:66 templates/themes/modern/video.html:148
+#: templates/themes/modern/video.html:150
 msgid "Share"
 msgstr "分享"
 
@@ -749,50 +749,50 @@ msgstr "分享"
 #: static/themes/modern/js/download.js:242
 #: static/themes/modern/js/download.js:394
 #: static/themes/modern/js/download.js:789
-#: templates/themes/modern/video.html:238
+#: templates/themes/modern/video.html:235
 msgid "Download"
 msgstr "下载"
 
 #: static/themes/modern/js/comments.js:209
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:283
+#: templates/themes/modern/video.html:280
 msgid "Comments"
 msgstr "评论"
 
-#: templates/themes/modern/video.html:323
+#: templates/themes/modern/video.html:320
 msgid "Loading comments..."
 msgstr "正在加载评论..."
 
 #: templates/macros.html:470 templates/macros.html:471
-#: templates/macros.html:777 templates/macros.html:784
+#: templates/macros.html:779 templates/macros.html:786
+#: templates/themes/modern/video.html:341
 #: templates/themes/modern/video.html:344
-#: templates/themes/modern/video.html:347
 msgid "Live chat"
 msgstr "实时聊天"
 
-#: templates/themes/modern/video.html:371
+#: templates/themes/modern/video.html:368
 msgid "Connecting to chat..."
 msgstr "正在连接到聊天室..."
 
 #: templates/macros.html:470 templates/macros.html:471
-#: templates/macros.html:777 templates/macros.html:784
-#: templates/themes/modern/video.html:397
-#: templates/themes/modern/video.html:417
-#: templates/themes/modern/video.html:419
+#: templates/macros.html:779 templates/macros.html:786
+#: templates/themes/modern/video.html:394
+#: templates/themes/modern/video.html:414
+#: templates/themes/modern/video.html:416
 msgid "Episodes"
 msgstr "选集"
 
-#: templates/themes/modern/video.html:426
-#: templates/themes/modern/video.html:479
+#: templates/themes/modern/video.html:423
+#: templates/themes/modern/video.html:476
 msgid "Autoplay next"
 msgstr "自动连播"
 
 #: static/themes/modern/js/download.js:619
-#: templates/themes/modern/video.html:526
+#: templates/themes/modern/video.html:523
 msgid "Recommended"
 msgstr "推荐视频"
 
-#: static/themes/modern/js/player_ui.js:1011 templates/macros.html:237
+#: static/themes/modern/js/player_ui.js:1025 templates/macros.html:237
 #: templates/macros.html:238
 msgid "Play"
 msgstr "播放"
@@ -816,14 +816,14 @@ msgid "Load failed"
 msgstr "加载失败"
 
 #: templates/macros.html:60 templates/macros.html:61
-#: templates/themes/modern/video.html:90 templates/themes/modern/video.html:91
-#: templates/themes/modern/video.html:124
-#: templates/themes/modern/video.html:125
+#: templates/themes/modern/video.html:88 templates/themes/modern/video.html:89
+#: templates/themes/modern/video.html:122
+#: templates/themes/modern/video.html:123
 msgid "Video mode"
 msgstr "视频模式"
 
 #: static/themes/modern/js/download.js:808
-#: templates/themes/modern/video.html:238
+#: templates/themes/modern/video.html:235
 msgid "Download audio"
 msgstr "下载音频"
 
@@ -874,8 +874,8 @@ msgstr "下载视频"
 #: static/themes/modern/js/download.js:251
 #: static/themes/modern/js/download.js:254
 #: static/themes/modern/js/download.js:428 static/themes/modern/js/share.js:189
-#: templates/macros.html:788 templates/macros.html:789
-#: templates/macros.html:826 templates/themes/modern/space.html:118
+#: templates/macros.html:790 templates/macros.html:791
+#: templates/macros.html:828 templates/themes/modern/space.html:117
 msgid "Close"
 msgstr "关闭"
 
@@ -884,7 +884,7 @@ msgid "If the download does not start automatically, click here to retry"
 msgstr "如果下载没有自动开始，点击这里重试"
 
 #: static/themes/modern/js/download.js:424
-#: templates/themes/modern/history.html:176
+#: templates/themes/modern/history.html:175
 msgid "Cancel"
 msgstr "取消"
 
@@ -933,41 +933,41 @@ msgstr "直播流已结束"
 msgid "Live stream has ended"
 msgstr "直播已结束"
 
-#: static/themes/modern/js/player.js:2550
+#: static/themes/modern/js/player.js:2546
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "自动 (%(height)sp)"
 
-#: static/themes/modern/js/player.js:2604
+#: static/themes/modern/js/player.js:2600
 msgid "Auto"
 msgstr "自动"
 
-#: static/themes/modern/js/player_ui.js:2344
-#: static/themes/modern/js/player_ui.js:2443
+#: static/themes/modern/js/player_ui.js:2404
+#: static/themes/modern/js/player_ui.js:2503
 msgid "Audio"
 msgstr "音频"
 
-#: static/themes/modern/js/player_ui.js:1850
-#: static/themes/modern/js/player_ui.js:2347 templates/macros.html:418
-#: templates/macros.html:419 templates/macros.html:654
-#: templates/macros.html:894
+#: static/themes/modern/js/player_ui.js:1908
+#: static/themes/modern/js/player_ui.js:2407 templates/macros.html:418
+#: templates/macros.html:419 templates/macros.html:656
+#: templates/macros.html:897
 msgid "Playback speed"
 msgstr "播放速度"
 
-#: static/themes/modern/js/player_ui.js:1544
-#: static/themes/modern/js/player_ui.js:1788
-#: static/themes/modern/js/player_ui.js:1801
-#: static/themes/modern/js/player_ui.js:4603
+#: static/themes/modern/js/player_ui.js:1558
+#: static/themes/modern/js/player_ui.js:1831
+#: static/themes/modern/js/player_ui.js:1858
+#: static/themes/modern/js/player_ui.js:4766
 #: static/themes/modern/js/themes.js:236 static/themes/modern/js/themes.js:384
 msgid "On"
 msgstr "已开启"
 
-#: static/themes/modern/js/player_ui.js:1544
-#: static/themes/modern/js/player_ui.js:1788
-#: static/themes/modern/js/player_ui.js:1801
-#: static/themes/modern/js/player_ui.js:1941
-#: static/themes/modern/js/player_ui.js:2767
-#: static/themes/modern/js/player_ui.js:4603
+#: static/themes/modern/js/player_ui.js:1558
+#: static/themes/modern/js/player_ui.js:1831
+#: static/themes/modern/js/player_ui.js:1858
+#: static/themes/modern/js/player_ui.js:1999
+#: static/themes/modern/js/player_ui.js:2883
+#: static/themes/modern/js/player_ui.js:4766
 #: static/themes/modern/js/themes.js:236 static/themes/modern/js/themes.js:384
 msgid "Off"
 msgstr "已关闭"
@@ -997,14 +997,14 @@ msgstr "评论加载失败，请稍后再试"
 msgid "Hot"
 msgstr "热门"
 
+#: templates/themes/modern/space.html:106
 #: templates/themes/modern/space.html:107
-#: templates/themes/modern/space.html:108
 msgid "Search videos..."
 msgstr "搜索视频..."
 
-#: templates/themes/modern/video.html:408
-#: templates/themes/modern/video.html:465
-#: templates/themes/modern/video.html:470
+#: templates/themes/modern/video.html:405
+#: templates/themes/modern/video.html:462
+#: templates/themes/modern/video.html:467
 msgid "Collection"
 msgstr "合集"
 
@@ -1013,10 +1013,10 @@ msgid "Pinned"
 msgstr "置顶"
 
 #: static/themes/modern/js/comments.js:32
-#: static/themes/modern/js/player_ui.js:5069
-#: static/themes/modern/js/player_ui.js:5106
+#: static/themes/modern/js/player_ui.js:5232
+#: static/themes/modern/js/player_ui.js:5269
+#: templates/themes/modern/video.html:258
 #: templates/themes/modern/video.html:261
-#: templates/themes/modern/video.html:264
 msgid "Show more"
 msgstr "展开"
 
@@ -1033,10 +1033,10 @@ msgstr "打开第 %(index)s 张图片，共 %(total)s 张"
 msgid "Seek"
 msgstr "进度条"
 
-#: static/themes/modern/js/player_ui.js:1036
-#: static/themes/modern/js/player_ui.js:1045 templates/macros.html:289
-#: templates/macros.html:290 templates/macros.html:708
-#: templates/macros.html:844
+#: static/themes/modern/js/player_ui.js:1050
+#: static/themes/modern/js/player_ui.js:1059 templates/macros.html:289
+#: templates/macros.html:290 templates/macros.html:710
+#: templates/macros.html:847
 msgid "Mute"
 msgstr "静音"
 
@@ -1044,57 +1044,57 @@ msgstr "静音"
 msgid "Settings"
 msgstr "设置"
 
-#: static/themes/modern/js/player_ui.js:3294 templates/macros.html:507
-#: templates/macros.html:508 templates/macros.html:731
+#: static/themes/modern/js/player_ui.js:3397 templates/macros.html:507
+#: templates/macros.html:508 templates/macros.html:733
 msgid "Picture-in-Picture"
 msgstr "画中画"
 
-#: static/themes/modern/js/player_ui.js:3333 templates/macros.html:525
-#: templates/macros.html:526 templates/macros.html:727
+#: static/themes/modern/js/player_ui.js:3436 templates/macros.html:525
+#: templates/macros.html:526 templates/macros.html:729
 msgid "Theater mode"
 msgstr "宽屏模式"
 
-#: static/themes/modern/js/player_ui.js:3251 templates/macros.html:554
-#: templates/macros.html:555 templates/macros.html:723
+#: static/themes/modern/js/player_ui.js:3354 templates/macros.html:554
+#: templates/macros.html:555 templates/macros.html:725
 msgid "Fullscreen"
 msgstr "全屏"
 
-#: static/themes/modern/js/player_ui.js:1011
+#: static/themes/modern/js/player_ui.js:1025
 msgid "Replay"
 msgstr "重播"
 
 #: static/themes/modern/js/live_chat.js:22
-#: static/themes/modern/js/player_ui.js:1011
-#: templates/themes/modern/video.html:354
+#: static/themes/modern/js/player_ui.js:1025
+#: templates/themes/modern/video.html:351
 msgid "Pause"
 msgstr "暂停"
 
-#: static/themes/modern/js/player_ui.js:1036
-#: static/themes/modern/js/player_ui.js:1045
+#: static/themes/modern/js/player_ui.js:1050
+#: static/themes/modern/js/player_ui.js:1059
 msgid "Unmute"
 msgstr "取消静音"
 
-#: static/themes/modern/js/player_ui.js:3251
+#: static/themes/modern/js/player_ui.js:3354
 msgid "Exit fullscreen"
 msgstr "退出全屏"
 
 #: static/themes/modern/js/player_ui.js:101
-#: static/themes/modern/js/player_ui.js:2141
+#: static/themes/modern/js/player_ui.js:2201
 msgid "Small"
 msgstr "小"
 
 #: static/themes/modern/js/player_ui.js:102
-#: static/themes/modern/js/player_ui.js:2143
+#: static/themes/modern/js/player_ui.js:2203
 msgid "Large"
 msgstr "大"
 
 #: static/themes/modern/js/player_ui.js:103
-#: static/themes/modern/js/player_ui.js:2142
+#: static/themes/modern/js/player_ui.js:2202
 msgid "Medium"
 msgstr "中"
 
 #: templates/macros.html:427 templates/macros.html:428
-#: templates/macros.html:594 templates/macros.html:735
+#: templates/macros.html:594 templates/macros.html:737
 msgid "Captions"
 msgstr "\\\"字幕\\\""
 
@@ -1123,7 +1123,7 @@ msgid "Finalize"
 msgstr "封装"
 
 #: static/themes/modern/js/download.js:420
-#: static/themes/modern/js/player_ui.js:1685
+#: static/themes/modern/js/player_ui.js:1728
 msgid "Back"
 msgstr "返回"
 
@@ -1184,8 +1184,8 @@ msgstr "纯视频（无声）"
 msgid "Remuxing video, please wait..."
 msgstr "正在封装视频，请稍候..."
 
-#: static/themes/modern/js/player_ui.js:2383
-#: static/themes/modern/js/player_ui.js:2429
+#: static/themes/modern/js/player_ui.js:2443
+#: static/themes/modern/js/player_ui.js:2489
 msgid "Codec"
 msgstr "编码格式"
 
@@ -1244,11 +1244,11 @@ msgstr "向 Bilibili 请求视频标题、简介与分集翻译"
 msgid "Skip to main content"
 msgstr "跳转到主要内容"
 
-#: templates/themes/modern/base.html:173
+#: templates/themes/modern/base.html:174
 msgid "Mobile navigation"
 msgstr "移动端导航"
 
-#: templates/themes/modern/base.html:266
+#: templates/themes/modern/base.html:230
 msgid "Primary navigation"
 msgstr "主导航"
 
@@ -1274,18 +1274,18 @@ msgstr "应用"
 msgid "Views"
 msgstr "播放量"
 
-#: templates/themes/modern/video.html:250
+#: templates/themes/modern/video.html:247
 msgid "Video description"
 msgstr "视频简介"
 
 #: templates/themes/modern/components/comment_items.html:11
 #: templates/themes/modern/components/sub_comments.html:12
-#: templates/themes/modern/video.html:294
+#: templates/themes/modern/video.html:291
 #, python-format
 msgid "View %(name)s profile"
 msgstr "查看 %(name)s 的主页"
 
-#: templates/themes/modern/video.html:366
+#: templates/themes/modern/video.html:363
 msgid "Live chat messages"
 msgstr "直播弹幕消息"
 
@@ -1360,13 +1360,13 @@ msgstr "直播弹幕已暂停"
 msgid "Live chat resumed"
 msgstr "直播弹幕已恢复"
 
-#: static/themes/modern/js/player_ui.js:5068
-#: static/themes/modern/js/player_ui.js:5105
-#: templates/themes/modern/video.html:262
+#: static/themes/modern/js/player_ui.js:5231
+#: static/themes/modern/js/player_ui.js:5268
+#: templates/themes/modern/video.html:259
 msgid "Show less"
 msgstr "收起"
 
-#: static/themes/modern/js/player_ui.js:3333
+#: static/themes/modern/js/player_ui.js:3436
 msgid "Exit theater mode"
 msgstr "退出宽屏模式"
 
@@ -1378,186 +1378,187 @@ msgstr "受限视频"
 msgid "This video is restricted content and cannot be played anonymously."
 msgstr "此视频为受限内容，无法匿名播放。"
 
-#: static/themes/modern/js/player_ui.js:893 templates/macros.html:135
+#: static/themes/modern/js/player_ui.js:907 templates/macros.html:135
 #: templates/macros.html:136
 msgid "Lock screen"
 msgstr "锁定屏幕"
 
-#: static/themes/modern/js/player_ui.js:762
-#: static/themes/modern/js/player_ui.js:763 templates/macros.html:219
+#: static/themes/modern/js/player_ui.js:766
+#: static/themes/modern/js/player_ui.js:767 templates/macros.html:219
 #: templates/macros.html:220
 msgid "Previous part"
 msgstr "上一分P"
 
-#: static/themes/modern/js/player_ui.js:776
-#: static/themes/modern/js/player_ui.js:777 templates/macros.html:268
+#: static/themes/modern/js/player_ui.js:780
+#: static/themes/modern/js/player_ui.js:781 templates/macros.html:268
 #: templates/macros.html:269
 msgid "Next part"
 msgstr "下一分P"
 
-#: static/themes/modern/js/player_ui.js:1773
-#: static/themes/modern/js/player_ui.js:2362 templates/macros.html:375
-#: templates/macros.html:376 templates/macros.html:695
+#: static/themes/modern/js/player_ui.js:1816
+#: static/themes/modern/js/player_ui.js:2422 templates/macros.html:375
+#: templates/macros.html:376 templates/macros.html:697
+#: templates/macros.html:967 templates/macros.html:973
 msgid "Loop"
 msgstr "循环播放"
 
-#: static/themes/modern/js/player_ui.js:2297
-#: static/themes/modern/js/player_ui.js:2310
-#: static/themes/modern/js/player_ui.js:2353
-#: static/themes/modern/js/player_ui.js:2614 templates/macros.html:1004
+#: static/themes/modern/js/player_ui.js:2357
+#: static/themes/modern/js/player_ui.js:2370
+#: static/themes/modern/js/player_ui.js:2413
+#: static/themes/modern/js/player_ui.js:2674 templates/macros.html:1051
 msgid "Danmaku settings"
 msgstr "弹幕设置"
 
-#: static/themes/modern/js/player_ui.js:2279
+#: static/themes/modern/js/player_ui.js:2339
 msgid "Reset defaults"
 msgstr "恢复默认"
 
-#: static/themes/modern/js/player_ui.js:2031
-#: static/themes/modern/js/player_ui.js:2041
+#: static/themes/modern/js/player_ui.js:2091
+#: static/themes/modern/js/player_ui.js:2101
 msgid "Show danmaku"
 msgstr "显示弹幕"
 
-#: static/themes/modern/js/player_ui.js:2034
+#: static/themes/modern/js/player_ui.js:2094
 msgid "Preference saved"
 msgstr "偏好已保存"
 
-#: static/themes/modern/js/player_ui.js:2066
-#: static/themes/modern/js/player_ui.js:2082
+#: static/themes/modern/js/player_ui.js:2126
+#: static/themes/modern/js/player_ui.js:2142
 msgid "Opacity"
 msgstr "不透明度"
 
-#: static/themes/modern/js/player_ui.js:2125
+#: static/themes/modern/js/player_ui.js:2185
 msgid "Display area"
 msgstr "显示区域"
 
-#: static/themes/modern/js/player_ui.js:2138
-#: static/themes/modern/js/player_ui.js:2880
+#: static/themes/modern/js/player_ui.js:2198
+#: static/themes/modern/js/player_ui.js:2996
 msgid "Font size"
 msgstr "字体大小"
 
-#: static/themes/modern/js/player_ui.js:2155
+#: static/themes/modern/js/player_ui.js:2215
 msgid "Scroll speed"
 msgstr "滚动速度"
 
-#: static/themes/modern/js/player_ui.js:2158
+#: static/themes/modern/js/player_ui.js:2218
 msgid "Slow"
 msgstr "慢"
 
-#: static/themes/modern/js/player_ui.js:2159
+#: static/themes/modern/js/player_ui.js:2219
 msgid "Normal"
 msgstr "正常"
 
-#: static/themes/modern/js/player_ui.js:2160
+#: static/themes/modern/js/player_ui.js:2220
 msgid "Fast"
 msgstr "快"
 
-#: static/themes/modern/js/player_ui.js:2178
-#: static/themes/modern/js/player_ui.js:2182
+#: static/themes/modern/js/player_ui.js:2238
+#: static/themes/modern/js/player_ui.js:2242
 msgid "Filter types"
 msgstr "屏蔽类型"
 
-#: static/themes/modern/js/player_ui.js:2184
+#: static/themes/modern/js/player_ui.js:2244
 msgid "Scrolling"
 msgstr "滚动"
 
-#: static/themes/modern/js/player_ui.js:2185
+#: static/themes/modern/js/player_ui.js:2245
 msgid "Top"
 msgstr "顶部"
 
-#: static/themes/modern/js/player_ui.js:2186
+#: static/themes/modern/js/player_ui.js:2246
 msgid "Bottom"
 msgstr "底部"
 
-#: static/themes/modern/js/player_ui.js:2187
+#: static/themes/modern/js/player_ui.js:2247
 msgid "Colored"
 msgstr "彩色"
 
-#: static/themes/modern/js/player_ui.js:2216
+#: static/themes/modern/js/player_ui.js:2276
 msgid "Keyword blocklist"
 msgstr "关键词屏蔽"
 
-#: static/themes/modern/js/player_ui.js:2221
+#: static/themes/modern/js/player_ui.js:2281
 msgid "Manage on Preferences →"
 msgstr "前往偏好设置管理 →"
 
-#: static/themes/modern/js/player_ui.js:2232
+#: static/themes/modern/js/player_ui.js:2292
 msgid "Add keyword..."
 msgstr "添加关键词..."
 
-#: static/themes/modern/js/player_ui.js:2240
+#: static/themes/modern/js/player_ui.js:2300
 #: templates/themes/modern/pref.html:366
 msgid "Add"
 msgstr "添加"
 
-#: templates/macros.html:619 templates/macros.html:743
+#: templates/macros.html:621 templates/macros.html:745
 msgid "Keyboard shortcuts"
 msgstr "键盘快捷键"
 
-#: templates/macros.html:620
+#: templates/macros.html:622
 msgid "Press Esc or ? to close"
 msgstr "按 Esc 或 ? 关闭"
 
-#: templates/macros.html:624
+#: templates/macros.html:626
 msgid "Close keyboard shortcuts"
 msgstr "关闭键盘快捷键"
 
-#: templates/macros.html:643
+#: templates/macros.html:645
 msgid "Playback"
 msgstr "播放"
 
-#: templates/macros.html:647
+#: templates/macros.html:649
 msgid "Play / Pause"
 msgstr "播放 / 暂停"
 
-#: templates/macros.html:661
+#: templates/macros.html:663
 msgid "Frame step while paused"
 msgstr "暂停时逐帧步进"
 
-#: templates/macros.html:668
+#: templates/macros.html:670
 msgid "Jump to 0%–90%"
 msgstr "跳转到 0%–90%"
 
-#: templates/macros.html:677
+#: templates/macros.html:679
 msgid "Seeking & volume"
 msgstr "进度与音量"
 
-#: templates/macros.html:681
+#: templates/macros.html:683
 msgid "Seek 5s"
 msgstr "快进/快退 5 秒"
 
-#: templates/macros.html:688
+#: templates/macros.html:690
 msgid "Seek 10s"
 msgstr "快进/快退 10 秒"
 
-#: templates/macros.html:719
+#: templates/macros.html:721
 msgid "View & overlays"
 msgstr "视图与浮层"
 
-#: templates/macros.html:750
+#: templates/macros.html:752
 msgid "Parts & collections"
 msgstr "分P与合集"
 
-#: templates/macros.html:754
+#: templates/macros.html:756
 msgid "Previous part / episode"
 msgstr "上一分P / 上一集"
 
-#: templates/macros.html:761
+#: templates/macros.html:763
 msgid "Next part / episode"
 msgstr "下一分P / 下一集"
 
-#: templates/macros.html:812 templates/macros.html:823
+#: templates/macros.html:814 templates/macros.html:825
 msgid "Player Controls"
 msgstr "播放器控制"
 
-#: templates/macros.html:925
+#: templates/macros.html:930
 msgid "Quality"
 msgstr "画质"
 
-#: templates/macros.html:959
+#: templates/macros.html:1006
 msgid "Danmaku"
 msgstr "弹幕"
 
-#: static/themes/modern/js/history_page.js:84
+#: static/themes/modern/js/history_page.js:91
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:57
@@ -1565,7 +1566,7 @@ msgstr "弹幕"
 msgid "Subscriptions"
 msgstr "订阅"
 
-#: static/themes/modern/js/history_page.js:84
+#: static/themes/modern/js/history_page.js:91
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:44
@@ -1576,7 +1577,7 @@ msgstr "观看历史"
 msgid "Go back"
 msgstr "返回"
 
-#: static/themes/modern/js/history_page.js:194
+#: static/themes/modern/js/history_page.js:201
 #: templates/themes/modern/history.html:20
 msgid "Stored locally in this browser only"
 msgstr "仅本地存储于当前浏览器"
@@ -1590,12 +1591,12 @@ msgid "Export"
 msgstr "导出"
 
 #: templates/themes/modern/history.html:79
-#: templates/themes/modern/history.html:200
+#: templates/themes/modern/history.html:199
 msgid "Import"
 msgstr "导入"
 
 #: templates/themes/modern/history.html:89
-#: templates/themes/modern/history.html:179
+#: templates/themes/modern/history.html:178
 #: templates/themes/modern/pref.html:352
 msgid "Clear all"
 msgstr "全部清除"
@@ -1629,21 +1630,21 @@ msgstr "观看进度"
 msgid "Unfinished only"
 msgstr "仅看未看完"
 
-#: static/themes/modern/js/history_page.js:395
-#: templates/themes/modern/history.html:158
+#: static/themes/modern/js/history_page.js:384
+#: templates/themes/modern/history.html:157
 msgid "No watch history"
 msgstr "暂无观看历史"
 
-#: static/themes/modern/js/history_page.js:397
-#: templates/themes/modern/history.html:161
+#: static/themes/modern/js/history_page.js:386
+#: templates/themes/modern/history.html:160
 msgid "Videos you watch will appear here, stored privately in your browser."
 msgstr "你观看过的视频会显示在这里，并私密保存在本地浏览器中。"
 
-#: templates/themes/modern/history.html:169
+#: templates/themes/modern/history.html:168
 msgid "Clear watch history?"
 msgstr "清除观看历史？"
 
-#: templates/themes/modern/history.html:171
+#: templates/themes/modern/history.html:170
 msgid ""
 "This removes all locally saved watch history and resume positions from "
 "this browser. This action cannot be undone."
@@ -1757,133 +1758,133 @@ msgstr "添加屏蔽关键词..."
 msgid "No blocked keywords yet."
 msgstr "暂无屏蔽关键词。"
 
-#: templates/themes/modern/history.html:210
+#: templates/themes/modern/history.html:209
 #: templates/themes/modern/pref.html:406
 msgid "Export JSON"
 msgstr "导出 JSON"
 
-#: static/themes/modern/js/subscriptions.js:323
-#: templates/themes/modern/space.html:71 templates/themes/modern/video.html:204
+#: static/themes/modern/js/subscriptions.js:315
+#: templates/themes/modern/space.html:70 templates/themes/modern/video.html:201
 msgid "Subscribe"
 msgstr "订阅"
 
-#: templates/themes/modern/space.html:88
+#: templates/themes/modern/space.html:87
 msgid "JSON Feed"
 msgstr "JSON 订阅源"
 
-#: templates/themes/modern/history.html:194
+#: templates/themes/modern/history.html:193
 msgid "Refresh"
 msgstr "刷新"
 
-#: templates/themes/modern/history.html:215
+#: templates/themes/modern/history.html:214
 msgid "Creator filter"
 msgstr "UP主筛选"
 
-#: templates/themes/modern/history.html:229
+#: templates/themes/modern/history.html:228
 msgid "Loading subscriptions..."
 msgstr "正在加载订阅..."
 
-#: templates/themes/modern/history.html:237
+#: templates/themes/modern/history.html:236
 msgid "No subscriptions yet"
 msgstr "暂无订阅"
 
-#: templates/themes/modern/history.html:245
+#: templates/themes/modern/history.html:244
 msgid "Browse home"
 msgstr "浏览首页"
 
-#: templates/themes/modern/history.html:257
+#: templates/themes/modern/history.html:256
 msgid "Subscribed videos"
 msgstr "订阅视频"
 
-#: static/themes/modern/js/history_page.js:32
+#: static/themes/modern/js/history_page.js:39
 msgid "Just now"
 msgstr "刚刚"
 
-#: static/themes/modern/js/history_page.js:34
+#: static/themes/modern/js/history_page.js:41
 #, python-format
 msgid "%(count)s min ago"
 msgstr "%(count)s 分钟前"
 
-#: static/themes/modern/js/history_page.js:36
+#: static/themes/modern/js/history_page.js:43
 #, python-format
 msgid "%(count)s hr ago"
 msgstr "%(count)s 小时前"
 
-#: static/themes/modern/js/history_page.js:38
+#: static/themes/modern/js/history_page.js:45
 msgid "Yesterday"
 msgstr "昨天"
 
-#: static/themes/modern/js/history_page.js:39
+#: static/themes/modern/js/history_page.js:46
 #, python-format
 msgid "%(count)s days ago"
 msgstr "%(count)s 天前"
 
-#: static/themes/modern/js/history_page.js:197
+#: static/themes/modern/js/history_page.js:204
 msgid "Auto-delete: Never"
 msgstr "自动清理：从不"
 
-#: static/themes/modern/js/history_page.js:198
+#: static/themes/modern/js/history_page.js:205
 #, python-format
 msgid "Auto-delete: %(window)s"
 msgstr "自动清理：%(window)s"
 
-#: static/themes/modern/js/history_page.js:261
-#: static/themes/modern/js/history_page.js:262
+#: static/themes/modern/js/history_page.js:276
+#: static/themes/modern/js/history_page.js:277
 msgid "Remove from history"
 msgstr "从历史中移除"
 
-#: static/themes/modern/js/history_page.js:350
+#: static/themes/modern/js/history_page.js:323
 msgid "Watched"
 msgstr "已看完"
 
-#: static/themes/modern/js/history_page.js:352
+#: static/themes/modern/js/history_page.js:325
 #, python-format
 msgid "Resume at %(time)s"
 msgstr "从 %(time)s 继续"
 
-#: static/themes/modern/js/history_page.js:354
+#: static/themes/modern/js/history_page.js:327
 msgid "Started"
 msgstr "已开始"
 
-#: static/themes/modern/js/history_page.js:388
+#: static/themes/modern/js/history_page.js:377
 msgid "No matching videos"
 msgstr "没有匹配的视频"
 
-#: static/themes/modern/js/history_page.js:390
+#: static/themes/modern/js/history_page.js:379
 msgid "Try adjusting your search filter or turning off Unfinished only."
 msgstr "请尝试调整搜索条件，或关闭“仅看未看完”。"
 
-#: static/themes/modern/js/history_page.js:421
+#: static/themes/modern/js/history_page.js:410
 msgid ""
 "Browser IndexedDB storage is unavailable (for example, in private "
 "browsing mode)."
 msgstr "浏览器 IndexedDB 存储不可用（例如处于无痕浏览模式）。"
 
-#: static/themes/modern/js/history_page.js:471
+#: static/themes/modern/js/history_page.js:460
 msgid "Clear all locally saved watch history?"
 msgstr "清除所有本地保存的观看历史？"
 
+#: static/themes/modern/js/history_page.js:464
 #: static/themes/modern/js/history_page.js:475
-#: static/themes/modern/js/history_page.js:486
 msgid "Watch history cleared."
 msgstr "观看历史已清除。"
 
-#: static/themes/modern/js/history_page.js:504
+#: static/themes/modern/js/history_page.js:493
 #, python-format
 msgid "Exported %(count)s watch history entries."
 msgstr "已导出 %(count)s 条观看历史记录。"
 
-#: static/themes/modern/js/history_page.js:523
+#: static/themes/modern/js/history_page.js:512
 #, python-format
 msgid "Import failed: %(reason)s"
 msgstr "导入失败：%(reason)s"
 
-#: static/themes/modern/js/history_page.js:527
+#: static/themes/modern/js/history_page.js:516
 #, python-format
 msgid "Imported %(count)s entries."
 msgstr "已导入 %(count)s 条记录。"
 
-#: static/themes/modern/js/history_page.js:529
+#: static/themes/modern/js/history_page.js:518
 msgid "Import failed: could not read file."
 msgstr "导入失败：无法读取文件。"
 
@@ -1899,45 +1900,45 @@ msgstr "高"
 msgid "Default"
 msgstr "默认"
 
-#: static/themes/modern/js/player_ui.js:893
+#: static/themes/modern/js/player_ui.js:907
 msgid "Unlock screen"
 msgstr "解锁屏幕"
 
-#: static/themes/modern/js/player_ui.js:907
+#: static/themes/modern/js/player_ui.js:921
 msgid "Screen locked"
 msgstr "屏幕已锁定"
 
-#: static/themes/modern/js/player_ui.js:914
+#: static/themes/modern/js/player_ui.js:928
 msgid "Screen unlocked"
 msgstr "屏幕已解锁"
 
-#: static/themes/modern/js/player_ui.js:1773
+#: static/themes/modern/js/player_ui.js:1816
 msgid "Loop: On"
 msgstr "循环：开"
 
-#: static/themes/modern/js/player_ui.js:2802
-#: static/themes/modern/js/player_ui.js:2833
+#: static/themes/modern/js/player_ui.js:2918
+#: static/themes/modern/js/player_ui.js:2949
 msgid "Caption settings"
 msgstr "字幕设置"
 
-#: static/themes/modern/js/player_ui.js:2893
+#: static/themes/modern/js/player_ui.js:3009
 msgid "Background opacity"
 msgstr "背景不透明度"
 
-#: static/themes/modern/js/player_ui.js:2906
+#: static/themes/modern/js/player_ui.js:3022
 msgid "Position"
 msgstr "位置"
 
-#: static/themes/modern/js/player_ui.js:2929
+#: static/themes/modern/js/player_ui.js:3045
 msgid "Reset to defaults"
 msgstr "恢复默认设置"
 
-#: static/themes/modern/js/player_ui.js:4648
+#: static/themes/modern/js/player_ui.js:4811
 #, python-format
 msgid "Resumed at %(time)s"
 msgstr "已从 %(time)s 继续播放"
 
-#: static/themes/modern/js/player_ui.js:4657
+#: static/themes/modern/js/player_ui.js:4820
 msgid "Start over"
 msgstr "从头播放"
 
@@ -1990,8 +1991,8 @@ msgstr "该关键词已在屏蔽列表中。"
 msgid "Torrents"
 msgstr "种子"
 
-#: templates/themes/modern/base.html:191 templates/themes/modern/base.html:192
-#: templates/themes/modern/base.html:274 templates/themes/modern/base.html:275
+#: templates/themes/modern/base.html:238 templates/themes/modern/base.html:239
+#: templates/themes/modern/base.html:312
 msgid "History & Subscriptions"
 msgstr "历史与订阅"
 
@@ -2008,13 +2009,13 @@ msgstr "媒体库分区"
 msgid "Sort by"
 msgstr "排序方式"
 
-#: templates/themes/modern/history.html:239
+#: templates/themes/modern/history.html:238
 msgid ""
 "Click Subscribe on any creator's channel or video page to follow their "
 "uploads locally in your browser, or import a JSON subscription list."
 msgstr "在任意 UP 主的主页或视频页点击“订阅”，即可在浏览器本地关注其投稿，也可导入 JSON 订阅列表。"
 
-#: templates/themes/modern/history.html:251
+#: templates/themes/modern/history.html:250
 #: templates/themes/modern/pref.html:396
 msgid "Import JSON"
 msgstr "导入 JSON"
@@ -2023,105 +2024,109 @@ msgstr "导入 JSON"
 msgid "Import or export your browser-local creator subscriptions as JSON."
 msgstr "以 JSON 格式导入或导出保存在当前浏览器本地的 UP 主订阅。"
 
-#: static/themes/modern/js/history_page.js:199
+#: static/themes/modern/js/history_page.js:206
 msgid "Tracking paused"
 msgstr "已暂停记录"
 
-#: static/themes/modern/js/player_ui.js:1908
+#: static/themes/modern/js/player_ui.js:1966
 msgid "Remove"
 msgstr "移除"
 
-#: static/themes/modern/js/subscriptions.js:199
+#: static/themes/modern/js/subscriptions.js:193
 msgid "Invalid JSON file."
 msgstr "无效的 JSON 文件。"
 
-#: static/themes/modern/js/subscriptions.js:209
+#: static/themes/modern/js/subscriptions.js:203
 msgid "No subscriptions found in JSON file."
 msgstr "JSON 文件中未找到订阅记录。"
 
-#: static/themes/modern/js/subscriptions.js:235
+#: static/themes/modern/js/subscriptions.js:228
 msgid "The selected file is empty."
 msgstr "所选文件为空。"
 
-#: static/themes/modern/js/subscriptions.js:313
+#: static/themes/modern/js/subscriptions.js:305
 msgid "Subscribed"
 msgstr "已订阅"
 
-#: static/themes/modern/js/subscriptions.js:363
+#: static/themes/modern/js/subscriptions.js:354
 msgid "No subscriptions to export."
 msgstr "没有可导出的订阅。"
 
-#: static/themes/modern/js/subscriptions.js:371
+#: static/themes/modern/js/subscriptions.js:362
 msgid "Exported JSON subscriptions."
 msgstr "已导出 JSON 订阅列表。"
 
-#: static/themes/modern/js/subscriptions.js:387
+#: static/themes/modern/js/subscriptions.js:378
 msgid "Import file is too large (max 5 MB)."
 msgstr "导入文件过大（最大 5 MB）。"
 
-#: static/themes/modern/js/subscriptions.js:398
+#: static/themes/modern/js/subscriptions.js:389
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "文件中未找到有效的 Bilibili UP 主订阅。"
 
-#: static/themes/modern/js/subscriptions.js:404
+#: static/themes/modern/js/subscriptions.js:395
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "已新导入 %(added)s 位 UP 主（共 %(total)s 位）。"
 
-#: static/themes/modern/js/subscriptions.js:413
+#: static/themes/modern/js/subscriptions.js:404
 msgid "Failed to read import file."
 msgstr "读取导入文件失败。"
 
-#: static/themes/modern/js/subscriptions.js:477
+#: static/themes/modern/js/subscriptions.js:468
 #, python-format
 msgid "%(n)s min ago"
 msgstr "%(n)s 分钟前"
 
-#: static/themes/modern/js/subscriptions.js:481
+#: static/themes/modern/js/subscriptions.js:472
 #, python-format
 msgid "%(n)s hr ago"
 msgstr "%(n)s 小时前"
 
-#: static/themes/modern/js/subscriptions.js:485
+#: static/themes/modern/js/subscriptions.js:476
 #, python-format
 msgid "%(n)s d ago"
 msgstr "%(n)s 天前"
 
-#: static/themes/modern/js/subscriptions.js:521
+#: static/themes/modern/js/subscriptions.js:512
 msgid "1 creator"
 msgstr "1 位 UP 主"
 
-#: static/themes/modern/js/subscriptions.js:521
+#: static/themes/modern/js/subscriptions.js:512
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s 位 UP 主"
 
-#: static/themes/modern/js/subscriptions.js:544
+#: static/themes/modern/js/subscriptions.js:535
 #, python-format
 msgid ""
 "1 creator temporarily rate-limited by Bilibili; showing cached uploads "
 "(%(names)s)."
 msgstr "1 位 UP 主暂时受到 Bilibili 频率限制，当前显示缓存投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:541
 #, python-format
 msgid ""
 "%(count)s creators temporarily rate-limited by Bilibili; showing cached "
 "uploads (%(names)s)."
 msgstr "%(count)s 位 UP 主暂时受到 Bilibili 频率限制，当前显示缓存投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:574
+#: static/themes/modern/js/subscriptions.js:565
 msgid "All creators"
 msgstr "全部 UP 主"
 
-#: static/themes/modern/js/subscriptions.js:626
-#: static/themes/modern/js/subscriptions.js:627
+#: static/themes/modern/js/subscriptions.js:617
+#: static/themes/modern/js/subscriptions.js:618
 msgid "Unsubscribe"
 msgstr "取消订阅"
 
-#: static/themes/modern/js/subscriptions.js:668
+#: static/themes/modern/js/subscriptions.js:660
 msgid "No recent uploads available for the selected creator."
 msgstr "所选 UP 主暂无近期投稿。"
+
+#: templates/themes/modern/base.html:188 templates/themes/modern/base.html:189
+msgid "More options"
+msgstr "更多选项"
 
 #~ msgid "Personalization settings"
 #~ msgstr "个性化设置"

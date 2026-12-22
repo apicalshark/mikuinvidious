@@ -1,23 +1,98 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import re
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
+THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
 
 
 class TestM3Nav(unittest.TestCase):
     def test_nav_mobile_elements(self):
         html = BASE_HTML.read_text(encoding="utf-8")
         self.assertNotIn('id="m3-bottom-nav"', html)
-        self.assertIn('id="mobile_search_btn"', html)
-        self.assertIn('href="/bangumi"', html)
-        self.assertIn('href="/preferences"', html)
+
+        mobile_nav_match = re.search(
+            r'<nav[^>]*aria-label="\{\{\s*_?\(\'Mobile navigation\'\)\s*\}\}"[^>]*>(.*?)</nav>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(mobile_nav_match, "Mobile navigation <nav> not found")
+        mobile_nav = mobile_nav_match.group(1)
+
+        self.assertIn('id="mobile_search_btn"', mobile_nav)
+        self.assertIn('id="mobile_nav_more_btn"', mobile_nav)
+        self.assertIn('popovertarget="mobile_nav_menu"', mobile_nav)
+        self.assertIn('aria-haspopup="true"', mobile_nav)
+        self.assertIn('aria-expanded="false"', mobile_nav)
+        self.assertIn('aria-controls="mobile_nav_menu"', mobile_nav)
+
+        self.assertNotIn('href="/bangumi"', mobile_nav)
+        self.assertNotIn('href="/history"', mobile_nav)
+        self.assertNotIn('id="toggle_theme_mobile"', mobile_nav)
+        self.assertNotIn('id="mobile_lang_btn"', mobile_nav)
+        self.assertNotIn('href="/preferences"', mobile_nav)
+
+    def test_mobile_overflow_menu_contains_secondary_items(self):
+        html = BASE_HTML.read_text(encoding="utf-8")
+        menu_match = re.search(
+            r'<div\s+id="mobile_nav_menu"([^>]*)>(.*?)<!-- Native HTML Popover Language Menu -->',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(menu_match, "#mobile_nav_menu popover not found")
+        menu_attrs = menu_match.group(1)
+        menu_body = menu_match.group(2)
+
+        self.assertIn('popover="auto"', menu_attrs)
+        self.assertIn("min-w-52", menu_attrs)
+
+        self.assertIn('href="/bangumi"', menu_body)
+        self.assertIn('href="/history"', menu_body)
+        self.assertIn('aria-current="page"', menu_body)
+        self.assertIn('id="toggle_theme_mobile"', menu_body)
+        self.assertIn('id="mobile_lang_btn"', menu_body)
+        self.assertIn('popovertarget="lang_menu"', menu_body)
+        self.assertIn('href="/preferences"', menu_body)
+
+        theme_btn_match = re.search(
+            r'<button[^>]*id="toggle_theme_mobile"[^>]*>\s*<i\s+class="icon ion-ios-moon"',
+            menu_body,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(
+            theme_btn_match,
+            '#toggle_theme_mobile must keep <i class="icon ion-ios-moon"> as first child for themes.js',
+        )
+
+    def test_desktop_nav_remains_intact(self):
+        html = BASE_HTML.read_text(encoding="utf-8")
+        desktop_nav_match = re.search(
+            r'<nav[^>]*aria-label="\{\{\s*_?\(\'Primary navigation\'\)\s*\}\}"[^>]*>(.*?)</nav>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(desktop_nav_match, "Primary navigation <nav> not found")
+        desktop_nav = desktop_nav_match.group(1)
+
+        self.assertIn('href="/bangumi"', desktop_nav)
+        self.assertIn('href="/history"', desktop_nav)
+        self.assertIn('id="toggle_theme"', desktop_nav)
+        self.assertIn('id="lang_btn"', desktop_nav)
+        self.assertIn('href="/preferences"', desktop_nav)
 
     def test_language_menu_uses_popover_api(self):
         html = BASE_HTML.read_text(encoding="utf-8")
         self.assertIn('popover="auto"', html)
         self.assertIn('id="lang_menu"', html)
         self.assertIn('popovertarget="lang_menu"', html)
+
+    def test_themes_js_handles_mobile_nav_menu_resize_and_clamping(self):
+        js = THEMES_JS.read_text(encoding="utf-8")
+        self.assertIn('document.getElementById("mobile_nav_menu")', js)
+        self.assertIn("window.innerWidth >= 768", js)
+        self.assertIn("mobileNavMenu.hidePopover()", js)
+        self.assertIn("popRect.right > window.innerWidth - 8", js)

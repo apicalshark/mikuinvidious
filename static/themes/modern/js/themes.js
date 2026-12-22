@@ -811,6 +811,9 @@ function positionPopover(popover, trigger) {
     if (popRect.left < 8) {
       popover.style.left = "8px";
       popover.style.right = "auto";
+    } else if (popRect.right > window.innerWidth - 8) {
+      popover.style.right = "8px";
+      popover.style.left = "auto";
     }
   });
 }
@@ -821,13 +824,23 @@ document.querySelectorAll("[popover]").forEach((popover) => {
 
   const updatePos = () => {
     const triggers = document.querySelectorAll(`[popovertarget="${id}"]`);
-    let trigger = triggers[0];
+    let trigger = null;
     for (const t of triggers) {
       if (t.offsetParent !== null || t.offsetWidth > 0 || t.offsetHeight > 0) {
-        trigger = t;
-        break;
+        const rect = t.getBoundingClientRect();
+        if (rect.width > 0 || rect.height > 0) {
+          trigger = t;
+          break;
+        }
       }
     }
+    if (!trigger && id === "lang_menu") {
+      const mobileMoreBtn = document.getElementById("mobile_nav_more_btn");
+      if (mobileMoreBtn && (mobileMoreBtn.offsetWidth > 0 || mobileMoreBtn.offsetHeight > 0)) {
+        trigger = mobileMoreBtn;
+      }
+    }
+    if (!trigger) trigger = triggers[0];
     if (trigger) positionPopover(popover, trigger);
   };
 
@@ -842,6 +855,19 @@ document.querySelectorAll("[popover]").forEach((popover) => {
     if (isOpen) updatePos();
   });
 });
+
+const mobileNavMenu = document.getElementById("mobile_nav_menu");
+if (mobileNavMenu) {
+  window.addEventListener("resize", () => {
+    if (window.innerWidth >= 768) {
+      try {
+        if (mobileNavMenu.matches(":popover-open")) {
+          mobileNavMenu.hidePopover();
+        }
+      } catch {}
+    }
+  });
+}
 
 document.querySelectorAll("[data-error-action]").forEach((btn) => {
   btn.addEventListener("click", () => {
