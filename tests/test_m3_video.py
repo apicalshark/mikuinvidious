@@ -15,6 +15,7 @@ import miku.state as shared_state
 import miku.views.bangumi as views_bangumi
 import miku.views.video as views_video
 import pydantic_core
+from fake_api import FakeApi
 from jinja2 import Environment, FileSystemLoader
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -853,14 +854,6 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         }
 
         season_request = AsyncMock(return_value=season_payload)
-
-        class FakeApi:
-            def __init__(self, *args, **kwargs):
-                self.params = {}
-
-            async def request(self):
-                return await season_request()
-
         seen_dash_kwargs = {}
 
         async def fake_dash_fetch(v, idx, ep_id=None, cid=None):
@@ -874,7 +867,7 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         import miku.dash.fetch as dash_fetch
 
         with (
-            patch("miku.api.client.Api", FakeApi),
+            patch("miku.api.client.Api", FakeApi.factory(handler=lambda _api: season_request())),
             patch.object(views_bangumi.shared, "cache_minutes", return_value=60),
             patch.object(views_bangumi.shared, "cache_set", AsyncMock(side_effect=fake_cache_set)),
             patch.object(views_bangumi.shared, "render_template_with_theme", render_bangumi),
@@ -1107,24 +1100,18 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         async def fake_cache_set(key, payload, ttl):
             cache_store[key] = payload
 
-        class FakeApi:
-            def __init__(self, *args, **kwargs):
-                self.params = {}
-
-            async def request(self):
-                events.append("season:start")
-                await asyncio.sleep(0.02)
-                events.append("season:end")
-                return {
-                    "result": {
-                        "title": "Season X",
-                        "cover": "https://i0.hdslb.com/s.jpg",
-                        "episodes": [
-                            {"id": ep_id, "cid": 555666, "title": "EP2", "cover": "https://i0.hdslb.com/e2.jpg"}
-                        ],
-                        "section": [],
-                    }
+        async def season_handler(_api):
+            events.append("season:start")
+            await asyncio.sleep(0.02)
+            events.append("season:end")
+            return {
+                "result": {
+                    "title": "Season X",
+                    "cover": "https://i0.hdslb.com/s.jpg",
+                    "episodes": [{"id": ep_id, "cid": 555666, "title": "EP2", "cover": "https://i0.hdslb.com/e2.jpg"}],
+                    "section": [],
                 }
+            }
 
         seen_cid = None
 
@@ -1153,7 +1140,7 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         import miku.dash.fetch as dash_fetch
 
         with (
-            patch("miku.api.client.Api", FakeApi),
+            patch("miku.api.client.Api", FakeApi.factory(handler=season_handler)),
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "cache_minutes", return_value=60),
             patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),

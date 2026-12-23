@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 import miku.api.comment as api_comment
 import miku.views.space as views_space
 import miku.views.video as views_video
+from fake_api import FakeApi
 from miku.api.exceptions import ResponseCodeException
 from miku.state import app
 
@@ -132,23 +133,8 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
     async def test_fetch_comment_page_short_circuits_on_12002_and_12061(self):
         for code in (12002, 12061):
             with self.subTest(code=code):
-                wbi_calls = []
-
-                def make_api(calls=wbi_calls, err_code=code):
-                    class FakeApi:
-                        def __init__(self, **kwargs):
-                            calls.append(kwargs.get("wbi"))
-
-                        def update_params(self, **_kwargs):
-                            return self
-
-                        @property
-                        async def result(self):
-                            raise ResponseCodeException(err_code, "closed")
-
-                    return FakeApi
-
-                with patch.object(api_comment, "Api", make_api()):
+                fake_api = FakeApi.factory(response=ResponseCodeException(code, "closed"))
+                with patch.object(api_comment, "Api", fake_api):
                     with self.assertRaises(ResponseCodeException) as ctx:
                         await api_comment._fetch_comment_page(
                             12345,
@@ -159,7 +145,7 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
                             None,
                         )
                 self.assertEqual(ctx.exception.code, code)
-                self.assertEqual(wbi_calls, [True])
+                self.assertEqual([call.kwargs.get("wbi") for call in fake_api.calls], [True])
 
     async def test_views_mark_12002_as_comments_closed(self):
         err = ResponseCodeException(12002, "当前页面评论功能已关闭")

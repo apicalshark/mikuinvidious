@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, patch
 
 import miku.dash.stream as dash_stream
 import miku.media.stream as stream
+from fake_cdn import FakeCdnConnection
 from miku.app import app
 
 
@@ -185,16 +186,7 @@ class PoolTests(unittest.IsolatedAsyncioTestCase):
     async def test_concurrent_give_never_exceeds_max_idle(self):
         pool = dash_stream._PlaybackKeepAlivePool(max_idle=2)
         closed = []
-
-        class _SlowCloseConn:
-            def __init__(self, idx):
-                self.idx = idx
-
-            async def close(self):
-                await asyncio.sleep(0)
-                closed.append(self.idx)
-
-        conns = [_SlowCloseConn(i) for i in range(6)]
+        conns = [FakeCdnConnection(close_delay=0, on_close=lambda _c, idx=i: closed.append(idx)) for i in range(6)]
         await asyncio.gather(*(pool.give(f"http://h/{i}.m4s", "", c) for i, c in enumerate(conns)))
         self.assertLessEqual(len(pool._idle), 2)
         self.assertEqual(len(closed), 6 - len(pool._idle))

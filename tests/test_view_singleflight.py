@@ -11,6 +11,7 @@ import miku.views.bangumi as views_bangumi
 import miku.views.home as views_home
 import miku.views.space as views_space
 import miku.views.video as views_video
+from fake_api import FakeApi
 from miku.api.exceptions import ResponseCodeException
 from miku.app import app
 
@@ -900,45 +901,32 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         owner_started = asyncio.Event()
         related_overlapped_owner = False
 
-        class FakeApi:
-            def __init__(self, url, *args, **kwargs):
-                self.url = url
-                self.params = {}
-
-            def update_params(self, **kwargs):
-                self.params.update(kwargs)
-                return self
-
-            @property
-            def result(self):
-                async def run():
-                    nonlocal related_overlapped_owner
-                    if "wbi/view" in self.url:
-                        counts["wbi/view"] += 1
-                        return {
-                            "bvid": "BV17x411w7KC",
-                            "title": "Test Video",
-                            "pic": "https://i0.hdslb.com/bfs/archive/a.jpg",
-                            "desc": "desc",
-                            "owner": {"name": "Up", "mid": 123},
-                            "stat": {"view": 1, "like": 1, "coin": 1, "favorite": 1, "share": 1, "danmaku": 1},
-                            "pubdate": 1700000000,
-                            "pages": [{"page": 1, "part": "P1", "cid": 1001}],
-                        }
-                    if "detail/tag" in self.url:
-                        counts["tag"] += 1
-                        return [{"tag_name": "miku"}]
-                    if "archive/related" in self.url:
-                        counts["related"] += 1
-                        await asyncio.wait_for(owner_started.wait(), timeout=2.0)
-                        related_overlapped_owner = True
-                        return [{"bvid": "BV1xx411c7mD", "title": "Related"}]
-                    if "pagelist" in self.url:
-                        counts["pagelist"] += 1
-                        return [{"page": 1, "part": "P1", "cid": 1001}]
-                    raise AssertionError(f"Unexpected URL: {self.url}")
-
-                return run()
+        async def handle_api(api):
+            nonlocal related_overlapped_owner
+            if "wbi/view" in api.url:
+                counts["wbi/view"] += 1
+                return {
+                    "bvid": "BV17x411w7KC",
+                    "title": "Test Video",
+                    "pic": "https://i0.hdslb.com/bfs/archive/a.jpg",
+                    "desc": "desc",
+                    "owner": {"name": "Up", "mid": 123},
+                    "stat": {"view": 1, "like": 1, "coin": 1, "favorite": 1, "share": 1, "danmaku": 1},
+                    "pubdate": 1700000000,
+                    "pages": [{"page": 1, "part": "P1", "cid": 1001}],
+                }
+            if "detail/tag" in api.url:
+                counts["tag"] += 1
+                return [{"tag_name": "miku"}]
+            if "archive/related" in api.url:
+                counts["related"] += 1
+                await asyncio.wait_for(owner_started.wait(), timeout=2.0)
+                related_overlapped_owner = True
+                return [{"bvid": "BV1xx411c7mD", "title": "Related"}]
+            if "pagelist" in api.url:
+                counts["pagelist"] += 1
+                return [{"page": 1, "part": "P1", "cid": 1001}]
+            raise AssertionError(f"Unexpected URL: {api.url}")
 
         async def fake_owner_meta(vinfo):
             counts["owner"] += 1
@@ -948,7 +936,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         render_mock = AsyncMock(return_value="<html>video</html>")
         with (
             patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
-            patch.object(views_video.video, "Api", FakeApi),
+            patch.object(views_video.video, "Api", FakeApi.factory(handler=handle_api)),
             patch.object(views_video, "cache_minutes", return_value=0),
             patch.object(views_video, "_fetch_owner_meta", side_effect=fake_owner_meta),
             patch.object(views_video, "render_template_with_theme", render_mock),

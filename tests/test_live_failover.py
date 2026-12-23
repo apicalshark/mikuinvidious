@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
+from fake_cdn import FakeCdnConnection, make_cdn_response
 
 
 class TestGotchaRouteSynthesis(unittest.TestCase):
@@ -481,21 +482,6 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             "miku_live_hls_55_10000_bak": json.dumps([unsafe_bak, good_bak]).encode(),
         }
 
-        class _FakeConn:
-            def __init__(self, body=b""):
-                self._body = body
-                self.closed = False
-
-            async def iter_chunks(self):
-                if self._body:
-                    yield self._body
-
-            async def read_debug_body(self):
-                return b"forbidden"
-
-            async def close(self):
-                self.closed = True
-
         attempted = []
         checked = []
 
@@ -506,7 +492,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             rh = CdnResponse()
             rh.status_code = 200
             rh.headers = {"content-type": "application/vnd.apple.mpegurl"}
-            return _FakeConn(b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"), rh
+            return FakeCdnConnection(chunks=[b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"], debug_body=b"forbidden"), rh
 
         async def fake_safe(target_url):
             checked.append(target_url)
@@ -537,7 +523,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         # Now test HTTP 403 -> ticket refresh 403 -> backup rotation succeeds
         attempted.clear()
         checked.clear()
-        bad_conn = _FakeConn()
+        bad_conn = FakeCdnConnection(debug_body=b"forbidden")
 
         async def fake_403_then_200(target_url, headers, proxy_url, label="handshake"):
             attempted.append(target_url)
@@ -550,7 +536,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
                 return None, None
             rh.status_code = 200
             rh.headers = {"content-type": "application/vnd.apple.mpegurl"}
-            return _FakeConn(b"#EXTM3U\n#EXTINF:1.0,\nseg2.m4s\n"), rh
+            return FakeCdnConnection(chunks=[b"#EXTM3U\n#EXTINF:1.0,\nseg2.m4s\n"], debug_body=b"forbidden"), rh
 
         with (
             patch.dict(proxy.appconf["live"], {"cdn_route": "auto"}),
@@ -597,7 +583,6 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
     async def test_progressive_vod_synthesizes_mirrors_before_lower_quality_on_403_and_connect_fail(self):
         import miku.media.proxy as proxy
         from miku.app import app
-        from miku.media.stream import CdnResponse
 
         primary_80 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
         bak_80 = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4?e=1"
@@ -611,48 +596,27 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             "mikuinv_BV1xx411c7xx_0_64": primary_64.encode(),
         }
 
-        class _FakeVodConn:
-            def __init__(self, url, headers=None, proxy_url=None, read_timeout=30.0):
-                self.url = url
-                self.closed = False
-
-            async def connect(self):
-                pass
-
-            async def send_request(self):
-                pass
-
-            async def read_response_headers(self):
-                rh = CdnResponse()
-                if self.url == mirror_80:
-                    rh.status_code = 200
-                    rh.headers = {"content-type": "video/mp4", "content-length": "4"}
-                else:
-                    rh.status_code = 404 if self.url == missing_mirror_80 else 403
-                    rh.headers = {}
-                return rh
-
-            async def iter_chunks(self):
-                yield b"MP4!"
-
-            async def read_debug_body(self):
-                return b"403"
-
-            async def close(self):
-                self.closed = True
+        def vod_headers(conn):
+            if conn.url == mirror_80:
+                return make_cdn_response(200, {"content-type": "video/mp4", "content-length": "4"})
+            return make_cdn_response(404 if conn.url == missing_mirror_80 else 403)
 
         tried_urls = []
-
-        class _TrackingVodConn(_FakeVodConn):
-            def __init__(self, url, headers=None, proxy_url=None, read_timeout=30.0):
-                tried_urls.append(url)
-                super().__init__(url, headers=headers, proxy_url=proxy_url, read_timeout=read_timeout)
+        tracking_vod_cls = FakeCdnConnection.factory(
+            chunks=[b"MP4!"],
+            debug_body=b"403",
+            on_init=lambda conn: tried_urls.append(conn.url),
+            on_read_response_headers=vod_headers,
+        )
 
         # Case 1: 403 on primary + _bak -> synthesized mirror succeeds before qn=64
-        primary_conn = _FakeVodConn(primary_80)
-        rh_403 = CdnResponse()
-        rh_403.status_code = 403
-        rh_403.headers = {}
+        primary_conn = FakeCdnConnection(
+            primary_80,
+            chunks=[b"MP4!"],
+            debug_body=b"403",
+            on_read_response_headers=vod_headers,
+        )
+        rh_403 = make_cdn_response(403)
 
         async def fake_redis_get(key):
             return redis_map.get(key)
@@ -664,7 +628,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
             patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn, rh_403))),
             patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(primary_conn, rh_403))),
-            patch.object(proxy, "CdnConnection", _TrackingVodConn),
+            patch.object(proxy, "CdnConnection", tracking_vod_cls),
         ):
             async with app.test_request_context(
                 "/proxy/video/BV1xx411c7xx_0_80.mp4", headers={"X-Real-IP": "10.1.1.3"}
@@ -690,7 +654,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
             patch.object(proxy, "_establish_cdn_connection", side_effect=fail_connect),
-            patch.object(proxy, "CdnConnection", _TrackingVodConn),
+            patch.object(proxy, "CdnConnection", tracking_vod_cls),
         ):
             async with app.test_request_context(
                 "/proxy/video/BV1xx411c7xx_0_80.mp4", headers={"X-Real-IP": "10.1.1.3"}
@@ -726,7 +690,6 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
     async def test_progressive_vod_302_failover_skips_redirects_to_working_mirror_and_handles_all_302(self):
         import miku.media.proxy as proxy
         from miku.app import app
-        from miku.media.stream import CdnResponse
 
         primary_80 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
         bak_80 = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4?e=1"
@@ -747,47 +710,33 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         created_conns = []
         all_redirect = False
 
-        class _RedirectingVodConn:
-            def __init__(self, url, headers=None, proxy_url=None, read_timeout=30.0):
-                self.url = url
-                self.headers = headers or {}
-                self.closed = False
-                tried_urls.append(url)
-                created_conns.append(self)
+        def on_redirect_init(conn):
+            tried_urls.append(conn.url)
+            created_conns.append(conn)
 
-            async def connect(self):
-                pass
-
-            async def send_request(self):
-                pass
-
-            async def read_response_headers(self):
-                rh = CdnResponse()
-                if not all_redirect and self.url == good_mirror_80:
-                    rh.status_code = 206
-                    rh.headers = {
+        def redirect_headers(conn):
+            if not all_redirect and conn.url == good_mirror_80:
+                return make_cdn_response(
+                    206,
+                    {
                         "content-type": "video/mp4",
                         "content-length": "4",
                         "content-range": "bytes 0-3/100",
-                    }
-                else:
-                    rh.status_code = 302
-                    rh.headers = {"location": "https://third-party.example.com/file.mp4"}
-                return rh
+                    },
+                )
+            return make_cdn_response(302, {"location": "https://third-party.example.com/file.mp4"})
 
-            async def iter_chunks(self):
-                yield b"PART"
-
-            async def close(self):
-                self.closed = True
+        redirecting_vod_cls = FakeCdnConnection.factory(
+            chunks=[b"PART"],
+            on_init=on_redirect_init,
+            on_read_response_headers=redirect_headers,
+        )
 
         # Case 1: Primary 302 -> backup 302 -> first mirror 302 -> second mirror 206 succeeds without ticket refresh
-        primary_conn = _RedirectingVodConn(primary_80)
+        primary_conn = redirecting_vod_cls(primary_80)
         tried_urls.clear()
         created_conns.clear()
-        rh_302 = CdnResponse()
-        rh_302.status_code = 302
-        rh_302.headers = {"location": "https://third-party.example.com/primary.mp4"}
+        rh_302 = make_cdn_response(302, {"location": "https://third-party.example.com/primary.mp4"})
 
         get_ticket = AsyncMock(return_value="tkt")
         with (
@@ -796,7 +745,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", get_ticket),
             patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn, rh_302))),
-            patch.object(proxy, "CdnConnection", _RedirectingVodConn),
+            patch.object(proxy, "CdnConnection", redirecting_vod_cls),
         ):
             async with app.test_request_context(
                 "/proxy/video/BV1xx411c7xx_0_80.mp4",
@@ -823,7 +772,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             tried_urls.append(url)
             if url == primary_80:
                 return None, None
-            c = _RedirectingVodConn(url, headers=headers)
+            c = redirecting_vod_cls(url, headers=headers)
             tried_urls.pop()
             return c, rh_302
 
@@ -832,7 +781,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
             patch.object(proxy, "_establish_cdn_connection", side_effect=establish_primary_none_bak_302),
-            patch.object(proxy, "CdnConnection", _RedirectingVodConn),
+            patch.object(proxy, "CdnConnection", redirecting_vod_cls),
         ):
             async with app.test_request_context(
                 "/proxy/video/BV1xx411c7xx_0_80.mp4",
@@ -850,7 +799,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         all_redirect = True
         tried_urls.clear()
         created_conns.clear()
-        primary_conn3 = _RedirectingVodConn(primary_80)
+        primary_conn3 = redirecting_vod_cls(primary_80)
         tried_urls.clear()
         created_conns.clear()
         with (
@@ -859,7 +808,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
             patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn3, rh_302))),
-            patch.object(proxy, "CdnConnection", _RedirectingVodConn),
+            patch.object(proxy, "CdnConnection", redirecting_vod_cls),
         ):
             async with app.test_request_context(
                 "/proxy/video/BV1xx411c7xx_0_80.mp4", headers={"X-Real-IP": "10.1.1.4"}
@@ -875,7 +824,6 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
     async def test_progressive_vod_conditional_304_allowed_and_unconditional_304_rejected_on_failover(self):
         import miku.media.proxy as proxy
         from miku.app import app
-        from miku.media.stream import CdnResponse
 
         primary_80 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
         bak_80 = "https://upos-sz-mirrorbos.bilivideo.com/upgcxcode/80.mp4?e=1"
@@ -891,45 +839,27 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         tried_urls = []
 
-        class _ConditionalConn:
-            def __init__(self, url, headers=None, proxy_url=None, read_timeout=30.0):
-                self.url = url
-                self.headers = headers or {}
-                self.closed = False
-                tried_urls.append(url)
+        def conditional_headers(conn):
+            if conn.url == bak_80:
+                return make_cdn_response(304, {"etag": '"v1"'})
+            if conn.url == good_mirror_80:
+                return make_cdn_response(200, {"content-type": "video/mp4", "content-length": "2"})
+            return make_cdn_response(302)
 
-            async def connect(self):
-                pass
+        async def conditional_chunks(conn):
+            if conn.url == good_mirror_80:
+                yield b"OK"
 
-            async def send_request(self):
-                pass
+        conditional_cls = FakeCdnConnection.factory(
+            on_init=lambda conn: tried_urls.append(conn.url),
+            on_read_response_headers=conditional_headers,
+            on_iter_chunks=conditional_chunks,
+        )
 
-            async def read_response_headers(self):
-                rh = CdnResponse()
-                if self.url == bak_80:
-                    rh.status_code = 304
-                    rh.headers = {"etag": '"v1"'}
-                elif self.url == good_mirror_80:
-                    rh.status_code = 200
-                    rh.headers = {"content-type": "video/mp4", "content-length": "2"}
-                else:
-                    rh.status_code = 302
-                    rh.headers = {}
-                return rh
-
-            async def iter_chunks(self):
-                if self.url == good_mirror_80:
-                    yield b"OK"
-
-            async def close(self):
-                self.closed = True
-
-        rh_302 = CdnResponse()
-        rh_302.status_code = 302
-        rh_302.headers = {"location": "https://third-party.example.com/primary.mp4"}
+        rh_302 = make_cdn_response(302, {"location": "https://third-party.example.com/primary.mp4"})
 
         # Conditional request (If-None-Match): failover accepts 304 from backup
-        primary_conn = _ConditionalConn(primary_80)
+        primary_conn = conditional_cls(primary_80)
         tried_urls.clear()
         with (
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
@@ -937,7 +867,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
             patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn, rh_302))),
-            patch.object(proxy, "CdnConnection", _ConditionalConn),
+            patch.object(proxy, "CdnConnection", conditional_cls),
         ):
             async with app.test_request_context(
                 "/proxy/video/BV1xx411c7xx_0_80.mp4",
@@ -952,7 +882,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tried_urls, [bak_80])
 
         # Unconditional request: failover rejects unexpected 304 from backup and continues to 200 mirror
-        primary_conn2 = _ConditionalConn(primary_80)
+        primary_conn2 = conditional_cls(primary_80)
         tried_urls.clear()
         with (
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
@@ -960,7 +890,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
             patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn2, rh_302))),
-            patch.object(proxy, "CdnConnection", _ConditionalConn),
+            patch.object(proxy, "CdnConnection", conditional_cls),
         ):
             async with app.test_request_context(
                 "/proxy/video/BV1xx411c7xx_0_80.mp4",

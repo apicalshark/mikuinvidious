@@ -12,6 +12,27 @@ from miku.media.proxy import _get_image_mirror_candidates, render_proxy_pic
 from miku.state import image_limiter
 
 
+class _FakePoolConn:
+    def __init__(self, origin, *, connected: bool = False, expired: bool = False, closed: bool = False):
+        self._origin = origin
+        self._connected = connected
+        self._expired = expired
+        self._closed = closed
+        self._connection = type("FakeH2", (), {"_h2_state": object()})() if connected else None
+
+    def can_handle_request(self, origin):
+        return origin == self._origin
+
+    def is_available(self):
+        return self._connected and not self._closed
+
+    def is_closed(self):
+        return self._closed
+
+    def has_expired(self):
+        return self._expired
+
+
 class PooledAsyncByteStream(httpx.AsyncByteStream):
     """An AsyncByteStream that simulates a streaming connection holding a pool slot until closed."""
 
@@ -953,26 +974,10 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
         """Concurrent grouped fallback requests to a cold tunnel/H2 origin must open only 1 H2 connection."""
         import httpcore
 
-        class FakeColdTunnelConn:
-            def __init__(self, origin):
-                self._origin = origin
-                self._connected = False
-                self._connection = None
-                self._closed = False
-
-            def can_handle_request(self, origin):
-                return origin == self._origin
-
-            def is_available(self):
-                # Simulates AsyncTunnelHTTPConnection: False until CONNECT+TLS completes!
-                return self._connected and not self._closed
-
-            def is_closed(self):
-                return self._closed
-
+        class FakeColdTunnelConn(_FakePoolConn):
             async def connect_and_handle(self, req: httpx.Request) -> httpx.Response:
                 if not self._connected:
-                    await asyncio.sleep(0.02)  # slow TLS + ALPN handshake
+                    await asyncio.sleep(0.02)
                     self._connected = True
                     self._connection = type("FakeH2", (), {"_h2_state": object(), "_sent_connection_init": True})()
                 return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"TUNNEL_OK")
@@ -1138,34 +1143,16 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
                     await body_gate.wait()
                 yield b"BODY"
 
-        class FakeConn:
-            def __init__(self, origin):
-                self._origin = origin
-                self._connected = False
-                self._connection = None
-
-            def can_handle_request(self, origin):
-                return origin == self._origin
-
-            def is_available(self):
-                return self._connected
-
-            def is_closed(self):
-                return False
-
-            def has_expired(self):
-                return False
-
         class FakePool:
             def __init__(self):
-                self._connections: list[FakeConn] = []
+                self._connections: list[_FakePoolConn] = []
                 self.calls = 0
 
             async def handle(self, req: httpx.Request) -> httpx.Response:
                 self.calls += 1
                 origin = httpcore.Origin(b"https", req.url.host.encode("ascii"), 443)
                 if not self._connections:
-                    conn = FakeConn(origin)
+                    conn = _FakePoolConn(origin)
                     self._connections.append(conn)
                     req1_started.set()
                     await asyncio.sleep(0.01)
@@ -1211,24 +1198,11 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
         import httpcore
         from miku.media.proxy import _has_ready_h2_connection
 
-        class ExpiredConn:
-            def can_handle_request(self, origin):
-                return origin == httpcore.Origin(b"https", b"i2.biliimg.com", 443)
-
-            def is_closed(self):
-                return False
-
-            def is_available(self):
-                return True
-
-            def has_expired(self):
-                return True
-
-            _connection = type("FakeH2", (), {"_h2_state": object()})()
+        expired_conn = _FakePoolConn(httpcore.Origin(b"https", b"i2.biliimg.com", 443), connected=True, expired=True)
 
         class FakeTransport(httpx.AsyncBaseTransport):
             def __init__(self):
-                self._pool = type("P", (), {"_connections": [ExpiredConn()]})()
+                self._pool = type("P", (), {"_connections": [expired_conn]})()
 
         client = httpx.AsyncClient(transport=FakeTransport())
         try:
@@ -1318,20 +1292,7 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
         import httpcore
         from miku.media.proxy import _has_ready_h2_connection
 
-        class WarmConn:
-            def can_handle_request(self, origin):
-                return origin == httpcore.Origin(b"https", b"i0.hdslb.com", 443)
-
-            def is_closed(self):
-                return False
-
-            def is_available(self):
-                return True
-
-            def has_expired(self):
-                return False
-
-            _connection = type("FakeH2", (), {"_h2_state": object()})()
+        warm_origin = httpcore.Origin(b"https", b"i0.hdslb.com", 443)
 
         class FakePoolTransport(httpx.AsyncBaseTransport):
             def __init__(self, connections):
@@ -1340,9 +1301,9 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
             async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
                 return httpx.Response(200)
 
-        mounted_warm = FakePoolTransport([WarmConn()])
+        mounted_warm = FakePoolTransport([_FakePoolConn(warm_origin, connected=True)])
         mounted_cold = FakePoolTransport([])
-        direct_warm = FakePoolTransport([WarmConn()])
+        direct_warm = FakePoolTransport([_FakePoolConn(warm_origin, connected=True)])
         direct_cold = FakePoolTransport([])
 
         mounted_client = httpx.AsyncClient(transport=direct_cold, mounts={"all://": mounted_warm})
@@ -1380,28 +1341,10 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
         cold_headers_gate = asyncio.Event()
         cold_started = asyncio.Event()
 
-        class FakeConn:
-            def __init__(self, origin, connected=False):
-                self._origin = origin
-                self._connected = connected
-                self._connection = type("FakeH2", (), {"_h2_state": object()})() if connected else None
-
-            def can_handle_request(self, origin):
-                return origin == self._origin
-
-            def is_available(self):
-                return self._connected
-
-            def is_closed(self):
-                return False
-
-            def has_expired(self):
-                return False
-
         class FakePool:
             def __init__(self):
                 warm_origin = httpcore.Origin(b"https", b"i1.hdslb.com", 443)
-                self._connections = [FakeConn(warm_origin, connected=True)]
+                self._connections = [_FakePoolConn(warm_origin, connected=True)]
 
             async def handle(self, req: httpx.Request) -> httpx.Response:
                 if req.url.host == "i0.hdslb.com":

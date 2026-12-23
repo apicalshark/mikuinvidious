@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import miku.state as shared
+from fake_cdn import FakeCdnConnection
 from miku.core.config import get_default_config, load_config
 from miku.services.network import Network, close_global_client
 
@@ -421,16 +422,9 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
         proxy.direct_stream_slots.reset()
         captured_proxies: list[str | None] = []
 
-        class _FakeConn:
-            async def iter_chunks(self):
-                yield b"#EXTM3U\n"
-
-            async def close(self):
-                pass
-
         async def fake_establish(target_url, headers, proxy_url, label=""):
             captured_proxies.append(proxy_url)
-            return _FakeConn(), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"#EXTM3U\n"]), SimpleNamespace(
                 status_code=200,
                 headers={"content-type": "application/vnd.apple.mpegurl"},
             )

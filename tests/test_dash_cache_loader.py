@@ -13,6 +13,7 @@ import miku.dash.mpd as dash_mpd
 import miku.dash.stream as dash_stream
 import miku.views.video as views_video
 import pydantic_core
+from fake_api import FakeApi
 from miku.core.url_signing import sign_dash_manifest_url
 from miku.dash.common import DASH_CACHE_TTL, DASH_PGC_CTX_TTL
 
@@ -163,13 +164,6 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
             }
         }
 
-        class FakeApi:
-            def __init__(self, *_a, **_kw):
-                self.params = {}
-
-            async def request(self):
-                return pgc_season_resp
-
         fetch_calls = []
 
         async def fake_fetch(v, idx, **kwargs):
@@ -187,7 +181,7 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(dash_fetch, "appredis", fake_redis),
             patch.object(dash_fetch, "video_get_dash_for_qn", fake_fetch),
-            patch("miku.api.client.Api", FakeApi),
+            patch("miku.api.client.Api", FakeApi.factory(response=pgc_season_resp)),
             patch.object(views_video, "_get_subtitles", AsyncMock(return_value=[])),
             patch.object(views_video, "render_template_with_theme", fake_render),
         ):
@@ -326,24 +320,18 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
         payload2 = _dash_payload(expiry_offset=14400)
         fetch_mock = AsyncMock(side_effect=[payload1, payload2])
 
-        class FakeApi:
-            def __init__(self, *_a, **_kw):
-                self.params = {}
-
-            async def request(self):
-                return {"result": {"title": "PGC", "episodes": [{"id": ep_id, "cid": pgc_cid, "title": "1"}]}}
-
         captured = {}
 
         async def fake_render(_template, **kwargs):
             captured.update(kwargs)
             return "ok"
 
+        pgc_resp = {"result": {"title": "PGC", "episodes": [{"id": ep_id, "cid": pgc_cid, "title": "1"}]}}
         client = miku.app.app.test_client()
         with (
             patch.object(dash_fetch, "appredis", broken_redis),
             patch.object(dash_fetch, "video_get_dash_for_qn", fetch_mock),
-            patch("miku.api.client.Api", FakeApi),
+            patch("miku.api.client.Api", FakeApi.factory(response=pgc_resp)),
             patch.object(views_video, "_get_subtitles", AsyncMock(return_value=[])),
             patch.object(views_video, "render_template_with_theme", fake_render),
         ):

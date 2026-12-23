@@ -11,6 +11,7 @@ import miku.views.bangumi as views_bangumi
 import miku.views.home as views_home
 import miku.views.live as views_live
 import miku.views.video as views_video
+from fake_api import FakeApi
 from miku.api.exceptions import NetworkException, ResponseCodeException
 
 
@@ -37,20 +38,9 @@ class SpaceAndAuthorValidationTests(unittest.IsolatedAsyncioTestCase):
 
 class BangumiQueryValidationTests(unittest.IsolatedAsyncioTestCase):
     async def test_bangumi_malformed_filter_and_order_do_not_500(self):
-        class FakeApi:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            def update_params(self, **kwargs):
-                return self
-
-            @property
-            def result(self):
-                return AsyncMock(return_value={"list": [], "has_next": 0})()
-
         client = miku.app.app.test_client()
         with (
-            patch("miku.api.client.Api", FakeApi),
+            patch("miku.api.client.Api", FakeApi.factory(response={"list": [], "has_next": 0})),
             patch.object(views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="ok")),
         ):
             for url in (

@@ -10,23 +10,11 @@ from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import miku.core.dns_cache as dns_cache
+from fake_cdn import FakeCdnConnection
 from miku.app import app
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url
 from miku.media.proxy import _rewrite_hls_playlist
 from miku.media.stream import CdnProtocolError
-
-
-class _FakeCdnConn:
-    def __init__(self, chunks: list[bytes]):
-        self._chunks = chunks
-        self.closed = False
-
-    async def iter_chunks(self):
-        for c in self._chunks:
-            yield c
-
-    async def close(self):
-        self.closed = True
 
 
 class TestLiveHlsUrlSigning(unittest.TestCase):
@@ -140,10 +128,10 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         cdn_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8?expires=1795091193"
         playlist_body = b'#EXTM3U\n#EXT-X-MAP:URI="init.m4s"\n#EXTINF:1.0,\nseg1.m4s\n'
 
-        conn1 = _FakeCdnConn([])
+        conn1 = FakeCdnConnection(chunks=[])
         rh1 = SimpleNamespace(status_code=302, headers={"location": cdn_url})
 
-        conn2 = _FakeCdnConn([playlist_body])
+        conn2 = FakeCdnConnection(chunks=[playlist_body])
         rh2 = SimpleNamespace(status_code=200, headers={"content-type": "application/vnd.apple.mpegurl"})
 
         client = app.test_client()
@@ -174,7 +162,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
         async def fake_establish(url, headers, proxy_url):
             captured_headers.update(headers)
-            return _FakeCdnConn([playlist_body]), SimpleNamespace(
+            return FakeCdnConnection(chunks=[playlist_body]), SimpleNamespace(
                 status_code=200,
                 headers={"content-type": "application/vnd.apple.mpegurl"},
             )
@@ -214,8 +202,8 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         seg_url = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s?t=1"
         ov_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s?t=1"
         signed = sign_live_hls_url(seg_url)
-        bad_conn = _FakeCdnConn([b"bad request"])
-        good_conn = _FakeCdnConn([b"\x00\x00\x00\x18ftyp"])
+        bad_conn = FakeCdnConnection(chunks=[b"bad request"])
+        good_conn = FakeCdnConnection(chunks=[b"\x00\x00\x00\x18ftyp"])
         attempted: list[str] = []
 
         async def fake_400_then_200(url, headers, proxy_url, label=""):
@@ -245,10 +233,10 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(good_conn.closed)
 
         # If every candidate returns HTTP 400, return 502 instead of leaking 400.
-        all_400_conns: list[_FakeCdnConn] = []
+        all_400_conns: list[FakeCdnConnection] = []
 
         async def fake_all_400(url, headers, proxy_url, label=""):
-            c = _FakeCdnConn([b"bad request"])
+            c = FakeCdnConnection(chunks=[b"bad request"])
             all_400_conns.append(c)
             return c, SimpleNamespace(status_code=400, headers={})
 
@@ -273,7 +261,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
         async def fake_playlist_connect(url, headers, proxy_url):
             playlist_headers.update(headers)
-            return _FakeCdnConn([b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"]), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"]), SimpleNamespace(
                 status_code=200,
                 headers={"content-type": "application/vnd.apple.mpegurl"},
             )
@@ -299,7 +287,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
         async def fake_seg_connect(url, headers, proxy_url):
             seg_headers.update(headers)
-            return _FakeCdnConn([b"partial"]), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"partial"]), SimpleNamespace(
                 status_code=206,
                 headers={"content-type": "video/mp4", "content-length": "7"},
             )
@@ -333,7 +321,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
     async def test_proxy_live_hls_endpoint_streams_segment(self):
         seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s"
         signed = sign_live_hls_url(seg_url)
-        conn = _FakeCdnConn([b"\x00\x00\x00\x18ftyp", b"moofdata"])
+        conn = FakeCdnConnection(chunks=[b"\x00\x00\x00\x18ftyp", b"moofdata"])
         rh = SimpleNamespace(
             status_code=200,
             headers={"content-type": "application/octet-stream", "content-length": "16"},
@@ -358,7 +346,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         seg_url = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s?t=1"
         ov_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s?t=1"
         signed = sign_live_hls_url(seg_url)
-        good_conn = _FakeCdnConn([b"\x00\x00\x00\x18ftyp"])
+        good_conn = FakeCdnConnection(chunks=[b"\x00\x00\x00\x18ftyp"])
         rh_200 = SimpleNamespace(
             status_code=200,
             headers={"content-type": "video/mp4", "content-length": "8"},
@@ -394,18 +382,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.ts"
         signed = sign_live_hls_url(seg_url)
 
-        class _TruncatingConn:
-            def __init__(self):
-                self.closed = False
-
-            async def iter_chunks(self):
-                yield b"part1"
-                raise CdnProtocolError("truncated")
-
-            async def close(self):
-                self.closed = True
-
-        conn = _TruncatingConn()
+        conn = FakeCdnConnection(chunks=[b"part1", CdnProtocolError("truncated")])
         rh = SimpleNamespace(
             status_code=200,
             headers={"content-type": "application/octet-stream", "content-length": "100"},
@@ -428,7 +405,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
     async def test_proxy_live_hls_endpoint_oversized_playlist_returns_502(self):
         playlist_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
         signed = sign_live_hls_url(playlist_url)
-        conn = _FakeCdnConn([b"x" * (2 * 1024 * 1024 + 1)])
+        conn = FakeCdnConnection(chunks=[b"x" * (2 * 1024 * 1024 + 1)])
         rh = SimpleNamespace(
             status_code=200,
             headers={"content-type": "application/vnd.apple.mpegurl"},
@@ -458,7 +435,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
                 "application/javascript",
             ):
                 with self.subTest(status_code=status_code, bad_ct=bad_ct):
-                    conn = _FakeCdnConn([b"<script>alert(1)</script>"])
+                    conn = FakeCdnConnection(chunks=[b"<script>alert(1)</script>"])
                     rh = SimpleNamespace(
                         status_code=status_code,
                         headers={"content-type": bad_ct, "content-length": "25"},
@@ -516,7 +493,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         for seg_url, status_code, headers, expected_ct in cases:
             with self.subTest(seg_url=seg_url, status_code=status_code, headers=headers):
                 signed = sign_live_hls_url(seg_url)
-                conn = _FakeCdnConn([b"data"])
+                conn = FakeCdnConnection(chunks=[b"data"])
                 rh = SimpleNamespace(status_code=status_code, headers=headers)
                 with (
                     patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
@@ -546,7 +523,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
                 "application/javascript",
             ):
                 with self.subTest(status_code=status_code, bad_ct=bad_ct):
-                    conn = _FakeCdnConn([b"<script>alert(1)</script>"])
+                    conn = FakeCdnConnection(chunks=[b"<script>alert(1)</script>"])
                     rh = SimpleNamespace(
                         status_code=status_code,
                         headers={"content-type": bad_ct, "content-length": "25"},
@@ -649,7 +626,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         ]
         for vod_url, status_code, headers, expected_ct in cases:
             with self.subTest(vod_url=vod_url, status_code=status_code, headers=headers):
-                conn = _FakeCdnConn([b"data"])
+                conn = FakeCdnConnection(chunks=[b"data"])
                 rh = SimpleNamespace(status_code=status_code, headers=headers)
                 with (
                     patch("miku.media.proxy.appredis.get", new=AsyncMock(return_value=vod_url)),
@@ -672,67 +649,35 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         playlist_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8?t=1"
         seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg001.m4s?t=1"
 
-        class _KeepAliveFakeConn:
-            def __init__(self, responses):
-                self._responses = list(responses)
-                self._current_chunks: list[bytes] = []
-                self._connected = True
-                self.closed = False
-                self.next_paths: list[str | None] = []
-
-            def start_first(self):
-                rh, chunks = self._responses.pop(0)
-                self._current_chunks = chunks
-                return rh
-
-            async def next_request(self, headers, *, path=None):
-                self.next_paths.append(path)
-                rh, chunks = self._responses.pop(0)
-                self._current_chunks = chunks
-                return rh
-
-            async def iter_chunks(self):
-                for c in self._current_chunks:
-                    yield c
-
-            async def close(self):
-                self._connected = False
-                self.closed = True
-
         pl_body = b"#EXTM3U\n#EXTINF:1.0,\nseg001.m4s?t=1\n"
         seg_body = b"\x00\x00\x00\x18ftypmp42"
-        ka_conn = _KeepAliveFakeConn(
-            [
-                (
-                    SimpleNamespace(
-                        status_code=200,
-                        http_version="HTTP/1.1",
-                        headers={
-                            "content-type": "application/vnd.apple.mpegurl",
-                            "content-length": str(len(pl_body)),
-                        },
-                    ),
-                    [pl_body],
-                ),
-                (
-                    SimpleNamespace(
-                        status_code=200,
-                        http_version="HTTP/1.1",
-                        headers={
-                            "content-type": "video/mp4",
-                            "content-length": str(len(seg_body)),
-                        },
-                    ),
-                    [seg_body],
-                ),
-            ]
+        pl_rh = SimpleNamespace(
+            status_code=200,
+            http_version="HTTP/1.1",
+            headers={
+                "content-type": "application/vnd.apple.mpegurl",
+                "content-length": str(len(pl_body)),
+            },
+        )
+        seg_rh = SimpleNamespace(
+            status_code=200,
+            http_version="HTTP/1.1",
+            headers={
+                "content-type": "video/mp4",
+                "content-length": str(len(seg_body)),
+            },
+        )
+        ka_conn = FakeCdnConnection(
+            connected=True,
+            chunks=[pl_body],
+            next_responses=[(seg_rh, [seg_body])],
         )
 
         establish_calls: list[str] = []
 
         async def fake_establish(url, headers, proxy_url):
             establish_calls.append(url)
-            return ka_conn, ka_conn.start_first()
+            return ka_conn, pl_rh
 
         client = app.test_client()
         try:
@@ -765,21 +710,9 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         host_a_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg2.m4s"
         host_b_url = "https://d2--ov-gotcha207.bilivideo.com/live-bvc/525756/seg2.m4s"
 
-        class _StalePooledConn:
-            def __init__(self):
-                self._connected = True
-                self.closed = False
-
-            async def next_request(self, headers, *, path=None):
-                raise CdnProtocolError("peer closed idle socket")
-
-            async def close(self):
-                self._connected = False
-                self.closed = True
-
-        stale_conn = _StalePooledConn()
-        fresh_conn = _FakeCdnConn([b"fresh-seg"])
-        other_host_conn = _FakeCdnConn([b"other-host"])
+        stale_conn = FakeCdnConnection(connected=True, next_response=CdnProtocolError("peer closed idle socket"))
+        fresh_conn = FakeCdnConnection(chunks=[b"fresh-seg"])
+        other_host_conn = FakeCdnConnection(chunks=[b"other-host"])
 
         await hls_keepalive_pool.give(host_a_url, None, stale_conn)
 
@@ -850,19 +783,8 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             def at_eof(self) -> bool:
                 return self._eof
 
-        class _EofCheckConn:
-            def __init__(self, *, eof: bool):
-                self._connected = True
-                self._writer = _MockWriter(closing=False)
-                self._reader = _MockReader(eof=eof)
-                self.closed = False
-
-            async def close(self):
-                self._connected = False
-                self.closed = True
-
-        eof_conn = _EofCheckConn(eof=True)
-        live_conn = _EofCheckConn(eof=False)
+        eof_conn = FakeCdnConnection(connected=True, writer=_MockWriter(closing=False), reader=_MockReader(eof=True))
+        live_conn = FakeCdnConnection(connected=True, writer=_MockWriter(closing=False), reader=_MockReader(eof=False))
 
         self.assertFalse(_hls_conn_is_live(eof_conn))
         self.assertTrue(_hls_conn_is_live(live_conn))
@@ -895,28 +817,19 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             async def give(self, url, proxy_url, conn):
                 raise asyncio.CancelledError
 
-        class _KeepAliveChunkConn:
-            def __init__(self):
-                self._connected = True
-                self._writer = _MockWriter(closing=False)
-                self._reader = _MockReader(eof=False)
-
-            async def iter_chunks(self):
-                yield b"chunk"
-
-            async def next_request(self, headers, *, path=None):
-                return None
-
-            async def close(self):
-                self._connected = False
-
         resp_headers = SimpleNamespace(
             status_code=200,
             http_version="HTTP/1.1",
             headers={"content-type": "video/mp4", "content-length": "5"},
         )
         proxy_resp = _build_streaming_proxy_response(
-            _KeepAliveChunkConn(),
+            FakeCdnConnection(
+                connected=True,
+                writer=_MockWriter(closing=False),
+                reader=_MockReader(eof=False),
+                chunks=[b"chunk"],
+                next_response=None,
+            ),
             resp_headers,
             _Slot(),
             allowed_headers=frozenset({"content-length"}),
@@ -996,20 +909,6 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         primary_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-408.m4s"
         backup_url = "https://d1--ov-gotcha208.bilivideo.com/live-bvc/525756/seg-408.m4s"
 
-        class _Pooled408Conn:
-            def __init__(self):
-                self._connected = True
-                self._writer = None
-                self._reader = asyncio.StreamReader()
-                self.closed = False
-
-            async def next_request(self, headers, *, path=None):
-                return SimpleNamespace(status_code=408, http_version="HTTP/1.1", headers={})
-
-            async def close(self):
-                self._connected = False
-                self.closed = True
-
         fresh_conn = SimpleNamespace(closed=False)
         fresh_rh = SimpleNamespace(status_code=200, http_version="HTTP/1.1", headers={"content-length": "4"})
         establish_urls = []
@@ -1018,7 +917,11 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             establish_urls.append(url)
             return fresh_conn, fresh_rh
 
-        pooled_408 = _Pooled408Conn()
+        pooled_408 = FakeCdnConnection(
+            connected=True,
+            reader=asyncio.StreamReader(),
+            next_response=SimpleNamespace(status_code=408, http_version="HTTP/1.1", headers={}),
+        )
         try:
             await hls_keepalive_pool.give(primary_url, None, pooled_408)
             with patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_establish):
@@ -1044,24 +947,14 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         first_close_started = asyncio.Event()
         release_first_close = asyncio.Event()
 
-        class _SlowCloseConn:
-            def __init__(self, *, slow: bool = False):
-                self._connected = True
-                self._writer = None
-                self._reader = None
-                self.slow = slow
-                self.close_calls = 0
+        async def slow_close(conn):
+            if conn.close_calls == 1:
+                first_close_started.set()
+                await release_first_close.wait()
 
-            async def close(self):
-                self.close_calls += 1
-                if self.slow and self.close_calls == 1:
-                    first_close_started.set()
-                    await release_first_close.wait()
-                self._connected = False
-
-        c1 = _SlowCloseConn(slow=True)
-        c2 = _SlowCloseConn(slow=False)
-        c3 = _SlowCloseConn(slow=False)
+        c1 = FakeCdnConnection(connected=True, on_close=slow_close)
+        c2 = FakeCdnConnection(connected=True)
+        c3 = FakeCdnConnection(connected=True)
 
         await pool.give(url, None, c1)
         await pool.give(url, None, c2)
@@ -1093,24 +986,11 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         await hls_keepalive_pool.close_all()
         target_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
 
-        class _PlaylistConn:
-            def __init__(self):
-                self._connected = True
-                self._writer = None
-                self._reader = None
-                self.closed = False
-
-            async def iter_chunks(self):
-                yield b"#EXTM3U\n#EXTINF:2.0,\nseg1.m4s\n"
-
-            async def next_request(self, headers, *, path=None):
-                return None
-
-            async def close(self):
-                self._connected = False
-                self.closed = True
-
-        conn = _PlaylistConn()
+        conn = FakeCdnConnection(
+            connected=True,
+            chunks=[b"#EXTM3U\n#EXTINF:2.0,\nseg1.m4s\n"],
+            next_response=None,
+        )
         resp_headers = SimpleNamespace(
             status_code=200,
             http_version="HTTP/1.1",
@@ -1137,7 +1017,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         import miku.media.proxy as proxy
 
         hls_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
-        conn = _FakeCdnConn([b"#EXTM3U\n#EXTINF:2.0,\nseg1.m4s\n"])
+        conn = FakeCdnConnection(chunks=[b"#EXTM3U\n#EXTINF:2.0,\nseg1.m4s\n"])
         rh = SimpleNamespace(
             status_code=200,
             headers={"content-type": "application/vnd.apple.mpegurl"},
@@ -1199,7 +1079,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
 
         async def fake_establish(url, headers, proxy_url):
             seen_pins.append(dns_cache.get_pinned_ips(host))
-            return _FakeCdnConn([b"segdata"]), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"segdata"]), SimpleNamespace(
                 status_code=200,
                 http_version="HTTP/1.1",
                 headers={"content-type": "video/mp4", "content-length": "7", "connection": "close"},
@@ -1247,7 +1127,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
             return public_info
 
         async def fake_establish(url, headers, proxy_url):
-            return _FakeCdnConn([b"segdata"]), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"segdata"]), SimpleNamespace(
                 status_code=200,
                 http_version="HTTP/1.1",
                 headers={"content-type": "video/mp4", "content-length": "7", "connection": "close"},
@@ -1288,7 +1168,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
 
         async def fake_handshake(url, headers, proxy_url, label=""):
             seen_pins.append(dns_cache.get_pinned_ips(redir_host))
-            return _FakeCdnConn([b"ok"]), SimpleNamespace(status_code=200, headers={})
+            return FakeCdnConnection(chunks=[b"ok"]), SimpleNamespace(status_code=200, headers={})
 
         with (
             patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_gai) as mock_gai,
@@ -1296,7 +1176,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy, "_cdn_handshake", side_effect=fake_handshake),
         ):
             for idx in range(3):
-                conn = _FakeCdnConn([])
+                conn = FakeCdnConnection(chunks=[])
                 rh = SimpleNamespace(
                     status_code=302,
                     headers={"location": f"https://{redir_host}/live-bvc/525756/seg{idx}.m4s"},
@@ -1318,7 +1198,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
                 "http://127.0.0.1/seg.m4s",
                 "https://d4--ov-gotcha207.bilivideo.com/private.m4s",
             ):
-                bad_conn = _FakeCdnConn([])
+                bad_conn = FakeCdnConnection(chunks=[])
                 bad_rh = SimpleNamespace(status_code=302, headers={"location": bad_loc})
                 out_conn, _, _, err = await proxy._follow_hls_redirects(
                     bad_conn, bad_rh, "https://live.bilibili.com/xlive/play.m3u8", {}, None
@@ -1351,7 +1231,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
         async def fake_handshake(url, headers, proxy_url, label=""):
             attempted_backups.append(url)
             seen_pins.append(dns_cache.get_pinned_ips(good_bak_host))
-            return _FakeCdnConn([b"ok"]), SimpleNamespace(status_code=200, headers={})
+            return FakeCdnConnection(chunks=[b"ok"]), SimpleNamespace(status_code=200, headers={})
 
         with (
             patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_gai),
@@ -1406,7 +1286,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
                 "_establish_cdn_connection",
                 AsyncMock(
                     return_value=(
-                        _FakeCdnConn([b"ok"]),
+                        FakeCdnConnection(chunks=[b"ok"]),
                         SimpleNamespace(status_code=200, headers={"content-type": "video/mp4", "content-length": "2"}),
                     )
                 ),
@@ -1435,7 +1315,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
             return public_info if count == 1 else private_info
 
         async def fake_establish(url, headers, proxy_url):
-            return _FakeCdnConn([b"segdata"]), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"segdata"]), SimpleNamespace(
                 status_code=200,
                 http_version="HTTP/1.1",
                 headers={"content-type": "video/mp4", "content-length": "7", "connection": "close"},
@@ -1505,7 +1385,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
             return public_info
 
         async def fake_establish(url, headers, proxy_url):
-            return _FakeCdnConn([b"ok"]), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"ok"]), SimpleNamespace(
                 status_code=200,
                 http_version="HTTP/1.1",
                 headers={"content-type": "video/mp4", "content-length": "2", "connection": "close"},
@@ -1541,7 +1421,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
 
         async def fake_handshake(url, headers, proxy_url, label=""):
             attempted.append(url)
-            return _FakeCdnConn([]), SimpleNamespace(
+            return FakeCdnConnection(chunks=[]), SimpleNamespace(
                 status_code=302,
                 headers={"location": "https://evil.example.com/seg.m4s"},
             )
