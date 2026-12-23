@@ -3215,6 +3215,17 @@ function getAdjacentTrackUrls() {
     };
   }
 
+  const prevUrlBase = colPanel?.dataset?.prevUrl || "";
+  const nextUrlBase = colContinueCb?.dataset?.nextUrl || colPanel?.dataset?.nextUrl || "";
+  if (prevUrlBase || nextUrlBase) {
+    const atoEnabled = Boolean(colContinueCb?.checked || window.ato);
+    const qs = buildQuery(atoEnabled, true);
+    return {
+      prevUrl: prevUrlBase ? `${prevUrlBase}${qs}` : null,
+      nextUrl: nextUrlBase ? `${nextUrlBase}${qs}` : null,
+    };
+  }
+
   const prevBvid = colPanel?.dataset?.prevBvid || "";
   const nextBvid = colContinueCb?.dataset?.nextBvid || colPanel?.dataset?.nextBvid || "";
   if (prevBvid || nextBvid) {
@@ -3486,7 +3497,8 @@ function setupAutoNext(video) {
   const buildVideoUrl = (bvid) => {
     const id = String(bvid || "");
     if (id.toLowerCase().startsWith("ep")) {
-      return `/bangumi/play/${encodeURIComponent(id)}`;
+      const suffix = window.is_audio && !window.is_progressive_audio ? "?listen=1&ato=1" : "?ato=1";
+      return `/bangumi/play/${encodeURIComponent(id)}${suffix}`;
     }
     if (id.toLowerCase().startsWith("am")) {
       return `/audio_list/${encodeURIComponent(id)}?ato=1`;
@@ -3556,6 +3568,41 @@ function setupAutoNext(video) {
       typeof document.querySelector === "function"
         ? document.querySelector('[data-playlist-panel="collection"]')
         : null;
+    const nextColUrlBase = colContinueCb?.dataset?.nextUrl || colPanel?.dataset?.nextUrl || "";
+    const nextColEpId = colContinueCb?.dataset?.nextEpId || colPanel?.dataset?.nextEpId || "";
+    if (nextColUrlBase) {
+      const targetId = nextColEpId ? `ep${nextColEpId}` : nextColUrlBase;
+      let title = targetId;
+      let pic = "";
+      let duration = "";
+      if (colPanel && typeof colPanel.querySelectorAll === "function") {
+        const eps = Array.from(colPanel.querySelectorAll("a[data-playlist-item]"));
+        const match = eps.find((a) => {
+          const href = a.getAttribute("href") || "";
+          return href === nextColUrlBase || href.startsWith(`${nextColUrlBase}?`);
+        });
+        if (match) {
+          const pEl = match.querySelector ? match.querySelector("p") : null;
+          if (pEl && pEl.textContent) title = pEl.textContent.trim();
+          const imgEl = match.querySelector ? match.querySelector("img") : null;
+          const imgSrc = imgEl ? imgEl.getAttribute("src") : "";
+          if (imgSrc && imgSrc.startsWith("/proxy/pic/")) pic = imgSrc;
+          const spanEl = match.querySelector ? match.querySelector("span") : null;
+          if (spanEl && spanEl.textContent) duration = spanEl.textContent.trim();
+        }
+      }
+      const suffix = isAudio ? "?listen=1&ato=1" : "?ato=1";
+      return {
+        source: "collection",
+        bvid: targetId,
+        title,
+        author: window.media_meta?.artist || "",
+        duration,
+        pic,
+        url: `${nextColUrlBase}${suffix}`,
+      };
+    }
+
     const nextColBvid = colContinueCb?.dataset?.nextBvid || colPanel?.dataset?.nextBvid || "";
     if (nextColBvid) {
       let title = nextColBvid;

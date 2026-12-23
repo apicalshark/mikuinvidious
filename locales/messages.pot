@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:14+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -197,20 +197,20 @@ msgstr ""
 #: static/themes/modern/js/player.js:1937 templates/macros.html:30
 #: templates/themes/modern/components/m3_components.html:142
 #: templates/themes/modern/components/m3_components.html:143
-#: templates/themes/modern/video.html:238
-#: templates/themes/modern/video.html:241
+#: templates/themes/modern/video.html:272
+#: templates/themes/modern/video.html:275
 msgid "Watch on Bilibili"
 msgstr ""
 
-#: templates/macros.html:37 templates/themes/modern/video.html:129
+#: templates/macros.html:37 templates/themes/modern/video.html:133
 msgid "Resolving video URL..."
 msgstr ""
 
 #: templates/macros.html:60 templates/macros.html:61
-#: templates/themes/modern/video.html:118
-#: templates/themes/modern/video.html:119
-#: templates/themes/modern/video.html:154
-#: templates/themes/modern/video.html:155
+#: templates/themes/modern/video.html:122
+#: templates/themes/modern/video.html:123
+#: templates/themes/modern/video.html:158
+#: templates/themes/modern/video.html:159
 msgid "Video mode"
 msgstr ""
 
@@ -231,7 +231,7 @@ msgstr ""
 msgid "Up Next"
 msgstr ""
 
-#: templates/macros.html:203 templates/themes/modern/video.html:385
+#: templates/macros.html:203 templates/themes/modern/video.html:419
 msgid "Autoplay"
 msgstr ""
 
@@ -317,16 +317,17 @@ msgstr ""
 
 #: templates/macros.html:591 templates/macros.html:592
 #: templates/macros.html:1024 templates/macros.html:1031
-#: templates/themes/modern/video.html:338
-#: templates/themes/modern/video.html:341
+#: templates/themes/modern/video.html:372
+#: templates/themes/modern/video.html:375
 msgid "Live chat"
 msgstr ""
 
 #: templates/macros.html:591 templates/macros.html:592
 #: templates/macros.html:1024 templates/macros.html:1031
-#: templates/themes/modern/video.html:429
-#: templates/themes/modern/video.html:449
-#: templates/themes/modern/video.html:451
+#: templates/themes/modern/video.html:464
+#: templates/themes/modern/video.html:484
+#: templates/themes/modern/video.html:486
+#: templates/themes/modern/video.html:563
 msgid "Episodes"
 msgstr ""
 
@@ -865,6 +866,7 @@ msgid "Unfinished only"
 msgstr ""
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr ""
 
@@ -1239,20 +1241,20 @@ msgid "Views"
 msgstr ""
 
 #: templates/themes/modern/components/comment_card.html:28
-#: templates/themes/modern/read.html:57 templates/themes/modern/video.html:177
+#: templates/themes/modern/read.html:57 templates/themes/modern/video.html:181
 msgid "Likes"
 msgstr ""
 
-#: templates/themes/modern/read.html:60 templates/themes/modern/video.html:178
+#: templates/themes/modern/read.html:60 templates/themes/modern/video.html:182
 msgid "Coins"
 msgstr ""
 
-#: templates/themes/modern/read.html:63 templates/themes/modern/video.html:179
+#: templates/themes/modern/read.html:63 templates/themes/modern/video.html:183
 msgid "Favorites"
 msgstr ""
 
-#: templates/themes/modern/read.html:66 templates/themes/modern/video.html:180
-#: templates/themes/modern/video.html:182
+#: templates/themes/modern/read.html:66 templates/themes/modern/video.html:184
+#: templates/themes/modern/video.html:186
 msgid "Share"
 msgstr ""
 
@@ -1388,30 +1390,34 @@ msgstr ""
 
 #: templates/themes/modern/components/m3_components.html:192
 #: templates/themes/modern/components/m3_components.html:193
-#: templates/themes/modern/video.html:154
-#: templates/themes/modern/video.html:155
+#: templates/themes/modern/video.html:158
+#: templates/themes/modern/video.html:159
 msgid "Audio mode"
 msgstr ""
 
-#: templates/themes/modern/video.html:175
+#: templates/themes/modern/video.html:179
 msgid "Online"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
-#: templates/themes/modern/video.html:175
-#: templates/themes/modern/video.html:562
+#: templates/themes/modern/video.html:179
+#: templates/themes/modern/video.html:634
 msgid "views"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:291
+#: templates/themes/modern/video.html:256
+msgid "Season overview"
+msgstr ""
+
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
-#: templates/themes/modern/video.html:233
+#: templates/themes/modern/video.html:267
 msgid "Subscribe"
 msgstr ""
 
 #: static/themes/modern/js/download.js:861
-#: templates/themes/modern/video.html:267
+#: templates/themes/modern/video.html:301
 msgid "Download audio"
 msgstr ""
 
@@ -1419,87 +1425,100 @@ msgstr ""
 #: static/themes/modern/js/download.js:242
 #: static/themes/modern/js/download.js:430
 #: static/themes/modern/js/download.js:841
-#: templates/themes/modern/video.html:267
+#: templates/themes/modern/video.html:301
 msgid "Download"
 msgstr ""
 
-#: templates/themes/modern/video.html:279
+#: templates/themes/modern/video.html:313
 msgid "Video description"
 msgstr ""
 
 #: static/themes/modern/js/comments.js:32
 #: static/themes/modern/js/player_ui.js:6652
 #: static/themes/modern/js/player_ui.js:6689
-#: templates/themes/modern/video.html:290
-#: templates/themes/modern/video.html:293
+#: templates/themes/modern/video.html:324
+#: templates/themes/modern/video.html:327
 msgid "Show more"
 msgstr ""
 
 #: static/themes/modern/js/player_ui.js:6651
 #: static/themes/modern/js/player_ui.js:6688
-#: templates/themes/modern/video.html:291
+#: templates/themes/modern/video.html:325
 msgid "Show less"
 msgstr ""
 
 #: static/themes/modern/js/comments.js:347
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:312
+#: templates/themes/modern/video.html:346
 msgid "Comments"
 msgstr ""
 
-#: templates/themes/modern/video.html:318
+#: templates/themes/modern/video.html:352
 msgid "Loading comments..."
 msgstr ""
 
 #: static/themes/modern/js/live_chat.js:22
 #: static/themes/modern/js/player_ui.js:1263
-#: templates/themes/modern/video.html:348
+#: templates/themes/modern/video.html:382
 msgid "Pause"
 msgstr ""
 
-#: templates/themes/modern/video.html:360
+#: templates/themes/modern/video.html:394
 msgid "Live chat messages"
 msgstr ""
 
-#: templates/themes/modern/video.html:365
+#: templates/themes/modern/video.html:399
 msgid "Connecting to chat..."
 msgstr ""
 
-#: templates/themes/modern/video.html:375
-#: templates/themes/modern/video.html:379
+#: templates/themes/modern/video.html:409
+#: templates/themes/modern/video.html:413
 msgid "Watch Queue"
 msgstr ""
 
-#: templates/themes/modern/video.html:399
+#: templates/themes/modern/video.html:433
 msgid "Clear"
 msgstr ""
 
 #: static/themes/modern/js/watch_queue.js:252
-#: templates/themes/modern/video.html:405
+#: templates/themes/modern/video.html:439
 msgid "Queue is empty"
 msgstr ""
 
-#: templates/themes/modern/video.html:440
-#: templates/themes/modern/video.html:484
-#: templates/themes/modern/video.html:489
+#: templates/themes/modern/video.html:475
+#: templates/themes/modern/video.html:519
+#: templates/themes/modern/video.html:524
 msgid "Collection"
 msgstr ""
 
-#: templates/themes/modern/video.html:458
-#: templates/themes/modern/video.html:498
+#: templates/themes/modern/video.html:493
+#: templates/themes/modern/video.html:533
+#: templates/themes/modern/video.html:570
 msgid "Autoplay next"
 msgstr ""
 
+#: templates/themes/modern/video.html:576
+msgid "Main episodes"
+msgstr ""
+
+#: templates/themes/modern/video.html:576
+msgid "Extras"
+msgstr ""
+
+#: templates/themes/modern/video.html:585
+msgid "Playing now"
+msgstr ""
+
 #: static/themes/modern/js/download.js:673
-#: templates/themes/modern/video.html:530
+#: templates/themes/modern/video.html:602
 msgid "Recommended"
 msgstr ""
 
 #: static/themes/modern/js/watch_queue.js:215
 #: templates/themes/modern/components/m3_components.html:158
 #: templates/themes/modern/components/m3_components.html:159
-#: templates/themes/modern/video.html:574
-#: templates/themes/modern/video.html:575
+#: templates/themes/modern/video.html:646
+#: templates/themes/modern/video.html:647
 msgid "Add to queue"
 msgstr ""
 
@@ -2178,80 +2197,80 @@ msgstr ""
 msgid "Failed to copy link"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid ""
 "1 creator temporarily rate-limited by Bilibili; showing cached uploads "
 "(%(names)s)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid ""
 "%(count)s creators temporarily rate-limited by Bilibili; showing cached "
 "uploads (%(names)s)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr ""
 
