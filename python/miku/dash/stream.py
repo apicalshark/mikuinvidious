@@ -9,7 +9,7 @@ from quart import Response, request
 
 from miku.core.dns_cache import get_pinned_ips
 from miku.core.ip_slots import PerIpSlotLimiter
-from miku.core.rate_limit import get_client_ip, rate_limit
+from miku.core.rate_limit import get_client_ip, rate_limits
 from miku.core.url_signing import verify_dash_track_sig
 from miku.dash.common import (
     _CONTENT_RANGE_RE,
@@ -1620,8 +1620,10 @@ async def proxy_dash(vid, idx, media_type, qn, cid, sig=None):
     return await _proxy_dash_impl(vid, idx, media_type, qn, cid)
 
 
-@rate_limit(limit=600, window=60, key_func=_dash_ip_key)
-@rate_limit(limit=100, window=60, key_func=_dash_frag_key)
+@rate_limits(
+    {"limit": 600, "window": 60, "key_func": _dash_ip_key},
+    {"limit": 100, "window": 60, "key_func": _dash_frag_key},
+)
 async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
     started = time.monotonic()
     host = "-"
