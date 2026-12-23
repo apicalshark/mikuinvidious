@@ -253,9 +253,6 @@ class RateLimiter:
 
         return True, {"remaining": last_remaining, "reset": last_reset, "limit": last_limit}
 
-    def _fallback_is_allowed(self, key: str, limit: int, window: int) -> tuple[bool, dict]:
-        return self._fallback_is_allowed_many(((key, limit, window),))
-
     def _fallback_usage(self, key: str, window: int) -> int:
         bucket = self._fallback_buckets.get(key)
         if not bucket:

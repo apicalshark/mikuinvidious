@@ -5,7 +5,6 @@
 (function () {
   const STORAGE_KEY = "miku_watch_queue_v1";
   const MAX_ITEMS = 50;
-  const BVID_RE = /^(?:BV[0-9A-Za-z]{10}|av\d+|ep\d+|ss\d+|am\d+)$/i;
   const SVG_NS = "http://www.w3.org/2000/svg";
   const listeners = new Set();
   const UNDO_SNACKBAR_MS = 6000;
@@ -71,8 +70,7 @@
   }
 
   function normalizeBvid(raw) {
-    const s = String(raw || "").trim();
-    return BVID_RE.test(s) ? s : "";
+    return window.helpers.normalizeMediaId(raw);
   }
 
   function normalizeItem(raw) {
@@ -199,26 +197,12 @@
     return remove(bvid);
   }
 
-  function buildWatchUrl(bvid, opts) {
-    const id = normalizeBvid(bvid);
-    if (!id) return "/";
-    const lower = id.toLowerCase();
-    const isAudio = Boolean(opts && opts.isAudio);
-    const ato = Boolean(opts && opts.ato);
-    if (lower.startsWith("ss")) {
-      return "/bangumi/play/" + encodeURIComponent("ss" + id.slice(2));
-    }
-    const params = [];
-    if (isAudio) params.push("listen=1");
-    if (ato) params.push("ato=1");
-    const query = params.length ? "?" + params.join("&") : "";
-    if (lower.startsWith("ep")) {
-      return "/bangumi/play/" + encodeURIComponent("ep" + id.slice(2)) + query;
-    }
-    if (lower.startsWith("am")) {
-      return "/audio_list/" + encodeURIComponent("am" + id.slice(2)) + (ato ? "?ato=1" : "");
-    }
-    return "/video/" + encodeURIComponent(id) + query;
+  function resolveWatchUrl(bvid, opts) {
+    return window.helpers.buildWatchUrl(bvid, {
+      isAudio: Boolean(opts && opts.isAudio),
+      ato: Boolean(opts && opts.ato),
+      invalidFallback: "/",
+    });
   }
 
   function createSvgIcon(pathD, sizeClass) {
@@ -289,7 +273,7 @@
           : "flex items-center gap-2.5 p-2 rounded-2xl bg-surface-container-low/70 hover:bg-surface-container-high border border-transparent transition-colors";
 
       const link = document.createElement("a");
-      link.href = buildWatchUrl(item.bvid, { isAudio: isAudio, ato: true });
+      link.href = resolveWatchUrl(item.bvid, { isAudio: isAudio, ato: true });
       link.dataset.queuePlayLink = item.bvid;
       link.className = "flex items-center gap-2.5 flex-1 min-w-0 group";
 
@@ -572,7 +556,7 @@
       const first = peekNext();
       if (!first) return;
       const isAudio = Boolean(window.is_audio && !window.is_progressive_audio);
-      const url = buildWatchUrl(first.bvid, { isAudio: isAudio, ato: true });
+      const url = resolveWatchUrl(first.bvid, { isAudio: isAudio, ato: true });
       consume(first.bvid);
       announce(t("Playing queue"));
       const popover = document.getElementById("global-queue-popover");
@@ -629,7 +613,7 @@
     clear: clear,
     peekNext: peekNext,
     consume: consume,
-    buildWatchUrl: buildWatchUrl,
+    buildWatchUrl: resolveWatchUrl,
     syncButtons: syncButtons,
     renderSidebar: renderSidebar,
     subscribe: function (fn) {

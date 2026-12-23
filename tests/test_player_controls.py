@@ -428,6 +428,7 @@ const ctx = {{
   }},
   URL,
 }};
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
 vm.runInNewContext(fnSrc + "\\nthis.setupAutoNext = setupAutoNext;", ctx);
 ctx.setupAutoNext(video);
 

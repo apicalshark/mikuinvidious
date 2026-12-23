@@ -15,9 +15,10 @@ import miku.state as shared_state
 import miku.views.bangumi as views_bangumi
 import miku.views.video as views_video
 from fake_api import FakeApi
+from fake_redis import FakeRedis
 from miku.app import app
 from miku.core.config import CACHE_STALE_GRACE_SECONDS
-from miku.services.cache import cache_set_many, versioned_key
+from miku.services.cache import cache_mset, versioned_key
 
 
 class _FakeClock:
@@ -29,70 +30,6 @@ class _FakeClock:
 
     def advance(self, seconds: float) -> None:
         self.now += seconds
-
-
-class _InMemoryPipeline:
-    def __init__(self, redis_client: _InMemoryAsyncRedis) -> None:
-        self._redis = redis_client
-        self._ops: list[tuple[str, str, int | None]] = []
-
-    def set(self, name: str, value: str, ex: int | None = None):
-        self._ops.append((name, value, ex))
-        return self
-
-    async def execute(self):
-        self._redis.pipeline_executes += 1
-        self._redis.pipeline_batch_sizes.append(len(self._ops))
-        for name, value, ex in self._ops:
-            self._redis.store[name] = value
-            self._redis.ttls[name] = ex
-        results = [True] * len(self._ops)
-        self._ops.clear()
-        return results
-
-
-class _InMemoryAsyncRedis:
-    def __init__(self) -> None:
-        self.store: dict[str, str] = {}
-        self.ttls: dict[str, int | None] = {}
-        self.get_calls = 0
-        self.set_calls = 0
-        self.pipeline_calls = 0
-        self.pipeline_executes = 0
-        self.pipeline_batch_sizes: list[int] = []
-
-    async def get(self, name: str):
-        self.get_calls += 1
-        return self.store.get(name)
-
-    async def set(self, name: str, value: str, ex: int | None = None):
-        self.set_calls += 1
-        self.store[name] = value
-        self.ttls[name] = ex
-        return True
-
-    def pipeline(self, *, transaction: bool = True):
-        self.pipeline_calls += 1
-        return _InMemoryPipeline(self)
-
-
-class _BrokenRedis:
-    def __init__(self) -> None:
-        self.get_calls = 0
-        self.set_calls = 0
-        self.pipeline_calls = 0
-
-    async def get(self, _name: str):
-        self.get_calls += 1
-        raise ConnectionError("redis down")
-
-    async def set(self, _name: str, _value: str, ex: int | None = None):
-        self.set_calls += 1
-        raise ConnectionError("redis down")
-
-    def pipeline(self, *, transaction: bool = True):
-        self.pipeline_calls += 1
-        raise ConnectionError("redis down")
 
 
 def _sample_season_response() -> dict:
@@ -187,7 +124,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         dash_fetch._dash_redis_until = 0.0
 
     async def test_sequential_episodes_and_sibling_player_hydration_reuse_single_upstream_fetch(self):
-        fake_redis = _InMemoryAsyncRedis()
+        fake_redis = FakeRedis()
         clock = _FakeClock()
         season_request = AsyncMock(side_effect=lambda: _sample_season_response())
         render_bangumi = AsyncMock(return_value="<html>bangumi</html>")
@@ -288,7 +225,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ep_doc["season_id"], 42001)
 
     async def test_concurrent_cold_requests_coalesce_across_bangumi_play_and_player_component(self):
-        fake_redis = _InMemoryAsyncRedis()
+        fake_redis = FakeRedis()
         started = asyncio.Event()
         release = asyncio.Event()
         upstream_calls = 0
@@ -348,7 +285,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results[2:], ["<html>player</html>", "<html>player</html>"])
 
     async def test_stale_season_served_when_upstream_refresh_fails_within_grace_window(self):
-        fake_redis = _InMemoryAsyncRedis()
+        fake_redis = FakeRedis()
         clock = _FakeClock()
         should_fail = False
         upstream_calls = 0
@@ -399,7 +336,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(render_bangumi.await_args.args[0], "error.html")
 
     async def test_zero_ttl_bypasses_redis_reads_and_writes(self):
-        fake_redis = _InMemoryAsyncRedis()
+        fake_redis = FakeRedis()
         season_request = AsyncMock(side_effect=lambda: _sample_season_response())
         render_bangumi = AsyncMock(return_value="<html>bangumi</html>")
 
@@ -423,7 +360,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fake_redis.pipeline_calls, 0)
 
     async def test_redis_failures_fall_back_cleanly_to_live_fetch(self):
-        broken_redis = _BrokenRedis()
+        broken_redis = FakeRedis(error=ConnectionError("redis down"))
         season_request = AsyncMock(side_effect=lambda: _sample_season_response())
         render_bangumi = AsyncMock(return_value="<html>bangumi</html>")
         render_player = AsyncMock(return_value="<html>player</html>")
@@ -450,9 +387,9 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(render_player.await_args.kwargs["vinfo"]["title"], "Miku Chronicles - 1")
         self.assertGreaterEqual(broken_redis.get_calls, 1)
 
-    async def test_cache_set_many_batches_writes_and_fails_silently(self):
-        fake_redis = _InMemoryAsyncRedis()
-        await cache_set_many(
+    async def test_cache_mset_batches_writes_and_fails_silently(self):
+        fake_redis = FakeRedis()
+        await cache_mset(
             fake_redis,
             {
                 "pgc:ep:1": {"pic": "a.jpg", "title": "A", "cid": 1, "season_id": 9},
@@ -471,5 +408,5 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         failing_pipe.execute = AsyncMock(side_effect=ConnectionError("pipe failed"))
         failing_redis = MagicMock()
         failing_redis.pipeline = MagicMock(return_value=failing_pipe)
-        await cache_set_many(failing_redis, {"pgc:ep:3": {"cid": 3}}, ttl_seconds=60)
+        await cache_mset(failing_redis, {"pgc:ep:3": {"cid": 3}}, ttl_seconds=60)
         failing_pipe.execute.assert_awaited_once()

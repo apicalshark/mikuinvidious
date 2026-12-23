@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import miku.api.client as api_client
 import miku.views.space as views_space
 from fake_api import FakeApi
+from fake_redis import FakeRedis
 from miku.api import user
 from miku.api.exceptions import ResponseCodeException
 from miku.core.url_signing import sign_pic_target
@@ -737,33 +738,7 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
         import miku.ui.filters as filters  # noqa: F401
         from miku.services.cache import versioned_key
 
-        store: dict[str, str] = {}
-        pipeline_executions = 0
-
-        class FakePipeline:
-            def __init__(self) -> None:
-                self.ops: list[tuple[str, str]] = []
-
-            def set(self, cache_name: str, value: str, ex: int | None = None):
-                self.ops.append((cache_name, value))
-                return self
-
-            async def execute(self):
-                nonlocal pipeline_executions
-                pipeline_executions += 1
-                for cache_name, value in self.ops:
-                    store[cache_name] = value
-                return [True] * len(self.ops)
-
-        class FakeRedis:
-            async def get(self, cache_name: str):
-                return store.get(cache_name)
-
-            async def set(self, cache_name: str, value: str, ex: int | None = None):
-                store[cache_name] = value
-
-            def pipeline(self, *, transaction: bool = True):
-                return FakePipeline()
+        fake_redis = FakeRedis()
 
         uinfo = {"mid": 519487206, "name": "Tester", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
         opus_pages = {
@@ -817,7 +792,7 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
             }
 
         with (
-            patch.object(miku_state, "appredis", FakeRedis()),
+            patch.object(miku_state, "appredis", fake_redis),
             patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
             patch.object(user.User, "get_articles", fake_get_articles),
             patch.object(user.User, "get_opus_articles", fake_get_opus),
@@ -835,8 +810,8 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp6.status_code, 200)
 
         self.assertEqual(seen_offsets, ["", "off1", "off2", "off3", "off4"])
-        self.assertEqual(pipeline_executions, 5)
-        opus_cursor_raw = store.get(versioned_key("author:opus:v1:519487206"))
+        self.assertEqual(fake_redis.pipeline_executes, 5)
+        opus_cursor_raw = fake_redis.store.get(versioned_key("author:opus:v1:519487206"))
         self.assertIsNotNone(opus_cursor_raw)
         assert opus_cursor_raw is not None
         opus_cursor = json.loads(opus_cursor_raw)
@@ -851,31 +826,6 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
     async def test_author_view_deep_to_shallow_reuses_opus_cache_without_upstream_calls(self):
         import miku.state as miku_state
         import miku.ui.filters as filters  # noqa: F401
-
-        store: dict[str, str] = {}
-
-        class FakePipeline:
-            def __init__(self) -> None:
-                self.ops: list[tuple[str, str]] = []
-
-            def set(self, cache_name: str, value: str, ex: int | None = None):
-                self.ops.append((cache_name, value))
-                return self
-
-            async def execute(self):
-                for cache_name, value in self.ops:
-                    store[cache_name] = value
-                return [True] * len(self.ops)
-
-        class FakeRedis:
-            async def get(self, cache_name: str):
-                return store.get(cache_name)
-
-            async def set(self, cache_name: str, value: str, ex: int | None = None):
-                store[cache_name] = value
-
-            def pipeline(self, *, transaction: bool = True):
-                return FakePipeline()
 
         uinfo = {"mid": 519487206, "name": "Tester", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
         opus_pages = {
@@ -934,30 +884,7 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
         import miku.ui.filters as filters  # noqa: F401
         from miku.services.cache import versioned_key
 
-        store: dict[str, str] = {}
-
-        class FakePipeline:
-            def __init__(self) -> None:
-                self.ops: list[tuple[str, str]] = []
-
-            def set(self, cache_name: str, value: str, ex: int | None = None):
-                self.ops.append((cache_name, value))
-                return self
-
-            async def execute(self):
-                for cache_name, value in self.ops:
-                    store[cache_name] = value
-                return [True] * len(self.ops)
-
-        class FakeRedis:
-            async def get(self, cache_name: str):
-                return store.get(cache_name)
-
-            async def set(self, cache_name: str, value: str, ex: int | None = None):
-                store[cache_name] = value
-
-            def pipeline(self, *, transaction: bool = True):
-                return FakePipeline()
+        fake_redis = FakeRedis()
 
         uinfo = {"mid": 519487206, "name": "Tester", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
         first_started = asyncio.Event()
@@ -1026,7 +953,7 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
             return {"articles": arts, "count": 60, "pn": pn, "ps": ps}
 
         with (
-            patch.object(miku_state, "appredis", FakeRedis()),
+            patch.object(miku_state, "appredis", fake_redis),
             patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
             patch.object(user.User, "get_articles", fake_get_articles),
             patch.object(user.User, "get_opus_articles", fake_get_opus),
@@ -1053,23 +980,13 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("/opus/71002", body2)
         self.assertIn("/opus/71003", body2)
         self.assertIn("/opus/71004", body3)
-        self.assertNotIn(versioned_key("cv:opus:9201"), store)
-        self.assertIn(versioned_key("cv:opus:9202"), store)
-        self.assertIn(versioned_key("cv:opus:9301"), store)
+        self.assertNotIn(versioned_key("cv:opus:9201"), fake_redis.store)
+        self.assertIn(versioned_key("cv:opus:9202"), fake_redis.store)
+        self.assertIn(versioned_key("cv:opus:9301"), fake_redis.store)
 
     async def test_author_view_redis_failure_falls_back_to_live_200(self):
         import miku.state as miku_state
         import miku.ui.filters as filters  # noqa: F401
-
-        class FailingRedis:
-            async def get(self, cache_name: str):
-                raise TimeoutError("redis pool timeout")
-
-            async def set(self, cache_name: str, value: str, ex: int | None = None):
-                raise TimeoutError("redis pool timeout")
-
-            def pipeline(self, *, transaction: bool = True):
-                raise TimeoutError("redis pool timeout")
 
         uinfo = {"mid": 519487206, "name": "Tester", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
         uarts = {
@@ -1093,7 +1010,7 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
             "has_more": False,
         }
         with (
-            patch.object(miku_state, "appredis", FailingRedis()),
+            patch.object(miku_state, "appredis", FakeRedis(error=TimeoutError("redis pool timeout"))),
             patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
             patch.object(user.User, "get_articles", AsyncMock(return_value=uarts)),
             patch.object(user.User, "get_opus_articles", AsyncMock(return_value=opus_feed)),

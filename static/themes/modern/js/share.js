@@ -97,7 +97,6 @@
     var isLive = Boolean(window.is_live);
     var destination = "miku";
     var triggerEl = null;
-    var toastTimer = null;
     var copyBtnTimer = null;
 
     var backdrop = document.createElement("div");
@@ -239,22 +238,7 @@
     }
 
     backdrop.appendChild(dialog);
-
-    var toast = document.createElement("div");
-    toast.id = "miku-share-toast";
-    toast.setAttribute("role", "status");
-    toast.setAttribute("aria-live", "polite");
-    toast.className =
-      "fixed bottom-6 left-1/2 -translate-x-1/2 z-[110] bg-surface-container-highest border border-outline-variant/60 text-on-surface font-medium text-sm px-5 py-2.5 rounded-full shadow-lg flex items-center gap-2 transition-all duration-200 opacity-0 pointer-events-none translate-y-2";
-
-    var toastIcon = document.createElement("i");
-    toastIcon.className = "icon ion-md-checkmark-circle-outline text-primary text-lg";
-    toastIcon.setAttribute("aria-hidden", "true");
-    var toastText = document.createElement("span");
-    toastText.textContent = I18n.t("Link copied to clipboard");
-    toast.append(toastIcon, toastText);
-
-    document.body.append(backdrop, toast);
+    document.body.appendChild(backdrop);
 
     function syncCheckVisual() {
       if (!startCheckbox || !checkIcon) return;
@@ -293,20 +277,6 @@
       mikuBtn.setAttribute("aria-pressed", isMiku ? "true" : "false");
       biliBtn.setAttribute("aria-pressed", isMiku ? "false" : "true");
       updatePreview();
-    }
-
-    function showToast(message, isError) {
-      toastIcon.className = isError
-        ? "icon ion-md-alert text-red-400 text-lg"
-        : "icon ion-md-checkmark-circle-outline text-primary text-lg";
-      toastText.textContent = message;
-      toast.classList.remove("opacity-0", "translate-y-2");
-      toast.classList.add("opacity-100", "translate-y-0");
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(function () {
-        toast.classList.add("opacity-0", "translate-y-2");
-        toast.classList.remove("opacity-100", "translate-y-0");
-      }, 2500);
     }
 
     function isOpen() {
@@ -364,9 +334,14 @@
           copyBtnTimer = setTimeout(function () {
             copyBtn.textContent = I18n.t("Copy");
           }, 2000);
-          showToast(I18n.t("Link copied to clipboard"));
-        } else {
-          showToast(I18n.t("Failed to copy link"), true);
+          if (window.helpers && typeof window.helpers.showSnackbar === "function") {
+            window.helpers.showSnackbar(I18n.t("Link copied to clipboard"), { duration: 2500 });
+          }
+        } else if (window.helpers && typeof window.helpers.showSnackbar === "function") {
+          window.helpers.showSnackbar(I18n.t("Failed to copy link"), {
+            tone: "error",
+            duration: 2500,
+          });
         }
       });
     });
@@ -412,7 +387,6 @@
         copyBtn: copyBtn,
         startCheckbox: startCheckbox,
         startInput: startInput,
-        toast: toast,
       },
     };
   }

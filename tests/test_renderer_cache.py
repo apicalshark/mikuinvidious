@@ -451,6 +451,34 @@ class TestLazyRequestAccessorsAndPreboundI18n(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(g.locale, "de")
                 self.assertEqual(calls, 1)
 
+    async def test_component_endpoints_validate_passed_csp_nonce(self):
+        import miku.views.video as views_video
+        from quart import g
+
+        valid_nonce = "AbCdEf0123456789_-ab"
+        malformed_nonce = "bad<script>nonce"
+
+        async with app.test_request_context(
+            "/api/component/related/BV1xx411c7mD/0",
+            headers={"X-CSP-Nonce": valid_nonce},
+        ):
+            views_video._apply_passed_csp_nonce()
+            self.assertEqual(g.csp_nonce, valid_nonce)
+
+        async with app.test_request_context(
+            "/api/component/related/BV1xx411c7mD/0",
+            headers={"X-CSP-Nonce": malformed_nonce},
+        ):
+            views_video._apply_passed_csp_nonce()
+            self.assertFalse(hasattr(g, "csp_nonce"))
+
+        async with app.test_request_context(
+            "/api/component/related/BV1xx411c7mD/0",
+            headers={"X-CSP-Nonce": "a" * 65},
+        ):
+            views_video._apply_passed_csp_nonce()
+            self.assertFalse(hasattr(g, "csp_nonce"))
+
 
 if __name__ == "__main__":
     unittest.main()

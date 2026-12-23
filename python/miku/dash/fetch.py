@@ -736,12 +736,6 @@ def _dash_mem_get_entry_for_data(key: str, data: dict | None) -> _CompiledDashEn
     return None
 
 
-def _dash_mem_get(key: str) -> dict | None:
-    """Return the process-memory payload for *key* when still fresh."""
-    entry = _dash_mem_get_entry(key)
-    return entry.data if entry is not None else None
-
-
 def _dash_mem_put(key: str, data: dict, *, entry: _CompiledDashEntry | None = None) -> _CompiledDashEntry:
     compiled = _compile_dash_entry(data) if entry is None else entry
     compiled.stored_at = time.monotonic()

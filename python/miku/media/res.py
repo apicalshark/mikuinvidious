@@ -25,13 +25,13 @@ from miku.core.url_signing import (
     verify_subtitle_list_sig,
     verify_subtitle_vtt_sig,
 )
+from miku.dash.common import _is_valid_vid
 from miku.media.danmaku import parse_danmaku, parse_danmaku_pb
 from miku.state import app, appredis
 
 # L2: strict route-param validation so subtitle cache keys cannot be
 # polluted with separators/wildcards and only real Bilibili IDs reach
 # the upstream API.
-_VID_RE = re.compile(r"^(BV[a-zA-Z0-9]{10}|av\d{1,20})$")
 _LAN_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 # L2: BCC subtitle files are fetched server-side; only Bilibili CDN/API
@@ -45,10 +45,6 @@ _ALLOWED_SUBTITLE_SUFFIXES = (
     ".acgvideo.com",
     *BILIBILI_AKAMAI_HOSTS,
 )
-
-
-def _is_valid_vid(vid: str) -> bool:
-    return bool(vid) and bool(_VID_RE.match(vid))
 
 
 make_video = video.make_video
