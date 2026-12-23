@@ -132,6 +132,10 @@ class TestVideoGaiaRetry(unittest.IsolatedAsyncioTestCase):
 
 
 class TestUserDegradedAndBangumiResolve(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        user.reset_risk_cooldowns()
+        self.addCleanup(user.reset_risk_cooldowns)
+
     async def test_user_degraded_does_not_clobber_across_surfaces(self):
         def fake_api_factory(url, **kwargs):
             inst = MagicMock()
