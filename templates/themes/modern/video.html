@@ -561,13 +561,6 @@
                                         title="{{ bangumi_season['title'] }}">
                                         {{ _("Episodes") }} ({{ bangumi_season['ep_count'] }})
                                     </h2>
-                                    <label class="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer hover:text-primary transition-colors shrink-0">
-                                        <input id="collection-continue"
-                                               type="checkbox"
-                                               {% if bangumi_season.get("next_ep_id") %}data-next-url="/bangumi/play/ep{{ bangumi_season['next_ep_id'] }}" data-next-ep-id="{{ bangumi_season['next_ep_id'] }}"{% endif %}
-                                               class="accent-primary rounded" />
-                                        {{ _("Autoplay next") }}
-                                    </label>
                                 </div>
                                 <div class="max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                                     {% for sec in bangumi_season['sections'] %}

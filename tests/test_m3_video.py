@@ -1487,7 +1487,7 @@ class TestBangumiWatchSeasonCardAndPlaylist(unittest.TestCase):
         self.assertIn("Specials & PVs", rendered)
         self.assertIn("Playing now", rendered)
         self.assertIn('aria-current="page"', rendered)
-        self.assertIn('id="collection-continue"', rendered)
+        self.assertIn('id="watch-queue-autoplay"', rendered)
         self.assertIn('href="/bangumi/play/ep124?listen=1"', rendered)
         self.assertIn('href="/bangumi/play/ep202?listen=1"', rendered)
         self.assertIn("/proxy/pic/signed/i0.hdslb.com/ep24.jpg@320w", rendered)
@@ -1533,9 +1533,10 @@ const colPanel = {
   dataset: { prevUrl: "/bangumi/play/ep102", nextUrl: "/bangumi/play/ep104", prevEpId: "102", nextEpId: "104" },
   querySelectorAll: (sel) => (sel === "a[data-playlist-item]" ? [ep4Link] : []),
 };
-const colContinueCb = {
-  checked: true,
-  dataset: { nextUrl: "/bangumi/play/ep104", nextEpId: "104" },
+const autoplayBtn = {
+  dataset: {},
+  getAttribute: (k) => (k === "aria-checked" ? "true" : null),
+  setAttribute() {},
   addEventListener() {},
 };
 
@@ -1573,7 +1574,7 @@ globalThis.window = {
   addEventListener() {},
 };
 globalThis.document = {
-  getElementById: (id) => (id === "collection-continue" ? colContinueCb : null),
+  getElementById: (id) => (id === "watch-queue-autoplay" ? autoplayBtn : null),
   querySelector: (sel) => (sel === '[data-playlist-panel="collection"]' ? colPanel : null),
   querySelectorAll: () => [],
   addEventListener() {},

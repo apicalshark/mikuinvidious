@@ -3739,10 +3739,9 @@ function getAdjacentTrackUrls() {
   }
 
   const prevUrlBase = colPanel?.dataset?.prevUrl || "";
-  const nextUrlBase = colContinueCb?.dataset?.nextUrl || colPanel?.dataset?.nextUrl || "";
+  const nextUrlBase = colPanel?.dataset?.nextUrl || "";
   if (prevUrlBase || nextUrlBase) {
-    const atoEnabled = Boolean(colContinueCb?.checked || window.ato);
-    const qs = buildQuery(atoEnabled, true);
+    const qs = buildQuery(true);
     return {
       prevUrl: prevUrlBase ? `${prevUrlBase}${qs}` : null,
       nextUrl: nextUrlBase ? `${nextUrlBase}${qs}` : null,
