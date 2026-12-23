@@ -17,6 +17,7 @@ from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "templates" / "themes" / "modern"
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 SUBSCRIPTIONS_JS = ROOT / "static" / "themes" / "modern" / "js" / "subscriptions.js"
 
 
@@ -251,20 +252,96 @@ class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("data-avatar=", html)
 
     def test_video_base_and_pref_templates_include_subscription_controls(self):
+        script_src = "/static/themes/modern/dist/js/subscriptions.min.js"
+
         base_html = (TEMPLATES / "base.html").read_text(encoding="utf-8")
         self.assertNotIn('href="/subscriptions"', base_html)
         self.assertGreaterEqual(base_html.count('href="/history"'), 2)
-        self.assertIn("/static/themes/modern/dist/js/subscriptions.min.js", base_html)
+        self.assertNotIn(script_src, base_html)
+
+        history_html = (TEMPLATES / "history.html").read_text(encoding="utf-8")
+        self.assertIn(script_src, history_html)
+        self.assertLess(
+            history_html.index(script_src),
+            history_html.index("/static/themes/modern/dist/js/history_page.min.js"),
+        )
+
+        space_html = (TEMPLATES / "space.html").read_text(encoding="utf-8")
+        self.assertIn(script_src, space_html)
 
         video_html = (TEMPLATES / "video.html").read_text(encoding="utf-8")
         self.assertNotIn('type="application/atom+xml"', video_html)
         self.assertNotIn("/atom", video_html)
         self.assertIn("data-subscribe-btn", video_html)
+        self.assertIn(script_src, video_html)
 
         pref_html = (TEMPLATES / "pref.html").read_text(encoding="utf-8")
         self.assertNotIn("data-sub-export-opml", pref_html)
         self.assertIn("data-sub-export-json", pref_html)
         self.assertIn("data-sub-import-trigger", pref_html)
+        self.assertIn(script_src, pref_html)
+
+        scoped_templates = {"history.html", "pref.html", "space.html", "video.html"}
+        for tpl in sorted(TEMPLATES.glob("*.html")):
+            if tpl.name not in scoped_templates:
+                self.assertNotIn(
+                    script_src,
+                    tpl.read_text(encoding="utf-8"),
+                    f"{tpl.name} should not include subscriptions.min.js",
+                )
+
+    def test_subscriptions_js_guards_button_storage_listener(self):
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+const code = fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8");
+
+function runBoot(withSubscribeBtn) {{
+  let storageListeners = 0;
+  const doc = new EventTarget();
+  doc.readyState = "complete";
+  doc.getElementById = () => null;
+  doc.querySelector = () => null;
+  doc.querySelectorAll = (sel) => {{
+    if (sel === "[data-subscribe-btn]" && withSubscribeBtn) {{
+      const btn = new EventTarget();
+      btn.dataset = {{}};
+      btn.classList = {{ add() {{}}, remove() {{}} }};
+      btn.setAttribute = () => {{}};
+      btn.getAttribute = () => "12345";
+      btn.querySelector = () => null;
+      return [btn];
+    }}
+    return [];
+  }};
+  const win = new EventTarget();
+  const origAdd = win.addEventListener.bind(win);
+  win.addEventListener = (type, fn, opts) => {{
+    if (type === "storage") storageListeners += 1;
+    return origAdd(type, fn, opts);
+  }};
+  win.I18n = {{ t: (k) => k }};
+  win.localStorage = {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }};
+  win.sessionStorage = {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }};
+  globalThis.document = doc;
+  globalThis.window = win;
+  globalThis.I18n = win.I18n;
+  globalThis.localStorage = win.localStorage;
+  globalThis.sessionStorage = win.sessionStorage;
+  eval(code);
+  return storageListeners;
+}}
+
+const withoutBtn = runBoot(false);
+if (withoutBtn !== 0) {{
+  throw new Error("Expected 0 storage listeners without subscribe buttons, got " + withoutBtn);
+}}
+const withBtn = runBoot(true);
+if (withBtn !== 1) {{
+  throw new Error("Expected 1 storage listener with subscribe button, got " + withBtn);
+}}
+"""
+        assert_node_script(self, test_script)
 
     def test_subscriptions_js_strips_image_fields_and_renders_zero_images(self):
         test_script = f"""
@@ -344,6 +421,9 @@ globalThis.fetch = async () => ({{
   }}),
 }});
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 
 (async () => {{
@@ -494,6 +574,9 @@ globalThis.fetch = () =>
       }});
   }});
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 
 (async () => {{

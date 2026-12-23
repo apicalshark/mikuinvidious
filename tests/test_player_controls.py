@@ -9,6 +9,7 @@ from miku.media.transformers import extract_ugc_season
 from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 
@@ -162,6 +163,9 @@ globalThis.window = {{
 }};
 globalThis.performance = {{ now: () => 0 }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const root = new MockEl("div");
@@ -554,6 +558,9 @@ globalThis.window = {{
 }};
 globalThis.performance = {{ now: () => 0 }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 function createRig() {{
@@ -890,6 +897,9 @@ globalThis.window = {{
 }};
 globalThis.performance = performance;
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const root = new MockEl("div");

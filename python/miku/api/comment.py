@@ -19,7 +19,8 @@ from .client import (
     Api,
     build_chrome_headers,
 )
-from .exceptions import ArgsException, ResponseCodeException
+from .cooldown import SURFACE_REPLY_WBI_MAIN, RiskCooldownTracker
+from .exceptions import ArgsException, ResponseCodeException, is_risk_error
 from .video import bv2av
 
 
@@ -27,7 +28,15 @@ def _debug(*args):
     print("[comments]", *args, file=sys.stderr, flush=True)
 
 
-__all__ = ["CommentResourceType", "OrderType", "get_comments", "get_sub_comments"]
+__all__ = ["CommentResourceType", "OrderType", "get_comments", "get_sub_comments", "reset_risk_cooldowns"]
+
+_risk_cooldowns = RiskCooldownTracker()
+
+
+def reset_risk_cooldowns() -> None:
+    """Clear all process-local comment API risk-control cooldown state."""
+    _risk_cooldowns.reset()
+
 
 # Terminal reply-zone code: the uploader closed the comment section.
 # Retrying unsigned cannot clear it (and currently just eats a -352), so the
@@ -119,30 +128,61 @@ async def _fetch_comment_page(
         params.update(extra_params)
     data = None
     last_exc = None
-    for use_wbi in (True, False):
-        url = "https://api.bilibili.com/x/v2/reply/wbi/main" if use_wbi else "https://api.bilibili.com/x/v2/reply/main"
-        try:
-            data = await (
-                Api(
-                    url=url,
-                    method="GET",
-                    verify=False,
-                    wbi=use_wbi,
-                    curl=True,
-                    send_cookies=False,
-                    timeout=10.0,
-                    headers=headers,
-                    credential=credential,
+    lease = _risk_cooldowns.acquire(SURFACE_REPLY_WBI_MAIN, credential)
+    try:
+        if lease is not None:
+            try:
+                data = await (
+                    Api(
+                        url="https://api.bilibili.com/x/v2/reply/wbi/main",
+                        method="GET",
+                        verify=False,
+                        wbi=True,
+                        curl=True,
+                        send_cookies=False,
+                        timeout=10.0,
+                        headers=headers,
+                        credential=credential,
+                    )
+                    .update_params(**params)
+                    .result
                 )
-                .update_params(**params)
-                .result
-            )
-            break
-        except Exception as exc:
-            _debug(f"get_comments oid={oid_numeric} wbi={use_wbi} failed: {type(exc).__name__}: {exc}")
-            if _is_terminal_comment_error(exc):
-                raise
-            last_exc = exc
+                lease.record_success()
+            except Exception as exc:
+                _debug(f"get_comments oid={oid_numeric} wbi=True failed: {type(exc).__name__}: {exc}")
+                if _is_terminal_comment_error(exc):
+                    raise
+                if is_risk_error(exc):
+                    lease.record_failure()
+                else:
+                    lease.release()
+                last_exc = exc
+
+        if data is None:
+            try:
+                data = await (
+                    Api(
+                        url="https://api.bilibili.com/x/v2/reply/main",
+                        method="GET",
+                        verify=False,
+                        wbi=False,
+                        curl=True,
+                        send_cookies=False,
+                        timeout=10.0,
+                        headers=headers,
+                        credential=credential,
+                    )
+                    .update_params(**params)
+                    .result
+                )
+            except Exception as exc:
+                _debug(f"get_comments oid={oid_numeric} wbi=False failed: {type(exc).__name__}: {exc}")
+                if _is_terminal_comment_error(exc):
+                    raise
+                last_exc = exc
+    finally:
+        if lease is not None:
+            lease.release()
     if data is None:
         raise last_exc or ResponseCodeException(-1, "Comment API request failed")
     return data if isinstance(data, dict) else {}

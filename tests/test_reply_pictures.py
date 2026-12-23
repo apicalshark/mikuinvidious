@@ -193,6 +193,46 @@ class CommentPicturesTemplateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("bili-pinned-badge", html_main)
         self.assertIn('data-seek="83"', html_main)
 
+    async def test_non_video_comment_type_keeps_plain_timestamps_in_templates(self):
+        reply = {
+            "rpid": 1001,
+            "member": {
+                "mid": 1,
+                "uname": "reader",
+                "avatar": "https://i0.hdslb.com/bfs/face/avatar.jpg",
+                "level_info": {"current_level": 4},
+            },
+            "content": {"message": "see 01:23 and BV1xx411c7mD"},
+            "ctime": 1700000000,
+            "like": 3,
+            "rcount": 0,
+        }
+        async with app.test_request_context("/"):
+            html_article_main = await render_template_with_theme(
+                "components/comment_items.html",
+                vcomments={"replies": [reply], "next_offset": "", "is_end": True, "mode": 3},
+                vid="12345",
+                comment_type=12,
+            )
+            html_article_sub = await render_template_with_theme(
+                "components/sub_comments.html",
+                sub_comments={"replies": [reply], "page": {"num": 1, "size": 20, "count": 1}},
+                parent_rpid=1001,
+                comment_type=12,
+            )
+            html_video_sub = await render_template_with_theme(
+                "components/sub_comments.html",
+                sub_comments={"replies": [reply], "page": {"num": 1, "size": 20, "count": 1}},
+                parent_rpid=1001,
+            )
+
+        for rendered in (html_article_main, html_article_sub):
+            self.assertIn("01:23", rendered)
+            self.assertNotIn("comment-timestamp", rendered)
+            self.assertNotIn("data-seek=", rendered)
+            self.assertIn('href="/video/BV1xx411c7mD"', rendered)
+        self.assertIn('data-seek="83"', html_video_sub)
+
 
 class TimestampAndCollectionTests(unittest.TestCase):
     def test_timestamp_linkification_in_reply_and_description(self):
@@ -208,6 +248,26 @@ class TimestampAndCollectionTests(unittest.TestCase):
         self.assertIn('data-seek="3605">1:00:05</button>', desc)
         self.assertIn("&lt;script&gt;", desc)
         self.assertNotIn("<script>", desc)
+
+    def test_timestamp_linkification_disabled_preserves_video_ids_and_emotes(self):
+        out = render_reply_content(
+            {
+                "message": "03:25 [doge] see BV1xx411c7mD and 1:02:30",
+                "emote": {"[doge]": {"url": "https://i0.hdslb.com/bfs/emote/doge.png"}},
+            },
+            linkify_timestamps=False,
+        )
+        self.assertIn("03:25", out)
+        self.assertIn("1:02:30", out)
+        self.assertNotIn("comment-timestamp", out)
+        self.assertNotIn("data-seek=", out)
+        self.assertIn('href="/video/BV1xx411c7mD"', out)
+        self.assertIn('alt="[doge]"', out)
+
+        plain_out = render_reply_content("03:25 BV1xx411c7mD", linkify_timestamps=False)
+        self.assertIn("03:25", plain_out)
+        self.assertNotIn("comment-timestamp", plain_out)
+        self.assertIn('href="/video/BV1xx411c7mD"', plain_out)
 
     def test_extract_ugc_season_handles_sections_and_next_bvid(self):
         vinfo = {

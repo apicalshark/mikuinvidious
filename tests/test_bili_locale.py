@@ -14,6 +14,7 @@ import miku.media.res as media_res
 import miku.views.home as views_home
 import miku.views.space as views_space
 import miku.views.video as views_video
+from fake_api import FakeApi
 from miku.api import comment, homepage, user, video
 from miku.core.url_signing import sign_danmaku_url
 from miku.media import danmaku, transformers
@@ -125,37 +126,22 @@ class BilibiliLocaleRedirectTests(unittest.IsolatedAsyncioTestCase):
 
 class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_homepage_get_videos_passes_locale_query_params(self):
-        captured = {}
+        fake_api = FakeApi.factory(response={"item": []})
 
-        class FakeApi:
-            def __init__(self, *args, **kwargs):
-                self.params = {}
-
-            def update_params(self, **kwargs):
-                self.params.update(kwargs)
-                return self
-
-            @property
-            def result(self):
-                captured["params"] = dict(self.params)
-                return AsyncMock(return_value={"item": []})()
-
-        with patch.object(homepage, "Api", FakeApi):
+        with patch.object(homepage, "Api", fake_api):
             await homepage.get_videos(bili_locale="en")
-        locale_payload = json.loads(captured["params"]["x-bili-locale-json"])
+        locale_payload = json.loads(fake_api.calls[-1].params["x-bili-locale-json"])
         self.assertEqual(locale_payload, {"c_locale": {"language": "en"}, "always_translate": True})
-        self.assertNotIn("x-bili-device-req-json", captured["params"])
+        self.assertNotIn("x-bili-device-req-json", fake_api.calls[-1].params)
 
-        captured.clear()
-        with patch.object(homepage, "Api", FakeApi):
+        with patch.object(homepage, "Api", fake_api):
             await homepage.get_videos(bili_locale="zh-Hant")
-        locale_payload = json.loads(captured["params"]["x-bili-locale-json"])
+        locale_payload = json.loads(fake_api.calls[-1].params["x-bili-locale-json"])
         self.assertEqual(locale_payload, {"c_locale": {"language": "zh", "script": "Hant"}, "always_translate": True})
 
-        captured.clear()
-        with patch.object(homepage, "Api", FakeApi):
+        with patch.object(homepage, "Api", fake_api):
             await homepage.get_videos(bili_locale=None)
-        self.assertNotIn("x-bili-locale-json", captured["params"])
+        self.assertNotIn("x-bili-locale-json", fake_api.calls[-1].params)
 
     async def test_home_view_uses_bili_locale_cookie_and_translated_title(self):
         mock_get_videos = AsyncMock(
@@ -216,44 +202,28 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('data-bili-locale-value="en"', body)
 
     async def test_video_api_and_view_apply_bili_locale_translations(self):
-        captured_calls = []
+        def handle_video_api(api):
+            if "related" in api.url:
+                return [{"bvid": "BVrel", "title": "原相关", "translated_title": "Translated Related"}]
+            return {
+                "bvid": "BV17x411w7KC",
+                "title": "Translated Video",
+                "pages": [{"page": 1, "part": "Хоп", "translated_part": "Hop"}],
+            }
 
-        class FakeApi:
-            def __init__(self, url, *args, **kwargs):
-                self.url = url
-                self.params = {}
-
-            def update_params(self, **kwargs):
-                self.params.update(kwargs)
-                return self
-
-            @property
-            def result(self):
-                captured_calls.append((self.url, dict(self.params)))
-                if "related" in self.url:
-                    return AsyncMock(
-                        return_value=[{"bvid": "BVrel", "title": "原相关", "translated_title": "Translated Related"}]
-                    )()
-                return AsyncMock(
-                    return_value={
-                        "bvid": "BV17x411w7KC",
-                        "title": "Translated Video",
-                        "pages": [{"page": 1, "part": "Хоп", "translated_part": "Hop"}],
-                    }
-                )()
-
+        fake_api = FakeApi.factory(handler=handle_video_api)
         v = video.Video(bvid="BV17x411w7KC")
-        with patch.object(video, "Api", FakeApi):
+        with patch.object(video, "Api", fake_api):
             await v.get_info(bili_locale="en")
             await v.get_related(bili_locale="en")
 
-        self.assertEqual(len(captured_calls), 2)
-        for _url, params in captured_calls:
+        self.assertEqual(len(fake_api.calls), 2)
+        for call in fake_api.calls:
             self.assertEqual(
-                json.loads(params["x-bili-locale-json"]),
+                json.loads(call.params["x-bili-locale-json"]),
                 {"c_locale": {"language": "en"}, "always_translate": True},
             )
-            self.assertNotIn("x-bili-device-req-json", params)
+            self.assertNotIn("x-bili-device-req-json", call.params)
 
         class FakeVideo:
             def __init__(self, *args, **kwargs):
@@ -307,23 +277,11 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(captured_ctx["vrelated"][0]["title"], "Translated Related")
 
     async def test_space_and_search_forward_bili_locale(self):
-        captured_user_params = {}
+        fake_space_api = FakeApi.factory(response={"list": {"vlist": [{"bvid": "BV1", "title": "Translated"}]}})
 
-        class FakeSpaceApi:
-            def __init__(self, *args, **kwargs):
-                self.params = {}
-
-            def update_params(self, **kwargs):
-                self.params.update(kwargs)
-                return self
-
-            @property
-            def result(self):
-                captured_user_params.update(self.params)
-                return AsyncMock(return_value={"list": {"vlist": [{"bvid": "BV1", "title": "Translated"}]}})()
-
-        with patch.object(user, "Api", FakeSpaceApi):
+        with patch.object(user, "Api", fake_space_api):
             await user.User(uid=122541).get_videos(bili_locale="en")
+        captured_user_params = fake_space_api.calls[-1].params
         self.assertEqual(
             json.loads(captured_user_params["x-bili-locale-json"]),
             {"c_locale": {"language": "en"}, "always_translate": True},
@@ -356,40 +314,27 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mock_search.await_args.kwargs["bili_locale"], "en")
 
     async def test_comments_apply_translated_content_and_locale_params(self):
-        captured = {}
-
-        class FakeCommentApi:
-            def __init__(self, *args, **kwargs):
-                self.params = {}
-
-            def update_params(self, **kwargs):
-                self.params.update(kwargs)
-                return self
-
-            @property
-            def result(self):
-                captured["params"] = dict(self.params)
-                return AsyncMock(
-                    return_value={
-                        "cursor": {"all_count": 1, "is_end": True},
+        fake_comment_api = FakeApi.factory(
+            response={
+                "cursor": {"all_count": 1, "is_end": True},
+                "replies": [
+                    {
+                        "rpid": 100,
+                        "content": {"message": "原文评论"},
+                        "translated_content": {"message": "Translated comment"},
                         "replies": [
                             {
-                                "rpid": 100,
-                                "content": {"message": "原文评论"},
-                                "translated_content": {"message": "Translated comment"},
-                                "replies": [
-                                    {
-                                        "rpid": 101,
-                                        "content": {"message": "子评论"},
-                                        "translated_content": {"message": "Translated sub-comment"},
-                                    }
-                                ],
+                                "rpid": 101,
+                                "content": {"message": "子评论"},
+                                "translated_content": {"message": "Translated sub-comment"},
                             }
                         ],
                     }
-                )()
+                ],
+            }
+        )
 
-        with patch.object(comment, "Api", FakeCommentApi):
+        with patch.object(comment, "Api", fake_comment_api):
             res = await comment.get_comments(
                 "BV17x411w7KC",
                 comment.CommentResourceType.VIDEO,
@@ -397,11 +342,12 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
                 comment.OrderType.LIKE,
                 bili_locale="en",
             )
+        captured_params = fake_comment_api.calls[-1].params
         self.assertEqual(
-            json.loads(captured["params"]["x-bili-locale-json"]),
+            json.loads(captured_params["x-bili-locale-json"]),
             {"c_locale": {"language": "en"}, "always_translate": True},
         )
-        self.assertNotIn("x-bili-device-req-json", captured["params"])
+        self.assertNotIn("x-bili-device-req-json", captured_params)
         self.assertEqual(res["replies"][0]["content"]["message"], "Translated comment")
         self.assertEqual(res["replies"][0]["replies"][0]["content"]["message"], "Translated sub-comment")
 
@@ -847,6 +793,138 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             media_res.DANMAKU_CACHE_TTL,
             cached_default_json,
         )
+
+    async def test_danmaku_pb_typed_fields_and_style_reuse(self):
+        def _varint(val: int) -> bytes:
+            out = bytearray()
+            while val > 0x7F:
+                out.append((val & 0x7F) | 0x80)
+                val >>= 7
+            out.append(val)
+            return bytes(out)
+
+        def _field_varint(num: int, val: int) -> bytes:
+            return _varint((num << 3) | 0) + _varint(val)
+
+        def _field_bytes(num: int, payload: bytes) -> bytes:
+            return _varint((num << 3) | 2) + _varint(len(payload)) + payload
+
+        elem_white_1 = (
+            _field_varint(2, 12500)
+            + _field_varint(3, 1)
+            + _field_varint(4, 25)
+            + _field_varint(5, 16777215)
+            + _field_bytes(7, b"First")
+        )
+        elem_black_default_size = (
+            _field_varint(2, 5000)
+            + _field_varint(3, 4)
+            + _field_varint(4, 0)
+            + _field_varint(5, 0)
+            + _field_bytes(7, b"Black")
+        )
+        elem_mode7 = (
+            _field_varint(2, 7000)
+            + _field_varint(3, 7)
+            + _field_varint(4, 25)
+            + _field_varint(5, 16777215)
+            + _field_bytes(7, b'[0.5,0.5,"1-1",1.0,"Special"]')
+        )
+        elem_invalid_mode = (
+            _field_varint(2, 8000)
+            + _field_varint(3, 2)
+            + _field_varint(4, 25)
+            + _field_varint(5, 16777215)
+            + _field_bytes(7, b"Skip")
+        )
+        payload = (
+            _field_bytes(1, elem_white_1)
+            + _field_bytes(1, elem_black_default_size)
+            + _field_bytes(1, elem_mode7)
+            + _field_bytes(1, elem_invalid_mode)
+        )
+        parsed = danmaku.parse_danmaku_pb(payload)
+        self.assertEqual([item["text"] for item in parsed], ["First", "Black", "Special"])
+        self.assertEqual(parsed[1]["mode"], "bottom")
+        self.assertEqual(parsed[1]["style"]["fontSize"], "25px")
+        self.assertEqual(parsed[1]["style"]["color"], "#000000")
+        self.assertEqual(parsed[1]["style"]["strokeStyle"], "#fff")
+        self.assertIs(parsed[0]["style"], parsed[2]["style"])
+
+    async def test_danmaku_locale_cold_misses_parse_off_event_loop(self):
+        import threading
+
+        loop_tid = threading.get_ident()
+        pb_tids: list[int] = []
+        xml_tids: list[int] = []
+        json_tids: list[int] = []
+        orig_parse_pb = media_res.parse_danmaku_pb
+        orig_parse_xml = media_res.parse_danmaku
+        orig_to_json = media_res.pydantic_core.to_json
+
+        def record_pb(seg):
+            pb_tids.append(threading.get_ident())
+            return orig_parse_pb(seg)
+
+        def record_xml(xml_text):
+            xml_tids.append(threading.get_ident())
+            return orig_parse_xml(xml_text)
+
+        def record_to_json(obj):
+            json_tids.append(threading.get_ident())
+            return orig_to_json(obj)
+
+        reply_pb = b"\x0a\x04\x3a\x02Hi"
+        xml_payload = '<?xml version="1.0" encoding="UTF-8"?><i><d p="1.5,1,25,16777215">Fallback</d></i>'
+        client = miku.app.app.test_client()
+        url = sign_danmaku_url("BV17x411w7KC", 0)
+
+        class PbVideo:
+            _danmaku_pb_incomplete = False
+
+            async def get_danmaku_pb(self, page_index=None, cid=None, *, bili_locale=None):
+                return [reply_pb]
+
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
+            patch.object(media_res, "make_video", return_value=PbVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "setex", AsyncMock()),
+            patch.object(media_res, "parse_danmaku_pb", side_effect=record_pb),
+            patch.object(media_res.pydantic_core, "to_json", side_effect=record_to_json),
+        ):
+            resp_pb = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp_pb.status_code, 200)
+        self.assertEqual((await resp_pb.get_json())[0]["text"], "Hi")
+        self.assertEqual(len(pb_tids), 1)
+        self.assertNotEqual(pb_tids[0], loop_tid)
+        self.assertEqual(json_tids[-1], pb_tids[0])
+
+        class EmptyPbFallbackXmlVideo:
+            _danmaku_pb_incomplete = False
+
+            async def get_danmaku_pb(self, page_index=None, cid=None, *, bili_locale=None):
+                return []
+
+            async def get_danmaku_xml(self, page_index=None):
+                return xml_payload
+
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
+            patch.object(media_res, "make_video", return_value=EmptyPbFallbackXmlVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "setex", AsyncMock()),
+            patch.object(media_res, "parse_danmaku", side_effect=record_xml),
+            patch.object(media_res.pydantic_core, "to_json", side_effect=record_to_json),
+        ):
+            resp_xml = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp_xml.status_code, 200)
+        self.assertEqual((await resp_xml.get_json())[0]["text"], "Fallback")
+        self.assertEqual(len(xml_tids), 1)
+        self.assertNotEqual(xml_tids[0], loop_tid)
+        self.assertEqual(json_tids[-1], xml_tids[0])
 
     async def test_space_page2_singleflight_key_includes_bili_locale(self):
         seen_keys = []

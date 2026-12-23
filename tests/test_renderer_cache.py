@@ -221,5 +221,236 @@ class TestRendererAndPrivacyCaching(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(os.path.isdir)
 
 
+class TestLazyRequestAccessorsAndPreboundI18n(unittest.IsolatedAsyncioTestCase):
+    async def test_non_html_routes_skip_nonce_generation_and_accept_language_parsing(self):
+        import miku.core.rate_limit as rate_limit_mod
+        from miku.ui import i18n
+
+        headers = {"Accept-Language": "ja,zh-CN;q=0.9,en;q=0.8"}
+        with (
+            patch.dict(rate_limit_mod.appconf["rate_limit"], {"enabled": False}),
+            patch("miku.app.secrets.token_urlsafe", side_effect=AssertionError("token_urlsafe called")),
+            patch.object(i18n, "parse_accept_language", side_effect=AssertionError("parse_accept_language called")),
+        ):
+            client = app.test_client()
+            for path in (
+                "/static/favicon.ico",
+                "/robots.txt",
+                "/proxy/pic/not-a-valid-host/a.jpg",
+                "/proxy/dash/invalid-id/0/0",
+            ):
+                with self.subTest(path=path):
+                    resp = await client.get(path, headers=headers)
+                    self.assertNotIn("nonce-", resp.headers.get("Content-Security-Policy", ""))
+
+    async def test_preferences_and_video_resolve_locale_once_with_matching_csp_nonce(self):
+        import re
+        from unittest.mock import MagicMock
+
+        import miku.core.rate_limit as rate_limit_mod
+        import miku.views.video as views_video
+        from miku.ui import i18n
+
+        real_detect = i18n.detect_locale
+        real_norm = i18n.normalize_supported
+        detect_calls = 0
+        norm_calls = 0
+
+        def counting_detect(*args, **kwargs):
+            nonlocal detect_calls
+            detect_calls += 1
+            return real_detect(*args, **kwargs)
+
+        def counting_norm(*args, **kwargs):
+            nonlocal norm_calls
+            norm_calls += 1
+            return real_norm(*args, **kwargs)
+
+        with (
+            patch.dict(rate_limit_mod.appconf["rate_limit"], {"enabled": False}),
+            patch.object(i18n, "detect_locale", side_effect=counting_detect),
+            patch.object(i18n, "normalize_supported", side_effect=counting_norm),
+        ):
+            client = app.test_client()
+            resp = await client.get("/preferences", headers={"Accept-Language": "ja,en;q=0.8"})
+            self.assertEqual(resp.status_code, 200)
+            body = await resp.get_data(as_text=True)
+
+            self.assertEqual(detect_calls, 1)
+            self.assertLessEqual(norm_calls, 3)
+
+            csp = resp.headers.get("Content-Security-Policy", "")
+            m = re.search(r"'nonce-([A-Za-z0-9_-]+)'", csp)
+            self.assertIsNotNone(m)
+            nonce = m.group(1)
+            self.assertIn(f'<meta name="csp-nonce" content="{nonce}"', body)
+            self.assertIn(f'<script nonce="{nonce}">', body)
+
+        fake_vinfo = {
+            "bvid": "BV1xx411c7mD",
+            "aid": 170001,
+            "title": "Test Video",
+            "pic": "https://i0.hdslb.com/bfs/archive/a.jpg",
+            "desc": "desc",
+            "owner": {"name": "Up", "mid": 1, "face": "https://i0.hdslb.com/bfs/face/a.jpg"},
+            "stat": {"view": 1, "like": 1, "coin": 1, "favorite": 1, "share": 1, "danmaku": 1, "reply": 0},
+            "pubdate": 1700000000,
+            "duration": 60,
+        }
+        fake_video = MagicMock()
+        fake_video.get_info = AsyncMock(return_value=dict(fake_vinfo))
+        fake_video.get_tags = AsyncMock(return_value=[])
+        fake_video.get_related = AsyncMock(return_value=[])
+        fake_video.get_pages = AsyncMock(return_value=[{"page": 1, "part": "P1", "cid": 100, "duration": 60}])
+
+        detect_calls = 0
+        norm_calls = 0
+        with (
+            patch.dict(rate_limit_mod.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
+            patch.object(i18n, "detect_locale", side_effect=counting_detect),
+            patch.object(i18n, "normalize_supported", side_effect=counting_norm),
+        ):
+            client = app.test_client()
+            resp = await client.get("/video/BV1xx411c7mD", headers={"Accept-Language": "ja,en;q=0.8"})
+            self.assertEqual(resp.status_code, 200)
+            body = await resp.get_data(as_text=True)
+
+            self.assertEqual(detect_calls, 1)
+            self.assertLessEqual(norm_calls, 3)
+
+            csp = resp.headers.get("Content-Security-Policy", "")
+            m = re.search(r"'nonce-([A-Za-z0-9_-]+)'", csp)
+            self.assertIsNotNone(m)
+            nonce = m.group(1)
+            self.assertIn(f'<script nonce="{nonce}">', body)
+
+    async def test_component_fragment_reuses_x_csp_nonce_without_generating_nonce(self):
+        import miku.core.rate_limit as rate_limit_mod
+        import miku.views.video as views_video
+
+        passed_nonce = "AbCdEfGhIjKlMnOpQrStUv"
+        fake_comments = {"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True}
+
+        with (
+            patch.dict(rate_limit_mod.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video.comment, "get_comments", AsyncMock(return_value=fake_comments)),
+            patch("miku.app.secrets.token_urlsafe", side_effect=AssertionError("token_urlsafe called")),
+        ):
+            client = app.test_client()
+            resp = await client.get(
+                "/api/component/comments/BV1xx411c7mD/0/more",
+                headers={"X-CSP-Nonce": passed_nonce},
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotIn("Content-Security-Policy", resp.headers)
+
+    async def test_query_lang_cookie_persistence_and_unsupported_values(self):
+        import miku.core.rate_limit as rate_limit_mod
+
+        with patch.dict(rate_limit_mod.appconf["rate_limit"], {"enabled": False}):
+            client = app.test_client()
+
+            resp = await client.get("/preferences?lang=ja")
+            self.assertEqual(resp.status_code, 200)
+            set_cookies = resp.headers.getlist("Set-Cookie")
+            self.assertTrue(any(c.startswith("lang=ja;") for c in set_cookies), set_cookies)
+            body = await resp.get_data(as_text=True)
+            self.assertIn('locale:"ja"', body)
+
+            resp_same = await client.get("/preferences?lang=ja", headers={"Cookie": "lang=ja"})
+            self.assertEqual(resp_same.status_code, 200)
+            self.assertFalse(any(c.startswith("lang=") for c in resp_same.headers.getlist("Set-Cookie")))
+
+            resp_invalid = await client.get("/preferences?lang=xx-INVALID")
+            self.assertEqual(resp_invalid.status_code, 200)
+            self.assertFalse(any(c.startswith("lang=") for c in resp_invalid.headers.getlist("Set-Cookie")))
+
+    async def test_comment_items_render_normalizes_locale_o1_regardless_of_comment_count(self):
+        from miku.ui import i18n
+
+        def make_comments(count: int) -> dict:
+            return {
+                "page": {"count": count},
+                "replies": [
+                    {
+                        "rpid": i,
+                        "member": {
+                            "mid": i,
+                            "uname": f"User{i}",
+                            "avatar": "https://i0.hdslb.com/a.jpg",
+                            "level_info": {"current_level": 5},
+                        },
+                        "content": {"message": f"Comment {i}"},
+                        "ctime": 1700000000 + i,
+                        "like": i,
+                        "rcount": (i % 5) + 1,
+                    }
+                    for i in range(1, count + 1)
+                ],
+                "next_offset": "",
+                "is_end": True,
+            }
+
+        real_norm = i18n.normalize_supported
+        norm_calls = 0
+
+        def counting_norm(*args, **kwargs):
+            nonlocal norm_calls
+            norm_calls += 1
+            return real_norm(*args, **kwargs)
+
+        with patch.object(i18n, "normalize_supported", side_effect=counting_norm):
+            async with app.test_request_context("/api/component/comments/BV1xx411c7mD/0/more?lang=uk"):
+                await render_template_with_theme(
+                    "components/comment_items.html",
+                    vid="BV1xx411c7mD",
+                    vcomments=make_comments(5),
+                    comment_type=1,
+                    is_live=False,
+                )
+            calls_for_5 = norm_calls
+
+            norm_calls = 0
+            async with app.test_request_context("/api/component/comments/BV1xx411c7mD/0/more?lang=uk"):
+                html = await render_template_with_theme(
+                    "components/comment_items.html",
+                    vid="BV1xx411c7mD",
+                    vcomments=make_comments(50),
+                    comment_type=1,
+                    is_live=False,
+                )
+            calls_for_50 = norm_calls
+
+        self.assertIn("відповідь", html)
+        self.assertIn("відповіді", html)
+        self.assertLessEqual(calls_for_5, 2)
+        self.assertEqual(calls_for_50, 1)
+
+    async def test_detect_locale_cached_on_g_within_request(self):
+        from miku.ui import i18n
+        from quart import g
+
+        real_detect = i18n.detect_locale
+        calls = 0
+
+        def counting_detect(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return real_detect(*args, **kwargs)
+
+        with patch.object(i18n, "detect_locale", side_effect=counting_detect):
+            async with app.test_request_context("/", headers={"Accept-Language": "de,en;q=0.8"}):
+                first = renderer_mod.detect_locale()
+                second = renderer_mod.detect_locale()
+                self.assertEqual(first, "de")
+                self.assertEqual(second, "de")
+                self.assertEqual(g.locale, "de")
+                self.assertEqual(calls, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

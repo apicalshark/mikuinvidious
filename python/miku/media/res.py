@@ -1,6 +1,7 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
 import re
 
 import pydantic_core
@@ -11,9 +12,10 @@ from miku.api import video
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.dns_cache import (
     BILIBILI_AKAMAI_HOSTS,
+    UNSET_PROXY,
     is_safe_public_url,
     pinned_dns_context,
-    resolve_safe_public_ips,
+    resolve_safe_url_ips,
 )
 from miku.core.fingerprints import FIXED_CHROME_UA
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
@@ -52,9 +54,6 @@ def _is_valid_vid(vid: str) -> bool:
 make_video = video.make_video
 
 
-_UNSET_PROXY = object()
-
-
 async def _is_safe_subtitle_url(url: str) -> bool:
     return await is_safe_public_url(
         url,
@@ -71,30 +70,48 @@ _DEFAULT_IS_SAFE_SUBTITLE_URL = _is_safe_subtitle_url
 async def _resolve_safe_subtitle_ips(
     url: str,
     *,
-    proxy_url: object = _UNSET_PROXY,
+    proxy_url: object = UNSET_PROXY,
 ) -> tuple[bool, str | None, tuple[str, ...] | None]:
-    if _is_safe_subtitle_url is _DEFAULT_IS_SAFE_SUBTITLE_URL:
-        effective_proxy = shared.Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
-        resolved = await resolve_safe_public_ips(
-            url,
-            _ALLOWED_SUBTITLE_SUFFIXES,
-            allowed_schemes=frozenset({"https"}),
-            use_dns_cache=False,
-            resolve_dns=not bool(effective_proxy),
-        )
-        if resolved is None:
-            return False, None, None
-        return True, resolved[0], resolved[1] or None
-    return bool(await _is_safe_subtitle_url(url)), None, None
+    effective_proxy = shared.Network.get_media_proxy() if proxy_url is UNSET_PROXY else proxy_url
+    return await resolve_safe_url_ips(
+        url,
+        _ALLOWED_SUBTITLE_SUFFIXES,
+        active_checker=_is_safe_subtitle_url,
+        default_checker=_DEFAULT_IS_SAFE_SUBTITLE_URL,
+        allowed_schemes=frozenset({"https"}),
+        use_dns_cache=False,
+        resolve_dns=not bool(effective_proxy),
+    )
 
 
 DANMAKU_CACHE_TTL = 900
+_DANMAKU_PARSE_CONCURRENCY = 2
 
 _danmaku_sf = SingleflightGroup()
 _danmaku_neg_cache = BoundedNegativeCache(ttl_seconds=30.0)
+_danmaku_parse_semaphore = asyncio.Semaphore(_DANMAKU_PARSE_CONCURRENCY)
 _subtitle_list_sf = SingleflightGroup()
 _subtitle_vtt_sf = SingleflightGroup()
 _subtitle_neg_cache = BoundedNegativeCache(ttl_seconds=60.0)
+
+
+def _parse_danmaku_pb_segments_json(segments: list[bytes]) -> bytes | None:
+    parsed: list[dict] = []
+    for seg in segments:
+        parsed.extend(parse_danmaku_pb(seg))
+    if not parsed:
+        return None
+    return pydantic_core.to_json(parsed)
+
+
+def _parse_danmaku_xml_json(xml: str) -> tuple[bytes, bool]:
+    parsed = parse_danmaku(xml)
+    return pydantic_core.to_json(parsed), bool(parsed)
+
+
+async def _run_danmaku_parse(fn, *args):
+    async with _danmaku_parse_semaphore:
+        return await asyncio.to_thread(fn, *args)
 
 
 def _looks_like_html_text(text: str) -> bool:
@@ -161,12 +178,9 @@ async def _danmaku_res_impl(vid, idx=0):
             try:
                 segments = await v.get_danmaku_pb(idx, bili_locale=bili_locale)
                 if not getattr(v, "_danmaku_pb_incomplete", False):
-                    parsed: list[dict] = []
-                    for seg in segments:
-                        parsed.extend(parse_danmaku_pb(seg))
+                    payload = await _run_danmaku_parse(_parse_danmaku_pb_segments_json, segments)
                     pb_complete = True
-                    if parsed:
-                        payload = pydantic_core.to_json(parsed)
+                    if payload is not None:
                         try:
                             await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, payload)
                         except Exception:
@@ -192,20 +206,19 @@ async def _danmaku_res_impl(vid, idx=0):
                 xml = await v.get_danmaku_xml(idx)
                 upstream_error = bool(getattr(v, "_danmaku_upstream_error", False))
                 if xml and isinstance(xml, str) and not _looks_like_html_text(xml):
-                    parsed_xml = parse_danmaku(xml)
-                    payload = pydantic_core.to_json(parsed_xml)
+                    payload, has_items = await _run_danmaku_parse(_parse_danmaku_xml_json, xml)
                     is_xml_like = xml.lstrip("\ufeff").lstrip().startswith("<")
                     if is_xml_like:
                         try:
                             await appredis.setex(default_cache_key, DANMAKU_CACHE_TTL, payload)
                         except Exception:
                             pass
-                    if cache_xml_under_pb and parsed_xml:
+                    if cache_xml_under_pb and has_items:
                         try:
                             await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, payload)
                         except Exception:
                             pass
-                    elif pb_complete and not parsed_xml and not upstream_error and is_xml_like:
+                    elif pb_complete and not has_items and not upstream_error and is_xml_like:
                         _danmaku_neg_cache.set(sf_key, True)
                     return payload
                 if pb_complete and not upstream_error and not (isinstance(xml, str) and _looks_like_html_text(xml)):
@@ -238,8 +251,7 @@ async def _danmaku_res_impl(vid, idx=0):
                 return b"[]"
             if _looks_like_html_text(xml):
                 return b"[]"
-            parsed = parse_danmaku(xml)
-            payload = pydantic_core.to_json(parsed)
+            payload, _ = await _run_danmaku_parse(_parse_danmaku_xml_json, xml)
             if xml.lstrip("\ufeff").lstrip().startswith("<"):
                 try:
                     await appredis.setex(default_cache_key, DANMAKU_CACHE_TTL, payload)
