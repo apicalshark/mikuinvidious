@@ -2,9 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import json
-import os
-import shutil
-import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -14,6 +11,7 @@ import miku.views.video as views_video
 from miku.api.video import Video
 from miku.core.url_signing import verify_signed_pic_subpath
 from miku.media.transformers import extract_ugc_season
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 COMMENTS_JS = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
@@ -430,21 +428,11 @@ class TestTimelineEndpoint(unittest.IsolatedAsyncioTestCase):
 
 
 class TestWatchPrefetchHandoff(unittest.TestCase):
-    def _find_node(self) -> str:
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-        return node_bin
-
     def test_parallel_prefetch_handoff_modes_abort_retry_and_generation_guard(self):
-        node_bin = self._find_node()
         test_script = f"""
 const fs = require("fs");
 const vm = require("vm");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const commentsSrc = fs.readFileSync({str(COMMENTS_JS)!r}, "utf8");
 const playerSrc = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
@@ -463,41 +451,8 @@ function createDeferred() {{
   return {{ promise, resolve, reject }};
 }}
 
-function makeEl(id) {{
-  const listeners = new Map();
-  return {{
-    id: id || "",
-    dataset: {{}},
-    style: {{}},
-    className: "",
-    innerHTML: "",
-    textContent: "",
-    children: [],
-    classList: {{
-      _s: new Set(),
-      add(...c) {{ c.forEach((x) => this._s.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._s.delete(x)); }},
-      contains(x) {{ return this._s.has(x); }},
-    }},
-    getBoundingClientRect() {{ return {{ width: 640, height: 360 }}; }},
-    setAttribute() {{}},
-    hasAttribute() {{ return false; }},
-    removeAttribute() {{}},
-    querySelector() {{ return null; }},
-    querySelectorAll() {{ return []; }},
-    addEventListener(type, fn) {{
-      const list = listeners.get(type) || [];
-      list.push(fn);
-      listeners.set(type, list);
-    }},
-    removeEventListener() {{}},
-    dispatch(type, evt) {{
-      for (const fn of listeners.get(type) || []) fn(evt || {{}});
-    }},
-    append(...cs) {{ this.children.push(...cs); }},
-    appendChild(c) {{ this.children.push(c); return c; }},
-  }};
-}}
+const rect640 = {{ left: 0, right: 640, top: 0, bottom: 360, width: 640, height: 360 }};
+const createEl = (id) => new MockEl("div", {{ id: id || "", rect: rect640 }});
 
 function runHarness(opts) {{
   const docListeners = [];
@@ -508,7 +463,7 @@ function runHarness(opts) {{
   let danmakuMounted = [];
   let retryBtn = null;
 
-  const playerWrapper = makeEl("player-placeholder-wrapper");
+  const playerWrapper = createEl("player-placeholder-wrapper");
   playerWrapper.innerHTML = "<div class='spinner'></div>";
   playerWrapper.appendChild = (frag) => {{
     if (frag && frag._isPlayerFragment) {{
@@ -520,15 +475,15 @@ function runHarness(opts) {{
     return frag;
   }};
 
-  const videoEl = makeEl("player");
+  const videoEl = createEl("player");
   videoEl.src = "/proxy/video/BV1test_0_80.mp4";
   videoEl.dataset.danmakuUrl = opts.danmakuUrl || "";
   videoEl.play = () => Promise.resolve();
   videoEl.pause = () => {{}};
   videoEl.load = () => {{}};
 
-  const dmContainer = makeEl("danmaku-container");
-  const playerContainer = makeEl("miku-player");
+  const dmContainer = createEl("danmaku-container");
+  const playerContainer = createEl("miku-player");
 
   const fakeDoc = {{
     addEventListener(type, fn) {{
@@ -545,7 +500,7 @@ function runHarness(opts) {{
     querySelector() {{ return null; }},
     querySelectorAll() {{ return []; }},
     createElement(tag) {{
-      const el = makeEl("");
+      const el = createEl("");
       if (tag === "button") {{
         const origAdd = el.addEventListener.bind(el);
         el.addEventListener = (type, fn) => {{
@@ -845,7 +800,7 @@ async function flush() {{
     if (!retryBtn) {{
       throw new Error("Expected retry button to render after player load error");
     }}
-    retryBtn.dispatch("click");
+    retryBtn.click();
     await flush();
     if (h.fetches.filter((f) => f.url === tlUrl).length !== 2 || h.fetches.filter((f) => f.url === dmUrl).length !== 2) {{
       throw new Error("Expected Retry to fall back to fresh timeline and danmaku fetches");
@@ -900,8 +855,7 @@ async function flush() {{
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
 
 class TestChapterPillAndOverlay(unittest.TestCase):
@@ -956,9 +910,7 @@ class TestChapterPillAndOverlay(unittest.TestCase):
                 self.assertTrue(catalog.get(key), f"{lang} missing translation for {key}")
 
     def test_chapter_pill_popover_mobile_sheet_and_shortcuts_in_node(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
         player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
         test_script = f"""
 const fs = require("fs");
@@ -1064,7 +1016,9 @@ Object.defineProperty(globalThis.document, "activeElement", {{
   configurable: true,
 }});
 globalThis.localStorage = globalThis.window.localStorage;
+globalThis.I18n = {{ t: (k) => k }};
 
+eval(fs.readFileSync({str(helpers_js)!r}, "utf8"));
 eval(fs.readFileSync({str(player_ui_js)!r}, "utf8"));
 
 const root = new MockEl("div");
@@ -1238,8 +1192,7 @@ assert(mobileSheet.classList.contains("hidden"), "Tapping mobile chapter row sho
 
 ui.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
 
 if __name__ == "__main__":
