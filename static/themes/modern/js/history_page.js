@@ -3,52 +3,20 @@
 (function () {
   "use strict";
 
-  function t(key, vars) {
-    if (window.I18n && typeof window.I18n.t === "function") {
-      return window.I18n.t(key, vars);
-    }
-    return key;
-  }
-
   function retentionLabel(code) {
     const labels = {
-      "1h": t("1 hour"),
-      "6h": t("6 hours"),
-      "12h": t("12 hours"),
-      "24h": t("24 hours"),
-      "3d": t("3 days"),
-      "7d": t("7 days"),
-      "14d": t("14 days"),
-      "30d": t("30 days"),
-      "60d": t("2 months"),
-      never: t("Never"),
+      "1h": I18n.t("1 hour"),
+      "6h": I18n.t("6 hours"),
+      "12h": I18n.t("12 hours"),
+      "24h": I18n.t("24 hours"),
+      "3d": I18n.t("3 days"),
+      "7d": I18n.t("7 days"),
+      "14d": I18n.t("14 days"),
+      "30d": I18n.t("30 days"),
+      "60d": I18n.t("2 months"),
+      never: I18n.t("Never"),
     };
     return labels[code] || labels.never;
-  }
-
-  function getInitial(label) {
-    const trimmed = String(label || "").trim();
-    if (!trimmed) return "?";
-    const first = Array.from(trimmed)[0] || "?";
-    return first.toUpperCase();
-  }
-
-  function formatRelativeTime(timestampMs) {
-    if (!Number.isFinite(timestampMs) || timestampMs <= 0) return "";
-    const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
-    if (diffSec < 60) return t("Just now");
-    const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return t("%(count)s min ago", { count: diffMin });
-    const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return t("%(count)s hr ago", { count: diffHr });
-    const diffDay = Math.floor(diffHr / 24);
-    if (diffDay === 1) return t("Yesterday");
-    if (diffDay < 30) return t("%(count)s days ago", { count: diffDay });
-    try {
-      return new Date(timestampMs).toLocaleDateString();
-    } catch {
-      return "";
-    }
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
@@ -87,7 +55,7 @@
         panelSubs.hidden = !isSubs;
         if (historySubtitle) historySubtitle.classList.toggle("hidden", isSubs);
         if (subsSubtitle) subsSubtitle.classList.toggle("hidden", !isSubs);
-        const pageTitle = isSubs ? t("Subscriptions") : t("Watch History");
+        const pageTitle = isSubs ? I18n.t("Subscriptions") : I18n.t("Watch History");
         if (pageHeading) {
           pageHeading.textContent = pageTitle;
         }
@@ -300,12 +268,12 @@
     function updateRetentionNotice() {
       if (!retentionNotice) return;
       const retention = H.getRetention();
-      const baseText = t("Stored locally in this browser only");
+      const baseText = I18n.t("Stored locally in this browser only");
       const retentionPart =
         retention === "never"
-          ? t("Auto-delete: Never")
-          : t("Auto-delete: %(window)s", { window: retentionLabel(retention) });
-      const pausedLabel = t("Tracking paused");
+          ? I18n.t("Auto-delete: Never")
+          : I18n.t("Auto-delete: %(window)s", { window: retentionLabel(retention) });
+      const pausedLabel = I18n.t("Tracking paused");
       const trackingSuffix = H.isEnabled() ? "" : ` · ${pausedLabel}`;
       retentionNotice.textContent = `${baseText} · ${retentionPart}${trackingSuffix}`;
     }
@@ -375,8 +343,8 @@
       removeBtn.type = "button";
       removeBtn.className =
         "remove-card-btn w-7 h-7 rounded-full text-on-surface-variant hover:text-red-500 hover:bg-red-500/10 inline-flex items-center justify-center transition-colors cursor-pointer";
-      removeBtn.setAttribute("aria-label", t("Remove from history"));
-      removeBtn.title = t("Remove from history");
+      removeBtn.setAttribute("aria-label", I18n.t("Remove from history"));
+      removeBtn.title = I18n.t("Remove from history");
       removeBtn.dataset.removeKey = entry.key;
       const closeIcon = document.createElement("i");
       closeIcon.className = "icon ion-md-close text-base";
@@ -406,7 +374,7 @@
         monogram.setAttribute("aria-hidden", "true");
         monogram.className =
           "w-5 h-5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold inline-flex items-center justify-center shrink-0";
-        monogram.textContent = getInitial(entry.author);
+        monogram.textContent = window.helpers.getInitial(entry.author);
         authorRow.appendChild(monogram);
 
         const authorName = document.createElement("span");
@@ -419,14 +387,14 @@
 
       const statusLine = document.createElement("p");
       statusLine.className = "text-xs text-on-surface-variant/80 tabular-nums ml-auto";
-      const relTime = formatRelativeTime(entry.watchedAt);
+      const relTime = window.helpers.formatRelativeTime(entry.watchedAt);
       let leftText;
       if (entry.completed) {
-        leftText = t("Watched");
+        leftText = I18n.t("Watched");
       } else if (entry.position >= H.MIN_RESUME_SECONDS) {
-        leftText = t("Resume at %(time)s", { time: H.formatDuration(entry.position) });
+        leftText = I18n.t("Resume at %(time)s", { time: H.formatDuration(entry.position) });
       } else {
-        leftText = t("Started");
+        leftText = I18n.t("Started");
       }
       statusLine.textContent = relTime ? `${leftText} · ${relTime}` : leftText;
       metaRow.appendChild(statusLine);
@@ -482,16 +450,16 @@
         emptyState.classList.remove("hidden");
         emptyState.classList.add("flex");
         if (allEntries.length > 0) {
-          if (emptyTitle) emptyTitle.textContent = t("No matching videos");
+          if (emptyTitle) emptyTitle.textContent = I18n.t("No matching videos");
           if (emptyDesc) {
-            emptyDesc.textContent = t(
+            emptyDesc.textContent = I18n.t(
               "Try adjusting your search filter or turning off Unfinished only."
             );
           }
         } else {
-          if (emptyTitle) emptyTitle.textContent = t("No watch history");
+          if (emptyTitle) emptyTitle.textContent = I18n.t("No watch history");
           if (emptyDesc) {
-            emptyDesc.textContent = t(
+            emptyDesc.textContent = I18n.t(
               "Videos you watch will appear here, stored privately in your browser."
             );
           }
@@ -514,7 +482,9 @@
         setAllEntries([]);
         render();
         showStatus(
-          t("Browser IndexedDB storage is unavailable (for example, in private browsing mode)."),
+          I18n.t(
+            "Browser IndexedDB storage is unavailable (for example, in private browsing mode)."
+          ),
           true
         );
         return;
@@ -616,11 +586,11 @@
         if (allEntries.length === 0) return;
         if (typeof clearDialog.showModal === "function") {
           clearDialog.showModal();
-        } else if (window.confirm(t("Clear all locally saved watch history?"))) {
+        } else if (window.confirm(I18n.t("Clear all locally saved watch history?"))) {
           H.clearAll().then(() => {
             setAllEntries([]);
             render();
-            showStatus(t("Watch history cleared."), false);
+            showStatus(I18n.t("Watch history cleared."), false);
           });
         }
       });
@@ -631,7 +601,7 @@
         setAllEntries([]);
         clearDialog.close();
         render();
-        showStatus(t("Watch history cleared."), false);
+        showStatus(I18n.t("Watch history cleared."), false);
       });
     }
 
@@ -649,7 +619,7 @@
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         showStatus(
-          t("Exported %(count)s watch history entries.", { count: allEntries.length }),
+          I18n.t("Exported %(count)s watch history entries.", { count: allEntries.length }),
           false
         );
       });
@@ -668,13 +638,13 @@
           const text = await file.text();
           const result = await H.importJson(text);
           if (!result.ok) {
-            showStatus(t("Import failed: %(reason)s", { reason: result.error }), true);
+            showStatus(I18n.t("Import failed: %(reason)s", { reason: result.error }), true);
             return;
           }
           await loadEntries();
-          showStatus(t("Imported %(count)s entries.", { count: result.imported }), false);
+          showStatus(I18n.t("Imported %(count)s entries.", { count: result.imported }), false);
         } catch {
-          showStatus(t("Import failed: could not read file."), true);
+          showStatus(I18n.t("Import failed: could not read file."), true);
         }
       });
     }

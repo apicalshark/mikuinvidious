@@ -63,7 +63,9 @@
                     published=v.get('published', ''),
                     is_live=is_live,
                     room_id=v.get('room_id', ''),
-                    bvid=v.get('bvid', '')
+                    bvid=v.get('bvid', ''),
+                    loading='eager' if loop.index0 < 4 else 'lazy',
+                    fetchpriority='high' if loop.index0 == 0 else ''
                 ) }}
             {% endfor %}
         </div>

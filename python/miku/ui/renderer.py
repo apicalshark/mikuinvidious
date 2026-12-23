@@ -10,7 +10,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from quart import current_app, render_template, request
+from quart import current_app, g, has_request_context, render_template, request
 
 from miku.core.config import compute_commit_url, downloads_allowed, is_privacy_enabled_async
 
@@ -90,33 +90,43 @@ def detect_theme(
 
 def detect_locale(default_locale: str = "en") -> str:
     """Resolve UI locale: ?lang= > lang cookie > Accept-Language > default."""
+    if has_request_context():
+        cached = getattr(g, "locale", None)
+        if cached:
+            return cached
+
     import miku.state as shared
     from miku.ui.i18n import detect_locale as _detect
 
     def_loc = shared.appconf.get("display", {}).get("default_locale", default_locale)
-    return _detect(
+    locale = _detect(
         request.args.get("lang"),
         request.cookies.get("lang"),
         request.headers.get("Accept-Language"),
         def_loc,
     )
+    if has_request_context():
+        g.locale = locale
+    return locale
 
 
 async def render_template_with_theme(fp: str, **kwargs: Any) -> str:
     """Render a template with theming, accent color, and localization support."""
     import miku.state as shared
-    from miku.ui.i18n import get_json_catalog, gettext_msg, ngettext_msg
+    from miku.ui.i18n import get_translator
 
     explicit_theme = kwargs.pop("theme", None)
     t = detect_theme(theme_override=explicit_theme if isinstance(explicit_theme, str) else None)
     locale = detect_locale()
-    _ = lambda s: gettext_msg(locale, s)  # noqa: E731
+    translator = get_translator(locale)
+    gettext = translator.gettext
+    ngettext = translator.ngettext
 
     # Translate standard UI response messages
     for key in ("status", "desc", "suggest", "message"):
         val = kwargs.get(key)
         if isinstance(val, str):
-            kwargs[key] = gettext_msg(locale, val)
+            kwargs[key] = gettext(val)
 
     repo_url = (
         shared.appconf.get("site", {}).get("site_modified_source_code_url")
@@ -166,9 +176,9 @@ async def render_template_with_theme(fp: str, **kwargs: Any) -> str:
         commit_url=commit_url,
         default_accent=site_default_accent,
         user_accent=cookie_accent,
-        _=_,
-        gettext=lambda s: gettext_msg(locale, s),
-        ngettext=lambda s, p, n: ngettext_msg(locale, s, p, n),
-        i18n_catalog=get_json_catalog(locale),
+        _=gettext,
+        gettext=gettext,
+        ngettext=ngettext,
+        i18n_catalog=translator.catalog,
         **site_ctx,
     )

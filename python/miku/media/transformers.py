@@ -7,7 +7,7 @@ import html
 import re
 from urllib.parse import urlparse
 
-from miku.core.dns_cache import BILIBILI_AKAMAI_HOSTS, is_allowed_url_host
+from miku.core.dns_cache import ALLOWED_PROXY_DOMAINS, is_allowed_url_host
 
 
 def format_duration(seconds):
@@ -75,8 +75,10 @@ def _linkify_video_ids(escaped_text: str) -> str:
     return _VIDEO_ID_RE.sub(_replace, escaped_text)
 
 
-def _linkify_plain_segment(escaped_text: str) -> str:
-    return _linkify_video_ids(_linkify_timestamps(escaped_text))
+def _linkify_plain_segment(escaped_text: str, *, linkify_timestamps: bool = True) -> str:
+    if linkify_timestamps:
+        escaped_text = _linkify_timestamps(escaped_text)
+    return _linkify_video_ids(escaped_text)
 
 
 def format_description(raw_desc):
@@ -257,15 +259,6 @@ def transform_user_card(data):
 # - size-2 sticker data-* attrs (emoji-jump-url etc.) are deliberately NOT
 #   rendered: our frontend has no consumer, and jump_url is arbitrary upstream.
 # - styles are fixed constants; alt text is escaped; no inline JS anywhere.
-_REPLY_EMOTE_DOMAINS = (
-    ".hdslb.com",
-    ".biliimg.com",
-    ".bilivideo.com",
-    ".bilivideo.cn",
-    ".bilibili.com",
-    ".acgvideo.com",
-    *BILIBILI_AKAMAI_HOSTS,
-)
 
 _REPLY_EMOTE_SIZE1_STYLE = "display:inline-block;width:1.4em;height:1.4em;vertical-align:text-bottom;"
 _REPLY_EMOTE_SIZE2_STYLE = "display:inline-block;width:50px;height:50px;vertical-align:middle;"
@@ -285,7 +278,7 @@ def _parse_reply_media_target(raw_url):
     url = raw_url.strip()
     if url.startswith("//"):
         url = "https:" + url
-    host = is_allowed_url_host(url, _REPLY_EMOTE_DOMAINS)
+    host = is_allowed_url_host(url, ALLOWED_PROXY_DOMAINS)
     if host is None:
         return None
     try:
@@ -366,7 +359,7 @@ def extract_reply_pictures(content):
     return pictures
 
 
-def _render_reply_content_py(message, emote):
+def _render_reply_content_py(message, emote, *, linkify_timestamps: bool = True):
     def _replace(match):
         token = match.group(0)
         entry = emote.get(token)
@@ -391,21 +384,21 @@ def _render_reply_content_py(message, emote):
     out = []
     pos = 0
     for m in _REPLY_EMOTE_TOKEN_RE.finditer(message):
-        out.append(_linkify_plain_segment(html.escape(message[pos : m.start()])))
+        out.append(_linkify_plain_segment(html.escape(message[pos : m.start()]), linkify_timestamps=linkify_timestamps))
         out.append(_replace(m))
         pos = m.end()
-    out.append(_linkify_plain_segment(html.escape(message[pos:])))
+    out.append(_linkify_plain_segment(html.escape(message[pos:]), linkify_timestamps=linkify_timestamps))
     return "".join(out)
 
 
-def render_reply_content(content):
+def render_reply_content(content, *, linkify_timestamps: bool = True):
     """Render a comment content dict to safe HTML with proxied emoji.
 
     Returns an escaped-text string with [...] emote placeholders replaced by
     same-origin <img> tags. Unknown/blocked placeholders stay as plain text.
     """
     if isinstance(content, str):
-        return _linkify_plain_segment(html.escape(content))
+        return _linkify_plain_segment(html.escape(content), linkify_timestamps=linkify_timestamps)
     if not isinstance(content, dict):
         return ""
     message = content.get("message") or ""
@@ -413,9 +406,9 @@ def render_reply_content(content):
         message = str(message)
     emote = content.get("emote")
     if not isinstance(emote, dict) or not emote:
-        return _linkify_plain_segment(html.escape(message))
+        return _linkify_plain_segment(html.escape(message), linkify_timestamps=linkify_timestamps)
 
-    return _render_reply_content_py(message, emote)
+    return _render_reply_content_py(message, emote, linkify_timestamps=linkify_timestamps)
 
 
 _UGC_SEASON_BVID_RE = re.compile(r"^BV[A-Za-z0-9]+$")

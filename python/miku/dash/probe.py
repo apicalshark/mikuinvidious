@@ -9,8 +9,9 @@ import time
 from collections.abc import Sequence
 from urllib.parse import urlparse, urlunparse
 
-from miku.core.dns_cache import pinned_dns_context
+from miku.core.dns_cache import UNSET_PROXY, pinned_dns_context, resolve_safe_url_ips
 from miku.dash.common import (
+    _ALLOWED_DASH_DOMAINS,
     _DASH_CDN_PRESETS,
     _build_dash_cdn_headers,
     _dash_host_pool,
@@ -25,7 +26,6 @@ from miku.dash.common import (
     _note_mirror_bad,
     _note_mirror_calibrated,
     _note_mirror_ok,
-    _resolve_safe_dash_ips,
 )
 from miku.dash.fetch import _playurl_url_expiry
 from miku.media.stream import CdnConnectError, CdnConnection, CdnProtocolError, CdnTimeoutError
@@ -36,10 +36,9 @@ _PROBE_CONCURRENCY = 4
 _PROBE_COOLDOWN_SEC = 1800.0
 _PROBE_RETRY_COOLDOWN_SEC = 60.0
 
-_UNSET_PROXY = object()
 _probe_task: asyncio.Task | None = None
 _last_probe_at: float = 0.0
-_last_probe_proxy: object = _UNSET_PROXY
+_last_probe_proxy: object = UNSET_PROXY
 
 
 def reset_probe_state() -> None:
@@ -48,7 +47,7 @@ def reset_probe_state() -> None:
         _probe_task.cancel()
     _probe_task = None
     _last_probe_at = 0.0
-    _last_probe_proxy = _UNSET_PROXY
+    _last_probe_proxy = UNSET_PROXY
 
 
 def _is_valid_probe_sample(sample_url: str | None) -> bool:
@@ -151,12 +150,14 @@ async def _resolve_probe_url_ips(
     *,
     proxy_url: str | None = None,
 ) -> tuple[bool, str | None, tuple[str, ...] | None]:
-    if _is_safe_dash_url_async is _DEFAULT_IS_SAFE_DASH_URL_ASYNC:
-        resolved = await _resolve_safe_dash_ips(url, proxy_url=proxy_url)
-        if resolved is None:
-            return False, None, None
-        return True, resolved[0], resolved[1] or None
-    return bool(await _is_safe_dash_url_async(url)), None, None
+    return await resolve_safe_url_ips(
+        url,
+        _ALLOWED_DASH_DOMAINS,
+        active_checker=_is_safe_dash_url_async,
+        default_checker=_DEFAULT_IS_SAFE_DASH_URL_ASYNC,
+        use_dns_cache=True,
+        resolve_dns=not bool(proxy_url),
+    )
 
 
 async def _probe_single_url(
@@ -379,7 +380,7 @@ def maybe_schedule_dash_probe(
         _probe_task.cancel()
         _probe_task = None
 
-    if _last_probe_proxy is not _UNSET_PROXY and norm_proxy == _last_probe_proxy:
+    if _last_probe_proxy is not UNSET_PROXY and norm_proxy == _last_probe_proxy:
         if _last_probe_at > 0 and (now - _last_probe_at) < _PROBE_COOLDOWN_SEC:
             return None
 

@@ -1,14 +1,72 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import inspect
 import ipaddress
 import time
 from collections import OrderedDict, deque
+from collections.abc import Mapping, Sequence
 from functools import lru_cache, wraps
+from typing import Any
 
 from quart import Response, request
 
 from miku.state import appconf, appredis
+
+_SLIDING_WINDOW_LUA = """
+local n = #KEYS
+local now = tonumber(ARGV[1])
+local member = ARGV[2]
+
+local counts = {}
+local limits = {}
+local windows = {}
+
+for i = 1, n do
+    local limit = tonumber(ARGV[2 + (i - 1) * 2 + 1])
+    local window = tonumber(ARGV[2 + (i - 1) * 2 + 2])
+    limits[i] = limit
+    windows[i] = window
+
+    if limit <= 0 then
+        local reset_time = now + window
+        local retry_after = window
+        if retry_after < 1 then
+            retry_after = 1
+        end
+        return {0, i, 0, reset_time, limit, retry_after}
+    end
+
+    local window_start = now - window
+    redis.call('ZREMRANGEBYSCORE', KEYS[i], 0, window_start)
+    local count = redis.call('ZCARD', KEYS[i])
+    counts[i] = count
+
+    if count >= limit then
+        local oldest = redis.call('ZRANGE', KEYS[i], 0, 0, 'WITHSCORES')
+        local reset_time = now + window
+        if oldest and #oldest >= 2 then
+            reset_time = math.floor(tonumber(oldest[2])) + window
+        end
+        local retry_after = reset_time - now
+        if retry_after < 1 then
+            retry_after = 1
+        end
+        return {0, i, 0, reset_time, limit, retry_after}
+    end
+end
+
+for i = 1, n do
+    redis.call('ZADD', KEYS[i], now, member)
+    redis.call('EXPIRE', KEYS[i], windows[i] + 1)
+end
+
+local last_remaining = limits[n] - (counts[n] + 1)
+if last_remaining < 0 then
+    last_remaining = 0
+end
+return {1, n, last_remaining, now + windows[n], limits[n], 0}
+"""
 
 
 @lru_cache(maxsize=8)
@@ -120,6 +178,14 @@ class RateLimiter:
         self._fallback_buckets: OrderedDict[str, deque[float]] = OrderedDict()
         self._redis_cooldown = max(0.0, float(redis_cooldown))
         self._redis_until = 0.0
+        self._lua_script = None
+        self._lua_script_redis = None
+
+    def _get_lua_script(self):
+        if self._lua_script is None or self._lua_script_redis is not self.redis:
+            self._lua_script = self.redis.register_script(_SLIDING_WINDOW_LUA)
+            self._lua_script_redis = self.redis
+        return self._lua_script
 
     def _use_redis(self) -> bool:
         if self.redis is None:
@@ -136,38 +202,59 @@ class RateLimiter:
         else:
             print(f"[RateLimit] Redis error: {type(exc).__name__}. Using in-memory fallback for {cooldown_s}s.")
 
-    def _fallback_is_allowed(self, key: str, limit: int, window: int) -> tuple[bool, dict]:
+    def _fallback_is_allowed_many(self, buckets: Sequence[tuple[str, int, int]]) -> tuple[bool, dict]:
         now_f = time.time()
         now = int(now_f)
-        if limit <= 0:
-            reset_time = now + window
-            return False, {
-                "remaining": 0,
-                "reset": reset_time,
-                "limit": limit,
-                "retry_after": max(window, 1),
-            }
-        cutoff = now_f - window
-        bucket = self._fallback_buckets.get(key)
-        if bucket is None:
-            bucket = deque()
-            self._fallback_buckets[key] = bucket
-        else:
+        if not buckets:
+            return True, {"remaining": 0, "reset": now, "limit": 0}
+
+        prepared: list[tuple[str, int, int, deque[float] | None]] = []
+        for key, limit, window in buckets:
+            if limit <= 0:
+                reset_time = now + window
+                return False, {
+                    "remaining": 0,
+                    "reset": reset_time,
+                    "limit": limit,
+                    "retry_after": max(window, 1),
+                }
+            cutoff = now_f - window
+            bucket = self._fallback_buckets.get(key)
+            if bucket is not None:
+                while bucket and bucket[0] <= cutoff:
+                    bucket.popleft()
+                if len(bucket) >= limit:
+                    reset_time = int(bucket[0]) + window if bucket else now + window
+                    return False, {
+                        "remaining": 0,
+                        "reset": reset_time,
+                        "limit": limit,
+                        "retry_after": max(reset_time - now, 1),
+                    }
+            prepared.append((key, limit, window, bucket))
+
+        last_remaining = 0
+        last_reset = now
+        last_limit = 0
+        for key, limit, window, bucket in prepared:
+            if bucket is None:
+                bucket = self._fallback_buckets.get(key)
+                if bucket is None:
+                    bucket = deque()
+                    self._fallback_buckets[key] = bucket
             self._fallback_buckets.move_to_end(key)
-        while bucket and bucket[0] <= cutoff:
-            bucket.popleft()
-        if len(bucket) >= limit:
-            reset_time = int(bucket[0]) + window if bucket else now + window
-            return False, {
-                "remaining": 0,
-                "reset": reset_time,
-                "limit": limit,
-                "retry_after": max(reset_time - now, 1),
-            }
-        bucket.append(now_f)
+            bucket.append(now_f)
+            last_remaining = max(limit - len(bucket), 0)
+            last_reset = now + window
+            last_limit = limit
+
         while len(self._fallback_buckets) > self._fallback_max_keys:
             self._fallback_buckets.popitem(last=False)
-        return True, {"remaining": limit - len(bucket), "reset": now + window, "limit": limit}
+
+        return True, {"remaining": last_remaining, "reset": last_reset, "limit": last_limit}
+
+    def _fallback_is_allowed(self, key: str, limit: int, window: int) -> tuple[bool, dict]:
+        return self._fallback_is_allowed_many(((key, limit, window),))
 
     def _fallback_usage(self, key: str, window: int) -> int:
         bucket = self._fallback_buckets.get(key)
@@ -181,57 +268,52 @@ class RateLimiter:
             return 0
         return len(bucket)
 
+    async def is_allowed_many(self, buckets: Sequence[tuple[str, int, int]]) -> tuple[bool, dict]:
+        """
+        Atomically check and consume quota across one or more rate-limit buckets.
+        Returns (allowed, info_dict) where info_dict has 'remaining', 'reset', 'limit'
+        (and 'retry_after' when rejected).
+        """
+        if not buckets:
+            return True, {"remaining": 0, "reset": int(time.time()), "limit": 0}
+
+        if not self._use_redis():
+            return self._fallback_is_allowed_many(buckets)
+
+        now = int(time.time())
+        member = f"{now}:{time.time_ns()}"
+        redis_keys = [f"{self.prefix}{key}" for key, _, _ in buckets]
+        script_args: list[Any] = [now, member]
+        for _, limit, window in buckets:
+            script_args.append(limit)
+            script_args.append(window)
+
+        try:
+            script = self._get_lua_script()
+            result = await script(keys=redis_keys, args=script_args)
+            allowed_flag, _bucket_idx, remaining, reset_time, resp_limit, retry_after = result
+            if bool(int(allowed_flag)):
+                return True, {
+                    "remaining": int(remaining),
+                    "reset": int(reset_time),
+                    "limit": int(resp_limit),
+                }
+            return False, {
+                "remaining": int(remaining),
+                "reset": int(reset_time),
+                "limit": int(resp_limit),
+                "retry_after": int(retry_after),
+            }
+        except Exception as e:
+            self._trip_redis_cooldown(e)
+            return self._fallback_is_allowed_many(buckets)
+
     async def is_allowed(self, key: str, limit: int, window: int) -> tuple[bool, dict]:
         """
         Check if request is allowed under rate limit.
         Returns (allowed, info_dict) where info_dict has 'remaining', 'reset', 'limit'.
         """
-        if not self._use_redis():
-            return self._fallback_is_allowed(key, limit, window)
-
-        now = int(time.time())
-        window_start = now - window
-        redis_key = f"{self.prefix}{key}"
-        member = f"{now}:{time.time_ns()}"
-
-        try:
-            # Use Redis sorted set for sliding window - atomic pipeline
-            pipe = self.redis.pipeline()
-            # Add current request first
-            pipe.zadd(redis_key, {member: now})
-            # Remove old entries
-            pipe.zremrangebyscore(redis_key, 0, window_start)
-            # Count current requests
-            pipe.zcard(redis_key)
-            # Set expiry
-            pipe.expire(redis_key, window + 1)
-            results = await pipe.execute()
-
-            current_count = results[2]
-
-            if current_count > limit:
-                # Remove the blocked request to prevent permanent lockout
-                try:
-                    await self.redis.zrem(redis_key, member)
-                except Exception:
-                    pass
-                # Get oldest entry to calculate reset time
-                try:
-                    oldest = await self.redis.zrange(redis_key, 0, 0, withscores=True)
-                    reset_time = int(oldest[0][1]) + window if oldest else now + window
-                except Exception:
-                    reset_time = now + window
-                return False, {
-                    "remaining": 0,
-                    "reset": reset_time,
-                    "limit": limit,
-                    "retry_after": max(reset_time - now, 1),
-                }
-
-            return True, {"remaining": limit - current_count, "reset": now + window, "limit": limit}
-        except Exception as e:
-            self._trip_redis_cooldown(e)
-            return self._fallback_is_allowed(key, limit, window)
+        return await self.is_allowed_many(((key, limit, window),))
 
     async def get_current_usage(self, key: str, window: int) -> int:
         """Get current request count for a key."""
@@ -242,9 +324,11 @@ class RateLimiter:
         window_start = now - window
         redis_key = f"{self.prefix}{key}"
         try:
-            await self.redis.zremrangebyscore(redis_key, 0, window_start)
-            count = await self.redis.zcard(redis_key)
-            return count
+            pipe = self.redis.pipeline()
+            pipe.zremrangebyscore(redis_key, 0, window_start)
+            pipe.zcard(redis_key)
+            results = await pipe.execute()
+            return int(results[1])
         except Exception as e:
             self._trip_redis_cooldown(e, context="get_current_usage")
             return self._fallback_usage(key, window)
@@ -294,6 +378,90 @@ def resolve_rate_limit(profile: str | None, default_limit: int, default_window: 
     )
 
 
+def _supports_batch_check(limiter: Any) -> bool:
+    if isinstance(limiter, RateLimiter):
+        return True
+    batch_fn = getattr(limiter, "is_allowed_many", None)
+    return inspect.iscoroutinefunction(batch_fn)
+
+
+def rate_limits(*rules: Mapping[str, Any], exempt_when=None):
+    """
+    Multi-bucket rate limiting decorator for Quart routes.
+
+    Evaluates all configured buckets atomically in a single Redis Lua script call
+    when supported by the active limiter, falling back to sequential ``is_allowed``
+    checks for custom limiters that do not implement ``is_allowed_many``.
+    """
+
+    def decorator(f):
+        @wraps(f)
+        async def wrapped(*args, **kwargs):
+            if not appconf["rate_limit"]["enabled"]:
+                return await f(*args, **kwargs)
+
+            if exempt_when and await exempt_when(request):
+                return await f(*args, **kwargs)
+
+            buckets: list[tuple[str, int, int]] = []
+            for rule in rules:
+                rule_exempt = rule.get("exempt_when")
+                if rule_exempt and await rule_exempt(request):
+                    continue
+                eff_limit, eff_window = resolve_rate_limit(
+                    rule.get("profile"),
+                    rule.get("limit", 60),
+                    rule.get("window", 60),
+                )
+                key_func = rule.get("key_func")
+                if key_func:
+                    key = await key_func(request)
+                else:
+                    url_rule = getattr(request, "url_rule", None)
+                    route_key = url_rule.rule if url_rule is not None else request.path
+                    key = f"{get_client_ip(request)}:{route_key}"
+                buckets.append((key, eff_limit, eff_window))
+
+            if not buckets:
+                return await f(*args, **kwargs)
+
+            try:
+                limiter = get_rate_limiter()
+                if len(buckets) == 1:
+                    key, eff_limit, eff_window = buckets[0]
+                    allowed, info = await limiter.is_allowed(key, eff_limit, eff_window)
+                elif _supports_batch_check(limiter):
+                    allowed, info = await limiter.is_allowed_many(buckets)
+                else:
+                    allowed = True
+                    info = {"remaining": 0, "reset": int(time.time()), "limit": 0}
+                    for key, eff_limit, eff_window in buckets:
+                        allowed, info = await limiter.is_allowed(key, eff_limit, eff_window)
+                        if not allowed:
+                            break
+            except Exception as e:
+                print(f"[RateLimit] Unexpected error checking rate limit: {type(e).__name__}: {e}. Failing open.")
+                last_limit, last_window = buckets[-1][1], buckets[-1][2]
+                allowed = True
+                info = {"remaining": last_limit, "reset": int(time.time()) + last_window, "limit": last_limit}
+
+            from quart import g
+
+            g.rate_limit_info = info
+
+            if not allowed:
+                retry_after = info.get("retry_after", 1)
+                resp = Response(f"Rate limit exceeded. Try again in {retry_after} seconds.", status=429)
+                resp.headers["Retry-After"] = str(max(retry_after, 0))
+                return resp
+
+            return await f(*args, **kwargs)
+
+        return wrapped
+
+    return decorator
+
+
 def rate_limit(
     limit: int = 60,
     window: int = 60,
@@ -311,51 +479,15 @@ def rate_limit(
         exempt_when: Callable that returns True to exempt from rate limiting
         profile: Optional named rate limit profile in appconf["rate_limit"]["limits"]
     """
-
-    def decorator(f):
-        @wraps(f)
-        async def wrapped(*args, **kwargs):
-            if not appconf["rate_limit"]["enabled"]:
-                return await f(*args, **kwargs)
-
-            # Check exemption
-            if exempt_when and await exempt_when(request):
-                return await f(*args, **kwargs)
-
-            eff_limit, eff_window = resolve_rate_limit(profile, limit, window)
-
-            # Generate rate limit key
-            if key_func:
-                key = await key_func(request)
-            else:
-                rule = getattr(request, "url_rule", None)
-                route_key = rule.rule if rule is not None else request.path
-                key = f"{get_client_ip(request)}:{route_key}"
-
-            try:
-                limiter = get_rate_limiter()
-                allowed, info = await limiter.is_allowed(key, eff_limit, eff_window)
-            except Exception as e:
-                print(f"[RateLimit] Unexpected error checking rate limit: {type(e).__name__}: {e}. Failing open.")
-                allowed = True
-                info = {"remaining": eff_limit, "reset": int(time.time()) + eff_window, "limit": eff_limit}
-
-            # Add rate limit headers
-            from quart import g
-
-            g.rate_limit_info = info
-
-            if not allowed:
-                retry_after = info.get("retry_after", 1)
-                resp = Response(f"Rate limit exceeded. Try again in {retry_after} seconds.", status=429)
-                resp.headers["Retry-After"] = str(max(retry_after, 0))
-                return resp
-
-            return await f(*args, **kwargs)
-
-        return wrapped
-
-    return decorator
+    return rate_limits(
+        {
+            "limit": limit,
+            "window": window,
+            "key_func": key_func,
+            "exempt_when": exempt_when,
+            "profile": profile,
+        }
+    )
 
 
 async def add_rate_limit_headers(response):
