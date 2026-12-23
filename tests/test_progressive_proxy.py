@@ -525,8 +525,8 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
         redis_err = redis.exceptions.ConnectionError("Redis down during failover")
 
-        async def fake_redis_get(cache_key):
-            if cache_key == "mikuinv_BV1xx411c7xx_0_80":
+        async def fake_redis_get(cache_name):
+            if cache_name == "mikuinv_BV1xx411c7xx_0_80":
                 return primary_url.encode()
             raise redis_err
 
