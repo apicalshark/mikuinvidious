@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:12+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: uk\n"
@@ -334,10 +334,6 @@ msgstr "Мова"
 msgid "Preferences"
 msgstr "Налаштування"
 
-#: templates/themes/modern/base.html:223
-msgid "Search for something?"
-msgstr "Щось шукаєте?"
-
 #: templates/themes/modern/base.html:379
 msgid "Original source code"
 msgstr "Оригінальний сирцевий код"
@@ -517,7 +513,7 @@ msgstr "Дивитися на Bilibili"
 msgid "Audio mode"
 msgstr "Аудіорежим"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -612,47 +608,47 @@ msgstr "Автори"
 msgid "Sort by:"
 msgstr "Сортувати за:"
 
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 #: templates/themes/modern/search_article.html:31
 msgid "Comprehensive"
 msgstr "Загальне"
 
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 #: templates/themes/modern/search_article.html:31
 msgid "Most clicks"
 msgstr "За кліками"
 
 #: templates/themes/modern/components/meta_part.html:23
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 #: templates/themes/modern/search_article.html:31
 msgid "Newest"
 msgstr "Найновіші"
 
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 msgid "Most danmaku"
 msgstr "За данмаку"
 
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 msgid "Most favorites"
 msgstr "За вподобаннями"
 
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 #: templates/themes/modern/search_article.html:31
 msgid "Most comments"
 msgstr "За коментарями"
 
-#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:54 templates/themes/modern/space.html:77
 msgid "No results found"
 msgstr "Нічого не знайдено"
 
-#: templates/themes/modern/search.html:49
+#: templates/themes/modern/search.html:55
 #: templates/themes/modern/search_article.html:45
 #: templates/themes/modern/search_user.html:45
 msgid "Try another keyword?"
 msgstr "Спробувати інше ключове слово?"
 
 #: templates/themes/modern/components/m3_components.html:205
-#: templates/themes/modern/search.html:59
+#: templates/themes/modern/search.html:65
 msgid "watching"
 msgstr "дивляться"
 
@@ -698,6 +694,7 @@ msgstr "Наразі немає чого показати — не вдалос�
 msgid "This user has no videos yet."
 msgstr "У цього користувача поки немає відео."
 
+#: templates/themes/modern/search.html:34
 #: templates/themes/modern/video.html:175
 msgid "Online"
 msgstr "Онлайн"
@@ -1740,7 +1737,7 @@ msgstr "Заблокованих ключових слів ще немає."
 msgid "Export JSON"
 msgstr "Експортувати JSON"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -2011,76 +2008,76 @@ msgstr "Запис призупинено"
 msgid "Remove"
 msgstr "Видалити"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "Недійсний файл JSON."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "У файлі JSON не знайдено підписок."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "Вибраний файл порожній."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "Підписано"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "Немає підписок для експорту."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "Підписки JSON експортовано."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "Файл імпорту завеликий (макс. 5 МБ)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "У файлі не знайдено дійсних підписок на авторів Bilibili."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "Імпортовано %(added)s нових авторів (усього %(total)s)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "Не вдалося прочитати файл імпорту."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "1 автор"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s авторів"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 автора тимчасово обмежено Bilibili; показано кешовані відео (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s авторів тимчасово обмежено Bilibili; показано кешовані відео (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "Усі автори"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "Відписатися"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "Для вибраного автора немає нещодавніх завантажень."
 
@@ -2137,6 +2134,7 @@ msgid "Browser storage is unavailable"
 msgstr "Сховище браузера недоступне"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "Завантажити ще"
 
@@ -2287,6 +2285,14 @@ msgstr "Переміщено вниз у черзі"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "Чергу очищено"
+
+#: templates/themes/modern/base.html:223
+msgid "Search or paste a Bilibili / b23.tv link..."
+msgstr "Пошук або вставте посилання Bilibili / b23.tv..."
+
+#: templates/themes/modern/search.html:34
+msgid "Newest live"
+msgstr "Найновіші трансляції"
 
 #~ msgid "No articles yet"
 #~ msgstr "Статей поки немає"
@@ -2440,3 +2446,6 @@ msgstr "Чергу очищено"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s дн. тому"
+
+#~ msgid "Search for something?"
+#~ msgstr "Щось шукаєте?"

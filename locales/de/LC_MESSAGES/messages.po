@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:12+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: de\n"
@@ -334,10 +334,6 @@ msgstr "Sprache"
 msgid "Preferences"
 msgstr "Einstellungen"
 
-#: templates/themes/modern/base.html:223
-msgid "Search for something?"
-msgstr "Nach etwas suchen?"
-
 #: templates/themes/modern/base.html:379
 msgid "Original source code"
 msgstr "Originaler Quellcode"
@@ -517,7 +513,7 @@ msgstr "Auf Bilibili ansehen"
 msgid "Audio mode"
 msgstr "Audiomodus"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -612,47 +608,47 @@ msgstr "Ersteller"
 msgid "Sort by:"
 msgstr "Sortieren nach:"
 
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 #: templates/themes/modern/search_article.html:31
 msgid "Comprehensive"
 msgstr "Umfassend"
 
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 #: templates/themes/modern/search_article.html:31
 msgid "Most clicks"
 msgstr "Meiste Klicks"
 
 #: templates/themes/modern/components/meta_part.html:23
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 #: templates/themes/modern/search_article.html:31
 msgid "Newest"
 msgstr "Neueste"
 
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 msgid "Most danmaku"
 msgstr "Meiste Danmaku"
 
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 msgid "Most favorites"
 msgstr "Meiste Favoriten"
 
-#: templates/themes/modern/search.html:33
+#: templates/themes/modern/search.html:37
 #: templates/themes/modern/search_article.html:31
 msgid "Most comments"
 msgstr "Meiste Kommentare"
 
-#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:54 templates/themes/modern/space.html:77
 msgid "No results found"
 msgstr "Keine Ergebnisse gefunden"
 
-#: templates/themes/modern/search.html:49
+#: templates/themes/modern/search.html:55
 #: templates/themes/modern/search_article.html:45
 #: templates/themes/modern/search_user.html:45
 msgid "Try another keyword?"
 msgstr "Anderen Suchbegriff versuchen?"
 
 #: templates/themes/modern/components/m3_components.html:205
-#: templates/themes/modern/search.html:59
+#: templates/themes/modern/search.html:65
 msgid "watching"
 msgstr "Zuschauer"
 
@@ -698,6 +694,7 @@ msgstr "Derzeit gibt es nichts anzuzeigen — Laden fehlgeschlagen, siehe Hinwei
 msgid "This user has no videos yet."
 msgstr "Dieser Benutzer hat noch keine Videos."
 
+#: templates/themes/modern/search.html:34
 #: templates/themes/modern/video.html:175
 msgid "Online"
 msgstr "Online"
@@ -1739,7 +1736,7 @@ msgstr "Noch keine gesperrten Schlüsselwörter."
 msgid "Export JSON"
 msgstr "JSON exportieren"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -2010,76 +2007,76 @@ msgstr "Aufzeichnung pausiert"
 msgid "Remove"
 msgstr "Entfernen"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "Ungültige JSON-Datei."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "Keine Abonnements in der JSON-Datei gefunden."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "Die ausgewählte Datei ist leer."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "Abonniert"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "Keine Abonnements zum Exportieren vorhanden."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "JSON-Abonnements exportiert."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "Die Importdatei ist zu groß (max. 5 MB)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "Keine gültigen Bilibili-Creator-Abonnements in der Datei gefunden."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "%(added)s neue Creator importiert (%(total)s insgesamt)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "Importdatei konnte nicht gelesen werden."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "1 Creator"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s Creator"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "Alle Creator"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "Abo beenden"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "Keine aktuellen Uploads für den ausgewählten Creator verfügbar."
 
@@ -2136,6 +2133,7 @@ msgid "Browser storage is unavailable"
 msgstr "Browser-Speicher ist nicht verfügbar"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "Mehr laden"
 
@@ -2286,6 +2284,14 @@ msgstr "In der Warteschlange nach unten verschoben"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "Warteschlange geleert"
+
+#: templates/themes/modern/base.html:223
+msgid "Search or paste a Bilibili / b23.tv link..."
+msgstr "Suchen oder Bilibili-/b23.tv-Link einfügen..."
+
+#: templates/themes/modern/search.html:34
+msgid "Newest live"
+msgstr "Neueste Streams"
 
 #~ msgid "No articles yet"
 #~ msgstr "Noch keine Artikel"
@@ -2439,3 +2445,6 @@ msgstr "Warteschlange geleert"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "vor %(n)s T."
+
+#~ msgid "Search for something?"
+#~ msgstr "Nach etwas suchen?"
