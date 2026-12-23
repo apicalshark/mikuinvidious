@@ -50,6 +50,23 @@ class TestM3Video(unittest.TestCase):
     def test_video_template_uses_m3_surface_container(self):
         html = VIDEO_HTML.read_text(encoding="utf-8")
         self.assertIn("bg-surface-container-low", html)
+        self.assertNotIn("bg-surface dark:bg-background", html)
+        self.assertRegex(
+            html,
+            r'id="video-stage"[^>]*>\s*<div class="-mx-4 md:mx-0 bg-surface-container-low text-on-surface md:rounded-3xl rounded-none',
+        )
+        self.assertRegex(
+            html,
+            r'<!-- Video Metadata Card -->\s*<div class="bg-surface-container-low text-on-surface rounded-3xl overflow-hidden shadow-xs">',
+        )
+        self.assertRegex(
+            html,
+            r'data-live-chat-home\s+class="bg-surface-container-low\b',
+        )
+        self.assertRegex(
+            html,
+            r'data-playlist-home\s+class="bg-surface-container-low\b',
+        )
 
     def test_video_template_proxies_og_and_twitter_image_meta_tags(self):
         self.env.filters["pic"] = lambda s: f"/proxy/pic/signed/{s.removeprefix('https://')}"

@@ -853,11 +853,17 @@ function positionPopover(popover, trigger) {
   });
 }
 
+const useAnchorFallback =
+  typeof CSS === "undefined" ||
+  typeof CSS.supports !== "function" ||
+  !CSS.supports("anchor-name", "--lang-btn");
+
 document.querySelectorAll("[popover]").forEach((popover) => {
   const id = popover.id;
   if (!id) return;
 
   const updatePos = () => {
+    if (!useAnchorFallback) return;
     const triggers = document.querySelectorAll(`[popovertarget="${id}"]`);
     let trigger = null;
     for (const t of triggers) {
@@ -879,15 +885,17 @@ document.querySelectorAll("[popover]").forEach((popover) => {
     if (trigger) positionPopover(popover, trigger);
   };
 
-  popover.addEventListener("beforetoggle", (e) => {
-    if (e.newState === "open") updatePos();
-  });
+  if (useAnchorFallback) {
+    popover.addEventListener("beforetoggle", (e) => {
+      if (e.newState === "open") updatePos();
+    });
+  }
   popover.addEventListener("toggle", (e) => {
     const isOpen = e.newState === "open";
     document.querySelectorAll(`[popovertarget="${id}"]`).forEach((t) => {
       t.setAttribute("aria-expanded", isOpen ? "true" : "false");
     });
-    if (isOpen) updatePos();
+    if (isOpen && useAnchorFallback) updatePos();
   });
 });
 
