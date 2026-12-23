@@ -3,6 +3,7 @@
 
 import asyncio
 import time
+from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlparse
 
 import pydantic_core
@@ -542,7 +543,30 @@ _DASH_MEM_MAX = 64
 # call per fragment. Fragments keep working from the memory copy meanwhile.
 _DASH_REDIS_COOLDOWN = 30.0
 
-_dash_mem: dict[str, tuple[float, dict]] = {}
+
+@dataclass(slots=True)
+class _CompiledDashEntry:
+    stored_at: float
+    data: dict
+    min_expiry: int | None
+    tracks_by_exact: dict[tuple[str, str, str], dict]
+    tracks_by_id: dict[tuple[str, str], dict]
+    candidate_plans: dict[tuple[str, str, str], object] = field(default_factory=dict)
+
+    def is_stale(self, skew: int = 60) -> bool:
+        return self.min_expiry is not None and time.time() + skew > self.min_expiry
+
+    def lookup_track(self, media_type: str, qn: int, cid: int) -> dict | None:
+        if media_type in ("video", "audio"):
+            qn_str = str(qn)
+            exact = self.tracks_by_exact.get((media_type, qn_str, str(cid)))
+            if exact is not None:
+                return exact
+            return self.tracks_by_id.get((media_type, qn_str))
+        return _lookup_track(self.data, media_type, qn, cid)
+
+
+_dash_mem: dict[str, _CompiledDashEntry] = {}
 _dash_redis_until = 0.0
 
 _DASH_PGC_CTX_MEM_TTL = float(DASH_PGC_CTX_TTL)
@@ -658,22 +682,74 @@ async def cache_dash_data(vid, idx, data: dict | None) -> bool:
     return True
 
 
-def _dash_mem_get(key: str) -> dict | None:
-    """Return the process-memory payload for *key* when still fresh."""
-    hit = _dash_mem.get(key)
-    if hit is None:
+def _compile_dash_entry(data: dict) -> _CompiledDashEntry:
+    dash = data.get("dash") if isinstance(data, dict) else None
+    if not isinstance(dash, dict):
+        dash = {}
+    tracks_by_exact: dict[tuple[str, str, str], dict] = {}
+    tracks_by_id: dict[tuple[str, str], dict] = {}
+    best_expiry: int | None = None
+
+    for media_type in ("video", "audio"):
+        for track in _normalize_track_urls(dash.get(media_type)):
+            ts = _playurl_url_expiry(track.get("base_url") or track.get("baseUrl"))
+            if ts is not None and (best_expiry is None or ts < best_expiry):
+                best_expiry = ts
+            qn_str = str(track.get("id"))
+            tracks_by_exact.setdefault((media_type, qn_str, str(track.get("codecid", 0))), track)
+            tracks_by_id.setdefault((media_type, qn_str), track)
+
+    for extra_key in ("dolby", "flac"):
+        extra = dash.get(extra_key)
+        if not isinstance(extra, dict):
+            continue
+        for track in _normalize_track_urls(extra.get("audio")):
+            qn_str = str(track.get("id"))
+            tracks_by_exact.setdefault(("audio", qn_str, str(track.get("codecid", 0))), track)
+            tracks_by_id.setdefault(("audio", qn_str), track)
+
+    return _CompiledDashEntry(
+        stored_at=time.monotonic(),
+        data=data,
+        min_expiry=best_expiry,
+        tracks_by_exact=tracks_by_exact,
+        tracks_by_id=tracks_by_id,
+    )
+
+
+def _dash_mem_get_entry(key: str) -> _CompiledDashEntry | None:
+    entry = _dash_mem.get(key)
+    if entry is None:
         return None
-    if time.monotonic() - hit[0] >= _DASH_MEM_TTL:
+    if time.monotonic() - entry.stored_at >= _DASH_MEM_TTL:
         _dash_mem.pop(key, None)
         return None
-    return hit[1]
+    return entry
 
 
-def _dash_mem_put(key: str, data: dict) -> None:
-    _dash_mem[key] = (time.monotonic(), data)
+def _dash_mem_get_entry_for_data(key: str, data: dict | None) -> _CompiledDashEntry | None:
+    if data is None:
+        return None
+    entry = _dash_mem_get_entry(key)
+    if entry is not None and entry.data is data:
+        return entry
+    return None
+
+
+def _dash_mem_get(key: str) -> dict | None:
+    """Return the process-memory payload for *key* when still fresh."""
+    entry = _dash_mem_get_entry(key)
+    return entry.data if entry is not None else None
+
+
+def _dash_mem_put(key: str, data: dict, *, entry: _CompiledDashEntry | None = None) -> _CompiledDashEntry:
+    compiled = _compile_dash_entry(data) if entry is None else entry
+    compiled.stored_at = time.monotonic()
+    _dash_mem[key] = compiled
     while len(_dash_mem) > _DASH_MEM_MAX:
-        oldest = min(_dash_mem, key=lambda k: _dash_mem[k][0])
+        oldest = min(_dash_mem, key=lambda k: _dash_mem[k].stored_at)
         _dash_mem.pop(oldest, None)
+    return compiled
 
 
 async def _dash_redis_get(key: str):
@@ -740,12 +816,12 @@ async def _load_dash_data(vid, idx, *, ep_id=None, cid=None, include_non_dash: b
     dropped and re-fetched instead of serving known-dead URLs.
     """
     key = _dash_cache_key(vid, idx)
-    mem = _dash_mem_get(key)
-    if mem is not None:
-        if not _dash_data_urls_stale(mem):
+    entry = _dash_mem_get_entry(key)
+    if entry is not None:
+        if not entry.is_stale(_DASH_EXPIRY_SKEW):
             if ep_id is not None or cid is not None:
                 await _resolve_dash_pgc_context(vid, idx, ep_id=ep_id, cid=cid)
-            return mem
+            return entry.data
         print(f"[DashProxy] in-memory playurl for {vid}:{idx} expired, refetching")
         _dash_mem.pop(key, None)
 
@@ -753,14 +829,15 @@ async def _load_dash_data(vid, idx, *, ep_id=None, cid=None, include_non_dash: b
     if cached:
         data = safe_json_loads(cached)
         if isinstance(data, dict) and data.get("dash"):
-            if _dash_data_urls_stale(data):
+            compiled = _compile_dash_entry(data)
+            if compiled.is_stale(_DASH_EXPIRY_SKEW):
                 print(f"[DashProxy] cached playurl for {vid}:{idx} expired, refetching")
                 try:
                     await appredis.delete(key)
                 except Exception:
                     pass
             else:
-                _dash_mem_put(key, data)
+                _dash_mem_put(key, data, entry=compiled)
                 if ep_id is not None or cid is not None:
                     await _resolve_dash_pgc_context(vid, idx, ep_id=ep_id, cid=cid)
                 return data
