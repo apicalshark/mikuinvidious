@@ -6,7 +6,7 @@ import socket
 import threading
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import miku.core.dns_cache as dns_cache
@@ -1445,3 +1445,39 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(err)
         self.assertEqual(err.status_code, 403)
         self.assertEqual(attempted, [redir_bak])
+
+    async def test_hls_pool_and_proxy_live_hls_close_conn_on_cancel(self):
+        import miku.media.proxy as proxy
+
+        # 1. _hls_handshake_with_pool closes pooled conn on CancelledError
+        pooled_conn = MagicMock()
+        pooled_conn.next_request = AsyncMock(side_effect=asyncio.CancelledError())
+        pooled_conn.close = AsyncMock()
+        with patch.object(proxy.hls_keepalive_pool, "take", AsyncMock(return_value=pooled_conn)):
+            with self.assertRaises(asyncio.CancelledError):
+                await proxy._hls_handshake_with_pool(
+                    "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg.m4s",
+                    {},
+                    None,
+                    "test",
+                    use_pool=True,
+                )
+        pooled_conn.close.assert_awaited_once()
+
+        # 2. proxy_live_hls closes unhanded conn and releases slot on CancelledError
+        seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg.m4s"
+        signed = sign_live_hls_url(seg_url)
+        conn = FakeCdnConnection(chunks=[b"data"])
+        rh = SimpleNamespace(status_code=200, headers={"content-type": "video/mp4"})
+        with (
+            patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, "host", ["93.184.216.34"]))),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_connect_hls_with_failover", AsyncMock(return_value=(conn, rh, seg_url, None))),
+            patch.object(proxy, "_is_hls_playlist_response", side_effect=asyncio.CancelledError()),
+        ):
+            async with app.test_request_context(signed, headers={"X-Real-IP": "10.2.0.10"}):
+                with self.assertRaises(asyncio.CancelledError):
+                    await proxy.proxy_live_hls()
+
+        self.assertTrue(conn.closed)
+        self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})

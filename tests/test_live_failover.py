@@ -964,6 +964,41 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data2, b"OK")
         self.assertEqual(tried_urls, [bak_80, good_mirror_80])
 
+    async def test_backup_url_helpers_fall_back_to_synthesized_mirrors_on_redis_error(self):
+        import miku.media.proxy as proxy
+        import redis.exceptions
+        from miku.media.stream import CdnResponse
+
+        primary_vod = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/video.mp4?e=1"
+        tried_mirrors = []
+
+        async def fake_handshake(target_url, headers, proxy_url, label="", *, establish=False):
+            tried_mirrors.append(target_url)
+            rh = CdnResponse()
+            rh.status_code = 200
+            rh.headers = {"content-type": "video/mp4"}
+            return FakeCdnConnection(chunks=[b"OK"]), rh
+
+        with (
+            patch.object(proxy.appredis, "get", AsyncMock(side_effect=redis.exceptions.ConnectionError("redis down"))),
+            patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, "host", ["93.184.216.34"]))),
+            patch.object(proxy, "_progressive_handshake_with_pool", side_effect=fake_handshake),
+        ):
+            conn, rh, used_url = await proxy._try_backup_url("BV1xx411c7mD", 0, 80, {}, None, primary_url=primary_vod)
+
+        self.assertIsNotNone(conn)
+        self.assertEqual(rh.status_code, 200)
+        self.assertEqual(len(tried_mirrors), 1)
+        self.assertEqual(used_url, tried_mirrors[0])
+        self.assertNotEqual(used_url, primary_vod)
+
+        primary_live = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/100/index.m3u8?t=1"
+        with patch.object(proxy.appredis, "get", AsyncMock(side_effect=redis.exceptions.ConnectionError("redis down"))):
+            candidates = await proxy._load_live_backup_urls("miku_live_hls_100_10000_bak", primary_live)
+
+        self.assertTrue(candidates)
+        self.assertNotIn(primary_live, candidates)
+
 
 if __name__ == "__main__":
     unittest.main()

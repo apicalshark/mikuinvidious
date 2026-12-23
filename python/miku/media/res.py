@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import math
 import re
 
 import pydantic_core
@@ -289,11 +290,14 @@ def bcc_to_vtt(bcc: dict) -> str:
         try:
             start = float(cue.get("from", 0))
             end = float(cue.get("to", 0))
+            if not (math.isfinite(start) and math.isfinite(end)):
+                continue
+            ts_line = f"{_vtt_ts(start)} --> {_vtt_ts(end)}"
             text = (cue.get("content") or "").replace("\r", "")
-        except TypeError, ValueError, AttributeError:
+        except TypeError, ValueError, AttributeError, OverflowError:
             continue
         lines.append(str(i + 1))
-        lines.append(f"{_vtt_ts(start)} --> {_vtt_ts(end)}")
+        lines.append(ts_line)
         lines.append(text)
         lines.append("")
     return "\n".join(lines)
@@ -577,7 +581,10 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
             if resp.status_code != 200:
                 return 502, ""
             vtt = bcc_to_vtt(pydantic_core.from_json(resp.content))
-            await appredis.setex(vtt_key, 86400, vtt)
+            try:
+                await appredis.setex(vtt_key, 86400, vtt)
+            except Exception as e:
+                print(f"Subtitle VTT cache write error for {vid}:{idx}:{lan}: {e}")
             return 200, vtt
         except Exception as e:
             print(f"Subtitle VTT error for {vid}:{idx}:{lan}: {e}")

@@ -131,14 +131,17 @@ async def bangumi_home():
                 await shared.cache_set(cache_key, {"payload": loaded}, cache_ttl)
             if not isinstance(loaded, dict):
                 return {"list": [], "has_next": 0}, False
+            if not isinstance(loaded.get("list"), list):
+                loaded = {**loaded, "list": []}
             return loaded, False
 
         res, cache_hit = await _bangumi_sf.do(cache_key, _load_bangumi_index)
 
+    bangumi_list = res.get("list") if isinstance(res, dict) else None
     html = await shared.render_template_with_theme(
         "bangumi_index.html",
-        bangumi_list=res.get("list", []),
-        has_next=res.get("has_next", 0),
+        bangumi_list=bangumi_list if isinstance(bangumi_list, list) else [],
+        has_next=res.get("has_next", 0) if isinstance(res, dict) else 0,
         filter_meta=current_params.get("filters", []),
         order_meta=order_meta,
         current_filters={k: str(v) for k, v in filters.items()},
@@ -199,21 +202,32 @@ async def bangumi_view(ssid):
             if not meta_data:
                 raise Exception("Bilibili returned no valid bangumi metadata")
 
-            loaded_meta = meta_data.get("media", {})
+            raw_media = meta_data.get("media") if isinstance(meta_data, dict) else None
+            loaded_meta = raw_media if isinstance(raw_media, dict) else {}
             raw_eps = []
 
             try:
                 eps_data = await b.get_episode_list()
-                if eps_data:
-                    raw_eps = eps_data.get("main_section", {}).get("episodes", [])
+                if isinstance(eps_data, dict):
+                    main_section = eps_data.get("main_section")
+                    main_eps = main_section.get("episodes") if isinstance(main_section, dict) else None
+                    if isinstance(main_eps, list):
+                        raw_eps = list(main_eps)
                     if not raw_eps:
-                        for section in eps_data.get("section", []):
-                            raw_eps.extend(section.get("episodes", []))
+                        sections = eps_data.get("section")
+                        if isinstance(sections, list):
+                            for section in sections:
+                                if not isinstance(section, dict):
+                                    continue
+                                sec_eps = section.get("episodes")
+                                if isinstance(sec_eps, list):
+                                    raw_eps.extend(sec_eps)
             except Exception as e_eps:
                 print(f"[Bangumi] Warning: Could not fetch episodes for ssid {ssid}: {e_eps}")
 
             if not raw_eps and loaded_meta:
-                raw_eps = loaded_meta.get("episodes", [])
+                meta_eps = loaded_meta.get("episodes")
+                raw_eps = list(meta_eps) if isinstance(meta_eps, list) else []
 
             if not raw_eps and not loaded_meta:
                 raise Exception(
@@ -222,6 +236,8 @@ async def bangumi_view(ssid):
 
             loaded_eps = []
             for ep_item in raw_eps:
+                if not isinstance(ep_item, dict):
+                    continue
                 loaded_eps.append(
                     {
                         "title": ep_item.get("title"),

@@ -5,10 +5,10 @@
 
 import asyncio
 import html as html_lib
+import json
 import re
 from urllib.parse import urlparse
 
-import pydantic_core
 from bs4 import BeautifulSoup
 
 from miku.core.url_signing import sign_pic_target
@@ -144,13 +144,20 @@ def merge_opus_modules_info(arinfo, modules):
                     arinfo["copyright"] = {"left_text": left_text, "right_text": right_text}
 
         elif m_type == "MODULE_TYPE_STAT" or module.get("module_stat"):
-            stat = module.get("module_stat") or {}
-            arinfo["stats"]["like"] = stat.get("like", {}).get("count", arinfo["stats"]["like"])
-            arinfo["stats"]["coin"] = stat.get("coin", {}).get("count", arinfo["stats"]["coin"])
-            arinfo["stats"]["favorite"] = stat.get("favorite", {}).get("count", arinfo["stats"]["favorite"])
-            arinfo["stats"]["share"] = stat.get("forward", {}).get("count", arinfo["stats"]["share"])
-            if "view" in stat:
-                arinfo["stats"]["view"] = stat.get("view", {}).get("count", arinfo["stats"]["view"])
+            raw_stat = module.get("module_stat")
+            stat = raw_stat if isinstance(raw_stat, dict) else {}
+            for src_key, dst_key in (
+                ("like", "like"),
+                ("coin", "coin"),
+                ("favorite", "favorite"),
+                ("forward", "share"),
+            ):
+                entry = stat.get(src_key)
+                if isinstance(entry, dict):
+                    arinfo["stats"][dst_key] = entry.get("count", arinfo["stats"][dst_key])
+            view_entry = stat.get("view")
+            if isinstance(view_entry, dict):
+                arinfo["stats"]["view"] = view_entry.get("count", arinfo["stats"]["view"])
 
 
 def merge_article_viewinfo(arinfo, api_info):
@@ -218,13 +225,31 @@ def opus_detail_to_arinfo(detail):
     return arinfo
 
 
+_INITIAL_STATE_ASSIGN_RE = re.compile(r"window\.__INITIAL_STATE__\s*=\s*")
+
+
+def _extract_initial_state(article_text):
+    if not isinstance(article_text, str):
+        return None
+    match = _INITIAL_STATE_ASSIGN_RE.search(article_text)
+    if not match:
+        return None
+    start = match.end()
+    if start >= len(article_text) or article_text[start] != "{":
+        return None
+    try:
+        state, _ = json.JSONDecoder().raw_decode(article_text, start)
+    except ValueError:
+        return None
+    return state if isinstance(state, dict) else None
+
+
 def get_article_info(article_text, cid):
     """Extract article info from INITIAL_STATE in HTML."""
-    pattern = re.compile(r"window\.__INITIAL_STATE__\s*=\s*({.*?});", re.DOTALL)
-    match = pattern.search(article_text)
-    if match:
-        state = pydantic_core.from_json(match.group(1))
-        return opus_detail_to_arinfo(state.get("detail", {}))
+    state = _extract_initial_state(article_text)
+    if state is not None:
+        detail = state.get("detail")
+        return opus_detail_to_arinfo(detail if isinstance(detail, dict) else {})
     return opus_detail_to_arinfo({})
 
 
@@ -238,13 +263,21 @@ def opus_modules_to_html(modules):
         if not isinstance(module, dict):
             continue
         if module.get("module_type") == "MODULE_TYPE_CONTENT" or module.get("module_content"):
-            paragraphs = (module.get("module_content") or {}).get("paragraphs", [])
+            module_content = module.get("module_content")
+            raw_paragraphs = module_content.get("paragraphs") if isinstance(module_content, dict) else None
+            paragraphs = raw_paragraphs if isinstance(raw_paragraphs, list) else []
             for p in paragraphs:
+                if not isinstance(p, dict):
+                    continue
                 p_type = p.get("para_type")
                 if p_type == 1:
-                    text_nodes = (p.get("text") or {}).get("nodes", [])
+                    text_obj = p.get("text")
+                    raw_nodes = text_obj.get("nodes") if isinstance(text_obj, dict) else None
+                    text_nodes = raw_nodes if isinstance(raw_nodes, list) else []
                     p_content = ""
                     for node in text_nodes:
+                        if not isinstance(node, dict):
+                            continue
                         text_html = ""
                         url = None
                         is_bold = False
@@ -320,8 +353,12 @@ def opus_modules_to_html(modules):
                     else:
                         content_html += f"<p{align_style}><br></p>"
                 elif p_type == 2:
-                    pics = (p.get("pic") or {}).get("pics", [])
+                    pic_obj = p.get("pic")
+                    raw_pics = pic_obj.get("pics") if isinstance(pic_obj, dict) else None
+                    pics = raw_pics if isinstance(raw_pics, list) else []
                     for pic in pics:
+                        if not isinstance(pic, dict):
+                            continue
                         proxied_url = _proxied_pic_url(pic.get("url"))
                         if proxied_url:
                             w = _to_int(pic.get("width"))
@@ -351,21 +388,20 @@ def article_to_html(article_text):
     article_body = article_soup.find("div", id="read-article-holder")
 
     if not article_body:
-        pattern = re.compile(r"window\.__INITIAL_STATE__\s*=\s*({.*?});", re.DOTALL)
-        match = pattern.search(article_text)
-        if match:
+        state = _extract_initial_state(article_text)
+        if state is not None:
             try:
-                state = pydantic_core.from_json(match.group(1))
-                detail = state.get("detail", {})
-                modules = detail.get("modules", [])
-                if not modules and "item" in detail:
-                    modules = detail["item"].get("modules", [])
-                rendered = opus_modules_to_html(modules)
-                if rendered:
-                    return rendered
+                detail = state.get("detail")
+                if isinstance(detail, dict):
+                    modules = detail.get("modules")
+                    if not isinstance(modules, list) or not modules:
+                        item = detail.get("item")
+                        modules = item.get("modules") if isinstance(item, dict) else []
+                    rendered = opus_modules_to_html(modules if isinstance(modules, list) else [])
+                    if rendered:
+                        return rendered
             except Exception as e:
                 print(f"Error parsing opus INITIAL_STATE: {e}")
-                pass
         return "<p>Failed to parse article content.</p>"
 
     article_body.attrs = {}

@@ -8,6 +8,7 @@ const AUTOPLAY_STORAGE_KEY = "miku_player_autoplay";
 const STREAMING_SCRIPT_PATHS = {
   dash: "/static/vjs/dash.min.js",
   hls: "/static/vjs/hls.min.js",
+  mpegts: "/static/vjs/mpegts.js",
 };
 const _streamingScriptPromises = new Map();
 
@@ -32,6 +33,7 @@ function getStreamingScriptUrl(kind) {
 function isStreamingLibraryLoaded(kind) {
   if (kind === "dash") return typeof dashjs !== "undefined";
   if (kind === "hls") return typeof Hls !== "undefined";
+  if (kind === "mpegts") return typeof mpegts !== "undefined";
   return false;
 }
 
@@ -1054,7 +1056,7 @@ class VodStreamManager {
   }
 
   init() {
-    if (!mpegts.isSupported() || this.destroyed) return;
+    if (typeof mpegts === "undefined" || !mpegts.isSupported() || this.destroyed) return;
 
     console.log("[VodManager] Initializing VOD:", this.url);
     const absoluteUrl = new URL(this.url, window.location.href).href;
@@ -2974,31 +2976,100 @@ async function initMikuPlayer() {
             manager.fallbackToNative();
           });
       }
-    } else if (
-      currentSrc.includes(".flv") &&
-      typeof mpegts !== "undefined" &&
-      mpegts.isSupported()
-    ) {
-      // Already on FLV
-      window.vodManager = new VodStreamManager(video, currentSrc);
-      window.vodManager.init();
-      scheduleInitialSeek(video, initialStartTime);
+    } else if (currentSrc.includes(".flv")) {
+      const manager = new VodStreamManager(video, currentSrc);
+      window.vodManager = manager;
+      if (typeof mpegts !== "undefined") {
+        if (mpegts.isSupported()) {
+          manager.init();
+          scheduleInitialSeek(video, initialStartTime);
+        } else {
+          window.vodManager = null;
+        }
+      } else {
+        loadStreamingScript("mpegts")
+          .then(() => {
+            if (
+              manager.destroyed ||
+              window._mikuBfcacheHidden ||
+              window.vodManager !== manager ||
+              initGen !== window._mikuPlayerBootstrapGen
+            ) {
+              return;
+            }
+            if (typeof mpegts === "undefined" || !mpegts.isSupported()) {
+              window.vodManager = null;
+              return;
+            }
+            manager.init();
+            scheduleInitialSeek(video, initialStartTime);
+          })
+          .catch((err) => {
+            console.error("[VodManager] Failed to load mpegts.js:", err);
+            if (window.vodManager === manager) {
+              window.vodManager = null;
+            }
+          });
+      }
     } else if (
       !savedProgressiveSrc &&
       flvSrc &&
-      typeof mpegts !== "undefined" &&
-      mpegts.isSupported() &&
-      !video._flvFallbackTried
+      !video._flvFallbackTried &&
+      (typeof mpegts === "undefined" || mpegts.isSupported())
     ) {
-      // MP4 is the current src but FLV is available — prefer it to avoid
-      // Firefox's H.264 ConvertSampleToAVCC decode errors on Bilibili streams
       video._flvFallbackTried = true;
       const flvUrl = `/proxy/video/${window.current_vid}_${window.idx}_${flvSrc.quality}.flv`;
-      console.log("[Player] Preferring FLV over MP4 to avoid H264 decode issues:", flvUrl);
-      video.src = flvUrl;
-      window.vodManager = new VodStreamManager(video, flvUrl);
-      window.vodManager.init();
-      scheduleInitialSeek(video, initialStartTime);
+      const manager = new VodStreamManager(video, flvUrl);
+      window.vodManager = manager;
+      const playNativeFallback = () => {
+        scheduleInitialSeek(video, initialStartTime);
+        video.play().catch((error) => {
+          if (error.name === "NotAllowedError") {
+            showAutoplayOverlay(video);
+          }
+        });
+      };
+      if (typeof mpegts !== "undefined") {
+        console.log("[Player] Preferring FLV over MP4 to avoid H264 decode issues:", flvUrl);
+        video.src = flvUrl;
+        manager.init();
+        scheduleInitialSeek(video, initialStartTime);
+      } else {
+        loadStreamingScript("mpegts")
+          .then(() => {
+            if (
+              manager.destroyed ||
+              window._mikuBfcacheHidden ||
+              window.vodManager !== manager ||
+              initGen !== window._mikuPlayerBootstrapGen
+            ) {
+              return;
+            }
+            if (typeof mpegts === "undefined" || !mpegts.isSupported()) {
+              window.vodManager = null;
+              playNativeFallback();
+              return;
+            }
+            console.log("[Player] Preferring FLV over MP4 to avoid H264 decode issues:", flvUrl);
+            video.src = flvUrl;
+            manager.init();
+            scheduleInitialSeek(video, initialStartTime);
+          })
+          .catch((err) => {
+            console.error("[VodManager] Failed to load mpegts.js:", err);
+            if (window.vodManager === manager) {
+              window.vodManager = null;
+            }
+            if (
+              manager.destroyed ||
+              window._mikuBfcacheHidden ||
+              initGen !== window._mikuPlayerBootstrapGen
+            ) {
+              return;
+            }
+            playNativeFallback();
+          });
+      }
     } else {
       scheduleInitialSeek(video, initialStartTime);
       video.play().catch((error) => {
@@ -3674,8 +3745,33 @@ function setupVodQuality(video, list, label) {
       }
       video.src = newUrl;
       if (ext === ".flv") {
-        window.vodManager = new VodStreamManager(video, newUrl);
-        window.vodManager.init();
+        const manager = new VodStreamManager(video, newUrl);
+        window.vodManager = manager;
+        if (typeof mpegts !== "undefined") {
+          if (mpegts.isSupported()) {
+            manager.init();
+          } else {
+            window.vodManager = null;
+          }
+        } else {
+          loadStreamingScript("mpegts")
+            .then(() => {
+              if (manager.destroyed || window._mikuBfcacheHidden || window.vodManager !== manager) {
+                return;
+              }
+              if (typeof mpegts === "undefined" || !mpegts.isSupported()) {
+                window.vodManager = null;
+                return;
+              }
+              manager.init();
+            })
+            .catch((err) => {
+              console.error("[VodManager] Failed to load mpegts.js:", err);
+              if (window.vodManager === manager) {
+                window.vodManager = null;
+              }
+            });
+        }
       }
       const onLoaded = () => {
         video.currentTime = time;

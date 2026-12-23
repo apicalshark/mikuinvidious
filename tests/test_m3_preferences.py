@@ -283,3 +283,100 @@ vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), context);
 }});
 """
         assert_node_script(self, script)
+
+    def test_init_preferences_binds_ui_listeners_when_local_storage_quota_exceeded(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+
+function makeElement(id) {{
+  const listeners = new Map();
+  const attrs = new Map();
+  const classes = new Set();
+  return {{
+    id,
+    innerText: "",
+    textContent: "",
+    value: "",
+    classList: {{
+      add(...c) {{ c.forEach((x) => classes.add(x)); }},
+      remove(...c) {{ c.forEach((x) => classes.delete(x)); }},
+      toggle(c, f) {{ if (f === undefined ? !classes.has(c) : f) classes.add(c); else classes.delete(c); }},
+      contains(c) {{ return classes.has(c); }},
+    }},
+    addEventListener(type, fn) {{
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    }},
+    dispatchEvent(evt) {{
+      for (const fn of listeners.get(evt.type) || []) fn(evt);
+    }},
+    click() {{ this.dispatchEvent({{ type: "click", preventDefault() {{}} }}); }},
+    setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+    getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+    listenerCount(type) {{ return (listeners.get(type) || []).length; }},
+  }};
+}}
+
+const themeBtn = makeElement("theme-toggle-btn");
+themeBtn.children = [makeElement("i")];
+const cookieWrites = [];
+const searchForm = makeElement("form");
+const doc = {{
+  readyState: "complete",
+  documentElement: makeElement("html"),
+  body: makeElement("body"),
+  get cookie() {{ return ""; }},
+  set cookie(v) {{ cookieWrites.push(v); }},
+  getElementById(id) {{ return id === "toggle_theme" ? themeBtn : null; }},
+  querySelector(sel) {{ return sel === 'form[action="/search"]' ? searchForm : null; }},
+  querySelectorAll() {{ return []; }},
+  addEventListener() {{}},
+}};
+
+const win = {{
+  matchMedia: () => ({{ matches: false, addEventListener() {{}} }}),
+  addEventListener() {{}},
+  location: {{ protocol: "https:", pathname: "/video/BV1test", reload() {{}} }},
+}};
+
+const quotaLocalStorage = {{
+  getItem() {{ return null; }},
+  setItem() {{
+    const e = new Error("The quota has been exceeded.");
+    e.name = "QuotaExceededError";
+    throw e;
+  }},
+  removeItem() {{}},
+}};
+
+const ctx = {{
+  console: {{ info() {{}}, warn() {{}}, error() {{}}, log() {{}} }},
+  Date,
+  Math,
+  Number,
+  String,
+  Array,
+  Object,
+  JSON,
+  encodeURIComponent,
+  decodeURIComponent,
+  document: doc,
+  window: win,
+  location: win.location,
+  addEventListener: win.addEventListener,
+  localStorage: quotaLocalStorage,
+  I18n: {{ t: (s) => s }},
+}};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+ctx.helpers = ctx.window.helpers;
+vm.runInNewContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), ctx);
+
+assert.ok(themeBtn.listenerCount("click") > 0, "toggle_theme click listener must be bound");
+assert.ok(searchForm.listenerCount("submit") > 0, "searchForm submit listener must be bound inside initPreferences");
+assert.ok(cookieWrites.some((c) => c.includes("; path=/;")), "fallback cookie must include path=/");
+"""
+        assert_node_script(self, script)

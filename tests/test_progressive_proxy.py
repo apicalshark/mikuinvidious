@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import socket
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import miku.core.dns_cache as dns_cache
 import miku.media.proxy as proxy
@@ -406,6 +406,63 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         banked_stream = await proxy.hls_keepalive_pool.take(seg_url, None)
         self.assertIs(banked_stream, warm_hls)
         await banked_stream.close()
+
+    async def test_progressive_handshake_and_proxy_main_close_conn_on_cancel(self):
+        import miku.media.proxy as proxy
+
+        # 1. _cdn_handshake closes CdnConnection and re-raises CancelledError
+        created_conns = []
+
+        class CancelHandshakeConn:
+            def __init__(self, *args, **kwargs):
+                self.closed = False
+                created_conns.append(self)
+
+            async def connect(self):
+                return None
+
+            async def send_request(self):
+                raise asyncio.CancelledError()
+
+            async def close(self):
+                self.closed = True
+
+        with patch.object(proxy, "CdnConnection", CancelHandshakeConn):
+            with self.assertRaises(asyncio.CancelledError):
+                await proxy._cdn_handshake("https://upos-sz-mirrorcos.bilivideo.com/v.mp4", {}, None, "test")
+        self.assertEqual(len(created_conns), 1)
+        self.assertTrue(created_conns[0].closed)
+
+        # 2. _progressive_handshake_with_pool closes pooled connection on CancelledError
+        pooled_conn = MagicMock()
+        pooled_conn.next_request = AsyncMock(side_effect=asyncio.CancelledError())
+        pooled_conn.close = AsyncMock()
+        with patch.object(proxy.progressive_keepalive_pool, "take", AsyncMock(return_value=pooled_conn)):
+            with self.assertRaises(asyncio.CancelledError):
+                await proxy._progressive_handshake_with_pool(
+                    "https://upos-sz-mirrorcos.bilivideo.com/v.mp4", {}, None, "test"
+                )
+        pooled_conn.close.assert_awaited_once()
+
+        # 3. proxy_main closes unhanded conn and releases slot on CancelledError
+        vod_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1"
+        unhanded_conn = FakeCdnConnection(chunks=[b"data"])
+        rh_403 = make_cdn_response(403, {})
+        with (
+            patch.object(proxy.appredis, "get", AsyncMock(return_value=vod_url.encode())),
+            patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, "host", ["93.184.216.34"]))),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_progressive_handshake_with_pool", AsyncMock(return_value=(unhanded_conn, rh_403))),
+            patch.object(unhanded_conn, "read_debug_body", AsyncMock(side_effect=asyncio.CancelledError())),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7mD_0_80.mp4", headers={"X-Real-IP": "10.2.0.9"}
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await proxy.proxy_main("video/BV1xx411c7mD_0_80.mp4")
+
+        self.assertTrue(unhanded_conn.closed)
+        self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
 
 
 if __name__ == "__main__":

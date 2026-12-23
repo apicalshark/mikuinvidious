@@ -781,6 +781,63 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         setex_mock.assert_not_awaited()
         self.assertIsNone(res._subtitle_neg_cache.get(f"{vid}:2:zh-CN"))
 
+    def test_bcc_to_vtt_skips_non_finite_timestamps(self):
+        vtt = res.bcc_to_vtt(
+            {
+                "body": [
+                    {"from": float("nan"), "to": 1.0, "content": "nan-start"},
+                    {"from": 0.5, "to": float("inf"), "content": "inf-end"},
+                    {"from": float("-inf"), "to": 2.0, "content": "neginf-start"},
+                    {"from": -1.5, "to": 1.25, "content": "negative-clamped"},
+                    {"from": 2.0, "to": 3.5, "content": "valid-cue"},
+                ]
+            }
+        )
+        self.assertTrue(vtt.startswith("WEBVTT\n"))
+        self.assertNotIn("nan-start", vtt)
+        self.assertNotIn("inf-end", vtt)
+        self.assertNotIn("neginf-start", vtt)
+        self.assertIn("00:00:00.000 --> 00:00:01.250\nnegative-clamped", vtt)
+        self.assertIn("00:00:02.000 --> 00:00:03.500\nvalid-cue", vtt)
+
+        empty_vtt = res.bcc_to_vtt({"body": [{"from": float("nan"), "to": float("inf"), "content": "bad"}]})
+        self.assertEqual(empty_vtt, "WEBVTT\n")
+
+    async def test_subtitle_vtt_serves_200_when_redis_setex_fails(self):
+        fake_cred = MagicMock()
+        fake_cred.sessdata = "s123"
+        fake_video = MagicMock()
+        fake_video.get_subtitle_meta = AsyncMock(
+            return_value=[{"lan": "zh-CN", "subtitle_url": "//aisubtitle.hdslb.com/sub.json"}]
+        )
+
+        async def ok_get(url, **kwargs):
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.content = b'{"body":[{"from":0,"to":1.5,"content":"still works"}]}'
+            return resp
+
+        fake_client = MagicMock()
+        fake_client.get = AsyncMock(side_effect=ok_get)
+        res._subtitle_neg_cache.clear()
+        vtt_path = sign_subtitle_vtt_url("BV1xx411c7mD", 0, "zh-CN")
+        vtt_sig = vtt_path.split("/")[4]
+        with (
+            patch.object(res.shared, "appcred", fake_cred),
+            patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "setex", AsyncMock(side_effect=RuntimeError("READONLY"))),
+            patch.object(res, "make_video", return_value=fake_video),
+            patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
+            patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
+        ):
+            async with app.test_request_context(vtt_path):
+                resp = await res.subtitle_vtt_res("BV1xx411c7mD", "0", "zh-CN", sig=vtt_sig)
+
+        self.assertEqual(resp.status_code, 200)
+        body = (await resp.get_data()).decode()
+        self.assertTrue(body.startswith("WEBVTT"))
+        self.assertIn("still works", body)
+
 
 if __name__ == "__main__":
     unittest.main()

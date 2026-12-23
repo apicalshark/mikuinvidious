@@ -217,6 +217,37 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json_resp.status_code, 200)
         self.assertEqual(len(json_data["items"]), 28)
 
+    async def test_space_view_and_json_feed_handle_null_list_vlist_and_page(self):
+        import miku.ui.filters as filters  # noqa: F401
+
+        uinfo = {"mid": 12345, "name": "Creator", "sign": "bio", "face": ""}
+        cases = (
+            {"list": None, "page": {"count": 0, "pn": 1, "ps": 28}},
+            {"list": {"vlist": None}, "page": {"count": 0, "pn": 1, "ps": 28}},
+            {"list": {"vlist": []}, "page": None},
+            {"list": "invalid", "page": "invalid"},
+        )
+
+        for uvids_payload in cases:
+            with self.subTest(uvids_payload=uvids_payload):
+                with (
+                    patch.object(views_space, "cache_minutes", return_value=0),
+                    patch.object(
+                        views_space,
+                        "_load_space_page1_shared",
+                        AsyncMock(return_value=(uinfo, uvids_payload, False, False)),
+                    ),
+                ):
+                    async with app.test_request_context("/space/12345"):
+                        html_resp = await views_space.space_view("12345")
+                    self.assertEqual(html_resp.status_code if hasattr(html_resp, "status_code") else 200, 200)
+
+                    async with app.test_request_context("/space/12345/json"):
+                        json_resp = await views_space.space_json_feed("12345")
+                    self.assertEqual(json_resp.status_code, 200)
+                    feed = await json_resp.get_json()
+                    self.assertEqual(feed["items"], [])
+
 
 class PaginationVisibilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_space_pagination_visibility(self):

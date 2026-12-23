@@ -19,73 +19,98 @@ window.helpers = window.helpers || {
    * @type {invidiousStorage}
    */
   storage: (function () {
-    // access to localStorage throws exception in Tor Browser, so try is needed
+    const cookieStorage = {
+      get: function (key) {
+        let rawCookie;
+        try {
+          rawCookie = document.cookie || "";
+        } catch {
+          return;
+        }
+        const cookiePrefix = key + "=";
+        function findCallback(cookie) {
+          return cookie.startsWith(cookiePrefix);
+        }
+        const matchedCookie = rawCookie.split("; ").find(findCallback);
+        if (matchedCookie) {
+          const cookieBody = matchedCookie.slice(cookiePrefix.length);
+          if (cookieBody.length === 0) return;
+          try {
+            return JSON.parse(decodeURIComponent(cookieBody));
+          } catch {
+            cookieStorage.remove(key);
+          }
+        }
+      },
+      set: function (key, value) {
+        try {
+          const cookie_data = encodeURIComponent(JSON.stringify(value));
+          const date = new Date();
+          date.setDate(date.getDate() + 30);
+          const secureFlag = location.protocol === "https:" ? "; Secure" : "";
+
+          document.cookie =
+            key +
+            "=" +
+            cookie_data +
+            "; expires=" +
+            date.toUTCString() +
+            "; path=/; SameSite=Lax" +
+            secureFlag;
+        } catch {}
+      },
+      remove: function (key) {
+        try {
+          const secureFlag = location.protocol === "https:" ? "; Secure" : "";
+          document.cookie = key + "=; Max-Age=0; path=/; SameSite=Lax" + secureFlag;
+        } catch {}
+      },
+    };
+
     let localStorageIsUsable = false;
     try {
-      localStorageIsUsable = !!localStorage.setItem;
+      const probeKey = "__miku_storage_probe__";
+      localStorage.setItem(probeKey, "1");
+      localStorage.removeItem(probeKey);
+      localStorageIsUsable = true;
     } catch {}
 
     if (localStorageIsUsable) {
       return {
         get: function (key) {
-          if (!localStorage[key]) return;
+          let raw;
           try {
-            return JSON.parse(decodeURIComponent(localStorage[key]));
+            raw = localStorage.getItem(key);
           } catch {
-            // Erase non parsable value
-            helpers.storage.remove(key);
+            return cookieStorage.get(key);
+          }
+          if (!raw) return cookieStorage.get(key);
+          try {
+            return JSON.parse(decodeURIComponent(raw));
+          } catch {
+            try {
+              localStorage.removeItem(key);
+            } catch {}
           }
         },
         set: function (key, value) {
-          localStorage[key] = encodeURIComponent(JSON.stringify(value));
+          try {
+            localStorage.setItem(key, encodeURIComponent(JSON.stringify(value)));
+          } catch {
+            cookieStorage.set(key, value);
+          }
         },
         remove: function (key) {
-          localStorage.removeItem(key);
+          try {
+            localStorage.removeItem(key);
+          } catch {}
+          cookieStorage.remove(key);
         },
       };
     }
 
-    // TODO: fire 'storage' event for cookies
     console.info("Storage: localStorage is disabled or unaccessible. Cookies used as fallback");
-    return {
-      get: function (key) {
-        const cookiePrefix = key + "=";
-        function findCallback(cookie) {
-          return cookie.startsWith(cookiePrefix);
-        }
-        const matchedCookie = document.cookie.split("; ").find(findCallback);
-        if (matchedCookie) {
-          const cookieBody = matchedCookie.replace(cookiePrefix, "");
-          if (cookieBody.length === 0) return;
-          try {
-            return JSON.parse(decodeURIComponent(cookieBody));
-          } catch {
-            // Erase non parsable value
-            helpers.storage.remove(key);
-          }
-        }
-      },
-      set: function (key, value) {
-        const cookie_data = encodeURIComponent(JSON.stringify(value));
-
-        // Set expiration in 30 days
-        const date = new Date();
-        date.setDate(date.getDate() + 30);
-        const secureFlag = location.protocol === "https:" ? "; Secure" : "";
-
-        document.cookie =
-          key +
-          "=" +
-          cookie_data +
-          "; expires=" +
-          date.toUTCString() +
-          "; SameSite=Lax" +
-          secureFlag;
-      },
-      remove: function (key) {
-        document.cookie = key + "=; Max-Age=0; SameSite=Lax";
-      },
-    };
+    return cookieStorage;
   })(),
 
   cleanQualityLabel: function (text) {

@@ -60,6 +60,23 @@ async def _fetch_audio_comments_safe(auid_int: int, *, bili_locale: str | None =
         return {"page": {"count": 0}, "replies": []}
 
 
+def _normalize_audio_stat(ainfo: dict) -> dict:
+    raw_stat = ainfo.get("statistic") if isinstance(ainfo, dict) else None
+    stat = raw_stat if isinstance(raw_stat, dict) else {}
+
+    def _count(key: str):
+        val = stat.get(key)
+        return 0 if val is None else val
+
+    return {
+        "view": _count("play"),
+        "like": _count("collect"),
+        "coin": _count("coin"),
+        "favorite": _count("collect"),
+        "share": _count("share"),
+    }
+
+
 @app.route("/audio/<auid>")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("audio"))
 async def audio_view(auid):
@@ -139,13 +156,7 @@ async def audio_view(auid):
         "pic": ainfo.get("cover", ""),
         "desc": ainfo.get("intro", ""),
         "owner": {"name": ainfo.get("author", "Unknown"), "mid": ainfo.get("mid", 0), "face": ""},
-        "stat": {
-            "view": ainfo.get("statistic", {}).get("play", 0),
-            "like": ainfo.get("statistic", {}).get("collect", 0),
-            "coin": ainfo.get("statistic", {}).get("coin", 0),
-            "favorite": ainfo.get("statistic", {}).get("collect", 0),
-            "share": ainfo.get("statistic", {}).get("share", 0),
-        },
+        "stat": _normalize_audio_stat(ainfo),
         "pubdate": ainfo.get("passtime", 0),
         "bvid": auid,
         "tid": 0,
@@ -333,13 +344,7 @@ async def audio_list_view(amid, idx=0):
         "pic": ainfo.get("cover", ""),
         "desc": ainfo.get("intro", ""),
         "owner": {"name": ainfo.get("author", "Unknown"), "mid": ainfo.get("mid", 0), "face": ""},
-        "stat": {
-            "view": ainfo.get("statistic", {}).get("play", 0),
-            "like": ainfo.get("statistic", {}).get("collect", 0),
-            "coin": ainfo.get("statistic", {}).get("coin", 0),
-            "favorite": ainfo.get("statistic", {}).get("collect", 0),
-            "share": ainfo.get("statistic", {}).get("share", 0),
-        },
+        "stat": _normalize_audio_stat(ainfo),
         "pubdate": ainfo.get("passtime", 0),
         "bvid": auid,
         "tid": 0,

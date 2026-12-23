@@ -59,8 +59,16 @@ def _search_cache_key(
     return f"search:data:{digest}"
 
 
-def _is_healthy_search_payload(payload) -> bool:
-    return isinstance(payload, dict) and "result" in payload and "page" in payload and "v_voucher" not in payload
+def _is_healthy_search_payload(payload, search_type=None) -> bool:
+    if not isinstance(payload, dict) or "v_voucher" in payload:
+        return False
+    page = payload.get("page")
+    if not isinstance(page, int) or isinstance(page, bool):
+        return False
+    result = payload.get("result")
+    if search_type == search.SearchObjectType.LIVE:
+        return isinstance(result, dict) and isinstance(result.get("live_room"), list)
+    return isinstance(result, list)
 
 
 @app.route("/licenses")
@@ -152,7 +160,7 @@ async def home_view():
         api_res, cache_hit = await _home_sf.do(cache_key, _load_home)
     processed_videos = []
     raw_list = []
-    if isinstance(api_res, dict) and "item" in api_res:
+    if isinstance(api_res, dict) and isinstance(api_res.get("item"), list):
         raw_list = api_res["item"]
     elif isinstance(api_res, list):
         raw_list = api_res
@@ -280,7 +288,7 @@ async def search_view():
     sinfo = None
     if cache_ttl > 0:
         data = await cache_get(cache_key, cache_ttl)
-        if isinstance(data, dict) and _is_healthy_search_payload(data.get("payload")):
+        if isinstance(data, dict) and _is_healthy_search_payload(data.get("payload"), search_type):
             sinfo = data["payload"]
             cache_hit = True
     if not cache_hit:
@@ -288,14 +296,14 @@ async def search_view():
         async def _try_stale():
             if cache_ttl > 0:
                 stale_data, is_stale = await cache_get_stale(cache_key, cache_ttl)
-                if isinstance(stale_data, dict) and _is_healthy_search_payload(stale_data.get("payload")):
+                if isinstance(stale_data, dict) and _is_healthy_search_payload(stale_data.get("payload"), search_type):
                     return stale_data["payload"], ("STALE" if is_stale else True)
             return None
 
         async def _load_search():
             if cache_ttl > 0:
                 cached = await cache_get(cache_key, cache_ttl)
-                if isinstance(cached, dict) and _is_healthy_search_payload(cached.get("payload")):
+                if isinstance(cached, dict) and _is_healthy_search_payload(cached.get("payload"), search_type):
                     return cached["payload"], True
             search_kwargs = {
                 "page": i,
@@ -318,7 +326,7 @@ async def search_view():
                 if stale_fallback is not None:
                     return stale_fallback
                 raise
-            if _is_healthy_search_payload(res):
+            if _is_healthy_search_payload(res, search_type):
                 if cache_ttl > 0:
                     await cache_set(cache_key, {"payload": res}, cache_ttl)
                 return res, False
@@ -328,21 +336,20 @@ async def search_view():
             return res, False
 
         sinfo, cache_hit = await _search_sf.do(cache_key, _load_search)
-    # Bilibili's search endpoint is subject to risk control (HTTP 412 / v_voucher)
-    # that can return `{'v_voucher': ...}` instead of a proper result dict. The
-    # templates assume `page`/`numPages`/`numResults`/`result` exist, so normalise
-    # any unexpected/empty payload to a safe shape to avoid a 500 error page.
-    if not _is_healthy_search_payload(sinfo):
+    if not _is_healthy_search_payload(sinfo, search_type):
         _try_page = sinfo.get("page") if isinstance(sinfo, dict) else None
         sinfo = {
             "result": {"live_room": []} if search_type == search.SearchObjectType.LIVE else [],
-            "page": _try_page if isinstance(_try_page, int) else 0,
+            "page": _try_page if isinstance(_try_page, int) and not isinstance(_try_page, bool) else 0,
             "numPages": 0,
             "numResults": 0,
         }
     results = []
     if search_type == search.SearchObjectType.VIDEO:
-        for item in sinfo.get("result", []):
+        raw_result = sinfo.get("result")
+        for item in raw_result if isinstance(raw_result, list) else []:
+            if not isinstance(item, dict):
+                continue
             item_type = str(item.get("type") or "")
             if item_type in ("ketang", "pugv") or item_type.startswith("video_ad") or not item.get("bvid"):
                 continue
@@ -350,12 +357,19 @@ async def search_view():
             if card:
                 results.append(card)
     elif search_type == search.SearchObjectType.LIVE:
-        for item in sinfo.get("result", {}).get("live_room", []):
+        raw_result = sinfo.get("result")
+        live_rooms = raw_result.get("live_room") if isinstance(raw_result, dict) else None
+        for item in live_rooms if isinstance(live_rooms, list) else []:
+            if not isinstance(item, dict):
+                continue
             card = transformers.transform_live_card(item)
             if card:
                 results.append(card)
     elif search_type == search.SearchObjectType.ARTICLE:
-        for item in sinfo.get("result", []):
+        raw_result = sinfo.get("result")
+        for item in raw_result if isinstance(raw_result, list) else []:
+            if not isinstance(item, dict):
+                continue
             card = transformers.transform_article_card(item)
             if card:
                 results.append(card)
@@ -372,12 +386,16 @@ async def search_view():
                     if isinstance(mapped, str) and mapped.isdigit():
                         card["opus_id"] = mapped
     elif search_type == search.SearchObjectType.USER:
-        for item in sinfo.get("result", []):
+        raw_result = sinfo.get("result")
+        for item in raw_result if isinstance(raw_result, list) else []:
+            if not isinstance(item, dict):
+                continue
             card = transformers.transform_user_card(item)
             if card:
                 results.append(card)
     else:
-        results = sinfo.get("result", [])
+        raw_result = sinfo.get("result")
+        results = raw_result if isinstance(raw_result, list) else []
     html = await render_template_with_theme(tmpl, q=q, sinfo=sinfo, rs=results, sort=active_sort)
     if cache_ttl > 0:
         return Response(
