@@ -4,12 +4,32 @@
 import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
-from urllib.parse import urlparse
 
 import httpx
 from miku.core.url_signing import sign_pic_target
-from miku.media.proxy import _get_image_mirror_candidates, render_proxy_pic
+from miku.media.proxy import render_proxy_pic
 from miku.state import image_limiter
+
+
+class _FakePoolConn:
+    def __init__(self, origin, *, connected: bool = False, expired: bool = False, closed: bool = False):
+        self._origin = origin
+        self._connected = connected
+        self._expired = expired
+        self._closed = closed
+        self._connection = type("FakeH2", (), {"_h2_state": object()})() if connected else None
+
+    def can_handle_request(self, origin):
+        return origin == self._origin
+
+    def is_available(self):
+        return self._connected and not self._closed
+
+    def is_closed(self):
+        return self._closed
+
+    def has_expired(self):
+        return self._expired
 
 
 class PooledAsyncByteStream(httpx.AsyncByteStream):
@@ -340,13 +360,11 @@ class TestProxyPicTDD(unittest.IsolatedAsyncioTestCase):
                 await cache.close()
                 await client.aclose()
 
-        expected_primary = _get_image_mirror_candidates("https://i0.hdslb.com/bfs/pic.jpg?foo=1&bar=2")[0]
-        expected_host = urlparse(expected_primary).netloc
         self.assertEqual(
             requested_urls,
             [
-                f"https://{expected_host}/bfs/pic.jpg?foo=1&bar=2",
-                f"https://{expected_host}/bfs/pic.jpg?foo=2",
+                "https://i0.hdslb.com/bfs/pic.jpg?foo=1&bar=2",
+                "https://i0.hdslb.com/bfs/pic.jpg?foo=2",
             ],
         )
 
@@ -533,31 +551,6 @@ class TestProxyPicTDD(unittest.IsolatedAsyncioTestCase):
 
 
 class TestProxyPicShardingAndRetry(unittest.IsolatedAsyncioTestCase):
-    def test_sharding_spreads_across_fast_cdns_and_distinct_fallback(self):
-        """BFS image URLs keep original primary (e.g. i0) and fall back to i2.biliimg.com then i1.hdslb.com."""
-        cands = _get_image_mirror_candidates("https://i0.hdslb.com/bfs/archive/cover_0.jpg@320w.webp")
-        self.assertEqual(
-            [urlparse(u).netloc for u in cands],
-            ["i0.hdslb.com", "i2.biliimg.com", "i1.hdslb.com"],
-        )
-
-        # If original is i2.biliimg.com, fallbacks skip it and use i0 then i1
-        cands_i2 = _get_image_mirror_candidates("https://i2.biliimg.com/bfs/archive/cover_0.jpg@320w.webp")
-        self.assertEqual(
-            [urlparse(u).netloc for u in cands_i2],
-            ["i2.biliimg.com", "i0.hdslb.com", "i1.hdslb.com"],
-        )
-
-        # Non-BFS paths and non-CDN hosts are not rewritten
-        self.assertEqual(
-            _get_image_mirror_candidates("https://i0.hdslb.com/favicon.ico"),
-            ["https://i0.hdslb.com/favicon.ico"],
-        )
-        self.assertEqual(
-            _get_image_mirror_candidates("https://article.biliimg.com/bfs/article/1.jpg"),
-            ["https://article.biliimg.com/bfs/article/1.jpg"],
-        )
-
     async def test_retry_once_on_html_response_succeeds_and_caches_original_url(self):
         """When primary mirror returns text/html, render_proxy_pic retries once on alternate mirror."""
         import tempfile
@@ -953,26 +946,10 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
         """Concurrent grouped fallback requests to a cold tunnel/H2 origin must open only 1 H2 connection."""
         import httpcore
 
-        class FakeColdTunnelConn:
-            def __init__(self, origin):
-                self._origin = origin
-                self._connected = False
-                self._connection = None
-                self._closed = False
-
-            def can_handle_request(self, origin):
-                return origin == self._origin
-
-            def is_available(self):
-                # Simulates AsyncTunnelHTTPConnection: False until CONNECT+TLS completes!
-                return self._connected and not self._closed
-
-            def is_closed(self):
-                return self._closed
-
+        class FakeColdTunnelConn(_FakePoolConn):
             async def connect_and_handle(self, req: httpx.Request) -> httpx.Response:
                 if not self._connected:
-                    await asyncio.sleep(0.02)  # slow TLS + ALPN handshake
+                    await asyncio.sleep(0.02)
                     self._connected = True
                     self._connection = type("FakeH2", (), {"_h2_state": object(), "_sent_connection_init": True})()
                 return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"TUNNEL_OK")
@@ -1138,34 +1115,16 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
                     await body_gate.wait()
                 yield b"BODY"
 
-        class FakeConn:
-            def __init__(self, origin):
-                self._origin = origin
-                self._connected = False
-                self._connection = None
-
-            def can_handle_request(self, origin):
-                return origin == self._origin
-
-            def is_available(self):
-                return self._connected
-
-            def is_closed(self):
-                return False
-
-            def has_expired(self):
-                return False
-
         class FakePool:
             def __init__(self):
-                self._connections: list[FakeConn] = []
+                self._connections: list[_FakePoolConn] = []
                 self.calls = 0
 
             async def handle(self, req: httpx.Request) -> httpx.Response:
                 self.calls += 1
                 origin = httpcore.Origin(b"https", req.url.host.encode("ascii"), 443)
                 if not self._connections:
-                    conn = FakeConn(origin)
+                    conn = _FakePoolConn(origin)
                     self._connections.append(conn)
                     req1_started.set()
                     await asyncio.sleep(0.01)
@@ -1211,24 +1170,11 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
         import httpcore
         from miku.media.proxy import _has_ready_h2_connection
 
-        class ExpiredConn:
-            def can_handle_request(self, origin):
-                return origin == httpcore.Origin(b"https", b"i2.biliimg.com", 443)
-
-            def is_closed(self):
-                return False
-
-            def is_available(self):
-                return True
-
-            def has_expired(self):
-                return True
-
-            _connection = type("FakeH2", (), {"_h2_state": object()})()
+        expired_conn = _FakePoolConn(httpcore.Origin(b"https", b"i2.biliimg.com", 443), connected=True, expired=True)
 
         class FakeTransport(httpx.AsyncBaseTransport):
             def __init__(self):
-                self._pool = type("P", (), {"_connections": [ExpiredConn()]})()
+                self._pool = type("P", (), {"_connections": [expired_conn]})()
 
         client = httpx.AsyncClient(transport=FakeTransport())
         try:
@@ -1318,20 +1264,7 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
         import httpcore
         from miku.media.proxy import _has_ready_h2_connection
 
-        class WarmConn:
-            def can_handle_request(self, origin):
-                return origin == httpcore.Origin(b"https", b"i0.hdslb.com", 443)
-
-            def is_closed(self):
-                return False
-
-            def is_available(self):
-                return True
-
-            def has_expired(self):
-                return False
-
-            _connection = type("FakeH2", (), {"_h2_state": object()})()
+        warm_origin = httpcore.Origin(b"https", b"i0.hdslb.com", 443)
 
         class FakePoolTransport(httpx.AsyncBaseTransport):
             def __init__(self, connections):
@@ -1340,9 +1273,9 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
             async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
                 return httpx.Response(200)
 
-        mounted_warm = FakePoolTransport([WarmConn()])
+        mounted_warm = FakePoolTransport([_FakePoolConn(warm_origin, connected=True)])
         mounted_cold = FakePoolTransport([])
-        direct_warm = FakePoolTransport([WarmConn()])
+        direct_warm = FakePoolTransport([_FakePoolConn(warm_origin, connected=True)])
         direct_cold = FakePoolTransport([])
 
         mounted_client = httpx.AsyncClient(transport=direct_cold, mounts={"all://": mounted_warm})
@@ -1380,28 +1313,10 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
         cold_headers_gate = asyncio.Event()
         cold_started = asyncio.Event()
 
-        class FakeConn:
-            def __init__(self, origin, connected=False):
-                self._origin = origin
-                self._connected = connected
-                self._connection = type("FakeH2", (), {"_h2_state": object()})() if connected else None
-
-            def can_handle_request(self, origin):
-                return origin == self._origin
-
-            def is_available(self):
-                return self._connected
-
-            def is_closed(self):
-                return False
-
-            def has_expired(self):
-                return False
-
         class FakePool:
             def __init__(self):
                 warm_origin = httpcore.Origin(b"https", b"i1.hdslb.com", 443)
-                self._connections = [FakeConn(warm_origin, connected=True)]
+                self._connections = [_FakePoolConn(warm_origin, connected=True)]
 
             async def handle(self, req: httpx.Request) -> httpx.Response:
                 if req.url.host == "i0.hdslb.com":
@@ -1483,6 +1398,264 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
                 now[0] = 1045.0
                 r2 = await render_proxy_pic(u)
                 self.assertEqual(r2.headers.get("Cache-Control"), "public, max-age=15")
+        finally:
+            await client.aclose()
+
+
+class TestProxyPicDnsCache(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import miku.core.dns_cache as dns_cache
+        from miku.media import proxy
+
+        dns_cache.clear_cache()
+        proxy._negative_cache.clear()
+
+    async def asyncTearDown(self):
+        import miku.core.dns_cache as dns_cache
+        from miku.media import proxy
+
+        dns_cache.clear_cache()
+        proxy._negative_cache.clear()
+
+    async def test_concurrent_cold_requests_coalesce_dns_pin_ips_and_reuse_within_ttl(self):
+        import socket
+        import threading
+
+        import miku.core.dns_cache as dns_cache
+        from miku.media import proxy
+
+        host = "i0.hdslb.com"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        started = threading.Event()
+        release = threading.Event()
+        gai_calls = 0
+        seen_pins: list[tuple[str, ...] | None] = []
+
+        def blocking_gai(target_host, *args, **kwargs):
+            nonlocal gai_calls
+            gai_calls += 1
+            started.set()
+            release.wait(timeout=2.0)
+            return public_info
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            seen_pins.append(dns_cache.get_pinned_ips(req.url.host))
+            return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"\xff\xd8\xffOK")
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            with (
+                patch.object(dns_cache.socket, "getaddrinfo", side_effect=blocking_gai),
+                patch.object(proxy.Network, "get_media_proxy", return_value=None),
+                patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+                patch("miku.media.proxy.image_cache.set", new=AsyncMock()),
+                patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+            ):
+                urls = [sign_pic_target(f"{host}/bfs/archive/cold_{i}.jpg") for i in range(6)]
+                tasks = [asyncio.create_task(render_proxy_pic(u)) for u in urls]
+                await asyncio.to_thread(started.wait, 2.0)
+                await asyncio.sleep(0.05)
+                release.set()
+                resps = await asyncio.gather(*tasks)
+
+                for resp in resps:
+                    self.assertEqual(resp.status_code, 200)
+                self.assertEqual(gai_calls, 1)
+                self.assertEqual(seen_pins, [("93.184.216.34",)] * 6)
+
+                warm_resp = await render_proxy_pic(sign_pic_target(f"{host}/bfs/archive/warm_miss.jpg"))
+                self.assertEqual(warm_resp.status_code, 200)
+                self.assertEqual(gai_calls, 1)
+                self.assertEqual(seen_pins[-1], ("93.184.216.34",))
+        finally:
+            release.set()
+            await client.aclose()
+
+    async def test_multi_host_thumbnail_burst_resolves_once_per_unique_host(self):
+        import socket
+        import threading
+
+        import miku.core.dns_cache as dns_cache
+        from miku.media import proxy
+
+        hosts = list(proxy._BFS_IMAGE_CDNS)
+        host_ips = {h: f"93.184.216.{20 + idx}" for idx, h in enumerate(hosts)}
+        gai_hosts: list[str] = []
+        gai_lock = threading.Lock()
+        seen_pins: list[tuple[str, tuple[str, ...] | None]] = []
+
+        def fake_gai(target_host, *args, **kwargs):
+            with gai_lock:
+                gai_hosts.append(target_host)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (host_ips[target_host], 0))]
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            seen_pins.append((req.url.host, dns_cache.get_pinned_ips(req.url.host)))
+            return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"\xff\xd8\xffBURST")
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            with (
+                patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_gai),
+                patch.object(proxy.Network, "get_media_proxy", return_value=None),
+                patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+                patch("miku.media.proxy.image_cache.set", new=AsyncMock()),
+                patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+            ):
+                urls = [sign_pic_target(f"{hosts[i % len(hosts)]}/bfs/archive/burst_dns_{i}.jpg") for i in range(25)]
+                resps = await asyncio.gather(*(render_proxy_pic(u) for u in urls))
+
+                for resp in resps:
+                    self.assertEqual(resp.status_code, 200)
+                self.assertEqual(len(gai_hosts), len(hosts))
+                self.assertEqual(set(gai_hosts), set(hosts))
+                self.assertEqual(len(seen_pins), 25)
+                for req_host, pinned in seen_pins:
+                    self.assertEqual(pinned, (host_ips[req_host],))
+        finally:
+            await client.aclose()
+
+    async def test_redirect_hops_reuse_dns_cache_pin_ips_and_block_unsafe_targets(self):
+        import socket
+
+        import miku.core.dns_cache as dns_cache
+        from miku.media import proxy
+
+        primary_host = "i0.hdslb.com"
+        redir_host = "i1.hdslb.com"
+        private_redir_host = "i2.hdslb.com"
+        host_addrs = {
+            primary_host: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))],
+            redir_host: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.35", 0))],
+            private_redir_host: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))],
+        }
+        gai_hosts: list[str] = []
+        seen_redir_pins: list[tuple[str, ...] | None] = []
+        redirect_target = f"https://{redir_host}/bfs/archive/final.jpg"
+        hit_hosts: list[str] = []
+
+        def fake_gai(target_host, *args, **kwargs):
+            gai_hosts.append(target_host)
+            return host_addrs[target_host]
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            hit_hosts.append(req.url.host)
+            if req.url.host == primary_host:
+                return httpx.Response(302, headers={"Location": redirect_target})
+            seen_redir_pins.append(dns_cache.get_pinned_ips(req.url.host))
+            return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"\xff\xd8\xffREDIR")
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            with (
+                patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_gai),
+                patch.object(proxy.Network, "get_media_proxy", return_value=None),
+                patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+                patch("miku.media.proxy.image_cache.set", new=AsyncMock()),
+                patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+            ):
+                for idx in range(3):
+                    resp = await render_proxy_pic(sign_pic_target(f"{primary_host}/bfs/archive/redir_{idx}.jpg"))
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertEqual(await resp.get_data(), b"\xff\xd8\xffREDIR")
+
+                self.assertEqual(gai_hosts.count(primary_host), 1)
+                self.assertEqual(gai_hosts.count(redir_host), 1)
+                self.assertEqual(seen_redir_pins, [("93.184.216.35",)] * 3)
+
+                hit_hosts.clear()
+                for bad_loc in (
+                    "https://evil.example.com/bad.jpg",
+                    "http://127.0.0.1/bad.jpg",
+                    "https://localhost/bad.jpg",
+                    f"https://{private_redir_host}/bfs/archive/private.jpg",
+                ):
+                    redirect_target = bad_loc
+                    bad_resp = await render_proxy_pic(
+                        sign_pic_target(f"{primary_host}/bfs/archive/bad_redir_{len(hit_hosts)}.jpg")
+                    )
+                    self.assertEqual(bad_resp.status_code, 403, bad_loc)
+
+                self.assertEqual(set(hit_hosts), {primary_host})
+        finally:
+            await client.aclose()
+
+    async def test_mirror_wave_retries_reuse_dns_cache_and_pin_public_ips(self):
+        import socket
+
+        import miku.core.dns_cache as dns_cache
+        from miku.media import proxy
+
+        primary_host = "i0.hdslb.com"
+        fallback_host = "i2.biliimg.com"
+        host_addrs = {
+            primary_host: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))],
+            fallback_host: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.36", 0))],
+        }
+        gai_hosts: list[str] = []
+        fallback_pins: list[tuple[str, ...] | None] = []
+
+        def fake_gai(target_host, *args, **kwargs):
+            gai_hosts.append(target_host)
+            return host_addrs[target_host]
+
+        async def handler(req: httpx.Request) -> httpx.Response:
+            if req.url.host == primary_host:
+                return httpx.Response(502, headers={"Content-Type": "text/html"}, content=b"bad gateway")
+            if req.url.host == fallback_host:
+                fallback_pins.append(dns_cache.get_pinned_ips(req.url.host))
+                return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"\xff\xd8\xffFALLBACK")
+            return httpx.Response(502)
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            with (
+                patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_gai),
+                patch.object(proxy.Network, "get_media_proxy", return_value=None),
+                patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+                patch("miku.media.proxy.image_cache.set", new=AsyncMock()),
+                patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+            ):
+                urls = [sign_pic_target(f"{primary_host}/bfs/archive/retry_dns_{i}.jpg") for i in range(4)]
+                resps = await asyncio.gather(*(render_proxy_pic(u) for u in urls))
+
+                for resp in resps:
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertEqual(await resp.get_data(), b"\xff\xd8\xffFALLBACK")
+                self.assertEqual(gai_hosts.count(primary_host), 1)
+                self.assertEqual(gai_hosts.count(fallback_host), 1)
+                self.assertEqual(fallback_pins, [("93.184.216.36",)] * 4)
+        finally:
+            await client.aclose()
+
+    async def test_media_proxy_skips_local_dns_while_enforcing_allowlist(self):
+        import miku.core.dns_cache as dns_cache
+        from miku.media import proxy
+
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"\xff\xd8\xffPROXIED")
+            )
+        )
+        try:
+            with (
+                patch.object(dns_cache.socket, "getaddrinfo", side_effect=AssertionError("local DNS leaked")),
+                patch.object(proxy.Network, "get_media_proxy", return_value="socks5h://127.0.0.1:1080"),
+                patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+                patch("miku.media.proxy.image_cache.set", new=AsyncMock()),
+                patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+            ):
+                ok_resp = await render_proxy_pic(sign_pic_target("i0.hdslb.com/bfs/archive/proxied.jpg"))
+                self.assertEqual(ok_resp.status_code, 200)
+                self.assertEqual(await ok_resp.get_data(), b"\xff\xd8\xffPROXIED")
+
+                for bad_target in (
+                    "evil.example.com/bfs/archive/bad.jpg",
+                    "localhost/bfs/archive/bad.jpg",
+                    "127.0.0.1/bfs/archive/bad.jpg",
+                ):
+                    bad_resp = await render_proxy_pic(sign_pic_target(bad_target))
+                    self.assertEqual(bad_resp.status_code, 403, bad_target)
         finally:
             await client.aclose()
 

@@ -141,17 +141,6 @@ def parse_entry(block: str, path: str | Path = "<string>"):  # noqa: C901
     }
 
 
-def parse_po(path: Path) -> dict[str, str]:
-    """Legacy flat view (singular->form0) used by --check comparisons only."""
-    catalog = build_catalog(path)[0]
-    flat: dict[str, str] = {}
-    for key, val in catalog.items():
-        if key == PLURAL_META_KEY:
-            continue
-        flat[key] = val[0] if isinstance(val, list) else val
-    return flat
-
-
 def parse_header_forms(header: str) -> tuple[int, str]:
     """Extract (nplurals, plural_expr) from a PO header block."""
     unwrapped = parse_entry(header)["msgstr"] or header

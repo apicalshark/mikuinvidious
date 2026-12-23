@@ -100,19 +100,28 @@ async def shutdown_cleanup():
             print(f"[Shutdown] {name} failed: {exc}")
 
 
+def get_csp_nonce() -> str:
+    """Return the request-scoped CSP nonce, generating it lazily on first access."""
+    nonce = getattr(g, "csp_nonce", "")
+    if not nonce:
+        nonce = secrets.token_urlsafe(16)
+        g.csp_nonce = nonce
+    return nonce
+
+
 @app.before_request
 async def setup_request():
-    """Generate CSP nonce and resolve locale."""
-    g.csp_nonce = secrets.token_urlsafe(16)
+    """Validate explicit ?lang= query overrides when present."""
+    raw_lang = request.args.get("lang")
+    if raw_lang:
+        from miku.ui.i18n import normalize_supported
 
-    from miku.state import detect_locale
-    from miku.ui.i18n import normalize_supported
-
-    g.locale = detect_locale()
-    # Persist explicit ?lang= overrides so navigation keeps the choice. Only
-    # offer locales this instance serves, never an arbitrary ?lang= value.
-    query_lang = normalize_supported(request.args.get("lang"))
-    g.set_lang_cookie = query_lang if query_lang and query_lang != request.cookies.get("lang") else None
+        query_lang = normalize_supported(raw_lang)
+        if query_lang:
+            g.locale = query_lang
+        g.set_lang_cookie = query_lang if query_lang and query_lang != request.cookies.get("lang") else None
+    else:
+        g.set_lang_cookie = None
 
 
 @app.context_processor
@@ -120,9 +129,15 @@ def inject_csp_nonce():
     """Make CSP nonce and locale available to all templates."""
     from miku.ui.i18n import locale_choices
 
+    locale = getattr(g, "locale", None)
+    if not locale:
+        from miku.state import detect_locale
+
+        locale = detect_locale()
+
     return {
-        "csp_nonce": getattr(g, "csp_nonce", ""),
-        "locale": getattr(g, "locale", "en"),
+        "csp_nonce": get_csp_nonce(),
+        "locale": locale,
         # Language menus render from the configured allowlist, not a hardcoded list.
         "locale_choices": locale_choices(),
     }

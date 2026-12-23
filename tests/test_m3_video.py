@@ -2,9 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-import os
-import shutil
-import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -15,12 +12,15 @@ import miku.state as shared_state
 import miku.views.bangumi as views_bangumi
 import miku.views.video as views_video
 import pydantic_core
+from fake_api import FakeApi
 from jinja2 import Environment, FileSystemLoader
+from node_test_helpers import DOM_MOCK_PATH, run_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
 META_PART_HTML = ROOT / "templates" / "themes" / "modern" / "components" / "meta_part.html"
 PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 COMMENTS_JS = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
 
@@ -52,6 +52,23 @@ class TestM3Video(unittest.TestCase):
     def test_video_template_uses_m3_surface_container(self):
         html = VIDEO_HTML.read_text(encoding="utf-8")
         self.assertIn("bg-surface-container-low", html)
+        self.assertNotIn("bg-surface dark:bg-background", html)
+        self.assertRegex(
+            html,
+            r'id="video-stage"[^>]*>\s*<div class="-mx-4 md:mx-0 bg-surface-container-low text-on-surface md:rounded-3xl rounded-none',
+        )
+        self.assertRegex(
+            html,
+            r'<!-- Video Metadata Card -->\s*<div class="bg-surface-container-low text-on-surface rounded-3xl overflow-hidden shadow-xs">',
+        )
+        self.assertRegex(
+            html,
+            r'data-live-chat-home\s+class="bg-surface-container-low\b',
+        )
+        self.assertRegex(
+            html,
+            r'data-playlist-home\s+class="bg-surface-container-low\b',
+        )
 
     def test_meta_part_matches_m3_comments_card_surface(self):
         html = META_PART_HTML.read_text(encoding="utf-8")
@@ -202,18 +219,40 @@ class TestM3Video(unittest.TestCase):
         rendered_audio = template.render(**base_ctx)
         self.assertIn("window.is_audio = true;", rendered_audio)
         self.assertIn('window.danmaku_url = "";', rendered_audio)
-        self.assertIn("dash.min.js", rendered_audio)
+        self.assertIn('window.asset_version = "1";', rendered_audio)
+        self.assertNotIn("dash.min.js", rendered_audio)
+        self.assertNotIn("hls.min.js", rendered_audio)
         self.assertNotIn("danmaku.min.js", rendered_audio)
+        self.assertIn("download.min.js", rendered_audio)
+        self.assertIn("comments.min.js", rendered_audio)
+        self.assertIn("share.min.js", rendered_audio)
         self.assertIn('href="/video/BV1test?listen=0"', rendered_audio)
         self.assertIn('href="/video/BV1rel?listen=1"', rendered_audio)
 
         vod_ctx = dict(base_ctx, is_audio=False, idx=2)
         rendered_vod = template.render(**vod_ctx)
         self.assertIn('window.danmaku_url = "/res/danmaku/s/test/BV1test:2";', rendered_vod)
+        self.assertNotIn("dash.min.js", rendered_vod)
+        self.assertNotIn("hls.min.js", rendered_vod)
+        self.assertIn("download.min.js", rendered_vod)
+        self.assertIn("comments.min.js", rendered_vod)
 
-        live_ctx = dict(base_ctx, is_audio=False, is_live=True)
+        live_ctx = dict(base_ctx, is_audio=False, is_live=True, live_format="hls")
         rendered_live = template.render(**live_ctx)
         self.assertIn('window.danmaku_url = "";', rendered_live)
+        self.assertNotIn("hls.min.js", rendered_live)
+        self.assertNotIn("dash.min.js", rendered_live)
+        self.assertNotIn("mpegts.js", rendered_live)
+        self.assertNotIn("download.min.js", rendered_live)
+        self.assertNotIn("comments.min.js", rendered_live)
+        self.assertIn("share.min.js", rendered_live)
+
+        live_flv_ctx = dict(base_ctx, is_audio=False, is_live=True, live_format="flv")
+        rendered_live_flv = template.render(**live_flv_ctx)
+        self.assertIn("mpegts.js", rendered_live_flv)
+        self.assertNotIn("hls.min.js", rendered_live_flv)
+        self.assertNotIn("download.min.js", rendered_live_flv)
+        self.assertNotIn("comments.min.js", rendered_live_flv)
 
         prog_ctx = dict(base_ctx)
         prog_ctx.update(
@@ -231,6 +270,8 @@ class TestM3Video(unittest.TestCase):
         self.assertIn('data-direct-url="/proxy/video/au999_0_0?dl=1"', rendered_prog)
         self.assertIn('data-comment-type="14"', rendered_prog)
         self.assertNotIn("dash.min.js", rendered_prog)
+        self.assertIn("download.min.js", rendered_prog)
+        self.assertIn("comments.min.js", rendered_prog)
         self.assertNotIn('id="avswitch"', rendered_prog)
 
         player_tpl = self.env.get_template("themes/modern/components/player_part.html")
@@ -466,78 +507,14 @@ class TestM3Video(unittest.TestCase):
         self.assertIn('#video-layout[data-theater="true"] > #video-sidebar-col', css)
 
     def test_player_ui_theater_breakpoint_and_resize_sync(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = """
 const fs = require("fs");
+const { MockEl, createMockStorage } = require(process.argv[2]);
 const src = fs.readFileSync(process.argv[1], "utf8");
 
-function makeClassList(initial = []) {
-  const set = new Set(initial);
-  return {
-    add: (...c) => c.forEach((x) => set.add(x)),
-    remove: (...c) => c.forEach((x) => set.delete(x)),
-    toggle: (c, force) => {
-      if (force === undefined) {
-        if (set.has(c)) { set.delete(c); return false; }
-        set.add(c); return true;
-      }
-      if (force) set.add(c); else set.delete(c);
-      return Boolean(force);
-    },
-    contains: (c) => set.has(c),
-  };
-}
+globalThis.Element = MockEl;
 
-class Element {}
-globalThis.Element = Element;
-
-function makeEl(tag, attrs = {}) {
-  const listeners = new Map();
-  const attrMap = new Map(Object.entries(attrs));
-  return Object.assign(new Element(), {
-    tagName: tag.toUpperCase(),
-    classList: makeClassList(),
-    style: {},
-    dataset: {},
-    setAttribute(k, v) { attrMap.set(k, String(v)); },
-    getAttribute(k) { return attrMap.has(k) ? attrMap.get(k) : null; },
-    removeAttribute(k) { attrMap.delete(k); },
-    hasAttribute(k) { return attrMap.has(k); },
-    addEventListener(type, fn, opts) {
-      if (!listeners.has(type)) listeners.set(type, new Set());
-      listeners.get(type).add(fn);
-      if (opts && opts.signal) {
-        opts.signal.addEventListener("abort", () => listeners.get(type).delete(fn), { once: true });
-      }
-    },
-    dispatchEvent(evt) {
-      const set = listeners.get(evt.type);
-      if (set) {
-        for (const fn of [...set]) fn(evt);
-      }
-    },
-    contains(el) { return el === this; },
-    matches() { return false; },
-    closest() { return null; },
-    querySelector() { return null; },
-    querySelectorAll() { return []; },
-    focus() {},
-  });
-}
-
-const storage = new Map();
-const localStorage = {
-  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
-  setItem: (k, v) => { storage.set(k, String(v)); },
-  removeItem: (k) => { storage.delete(k); },
-};
+const localStorage = createMockStorage();
 
 const mqlListeners = new Set();
 const theaterMql = {
@@ -556,21 +533,20 @@ const theaterMql = {
 };
 
 const docListeners = new Map();
-const layout = makeEl("div", { id: "video-layout" });
-const theaterBtn = makeEl("button", { "aria-pressed": "false" });
-const iconEnter = makeEl("svg");
-const iconExit = makeEl("svg");
+const layout = new MockEl("div", { attrs: { id: "video-layout" } });
+const theaterBtn = new MockEl("button", { attrs: { "aria-pressed": "false" } });
+const iconEnter = new MockEl("svg");
+const iconExit = new MockEl("svg");
 iconExit.classList.add("hidden");
 
-const root = makeEl("div", { id: "miku-player" });
+const root = new MockEl("div", { attrs: { id: "miku-player" } });
 root.querySelector = (sel) => {
   if (sel === "[data-theater-btn]") return theaterBtn;
   if (sel === "[data-icon-theater-enter]") return iconEnter;
   if (sel === "[data-icon-theater-exit]") return iconExit;
   return null;
 };
-
-const video = makeEl("video", { id: "player" });
+const video = new MockEl("video", { attrs: { id: "player" } });
 video.paused = true;
 video.ended = false;
 video.muted = false;
@@ -629,6 +605,8 @@ const pressKey = (key) => {
   return prevented;
 };
 
+eval(fs.readFileSync(process.argv[3], "utf8"));
+globalThis.helpers = globalThis.window.helpers;
 eval(src);
 window.MikuPlayerUI.mount(root, video, { isLive: false, isAudio: false });
 flushTimers();
@@ -676,23 +654,10 @@ window.MikuPlayerUI.mount(root, video, { isLive: false, isAudio: true });
 if (layout.getAttribute("data-theater") !== null) throw new Error("Expected audio mode excluded from theater");
 if (pressKey("t")) throw new Error("Expected T ignored in audio mode");
 """
-        proc = subprocess.run(
-            [node_bin, "-e", script, str(PLAYER_UI_JS)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        proc = run_node_script(script, str(PLAYER_UI_JS), str(DOM_MOCK_PATH), str(HELPERS_JS))
         self.assertEqual(proc.returncode, 0, msg=f"Node theater test failed:\n{proc.stderr}\n{proc.stdout}")
 
     def test_comments_js_retry_abort_and_orphan_timestamp_guard(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = r"""
 const fs = require("fs");
 const src = fs.readFileSync(process.argv[1], "utf8");
@@ -915,12 +880,7 @@ async function runScenario({ hasPlayerWrapper, fetchBehavior }) {
   process.exit(1);
 });
 """
-        proc = subprocess.run(
-            [node_bin, "-e", script, str(COMMENTS_JS)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        proc = run_node_script(script, str(COMMENTS_JS))
         self.assertEqual(proc.returncode, 0, msg=f"Node comments.js test failed:\n{proc.stderr}\n{proc.stdout}")
 
 
@@ -1100,14 +1060,6 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         }
 
         season_request = AsyncMock(return_value=season_payload)
-
-        class FakeApi:
-            def __init__(self, *args, **kwargs):
-                self.params = {}
-
-            async def request(self):
-                return await season_request()
-
         seen_dash_kwargs = {}
 
         async def fake_dash_fetch(v, idx, ep_id=None, cid=None):
@@ -1121,7 +1073,7 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         import miku.dash.fetch as dash_fetch
 
         with (
-            patch("miku.api.client.Api", FakeApi),
+            patch("miku.api.client.Api", FakeApi.factory(handler=lambda _api: season_request())),
             patch.object(views_bangumi.shared, "cache_minutes", return_value=60),
             patch.object(views_bangumi.shared, "cache_set", AsyncMock(side_effect=fake_cache_set)),
             patch.object(views_bangumi.shared, "render_template_with_theme", render_bangumi),
@@ -1354,24 +1306,18 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         async def fake_cache_set(key, payload, ttl):
             cache_store[key] = payload
 
-        class FakeApi:
-            def __init__(self, *args, **kwargs):
-                self.params = {}
-
-            async def request(self):
-                events.append("season:start")
-                await asyncio.sleep(0.02)
-                events.append("season:end")
-                return {
-                    "result": {
-                        "title": "Season X",
-                        "cover": "https://i0.hdslb.com/s.jpg",
-                        "episodes": [
-                            {"id": ep_id, "cid": 555666, "title": "EP2", "cover": "https://i0.hdslb.com/e2.jpg"}
-                        ],
-                        "section": [],
-                    }
+        async def season_handler(_api):
+            events.append("season:start")
+            await asyncio.sleep(0.02)
+            events.append("season:end")
+            return {
+                "result": {
+                    "title": "Season X",
+                    "cover": "https://i0.hdslb.com/s.jpg",
+                    "episodes": [{"id": ep_id, "cid": 555666, "title": "EP2", "cover": "https://i0.hdslb.com/e2.jpg"}],
+                    "section": [],
                 }
+            }
 
         seen_cid = None
 
@@ -1400,7 +1346,7 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         import miku.dash.fetch as dash_fetch
 
         with (
-            patch("miku.api.client.Api", FakeApi),
+            patch("miku.api.client.Api", FakeApi.factory(handler=season_handler)),
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "cache_minutes", return_value=60),
             patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),

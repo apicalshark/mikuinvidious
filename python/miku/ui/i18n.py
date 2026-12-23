@@ -22,6 +22,8 @@ only UI chrome goes through ``_()``.
 import functools
 import json
 import os
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 LOCALES_DIR = Path(__file__).resolve().parents[3] / "locales"
@@ -59,7 +61,20 @@ _CJK_BASES = frozenset({"zh", "ja", "ko"})
 # config.toml value from shared) and read through supported_locales() so every
 # consumer — resolution, /set_lang validation, template menus — shares one list.
 _SUPPORTED: tuple[str, ...] = ()
+_SUPPORTED_SET: frozenset[str] = frozenset()
 _LOCALE_CHOICES: tuple[tuple[str, str], ...] = ()
+_TRANSLATOR_CACHE: dict[str, LocaleTranslator] = {}
+
+
+@dataclass(frozen=True, slots=True)
+class LocaleTranslator:
+    locale: str
+    catalog: dict
+    is_cjk: bool
+    plural_rule: Callable[[int], str] | None
+    plural_order: tuple[str, ...]
+    gettext: Callable[[str], str]
+    ngettext: Callable[[str, str, int], str]
 
 
 def _canonicalize_tag(value: str) -> str | None:
@@ -181,9 +196,11 @@ def set_supported_locales(raw: str | None) -> tuple[str, ...]:
     An explicit spec (env/config) wins; an empty/unset spec auto-discovers
     from ``locales/``; with neither, fall back to ``("en",)``.
     """
-    global _SUPPORTED, _LOCALE_CHOICES
+    global _SUPPORTED, _SUPPORTED_SET, _LOCALE_CHOICES
     _SUPPORTED = parse_supported_locales(raw) or discover_available_locales() or ("en",)
+    _SUPPORTED_SET = frozenset(_SUPPORTED)
     _LOCALE_CHOICES = tuple((locale, _display_label(locale)) for locale in _SUPPORTED)
+    _TRANSLATOR_CACHE.clear()
     return _SUPPORTED
 
 
@@ -308,6 +325,96 @@ def _plural_tag(locale: str, n: int) -> str:
     return "one" if n == 1 else "other"
 
 
+def _resolve_catalog(locale: str) -> tuple[str, dict]:
+    if locale in _JSON_CACHE and (locale in _SUPPORTED_SET or locale == "en"):
+        return locale, _JSON_CACHE[locale]
+    canonical = normalize_supported(locale) or "en"
+    catalog = _JSON_CACHE.get(canonical)
+    if catalog is None:
+        path = LOCALES_DIR / _locale_dir(canonical) / "LC_MESSAGES" / "messages.json"
+        try:
+            with path.open(encoding="utf-8") as f:
+                data = json.load(f)
+                catalog = data if isinstance(data, dict) else {}
+        except OSError, ValueError:
+            catalog = {}
+        _JSON_CACHE[canonical] = catalog
+    return canonical, catalog
+
+
+def _build_translator(canonical: str, catalog: dict) -> LocaleTranslator:
+    is_cjk = canonical.split("-")[0].lower() in _CJK_BASES
+    plural_rule = _plural_rule(canonical)
+    plural_meta = catalog.get("__plural")
+    raw_order = plural_meta.get("order", ("one", "other")) if isinstance(plural_meta, dict) else ("one", "other")
+    plural_order = tuple(raw_order)
+    plural_index: dict[str, int] = {}
+    for idx, tag in enumerate(plural_order):
+        plural_index.setdefault(tag, idx)
+
+    def _gettext(msgid: str) -> str:
+        if not msgid:
+            return ""
+        val = catalog.get(msgid)
+        if isinstance(val, list):
+            return (val[0] or msgid) if val else msgid
+        if isinstance(val, str):
+            return val or msgid
+        return msgid
+
+    def _ngettext(singular: str, plural: str, n: int) -> str:
+        val = catalog.get(singular)
+        if isinstance(val, list) and val:
+            if plural_rule is not None:
+                try:
+                    tag = plural_rule(n)
+                except Exception:
+                    tag = "one" if n == 1 else "other"
+            else:
+                tag = "one" if n == 1 else "other"
+            idx = plural_index.get(tag)
+            if idx is None:
+                idx = 0 if n == 1 else len(val) - 1
+            elif idx >= len(val):
+                idx = len(val) - 1
+            return val[idx] or val[0] or (singular if n == 1 else plural)
+        if is_cjk:
+            if isinstance(val, str) and val and val != singular:
+                return val
+            multi = catalog.get(plural)
+            if isinstance(multi, str) and multi and multi != plural:
+                return multi
+            return singular if n == 1 else plural
+        if n == 1:
+            return val if isinstance(val, str) and val else singular
+        multi = catalog.get(plural)
+        return multi if isinstance(multi, str) and multi else plural
+
+    return LocaleTranslator(
+        locale=canonical,
+        catalog=catalog,
+        is_cjk=is_cjk,
+        plural_rule=plural_rule,
+        plural_order=plural_order,
+        gettext=_gettext,
+        ngettext=_ngettext,
+    )
+
+
+def get_translator(locale: str) -> LocaleTranslator:
+    """Return a cached translator pre-bound to the canonical locale and its catalog."""
+    cached = _TRANSLATOR_CACHE.get(locale)
+    if cached is not None:
+        return cached
+    canonical, catalog = _resolve_catalog(locale)
+    cached = _TRANSLATOR_CACHE.get(canonical)
+    if cached is not None:
+        return cached
+    translator = _build_translator(canonical, catalog)
+    _TRANSLATOR_CACHE[canonical] = translator
+    return translator
+
+
 def gettext_msg(locale: str, msgid: str) -> str:
     """Translate a msgid for the given locale (falls back to msgid)."""
     if not msgid:
@@ -330,8 +437,7 @@ def ngettext_msg(locale: str, singular: str, plural: str, n: int) -> str:
     exactly. Locales without plural data keep the legacy behaviour (CJK-style
     locales use the single translated form for every n, others pick by n).
     """
-    canonical = normalize_supported(locale) or "en"
-    catalog = get_json_catalog(canonical)
+    canonical, catalog = _resolve_catalog(locale)
     val = catalog.get(singular)
     if isinstance(val, list) and val:
         order = catalog.get("__plural", {}).get("order", ["one", "other"])
@@ -360,18 +466,7 @@ def get_json_catalog(locale: str) -> dict:
     Values are usually strings; plural entries are form arrays under the
     singular msgid, plus a ``__plural`` metadata entry (see tools/po2json.py).
     """
-    canonical = normalize_supported(locale) or "en"
-    if canonical in _JSON_CACHE:
-        return _JSON_CACHE[canonical]
-    path = LOCALES_DIR / _locale_dir(canonical) / "LC_MESSAGES" / "messages.json"
-    try:
-        with path.open(encoding="utf-8") as f:
-            data = json.load(f)
-            catalog = data if isinstance(data, dict) else {}
-    except OSError, ValueError:
-        catalog = {}
-    _JSON_CACHE[canonical] = catalog
-    return catalog
+    return _resolve_catalog(locale)[1]
 
 
 # Seed the allowlist from the environment so this module is usable standalone;

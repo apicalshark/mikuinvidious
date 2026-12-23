@@ -17,6 +17,7 @@ from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate
 from miku.core.singleflight import SingleflightGroup
 from miku.core.url_signing import build_signed_pic_url, resign_pic_url, sign_dash_manifest_url
 from miku.dash.common import _is_valid_vid
+from miku.services.comments import empty_comments_payload, get_comments_cached, get_sub_comments_cached
 from miku.state import (
     app,
     appcred,
@@ -144,6 +145,10 @@ async def _resolve_progressive_sources(v, vid, idx, dash_data, ep_id, paywall, c
         return []
 
 
+def _video_data_cache_key(canonical_vid: str, bili_locale: str | None = None) -> str:
+    return f"video:data:{canonical_vid}:0:{bili_locale}" if bili_locale else f"video:data:{canonical_vid}:0"
+
+
 @app.route("/api/component/player/<vid>/<int:idx>")
 @rate_limit(**RATE_LIMITS["loose"], key_func=_component_ip_key)
 async def api_component_player(vid, idx):
@@ -163,27 +168,19 @@ async def api_component_player(vid, idx):
     bili_locale = get_request_bili_locale(request.cookies)
     cache_vid = av2bv(vid[2:]) if vid.startswith("av") else vid
 
-    def _video_cache_key(target_idx: int) -> str:
-        return (
-            f"video:data:{cache_vid}:{target_idx}:{bili_locale}"
-            if bili_locale
-            else f"video:data:{cache_vid}:{target_idx}"
-        )
-
     async def _get_ugc_vinfo() -> dict:
         video_ttl = cache_minutes("video_minutes") * 60
         if video_ttl > 0:
-            for target_idx in (idx, 0) if idx > 0 else (idx,):
-                try:
-                    cached = await cache_get(_video_cache_key(target_idx), video_ttl)
-                except Exception:
-                    cached = None
-                if (
-                    isinstance(cached, dict)
-                    and isinstance(cached.get("vinfo"), dict)
-                    and (cached["vinfo"].get("bvid") or cached["vinfo"].get("title"))
-                ):
-                    return cached["vinfo"]
+            try:
+                cached = await cache_get(_video_data_cache_key(cache_vid, bili_locale), video_ttl)
+            except Exception:
+                cached = None
+            if (
+                isinstance(cached, dict)
+                and isinstance(cached.get("vinfo"), dict)
+                and (cached["vinfo"].get("bvid") or cached["vinfo"].get("title"))
+            ):
+                return cached["vinfo"]
         try:
             return await v.get_info()
         except Exception:
@@ -460,20 +457,19 @@ async def _get_cached_cid(canonical_vid: str, idx: int, bili_locale: str | None 
     video_ttl = cache_minutes("video_minutes") * 60
     if video_ttl <= 0:
         return None
-    for target_idx in (idx, 0) if idx > 0 else (idx,):
-        keys = (
-            (f"video:data:{canonical_vid}:{target_idx}:{bili_locale}", f"video:data:{canonical_vid}:{target_idx}")
-            if bili_locale
-            else (f"video:data:{canonical_vid}:{target_idx}",)
-        )
-        for key in keys:
-            try:
-                cached = await cache_get(key, video_ttl)
-            except Exception:
-                cached = None
-            cid = _extract_cached_cid(cached, idx)
-            if cid is not None:
-                return cid
+    keys = (
+        (_video_data_cache_key(canonical_vid, bili_locale), _video_data_cache_key(canonical_vid))
+        if bili_locale
+        else (_video_data_cache_key(canonical_vid),)
+    )
+    for key in keys:
+        try:
+            cached = await cache_get(key, video_ttl)
+        except Exception:
+            cached = None
+        cid = _extract_cached_cid(cached, idx)
+        if cid is not None:
+            return cid
     return None
 
 
@@ -587,19 +583,20 @@ async def api_component_meta(vid, idx):
     comments_closed = False
     bili_locale = get_request_bili_locale(request.cookies)
     try:
-        comment_kwargs = {"timeout": 4.0}
-        if bili_locale:
-            comment_kwargs["bili_locale"] = bili_locale
-        raw_result = await comment.get_comments(
-            vid, comment.CommentResourceType.VIDEO, 1, comment.OrderType.LIKE, **comment_kwargs
+        res = await get_comments_cached(
+            vid,
+            comment.CommentResourceType.VIDEO,
+            1,
+            comment.OrderType.LIKE,
+            timeout=4.0,
+            bili_locale=bili_locale,
         )
+        vcomments = res.data
+        comments_closed = res.comments_closed
     except Exception as exc:
         debug(f"safe_api exception for vid={vid}: {type(exc).__name__}: {exc}")
         comments_closed = getattr(exc, "code", None) in comment.COMMENTS_CLOSED_CODES
-        raw_result = None
-
-    _empty = {"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True}
-    vcomments = raw_result if raw_result and not isinstance(raw_result, Exception) else _empty
+        vcomments = empty_comments_payload()
 
     return await render_template_with_theme(
         "components/meta_part.html",
@@ -629,14 +626,20 @@ async def api_component_meta_more(vid, idx):
 
     bili_locale = get_request_bili_locale(request.cookies)
     try:
-        comment_kwargs = {"next_offset": next_offset, "timeout": 4.0}
-        if bili_locale:
-            comment_kwargs["bili_locale"] = bili_locale
-        raw = await comment.get_comments(vid, comment_type, 1, order, **comment_kwargs)
+        res = await get_comments_cached(
+            vid,
+            comment_type,
+            1,
+            order,
+            next_offset=next_offset,
+            timeout=4.0,
+            bili_locale=bili_locale,
+        )
+        raw = res.data
     except Exception:
         raw = None
     failed = not isinstance(raw, dict)
-    vcomments = {"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True} if failed else raw
+    vcomments = empty_comments_payload() if failed else raw
 
     body = await render_template_with_theme(
         "components/comment_items.html",
@@ -665,11 +668,14 @@ async def api_component_sub_comments(vid, rpid):
 
     bili_locale = get_request_bili_locale(request.cookies)
     try:
-        async with asyncio.timeout(4.0):
-            if bili_locale:
-                result = await comment.get_sub_comments(vid, rpid, comment_type, page, bili_locale=bili_locale)
-            else:
-                result = await comment.get_sub_comments(vid, rpid, comment_type, page)
+        result = await get_sub_comments_cached(
+            vid,
+            rpid,
+            comment_type,
+            page,
+            timeout=4.0,
+            bili_locale=bili_locale,
+        )
     except Exception:
         result = None
     if not isinstance(result, dict):
@@ -715,30 +721,19 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             and bool(data.get("vset"))
         )
 
-    def _video_cache_key(target_idx: int) -> str:
-        return f"video:data:{vid}:{target_idx}:{bili_locale}" if bili_locale else f"video:data:{vid}:{target_idx}"
-
     cache_ttl = cache_minutes("video_minutes") * 60
-    cache_key = _video_cache_key(idx)
-    sf_key = f"{vid}:{idx}:{bili_locale}" if bili_locale else f"{vid}:{idx}"
+    cache_key = _video_data_cache_key(vid, bili_locale)
+    sf_key = f"{vid}:0:{bili_locale}" if bili_locale else f"{vid}:0"
 
     async def _read_video_cache(stale: bool = False):
         if stale:
             data, is_stale = await cache_get_stale(cache_key, cache_ttl)
             if _is_valid_video_cache(data):
                 return data, is_stale
-            if idx > 0:
-                data0, is_stale0 = await cache_get_stale(_video_cache_key(0), cache_ttl)
-                if _is_valid_video_cache(data0) and idx >= len(data0["vset"]):
-                    return data0, is_stale0
             return None, False
         data = await cache_get(cache_key, cache_ttl)
         if _is_valid_video_cache(data):
             return data, False
-        if idx > 0:
-            data0 = await cache_get(_video_cache_key(0), cache_ttl)
-            if _is_valid_video_cache(data0) and idx >= len(data0["vset"]):
-                return data0, False
         return None, False
 
     async def _load_video():
@@ -823,11 +818,10 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
 
         raw_info_pages = loaded_vinfo.get("pages")
         info_pages = raw_info_pages if isinstance(raw_info_pages, list) and bool(raw_info_pages) else None
-        tags_idx = (idx if 0 <= idx < len(info_pages) else 0) if info_pages is not None else idx
 
         if info_pages is not None:
             tags_res, related_res, owner_res = await asyncio.gather(
-                safe_api(v.get_tags, tags_idx, timeout=2.0),
+                safe_api(v.get_tags, 0, timeout=2.0),
                 related_task,
                 _fetch_owner_meta(loaded_vinfo),
                 return_exceptions=True,
@@ -835,7 +829,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             pages_res = info_pages
         else:
             tags_res, related_res, owner_res, pages_res = await asyncio.gather(
-                safe_api(v.get_tags, tags_idx, timeout=2.0),
+                safe_api(v.get_tags, 0, timeout=2.0),
                 related_task,
                 _fetch_owner_meta(loaded_vinfo),
                 safe_api(v.get_pages, timeout=4.0),
@@ -871,11 +865,6 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                     for item in loaded_vset
                 ]
         effective_idx = idx if 0 <= idx < len(loaded_vset) else 0
-        if effective_idx != tags_idx and not tags_ok:
-            retry_tags = await safe_api(v.get_tags, effective_idx, timeout=2.0)
-            if isinstance(retry_tags, list):
-                loaded_vtags = retry_tags
-                tags_ok = True
 
         if (
             cache_ttl > 0
@@ -886,7 +875,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             and pages_ok
         ):
             await cache_set(
-                _video_cache_key(effective_idx),
+                cache_key,
                 {"vinfo": loaded_vinfo, "vtags": loaded_vtags, "vrelated": loaded_vrelated, "vset": loaded_vset},
                 cache_ttl,
             )
