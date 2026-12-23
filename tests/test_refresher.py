@@ -129,6 +129,45 @@ class TestUnknownConfirmationPersistence(unittest.TestCase):
         save.assert_called_once_with(candidate, config_path="test.toml")
         self.assertEqual(cred.sessdata, "old_sess")
 
+    def test_cli_main_configures_proxy_from_toml_and_env(self):
+        import os
+        import tempfile
+        from pathlib import Path
+
+        from miku.api.client import request_settings
+
+        orig_proxy = request_settings.get_proxy()
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                cfg_path = Path(tmpdir) / "config.toml"
+                cfg_path.write_text(
+                    '[proxy]\nproxy_url = "socks5h://127.0.0.1:1080"\n[credential]\nsessdata = "s1"\n',
+                    encoding="utf-8",
+                )
+                clean_env = {
+                    k: v
+                    for k, v in os.environ.items()
+                    if k not in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")
+                }
+                with (
+                    patch.dict(os.environ, clean_env, clear=True),
+                    patch.object(refresher, "renew_cookies", return_value=False) as mock_renew,
+                ):
+                    result = refresher.main(cfg_path)
+                self.assertFalse(result)
+                mock_renew.assert_called_once()
+                self.assertEqual(request_settings.get_proxy(), "socks5h://127.0.0.1:1080")
+
+                with (
+                    patch.dict(os.environ, {**clean_env, "HTTPS_PROXY": "http://env-proxy:8080"}, clear=True),
+                    patch.object(refresher, "renew_cookies", return_value=True),
+                ):
+                    result_env = refresher.main(cfg_path)
+                self.assertTrue(result_env)
+                self.assertEqual(request_settings.get_proxy(), "http://env-proxy:8080")
+        finally:
+            request_settings.set_proxy(orig_proxy)
+
 
 if __name__ == "__main__":
     unittest.main()

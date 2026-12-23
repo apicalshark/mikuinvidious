@@ -294,6 +294,47 @@ class TestArticleExtra(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out_err_text, "")
         self.assertEqual(out_err_bin, b"")
 
+    async def test_article_to_html_and_pandoc_rewrite_all_image_schemes_and_strip_invalid(self):
+        raw_html = (
+            '<div id="read-article-holder">'
+            '<img src="http://i0.hdslb.com/bfs/article/a.jpg" width="600" height="400">'
+            '<img src="https://i0.hdslb.com/bfs/article/b.png">'
+            '<img src="//i0.hdslb.com/bfs/article/c.webp">'
+            '<img data-src="https://i0.hdslb.com/bfs/article/d.jpg" src="https://evil.example/raw.jpg">'
+            '<img data-src="javascript:alert(1)" src="https://i0.hdslb.com/bfs/article/leaked.jpg">'
+            '<img src="ftp://files.example.com/pic.png">'
+            "</div>"
+        )
+        rendered = extra.article_to_html(raw_html)
+        self.assertIn(sign_pic_target("i0.hdslb.com/bfs/article/a.jpg"), rendered)
+        self.assertIn(sign_pic_target("i0.hdslb.com/bfs/article/b.png"), rendered)
+        self.assertIn(sign_pic_target("i0.hdslb.com/bfs/article/c.webp"), rendered)
+        self.assertIn(sign_pic_target("i0.hdslb.com/bfs/article/d.jpg"), rendered)
+        self.assertNotIn("http://i0.hdslb.com", rendered)
+        self.assertNotIn("https://i0.hdslb.com", rendered)
+        self.assertNotIn("//i0.hdslb.com", rendered)
+        self.assertNotIn("evil.example", rendered)
+        self.assertNotIn("leaked.jpg", rendered)
+        self.assertNotIn("ftp://", rendered)
+
+        captured_inputs = []
+
+        async def fake_communicate(input=None):
+            captured_inputs.append(input.decode("utf-8"))
+            return b"# ok", b""
+
+        proc = MagicMock()
+        proc.returncode = 0
+        proc.communicate = AsyncMock(side_effect=fake_communicate)
+        with patch.object(extra.asyncio, "create_subprocess_exec", AsyncMock(return_value=proc)):
+            out = await extra.article_to_any(raw_html, "markdown")
+
+        self.assertEqual(out, "# ok")
+        self.assertEqual(len(captured_inputs), 1)
+        self.assertNotIn("https://i0.hdslb.com", captured_inputs[0])
+        self.assertNotIn("http://i0.hdslb.com", captured_inputs[0])
+        self.assertIn("/proxy/pic/", captured_inputs[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1128,3 +1128,44 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             self.assertIs(taken, conn)
         finally:
             await hls_keepalive_pool.close_all()
+
+    async def test_proxy_main_forwards_proxy_url_to_build_hls_playlist_response(self):
+        import miku.media.proxy as proxy
+
+        hls_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+        conn = _FakeCdnConn([b"#EXTM3U\n#EXTINF:2.0,\nseg1.m4s\n"])
+        rh = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "application/vnd.apple.mpegurl"},
+        )
+        captured_kwargs = {}
+
+        async def fake_build_hls(c, u, **kwargs):
+            captured_kwargs.update(kwargs)
+            await c.close()
+            from quart import Response
+
+            return Response("#EXTM3U\n", status=200, content_type="application/vnd.apple.mpegurl")
+
+        async def fake_redis_get(key):
+            if key == "miku_live_hls_525756_10000":
+                return hls_url.encode()
+            return None
+
+        try:
+            with (
+                patch.object(proxy.Network, "get_media_proxy", return_value="socks5h://127.0.0.1:1080"),
+                patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+                patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+                patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+                patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(conn, rh))),
+                patch.object(proxy, "_build_hls_playlist_response", side_effect=fake_build_hls),
+            ):
+                async with app.test_request_context(
+                    "/proxy/live/525756_10000?format=hls", headers={"X-Real-IP": "10.9.9.2"}
+                ):
+                    resp = await proxy.proxy_main("live/525756_10000")
+                    self.assertEqual(resp.status_code, 200)
+            self.assertEqual(captured_kwargs.get("proxy_url"), "socks5h://127.0.0.1:1080")
+        finally:
+            proxy.direct_stream_slots.reset()

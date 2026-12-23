@@ -990,20 +990,38 @@ def _get_image_mirror_candidates(url: str) -> list[str]:
     return [url, *fallbacks]
 
 
+_UNSET_PROXY = object()
+
+
 async def is_safe_proxy_url(url: str) -> bool:
     """Validate that a URL is safe to proxy (not pointing to internal/private IPs)."""
-    return await is_safe_public_url(url, _ALLOWED_PROXY_DOMAINS, use_dns_cache=False)
+    return await is_safe_public_url(
+        url,
+        _ALLOWED_PROXY_DOMAINS,
+        use_dns_cache=False,
+        resolve_dns=not bool(Network.get_media_proxy()),
+    )
 
 
 _DEFAULT_IS_SAFE_PROXY_URL = is_safe_proxy_url
 
 
-async def _resolve_safe_proxy_ips(url: str) -> tuple[bool, str | None, tuple[str, ...] | None]:
+async def _resolve_safe_proxy_ips(
+    url: str,
+    *,
+    proxy_url: object = _UNSET_PROXY,
+) -> tuple[bool, str | None, tuple[str, ...] | None]:
     if is_safe_proxy_url is _DEFAULT_IS_SAFE_PROXY_URL:
-        resolved = await resolve_safe_public_ips(url, _ALLOWED_PROXY_DOMAINS, use_dns_cache=False)
+        effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
+        resolved = await resolve_safe_public_ips(
+            url,
+            _ALLOWED_PROXY_DOMAINS,
+            use_dns_cache=False,
+            resolve_dns=not bool(effective_proxy),
+        )
         if resolved is None:
             return False, None, None
-        return True, resolved[0], resolved[1]
+        return True, resolved[0], resolved[1] or None
     return bool(await is_safe_proxy_url(url)), None, None
 
 
@@ -2103,7 +2121,7 @@ async def proxy_main(subpath):
                         if err_resp is not None:
                             return err_resp
                     if resp_headers.status_code == 200 and _is_hls_playlist_response(url, resp_headers):
-                        return await _build_hls_playlist_response(conn, url)
+                        return await _build_hls_playlist_response(conn, url, proxy_url=proxy_url)
 
                 extra_headers: dict[str, str] = {}
                 if request.args.get("dl") == "1" and not is_live:

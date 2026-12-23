@@ -208,11 +208,24 @@ async def resolve_safe_public_ips(
     *,
     allowed_schemes: frozenset[str] = ALLOWED_HTTP_SCHEMES,
     use_dns_cache: bool = True,
+    resolve_dns: bool = True,
 ) -> tuple[str, tuple[str, ...]] | None:
     """Validate *url* against *allowed_domains* and return ``(host, public_ips)`` or ``None``."""
     host = is_allowed_url_host(url, allowed_domains, allowed_schemes=allowed_schemes)
     if host is None:
         return None
+    if host == "localhost" or host.endswith(".localhost"):
+        return None
+    try:
+        literal_ip = ipaddress.ip_address(host)
+    except ValueError:
+        literal_ip = None
+    if literal_ip is not None:
+        if not is_public_ip(literal_ip):
+            return None
+        return host, (str(literal_ip),)
+    if not resolve_dns:
+        return host, ()
     try:
         if use_dns_cache:
             addr_infos = await resolve_host(host)
@@ -245,6 +258,7 @@ async def is_safe_public_url(
     *,
     allowed_schemes: frozenset[str] = ALLOWED_HTTP_SCHEMES,
     use_dns_cache: bool = True,
+    resolve_dns: bool = True,
 ) -> bool:
     """Return True iff *url* matches *allowed_domains* and resolves only to public IPs."""
     return (
@@ -253,6 +267,7 @@ async def is_safe_public_url(
             allowed_domains,
             allowed_schemes=allowed_schemes,
             use_dns_cache=use_dns_cache,
+            resolve_dns=resolve_dns,
         )
         is not None
     )

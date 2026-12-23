@@ -369,6 +369,7 @@ class Network:
         cls._async_client = None
         _close_async_client_soon(async_client, "Global async client")
         cls._reset_media_clients()
+        configure_bilibili_api_proxy(cls.get_proxy())
 
     @classmethod
     def get_proxy(cls) -> str | None:
@@ -488,4 +489,5 @@ def configure_bilibili_api_proxy(proxy_url: str | None) -> None:
         print(f"[Init] Setting global proxy for bilibili_api: {scheme}{host_port}")
         request_settings.set_proxy(proxy_url)
     else:
+        request_settings.set_proxy("")
         print("[Init] No proxy URL found in config.toml or env vars, using direct connection.")

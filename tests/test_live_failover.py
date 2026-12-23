@@ -125,7 +125,8 @@ class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
             payload = await views_live._build_live_room_data(7788, "live:room:7788:flv", prefer_hls=False)
 
         expected_primary = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1234/live_100.flv?t=primary"
-        self.assertEqual(payload["supported_src"][0]["url"], expected_primary)
+        self.assertEqual(payload["supported_src"], [{"quality": 10000, "new_description": "Original"}])
+        self.assertNotIn("url", payload["supported_src"][0])
 
         self.assertEqual(pipeline.call_count, 2)
         self.assertEqual(pipe.execute.await_count, 2)
@@ -178,7 +179,8 @@ class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
         ):
             payload = await views_live._build_live_room_data(7789, "live:room:7789:flv", prefer_hls=False)
 
-        self.assertEqual(payload["supported_src"][0]["url"], durl_url)
+        self.assertEqual(payload["supported_src"], [{"quality": "default", "new_description": "Default"}])
+        self.assertNotIn("url", payload["supported_src"][0])
         pipeline.assert_called_once_with(transaction=True)
         self.assertEqual(
             [call.args for call in pipe.setex.call_args_list],

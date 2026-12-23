@@ -66,8 +66,17 @@ class TestProxyConfig(unittest.TestCase):
             )
 
             base_env = dict(os.environ)
-            base_env.pop("MEDIA_PROXY_URL", None)
-            base_env.pop("MEDIA_DIRECT", None)
+            for key in (
+                "HTTP_PROXY",
+                "http_proxy",
+                "HTTPS_PROXY",
+                "https_proxy",
+                "ALL_PROXY",
+                "all_proxy",
+                "MEDIA_PROXY_URL",
+                "MEDIA_DIRECT",
+            ):
+                base_env.pop(key, None)
             with patch.dict(os.environ, base_env, clear=True):
                 conf_toml = load_config(cfg_path)
 
@@ -103,6 +112,28 @@ class TestProxyConfig(unittest.TestCase):
 
             self.assertIsNone(conf_cleared["proxy"]["media_proxy_url"])
             self.assertFalse(conf_cleared["proxy"]["media_direct"])
+
+            with patch.dict(
+                os.environ,
+                {
+                    **base_env,
+                    "HTTPS_PROXY": "socks5h://env-api:1080",
+                },
+                clear=True,
+            ):
+                conf_proxy_env = load_config(cfg_path)
+            self.assertEqual(conf_proxy_env["proxy"]["proxy_url"], "socks5h://env-api:1080")
+
+            with patch.dict(
+                os.environ,
+                {
+                    **base_env,
+                    "HTTP_PROXY": "",
+                },
+                clear=True,
+            ):
+                conf_proxy_cleared = load_config(cfg_path)
+            self.assertIsNone(conf_proxy_cleared["proxy"]["proxy_url"])
 
     def test_load_config_handles_non_dict_proxy_section_with_env_override(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -437,6 +468,35 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(captured_proxies, [None, None, "http://media-proxy:8080"])
         finally:
             proxy.direct_stream_slots.reset()
+
+    def test_network_set_proxy_syncs_and_clears_bilibili_api_request_settings(self) -> None:
+        from miku.api.client import request_settings
+        from miku.services.network import configure_bilibili_api_proxy
+
+        orig_api_proxy = request_settings.get_proxy()
+        try:
+            with patch.dict(
+                shared.appconf,
+                {"proxy": {"proxy_url": None, "media_proxy_url": None, "media_direct": False}},
+                clear=False,
+            ):
+                Network.set_proxy("socks5h://runtime:1080")
+                self.assertEqual(request_settings.get_proxy(), "socks5h://runtime:1080")
+
+                Network.set_proxy("")
+                self.assertEqual(request_settings.get_proxy(), "")
+
+                Network.set_proxy("http://another:8080")
+                self.assertEqual(request_settings.get_proxy(), "http://another:8080")
+
+                configure_bilibili_api_proxy(None)
+                self.assertEqual(request_settings.get_proxy(), "")
+
+                Network.set_proxy("http://again:8080")
+                Network.set_proxy(None)
+                self.assertEqual(request_settings.get_proxy(), "")
+        finally:
+            request_settings.set_proxy(orig_api_proxy)
 
 
 if __name__ == "__main__":

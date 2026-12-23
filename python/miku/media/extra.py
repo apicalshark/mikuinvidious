@@ -382,23 +382,23 @@ def article_to_html(article_text):
 
         # Handle images
         if child.name == "img":
-            if child.has_attr("data-src"):
-                proxied = _proxied_pic_url(child["data-src"])
-                if proxied:
-                    child["src"] = proxied
-            elif child.has_attr("src") and child["src"].startswith("//"):
-                proxied = _proxied_pic_url(child["src"])
-                if proxied:
-                    child["src"] = proxied
+            raw_src = child.get("data-src") if child.has_attr("data-src") else child.get("src", "")
+            raw_src_str = raw_src.strip() if isinstance(raw_src, str) else ""
+            if raw_src_str.startswith("/proxy/pic/"):
+                src = raw_src_str
+            else:
+                src = _proxied_pic_url(raw_src_str) or ""
 
-            src = child.get("src", "")
             w = _to_int(child.get("width"))
             h = _to_int(child.get("height"))
             img_class = "mx-auto" if _is_divider_pic(w, h) else "mx-auto rounded-xl"
-            child.attrs = {"src": src, "class": img_class}
+            new_img_attrs = {"class": img_class}
+            if src:
+                new_img_attrs["src"] = src
             if w > 0 and h > 0:
-                child["width"] = str(w)
-                child["height"] = str(h)
+                new_img_attrs["width"] = str(w)
+                new_img_attrs["height"] = str(h)
+            child.attrs = new_img_attrs
             continue
 
         # Handle links

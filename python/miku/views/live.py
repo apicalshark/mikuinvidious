@@ -538,6 +538,7 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
     _default_qn = live.ScreenResolution.ORIGINAL.value
     live_format: str | None = None
     supported_src = []
+    default_stream_url: str | None = _default_url
     default_backups: list[str] = []
     if _default_url:
         live_format = "hls" if _default_hls and _default_url == _default_hls else "flv"
@@ -557,10 +558,10 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
         else:
             await _cache_live_quality(room_id, _default_qn, _default_url, _default_url, live_format=live_format)
         _default_desc = next((d.get("desc", "Default") for d in qn_list if d.get("qn") == _default_qn), "Default")
-        supported_src.append({"quality": _default_qn, "new_description": _default_desc, "url": _default_url})
+        supported_src.append({"quality": _default_qn, "new_description": _default_desc})
 
     async def get_and_cache_qn(qn_val, qn_name):
-        nonlocal live_format, default_backups
+        nonlocal live_format, default_backups, default_stream_url
         try:
             wrapped_qn = type("QN", (), {"value": qn_val})()
             try:
@@ -596,8 +597,9 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
                 if live_format is None:
                     live_format = "hls" if hls_master and url == hls_master else "flv"
                 print(f"[Live] Cached room {room_id} QN {qn_val}: {url[:50]}...")
-                default_url = supported_src[0]["url"] if supported_src else url
-                if not supported_src:
+                default_url = default_stream_url or url
+                if default_stream_url is None:
+                    default_stream_url = url
                     default_backups = q_backups
                 if q_backups or default_backups:
                     await _cache_live_quality(
@@ -611,7 +613,7 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
                     )
                 else:
                     await _cache_live_quality(room_id, qn_val, url, default_url, live_format=live_format)
-                return {"quality": qn_val, "new_description": qn_name, "url": url}
+                return {"quality": qn_val, "new_description": qn_name}
         except Exception as e:
             print(f"[Live] Error fetching QN {qn_val} for {room_id}: {e}")
         return None
@@ -632,13 +634,13 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
         if r:
             supported_src.append(r)
 
-    if supported_src:
+    if supported_src and default_stream_url:
         # Default entry is first; keep the default key in sync.
         try:
-            await _cache_live_default(room_id, supported_src[0]["url"], default_backups, live_format=live_format)
+            await _cache_live_default(room_id, default_stream_url, default_backups, live_format=live_format)
         except Exception:
             pass
-    else:
+    elif not supported_src:
         # Final desperate fallback
         try:
             fb_info = await room.get_room_play_url()
@@ -649,7 +651,7 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
                     u = fb_cands[0]
                     live_format = "flv"
                     await _cache_live_default(room_id, u, fb_cands[1:], live_format=live_format)
-                    supported_src = [{"quality": "default", "new_description": "Default", "url": u}]
+                    supported_src = [{"quality": "default", "new_description": "Default"}]
         except Exception:
             pass
 
@@ -674,6 +676,10 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
     return payload
 
 
+def _sanitize_supported_src(sources: list) -> list[dict]:
+    return [{k: v for k, v in item.items() if k != "url"} if isinstance(item, dict) else item for item in sources]
+
+
 @app.route("/live/<int:room_id>")
 @rate_limit(**RATE_LIMITS["normal"])
 async def live_room_view(room_id):
@@ -695,7 +701,7 @@ async def live_room_view(room_id):
                     vcomments={"page": {"count": 0}, "replies": []},
                     vrelated=[],
                     keywords="",
-                    supported_src=cached["supported_src"],
+                    supported_src=_sanitize_supported_src(cached["supported_src"]),
                     ato=False,
                     idx=0,
                     vset=[],
@@ -717,7 +723,7 @@ async def live_room_view(room_id):
             vcomments={"page": {"count": 0}, "replies": []},
             vrelated=[],
             keywords="",
-            supported_src=room_data["supported_src"],
+            supported_src=_sanitize_supported_src(room_data["supported_src"]),
             ato=False,
             idx=0,
             vset=[],

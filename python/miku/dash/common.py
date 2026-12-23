@@ -587,7 +587,10 @@ def _is_safe_dash_url(url: str) -> bool:
     return is_allowed_url_host(url, _ALLOWED_DASH_DOMAINS) is not None
 
 
-async def _is_safe_dash_url_async(url: str) -> bool:
+_UNSET_PROXY = object()
+
+
+async def _is_safe_dash_url_async(url: str, *, proxy_url: object = _UNSET_PROXY) -> bool:
     """Full DASH URL check: domain allowlist + private-IP DNS reject.
 
     Mirrors ``proxy.is_safe_proxy_url`` so the DASH track proxy, muxed
@@ -596,11 +599,31 @@ async def _is_safe_dash_url_async(url: str) -> bool:
     :func:`_is_safe_dash_url` above stays as a fast pre-filter for
     candidate lists; call this before connecting/fetching.
     """
-    return await is_safe_public_url(url, _ALLOWED_DASH_DOMAINS, use_dns_cache=True)
+    from miku.services.network import Network
+
+    effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
+    return await is_safe_public_url(
+        url,
+        _ALLOWED_DASH_DOMAINS,
+        use_dns_cache=True,
+        resolve_dns=not bool(effective_proxy),
+    )
 
 
-async def _resolve_safe_dash_ips(url: str) -> tuple[str, tuple[str, ...]] | None:
-    return await resolve_safe_public_ips(url, _ALLOWED_DASH_DOMAINS, use_dns_cache=True)
+async def _resolve_safe_dash_ips(
+    url: str,
+    *,
+    proxy_url: object = _UNSET_PROXY,
+) -> tuple[str, tuple[str, ...]] | None:
+    from miku.services.network import Network
+
+    effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
+    return await resolve_safe_public_ips(
+        url,
+        _ALLOWED_DASH_DOMAINS,
+        use_dns_cache=True,
+        resolve_dns=not bool(effective_proxy),
+    )
 
 
 # Bilibili video IDs for Content-Disposition filenames (M2). Quart route

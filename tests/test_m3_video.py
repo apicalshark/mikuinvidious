@@ -51,6 +51,39 @@ class TestM3Video(unittest.TestCase):
         html = VIDEO_HTML.read_text(encoding="utf-8")
         self.assertIn("bg-surface-container-low", html)
 
+    def test_video_template_proxies_og_and_twitter_image_meta_tags(self):
+        self.env.filters["pic"] = lambda s: f"/proxy/pic/signed/{s.removeprefix('https://')}"
+        template = self.env.get_template("themes/modern/video.html")
+        rendered = template.render(
+            vinfo={
+                "bvid": "BV1test",
+                "title": "Test Video Title",
+                "pic": "https://i0.hdslb.com/bfs/archive/cover.jpg",
+                "desc": "Test Description",
+                "pubdate": 1600000000,
+                "tid": 1,
+                "tname": "Animation",
+                "stat": {"view": 1, "like": 1, "coin": 1, "favorite": 1, "share": 1, "danmaku": 1},
+                "owner": {"mid": 1, "name": "Creator", "face": "https://i0.hdslb.com/face.jpg"},
+            },
+            vset=[{"page": 1, "part": "P1", "cid": 1}],
+            idx=0,
+            vid="BV1test",
+            is_live=False,
+            vcomments={"page": {"count": 0}, "replies": []},
+            vrelated=[],
+            keywords="",
+            site_url="https://miku.example",
+            asset_version="1",
+            csp_nonce="test-nonce",
+            locale="en",
+            i18n_catalog={},
+        )
+        expected = "/proxy/pic/signed/i0.hdslb.com/bfs/archive/cover.jpg"
+        self.assertIn(f'<meta property="og:image" content="{expected}" />', rendered)
+        self.assertIn(f'<meta name="twitter:image" content="{expected}" />', rendered)
+        self.assertNotIn('content="https://i0.hdslb.com/bfs/archive/cover.jpg"', rendered)
+
     def test_video_template_renders_with_mock_context(self):
         template = self.env.get_template("themes/modern/video.html")
         context = {

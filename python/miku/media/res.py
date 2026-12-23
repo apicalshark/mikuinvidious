@@ -52,29 +52,39 @@ def _is_valid_vid(vid: str) -> bool:
 make_video = video.make_video
 
 
+_UNSET_PROXY = object()
+
+
 async def _is_safe_subtitle_url(url: str) -> bool:
     return await is_safe_public_url(
         url,
         _ALLOWED_SUBTITLE_SUFFIXES,
         allowed_schemes=frozenset({"https"}),
         use_dns_cache=False,
+        resolve_dns=not bool(shared.Network.get_media_proxy()),
     )
 
 
 _DEFAULT_IS_SAFE_SUBTITLE_URL = _is_safe_subtitle_url
 
 
-async def _resolve_safe_subtitle_ips(url: str) -> tuple[bool, str | None, tuple[str, ...] | None]:
+async def _resolve_safe_subtitle_ips(
+    url: str,
+    *,
+    proxy_url: object = _UNSET_PROXY,
+) -> tuple[bool, str | None, tuple[str, ...] | None]:
     if _is_safe_subtitle_url is _DEFAULT_IS_SAFE_SUBTITLE_URL:
+        effective_proxy = shared.Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
         resolved = await resolve_safe_public_ips(
             url,
             _ALLOWED_SUBTITLE_SUFFIXES,
             allowed_schemes=frozenset({"https"}),
             use_dns_cache=False,
+            resolve_dns=not bool(effective_proxy),
         )
         if resolved is None:
             return False, None, None
-        return True, resolved[0], resolved[1]
+        return True, resolved[0], resolved[1] or None
     return bool(await _is_safe_subtitle_url(url)), None, None
 
 
@@ -451,7 +461,7 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
             if not ok:
                 return 404, ""
 
-            client = await shared.Network.get_async_client()
+            client = await shared.Network.get_media_async_client()
             with pinned_dns_context(pinned_host, pinned_ips):
                 resp = await client.get(
                     bcc_url,

@@ -146,12 +146,16 @@ def _pick_extra_probe_urls(
 _DEFAULT_IS_SAFE_DASH_URL_ASYNC = _is_safe_dash_url_async
 
 
-async def _resolve_probe_url_ips(url: str) -> tuple[bool, str | None, tuple[str, ...] | None]:
+async def _resolve_probe_url_ips(
+    url: str,
+    *,
+    proxy_url: str | None = None,
+) -> tuple[bool, str | None, tuple[str, ...] | None]:
     if _is_safe_dash_url_async is _DEFAULT_IS_SAFE_DASH_URL_ASYNC:
-        resolved = await _resolve_safe_dash_ips(url)
+        resolved = await _resolve_safe_dash_ips(url, proxy_url=proxy_url)
         if resolved is None:
             return False, None, None
-        return True, resolved[0], resolved[1]
+        return True, resolved[0], resolved[1] or None
     return bool(await _is_safe_dash_url_async(url)), None, None
 
 
@@ -166,7 +170,7 @@ async def _probe_single_url(
 ) -> tuple[str, dict]:
     if _is_dead_dash_url(probe_url):
         return host, {"skipped": True}
-    ok, pinned_host, pinned_ips = await _resolve_probe_url_ips(probe_url)
+    ok, pinned_host, pinned_ips = await _resolve_probe_url_ips(probe_url, proxy_url=proxy_url)
     if not ok:
         return host, {"skipped": True}
 

@@ -2,14 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import base64
 import contextlib
 import ipaddress
+import socket
 import ssl
 import weakref
 from collections.abc import Callable
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
-from miku.core.dns_cache import format_host_literal, get_pinned_ips
+from miku.core.dns_cache import format_host_literal, get_pinned_ips, is_public_ip
 
 # One shared client TLS context. ``ssl.create_default_context()`` reloads and
 # parses the system CA bundle on every call (measured 3.9 ms), and a fresh
@@ -35,10 +37,19 @@ def _parse_proxy_url(proxy_url):
     parsed = urlparse(proxy_url)
     scheme = parsed.scheme.lower()
     host = parsed.hostname
+    if not host:
+        raise CdnConnectError(f"Missing proxy host in URL: {proxy_url!r}")
     port = parsed.port
     if not port:
-        port = 1080 if scheme.startswith("socks") else 3128
-    return scheme, host, port
+        if scheme.startswith("socks"):
+            port = 1080
+        elif scheme == "https":
+            port = 443
+        else:
+            port = 3128
+    username = unquote(parsed.username) if parsed.username is not None else None
+    password = unquote(parsed.password) if parsed.password is not None else None
+    return scheme, host, port, username, password
 
 
 def _parse_cdn_url(url):
@@ -54,14 +65,37 @@ def _parse_cdn_url(url):
     return host, port, path, use_tls
 
 
-async def _socks5_handshake(writer, reader, target_host, target_port, timeout):
+async def _socks5_handshake(
+    writer,
+    reader,
+    target_host,
+    target_port,
+    timeout,
+    *,
+    username: str | None = None,
+    password: str | None = None,
+):
+    has_auth = username is not None or password is not None
     async with asyncio.timeout(timeout):
-        writer.write(b"\x05\x01\x00")
+        if has_auth:
+            writer.write(b"\x05\x02\x00\x02")
+        else:
+            writer.write(b"\x05\x01\x00")
         await writer.drain()
         resp = await reader.readexactly(2)
         if resp[0] != 5:
             raise CdnConnectError(f"SOCKS5: bad version {resp[0]}")
-        if resp[1] != 0:
+        if resp[1] == 2 and has_auth:
+            u_bytes = (username or "").encode("utf-8")
+            p_bytes = (password or "").encode("utf-8")
+            if len(u_bytes) > 255 or len(p_bytes) > 255:
+                raise CdnConnectError("SOCKS5: credentials exceed 255 bytes")
+            writer.write(b"\x01" + bytes([len(u_bytes)]) + u_bytes + bytes([len(p_bytes)]) + p_bytes)
+            await writer.drain()
+            auth_resp = await reader.readexactly(2)
+            if auth_resp[0] != 1 or auth_resp[1] != 0:
+                raise CdnConnectError(f"SOCKS5: auth failed status {auth_resp[1]}")
+        elif resp[1] != 0:
             raise CdnConnectError(f"SOCKS5: auth method {resp[1]} required")
 
         try:
@@ -94,6 +128,59 @@ async def _socks5_handshake(writer, reader, target_host, target_port, timeout):
             raise CdnConnectError(f"SOCKS5: unknown address type {atype}")
 
 
+async def _socks4_handshake(
+    writer,
+    reader,
+    target_host,
+    target_port,
+    timeout,
+    *,
+    resolve_remotely: bool = False,
+    userid: str | None = None,
+):
+    uid_bytes = (userid or "").encode("utf-8")
+    if b"\x00" in uid_bytes:
+        raise CdnProtocolError("Invalid NUL byte in SOCKS4 userid")
+
+    domain_suffix = b""
+    try:
+        ip_obj = ipaddress.ip_address(target_host)
+    except ValueError:
+        if resolve_remotely:
+            dst_ip = b"\x00\x00\x00\x01"
+            domain_suffix = target_host.encode("idna") + b"\x00"
+        else:
+            addr_infos = await asyncio.to_thread(
+                socket.getaddrinfo,
+                target_host,
+                target_port,
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+            )
+            dst_ip = None
+            for info in addr_infos:
+                sockaddr = info[4] if len(info) > 4 else None
+                if sockaddr and is_public_ip(sockaddr[0]):
+                    dst_ip = ipaddress.IPv4Address(sockaddr[0]).packed
+                    break
+            if dst_ip is None:
+                raise CdnConnectError(f"SOCKS4: no public IPv4 address for {target_host}") from None
+    else:
+        if not isinstance(ip_obj, ipaddress.IPv4Address):
+            raise CdnConnectError("SOCKS4 does not support IPv6 targets")
+        dst_ip = ip_obj.packed
+
+    msg = b"\x04\x01" + target_port.to_bytes(2, "big") + dst_ip + uid_bytes + b"\x00" + domain_suffix
+    async with asyncio.timeout(timeout):
+        writer.write(msg)
+        await writer.drain()
+        resp = await reader.readexactly(8)
+        if resp[0] != 0:
+            raise CdnConnectError(f"SOCKS4: bad reply version {resp[0]}")
+        if resp[1] != 0x5A:
+            raise CdnConnectError(f"SOCKS4: connect failed status {resp[1]}")
+
+
 def _validate_http_field(
     value: str, *, allow_space: bool = False, allow_colon: bool = True, label: str = "field"
 ) -> str:
@@ -108,14 +195,28 @@ def _validate_http_field(
     return value
 
 
-async def _http_connect_tunnel(writer, reader, target_host, target_port, timeout):
+async def _http_connect_tunnel(
+    writer,
+    reader,
+    target_host,
+    target_port,
+    timeout,
+    *,
+    username: str | None = None,
+    password: str | None = None,
+):
     if not target_host:
         raise CdnProtocolError("Empty HTTP CONNECT target host")
     _validate_http_field(str(target_host), allow_space=False, allow_colon=True, label="tunnel target")
     connect_host = format_host_literal(str(target_host))
+    auth_header = ""
+    if username is not None or password is not None:
+        token = base64.b64encode(f"{username or ''}:{password or ''}".encode()).decode("ascii")
+        auth_header = f"Proxy-Authorization: Basic {token}\r\n"
     req = (
         f"CONNECT {connect_host}:{target_port} HTTP/1.1\r\n"
         f"Host: {connect_host}:{target_port}\r\n"
+        f"{auth_header}"
         f"Connection: close\r\n"
         f"\r\n"
     ).encode()
@@ -167,8 +268,10 @@ class CdnConnection:
         self._connect_timeout = connect_timeout
         self._read_timeout = read_timeout
         self._host, self._port, self._path, self._use_tls = _parse_cdn_url(url)
-        if pinned_ips is not None:
-            self._pinned_ips: tuple[str, ...] | None = tuple(pinned_ips)
+        if proxy_url:
+            self._pinned_ips: tuple[str, ...] | None = None
+        elif pinned_ips is not None:
+            self._pinned_ips = tuple(pinned_ips)
         else:
             self._pinned_ips = get_pinned_ips(self._host)
         self._reader: asyncio.StreamReader | None = None
@@ -186,7 +289,9 @@ class CdnConnection:
                 await writer.wait_closed()
 
     async def connect(self):
-        if self._pinned_ips is not None:
+        if self._proxy_url:
+            targets = [self._host]
+        elif self._pinned_ips is not None:
             if not self._pinned_ips:
                 raise CdnConnectError("No pinned IP addresses available")
             targets = list(self._pinned_ips)
@@ -198,15 +303,53 @@ class CdnConnection:
             for target in targets:
                 try:
                     if self._proxy_url:
-                        proxy_scheme, proxy_host, proxy_port = _parse_proxy_url(self._proxy_url)
-                        self._reader, self._writer = await asyncio.open_connection(proxy_host, proxy_port)
-                        if proxy_scheme.startswith("socks"):
-                            await _socks5_handshake(
-                                self._writer, self._reader, target, self._port, self._connect_timeout
+                        proxy_scheme, proxy_host, proxy_port, proxy_user, proxy_pass = _parse_proxy_url(self._proxy_url)
+                        if proxy_scheme == "https":
+                            self._reader, self._writer = await asyncio.open_connection(
+                                proxy_host, proxy_port, ssl=_TLS_CONTEXT, server_hostname=proxy_host
                             )
-                        elif proxy_scheme == "http":
+                        else:
+                            self._reader, self._writer = await asyncio.open_connection(proxy_host, proxy_port)
+
+                        if proxy_scheme in ("socks5", "socks5h"):
+                            await _socks5_handshake(
+                                self._writer,
+                                self._reader,
+                                target,
+                                self._port,
+                                self._connect_timeout,
+                                username=proxy_user,
+                                password=proxy_pass,
+                            )
+                        elif proxy_scheme == "socks4":
+                            await _socks4_handshake(
+                                self._writer,
+                                self._reader,
+                                target,
+                                self._port,
+                                self._connect_timeout,
+                                resolve_remotely=False,
+                                userid=proxy_user,
+                            )
+                        elif proxy_scheme == "socks4a":
+                            await _socks4_handshake(
+                                self._writer,
+                                self._reader,
+                                target,
+                                self._port,
+                                self._connect_timeout,
+                                resolve_remotely=True,
+                                userid=proxy_user,
+                            )
+                        elif proxy_scheme in ("http", "https"):
                             await _http_connect_tunnel(
-                                self._writer, self._reader, target, self._port, self._connect_timeout
+                                self._writer,
+                                self._reader,
+                                target,
+                                self._port,
+                                self._connect_timeout,
+                                username=proxy_user,
+                                password=proxy_pass,
                             )
                         else:
                             raise CdnConnectError(f"Unsupported proxy scheme: {proxy_scheme}")

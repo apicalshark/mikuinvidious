@@ -14,7 +14,7 @@
           content="{{ vinfo['owner']['name'] }} | MikuInvidious" />
     <meta property="og:url" content="{{ site_url }}/video/{{ vid }}" />
     <meta property="og:title" content="{{ vinfo['title'] }}" />
-    <meta property="og:image" content="{{ vinfo['pic'] }}" />
+    <meta property="og:image" content="{{ vinfo['pic']|pic }}" />
     <meta property="og:description" content="{{ vinfo['desc'] }}" />
     <meta property="og:type" content="video.other" />
     <meta property="og:video:url" content="{{ site_url }}/embed/{{ vid }}" />
@@ -28,7 +28,7 @@
     <meta name="twitter:url" content="{{ site_url }}/video/{{ vid }}" />
     <meta name="twitter:title" content="{{ vinfo['title'] }}" />
     <meta name="twitter:description" content="{{ vinfo['desc'] }}" />
-    <meta name="twitter:image" content="{{ vinfo['pic'] }}" />
+    <meta name="twitter:image" content="{{ vinfo['pic']|pic }}" />
     <meta name="twitter:player" content="{{ site_url }}/embed/{{ vid }}" />
     <meta name="twitter:player:width" content="1280" />
     <meta name="twitter:player:height" content="720" />

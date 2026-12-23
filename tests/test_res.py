@@ -59,12 +59,15 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         fake_client = MagicMock()
         fake_client.get = AsyncMock(side_effect=fake_get)
 
+        mock_media_client = AsyncMock(return_value=fake_client)
+        mock_api_client = AsyncMock()
         with (
             patch.object(res.shared, "appcred", fake_cred),
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
-            patch.object(res.shared.Network, "get_async_client", AsyncMock(return_value=fake_client)),
+            patch.object(res.shared.Network, "get_media_async_client", mock_media_client),
+            patch.object(res.shared.Network, "get_async_client", mock_api_client),
         ):
             vtt_path = sign_subtitle_vtt_url("BV1xx411c7mD", 0, "zh-CN")
             vtt_sig = vtt_path.split("/")[4]
@@ -74,6 +77,8 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 502)
         self.assertFalse(seen_kwargs.get("follow_redirects"))
         self.assertEqual(seen_kwargs.get("timeout"), 15.0)
+        mock_media_client.assert_awaited_once()
+        mock_api_client.assert_not_awaited()
 
         # 2. Unsafe subtitle URL -> 404 before client.get is ever called
         fake_client.get.reset_mock()
@@ -82,7 +87,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=False)),
-            patch.object(res.shared.Network, "get_async_client", AsyncMock(return_value=fake_client)),
+            patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
         ):
             vtt_path_2 = sign_subtitle_vtt_url("BV1xx411c7mD", 0, "zh-CN")
             vtt_sig_2 = vtt_path_2.split("/")[4]
@@ -107,7 +112,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             patch.object(res.appredis, "setex", AsyncMock(return_value=True)),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
-            patch.object(res.shared.Network, "get_async_client", AsyncMock(return_value=fake_client)),
+            patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
         ):
             async with app.test_request_context(vtt_path_2):
                 resp_ok = await res.subtitle_vtt_res("BV1xx411c7mD", "0", "zh-CN", sig=vtt_sig_2)
@@ -206,7 +211,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             patch.object(res.appredis, "setex", AsyncMock(return_value=True)),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
-            patch.object(res.shared.Network, "get_async_client", AsyncMock(return_value=fake_client)),
+            patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
         ):
             vtt_url = sign_subtitle_vtt_url("BV1xx411c7mD", 0, "zh-CN")
             tasks = [asyncio.create_task(test_client.get(vtt_url)) for _ in range(4)]

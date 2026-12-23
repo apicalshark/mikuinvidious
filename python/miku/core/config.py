@@ -127,6 +127,27 @@ def load_privacy_paragraphs(conf: dict[str, Any]) -> list[str]:
     return list(paragraphs)
 
 
+_PROXY_ENV_KEYS = (
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+)
+
+
+def _env_proxy_url() -> tuple[bool, str | None]:
+    present = False
+    for key in _PROXY_ENV_KEYS:
+        if key in os.environ:
+            present = True
+            val = os.environ[key].strip()
+            if val:
+                return True, val
+    return present, None
+
+
 def get_default_config() -> dict[str, Any]:
     """Build a default configuration dictionary using environment variables."""
     return {
@@ -187,14 +208,7 @@ def get_default_config() -> dict[str, Any]:
             "ac_time_value": os.environ.get("AC_TIME_VALUE"),
         },
         "proxy": {
-            "proxy_url": (
-                os.environ.get("HTTP_PROXY")
-                or os.environ.get("http_proxy")
-                or os.environ.get("HTTPS_PROXY")
-                or os.environ.get("https_proxy")
-                or os.environ.get("ALL_PROXY")
-                or os.environ.get("all_proxy")
-            ),
+            "proxy_url": _env_proxy_url()[1],
             "media_proxy_url": (os.environ.get("MEDIA_PROXY_URL") or "").strip() or None,
             "media_direct": os.environ.get("MEDIA_DIRECT", "false").strip().lower() == "true",
         },
@@ -299,6 +313,9 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
 
     if not isinstance(conf.get("proxy"), dict):
         conf["proxy"] = {}
+    has_env_proxy, env_proxy_url = _env_proxy_url()
+    if has_env_proxy:
+        conf["proxy"]["proxy_url"] = env_proxy_url
     if "MEDIA_PROXY_URL" in os.environ:
         conf["proxy"]["media_proxy_url"] = os.environ["MEDIA_PROXY_URL"].strip() or None
     if "MEDIA_DIRECT" in os.environ:
