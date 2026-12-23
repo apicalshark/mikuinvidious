@@ -31,14 +31,14 @@ repos:
         name: eslint
         entry: npx --no-install eslint .
         language: system
-        files: ^(static/themes/modern/js/.*\.js|tools/.*\.js|eslint\.config\.js)$
+        files: ^(static/themes/modern/js/.*\.js|tools/.*\.js|tests/js/.*\.js|eslint\.config\.js)$
         pass_filenames: false
 
       - id: prettier-check
         name: prettier --check
         entry: npx --no-install prettier --check
         language: system
-        files: ^(static/themes/modern/(js/.*\.js|css/.*\.css)|tools/.*\.js|eslint\.config\.js)$
+        files: ^(static/themes/modern/(js/.*\.js|css/.*\.css)|tools/.*\.js|tests/js/.*\.js|eslint\.config\.js)$
         exclude: (^static/themes/modern/css/main\.css$|\.min\.(js|css)$)
 
       - id: djlint-check

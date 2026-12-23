@@ -1,8 +1,8 @@
 import pathlib
 import re
-import shutil
-import subprocess
 import unittest
+
+from node_test_helpers import assert_node_script
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC_JS_DIR = ROOT / "static" / "themes" / "modern" / "js"
@@ -100,10 +100,6 @@ class JsMinificationTests(unittest.TestCase):
         self.assertEqual(referenced_stems, dist_stems)
 
     def test_minified_scripts_parse_as_classic_scripts_in_node(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         check_script = f"""
 const fs = require("fs");
 const path = require("path");
@@ -114,13 +110,7 @@ for (const name of fs.readdirSync(dir).sort()) {{
   new vm.Script(code, {{ filename: name }});
 }}
 """
-        proc = subprocess.run(
-            [node_bin, "-e", check_script],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        assert_node_script(self, check_script)
 
 
 if __name__ == "__main__":

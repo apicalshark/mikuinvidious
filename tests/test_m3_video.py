@@ -2,9 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-import os
-import shutil
-import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -17,6 +14,7 @@ import miku.views.video as views_video
 import pydantic_core
 from fake_api import FakeApi
 from jinja2 import Environment, FileSystemLoader
+from node_test_helpers import DOM_MOCK_PATH, run_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
@@ -459,78 +457,14 @@ class TestM3Video(unittest.TestCase):
         self.assertIn('#video-layout[data-theater="true"] > #video-sidebar-col', css)
 
     def test_player_ui_theater_breakpoint_and_resize_sync(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = """
 const fs = require("fs");
+const { MockEl, createMockStorage } = require(process.argv[2]);
 const src = fs.readFileSync(process.argv[1], "utf8");
 
-function makeClassList(initial = []) {
-  const set = new Set(initial);
-  return {
-    add: (...c) => c.forEach((x) => set.add(x)),
-    remove: (...c) => c.forEach((x) => set.delete(x)),
-    toggle: (c, force) => {
-      if (force === undefined) {
-        if (set.has(c)) { set.delete(c); return false; }
-        set.add(c); return true;
-      }
-      if (force) set.add(c); else set.delete(c);
-      return Boolean(force);
-    },
-    contains: (c) => set.has(c),
-  };
-}
+globalThis.Element = MockEl;
 
-class Element {}
-globalThis.Element = Element;
-
-function makeEl(tag, attrs = {}) {
-  const listeners = new Map();
-  const attrMap = new Map(Object.entries(attrs));
-  return Object.assign(new Element(), {
-    tagName: tag.toUpperCase(),
-    classList: makeClassList(),
-    style: {},
-    dataset: {},
-    setAttribute(k, v) { attrMap.set(k, String(v)); },
-    getAttribute(k) { return attrMap.has(k) ? attrMap.get(k) : null; },
-    removeAttribute(k) { attrMap.delete(k); },
-    hasAttribute(k) { return attrMap.has(k); },
-    addEventListener(type, fn, opts) {
-      if (!listeners.has(type)) listeners.set(type, new Set());
-      listeners.get(type).add(fn);
-      if (opts && opts.signal) {
-        opts.signal.addEventListener("abort", () => listeners.get(type).delete(fn), { once: true });
-      }
-    },
-    dispatchEvent(evt) {
-      const set = listeners.get(evt.type);
-      if (set) {
-        for (const fn of [...set]) fn(evt);
-      }
-    },
-    contains(el) { return el === this; },
-    matches() { return false; },
-    closest() { return null; },
-    querySelector() { return null; },
-    querySelectorAll() { return []; },
-    focus() {},
-  });
-}
-
-const storage = new Map();
-const localStorage = {
-  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
-  setItem: (k, v) => { storage.set(k, String(v)); },
-  removeItem: (k) => { storage.delete(k); },
-};
+const localStorage = createMockStorage();
 
 const mqlListeners = new Set();
 const theaterMql = {
@@ -549,21 +483,20 @@ const theaterMql = {
 };
 
 const docListeners = new Map();
-const layout = makeEl("div", { id: "video-layout" });
-const theaterBtn = makeEl("button", { "aria-pressed": "false" });
-const iconEnter = makeEl("svg");
-const iconExit = makeEl("svg");
+const layout = new MockEl("div", { attrs: { id: "video-layout" } });
+const theaterBtn = new MockEl("button", { attrs: { "aria-pressed": "false" } });
+const iconEnter = new MockEl("svg");
+const iconExit = new MockEl("svg");
 iconExit.classList.add("hidden");
 
-const root = makeEl("div", { id: "miku-player" });
+const root = new MockEl("div", { attrs: { id: "miku-player" } });
 root.querySelector = (sel) => {
   if (sel === "[data-theater-btn]") return theaterBtn;
   if (sel === "[data-icon-theater-enter]") return iconEnter;
   if (sel === "[data-icon-theater-exit]") return iconExit;
   return null;
 };
-
-const video = makeEl("video", { id: "player" });
+const video = new MockEl("video", { attrs: { id: "player" } });
 video.paused = true;
 video.ended = false;
 video.muted = false;
@@ -669,12 +602,7 @@ window.MikuPlayerUI.mount(root, video, { isLive: false, isAudio: true });
 if (layout.getAttribute("data-theater") !== null) throw new Error("Expected audio mode excluded from theater");
 if (pressKey("t")) throw new Error("Expected T ignored in audio mode");
 """
-        proc = subprocess.run(
-            [node_bin, "-e", script, str(PLAYER_UI_JS)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        proc = run_node_script(script, str(PLAYER_UI_JS), str(DOM_MOCK_PATH))
         self.assertEqual(proc.returncode, 0, msg=f"Node theater test failed:\n{proc.stderr}\n{proc.stdout}")
 
 
