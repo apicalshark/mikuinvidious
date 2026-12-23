@@ -1759,6 +1759,404 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         dl_track.assert_not_awaited()
         mux_tracks.assert_not_awaited()
 
+    async def test_dash_download_lazy_ssrf_and_concurrent_peeks_in_video_mode(self):
+        from types import SimpleNamespace
+        from urllib.parse import urlparse
+
+        from miku.dash.stream import _DASH_EAGER_SSRF_LIMIT, _dash_candidate_urls
+
+        dash_data = {
+            "dash": {
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "height": 1080,
+                        "codecs": "avc1.640032",
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/1/2/v.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+                "audio": [
+                    {
+                        "id": 30280,
+                        "codecid": 0,
+                        "bandwidth": 128000,
+                        "codecs": "mp4a.40.2",
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/1/2/a.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+            }
+        }
+        v_candidates = _dash_candidate_urls(dash_data["dash"]["video"][0])
+        a_candidates = _dash_candidate_urls(dash_data["dash"]["audio"][0])
+        self.assertGreater(len(v_candidates), _DASH_EAGER_SSRF_LIMIT * 2)
+        self.assertGreater(len(a_candidates), _DASH_EAGER_SSRF_LIMIT * 2)
+
+        ssrf_v_started = asyncio.Event()
+        ssrf_a_started = asyncio.Event()
+        ssrf_v_urls: list[str] = []
+        ssrf_a_urls: list[str] = []
+
+        async def overlapping_ssrf(url: str) -> bool:
+            path = urlparse(url).path
+            if path.endswith("/v.m4s"):
+                ssrf_v_urls.append(url)
+                ssrf_v_started.set()
+                async with asyncio.timeout(2.0):
+                    await ssrf_a_started.wait()
+            elif path.endswith("/a.m4s"):
+                ssrf_a_urls.append(url)
+                ssrf_a_started.set()
+                async with asyncio.timeout(2.0):
+                    await ssrf_v_started.wait()
+            return True
+
+        peek_v_started = asyncio.Event()
+        peek_a_started = asyncio.Event()
+        peek_verified_sets: list[set[str] | None] = []
+        dl_verified_sets: list[set[str] | None] = []
+        observed_states: list[tuple[str, int]] = []
+
+        class _FakeConn:
+            async def close(self):
+                pass
+
+        async def overlapping_open(url: str, headers: dict, proxy_url: str):
+            path = urlparse(url).path
+            if path.endswith("/v.m4s"):
+                peek_v_started.set()
+                async with asyncio.timeout(2.0):
+                    await peek_a_started.wait()
+                return _FakeConn(), SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-0/1000"})
+            peek_a_started.set()
+            async with asyncio.timeout(2.0):
+                await peek_v_started.wait()
+            return _FakeConn(), SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-0/250"})
+
+        orig_peek = download_job._peek_content_length
+
+        async def spy_peek(*args, **kwargs):
+            peek_verified_sets.append(kwargs.get("verified_safe_urls"))
+            return await orig_peek(*args, **kwargs)
+
+        job = download_job._DownloadJob("BV1xx411c7mD", 0, 80, mode="video")
+
+        async def fake_dl(*args, **kwargs):
+            dl_verified_sets.append(kwargs.get("verified_safe_urls"))
+            observed_states.append((job.state, job.total_bytes))
+            return 100
+
+        try:
+            with (
+                patch.object(download_job, "_is_safe_dash_url_async", side_effect=overlapping_ssrf),
+                patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(download_job, "_open_cdn_track", side_effect=overlapping_open),
+                patch.object(download_job, "_peek_content_length", side_effect=spy_peek),
+                patch.object(download_job, "_download_track_file", side_effect=fake_dl),
+                patch.object(download_job, "_mux_tracks", AsyncMock(return_value=None)),
+            ):
+                await download_job._run_dash_job(job, dash_data)
+        finally:
+            if job.tmpdir and os.path.isdir(job.tmpdir):
+                shutil.rmtree(job.tmpdir, ignore_errors=True)
+
+        self.assertEqual(len(ssrf_v_urls), _DASH_EAGER_SSRF_LIMIT)
+        self.assertEqual(len(ssrf_a_urls), _DASH_EAGER_SSRF_LIMIT)
+        self.assertEqual(job.total_bytes, 1250)
+        self.assertTrue(all(st == "downloading" and tb == 1250 for st, tb in observed_states))
+        self.assertEqual(len(peek_verified_sets), 2)
+        self.assertTrue(all(isinstance(s, set) and len(s) == _DASH_EAGER_SSRF_LIMIT for s in peek_verified_sets))
+        self.assertEqual(len(dl_verified_sets), 2)
+        self.assertTrue(all(isinstance(s, set) and len(s) == _DASH_EAGER_SSRF_LIMIT for s in dl_verified_sets))
+
+        ssrf_v_started.clear()
+        ssrf_a_started.clear()
+        ssrf_v_urls.clear()
+        ssrf_a_urls.clear()
+        peek_v_started.clear()
+        peek_a_started.clear()
+        proxy_dl_verified: list[set[str] | None] = []
+
+        async def fake_proxy_dl(urls, headers, proxy_url, dest, expected_size, label, **kwargs):
+            proxy_dl_verified.append(kwargs.get("verified_safe_urls"))
+            with open(dest, "wb") as f:
+                f.write(b"x")
+            return 1
+
+        async def fake_mux(_v, _a, outpath, **_kwargs):
+            with open(outpath, "wb") as f:
+                f.write(b"mp4")
+
+        exp, sig = sign_download_ticket("BV1xx411c7mD", 0, 80)
+        with (
+            patch.object(download_job, "downloads_allowed", return_value=True),
+            patch.object(download_job, "_load_dash_data", AsyncMock(return_value=dash_data)),
+            patch.object(download_job, "_is_safe_dash_url_async", side_effect=overlapping_ssrf),
+            patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(download_job, "_open_cdn_track", side_effect=overlapping_open),
+            patch.object(download_job, "_download_track_file", side_effect=fake_proxy_dl),
+            patch.object(download_job, "_mux_tracks", side_effect=fake_mux),
+        ):
+            async with app.test_request_context(f"/proxy/download/BV1xx411c7mD/0/80?exp={exp}&sig={sig}"):
+                resp = await download_job.proxy_download("BV1xx411c7mD", 0, 80)
+            self.assertEqual(resp.status_code, 200)
+            async for _ in resp.response:
+                pass
+
+        self.assertEqual(len(ssrf_v_urls), _DASH_EAGER_SSRF_LIMIT)
+        self.assertEqual(len(ssrf_a_urls), _DASH_EAGER_SSRF_LIMIT)
+        self.assertEqual(len(proxy_dl_verified), 2)
+        self.assertTrue(all(isinstance(s, set) and len(s) == _DASH_EAGER_SSRF_LIMIT for s in proxy_dl_verified))
+
+        refresh_checked: list[str] = []
+
+        async def count_refresh_ssrf(url: str) -> bool:
+            refresh_checked.append(url)
+            return True
+
+        with (
+            patch.object(download_job, "_refresh_dash_data", AsyncMock(return_value=dash_data)),
+            patch.object(download_job, "_is_safe_dash_url_async", side_effect=count_refresh_ssrf),
+        ):
+            refreshed = await download_job._refresh_track_urls("BV1xx411c7mD", 0, "video", 80, 7, 80)
+        self.assertIsNotNone(refreshed)
+        self.assertEqual(len(refresh_checked), _DASH_EAGER_SSRF_LIMIT)
+
+    async def test_lazy_ssrf_validation_on_fallback_mirrors_rejects_unsafe_hosts(self):
+        from types import SimpleNamespace
+        from urllib.parse import urlparse
+
+        import miku.dash.download_track as download_track
+        import miku.dash.stream as dash_stream
+        from miku.media.stream import CdnConnectError
+
+        mirrors = [f"https://mirror-{i}.bilivideo.com/upgcxcode/1/2/v.m4s" for i in range(8)]
+        verified = set(mirrors[:6])
+        unsafe_host = "mirror-6.bilivideo.com"
+        safe_fallback_host = "mirror-7.bilivideo.com"
+        opened_hosts: list[str] = []
+        checked_hosts: list[str] = []
+
+        async def fake_ssrf(url: str) -> bool:
+            host = urlparse(url).hostname or ""
+            checked_hosts.append(host)
+            return host != unsafe_host
+
+        class _FakeConn:
+            async def close(self):
+                pass
+
+        async def fake_open(url: str, headers: dict, proxy_url: str):
+            host = urlparse(url).hostname or ""
+            opened_hosts.append(host)
+            if host == safe_fallback_host:
+                return _FakeConn(), SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-0/4096"})
+            return _FakeConn(), SimpleNamespace(status_code=503, headers={})
+
+        with (
+            patch.object(download_job, "_is_safe_dash_url_async", side_effect=fake_ssrf),
+            patch.object(download_job, "_open_cdn_track", side_effect=fake_open),
+        ):
+            size = await download_job._peek_content_length(mirrors, {}, "", verified_safe_urls=verified)
+
+        self.assertEqual(size, 4096)
+        self.assertEqual(checked_hosts, [unsafe_host, safe_fallback_host])
+        self.assertNotIn(unsafe_host, opened_hosts)
+        self.assertIn(safe_fallback_host, opened_hosts)
+        self.assertIn(mirrors[7], verified)
+        self.assertNotIn(mirrors[6], verified)
+
+        to_file_verified = {mirrors[0]}
+        to_file_checked: list[str] = []
+        to_file_attempted: list[str] = []
+
+        async def fake_track_ssrf(url: str) -> bool:
+            host = urlparse(url).hostname or ""
+            to_file_checked.append(host)
+            return host != unsafe_host
+
+        async def fake_fetch_attempt(url, *args, **kwargs):
+            host = urlparse(url).hostname or ""
+            to_file_attempted.append(host)
+            if host == "mirror-0.bilivideo.com":
+                raise CdnConnectError("edge down")
+            return 128, None, "done"
+
+        with (
+            patch.object(download_track, "_is_safe_dash_url_async", side_effect=fake_track_ssrf),
+            patch.object(download_track, "_fetch_track_attempt", side_effect=fake_fetch_attempt),
+            patch.object(download_track, "_await_track_retry", AsyncMock(return_value="retry")),
+        ):
+            written = await download_track._download_track_to_file(
+                [mirrors[0], mirrors[6], mirrors[7]],
+                {},
+                "",
+                "/tmp/unused.m4s",
+                verified_safe_urls=to_file_verified,
+            )
+
+        self.assertEqual(written, 128)
+        self.assertEqual(to_file_checked, [unsafe_host, safe_fallback_host])
+        self.assertNotIn(unsafe_host, to_file_attempted)
+        self.assertIn(safe_fallback_host, to_file_attempted)
+
+        seg_verified = {mirrors[0]}
+        seg_checked: list[str] = []
+        seg_attempted: list[str] = []
+
+        async def fake_stream_ssrf(url: str) -> bool:
+            host = urlparse(url).hostname or ""
+            seg_checked.append(host)
+            return host != unsafe_host
+
+        class _BodyConn:
+            async def iter_chunks(self):
+                yield b"abcd"
+
+            async def close(self):
+                pass
+
+        async def fake_stream_attempt(url: str, headers: dict, proxy_url: str, timeout: float = 4.0):
+            host = urlparse(url).hostname or ""
+            seg_attempted.append(host)
+            if host == "mirror-0.bilivideo.com":
+                raise CdnConnectError("edge down")
+            return _BodyConn(), SimpleNamespace(
+                status_code=206,
+                headers={"content-range": "bytes 0-3/4", "content-length": "4"},
+            )
+
+        tmpdir = tempfile.mkdtemp(prefix="miku_seg_ssrf_")
+        try:
+            dest = os.path.join(tmpdir, "seg.m4s")
+            with (
+                patch.object(dash_stream, "_is_safe_dash_url_async", side_effect=fake_stream_ssrf),
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_stream_attempt),
+            ):
+                seg_written = await download_track._download_track_file(
+                    [mirrors[0], mirrors[6], mirrors[7]],
+                    {},
+                    "",
+                    dest,
+                    4,
+                    "seg-ssrf",
+                    verified_safe_urls=seg_verified,
+                )
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+        self.assertEqual(seg_written, 4)
+        self.assertEqual(seg_checked, [unsafe_host, safe_fallback_host])
+        self.assertNotIn(unsafe_host, seg_attempted)
+        self.assertIn(safe_fallback_host, seg_attempted)
+
+    async def test_concurrent_peek_cancellation_and_oversize_guards(self):
+        from types import SimpleNamespace
+        from urllib.parse import urlparse
+
+        dash_data = {
+            "dash": {
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "height": 1080,
+                        "codecs": "avc1.640032",
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/1/2/v.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+                "audio": [
+                    {
+                        "id": 30280,
+                        "codecid": 0,
+                        "bandwidth": 128000,
+                        "codecs": "mp4a.40.2",
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/1/2/a.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+            }
+        }
+
+        job = download_job._DownloadJob("BV1xx411c7mD", 0, 80, mode="video")
+        peeks_started = 0
+        both_in_flight = asyncio.Event()
+
+        async def slow_open(url: str, headers: dict, proxy_url: str):
+            nonlocal peeks_started
+            peeks_started += 1
+            if peeks_started >= 2:
+                both_in_flight.set()
+            await asyncio.sleep(10.0)
+            return None, None
+
+        async def cancel_once_in_flight():
+            async with asyncio.timeout(2.0):
+                await both_in_flight.wait()
+            job.cancel_event.set()
+
+        cancel_task = asyncio.create_task(cancel_once_in_flight())
+        try:
+            with (
+                patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(download_job, "_open_cdn_track", side_effect=slow_open),
+            ):
+                with self.assertRaises(download_job._JobCancelled):
+                    async with asyncio.timeout(2.0):
+                        await download_job._run_dash_job(job, dash_data)
+            await cancel_task
+        finally:
+            if not cancel_task.done():
+                cancel_task.cancel()
+            if job.tmpdir and os.path.isdir(job.tmpdir):
+                shutil.rmtree(job.tmpdir, ignore_errors=True)
+
+        class _FakeConn:
+            async def close(self):
+                pass
+
+        huge_bytes = download_job._max_download_track_bytes() + 1024
+
+        async def oversize_open(url: str, headers: dict, proxy_url: str):
+            if urlparse(url).path.endswith("/v.m4s"):
+                return _FakeConn(), SimpleNamespace(
+                    status_code=206, headers={"content-range": f"bytes 0-0/{huge_bytes}"}
+                )
+            return _FakeConn(), SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-0/256"})
+
+        oversize_job = download_job._DownloadJob("BV1xx411c7mD", 0, 80, mode="video")
+        try:
+            with (
+                patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(download_job, "_open_cdn_track", side_effect=oversize_open),
+            ):
+                with self.assertRaises(RuntimeError) as ctx:
+                    await download_job._run_dash_job(oversize_job, dash_data)
+                self.assertIn(f"{download_job._max_download_size_mb()} MB", str(ctx.exception))
+        finally:
+            if oversize_job.tmpdir and os.path.isdir(oversize_job.tmpdir):
+                shutil.rmtree(oversize_job.tmpdir, ignore_errors=True)
+
+        dl_mock = AsyncMock()
+        exp, sig = sign_download_ticket("BV1xx411c7mD", 0, 80)
+        with (
+            patch.object(download_job, "downloads_allowed", return_value=True),
+            patch.object(download_job, "_load_dash_data", AsyncMock(return_value=dash_data)),
+            patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(download_job, "_open_cdn_track", side_effect=oversize_open),
+            patch.object(download_job, "_download_track_file", dl_mock),
+        ):
+            async with app.test_request_context(f"/proxy/download/BV1xx411c7mD/0/80?exp={exp}&sig={sig}"):
+                resp = await download_job.proxy_download("BV1xx411c7mD", 0, 80)
+        self.assertEqual(resp.status_code, 413)
+        dl_mock.assert_not_awaited()
+
 
 class TestDownloadsAllowed(unittest.TestCase):
     def test_downloads_allowed_variants(self):
