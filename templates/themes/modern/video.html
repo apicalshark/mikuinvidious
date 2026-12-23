@@ -69,6 +69,7 @@
             'album': _head_album,
             'artwork': (vinfo['pic']|pic) if vinfo.get('pic') else '',
         } | tojson }};
+        window.asset_version = {{ asset_version | default('') | tojson }};
         window.player_nav = {{ {'prevUrl': _prev_url, 'nextUrl': _next_url} | tojson }};
     </script>
 {% endblock %}
@@ -559,13 +560,8 @@
         </div>
     </div>
 
-    {% if is_live and live_format == "hls" %}
-        <script defer src="/static/vjs/hls.min.js?v={{ asset_version }}"></script>
-    {% elif is_live %}
+    {% if is_live and live_format != "hls" %}
         <script defer src="/static/vjs/mpegts.js?v={{ asset_version }}"></script>
-    {% endif %}
-    {% if not is_live and not is_progressive_audio %}
-        <script defer src="/static/vjs/dash.min.js?v={{ asset_version }}"></script>
     {% endif %}
     {% if not is_audio %}
         <script defer src="/static/danmakujs/danmaku.min.js?v={{ asset_version }}"></script>
@@ -578,9 +574,11 @@
     <script defer
             src="/static/themes/modern/dist/js/player.min.js?v={{ asset_version }}"></script>
     <script defer
-            src="/static/themes/modern/dist/js/download.min.js?v={{ asset_version }}"></script>
-    <script defer
             src="/static/themes/modern/dist/js/share.min.js?v={{ asset_version }}"></script>
-    <script defer
-            src="/static/themes/modern/dist/js/comments.min.js?v={{ asset_version }}"></script>
+    {% if not is_live %}
+        <script defer
+                src="/static/themes/modern/dist/js/download.min.js?v={{ asset_version }}"></script>
+        <script defer
+                src="/static/themes/modern/dist/js/comments.min.js?v={{ asset_version }}"></script>
+    {% endif %}
 {% endblock %}
