@@ -168,9 +168,22 @@ async def cache_mset(
             )
         if not encoded:
             return
-        pipe = redis_client.pipeline(transaction=False)
-        for vkey, value in encoded:
-            pipe.set(vkey, value, ex=expiry)
-        await pipe.execute()
+        if hasattr(redis_client, "pipeline"):
+            pipe = redis_client.pipeline(transaction=False)
+            for vkey, value in encoded:
+                pipe.set(vkey, value, ex=expiry)
+            await pipe.execute()
+        else:
+            for vkey, value in encoded:
+                await redis_client.set(vkey, value, ex=expiry)
     except Exception:
         pass
+
+
+async def cache_set_many(
+    redis_client,
+    entries: Mapping[str, dict[str, Any]],
+    ttl_seconds: int,
+) -> None:
+    """Store multiple payload dicts with a fetched_at stamp in one Redis pipeline."""
+    await cache_mset(redis_client, entries, ttl_seconds)

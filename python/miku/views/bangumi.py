@@ -17,6 +17,7 @@ from miku.api.bvid import av2bv
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.nyaa import search_nyaa
+from miku.services.pgc import get_pgc_season_by_ep, iter_season_episodes
 
 bangumi_bp = Blueprint("bangumi", __name__, url_prefix="/bangumi")
 _bangumi_sf = SingleflightGroup()
@@ -271,34 +272,10 @@ async def bangumi_play_season(ssid):
 @bangumi_bp.route("/play/ep<int:ep_id>/")
 @rate_limit(**RATE_LIMITS["normal"])
 async def bangumi_play(ep_id):
-    from miku.api.client import Api
-
-    # 1. Fetch Season Info using ep_id
-    cred = shared.appcred
-    has_sess = cred and cred.sessdata
-
-    api = Api("https://api.bilibili.com/pgc/view/web/season", "GET", verify=(not not has_sess), credential=cred)
-    api.params = {"ep_id": ep_id}
-
     try:
-        data = await api.request()
-        # Fix: API might return unwrapped result
-        res = data.get("result", data)
-
-        # 2. Extract Metadata
-        # Find the specific episode
-        eps = res.get("episodes", [])
-        current_ep = next((e for e in eps if e["id"] == ep_id), None)
-
-        if not current_ep:
-            for section in res.get("section", []):
-                for ep in section.get("episodes", []):
-                    if ep["id"] == ep_id:
-                        current_ep = ep
-                        break
-                if current_ep:
-                    break
-
+        pgc_result = await get_pgc_season_by_ep(ep_id, credential=shared.appcred)
+        res = pgc_result.season
+        current_ep = pgc_result.episode
         if not current_ep:
             raise Exception("Episode not found in season data")
 
@@ -306,8 +283,7 @@ async def bangumi_play(ep_id):
         cid = current_ep.get("cid")
         ssid = res.get("season_id")
 
-        # Parse pubdate to timestamp (int)
-        pub_time_str = res.get("publish", {}).get("pub_time", "")
+        pub_time_str = res.get("pub_time", "")
         pub_ts = 0
         if pub_time_str:
             try:
@@ -324,7 +300,6 @@ async def bangumi_play(ep_id):
             except ValueError, TypeError:
                 return default
 
-        # Construct vinfo for video.html
         vinfo = {
             "title": f"{res.get('title', '')} - {current_ep.get('title', '')}",
             "desc": res.get("evaluate", "No description"),
@@ -343,28 +318,13 @@ async def bangumi_play(ep_id):
             "duration": safe_int(current_ep.get("duration")),
         }
 
-        ep_cache_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
-        if ep_cache_ttl > 0:
-            try:
-                await shared.cache_set(
-                    f"pgc:ep:{ep_id}",
-                    {"pic": vinfo["pic"], "title": vinfo["title"], "cid": cid},
-                    ep_cache_ttl,
-                )
-            except Exception:
-                pass
-
-        # Construct vset (episode list)
         vset = [{"page": 1, "part": current_ep.get("long_title", current_ep.get("title"))}]
 
-        # Related Videos (Other episodes from all sections)
-        all_eps = res.get("episodes", []).copy()
-        for section in res.get("section", []):
-            all_eps.extend(section.get("episodes", []))
+        all_eps = iter_season_episodes(res)
 
         vrelated = []
         for ep in all_eps:
-            if ep["id"] == ep_id:
+            if ep.get("id") == ep_id:
                 continue
             vrelated.append(
                 {
