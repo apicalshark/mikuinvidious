@@ -52,7 +52,7 @@ repos:
         name: check i18n catalogs
         entry: npm run check:i18n
         language: system
-        files: ^(locales/|babel\.cfg$|tools/(pomerge|po2json)\.py$)
+        files: ^(locales/|python/|templates/|static/themes/modern/js/|babel\.cfg$|tools/(pomerge|po2json)\.py$)
         pass_filenames: false
 
       - id: bandit
