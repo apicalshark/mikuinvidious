@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 16:07+0000\n"
+"POT-Creation-Date: 2026-12-23 16:17+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -295,62 +295,62 @@ msgstr "正在从 Nyaa 搜索资源..."
 msgid "Failed to load Nyaa resources"
 msgstr "无法加载 Nyaa 资源"
 
-#: templates/themes/modern/base.html:262 templates/themes/modern/base.html:263
-#: templates/themes/modern/base.html:364
+#: templates/themes/modern/base.html:247 templates/themes/modern/base.html:248
+#: templates/themes/modern/base.html:335
 msgid "Bangumi"
 msgstr "番剧"
 
-#: templates/themes/modern/base.html:284 templates/themes/modern/base.html:285
-#: templates/themes/modern/base.html:409
+#: templates/themes/modern/base.html:269 templates/themes/modern/base.html:270
+#: templates/themes/modern/base.html:380
 msgid "Toggle theme"
 msgstr "切换主题"
 
-#: templates/themes/modern/base.html:293 templates/themes/modern/base.html:294
-#: templates/themes/modern/base.html:428
+#: templates/themes/modern/base.html:278 templates/themes/modern/base.html:279
+#: templates/themes/modern/base.html:399
 msgid "Language"
 msgstr "语言"
 
-#: templates/themes/modern/base.html:312 templates/themes/modern/base.html:313
-#: templates/themes/modern/base.html:433 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:297 templates/themes/modern/base.html:298
+#: templates/themes/modern/base.html:404 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr "偏好设置"
 
-#: templates/themes/modern/base.html:506
+#: templates/themes/modern/base.html:477
 msgid "Original source code"
 msgstr "原始项目源代码"
 
-#: templates/themes/modern/base.html:508
+#: templates/themes/modern/base.html:479
 msgid "Modified source code"
 msgstr "修改后的源代码"
 
-#: templates/themes/modern/base.html:511
+#: templates/themes/modern/base.html:482
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "源代码"
 
-#: templates/themes/modern/base.html:517
+#: templates/themes/modern/base.html:488
 msgid "Documentation"
 msgstr "文档"
 
-#: templates/themes/modern/base.html:522
+#: templates/themes/modern/base.html:493
 msgid "Link converter"
 msgstr "链接转换器"
 
-#: templates/themes/modern/base.html:528
+#: templates/themes/modern/base.html:499
 msgid "Proudly released under AGPLv3"
 msgstr "自豪地以 AGPLv3 发布"
 
-#: templates/themes/modern/base.html:534
+#: templates/themes/modern/base.html:505
 msgid "View JavaScript licenses"
 msgstr "查看 JavaScript 许可证"
 
-#: templates/themes/modern/base.html:540 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:511 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "隐私条款"
 
-#: templates/themes/modern/base.html:548
+#: templates/themes/modern/base.html:519
 msgid "Donate"
 msgstr "赞助我们"
 
@@ -439,8 +439,8 @@ msgstr "请检查您的请求。如果您认为这是网站问题，请联系管
 msgid "Back to home"
 msgstr "返回首页"
 
-#: templates/themes/modern/base.html:195 templates/themes/modern/base.html:196
-#: templates/themes/modern/base.html:226 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:194 templates/themes/modern/base.html:195
+#: templates/themes/modern/base.html:225 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:28
@@ -537,8 +537,6 @@ msgstr "图文"
 msgid "Search category:"
 msgstr "搜索类别："
 
-#: templates/themes/modern/base.html:248 templates/themes/modern/base.html:249
-#: templates/themes/modern/base.html:359
 #: templates/themes/modern/live_index.html:5
 #: templates/themes/modern/live_index.html:10
 #: templates/themes/modern/search.html:22
@@ -1163,11 +1161,11 @@ msgstr "向 Bilibili 请求视频标题、简介与分集翻译"
 msgid "Skip to main content"
 msgstr "跳转到主要内容"
 
-#: templates/themes/modern/base.html:190
+#: templates/themes/modern/base.html:189
 msgid "Mobile navigation"
 msgstr "移动端导航"
 
-#: templates/themes/modern/base.html:246
+#: templates/themes/modern/base.html:245
 msgid "Primary navigation"
 msgstr "主导航"
 
@@ -1902,8 +1900,8 @@ msgstr "该关键词已在屏蔽列表中。"
 msgid "Torrents"
 msgstr "种子"
 
-#: templates/themes/modern/base.html:268 templates/themes/modern/base.html:269
-#: templates/themes/modern/base.html:378
+#: templates/themes/modern/base.html:253 templates/themes/modern/base.html:254
+#: templates/themes/modern/base.html:349
 msgid "History & Subscriptions"
 msgstr "历史与订阅"
 
@@ -2010,7 +2008,7 @@ msgstr "取消订阅"
 msgid "No recent uploads available for the selected creator."
 msgstr "所选 UP 主暂无近期投稿。"
 
-#: templates/themes/modern/base.html:204 templates/themes/modern/base.html:205
+#: templates/themes/modern/base.html:203 templates/themes/modern/base.html:204
 msgid "More options"
 msgstr "更多选项"
 
@@ -2137,20 +2135,20 @@ msgid "Next chapter"
 msgstr "下一章节"
 
 #: static/themes/modern/js/watch_queue.js:386
-#: templates/themes/modern/base.html:320 templates/themes/modern/base.html:321
-#: templates/themes/modern/base.html:397 templates/themes/modern/base.html:458
-#: templates/themes/modern/base.html:462 templates/themes/modern/video.html:439
+#: templates/themes/modern/base.html:305 templates/themes/modern/base.html:306
+#: templates/themes/modern/base.html:368 templates/themes/modern/base.html:429
+#: templates/themes/modern/base.html:433 templates/themes/modern/video.html:439
 #: templates/themes/modern/video.html:443
 msgid "Watch Queue"
 msgstr "播放队列"
 
-#: templates/themes/modern/base.html:469 templates/themes/modern/video.html:449
+#: templates/themes/modern/base.html:440 templates/themes/modern/video.html:449
 msgid "Clear"
 msgstr "清空"
 
 #: static/themes/modern/js/watch_queue.js:271
 #: static/themes/modern/js/watch_queue.js:613
-#: templates/themes/modern/base.html:488 templates/themes/modern/video.html:454
+#: templates/themes/modern/base.html:459 templates/themes/modern/video.html:454
 msgid "Queue is empty"
 msgstr "队列为空"
 
@@ -2520,11 +2518,11 @@ msgstr "您没有权限访问此资源。"
 msgid "You have sent too many requests in a short period of time."
 msgstr "您在短时间内发送了过多请求。"
 
-#: templates/themes/modern/base.html:238
+#: templates/themes/modern/base.html:237
 msgid "Search or paste a Bilibili / b23.tv link..."
 msgstr "搜索或粘贴哔哩哔哩 / b23.tv 链接..."
 
-#: templates/themes/modern/base.html:482
+#: templates/themes/modern/base.html:453
 msgid "Play queue"
 msgstr "开始播放"
 
