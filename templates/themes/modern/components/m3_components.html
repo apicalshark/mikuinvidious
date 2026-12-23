@@ -148,6 +148,47 @@
                                     <i class="icon ion-logo-youtube text-sm" aria-hidden="true"></i>
                                 </a>
                                 {% if not is_live %}
+                                    <button type="button"
+                                            data-queue-add
+                                            data-bvid="{{ bvid }}"
+                                            data-title="{{ title }}"
+                                            data-author="{{ author }}"
+                                            data-duration="{{ duration }}"
+                                            data-pic="{{ (pic ~ '@320w')|pic }}"
+                                            title="{{ _('Add to queue') }}"
+                                            aria-label="{{ _('Add to queue') }}"
+                                            aria-pressed="false"
+                                            class="md3-icon-button-small w-7 h-7 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors">
+                                        <svg data-queue-icon-add
+                                             class="size-4"
+                                             viewBox="0 0 24 24"
+                                             fill="none"
+                                             stroke="currentColor"
+                                             stroke-width="2"
+                                             stroke-linecap="round"
+                                             stroke-linejoin="round"
+                                             aria-hidden="true">
+                                            <path d="M11 12H3" />
+                                            <path d="M16 6H3" />
+                                            <path d="M16 18H3" />
+                                            <path d="M18 9v6" />
+                                            <path d="M21 12h-6" />
+                                        </svg>
+                                        <svg data-queue-icon-added
+                                             class="hidden size-4"
+                                             viewBox="0 0 24 24"
+                                             fill="none"
+                                             stroke="currentColor"
+                                             stroke-width="2"
+                                             stroke-linecap="round"
+                                             stroke-linejoin="round"
+                                             aria-hidden="true">
+                                            <path d="M11 12H3" />
+                                            <path d="M16 6H3" />
+                                            <path d="M12 18H3" />
+                                            <path d="M15 16l2 2 4-4" />
+                                        </svg>
+                                    </button>
                                     <a title="{{ _('Audio mode') }}"
                                        aria-label="{{ _('Audio mode') }}"
                                        href="/video/{{ bvid }}?listen=1"
