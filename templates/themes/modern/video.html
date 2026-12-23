@@ -549,3 +549,9 @@
     <script defer
             src="/static/themes/modern/dist/js/comments.min.js?v={{ asset_version }}"></script>
 {% endblock %}
+{% block lowerbody %}
+    {% if vinfo.get("owner") and vinfo["owner"].get("mid") %}
+        <script defer
+                src="/static/themes/modern/dist/js/subscriptions.min.js?v={{ asset_version }}"></script>
+    {% endif %}
+{% endblock %}

@@ -168,3 +168,7 @@
     {% set next_url = ('/space/' ~ uinfo['mid'] ~ '?i=' ~ (uvids['page']['pn'] + 1) ~ q_suffix) if uvids['page']['pn'] * uvids['page']['ps'] < uvids['page']['count'] else '' %}
     {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
 {% endblock %}
+{% block lowerbody %}
+    <script defer
+            src="/static/themes/modern/dist/js/subscriptions.min.js?v={{ asset_version }}"></script>
+{% endblock %}
