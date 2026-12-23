@@ -1,0 +1,292 @@
+# Copyright (c) 2023-2026 MikuInvidious Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Shared Redis-backed comment cache service with singleflight coalescing."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any
+
+from miku.api import comment
+from miku.core.bili_locale import normalize_bili_locale
+from miku.core.singleflight import SingleflightGroup
+from miku.state import cache_get_stale, cache_minutes, cache_set
+
+_comments_sf: SingleflightGroup[CommentFetchResult] = SingleflightGroup()
+_sub_comments_sf: SingleflightGroup[dict[str, Any]] = SingleflightGroup()
+
+
+@dataclass(slots=True)
+class CommentFetchResult:
+    """Structured result for cached or live top-level comment fetches."""
+
+    data: dict[str, Any]
+    comments_closed: bool = False
+    closed_code: int | None = None
+    from_cache: bool = False
+    stale: bool = False
+
+
+def empty_comments_payload() -> dict[str, Any]:
+    return {"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True}
+
+
+def _comment_cache_ttl_seconds() -> int:
+    return max(0, cache_minutes("comment_minutes", 5)) * 60
+
+
+def _resolve_type_value(type_: Any) -> int:
+    return int(type_.value) if isinstance(type_, Enum) else int(type_)
+
+
+def _resolve_mode_value(order: Any) -> int:
+    order_value = order.value if isinstance(order, Enum) else order
+    return 2 if order_value == comment.OrderType.TIME.value else 3
+
+
+def _build_main_cache_key(
+    oid_numeric: int,
+    type_value: int,
+    mode: int,
+    locale_norm: str | None,
+    next_offset: str,
+) -> str:
+    locale_key = locale_norm or "default"
+    offset_hash = hashlib.sha256(next_offset.encode("utf-8")).hexdigest()
+    return f"comments:main:{oid_numeric}:{type_value}:{mode}:{locale_key}:{offset_hash}"
+
+
+def _build_sub_cache_key(
+    oid_numeric: int,
+    type_value: int,
+    root_rpid: int,
+    page_index: int,
+    locale_norm: str | None,
+) -> str:
+    locale_key = locale_norm or "default"
+    return f"comments:sub:{oid_numeric}:{type_value}:{root_rpid}:{page_index}:{locale_key}"
+
+
+def _is_cacheable_comments_payload(payload: Any, *, first_page: bool) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    replies = payload.get("replies")
+    page = payload.get("page")
+    if not isinstance(replies, list) or not isinstance(page, dict):
+        return False
+    count = page.get("count", 0)
+    if first_page and isinstance(count, int) and count > 0 and not replies:
+        return False
+    return True
+
+
+def _parse_cached_main_entry(entry: Any) -> CommentFetchResult | None:
+    if not isinstance(entry, dict):
+        return None
+    comments_data = entry.get("comments")
+    if not isinstance(comments_data, dict):
+        return None
+    closed = bool(entry.get("comments_closed", False))
+    closed_code = entry.get("closed_code")
+    if not isinstance(closed_code, int):
+        closed_code = None
+    return CommentFetchResult(
+        data=comments_data,
+        comments_closed=closed,
+        closed_code=closed_code,
+        from_cache=True,
+        stale=False,
+    )
+
+
+def _parse_cached_sub_entry(entry: Any) -> dict[str, Any] | None:
+    if not isinstance(entry, dict):
+        return None
+    comments_data = entry.get("comments")
+    return comments_data if isinstance(comments_data, dict) else None
+
+
+async def get_comments_cached(
+    oid: Any,
+    type_: Any,
+    page_index: int = 1,
+    order: Any = comment.OrderType.TIME,
+    *,
+    credential: Any = None,
+    next_offset: str = "",
+    timeout: float | None = None,
+    bili_locale: str | None = None,
+) -> CommentFetchResult:
+    """Fetch top-level comments with Redis caching, stale fallback, and singleflight."""
+    oid_numeric = await comment._ensure_numeric_oid(oid)
+    type_value = _resolve_type_value(type_)
+    mode = _resolve_mode_value(order)
+    locale_norm = normalize_bili_locale(bili_locale)
+    offset_str = next_offset if isinstance(next_offset, str) else ""
+    cache_key = _build_main_cache_key(oid_numeric, type_value, mode, locale_norm, offset_str)
+    ttl_seconds = _comment_cache_ttl_seconds()
+
+    stale_result: CommentFetchResult | None = None
+    if ttl_seconds > 0:
+        cached_raw, is_stale = await cache_get_stale(cache_key, ttl_seconds)
+        parsed = _parse_cached_main_entry(cached_raw)
+        if parsed is not None:
+            if not is_stale:
+                return parsed
+            stale_result = CommentFetchResult(
+                data=parsed.data,
+                comments_closed=parsed.comments_closed,
+                closed_code=parsed.closed_code,
+                from_cache=True,
+                stale=True,
+            )
+
+    async def _load() -> CommentFetchResult:
+        inner_stale = stale_result
+        if ttl_seconds > 0:
+            cached_raw, is_stale = await cache_get_stale(cache_key, ttl_seconds)
+            parsed = _parse_cached_main_entry(cached_raw)
+            if parsed is not None:
+                if not is_stale:
+                    return parsed
+                inner_stale = CommentFetchResult(
+                    data=parsed.data,
+                    comments_closed=parsed.comments_closed,
+                    closed_code=parsed.closed_code,
+                    from_cache=True,
+                    stale=True,
+                )
+
+        kwargs: dict[str, Any] = {}
+        if offset_str:
+            kwargs["next_offset"] = offset_str
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        if locale_norm:
+            kwargs["bili_locale"] = locale_norm
+        if credential is not None:
+            kwargs["credential"] = credential
+
+        try:
+            raw = await comment.get_comments(oid_numeric, type_, page_index, order, **kwargs)
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            if code in comment.COMMENTS_CLOSED_CODES:
+                closed_payload = empty_comments_payload()
+                if ttl_seconds > 0:
+                    await cache_set(
+                        cache_key,
+                        {
+                            "comments": closed_payload,
+                            "comments_closed": True,
+                            "closed_code": int(code),
+                        },
+                        ttl_seconds,
+                    )
+                return CommentFetchResult(
+                    data=closed_payload,
+                    comments_closed=True,
+                    closed_code=int(code),
+                    from_cache=False,
+                    stale=False,
+                )
+            if inner_stale is not None:
+                return inner_stale
+            raise
+
+        if not isinstance(raw, dict):
+            if inner_stale is not None:
+                return inner_stale
+            raise ValueError("Invalid comment payload")
+
+        if ttl_seconds > 0 and _is_cacheable_comments_payload(raw, first_page=not offset_str):
+            await cache_set(
+                cache_key,
+                {"comments": raw, "comments_closed": False},
+                ttl_seconds,
+            )
+        return CommentFetchResult(
+            data=raw,
+            comments_closed=False,
+            closed_code=None,
+            from_cache=False,
+            stale=False,
+        )
+
+    return await _comments_sf.do(cache_key, _load)
+
+
+async def get_sub_comments_cached(
+    oid: Any,
+    root_rpid: int,
+    type_: Any = 1,
+    page_index: int = 1,
+    *,
+    credential: Any = None,
+    timeout: float | None = None,
+    bili_locale: str | None = None,
+) -> dict[str, Any]:
+    """Fetch sub-comments with Redis caching, stale fallback, and singleflight."""
+    page_num = comment._validate_page_index(page_index)
+    oid_numeric = await comment._ensure_numeric_oid(oid)
+    type_value = _resolve_type_value(type_)
+    root_int = int(root_rpid)
+    locale_norm = normalize_bili_locale(bili_locale)
+    cache_key = _build_sub_cache_key(oid_numeric, type_value, root_int, page_num, locale_norm)
+    ttl_seconds = _comment_cache_ttl_seconds()
+
+    stale_data: dict[str, Any] | None = None
+    if ttl_seconds > 0:
+        cached_raw, is_stale = await cache_get_stale(cache_key, ttl_seconds)
+        parsed = _parse_cached_sub_entry(cached_raw)
+        if parsed is not None:
+            if not is_stale:
+                return parsed
+            stale_data = parsed
+
+    async def _load() -> dict[str, Any]:
+        inner_stale = stale_data
+        if ttl_seconds > 0:
+            cached_raw, is_stale = await cache_get_stale(cache_key, ttl_seconds)
+            parsed = _parse_cached_sub_entry(cached_raw)
+            if parsed is not None:
+                if not is_stale:
+                    return parsed
+                inner_stale = parsed
+
+        kwargs: dict[str, Any] = {}
+        if locale_norm:
+            kwargs["bili_locale"] = locale_norm
+        if credential is not None:
+            kwargs["credential"] = credential
+
+        try:
+            if timeout is not None:
+                async with asyncio.timeout(timeout):
+                    raw = await comment.get_sub_comments(oid_numeric, root_int, type_value, page_num, **kwargs)
+            else:
+                raw = await comment.get_sub_comments(oid_numeric, root_int, type_value, page_num, **kwargs)
+        except Exception:
+            if inner_stale is not None:
+                return inner_stale
+            raise
+
+        if not isinstance(raw, dict):
+            if inner_stale is not None:
+                return inner_stale
+            raise ValueError("Invalid sub-comment payload")
+
+        if ttl_seconds > 0 and _is_cacheable_comments_payload(raw, first_page=page_num == 1):
+            await cache_set(cache_key, {"comments": raw}, ttl_seconds)
+        return raw
+
+    return await _sub_comments_sf.do(cache_key, _load)
+
+
+def clear_comment_singleflight() -> None:
+    """Clear in-flight singleflight entries for comment fetches."""
+    _comments_sf.clear()
+    _sub_comments_sf.clear()

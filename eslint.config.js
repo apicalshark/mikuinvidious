@@ -35,7 +35,7 @@ module.exports = [
     },
   },
   {
-    files: ["tools/*.js", "eslint.config.js"],
+    files: ["tools/*.js", "tests/js/*.js", "eslint.config.js"],
     ...js.configs.recommended,
     languageOptions: {
       ecmaVersion: "latest",

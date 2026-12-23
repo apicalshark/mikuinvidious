@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import miku.views.space as views_space
 import miku.views.video as views_video
+from fake_api import FakeApi
 from miku.api import user
 from miku.api.cooldown import (
     SURFACE_ACC_INFO,
@@ -35,23 +36,7 @@ class FakeClock:
 
 
 def _make_api_router(handler):
-    """Build a FakeApi class matching miku.api.client.Api's fluent interface."""
-
-    class FakeApi:
-        def __init__(self, url, **kwargs):
-            self.url = url
-            self.kwargs = kwargs
-            self.params = {}
-
-        def update_params(self, **params):
-            self.params.update(params)
-            return self
-
-        @property
-        def result(self):
-            return handler(self.url, self.params, self.kwargs)
-
-    return FakeApi
+    return FakeApi.factory(handler=lambda api: handler(api.url, api.params, api.kwargs))
 
 
 class RiskCooldownTrackerTests(unittest.TestCase):

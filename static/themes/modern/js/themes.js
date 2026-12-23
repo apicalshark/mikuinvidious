@@ -795,19 +795,22 @@ async function setLanguage(lang) {
     return;
   }
   // Send POST /set_lang to keep server session/cookies in sync
-  helpers.xhr(
-    "POST",
-    "/set_lang",
-    {
-      payload: "lang=" + encodeURIComponent(lang) + "&csrf_token=" + encodeURIComponent(csrfToken),
-    },
-    {
-      on200: reloadClean,
-      onNon200: reloadClean,
-      onError: reloadClean,
-      onTimeout: reloadClean,
-    }
-  );
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  try {
+    await fetch("/set_lang", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: "lang=" + encodeURIComponent(lang) + "&csrf_token=" + encodeURIComponent(csrfToken),
+      signal: controller.signal,
+    });
+  } catch {
+  } finally {
+    clearTimeout(timeoutId);
+    reloadClean();
+  }
 }
 
 document.querySelectorAll(".lang-option").forEach((opt) => {
@@ -850,11 +853,17 @@ function positionPopover(popover, trigger) {
   });
 }
 
+const useAnchorFallback =
+  typeof CSS === "undefined" ||
+  typeof CSS.supports !== "function" ||
+  !CSS.supports("anchor-name", "--lang-btn");
+
 document.querySelectorAll("[popover]").forEach((popover) => {
   const id = popover.id;
   if (!id) return;
 
   const updatePos = () => {
+    if (!useAnchorFallback) return;
     const triggers = document.querySelectorAll(`[popovertarget="${id}"]`);
     let trigger = null;
     for (const t of triggers) {
@@ -876,15 +885,17 @@ document.querySelectorAll("[popover]").forEach((popover) => {
     if (trigger) positionPopover(popover, trigger);
   };
 
-  popover.addEventListener("beforetoggle", (e) => {
-    if (e.newState === "open") updatePos();
-  });
+  if (useAnchorFallback) {
+    popover.addEventListener("beforetoggle", (e) => {
+      if (e.newState === "open") updatePos();
+    });
+  }
   popover.addEventListener("toggle", (e) => {
     const isOpen = e.newState === "open";
     document.querySelectorAll(`[popovertarget="${id}"]`).forEach((t) => {
       t.setAttribute("aria-expanded", isOpen ? "true" : "false");
     });
-    if (isOpen) updatePos();
+    if (isOpen && useAnchorFallback) updatePos();
   });
 });
 

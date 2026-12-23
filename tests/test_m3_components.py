@@ -3,6 +3,7 @@
 
 import unittest
 
+from bs4 import BeautifulSoup
 from jinja2 import Environment, FileSystemLoader
 
 
@@ -34,6 +35,71 @@ class TestM3Components(unittest.TestCase):
         self.assertIn("Test Title", rendered)
         self.assertIn("Test Author", rendered)
         self.assertIn("bg-surface-container-low", rendered)
+
+    def test_m3_card_default_loading_and_decoding_attributes(self):
+        template = self.env.from_string("""
+            {% from 'themes/modern/components/m3_components.html' import m3_card %}
+            {{ m3_card('Test Title', '/video/BV1', 'pic.jpg') }}
+        """)
+        soup = BeautifulSoup(template.render(), "html.parser")
+        img = soup.find("img")
+        self.assertIsNotNone(img)
+        self.assertEqual(img.get("loading"), "lazy")
+        self.assertEqual(img.get("decoding"), "async")
+        self.assertIsNone(img.get("fetchpriority"))
+
+    def test_m3_card_supports_eager_and_fetchpriority_and_empty_loading(self):
+        eager_template = self.env.from_string("""
+            {% from 'themes/modern/components/m3_components.html' import m3_card %}
+            {{ m3_card('Test Title', '/video/BV1', 'pic.jpg', loading='eager', fetchpriority='high') }}
+        """)
+        eager_img = BeautifulSoup(eager_template.render(), "html.parser").find("img")
+        self.assertIsNotNone(eager_img)
+        self.assertEqual(eager_img.get("loading"), "eager")
+        self.assertEqual(eager_img.get("fetchpriority"), "high")
+        self.assertEqual(eager_img.get("decoding"), "async")
+
+        no_loading_template = self.env.from_string("""
+            {% from 'themes/modern/components/m3_components.html' import m3_card %}
+            {{ m3_card('Test Title', '/video/BV1', 'pic.jpg', loading='') }}
+        """)
+        no_loading_img = BeautifulSoup(no_loading_template.render(), "html.parser").find("img")
+        self.assertIsNotNone(no_loading_img)
+        self.assertIsNone(no_loading_img.get("loading"))
+        self.assertIsNone(no_loading_img.get("fetchpriority"))
+
+    def test_avatar_with_pendant_default_lazy_loading(self):
+        template = self.env.from_string("""
+            {% from 'themes/modern/components/user_meta.html' import avatar_with_pendant %}
+            {{ avatar_with_pendant('avatar.jpg', pendant={'image': 'pendant.png'}, alt='Creator') }}
+        """)
+        imgs = BeautifulSoup(template.render(), "html.parser").find_all("img")
+        self.assertEqual(len(imgs), 2)
+        self.assertEqual(imgs[0].get("loading"), "lazy")
+        self.assertIsNone(imgs[0].get("fetchpriority"))
+        self.assertEqual(imgs[1].get("loading"), "lazy")
+        self.assertIsNone(imgs[1].get("fetchpriority"))
+
+    def test_avatar_with_pendant_eager_and_fetchpriority(self):
+        template = self.env.from_string("""
+            {% from 'themes/modern/components/user_meta.html' import avatar_with_pendant %}
+            {{ avatar_with_pendant('avatar.jpg', pendant={'image': 'pendant.png'}, alt='Creator', loading='eager', fetchpriority='high') }}
+        """)
+        imgs = BeautifulSoup(template.render(), "html.parser").find_all("img")
+        self.assertEqual(len(imgs), 2)
+        self.assertEqual(imgs[0].get("loading"), "eager")
+        self.assertEqual(imgs[0].get("fetchpriority"), "high")
+        self.assertEqual(imgs[1].get("loading"), "eager")
+        self.assertIsNone(imgs[1].get("fetchpriority"))
+
+        no_loading_template = self.env.from_string("""
+            {% from 'themes/modern/components/user_meta.html' import avatar_with_pendant %}
+            {{ avatar_with_pendant('avatar.jpg', pendant={'image': 'pendant.png'}, alt='Creator', loading='') }}
+        """)
+        no_loading_imgs = BeautifulSoup(no_loading_template.render(), "html.parser").find_all("img")
+        self.assertEqual(len(no_loading_imgs), 2)
+        self.assertIsNone(no_loading_imgs[0].get("loading"))
+        self.assertIsNone(no_loading_imgs[1].get("loading"))
 
     def test_m3_chip_macro_renders_with_title(self):
         template = self.env.from_string("""
