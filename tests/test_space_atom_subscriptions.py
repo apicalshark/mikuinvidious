@@ -1009,6 +1009,12 @@ if (lsGetCount !== 1) {{
 if (buttons[0].getAttribute("aria-pressed") !== "true" || buttons[1].getAttribute("aria-pressed") !== "false") {{
   throw new Error("Unexpected initial subscribe button states");
 }}
+if (!buttons[0].classList.contains("md3-button-tonal") || buttons[0].classList.contains("md3-button-filled")) {{
+  throw new Error("Expected subscribed button to have md3-button-tonal and not md3-button-filled");
+}}
+if (!buttons[1].classList.contains("md3-button-filled") || buttons[1].classList.contains("md3-button-tonal")) {{
+  throw new Error("Expected unsubscribed button to have md3-button-filled and not md3-button-tonal");
+}}
 
 const storageEv = new Event("storage");
 storageEv.key = "miku_subscriptions_v1";
