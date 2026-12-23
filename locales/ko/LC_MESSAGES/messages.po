@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 15:23+0000\n"
+"POT-Creation-Date: 2026-12-23 16:07+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko\n"
@@ -333,7 +333,7 @@ msgstr "소스 코드"
 msgid "Documentation"
 msgstr "문서"
 
-#: templates/themes/modern/base.html:522 templates/themes/modern/home.html:26
+#: templates/themes/modern/base.html:522
 msgid "Link converter"
 msgstr "링크 변환기"
 
@@ -464,7 +464,7 @@ msgstr "Bilibili에서 보기"
 msgid "Audio mode"
 msgstr "오디오 모드"
 
-#: static/themes/modern/js/subscriptions.js:764
+#: static/themes/modern/js/subscriptions.js:767
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:179
 #: templates/themes/modern/video.html:626
@@ -881,7 +881,7 @@ msgstr "재생 속도"
 #: static/themes/modern/js/player_ui.js:2366
 #: static/themes/modern/js/player_ui.js:2393
 #: static/themes/modern/js/player_ui.js:6126
-#: static/themes/modern/js/themes.js:313 static/themes/modern/js/themes.js:495
+#: static/themes/modern/js/themes.js:316 static/themes/modern/js/themes.js:498
 msgid "On"
 msgstr "켬"
 
@@ -892,7 +892,7 @@ msgstr "켬"
 #: static/themes/modern/js/player_ui.js:3985
 #: static/themes/modern/js/player_ui.js:4020
 #: static/themes/modern/js/player_ui.js:6126
-#: static/themes/modern/js/themes.js:313 static/themes/modern/js/themes.js:495
+#: static/themes/modern/js/themes.js:316 static/themes/modern/js/themes.js:498
 msgid "Off"
 msgstr "끔"
 
@@ -1885,16 +1885,16 @@ msgstr "복사됨"
 msgid "Failed to copy link"
 msgstr "링크 복사에 실패했습니다"
 
-#: static/themes/modern/js/themes.js:720
+#: static/themes/modern/js/themes.js:723
 #, python-format
 msgid "Remove %(keyword)s"
 msgstr "%(keyword)s 삭제"
 
-#: static/themes/modern/js/themes.js:745
+#: static/themes/modern/js/themes.js:748
 msgid "Enter a keyword to block."
 msgstr "차단할 키워드를 입력하세요."
 
-#: static/themes/modern/js/themes.js:751
+#: static/themes/modern/js/themes.js:754
 msgid "That keyword is already blocked."
 msgstr "이미 차단된 키워드입니다."
 
@@ -1961,52 +1961,52 @@ msgstr "내보낼 구독 항목이 없습니다."
 msgid "Exported JSON subscriptions."
 msgstr "JSON 구독 목록을 내보냈습니다."
 
-#: static/themes/modern/js/subscriptions.js:370
+#: static/themes/modern/js/subscriptions.js:373
 msgid "Import file is too large (max 5 MB)."
 msgstr "가져오기 파일이 너무 큽니다(최대 5 MB)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:384
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "파일에서 유효한 Bilibili 크리에이터 구독을 찾을 수 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:387
+#: static/themes/modern/js/subscriptions.js:390
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "새 크리에이터 %(added)s명을 가져왔습니다(총 %(total)s명)."
 
-#: static/themes/modern/js/subscriptions.js:396
+#: static/themes/modern/js/subscriptions.js:399
 msgid "Failed to read import file."
 msgstr "가져오기 파일을 읽지 못했습니다."
 
-#: static/themes/modern/js/subscriptions.js:498
+#: static/themes/modern/js/subscriptions.js:501
 msgid "1 creator"
 msgstr "크리에이터 1명"
 
-#: static/themes/modern/js/subscriptions.js:498
+#: static/themes/modern/js/subscriptions.js:501
 #, python-format
 msgid "%(count)s creators"
 msgstr "크리에이터 %(count)s명"
 
-#: static/themes/modern/js/subscriptions.js:521
+#: static/themes/modern/js/subscriptions.js:524
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "크리에이터 1명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:527
+#: static/themes/modern/js/subscriptions.js:530
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "크리에이터 %(count)s명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:588
+#: static/themes/modern/js/subscriptions.js:591
 msgid "All creators"
 msgstr "모든 크리에이터"
 
-#: static/themes/modern/js/subscriptions.js:639
-#: static/themes/modern/js/subscriptions.js:640
+#: static/themes/modern/js/subscriptions.js:642
+#: static/themes/modern/js/subscriptions.js:643
 msgid "Unsubscribe"
 msgstr "구독 취소"
 
-#: static/themes/modern/js/subscriptions.js:846
+#: static/themes/modern/js/subscriptions.js:849
 msgid "No recent uploads available for the selected creator."
 msgstr "선택한 크리에이터의 최근 업로드가 없습니다."
 
@@ -2136,7 +2136,7 @@ msgstr "이전 챕터"
 msgid "Next chapter"
 msgstr "다음 챕터"
 
-#: static/themes/modern/js/watch_queue.js:381
+#: static/themes/modern/js/watch_queue.js:386
 #: templates/themes/modern/base.html:320 templates/themes/modern/base.html:321
 #: templates/themes/modern/base.html:397 templates/themes/modern/base.html:458
 #: templates/themes/modern/base.html:462 templates/themes/modern/video.html:439
@@ -2148,13 +2148,13 @@ msgstr "재생 대기열"
 msgid "Clear"
 msgstr "비우기"
 
-#: static/themes/modern/js/watch_queue.js:266
-#: static/themes/modern/js/watch_queue.js:608
+#: static/themes/modern/js/watch_queue.js:271
+#: static/themes/modern/js/watch_queue.js:613
 #: templates/themes/modern/base.html:488 templates/themes/modern/video.html:454
 msgid "Queue is empty"
 msgstr "대기열이 비어 있습니다"
 
-#: static/themes/modern/js/watch_queue.js:241
+#: static/themes/modern/js/watch_queue.js:246
 #: templates/themes/modern/components/m3_components.html:158
 #: templates/themes/modern/components/m3_components.html:159
 #: templates/themes/modern/video.html:638
@@ -2177,37 +2177,37 @@ msgstr "다음 동영상: %(title)s"
 msgid "Autoplay canceled"
 msgstr "자동 재생이 취소되었습니다"
 
-#: static/themes/modern/js/watch_queue.js:242
-#: static/themes/modern/js/watch_queue.js:275
+#: static/themes/modern/js/watch_queue.js:247
+#: static/themes/modern/js/watch_queue.js:280
 msgid "Remove from queue"
 msgstr "대기열에서 제거"
 
-#: static/themes/modern/js/watch_queue.js:272
+#: static/themes/modern/js/watch_queue.js:277
 msgid "Next"
 msgstr "다음"
 
-#: static/themes/modern/js/watch_queue.js:273
+#: static/themes/modern/js/watch_queue.js:278
 msgid "Move up"
 msgstr "위로 이동"
 
-#: static/themes/modern/js/watch_queue.js:274
+#: static/themes/modern/js/watch_queue.js:279
 msgid "Move down"
 msgstr "아래로 이동"
 
-#: static/themes/modern/js/watch_queue.js:488
-#: static/themes/modern/js/watch_queue.js:533
+#: static/themes/modern/js/watch_queue.js:493
+#: static/themes/modern/js/watch_queue.js:538
 msgid "Removed from queue"
 msgstr "대기열에서 제거됨"
 
-#: static/themes/modern/js/watch_queue.js:498
+#: static/themes/modern/js/watch_queue.js:503
 msgid "Added to queue"
 msgstr "대기열에 추가됨"
 
-#: static/themes/modern/js/watch_queue.js:513
+#: static/themes/modern/js/watch_queue.js:518
 msgid "Moved up in queue"
 msgstr "대기열에서 위로 이동됨"
 
-#: static/themes/modern/js/watch_queue.js:524
+#: static/themes/modern/js/watch_queue.js:529
 msgid "Moved down in queue"
 msgstr "대기열에서 아래로 이동됨"
 
@@ -2326,10 +2326,6 @@ msgstr "다음 / 이전"
 msgid "Toggle shortcuts"
 msgstr "단축키 표시 전환"
 
-#: templates/themes/modern/home.html:34 templates/themes/modern/home.html:35
-msgid "Dismiss tip"
-msgstr "팁 닫기"
-
 #: templates/themes/modern/live_index.html:23
 msgid "No live streams right now"
 msgstr "현재 진행 중인 라이브 스트림이 없습니다"
@@ -2337,11 +2333,6 @@ msgstr "현재 진행 중인 라이브 스트림이 없습니다"
 #: templates/themes/modern/live_index.html:24
 msgid "Check back later or go back to the previous page."
 msgstr "나중에 다시 확인하거나 이전 페이지로 돌아가세요."
-
-#: templates/themes/modern/home.html:29
-#, python-format
-msgid "Tip: Paste any Bilibili link into the search box, or open the %(link)s."
-msgstr "팁: Bilibili 링크를 검색창에 붙여넣거나 %(link)s를 여세요."
 
 #: python/miku/ui/i18n_strings.py:18
 msgid "Access denied"
@@ -2708,36 +2699,56 @@ msgstr[0] "대기열에서 동영상 %(count)s개를 비웠습니다"
 msgid "Cleared %(count)s videos from queue"
 msgstr "대기열에서 동영상 %(count)s개를 비웠습니다"
 
-#: static/themes/modern/js/watch_queue.js:381
-#: static/themes/modern/js/watch_queue.js:606
+#: static/themes/modern/js/watch_queue.js:386
+#: static/themes/modern/js/watch_queue.js:611
 #, python-format
 msgid "Watch Queue (%(count)s)"
 msgstr "재생 대기열 (%(count)s)"
 
-#: static/themes/modern/js/watch_queue.js:500
+#: static/themes/modern/js/watch_queue.js:505
 #, python-format
 msgid "Watch queue is full (%(max)s/%(max)s)"
 msgstr "시청 대기열이 가득 찼습니다 (%(max)s/%(max)s)"
 
-#: static/themes/modern/js/watch_queue.js:545
+#: static/themes/modern/js/watch_queue.js:550
 msgid "Undo"
 msgstr "실행 취소"
 
-#: static/themes/modern/js/watch_queue.js:546
+#: static/themes/modern/js/watch_queue.js:551
 msgid "Queue restored"
 msgstr "대기열이 복원되었습니다"
 
-#: static/themes/modern/js/watch_queue.js:572
+#: static/themes/modern/js/watch_queue.js:577
 msgid "Playing queue"
 msgstr "대기열을 재생하는 중"
 
-#: templates/themes/modern/home.html:11
+#: templates/themes/modern/home.html:12
 msgid "Hey, this is MikuInvidious!"
 msgstr "안녕하세요, MikuInvidious입니다!"
 
-#: templates/themes/modern/home.html:11
+#: templates/themes/modern/home.html:12
 msgid "MikuInvidious is a free Bilibili frontend."
 msgstr "MikuInvidious는 자유로운 Bilibili 프론트엔드입니다."
+
+#: templates/themes/modern/home.html:16
+msgid ""
+"This is a MikuInvidious fork that supports pasting Bilibili links "
+"directly into the search box."
+msgstr "이 MikuInvidious 포크는 검색창에 Bilibili 링크를 직접 붙여넣을 수 있습니다."
+
+#: templates/themes/modern/home.html:28
+#, python-format
+msgid ""
+"To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
+" MikuInvidious instance’s domain."
+msgstr "Bilibili 링크를 MikuInvidious로 변환하려면 %(domain)s 부분을 이 MikuInvidious 인스턴스의 도메인으로 바꾸세요."
+
+#: templates/themes/modern/home.html:31
+#, python-format
+msgid ""
+"For user spaces, paste the number after %(space_domain)s after the "
+"instance domain + %(suffix)s suffix."
+msgstr "사용자 스페이스의 경우 %(space_domain)s 뒤에 있는 숫자를 인스턴스 도메인 + %(suffix)s 뒤에 붙여 넣으세요."
 
 #~ msgid "No articles yet"
 #~ msgstr "아직 기사가 없습니다"
@@ -2907,19 +2918,6 @@ msgstr "MikuInvidious는 자유로운 Bilibili 프론트엔드입니다."
 #~ msgid "suffix."
 #~ msgstr "접미사를 붙이세요."
 
-#~ msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
-#~ msgstr "이 MikuInvidious 포크는 검색창에 Bilibili 링크를 직접 붙여넣을 수 있습니다."
-
-#~ msgid ""
-#~ "To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
-#~ " MikuInvidious instance’s domain."
-#~ msgstr "Bilibili 링크를 MikuInvidious로 변환하려면 %(domain)s 부분을 이 MikuInvidious 인스턴스의 도메인으로 바꾸세요."
-
-#~ msgid ""
-#~ "For user spaces, paste the number after %(space_domain)s after the "
-#~ "instance domain + %(suffix)s suffix."
-#~ msgstr "사용자 스페이스의 경우 %(space_domain)s 뒤에 있는 숫자를 인스턴스 도메인 + %(suffix)s 뒤에 붙여 넣으세요."
-
 #~ msgid "Tip: Paste any Bilibili link into the search box, or open the"
 #~ msgstr "팁: Bilibili 링크를 검색창에 붙여넣거나 다음을 여세요:"
 
@@ -3002,3 +3000,9 @@ msgstr "MikuInvidious는 자유로운 Bilibili 프론트엔드입니다."
 
 #~ msgid "Autoplay next"
 #~ msgstr "다음 자동 재생"
+
+#~ msgid "Dismiss tip"
+#~ msgstr "팁 닫기"
+
+#~ msgid "Tip: Paste any Bilibili link into the search box, or open the %(link)s."
+#~ msgstr "팁: Bilibili 링크를 검색창에 붙여넣거나 %(link)s를 여세요."

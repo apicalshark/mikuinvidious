@@ -7,35 +7,30 @@
 {% endblock %}
 
 {% block content %}
-    <h1 class="text-2xl md:text-3xl font-bold text-on-surface tracking-tight mb-4">
-        {{ _("Hey, this is MikuInvidious!") }}<small class="text-base md:text-lg font-normal text-on-surface-variant block sm:inline mt-1 sm:mt-0 sm:ml-3 opacity-80">{{ _("MikuInvidious is a free Bilibili frontend.") }}</small>
-    </h1>
-    <div id="home_tip_bar"
-         class="mb-6 px-4 py-2.5 bg-surface-container-low border border-outline-variant/40 rounded-2xl sm:rounded-full flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5 min-w-0">
-            <svg xmlns="http://www.w3.org/2000/svg"
-                 width="18"
-                 height="18"
-                 viewBox="0 0 24 24"
-                 fill="currentColor"
-                 class="text-primary shrink-0"
-                 aria-hidden="true">
-                <path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" />
-            </svg>
-            {% set converter_link %}
-                <a href="/convert" class="text-primary font-medium hover:underline">{{ _("Link converter") }}</a>
+    <div class="mb-10 p-6 md:p-8 bg-surface-container-low text-on-surface rounded-3xl shadow-xs">
+        <h1 class="text-3xl font-bold mb-4 text-on-surface tracking-tight">
+            {{ _("Hey, this is MikuInvidious!") }}<small class="text-lg font-normal text-on-surface-variant block sm:inline ml-0 sm:ml-3 opacity-80">{{ _("MikuInvidious is a free Bilibili frontend.") }}</small>
+        </h1>
+        <div class="space-y-3 text-base text-on-surface-variant/90 leading-relaxed">
+            <p>
+                {{ _("This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box.") }}
+            </p>
+            {% set bili_domain_code %}
+                <code class="bg-surface-container-high px-1.5 py-0.5 rounded-md text-sm font-mono text-primary font-semibold">www.bilibili.com</code>
             {% endset %}
-            <p class="text-sm text-on-surface-variant leading-snug">
-                {{ _("Tip: Paste any Bilibili link into the search box, or open the %(link)s.")|e|format(link=converter_link|trim) }}
+            {% set space_domain_code %}
+                <code class="bg-surface-container-high px-1.5 py-0.5 rounded-md text-sm font-mono text-primary font-semibold">space.bilibili.com</code>
+            {% endset %}
+            {% set space_suffix_code %}
+                <code class="bg-surface-container-high px-1.5 py-0.5 rounded-md text-sm font-mono text-primary font-semibold">/space/</code>
+            {% endset %}
+            <p>
+                {{ _("To convert a Bilibili link to MikuInvidious, replace %(domain)s with this MikuInvidious instance’s domain.")|e|format(domain=bili_domain_code|trim) }}
+            </p>
+            <p>
+                {{ _("For user spaces, paste the number after %(space_domain)s after the instance domain + %(suffix)s suffix.")|e|format(space_domain=space_domain_code|trim, suffix=space_suffix_code|trim) }}
             </p>
         </div>
-        <button type="button"
-                id="home_tip_dismiss"
-                title="{{ _('Dismiss tip') }}"
-                aria-label="{{ _('Dismiss tip') }}"
-                class="md3-icon-button-small w-7 h-7 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high active:scale-95 transition-all shrink-0">
-            <i class="icon ion-md-close text-base" aria-hidden="true"></i>
-        </button>
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">

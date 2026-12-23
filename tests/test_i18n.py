@@ -368,9 +368,10 @@ class I18nRuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
 
         async with app.test_request_context("/?lang=ja"):
             html = await render_template_with_theme("home.html", videos=[])
-            self.assertIn("ヒント: Bilibili のリンクを検索ボックスに貼り付けるか、", html)
-            self.assertIn(">リンク変換</a>を開いてください。", html)
-            self.assertIn('href="/convert"', html)
+            self.assertIn("Bilibili のリンクを MikuInvidious 用に変換するには、", html)
+            self.assertIn(">www.bilibili.com</code>", html)
+            self.assertIn(">space.bilibili.com</code>", html)
+            self.assertIn(">/space/</code>", html)
 
             tpl = app.jinja_env.get_template("themes/modern/home.html")
             rendered = await tpl.render_async(
@@ -386,13 +387,13 @@ class I18nRuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
                 site_allow_download=False,
                 privacy_enabled=False,
                 i18n_catalog={},
-                _=lambda s: "<script>alert(1)</script> %(link)s" if "%(link)s" in s else s,
+                _=lambda s: "<script>alert(1)</script> %(domain)s" if "%(domain)s" in s else s,
                 gettext=lambda s: s,
                 ngettext=lambda s, p, n: s if n == 1 else p,
             )
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", rendered)
         self.assertNotIn("<script>alert(1)</script>", rendered)
-        self.assertIn('href="/convert"', rendered)
+        self.assertIn(">www.bilibili.com</code>", rendered)
 
     async def test_live_badge_translated_in_card_macro(self):
         from miku.app import app

@@ -338,7 +338,7 @@ class TestM3Views(unittest.TestCase):
         soup = BeautifulSoup(html, "html.parser")
         self.assertEqual(soup.title.string.strip(), "Live - MikuInvidious")
         self.assertEqual(soup.find("h1").get_text(strip=True), "Live")
-        self.assertIsNone(soup.find(id="home_tip_bar"))
+        self.assertNotIn("Hey, this is MikuInvidious!", html)
         imgs = soup.select("div.grid img")
         self.assertEqual(len(imgs), 6)
         self._assert_grid_image_priorities(imgs, eager_count=4)

@@ -1009,44 +1009,4 @@ document.querySelectorAll("[data-error-action]").forEach((btn) => {
   });
 });
 
-(function initHomeTipBar() {
-  const HOME_TIP_DISMISSED_STORAGE = "miku_home_tip_dismissed";
-  const tipBar = document.getElementById("home_tip_bar");
-  if (!tipBar) return;
-
-  const isTipDismissed = () => {
-    try {
-      return localStorage.getItem(HOME_TIP_DISMISSED_STORAGE) === "1";
-    } catch {
-      return false;
-    }
-  };
-
-  const hideTipBar = () => {
-    tipBar.classList.add("hidden");
-    document.documentElement.classList.add("home-tip-dismissed");
-  };
-
-  if (isTipDismissed()) {
-    hideTipBar();
-    return;
-  }
-
-  const dismissBtn = document.getElementById("home_tip_dismiss");
-  if (dismissBtn) {
-    dismissBtn.addEventListener("click", () => {
-      hideTipBar();
-      try {
-        localStorage.setItem(HOME_TIP_DISMISSED_STORAGE, "1");
-      } catch {}
-    });
-  }
-
-  addEventListener("storage", (e) => {
-    if (e.key === HOME_TIP_DISMISSED_STORAGE && e.newValue === "1") {
-      hideTipBar();
-    }
-  });
-})();
-
 /* @license-end */
