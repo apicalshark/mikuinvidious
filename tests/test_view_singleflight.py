@@ -9,6 +9,7 @@ import miku.core.rate_limit as rate_limit
 import miku.views.audio as views_audio
 import miku.views.bangumi as views_bangumi
 import miku.views.home as views_home
+import miku.views.live as views_live
 import miku.views.space as views_space
 import miku.views.video as views_video
 from fake_api import FakeApi
@@ -1636,3 +1637,289 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             empty_user.get_user_info.assert_awaited_once()
         finally:
             views_video._owner_meta_neg_cache.clear()
+
+    async def test_bangumi_home_coalesces_concurrent_cold_misses(self):
+        gate = _SlowGate()
+        payload = {"list": [{"season_id": 101, "title": "Miku Anime"}], "has_next": 1}
+
+        class SlowBangumiApi(FakeApi):
+            @property
+            async def result(self):
+                gate.calls += 1
+                gate.started.set()
+                await gate.release.wait()
+                return dict(payload)
+
+        default_filters = {f["key"]: -1 for f in views_bangumi.INDEX_PARAMS["anime"]["filters"]}
+        expected_key = views_bangumi._bangumi_index_cache_key("anime", 3, 1, default_filters)
+
+        with (
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
+            patch("miku.api.client.Api", SlowBangumiApi),
+            patch.object(views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<html>bg</html>")),
+        ):
+
+            async def hit():
+                async with app.test_request_context("/bangumi/"):
+                    return await views_bangumi.bangumi_home()
+
+            results = await self._run_coalesced(
+                [hit() for _ in range(10)], gate, sf=views_bangumi._bangumi_sf, sf_key=expected_key
+            )
+
+        self.assertEqual(gate.calls, 1)
+        for res in results:
+            body = res if isinstance(res, str) else await res.get_data(as_text=True)
+            self.assertIn("bg", body)
+
+    async def test_bangumi_home_cache_hit_miss_stale_and_no_cache_on_empty_or_error(self):
+        store: dict[str, dict] = {}
+        payload = {"list": [{"season_id": 101, "title": "Miku Anime"}], "has_next": 1}
+
+        async def fake_cache_get(key, ttl):
+            return store.get(key)
+
+        async def fake_cache_set(key, val, ttl):
+            store[key] = val
+
+        cache_set_mock = AsyncMock(side_effect=fake_cache_set)
+        calls = 0
+
+        class CountingBangumiApi(FakeApi):
+            @property
+            async def result(self):
+                nonlocal calls
+                calls += 1
+                return dict(payload)
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=15),
+            patch.object(views_bangumi.shared, "cache_get", AsyncMock(side_effect=fake_cache_get)),
+            patch.object(views_bangumi.shared, "cache_set", cache_set_mock),
+            patch("miku.api.client.Api", CountingBangumiApi),
+            patch.object(views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<html>bg</html>")),
+        ):
+            async with app.test_request_context("/bangumi/"):
+                miss_resp = await views_bangumi.bangumi_home()
+            async with app.test_request_context("/bangumi/"):
+                hit_resp = await views_bangumi.bangumi_home()
+
+        self.assertEqual(miss_resp.status_code, 200)
+        self.assertEqual(miss_resp.headers.get("X-Cache"), "MISS")
+        self.assertEqual(hit_resp.status_code, 200)
+        self.assertEqual(hit_resp.headers.get("X-Cache"), "HIT")
+        self.assertEqual(calls, 1)
+        cache_set_mock.assert_awaited_once()
+        cached_key = cache_set_mock.await_args.args[0]
+        self.assertTrue(cached_key.startswith("bangumi:index:"))
+
+        class FailingBangumiApi(FakeApi):
+            @property
+            async def result(self):
+                raise RuntimeError("upstream down")
+
+        stale_set_mock = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=15),
+            patch.object(views_bangumi.shared, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_bangumi.shared, "cache_get_stale", AsyncMock(return_value=({"payload": payload}, True))),
+            patch.object(views_bangumi.shared, "cache_set", stale_set_mock),
+            patch("miku.api.client.Api", FailingBangumiApi),
+            patch.object(
+                views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<html>stale</html>")
+            ),
+        ):
+            async with app.test_request_context("/bangumi/"):
+                stale_resp = await views_bangumi.bangumi_home()
+
+        self.assertEqual(stale_resp.status_code, 200)
+        self.assertEqual(stale_resp.headers.get("X-Cache"), "STALE")
+        stale_set_mock.assert_not_awaited()
+
+        err_set_mock = AsyncMock()
+        render_err_mock = AsyncMock(return_value="<html>empty</html>")
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=15),
+            patch.object(views_bangumi.shared, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_bangumi.shared, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(views_bangumi.shared, "cache_set", err_set_mock),
+            patch("miku.api.client.Api", FailingBangumiApi),
+            patch.object(views_bangumi.shared, "render_template_with_theme", render_err_mock),
+        ):
+            async with app.test_request_context("/bangumi/"):
+                err_resp = await views_bangumi.bangumi_home()
+
+        self.assertEqual(err_resp.status_code, 200)
+        self.assertEqual(err_resp.headers.get("X-Cache"), "MISS")
+        self.assertEqual(render_err_mock.await_args.kwargs["bangumi_list"], [])
+        err_set_mock.assert_not_awaited()
+
+        empty_set_mock = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=15),
+            patch.object(views_bangumi.shared, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_bangumi.shared, "cache_set", empty_set_mock),
+            patch("miku.api.client.Api", FakeApi.factory(response={"list": [], "has_next": 0})),
+            patch.object(
+                views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<html>empty</html>")
+            ),
+        ):
+            async with app.test_request_context("/bangumi/"):
+                empty_resp = await views_bangumi.bangumi_home()
+
+        self.assertEqual(empty_resp.status_code, 200)
+        self.assertEqual(empty_resp.headers.get("X-Cache"), "MISS")
+        empty_set_mock.assert_not_awaited()
+
+        disabled_get_mock = AsyncMock()
+        disabled_set_mock = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
+            patch.object(views_bangumi.shared, "cache_get", disabled_get_mock),
+            patch.object(views_bangumi.shared, "cache_set", disabled_set_mock),
+            patch("miku.api.client.Api", FakeApi.factory(response=payload)),
+            patch.object(
+                views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<html>off</html>")
+            ),
+        ):
+            async with app.test_request_context("/bangumi/"):
+                off_resp = await views_bangumi.bangumi_home()
+
+        self.assertEqual(off_resp, "<html>off</html>")
+        disabled_get_mock.assert_not_awaited()
+        disabled_set_mock.assert_not_awaited()
+
+    async def test_live_list_view_coalesces_concurrent_cold_misses(self):
+        gate = _SlowGate()
+        payload = {"list": [{"roomid": 3939, "title": "Miku Live", "uname": "Miku", "uid": 1, "online": 100}]}
+
+        async def fake_get_list(*, area_id, page):
+            gate.calls += 1
+            gate.started.set()
+            await gate.release.wait()
+            return dict(payload)
+
+        with (
+            patch.object(views_live, "cache_minutes", return_value=0),
+            patch.object(views_live.live_area, "get_list_by_area", side_effect=fake_get_list),
+            patch.object(views_live, "render_template_with_theme", AsyncMock(return_value="<html>live</html>")),
+        ):
+
+            async def hit():
+                async with app.test_request_context("/live"):
+                    return await views_live.live_list_view()
+
+            results = await self._run_coalesced(
+                [hit() for _ in range(10)], gate, sf=views_live._live_list_sf, sf_key="live:list:9:1"
+            )
+
+        self.assertEqual(gate.calls, 1)
+        for res in results:
+            body = res if isinstance(res, str) else await res.get_data(as_text=True)
+            self.assertIn("live", body)
+
+    async def test_live_list_view_cache_hit_miss_stale_and_no_cache_on_empty_or_error(self):
+        store: dict[str, dict] = {}
+        payload = {"list": [{"roomid": 3939, "title": "Miku Live", "uname": "Miku", "uid": 1, "online": 100}]}
+
+        async def fake_cache_get(key, ttl):
+            return store.get(key)
+
+        async def fake_cache_set(key, val, ttl):
+            store[key] = val
+
+        cache_set_mock = AsyncMock(side_effect=fake_cache_set)
+        mock_live = AsyncMock(return_value=dict(payload))
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_live, "cache_minutes", return_value=2),
+            patch.object(views_live, "cache_get", AsyncMock(side_effect=fake_cache_get)),
+            patch.object(views_live, "cache_set", cache_set_mock),
+            patch.object(views_live.live_area, "get_list_by_area", mock_live),
+            patch.object(views_live, "render_template_with_theme", AsyncMock(return_value="<html>live</html>")),
+        ):
+            async with app.test_request_context("/live?i=2"):
+                miss_resp = await views_live.live_list_view()
+            async with app.test_request_context("/live?i=2"):
+                hit_resp = await views_live.live_list_view()
+
+        self.assertEqual(miss_resp.status_code, 200)
+        self.assertEqual(miss_resp.headers.get("X-Cache"), "MISS")
+        self.assertEqual(hit_resp.status_code, 200)
+        self.assertEqual(hit_resp.headers.get("X-Cache"), "HIT")
+        mock_live.assert_awaited_once_with(area_id=9, page=2)
+        cache_set_mock.assert_awaited_once()
+        self.assertEqual(cache_set_mock.await_args.args[0], "live:list:9:2")
+
+        stale_set_mock = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_live, "cache_minutes", return_value=2),
+            patch.object(views_live, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_live, "cache_get_stale", AsyncMock(return_value=({"payload": payload}, True))),
+            patch.object(views_live, "cache_set", stale_set_mock),
+            patch.object(views_live.live_area, "get_list_by_area", AsyncMock(side_effect=RuntimeError("boom"))),
+            patch.object(views_live, "render_template_with_theme", AsyncMock(return_value="<html>stale</html>")),
+        ):
+            async with app.test_request_context("/live"):
+                stale_resp = await views_live.live_list_view()
+
+        self.assertEqual(stale_resp.status_code, 200)
+        self.assertEqual(stale_resp.headers.get("X-Cache"), "STALE")
+        stale_set_mock.assert_not_awaited()
+
+        err_set_mock = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_live, "cache_minutes", return_value=2),
+            patch.object(views_live, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_live, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(views_live, "cache_set", err_set_mock),
+            patch.object(views_live.live_area, "get_list_by_area", AsyncMock(side_effect=RuntimeError("boom"))),
+            patch.object(views_live, "render_template_with_theme", AsyncMock(return_value="<html>err</html>")),
+        ):
+            async with app.test_request_context("/live"):
+                err_resp = await views_live.live_list_view()
+
+        self.assertIsInstance(err_resp, tuple)
+        self.assertEqual(err_resp[1], 500)
+        err_set_mock.assert_not_awaited()
+
+        empty_set_mock = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_live, "cache_minutes", return_value=2),
+            patch.object(views_live, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_live, "cache_set", empty_set_mock),
+            patch.object(views_live.live_area, "get_list_by_area", AsyncMock(return_value={"list": []})),
+            patch.object(views_live, "render_template_with_theme", AsyncMock(return_value="<html>empty</html>")),
+        ):
+            async with app.test_request_context("/live"):
+                empty_resp = await views_live.live_list_view()
+
+        self.assertEqual(empty_resp.status_code, 200)
+        self.assertEqual(empty_resp.headers.get("X-Cache"), "MISS")
+        empty_set_mock.assert_not_awaited()
+
+        disabled_get_mock = AsyncMock()
+        disabled_set_mock = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_live, "cache_minutes", return_value=0),
+            patch.object(views_live, "cache_get", disabled_get_mock),
+            patch.object(views_live, "cache_set", disabled_set_mock),
+            patch.object(views_live.live_area, "get_list_by_area", AsyncMock(return_value=dict(payload))),
+            patch.object(views_live, "render_template_with_theme", AsyncMock(return_value="<html>off</html>")),
+        ):
+            async with app.test_request_context("/live"):
+                off_resp = await views_live.live_list_view()
+
+        self.assertEqual(off_resp, "<html>off</html>")
+        disabled_get_mock.assert_not_awaited()
+        disabled_set_mock.assert_not_awaited()
