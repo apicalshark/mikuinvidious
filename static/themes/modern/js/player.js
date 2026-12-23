@@ -2385,19 +2385,32 @@ function initDanmaku(video, container, controller) {
     return true;
   };
 
-  const buildFilteredComments = (rawList, cfg) => {
-    const out = [];
+  const normalizeDanmakuMode = (mode) =>
+    typeof mode === "string" && /^(ltr|top|bottom)$/i.test(mode) ? mode.toLowerCase() : "rtl";
+
+  const prepareDanmakuComments = (rawList, cfg) => {
+    const all = [];
     for (let i = 0; i < rawList.length; i++) {
       const c = rawList[i];
-      if (!shouldShow(c, cfg)) continue;
-      out.push({
+      all.push({
         text: c.text,
-        mode: c.mode,
+        mode: normalizeDanmakuMode(c.mode),
         time: c.time,
         style: c.style && typeof c.style === "object" ? { ...c.style } : undefined,
       });
     }
-    return out;
+    all.sort(
+      (a, b) =>
+        (typeof a.time === "number" ? a.time : 0) - (typeof b.time === "number" ? b.time : 0)
+    );
+    const filtered = [];
+    for (let i = 0; i < all.length; i++) {
+      const c = all[i];
+      if (shouldShow(c, cfg)) {
+        filtered.push(c);
+      }
+    }
+    return { all, filtered };
   };
 
   const applyOpacity = (cfg) => {
@@ -2442,14 +2455,19 @@ function initDanmaku(video, container, controller) {
       window.dm = null;
     }
 
-    const filtered = window.is_live ? [] : buildFilteredComments(rawDanmakuComments, cfg);
+    const prepared = window.is_live
+      ? { all: null, filtered: [] }
+      : prepareDanmakuComments(rawDanmakuComments, cfg);
     window.dm = new Danmaku({
       container: container,
       media: video,
-      comments: filtered,
+      comments: prepared.filtered,
       engine: "dom",
       speed: getSpeedPx(cfg.speed),
     });
+    if (prepared.all) {
+      window.dm._mikuAllComments = prepared.all;
+    }
 
     const savedLegacy = playerStorageGet(DANMAKU_STORAGE_KEY);
     const danmakuEnabled =
@@ -2457,7 +2475,7 @@ function initDanmaku(video, container, controller) {
     window.dm_status = danmakuEnabled;
     applyOpacity(cfg);
     if (typeof window.MikuPlayerUI?.applyDanmakuPreferences === "function") {
-      window.MikuPlayerUI.applyDanmakuPreferences(window.dm);
+      window.MikuPlayerUI.applyDanmakuPreferences(window.dm, cfg, "mount");
     } else {
       window.MikuPlayerUI?.applyDanmakuScale?.(window.dm);
     }
@@ -2531,27 +2549,22 @@ function initDanmaku(video, container, controller) {
           if (reason === "filter") {
             if (window.is_live) {
               pruneLiveRunningComments(cfg);
-            } else {
-              mountDanmakuInstance(cfg);
             }
             return;
           }
           if (reason === "storage") {
             applyOpacity(cfg);
             window.dm.speed = getSpeedPx(cfg.speed);
-            window.MikuPlayerUI?.applyDanmakuScale(window.dm);
             if (window.is_live) {
               pruneLiveRunningComments(cfg);
-              if (cfg.enabled !== window.dm_status) {
-                window.dm_status = cfg.enabled;
-                if (window.dm_status) window.dm.show();
-                else window.dm.hide();
-                window.MikuPlayerUI?.setDanmakuActive(window.dm_status);
-              }
-              updateSize();
-            } else {
-              mountDanmakuInstance(cfg);
             }
+            if (cfg.enabled !== window.dm_status) {
+              window.dm_status = cfg.enabled;
+              if (window.dm_status) window.dm.show();
+              else window.dm.hide();
+              window.MikuPlayerUI?.setDanmakuActive?.(window.dm_status);
+            }
+            updateSize();
           }
         }) || null;
       signal.addEventListener(
