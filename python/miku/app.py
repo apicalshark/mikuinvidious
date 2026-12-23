@@ -6,6 +6,7 @@ import inspect
 import os
 import re
 import secrets
+from http import HTTPStatus
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -412,16 +413,6 @@ async def robots_txt():
 ##########################################
 
 
-@app.errorhandler(404)
-async def not_found_error(e):
-    return await render_template_with_theme(
-        "error.html",
-        status="Page not found (404)",
-        desc="The requested page does not exist.",
-        suggest="Please check the URL.",
-    ), 404
-
-
 def _is_media_proxy_path(path: str | None) -> bool:
     p = path or ""
     return p.startswith(("/proxy/", "/dash/", "/video/dash/")) or p in ("/proxy", "/dash")
@@ -572,38 +563,170 @@ async def upstream_timeout_view(e):
     )
 
 
-@app.errorhandler(404)
-async def not_found_view(e):
+_SAFE_HTTP_ERROR_HEADERS = frozenset({"allow", "retry-after", "www-authenticate"})
+
+_HTTP_ERROR_MESSAGES: dict[int, tuple[str, str, str]] = {
+    400: (
+        "Bad request",
+        "The request could not be processed because it is malformed or invalid.",
+        "Please check the URL or your request parameters and try again.",
+    ),
+    403: (
+        "Access denied",
+        "You do not have permission to access this resource.",
+        "Check your permissions or return to the home page.",
+    ),
+    404: (
+        "Not found",
+        "The requested page could not be found.",
+        "Please check the URL.",
+    ),
+    405: (
+        "Method not allowed",
+        "This HTTP method is not supported for the requested URL.",
+        "Go back and retry using a supported action or link.",
+    ),
+    429: (
+        "Too many requests",
+        "You have sent too many requests in a short period of time.",
+        "Please wait a moment and try again.",
+    ),
+    502: (
+        "Bad gateway",
+        "An upstream server returned an invalid response.",
+        "Please try again in a moment.",
+    ),
+    503: (
+        "Service unavailable",
+        "The service is temporarily unavailable or under heavy load.",
+        "Please wait a moment and try again.",
+    ),
+}
+
+
+def _http_error_copy(status_code: int) -> tuple[str, str, str]:
+    mapped = _HTTP_ERROR_MESSAGES.get(status_code)
+    if mapped is not None:
+        return mapped
+    if 400 <= status_code < 500:
+        return (
+            "Request error",
+            "The request could not be completed.",
+            "Please check your request and try again.",
+        )
+    return (
+        "Server error",
+        "Internal server error. Please try again later or contact the administrator.",
+        "Please try again in a moment.",
+    )
+
+
+def _http_reason_phrase(status_code: int) -> str:
+    try:
+        return HTTPStatus(status_code).phrase
+    except ValueError:
+        return "Error"
+
+
+def _extract_safe_http_headers(exc: Any) -> dict[str, str]:
+    raw_headers = exc.get_headers() if hasattr(exc, "get_headers") else ()
+    preserved: dict[str, str] = {}
+    for key, value in raw_headers:
+        if key.lower() in _SAFE_HTTP_ERROR_HEADERS:
+            preserved[key] = value
+    return preserved
+
+
+def _is_ajax_fragment_request() -> bool:
+    return (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or request.headers.get("Sec-Fetch-Mode") == "fetch"
+        or request.headers.get("HX-Request") == "true"
+    )
+
+
+async def _render_http_error(
+    status_code: int,
+    *,
+    status: str | None = None,
+    desc: str | None = None,
+    suggest: str | None = None,
+    headers: dict[str, str] | None = None,
+    unsafe_detail: str = "",
+):
+    default_status, default_desc, default_suggest = _http_error_copy(status_code)
+    safe_status = status if status is not None else default_status
+    safe_desc = desc if desc is not None else default_desc
+    safe_suggest = suggest if suggest is not None else default_suggest
+    extra_headers = dict(headers) if headers else {}
+
+    show_unsafe = bool((appconf.get("site") or {}).get("site_show_unsafe_error_response", False))
+    detail = unsafe_detail.strip() if show_unsafe and unsafe_detail else ""
+
     path = request.path or ""
     if (
         path == "/api"
         or path.startswith("/api/")
         or request.accept_mimetypes["application/json"] > request.accept_mimetypes["text/html"]
     ):
-        return jsonify({"error": "Not found"}), 404
-    if _is_media_proxy_path(path) or path.startswith("/static/") or path == "/static":
+        payload: dict[str, str] = {"error": safe_status}
+        if detail:
+            payload["detail"] = detail
+        resp = jsonify(payload)
+        for key, value in extra_headers.items():
+            resp.headers[key] = value
+        return resp, status_code
+
+    plain_body = f"{status_code} {_http_reason_phrase(status_code)}"
+    if detail:
+        plain_body = f"{plain_body}: {detail}"
+
+    if _is_media_proxy_path(path) or path.startswith("/static/") or path == "/static" or _is_ajax_fragment_request():
+        plain_headers = {**extra_headers, "Cache-Control": "no-store"}
         return Response(
-            "404 Not Found",
-            status=404,
+            plain_body,
+            status=status_code,
             content_type="text/plain; charset=utf-8",
-            headers={"Cache-Control": "no-store"},
+            headers=plain_headers,
         )
+
+    rendered_desc = detail if detail else safe_desc
     try:
-        return await render_template_with_theme(
+        html = await render_template_with_theme(
             "error.html",
-            status="Not found",
-            desc="The requested page could not be found.",
-        ), 404
+            status=safe_status,
+            desc=rendered_desc,
+            suggest=safe_suggest,
+        )
     except Exception:
         try:
-            return await render_template_with_theme(
+            html = await render_template_with_theme(
                 "error.html",
                 theme="modern",
-                status="Not found",
-                desc="The requested page could not be found.",
-            ), 404
+                status=safe_status,
+                desc=rendered_desc,
+                suggest=safe_suggest,
+            )
         except Exception:
-            return Response("404 Not Found", status=404, content_type="text/plain; charset=utf-8")
+            return Response(
+                plain_body,
+                status=status_code,
+                content_type="text/plain; charset=utf-8",
+                headers=extra_headers,
+            )
+
+    if extra_headers:
+        return html, status_code, extra_headers
+    return html, status_code
+
+
+@app.errorhandler(404)
+async def not_found_view(e):
+    return await _render_http_error(
+        404,
+        headers=_extract_safe_http_headers(e),
+        unsafe_detail=str(getattr(e, "description", "") or ""),
+    )
 
 
 @app.errorhandler(Exception)
@@ -611,33 +734,16 @@ async def general_exception_view(e):
     from werkzeug.exceptions import HTTPException
 
     if isinstance(e, HTTPException):
-        return Response(e.description or "", status=e.code, headers=dict(e.get_headers()))
-    # Log full error internally but show generic message to user
+        status_code = int(e.code or 500)
+        return await _render_http_error(
+            status_code,
+            headers=_extract_safe_http_headers(e),
+            unsafe_detail=str(e.description or ""),
+        )
+
     import traceback
 
     error_msg = f"{type(e).__name__}: {e}"
     traceback.print_exc()
     print(f"[ERROR] {error_msg}")
-    if _is_media_proxy_path(request.path):
-        return Response(
-            "500 Internal Server Error",
-            status=500,
-            content_type="text/plain; charset=utf-8",
-            headers={"Cache-Control": "no-store"},
-        )
-    try:
-        return await render_template_with_theme(
-            "error.html",
-            status="Server error",
-            desc="Internal server error. Please try again later or contact the administrator.",
-        ), 500
-    except Exception:
-        try:
-            return await render_template_with_theme(
-                "error.html",
-                theme="modern",
-                status="Server error",
-                desc="Internal server error. Please try again later or contact the administrator.",
-            ), 500
-        except Exception:
-            return Response("500 Internal Server Error", status=500, content_type="text/plain; charset=utf-8")
+    return await _render_http_error(500, unsafe_detail=error_msg)

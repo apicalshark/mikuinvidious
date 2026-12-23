@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:13+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: uk\n"
@@ -13,159 +13,159 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: python/miku/ui/i18n_strings.py:18
+#: python/miku/ui/i18n_strings.py:20
 msgid "Article does not exist or parse error"
 msgstr "Стаття не існує або помилка розбору"
 
-#: python/miku/ui/i18n_strings.py:19
+#: python/miku/ui/i18n_strings.py:21
 msgid "Article not found"
 msgstr "Статтю не знайдено"
 
-#: python/miku/ui/i18n_strings.py:20
+#: python/miku/ui/i18n_strings.py:22
 msgid "Audio mode load failed"
 msgstr "Не вдалося завантажити аудіорежим"
 
-#: python/miku/ui/i18n_strings.py:21
+#: python/miku/ui/i18n_strings.py:23
 msgid "Backend server sent an invalid response"
 msgstr "Сервер надіслав недійсну відповідь"
 
-#: python/miku/ui/i18n_strings.py:22
+#: python/miku/ui/i18n_strings.py:25
 msgid "Bad request"
 msgstr "Неправильний запит"
 
-#: python/miku/ui/i18n_strings.py:23
+#: python/miku/ui/i18n_strings.py:26
 msgid "Bangumi load failed"
 msgstr "Не вдалося завантажити банґумі"
 
-#: python/miku/ui/i18n_strings.py:24
+#: python/miku/ui/i18n_strings.py:27
 msgid "Bilibili returned empty result (-404)"
 msgstr "Bilibili повернув порожній результат (-404)"
 
-#: python/miku/ui/i18n_strings.py:25
+#: python/miku/ui/i18n_strings.py:29
 msgid "Failed to fetch the live list. Please try again later."
 msgstr "Не вдалося отримати список трансляцій. Спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:26
+#: python/miku/ui/i18n_strings.py:30
 msgid "Failed to fetch this user's profile. Please try again later."
 msgstr "Не вдалося отримати профіль цього користувача. Спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:27
+#: python/miku/ui/i18n_strings.py:31
 msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr "Не вдалося завантажити інформацію про банґумі. Перевірте мережу або спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:28
+#: python/miku/ui/i18n_strings.py:32
 msgid "Failed to load the live room. Please check your network or try again later."
 msgstr "Не вдалося завантажити кімнату трансляції. Перевірте мережу або спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:29
+#: python/miku/ui/i18n_strings.py:33
 msgid "Failed to resolve the redirect target."
 msgstr "Не вдалося визначити ціль перенаправлення."
 
-#: python/miku/ui/i18n_strings.py:30
+#: python/miku/ui/i18n_strings.py:34
 msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
 msgstr "Не вдалося обробити коротке посилання. Перевірте мережеве з’єднання або налаштування проксі."
 
-#: python/miku/ui/i18n_strings.py:31
+#: python/miku/ui/i18n_strings.py:36
 msgid "Internal server error. Please try again later or contact the administrator."
 msgstr "Внутрішня помилка сервера. Спробуйте пізніше або зверніться до адміністратора."
 
-#: python/miku/ui/i18n_strings.py:32
+#: python/miku/ui/i18n_strings.py:37
 msgid "Invalid request parameters. Please check and try again."
 msgstr "Недійсні параметри запиту. Перевірте та спробуйте знову."
 
-#: python/miku/ui/i18n_strings.py:33
+#: python/miku/ui/i18n_strings.py:38
 msgid "Live list load failed"
 msgstr "Не вдалося завантажити список трансляцій"
 
-#: python/miku/ui/i18n_strings.py:34
+#: python/miku/ui/i18n_strings.py:39
 msgid "Live load failed"
 msgstr "Не вдалося завантажити трансляцію"
 
-#: python/miku/ui/i18n_strings.py:35
+#: python/miku/ui/i18n_strings.py:41
 msgid "Network error"
 msgstr "Помилка мережі"
 
-#: python/miku/ui/i18n_strings.py:36
+#: python/miku/ui/i18n_strings.py:42
 msgid "No search keyword provided."
 msgstr "Не вказано ключове слово для пошуку."
 
-#: python/miku/ui/i18n_strings.py:37
+#: python/miku/ui/i18n_strings.py:43
 msgid "No songs found"
 msgstr "Пісень не знайдено"
 
-#: python/miku/ui/i18n_strings.py:38
+#: python/miku/ui/i18n_strings.py:45
 msgid "Page not found (404)"
 msgstr "Сторінку не знайдено (404)"
 
-#: python/miku/ui/i18n_strings.py:39
+#: python/miku/ui/i18n_strings.py:46
 msgid "Parse error"
 msgstr "Помилка розбору"
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:47
 msgid "Playlist empty"
 msgstr "Список відтворення порожній"
 
-#: python/miku/ui/i18n_strings.py:41
+#: python/miku/ui/i18n_strings.py:49
 msgid "Please check the URL."
 msgstr "Перевірте URL-адресу."
 
-#: python/miku/ui/i18n_strings.py:42
+#: python/miku/ui/i18n_strings.py:50
 msgid "Please check your network connection or proxy settings."
 msgstr "Перевірте мережеве з’єднання або налаштування проксі."
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:51
 msgid "Please check your network or try again later."
 msgstr "Перевірте мережу або спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:44
+#: python/miku/ui/i18n_strings.py:52
 msgid "Please check your request and try again."
 msgstr "Перевірте свій запит і спробуйте знову."
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:53
 msgid "Please enter a search keyword and try again."
 msgstr "Введіть ключове слово та спробуйте знову."
 
-#: python/miku/ui/i18n_strings.py:46
+#: python/miku/ui/i18n_strings.py:55
 msgid "Please try refreshing the page, or check the server network connection."
 msgstr "Спробуйте оновити сторінку або перевірте мережеве з’єднання сервера."
 
-#: python/miku/ui/i18n_strings.py:47
+#: python/miku/ui/i18n_strings.py:58
 msgid "Search failed"
 msgstr "Пошук не вдався"
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:59
 msgid "Server error"
 msgstr "Помилка сервера"
 
-#: python/miku/ui/i18n_strings.py:49
+#: python/miku/ui/i18n_strings.py:61
 msgid "Space load failed"
 msgstr "Не вдалося завантажити простір"
 
-#: python/miku/ui/i18n_strings.py:50
+#: python/miku/ui/i18n_strings.py:62
 msgid "The article you requested most likely does not exist. Please check your request."
 msgstr "Запитаної статті, найімовірніше, не існує. Перевірте свій запит."
 
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:66
 msgid "The requested page does not exist."
 msgstr "Запитаної сторінки не існує."
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:67
 msgid "The requested resource does not exist."
 msgstr "Запитаного ресурсу не існує."
 
-#: python/miku/ui/i18n_strings.py:54
+#: python/miku/ui/i18n_strings.py:70
 msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
 msgstr "Цей вміст зазвичай недоступний у вашому регіоні або його видалено Bilibili. Спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:57
+#: python/miku/ui/i18n_strings.py:73
 msgid "This content may be region-restricted or removed."
 msgstr "Цей вміст може бути обмежено за регіоном або видалено."
 
-#: python/miku/ui/i18n_strings.py:58
+#: python/miku/ui/i18n_strings.py:75
 msgid "This video may have been deleted, is under review, or is region-restricted."
 msgstr "Це відео могли видалити, воно на перевірці або обмежене за регіоном."
 
-#: python/miku/ui/i18n_strings.py:59
+#: python/miku/ui/i18n_strings.py:77
 msgid "Video load failed"
 msgstr "Не вдалося завантажити відео"
 
@@ -517,7 +517,7 @@ msgstr "Дивитися на Bilibili"
 msgid "Audio mode"
 msgstr "Аудіорежим"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -641,7 +641,7 @@ msgstr "За вподобаннями"
 msgid "Most comments"
 msgstr "За коментарями"
 
-#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:89
 msgid "No results found"
 msgstr "Нічого не знайдено"
 
@@ -682,19 +682,19 @@ msgid ""
 "few minutes."
 msgstr "Список відео тимчасово недоступний — Bilibili обмежив частоту запитів для цього інстанса. Профіль показано; відео мають повернутися за кілька хвилин."
 
-#: templates/themes/modern/space.html:49
+#: templates/themes/modern/space.html:55
 msgid "Video list could not be loaded due to a network error. Profile shown; please retry shortly."
 msgstr "Не вдалося завантажити список відео через помилку мережі. Профіль показано; спробуйте ще раз за мить."
 
-#: templates/themes/modern/space.html:73
+#: templates/themes/modern/space.html:85
 msgid "Nothing to show right now — see notice above."
 msgstr "Наразі немає чого показати — див. повідомлення вище."
 
-#: templates/themes/modern/space.html:75
+#: templates/themes/modern/space.html:87
 msgid "Nothing to show right now — loading failed, see notice above."
 msgstr "Наразі немає чого показати — не вдалося завантажити, див. повідомлення вище."
 
-#: templates/themes/modern/space.html:79
+#: templates/themes/modern/space.html:91
 msgid "This user has no videos yet."
 msgstr "У цього користувача поки немає відео."
 
@@ -1206,6 +1206,7 @@ msgstr "Використовувати назву відео як ім'я фай
 #: static/themes/modern/js/comments.js:349
 #: static/themes/modern/js/player.js:1172
 #: static/themes/modern/js/player.js:1915 templates/themes/modern/error.html:21
+#: templates/themes/modern/space.html:50 templates/themes/modern/space.html:60
 msgid "Retry"
 msgstr "Повторити"
 
@@ -1740,7 +1741,7 @@ msgstr "Заблокованих ключових слів ще немає."
 msgid "Export JSON"
 msgstr "Експортувати JSON"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -2011,76 +2012,76 @@ msgstr "Запис призупинено"
 msgid "Remove"
 msgstr "Видалити"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "Недійсний файл JSON."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "У файлі JSON не знайдено підписок."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "Вибраний файл порожній."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "Підписано"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "Немає підписок для експорту."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "Підписки JSON експортовано."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "Файл імпорту завеликий (макс. 5 МБ)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "У файлі не знайдено дійсних підписок на авторів Bilibili."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "Імпортовано %(added)s нових авторів (усього %(total)s)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "Не вдалося прочитати файл імпорту."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "1 автор"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s авторів"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 автора тимчасово обмежено Bilibili; показано кешовані відео (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s авторів тимчасово обмежено Bilibili; показано кешовані відео (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "Усі автори"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "Відписатися"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "Для вибраного автора немає нещодавніх завантажень."
 
@@ -2137,6 +2138,7 @@ msgid "Browser storage is unavailable"
 msgstr "Сховище браузера недоступне"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "Завантажити ще"
 
@@ -2287,6 +2289,86 @@ msgstr "Переміщено вниз у черзі"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "Чергу очищено"
+
+#: python/miku/ui/i18n_strings.py:18
+msgid "Access denied"
+msgstr "Доступ заборонено"
+
+#: python/miku/ui/i18n_strings.py:19
+msgid "An upstream server returned an invalid response."
+msgstr "Зовнішній сервер повернув недійсну відповідь."
+
+#: python/miku/ui/i18n_strings.py:24
+msgid "Bad gateway"
+msgstr "Помилковий шлюз"
+
+#: python/miku/ui/i18n_strings.py:28
+msgid "Check your permissions or return to the home page."
+msgstr "Перевірте свої права доступу або поверніться на головну сторінку."
+
+#: python/miku/ui/i18n_strings.py:35
+msgid "Go back and retry using a supported action or link."
+msgstr "Поверніться назад і повторіть спробу за допомогою підтримуваної дії чи посилання."
+
+#: python/miku/ui/i18n_strings.py:40
+msgid "Method not allowed"
+msgstr "Метод не дозволено"
+
+#: python/miku/ui/i18n_strings.py:44
+msgid "Not found"
+msgstr "Не знайдено"
+
+#: python/miku/ui/i18n_strings.py:48
+msgid "Please check the URL or your request parameters and try again."
+msgstr "Перевірте URL-адресу або параметри запиту та спробуйте ще раз."
+
+#: python/miku/ui/i18n_strings.py:54
+msgid "Please try again in a moment."
+msgstr "Спробуйте ще раз за хвилину."
+
+#: python/miku/ui/i18n_strings.py:56
+msgid "Please wait a moment and try again."
+msgstr "Зачекайте трохи та спробуйте ще раз."
+
+#: python/miku/ui/i18n_strings.py:57
+msgid "Request error"
+msgstr "Помилка запиту"
+
+#: python/miku/ui/i18n_strings.py:60
+msgid "Service unavailable"
+msgstr "Сервіс недоступний"
+
+#: python/miku/ui/i18n_strings.py:63
+msgid "The request could not be completed."
+msgstr "Не вдалося виконати запит."
+
+#: python/miku/ui/i18n_strings.py:64
+msgid "The request could not be processed because it is malformed or invalid."
+msgstr "Запит не вдалося обробити, оскільки він некоректний або недійсний."
+
+#: python/miku/ui/i18n_strings.py:65
+msgid "The requested page could not be found."
+msgstr "Запитану сторінку не знайдено."
+
+#: python/miku/ui/i18n_strings.py:68
+msgid "The service is temporarily unavailable or under heavy load."
+msgstr "Сервіс тимчасово недоступний або перевантажений."
+
+#: python/miku/ui/i18n_strings.py:74
+msgid "This HTTP method is not supported for the requested URL."
+msgstr "Цей метод HTTP не підтримується для запитаної URL-адреси."
+
+#: python/miku/ui/i18n_strings.py:76
+msgid "Too many requests"
+msgstr "Забагато запитів"
+
+#: python/miku/ui/i18n_strings.py:78
+msgid "You do not have permission to access this resource."
+msgstr "У вас немає прав доступу до цього ресурсу."
+
+#: python/miku/ui/i18n_strings.py:79
+msgid "You have sent too many requests in a short period of time."
+msgstr "Ви надіслали забагато запитів за короткий проміжок часу."
 
 #~ msgid "No articles yet"
 #~ msgstr "Статей поки немає"

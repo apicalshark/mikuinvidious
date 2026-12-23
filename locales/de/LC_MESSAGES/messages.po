@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:13+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: de\n"
@@ -13,159 +13,159 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: python/miku/ui/i18n_strings.py:18
+#: python/miku/ui/i18n_strings.py:20
 msgid "Article does not exist or parse error"
 msgstr "Artikel existiert nicht oder Parserfehler"
 
-#: python/miku/ui/i18n_strings.py:19
+#: python/miku/ui/i18n_strings.py:21
 msgid "Article not found"
 msgstr "Artikel nicht gefunden"
 
-#: python/miku/ui/i18n_strings.py:20
+#: python/miku/ui/i18n_strings.py:22
 msgid "Audio mode load failed"
 msgstr "Audiomodus konnte nicht geladen werden"
 
-#: python/miku/ui/i18n_strings.py:21
+#: python/miku/ui/i18n_strings.py:23
 msgid "Backend server sent an invalid response"
 msgstr "Backend-Server hat eine ungültige Antwort gesendet"
 
-#: python/miku/ui/i18n_strings.py:22
+#: python/miku/ui/i18n_strings.py:25
 msgid "Bad request"
 msgstr "Ungültige Anfrage"
 
-#: python/miku/ui/i18n_strings.py:23
+#: python/miku/ui/i18n_strings.py:26
 msgid "Bangumi load failed"
 msgstr "Bangumi konnte nicht geladen werden"
 
-#: python/miku/ui/i18n_strings.py:24
+#: python/miku/ui/i18n_strings.py:27
 msgid "Bilibili returned empty result (-404)"
 msgstr "Bilibili hat ein leeres Ergebnis zurückgegeben (-404)"
 
-#: python/miku/ui/i18n_strings.py:25
+#: python/miku/ui/i18n_strings.py:29
 msgid "Failed to fetch the live list. Please try again later."
 msgstr "Livliste konnte nicht abgerufen werden. Bitte versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:26
+#: python/miku/ui/i18n_strings.py:30
 msgid "Failed to fetch this user's profile. Please try again later."
 msgstr "Profil dieses Benutzers konnte nicht abgerufen werden. Bitte versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:27
+#: python/miku/ui/i18n_strings.py:31
 msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr "Bangumi-Info konnte nicht geladen werden. Bitte prüfe dein Netzwerk oder versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:28
+#: python/miku/ui/i18n_strings.py:32
 msgid "Failed to load the live room. Please check your network or try again later."
 msgstr "Liveraum konnte nicht geladen werden. Bitte prüfe dein Netzwerk oder versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:29
+#: python/miku/ui/i18n_strings.py:33
 msgid "Failed to resolve the redirect target."
 msgstr "Weiterleitungsziel konnte nicht aufgelöst werden."
 
-#: python/miku/ui/i18n_strings.py:30
+#: python/miku/ui/i18n_strings.py:34
 msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
 msgstr "Kurzlink konnte nicht aufgelöst werden. Bitte prüfe deine Netzwerkverbindung oder Proxy-Einstellungen."
 
-#: python/miku/ui/i18n_strings.py:31
+#: python/miku/ui/i18n_strings.py:36
 msgid "Internal server error. Please try again later or contact the administrator."
 msgstr "Interner Serverfehler. Bitte versuche es später erneut oder wende dich an den Administrator."
 
-#: python/miku/ui/i18n_strings.py:32
+#: python/miku/ui/i18n_strings.py:37
 msgid "Invalid request parameters. Please check and try again."
 msgstr "Ungültige Anfrageparameter. Bitte prüfe sie und versuche es erneut."
 
-#: python/miku/ui/i18n_strings.py:33
+#: python/miku/ui/i18n_strings.py:38
 msgid "Live list load failed"
 msgstr "Livliste konnte nicht geladen werden"
 
-#: python/miku/ui/i18n_strings.py:34
+#: python/miku/ui/i18n_strings.py:39
 msgid "Live load failed"
 msgstr "Live konnte nicht geladen werden"
 
-#: python/miku/ui/i18n_strings.py:35
+#: python/miku/ui/i18n_strings.py:41
 msgid "Network error"
 msgstr "Netzwerkfehler"
 
-#: python/miku/ui/i18n_strings.py:36
+#: python/miku/ui/i18n_strings.py:42
 msgid "No search keyword provided."
 msgstr "Kein Suchbegriff angegeben."
 
-#: python/miku/ui/i18n_strings.py:37
+#: python/miku/ui/i18n_strings.py:43
 msgid "No songs found"
 msgstr "Keine Lieder gefunden"
 
-#: python/miku/ui/i18n_strings.py:38
+#: python/miku/ui/i18n_strings.py:45
 msgid "Page not found (404)"
 msgstr "Seite nicht gefunden (404)"
 
-#: python/miku/ui/i18n_strings.py:39
+#: python/miku/ui/i18n_strings.py:46
 msgid "Parse error"
 msgstr "Parserfehler"
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:47
 msgid "Playlist empty"
 msgstr "Wiedergabeliste leer"
 
-#: python/miku/ui/i18n_strings.py:41
+#: python/miku/ui/i18n_strings.py:49
 msgid "Please check the URL."
 msgstr "Bitte prüfe die URL."
 
-#: python/miku/ui/i18n_strings.py:42
+#: python/miku/ui/i18n_strings.py:50
 msgid "Please check your network connection or proxy settings."
 msgstr "Bitte prüfe deine Netzwerkverbindung oder Proxy-Einstellungen."
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:51
 msgid "Please check your network or try again later."
 msgstr "Bitte prüfe dein Netzwerk oder versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:44
+#: python/miku/ui/i18n_strings.py:52
 msgid "Please check your request and try again."
 msgstr "Bitte prüfe deine Anfrage und versuche es erneut."
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:53
 msgid "Please enter a search keyword and try again."
 msgstr "Bitte gib einen Suchbegriff ein und versuche es erneut."
 
-#: python/miku/ui/i18n_strings.py:46
+#: python/miku/ui/i18n_strings.py:55
 msgid "Please try refreshing the page, or check the server network connection."
 msgstr "Bitte aktualisiere die Seite oder prüfe die Netzwerkverbindung des Servers."
 
-#: python/miku/ui/i18n_strings.py:47
+#: python/miku/ui/i18n_strings.py:58
 msgid "Search failed"
 msgstr "Suche fehlgeschlagen"
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:59
 msgid "Server error"
 msgstr "Serverfehler"
 
-#: python/miku/ui/i18n_strings.py:49
+#: python/miku/ui/i18n_strings.py:61
 msgid "Space load failed"
 msgstr "Space konnte nicht geladen werden"
 
-#: python/miku/ui/i18n_strings.py:50
+#: python/miku/ui/i18n_strings.py:62
 msgid "The article you requested most likely does not exist. Please check your request."
 msgstr "Der angeforderte Artikel existiert höchstwahrscheinlich nicht. Bitte prüfe deine Anfrage."
 
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:66
 msgid "The requested page does not exist."
 msgstr "Die angeforderte Seite existiert nicht."
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:67
 msgid "The requested resource does not exist."
 msgstr "Die angeforderte Ressource existiert nicht."
 
-#: python/miku/ui/i18n_strings.py:54
+#: python/miku/ui/i18n_strings.py:70
 msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
 msgstr "Dieser Inhalt ist in deiner Region meist nicht verfügbar oder wurde von Bilibili entfernt. Bitte versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:57
+#: python/miku/ui/i18n_strings.py:73
 msgid "This content may be region-restricted or removed."
 msgstr "Dieser Inhalt ist möglicherweise regional gesperrt oder entfernt."
 
-#: python/miku/ui/i18n_strings.py:58
+#: python/miku/ui/i18n_strings.py:75
 msgid "This video may have been deleted, is under review, or is region-restricted."
 msgstr "Dieses Video wurde möglicherweise gelöscht, wird geprüft oder ist regional gesperrt."
 
-#: python/miku/ui/i18n_strings.py:59
+#: python/miku/ui/i18n_strings.py:77
 msgid "Video load failed"
 msgstr "Video konnte nicht geladen werden"
 
@@ -517,7 +517,7 @@ msgstr "Auf Bilibili ansehen"
 msgid "Audio mode"
 msgstr "Audiomodus"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -641,7 +641,7 @@ msgstr "Meiste Favoriten"
 msgid "Most comments"
 msgstr "Meiste Kommentare"
 
-#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:89
 msgid "No results found"
 msgstr "Keine Ergebnisse gefunden"
 
@@ -682,19 +682,19 @@ msgid ""
 "few minutes."
 msgstr "Videoliste vorübergehend nicht verfügbar — Bilibili hat diese Instanz ratenlimitiert. Profil wird angezeigt; Videos sollten in wenigen Minuten zurückkehren."
 
-#: templates/themes/modern/space.html:49
+#: templates/themes/modern/space.html:55
 msgid "Video list could not be loaded due to a network error. Profile shown; please retry shortly."
 msgstr "Videoliste konnte wegen eines Netzwerkfehlers nicht geladen werden. Profil wird angezeigt; bitte versuche es in Kürze erneut."
 
-#: templates/themes/modern/space.html:73
+#: templates/themes/modern/space.html:85
 msgid "Nothing to show right now — see notice above."
 msgstr "Derzeit gibt es nichts anzuzeigen — siehe Hinweis oben."
 
-#: templates/themes/modern/space.html:75
+#: templates/themes/modern/space.html:87
 msgid "Nothing to show right now — loading failed, see notice above."
 msgstr "Derzeit gibt es nichts anzuzeigen — Laden fehlgeschlagen, siehe Hinweis oben."
 
-#: templates/themes/modern/space.html:79
+#: templates/themes/modern/space.html:91
 msgid "This user has no videos yet."
 msgstr "Dieser Benutzer hat noch keine Videos."
 
@@ -1205,6 +1205,7 @@ msgstr "Videotitel als Dateinamen verwenden"
 #: static/themes/modern/js/comments.js:349
 #: static/themes/modern/js/player.js:1172
 #: static/themes/modern/js/player.js:1915 templates/themes/modern/error.html:21
+#: templates/themes/modern/space.html:50 templates/themes/modern/space.html:60
 msgid "Retry"
 msgstr "Erneut versuchen"
 
@@ -1739,7 +1740,7 @@ msgstr "Noch keine gesperrten Schlüsselwörter."
 msgid "Export JSON"
 msgstr "JSON exportieren"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -2010,76 +2011,76 @@ msgstr "Aufzeichnung pausiert"
 msgid "Remove"
 msgstr "Entfernen"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "Ungültige JSON-Datei."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "Keine Abonnements in der JSON-Datei gefunden."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "Die ausgewählte Datei ist leer."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "Abonniert"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "Keine Abonnements zum Exportieren vorhanden."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "JSON-Abonnements exportiert."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "Die Importdatei ist zu groß (max. 5 MB)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "Keine gültigen Bilibili-Creator-Abonnements in der Datei gefunden."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "%(added)s neue Creator importiert (%(total)s insgesamt)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "Importdatei konnte nicht gelesen werden."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "1 Creator"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s Creator"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "Alle Creator"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "Abo beenden"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "Keine aktuellen Uploads für den ausgewählten Creator verfügbar."
 
@@ -2136,6 +2137,7 @@ msgid "Browser storage is unavailable"
 msgstr "Browser-Speicher ist nicht verfügbar"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "Mehr laden"
 
@@ -2286,6 +2288,86 @@ msgstr "In der Warteschlange nach unten verschoben"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "Warteschlange geleert"
+
+#: python/miku/ui/i18n_strings.py:18
+msgid "Access denied"
+msgstr "Zugriff verweigert"
+
+#: python/miku/ui/i18n_strings.py:19
+msgid "An upstream server returned an invalid response."
+msgstr "Ein vorgelagerter Server hat eine ungültige Antwort zurückgegeben."
+
+#: python/miku/ui/i18n_strings.py:24
+msgid "Bad gateway"
+msgstr "Ungültiges Gateway"
+
+#: python/miku/ui/i18n_strings.py:28
+msgid "Check your permissions or return to the home page."
+msgstr "Prüfe deine Berechtigungen oder kehre zur Startseite zurück."
+
+#: python/miku/ui/i18n_strings.py:35
+msgid "Go back and retry using a supported action or link."
+msgstr "Gehe zurück und versuche es erneut über eine unterstützte Aktion oder einen Link."
+
+#: python/miku/ui/i18n_strings.py:40
+msgid "Method not allowed"
+msgstr "Methode nicht erlaubt"
+
+#: python/miku/ui/i18n_strings.py:44
+msgid "Not found"
+msgstr "Nicht gefunden"
+
+#: python/miku/ui/i18n_strings.py:48
+msgid "Please check the URL or your request parameters and try again."
+msgstr "Bitte prüfe die URL oder deine Anfrageparameter und versuche es erneut."
+
+#: python/miku/ui/i18n_strings.py:54
+msgid "Please try again in a moment."
+msgstr "Bitte versuche es gleich noch einmal."
+
+#: python/miku/ui/i18n_strings.py:56
+msgid "Please wait a moment and try again."
+msgstr "Bitte warte einen Moment und versuche es erneut."
+
+#: python/miku/ui/i18n_strings.py:57
+msgid "Request error"
+msgstr "Anfragefehler"
+
+#: python/miku/ui/i18n_strings.py:60
+msgid "Service unavailable"
+msgstr "Dienst nicht verfügbar"
+
+#: python/miku/ui/i18n_strings.py:63
+msgid "The request could not be completed."
+msgstr "Die Anfrage konnte nicht abgeschlossen werden."
+
+#: python/miku/ui/i18n_strings.py:64
+msgid "The request could not be processed because it is malformed or invalid."
+msgstr "Die Anfrage konnte nicht verarbeitet werden, da sie fehlerhaft oder ungültig ist."
+
+#: python/miku/ui/i18n_strings.py:65
+msgid "The requested page could not be found."
+msgstr "Die angeforderte Seite konnte nicht gefunden werden."
+
+#: python/miku/ui/i18n_strings.py:68
+msgid "The service is temporarily unavailable or under heavy load."
+msgstr "Der Dienst ist vorübergehend nicht verfügbar oder stark ausgelastet."
+
+#: python/miku/ui/i18n_strings.py:74
+msgid "This HTTP method is not supported for the requested URL."
+msgstr "Diese HTTP-Methode wird für die angeforderte URL nicht unterstützt."
+
+#: python/miku/ui/i18n_strings.py:76
+msgid "Too many requests"
+msgstr "Zu viele Anfragen"
+
+#: python/miku/ui/i18n_strings.py:78
+msgid "You do not have permission to access this resource."
+msgstr "Du hast keine Berechtigung, auf diese Ressource zuzugreifen."
+
+#: python/miku/ui/i18n_strings.py:79
+msgid "You have sent too many requests in a short period of time."
+msgstr "Du hast in kurzer Zeit zu viele Anfragen gesendet."
 
 #~ msgid "No articles yet"
 #~ msgstr "Noch keine Artikel"

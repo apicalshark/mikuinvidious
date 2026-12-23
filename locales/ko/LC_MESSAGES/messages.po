@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:13+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko\n"
@@ -13,159 +13,159 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: python/miku/ui/i18n_strings.py:18
+#: python/miku/ui/i18n_strings.py:20
 msgid "Article does not exist or parse error"
 msgstr "기사가 존재하지 않거나 파싱 오류가 발생했습니다"
 
-#: python/miku/ui/i18n_strings.py:19
+#: python/miku/ui/i18n_strings.py:21
 msgid "Article not found"
 msgstr "기사를 찾을 수 없습니다"
 
-#: python/miku/ui/i18n_strings.py:20
+#: python/miku/ui/i18n_strings.py:22
 msgid "Audio mode load failed"
 msgstr "오디오 모드를 불러오지 못했습니다"
 
-#: python/miku/ui/i18n_strings.py:21
+#: python/miku/ui/i18n_strings.py:23
 msgid "Backend server sent an invalid response"
 msgstr "백엔드 서버가 잘못된 응답을 보냈습니다"
 
-#: python/miku/ui/i18n_strings.py:22
+#: python/miku/ui/i18n_strings.py:25
 msgid "Bad request"
 msgstr "잘못된 요청"
 
-#: python/miku/ui/i18n_strings.py:23
+#: python/miku/ui/i18n_strings.py:26
 msgid "Bangumi load failed"
 msgstr "방구미를 불러오지 못했습니다"
 
-#: python/miku/ui/i18n_strings.py:24
+#: python/miku/ui/i18n_strings.py:27
 msgid "Bilibili returned empty result (-404)"
 msgstr "Bilibili에서 빈 결과를 반환했습니다 (-404)"
 
-#: python/miku/ui/i18n_strings.py:25
+#: python/miku/ui/i18n_strings.py:29
 msgid "Failed to fetch the live list. Please try again later."
 msgstr "생방송 목록을 가져오지 못했습니다. 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:26
+#: python/miku/ui/i18n_strings.py:30
 msgid "Failed to fetch this user's profile. Please try again later."
 msgstr "이 사용자의 프로필을 가져오지 못했습니다. 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:27
+#: python/miku/ui/i18n_strings.py:31
 msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr "방구미 정보를 불러오지 못했습니다. 네트워크를 확인하거나 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:28
+#: python/miku/ui/i18n_strings.py:32
 msgid "Failed to load the live room. Please check your network or try again later."
 msgstr "생방송 방을 불러오지 못했습니다. 네트워크를 확인하거나 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:29
+#: python/miku/ui/i18n_strings.py:33
 msgid "Failed to resolve the redirect target."
 msgstr "리디렉션 대상을 해석하지 못했습니다."
 
-#: python/miku/ui/i18n_strings.py:30
+#: python/miku/ui/i18n_strings.py:34
 msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
 msgstr "단축 링크를 해석하지 못했습니다. 네트워크 연결 또는 프록시 설정을 확인해 주세요."
 
-#: python/miku/ui/i18n_strings.py:31
+#: python/miku/ui/i18n_strings.py:36
 msgid "Internal server error. Please try again later or contact the administrator."
 msgstr "내부 서버 오류가 발생했습니다. 나중에 다시 시도하거나 관리자에게 문의해 주세요."
 
-#: python/miku/ui/i18n_strings.py:32
+#: python/miku/ui/i18n_strings.py:37
 msgid "Invalid request parameters. Please check and try again."
 msgstr "요청 매개변수가 잘못되었습니다. 확인 후 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:33
+#: python/miku/ui/i18n_strings.py:38
 msgid "Live list load failed"
 msgstr "생방송 목록을 불러오지 못했습니다"
 
-#: python/miku/ui/i18n_strings.py:34
+#: python/miku/ui/i18n_strings.py:39
 msgid "Live load failed"
 msgstr "생방송을 불러오지 못했습니다"
 
-#: python/miku/ui/i18n_strings.py:35
+#: python/miku/ui/i18n_strings.py:41
 msgid "Network error"
 msgstr "네트워크 오류"
 
-#: python/miku/ui/i18n_strings.py:36
+#: python/miku/ui/i18n_strings.py:42
 msgid "No search keyword provided."
 msgstr "검색 키워드가 입력되지 않았습니다."
 
-#: python/miku/ui/i18n_strings.py:37
+#: python/miku/ui/i18n_strings.py:43
 msgid "No songs found"
 msgstr "노래를 찾을 수 없습니다"
 
-#: python/miku/ui/i18n_strings.py:38
+#: python/miku/ui/i18n_strings.py:45
 msgid "Page not found (404)"
 msgstr "페이지를 찾을 수 없습니다 (404)"
 
-#: python/miku/ui/i18n_strings.py:39
+#: python/miku/ui/i18n_strings.py:46
 msgid "Parse error"
 msgstr "파싱 오류"
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:47
 msgid "Playlist empty"
 msgstr "재생 목록이 비어 있습니다"
 
-#: python/miku/ui/i18n_strings.py:41
+#: python/miku/ui/i18n_strings.py:49
 msgid "Please check the URL."
 msgstr "URL을 확인해 주세요."
 
-#: python/miku/ui/i18n_strings.py:42
+#: python/miku/ui/i18n_strings.py:50
 msgid "Please check your network connection or proxy settings."
 msgstr "네트워크 연결 또는 프록시 설정을 확인해 주세요."
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:51
 msgid "Please check your network or try again later."
 msgstr "네트워크를 확인하거나 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:44
+#: python/miku/ui/i18n_strings.py:52
 msgid "Please check your request and try again."
 msgstr "요청을 확인하고 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:53
 msgid "Please enter a search keyword and try again."
 msgstr "검색 키워드를 입력하고 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:46
+#: python/miku/ui/i18n_strings.py:55
 msgid "Please try refreshing the page, or check the server network connection."
 msgstr "페이지를 새로고침하거나 서버 네트워크 연결을 확인해 주세요."
 
-#: python/miku/ui/i18n_strings.py:47
+#: python/miku/ui/i18n_strings.py:58
 msgid "Search failed"
 msgstr "검색 실패"
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:59
 msgid "Server error"
 msgstr "서버 오류"
 
-#: python/miku/ui/i18n_strings.py:49
+#: python/miku/ui/i18n_strings.py:61
 msgid "Space load failed"
 msgstr "스페이스를 불러오지 못했습니다"
 
-#: python/miku/ui/i18n_strings.py:50
+#: python/miku/ui/i18n_strings.py:62
 msgid "The article you requested most likely does not exist. Please check your request."
 msgstr "요청하신 기사가 존재하지 않을 가능성이 높습니다. 요청을 확인해 주세요."
 
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:66
 msgid "The requested page does not exist."
 msgstr "요청하신 페이지가 존재하지 않습니다."
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:67
 msgid "The requested resource does not exist."
 msgstr "요청하신 리소스가 존재하지 않습니다."
 
-#: python/miku/ui/i18n_strings.py:54
+#: python/miku/ui/i18n_strings.py:70
 msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
 msgstr "이 콘텐츠는 해당 지역에서 이용할 수 없거나 Bilibili에서 삭제되었을 수 있습니다. 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:57
+#: python/miku/ui/i18n_strings.py:73
 msgid "This content may be region-restricted or removed."
 msgstr "이 콘텐츠는 지역 제한되거나 삭제되었을 수 있습니다."
 
-#: python/miku/ui/i18n_strings.py:58
+#: python/miku/ui/i18n_strings.py:75
 msgid "This video may have been deleted, is under review, or is region-restricted."
 msgstr "이 영상은 삭제되었거나 심사 중이거나 지역 제한되었을 수 있습니다."
 
-#: python/miku/ui/i18n_strings.py:59
+#: python/miku/ui/i18n_strings.py:77
 msgid "Video load failed"
 msgstr "영상을 불러오지 못했습니다"
 
@@ -517,7 +517,7 @@ msgstr "Bilibili에서 보기"
 msgid "Audio mode"
 msgstr "오디오 모드"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -641,7 +641,7 @@ msgstr "즐겨찾기순"
 msgid "Most comments"
 msgstr "댓글순"
 
-#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:89
 msgid "No results found"
 msgstr "결과가 없습니다"
 
@@ -682,19 +682,19 @@ msgid ""
 "few minutes."
 msgstr "영상 목록을 일시적으로 사용할 수 없습니다——Bilibili에서 이 인스턴스에 속도 제한을 적용했습니다. 프로필은 표시됩니다. 몇 분 후 영상이 복구될 것입니다."
 
-#: templates/themes/modern/space.html:49
+#: templates/themes/modern/space.html:55
 msgid "Video list could not be loaded due to a network error. Profile shown; please retry shortly."
 msgstr "네트워크 오류로 영상 목록을 불러오지 못했습니다. 프로필은 표시됩니다. 잠시 후 다시 시도해 주세요."
 
-#: templates/themes/modern/space.html:73
+#: templates/themes/modern/space.html:85
 msgid "Nothing to show right now — see notice above."
 msgstr "현재 표시할 내용이 없습니다——위 안내를 확인해 주세요."
 
-#: templates/themes/modern/space.html:75
+#: templates/themes/modern/space.html:87
 msgid "Nothing to show right now — loading failed, see notice above."
 msgstr "현재 표시할 내용이 없습니다——불러오기에 실패했습니다. 위 안내를 확인해 주세요."
 
-#: templates/themes/modern/space.html:79
+#: templates/themes/modern/space.html:91
 msgid "This user has no videos yet."
 msgstr "이 사용자는 아직 영상이 없습니다."
 
@@ -1204,6 +1204,7 @@ msgstr "동영상 제목을 파일 이름으로 사용"
 #: static/themes/modern/js/comments.js:349
 #: static/themes/modern/js/player.js:1172
 #: static/themes/modern/js/player.js:1915 templates/themes/modern/error.html:21
+#: templates/themes/modern/space.html:50 templates/themes/modern/space.html:60
 msgid "Retry"
 msgstr "다시 시도"
 
@@ -1738,7 +1739,7 @@ msgstr "아직 차단된 키워드가 없습니다."
 msgid "Export JSON"
 msgstr "JSON 내보내기"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -2009,76 +2010,76 @@ msgstr "기록 일시정지됨"
 msgid "Remove"
 msgstr "삭제"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "잘못된 JSON 파일입니다."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "JSON 파일에서 구독 항목을 찾을 수 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "선택한 파일이 비어 있습니다."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "구독 중"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "내보낼 구독 항목이 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "JSON 구독 목록을 내보냈습니다."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "가져오기 파일이 너무 큽니다(최대 5 MB)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "파일에서 유효한 Bilibili 크리에이터 구독을 찾을 수 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "새 크리에이터 %(added)s명을 가져왔습니다(총 %(total)s명)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "가져오기 파일을 읽지 못했습니다."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "크리에이터 1명"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "크리에이터 %(count)s명"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "크리에이터 1명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "크리에이터 %(count)s명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "모든 크리에이터"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "구독 취소"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "선택한 크리에이터의 최근 업로드가 없습니다."
 
@@ -2135,6 +2136,7 @@ msgid "Browser storage is unavailable"
 msgstr "브라우저 저장소를 사용할 수 없습니다"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "더 보기"
 
@@ -2285,6 +2287,86 @@ msgstr "대기열에서 아래로 이동됨"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "대기열을 비웠습니다"
+
+#: python/miku/ui/i18n_strings.py:18
+msgid "Access denied"
+msgstr "접근이 거부되었습니다"
+
+#: python/miku/ui/i18n_strings.py:19
+msgid "An upstream server returned an invalid response."
+msgstr "업스트림 서버가 잘못된 응답을 반환했습니다."
+
+#: python/miku/ui/i18n_strings.py:24
+msgid "Bad gateway"
+msgstr "잘못된 게이트웨이"
+
+#: python/miku/ui/i18n_strings.py:28
+msgid "Check your permissions or return to the home page."
+msgstr "권한을 확인하거나 홈 페이지로 돌아가세요."
+
+#: python/miku/ui/i18n_strings.py:35
+msgid "Go back and retry using a supported action or link."
+msgstr "뒤로 돌아가 지원되는 동작이나 링크로 다시 시도하세요."
+
+#: python/miku/ui/i18n_strings.py:40
+msgid "Method not allowed"
+msgstr "허용되지 않는 메서드"
+
+#: python/miku/ui/i18n_strings.py:44
+msgid "Not found"
+msgstr "찾을 수 없음"
+
+#: python/miku/ui/i18n_strings.py:48
+msgid "Please check the URL or your request parameters and try again."
+msgstr "URL이나 요청 매개변수를 확인하고 다시 시도하세요."
+
+#: python/miku/ui/i18n_strings.py:54
+msgid "Please try again in a moment."
+msgstr "잠시 후 다시 시도하세요."
+
+#: python/miku/ui/i18n_strings.py:56
+msgid "Please wait a moment and try again."
+msgstr "잠시 기다린 후 다시 시도하세요."
+
+#: python/miku/ui/i18n_strings.py:57
+msgid "Request error"
+msgstr "요청 오류"
+
+#: python/miku/ui/i18n_strings.py:60
+msgid "Service unavailable"
+msgstr "서비스를 사용할 수 없음"
+
+#: python/miku/ui/i18n_strings.py:63
+msgid "The request could not be completed."
+msgstr "요청을 완료할 수 없습니다."
+
+#: python/miku/ui/i18n_strings.py:64
+msgid "The request could not be processed because it is malformed or invalid."
+msgstr "형식이 잘못되었거나 유효하지 않아 요청을 처리할 수 없습니다."
+
+#: python/miku/ui/i18n_strings.py:65
+msgid "The requested page could not be found."
+msgstr "요청한 페이지를 찾을 수 없습니다."
+
+#: python/miku/ui/i18n_strings.py:68
+msgid "The service is temporarily unavailable or under heavy load."
+msgstr "서비스를 일시적으로 사용할 수 없거나 과부하 상태입니다."
+
+#: python/miku/ui/i18n_strings.py:74
+msgid "This HTTP method is not supported for the requested URL."
+msgstr "요청한 URL에서는 이 HTTP 메서드가 지원되지 않습니다."
+
+#: python/miku/ui/i18n_strings.py:76
+msgid "Too many requests"
+msgstr "요청이 너무 많습니다"
+
+#: python/miku/ui/i18n_strings.py:78
+msgid "You do not have permission to access this resource."
+msgstr "이 리소스에 접근할 권한이 없습니다."
+
+#: python/miku/ui/i18n_strings.py:79
+msgid "You have sent too many requests in a short period of time."
+msgstr "짧은 시간 동안 너무 많은 요청을 보냈습니다."
 
 #~ msgid "No articles yet"
 #~ msgstr "아직 기사가 없습니다"

@@ -1366,6 +1366,22 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("orderby=pubdate", tier3_paths[0])
         self.assertIn("dm_img_str=", tier3_paths[0])
 
+    async def test_space_degraded_and_load_failed_banners_include_retry_button(self):
+        uinfo = {"mid": 12345, "name": "MikuChan", "face": "", "sign": ""}
+        uvids = {"list": {"vlist": []}, "page": {"count": 0, "pn": 1, "ps": 30}}
+
+        for flags in ({"degraded": True, "load_failed": False}, {"degraded": False, "load_failed": True}):
+            with self.subTest(**flags):
+                async with app.test_request_context("/space/12345"):
+                    html = await render_template_with_theme(
+                        "space.html",
+                        uinfo=uinfo,
+                        uvids=uvids,
+                        **flags,
+                    )
+                self.assertIn('data-error-action="retry"', html)
+                self.assertIn("Retry", html)
+
 
 if __name__ == "__main__":
     unittest.main()
