@@ -16,8 +16,9 @@ MINIFIED_SCRIPT_RE = re.compile(
     r'src="/static/themes/modern/dist/js/([a-zA-Z0-9_]+)\.min\.js\?v=\{\{\s*asset_version\s*\}\}"'
 )
 
-BROWSE_SCRIPTS = ("m3_theme.js", "_helpers.js", "themes.js", "subscriptions.js")
+BROWSE_SCRIPTS = ("m3_theme.js", "_helpers.js", "themes.js")
 VOD_WATCH_SCRIPTS = BROWSE_SCRIPTS + (
+    "subscriptions.js",
     "watch_history.js",
     "player_ui.js",
     "player.js",
