@@ -19,11 +19,15 @@ Run automatically via ``npm run build:i18n`` after ``pybabel extract`` and
 before ``tools/po2json.py``. Safe to run repeatedly (idempotent). ::
 
     python tools/pomerge.py [--check]
-      --check: exit non-zero if any .po would change (CI freshness gate).
+      --check: exit non-zero if locales/messages.pot has semantic extraction
+               drift or any .po would change (CI freshness gate).
 """
 
+import os
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,6 +36,8 @@ from po2json import parse_entry, parse_header_forms, parse_po_entries
 ROOT = Path(__file__).resolve().parent.parent
 LOCALES = ROOT / "locales"
 POT = LOCALES / "messages.pot"
+BABEL_CFG = ROOT / "babel.cfg"
+EXTRACT_SOURCES = ("python", "templates", "static/themes/modern/js")
 
 # Source-language catalogs need no entries (English msgids are the fallback);
 # keep them as bare headers so the merge never appends empty translations.
@@ -159,8 +165,97 @@ def _forms_of(e: dict) -> list[str]:
     return [e["msgstr"] or ""]
 
 
+def _parse_flags(comments: list[str]) -> tuple[str, ...]:
+    flags = [
+        flag.strip()
+        for comment in comments
+        if comment.startswith("#,")
+        for flag in comment[2:].split(",")
+        if flag.strip()
+    ]
+    return tuple(sorted(flags))
+
+
+def _load_pot_semantics(pot_path: Path) -> dict[str, tuple[str | None, tuple[str, ...]]]:
+    _header, blocks, _obsolete = parse_po_entries(pot_path)
+    entries: dict[str, tuple[str | None, tuple[str, ...]]] = {}
+    for block in blocks:
+        entry = parse_entry(block, pot_path)
+        msgid = entry["msgid"]
+        if msgid:
+            entries[msgid] = (entry["msgid_plural"], _parse_flags(entry["comments"]))
+    return entries
+
+
+def compare_pot_files(committed_pot: Path, extracted_pot: Path) -> list[str]:
+    committed = _load_pot_semantics(committed_pot)
+    extracted = _load_pot_semantics(extracted_pot)
+    errors: list[str] = []
+
+    for msgid in sorted(extracted.keys() - committed.keys()):
+        errors.append(f"missing in locales/messages.pot: {msgid!r}")
+
+    for msgid in sorted(committed.keys() - extracted.keys()):
+        errors.append(f"extra in locales/messages.pot: {msgid!r}")
+
+    for msgid in sorted(committed.keys() & extracted.keys()):
+        committed_plural, committed_flags = committed[msgid]
+        extracted_plural, extracted_flags = extracted[msgid]
+        if committed_plural != extracted_plural:
+            errors.append(
+                f"msgid_plural drift for {msgid!r}: committed={committed_plural!r}, extracted={extracted_plural!r}"
+            )
+        if committed_flags != extracted_flags:
+            errors.append(
+                f"flag drift for {msgid!r}: committed={list(committed_flags)!r}, extracted={list(extracted_flags)!r}"
+            )
+
+    return errors
+
+
+def check_pot_drift(
+    root: Path = ROOT,
+    pot_path: Path | None = None,
+    babel_cfg: Path | None = None,
+    sources: tuple[str, ...] = EXTRACT_SOURCES,
+) -> list[str]:
+    target_pot = pot_path or (root / "locales" / "messages.pot")
+    cfg_path = babel_cfg or (root / "babel.cfg")
+    if not target_pot.exists():
+        return [f"missing template file: {target_pot}"]
+
+    fd, tmp_name = tempfile.mkstemp(prefix="miku-i18n-", suffix=".pot")
+    os.close(fd)
+    tmp_pot = Path(tmp_name)
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "babel.messages.frontend",
+                "extract",
+                "-F",
+                str(cfg_path),
+                "-o",
+                str(tmp_pot),
+                *sources,
+            ],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()
+            return [f"pybabel extract failed (exit {result.returncode}): {detail}"]
+        return compare_pot_files(target_pot, tmp_pot)
+    finally:
+        tmp_pot.unlink(missing_ok=True)
+
+
 def main() -> int:
     check = "--check" in sys.argv
+    pot_errors = check_pot_drift() if check else []
     _pot_header, pot_blocks, _pot_obsolete = parse_po_entries(POT)
     pot_entries = []
     for b in pot_blocks:
@@ -181,8 +276,13 @@ def main() -> int:
         if not check:
             po.write_text(new_text, encoding="utf-8")
             print(f"merged {po.relative_to(ROOT)}")
-    if check and dirty:
-        print("stale .po files (run npm run build:i18n):", ", ".join(dirty))
+    if check and (pot_errors or dirty):
+        if pot_errors:
+            print("stale locales/messages.pot (run npm run build:i18n):")
+            for err in pot_errors:
+                print(f"  - {err}")
+        if dirty:
+            print("stale .po files (run npm run build:i18n):", ", ".join(dirty))
         return 1
     return 0
 
