@@ -815,9 +815,14 @@ window.MikuPlayerUI.destroy();
 const fs = require("fs");
 const vm = require("vm");
 const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const overlayStart = src.indexOf("function _dataAttrToDatasetKey(");
+const recoveryEnd = src.indexOf("\\nclass LiveStreamManager {{", overlayStart);
 const start = src.indexOf("class DashPlayerManager {{");
 const end = src.indexOf("\\nclass ", start + 1);
-const classSrc = end > start ? src.slice(start, end) : src.slice(start);
+const classSrc =
+  src.slice(overlayStart, recoveryEnd) +
+  "\\n" +
+  (end > start ? src.slice(start, end) : src.slice(start));
 const ctx = {{
   console,
   document: {{ cookie: "lock_video=1" }},
@@ -1097,9 +1102,14 @@ vm.runInNewContext(
 const fs = require("fs");
 const vm = require("vm");
 const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const overlayStart = src.indexOf("function _dataAttrToDatasetKey(");
+const recoveryEnd = src.indexOf("\\nclass LiveStreamManager {{", overlayStart);
 const start = src.indexOf("class DashPlayerManager {{");
 const end = src.indexOf("\\nclass ", start + 1);
-const classSrc = end > start ? src.slice(start, end) : src.slice(start);
+const classSrc =
+  src.slice(overlayStart, recoveryEnd) +
+  "\\n" +
+  (end > start ? src.slice(start, end) : src.slice(start));
 
 const tracks = [
   {{ id: "avc", codec: "avc1.640028", mimeType: "video/mp4" }},
@@ -1301,9 +1311,14 @@ for (const evName of ["playing", "seeking", "timeupdate", "ended"]) {{
 const fs = require("fs");
 const vm = require("vm");
 const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const overlayStart = src.indexOf("function _dataAttrToDatasetKey(");
+const recoveryEnd = src.indexOf("\\nclass LiveStreamManager {{", overlayStart);
 const start = src.indexOf("class DashPlayerManager {{");
 const end = src.indexOf("\\nclass ", start + 1);
-const classSrc = end > start ? src.slice(start, end) : src.slice(start);
+const classSrc =
+  src.slice(overlayStart, recoveryEnd) +
+  "\\n" +
+  (end > start ? src.slice(start, end) : src.slice(start));
 
 const fetchCalls = [];
 let nextFetchImpl = null;
@@ -2661,9 +2676,11 @@ if (resStoredZero.checked !== false || resStoredZero.avHref.includes("ato=1")) {
 }}
 
 // 2. showNativeRetryOverlay uses /audio/ for progressive audio and /video/ otherwise
+const overlayStart = src.indexOf("function _dataAttrToDatasetKey(");
+const overlayEnd = src.indexOf("\\nclass StreamRecoveryController {{", overlayStart);
 const retryStart = src.indexOf("function showNativeRetryOverlay(");
 const retryEnd = src.indexOf("\\nasync function triggerNativeRecovery(", retryStart);
-const retrySrc = src.slice(retryStart, retryEnd);
+const retrySrc = src.slice(overlayStart, overlayEnd) + "\\n" + src.slice(retryStart, retryEnd);
 
 function runRetryOverlay(isProgressiveAudio, vid) {{
   const created = [];
@@ -2716,9 +2733,14 @@ if (!src.includes("window.dashManager.destroy?.()") || !src.includes("window.vod
 const fs = require("fs");
 const vm = require("vm");
 const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const overlayStart = src.indexOf("function _dataAttrToDatasetKey(");
+const recoveryEnd = src.indexOf("\\nclass LiveStreamManager {{", overlayStart);
 const start = src.indexOf("class DashPlayerManager {{");
 const end = src.indexOf("\\nclass ", start + 1);
-const classSrc = end > start ? src.slice(start, end) : src.slice(start);
+const classSrc =
+  src.slice(overlayStart, recoveryEnd) +
+  "\\n" +
+  (end > start ? src.slice(start, end) : src.slice(start));
 
 const settingsCalls = [];
 const listeners = new Map();

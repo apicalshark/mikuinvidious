@@ -21,6 +21,7 @@ from .client import (
 )
 from .cooldown import SURFACE_REPLY_WBI_MAIN, RiskCooldownTracker
 from .exceptions import ArgsException, ResponseCodeException, is_risk_error
+from .validation import parse_positive_id
 from .video import bv2av
 
 
@@ -82,23 +83,9 @@ async def _ensure_numeric_oid(oid) -> int:
     Uses PipePipe's bv2av (the current algorithm bilibili uses), which correctly
     decodes both legacy and new-format bvids into the true aid.
     """
-    if isinstance(oid, bool):
-        raise ArgsException("Invalid oid: bool is not allowed")
-    if isinstance(oid, str):
-        if oid.startswith("BV"):
-            return bv2av(oid)
-        raw = oid[2:] if oid[:2].lower() in ("av", "au") else oid
-        if not raw or not raw.isascii() or not raw.isdigit():
-            raise ArgsException("Invalid oid: must be a valid BV id or positive integer")
-        oid_int = int(raw)
-        if oid_int <= 0:
-            raise ArgsException("oid must be greater than 0")
-        return oid_int
-    if isinstance(oid, int):
-        if oid <= 0:
-            raise ArgsException("oid must be greater than 0")
-        return oid
-    raise ArgsException("Invalid oid: must be a valid BV id or positive integer")
+    if isinstance(oid, str) and oid.startswith("BV"):
+        return bv2av(oid)
+    return parse_positive_id(oid, "oid", prefixes=("av", "au"), case_insensitive_prefixes=True)
 
 
 def _validate_page_index(page_index) -> int:

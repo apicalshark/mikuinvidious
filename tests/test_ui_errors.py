@@ -171,7 +171,7 @@ class TestViewErrorBoundaries(unittest.IsolatedAsyncioTestCase):
             with patch.object(
                 views_space._article_sf,
                 "do",
-                AsyncMock(return_value={"error_status": 404, "parse_error": True}),
+                AsyncMock(return_value={"error_status": 404}),
             ):
                 async with miku_app.app.test_request_context("/read/cv12345"):
                     _, status_parse = await views_space.read_view("cv12345")

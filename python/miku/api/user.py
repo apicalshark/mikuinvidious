@@ -20,6 +20,7 @@ from .cooldown import (
 )
 from .credential import Credential
 from .exceptions import ArgsException, is_risk_error
+from .validation import parse_positive_id
 from .video import _get_dm_img_params
 
 __all__ = ["User", "VideoOrder", "ArticleOrder", "reset_risk_cooldowns"]
@@ -78,17 +79,7 @@ def _normalize_page_arg(value, default: int, name: str) -> int:
 class User:
     def __init__(self, uid=None, name=None, credential=None):
         if uid is not None:
-            if isinstance(uid, bool):
-                raise ArgsException("Invalid uid: bool is not allowed")
-            if isinstance(uid, str):
-                if not uid or not uid.isascii() or not uid.isdigit():
-                    raise ArgsException("Invalid uid: must be a positive integer")
-                uid = int(uid)
-            elif not isinstance(uid, int):
-                raise ArgsException("Invalid uid: must be a positive integer")
-            if uid <= 0:
-                raise ArgsException("uid must be greater than 0")
-            self.uid = uid
+            self.uid = parse_positive_id(uid, "uid")
         elif name is not None:
             self.name = name
             self.uid = None

@@ -2123,11 +2123,9 @@
       positionCaptionsMenu();
     }
 
-    function makeMenuNavRow(iconKey, labelText, valueAttr, targetView, onBeforeOpen) {
+    function createMenuRowShell(iconKey, labelText, valueAttr) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.setAttribute("role", "menuitem");
-      btn.setAttribute("aria-haspopup", "menu");
       btn.className =
         "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
       const left = document.createElement("span");
@@ -2147,11 +2145,35 @@
       valSpan.className = "max-w-28 truncate";
       valSpan.setAttribute(valueAttr, "1");
       right.appendChild(valSpan);
+      btn.appendChild(right);
+      return { btn, right };
+    }
+
+    function handleRovingMenuKeydown(e, items, options) {
+      if (!items || !items.length) return false;
+      const index = items.indexOf(document.activeElement);
+      let next;
+      if (e.key === "ArrowDown") next = (index + 1) % items.length;
+      else if (e.key === "ArrowUp") next = (index <= 0 ? items.length : index) - 1;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = items.length - 1;
+      else return false;
+      e.preventDefault();
+      items[next].focus?.();
+      if (options?.scrollIntoView) {
+        items[next].scrollIntoView?.({ block: "nearest" });
+      }
+      return true;
+    }
+
+    function makeMenuNavRow(iconKey, labelText, valueAttr, targetView, onBeforeOpen) {
+      const { btn, right } = createMenuRowShell(iconKey, labelText, valueAttr);
+      btn.setAttribute("role", "menuitem");
+      btn.setAttribute("aria-haspopup", "menu");
       const chevWrap = document.createElement("span");
       chevWrap.className = "inline-flex items-center justify-center";
       chevWrap.innerHTML = MENU_ICONS.chevronRight;
       right.appendChild(chevWrap);
-      btn.appendChild(right);
 
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -2218,31 +2240,10 @@
     }
 
     function makeMenuToggleRow(iconKey, labelText, toggleAttr, valueAttr, onClick) {
-      const btn = document.createElement("button");
-      btn.type = "button";
+      const { btn } = createMenuRowShell(iconKey, labelText, valueAttr);
       btn.setAttribute("role", "menuitemcheckbox");
       btn.setAttribute("aria-checked", "false");
       if (toggleAttr) btn.setAttribute(toggleAttr, "1");
-      btn.className =
-        "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-      const left = document.createElement("span");
-      left.className = "flex items-center gap-2.5";
-      const iconWrap = document.createElement("span");
-      iconWrap.className = "inline-flex items-center justify-center";
-      iconWrap.innerHTML = MENU_ICONS[iconKey] || "";
-      left.appendChild(iconWrap);
-      const labelSpan = document.createElement("span");
-      labelSpan.textContent = labelText;
-      left.appendChild(labelSpan);
-      btn.appendChild(left);
-
-      const right = document.createElement("span");
-      right.className = "ml-auto flex items-center gap-1 text-white/55";
-      const valSpan = document.createElement("span");
-      valSpan.className = "max-w-28 truncate";
-      valSpan.setAttribute(valueAttr, "1");
-      right.appendChild(valSpan);
-      btn.appendChild(right);
 
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -5201,17 +5202,7 @@
           const items = chaptersList
             ? Array.from(chaptersList.querySelectorAll("button[data-chapter-index]"))
             : [];
-          if (!items.length) return;
-          const index = items.indexOf(document.activeElement);
-          let next;
-          if (e.key === "ArrowDown") next = (index + 1) % items.length;
-          else if (e.key === "ArrowUp") next = (index <= 0 ? items.length : index) - 1;
-          else if (e.key === "Home") next = 0;
-          else if (e.key === "End") next = items.length - 1;
-          else return;
-          e.preventDefault();
-          items[next].focus?.();
-          items[next].scrollIntoView?.({ block: "nearest" });
+          handleRovingMenuKeydown(e, items, { scrollIntoView: true });
         },
         { signal }
       );
@@ -5240,17 +5231,7 @@
         "keydown",
         (e) => {
           if (!captionsOpen || e.altKey || e.ctrlKey || e.metaKey) return;
-          const items = visibleMenuItemsIn(captionsList);
-          if (!items.length) return;
-          const index = items.indexOf(document.activeElement);
-          let next;
-          if (e.key === "ArrowDown") next = (index + 1) % items.length;
-          else if (e.key === "ArrowUp") next = (index <= 0 ? items.length : index) - 1;
-          else if (e.key === "Home") next = 0;
-          else if (e.key === "End") next = items.length - 1;
-          else return;
-          e.preventDefault();
-          items[next].focus();
+          handleRovingMenuKeydown(e, visibleMenuItemsIn(captionsList));
         },
         { signal }
       );
@@ -5313,17 +5294,7 @@
           ) {
             return;
           }
-          const items = visibleMenuItems();
-          if (!items.length) return;
-          const index = items.indexOf(document.activeElement);
-          let next;
-          if (e.key === "ArrowDown") next = (index + 1) % items.length;
-          else if (e.key === "ArrowUp") next = (index <= 0 ? items.length : index) - 1;
-          else if (e.key === "Home") next = 0;
-          else if (e.key === "End") next = items.length - 1;
-          else return;
-          e.preventDefault();
-          items[next].focus();
+          handleRovingMenuKeydown(e, visibleMenuItems());
         },
         { signal }
       );

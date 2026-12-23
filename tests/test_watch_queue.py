@@ -8,7 +8,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from jinja2 import Environment, FileSystemLoader
+from template_test_helpers import create_template_env
 
 ROOT = Path(__file__).resolve().parent.parent
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
@@ -420,14 +420,15 @@ win.MikuPlayerUI.destroy();
         self._run_node(script)
 
     def test_templates_and_no_backdrop_blur_on_overlay(self):
-        env = Environment(loader=FileSystemLoader(str(ROOT / "templates")))
-        env.globals["_"] = lambda s: s
-        env.filters["pic"] = lambda s: f"/proxy/pic/{s}"
-        env.filters["date"] = lambda s: str(s)
-        env.filters["intsep"] = lambda s: str(s)
-        env.filters["secdur"] = lambda s: "04:32"
-        env.filters["danmaku_url"] = lambda s: f"/api/danmaku/{s}"
-        env.filters["subtitle_url"] = lambda s: f"/api/sub/{s}"
+        env = create_template_env(
+            filters={
+                "pic": lambda s: f"/proxy/pic/{s}",
+                "date": lambda s: str(s),
+                "secdur": lambda s: "04:32",
+                "danmaku_url": lambda s: f"/api/danmaku/{s}",
+                "subtitle_url": lambda s: f"/api/sub/{s}",
+            }
+        )
 
         card_tpl = env.from_string("""
             {% from 'themes/modern/components/m3_components.html' import m3_card %}

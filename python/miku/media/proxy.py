@@ -11,7 +11,7 @@ import uuid
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from urllib.parse import ParseResult, parse_qs, urljoin, urlparse, urlunparse
+from urllib.parse import ParseResult, urljoin, urlparse, urlunparse
 
 import httpcore
 import httpx
@@ -32,6 +32,7 @@ from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit, rate_limits
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url, verify_signed_pic_subpath
+from miku.media.cdn import synthesize_bilivideo_mirrors
 from miku.media.image_cache import image_cache
 from miku.media.live_manager import (
     expand_live_url_candidates,
@@ -475,13 +476,6 @@ async def _establish_cdn_connection(url: str, headers: dict, proxy_url: str | No
     return None, None
 
 
-_MCDN_HOST_SUFFIXES = (
-    ".mcdn.bilivideo.cn",
-    ".mcdn.bilivideo.com",
-    ".mountaintoys.cn",
-    ".szbdyd.com",
-)
-_MCDN_HOSTS = frozenset(h.lstrip(".") for h in _MCDN_HOST_SUFFIXES)
 _PROGRESSIVE_MIRROR_HOSTS = (
     "cn-hk-eq-01-03.bilivideo.com",
     "cn-hk-eq-01-05.bilivideo.com",
@@ -535,31 +529,7 @@ def _is_acceptable_progressive_status(status_code: int, req_headers: dict | None
 
 def _synthesize_progressive_mirrors(url: str) -> list[str]:
     """Generate .bilivideo.{com,cn} mirrors for progressive VOD, never akamaized/mcdn."""
-    if not url or not isinstance(url, str):
-        return []
-    try:
-        parsed = urlparse(url)
-        port = parsed.port
-    except ValueError:
-        return []
-    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
-        return []
-    host = (parsed.hostname or "").lower()
-    if not host or host == "akamaized.net" or host.endswith(".akamaized.net"):
-        return []
-    if host in _MCDN_HOSTS or host.endswith(_MCDN_HOST_SUFFIXES):
-        return []
-    if "mcdn" in parse_qs(parsed.query).get("os", []) or "/v1/resource" in parsed.path:
-        return []
-    if not (host.endswith(".bilivideo.com") or host.endswith(".bilivideo.cn")):
-        return []
-    mirrors: list[str] = []
-    for cdn in _PROGRESSIVE_MIRROR_HOSTS:
-        if cdn == host:
-            continue
-        netloc = f"{cdn}:{port}" if port else cdn
-        mirrors.append(urlunparse(parsed._replace(netloc=netloc)))
-    return mirrors
+    return synthesize_bilivideo_mirrors(url, _PROGRESSIVE_MIRROR_HOSTS)
 
 
 async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, *, primary_url: str | None = None):

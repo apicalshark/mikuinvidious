@@ -6,31 +6,17 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from bs4 import BeautifulSoup
-from jinja2 import Environment, FileSystemLoader
+from template_test_helpers import create_template_env
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class TestM3Views(unittest.TestCase):
     def setUp(self):
-        self.env = Environment(loader=FileSystemLoader("templates"))
-        self.env.globals["_"] = lambda s: s
-        self.env.globals["locale"] = "en"
-        self.env.globals["i18n_catalog"] = {}
-        self.env.globals["csrf_token"] = "test-csrf"
-        self.env.globals["csp_nonce"] = "test-nonce"
-        self.env.globals["asset_version"] = "1"
-        self.env.globals["site_url"] = "http://localhost:8888"
-        self.env.globals["request"] = SimpleNamespace(args={}, path="/")
-        self.env.filters["pic"] = lambda s: s
-        self.env.filters["date"] = lambda s: s
-        self.env.filters["intsep"] = lambda s: str(s)
-        self.env.filters["secdur"] = lambda s: str(s)
-        self.env.filters["format_desc"] = lambda s: s
-        self.env.filters["reply_content"] = lambda s: s
-        self.env.filters["reply_pictures"] = lambda s: []
-        self.env.filters["ugc_season"] = lambda s: None
-        self.env.filters["subtitle_url"] = lambda s: s
+        self.env = create_template_env(
+            include_base_globals=True,
+            filters={"subtitle_url": lambda s: s},
+        )
 
     def _assert_grid_image_priorities(self, imgs, eager_count):
         self.assertGreater(len(imgs), eager_count)

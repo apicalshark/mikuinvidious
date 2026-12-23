@@ -18,23 +18,35 @@ class TestApiInputValidation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(v1.get_aid(), 170001)
         v2 = video.make_video("av170001")
         self.assertEqual(v2.get_bvid(), "BV17x411w7KC")
+        v2_upper = video.make_video("AV170001")
+        self.assertEqual(v2_upper.get_bvid(), "BV17x411w7KC")
         v3 = video.make_video("170001")
         self.assertEqual(v3.get_bvid(), "BV17x411w7KC")
 
-        for bad_bvid in (None, 123, "BV17x411w7KC\n", "BVshort"):
+        for bad_bvid in (None, 123, "BV17x411w7KC\n", "BVshort", "BV0000000000"):
             with self.subTest(bad_bvid=bad_bvid):
                 with self.assertRaises(ArgsException):
                     video.Video(bvid=bad_bvid)
 
-        for bad_aid in (True, False, 1.5, 0, -5, "1_000", "abc", "av"):
+        for bad_aid in (True, False, 1.5, 0, -5, "1_000", "abc", "av", "AV", "av0", "1" + "0" * 20, 1 << 51):
             with self.subTest(bad_aid=bad_aid):
                 with self.assertRaises(ArgsException):
                     video.Video(aid=bad_aid)
 
-        for bad_vid in ("", "invalid", "av", 123, True):
+        for bad_vid in ("", "invalid", "av", "AV", "av0", 123, True, False, None):
             with self.subTest(bad_vid=bad_vid):
                 with self.assertRaises(ArgsException):
                     video.make_video(bad_vid)
+
+        v_state = video.Video(aid=170001)
+        with self.assertRaises(ArgsException):
+            v_state.set_bvid("BVshort")
+        self.assertEqual(v_state.get_aid(), 170001)
+        self.assertEqual(v_state.get_bvid(), "BV17x411w7KC")
+        with self.assertRaises(ArgsException):
+            v_state.set_aid(1 << 51)
+        self.assertEqual(v_state.get_aid(), 170001)
+        self.assertEqual(v_state.get_bvid(), "BV17x411w7KC")
 
     async def test_video_cid_index_and_comment_and_user_validation(self):
         v = video.Video(bvid="BV17x411w7KC")

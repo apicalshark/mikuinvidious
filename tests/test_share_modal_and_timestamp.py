@@ -4,8 +4,8 @@
 import unittest
 from pathlib import Path
 
-from jinja2 import Environment, FileSystemLoader
 from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+from template_test_helpers import create_template_env
 
 ROOT = Path(__file__).resolve().parent.parent
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
@@ -15,18 +15,7 @@ SHARE_JS = ROOT / "static" / "themes" / "modern" / "js" / "share.js"
 
 class TestShareChipAndTemplate(unittest.TestCase):
     def setUp(self):
-        self.env = Environment(loader=FileSystemLoader(str(ROOT / "templates")))
-        self.env.globals["_"] = lambda s: s
-        self.env.filters["pic"] = lambda s: s
-        self.env.filters["date"] = lambda s: s
-        self.env.filters["intsep"] = lambda s: str(s)
-        self.env.filters["format_desc"] = lambda s: s
-        self.env.filters["reply_content"] = lambda s: s
-        self.env.filters["reply_pictures"] = lambda s: []
-        self.env.filters["ugc_season"] = lambda s: None
-        self.env.filters["secdur"] = lambda s: str(s)
-        self.env.filters["danmaku_url"] = lambda s: f"/res/danmaku/s/test/{s}"
-        self.env.filters["subtitle_url"] = lambda s: f"/res/subtitle/s/test/{s}"
+        self.env = create_template_env()
 
     def test_m3_chip_renders_button_when_interactive_without_href(self):
         template = self.env.from_string("""

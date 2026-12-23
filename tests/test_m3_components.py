@@ -5,16 +5,12 @@ import pathlib
 import unittest
 
 from bs4 import BeautifulSoup
-from jinja2 import Environment, FileSystemLoader
+from template_test_helpers import create_template_env
 
 
 class TestM3Components(unittest.TestCase):
     def setUp(self):
-        self.env = Environment(loader=FileSystemLoader("templates"))
-        self.env.globals["_"] = lambda s: s
-        self.env.filters["pic"] = lambda s: s
-        self.env.filters["date"] = lambda s: s
-        self.env.filters["intsep"] = lambda s: str(s)
+        self.env = create_template_env()
 
     def test_m3_button_macro_renders(self):
         template = self.env.from_string("""

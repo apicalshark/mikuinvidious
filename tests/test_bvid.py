@@ -29,6 +29,7 @@ class TestBvid(unittest.TestCase):
         self.assertEqual(av2bv(170001), "BV17x411w7KC")
         self.assertEqual(av2bv("170001"), "BV17x411w7KC")
         self.assertEqual(av2bv("av170001"), "BV17x411w7KC")
+        self.assertEqual(av2bv("AV170001"), "BV17x411w7KC")
         self.assertEqual(bv2av(av2bv(170001)), 170001)
 
     def test_av2bv_reversible_boundaries(self):

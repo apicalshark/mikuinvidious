@@ -13,7 +13,6 @@ import base64
 import json as _json
 import math
 import random
-import re
 
 from miku.api.bvid import av2bv, bv2av
 from miku.core.bili_locale import build_bili_locale_params
@@ -21,6 +20,7 @@ from miku.core.bili_locale import build_bili_locale_params
 from .client import HEADERS, Api, _build_cookie_header, _get_anonymous_cookies, get_bili_client
 from .credential import Credential
 from .exceptions import ApiException, ArgsException, ResponseCodeException
+from .validation import parse_positive_id
 
 __all__ = ["Video", "make_video", "av2bv", "bv2av"]
 
@@ -107,27 +107,15 @@ class Video:
         self._info_waiters: dict[asyncio.Task, int] = {}
 
     def set_bvid(self, bvid: str) -> None:
-        if not isinstance(bvid, str) or not re.fullmatch(r"BV[a-zA-Z0-9]{10}", bvid):
-            raise ArgsException(
-                "Invalid bvid: must be a 12-character case-sensitive string starting with BV, containing only letters and digits."
-            )
+        aid = bv2av(bvid)
         self._bvid = bvid
-        self._aid = bv2av(bvid)
+        self._aid = aid
 
     def set_aid(self, aid: int | str) -> None:
-        if isinstance(aid, bool):
-            raise ArgsException("Invalid aid: bool is not allowed.")
-        if isinstance(aid, str):
-            raw = aid[2:] if aid.startswith(("av", "AV")) else aid
-            if not raw or not raw.isascii() or not raw.isdigit():
-                raise ArgsException("Invalid aid: must be a positive integer.")
-            aid = int(raw)
-        elif not isinstance(aid, int):
-            raise ArgsException("Invalid aid: must be a positive integer.")
-        if aid <= 0:
-            raise ArgsException("aid must be greater than 0.")
-        self._aid = aid
-        self._bvid = av2bv(aid)
+        parsed_aid = parse_positive_id(aid, "aid", prefixes=("av", "AV"))
+        bvid = av2bv(parsed_aid)
+        self._aid = parsed_aid
+        self._bvid = bvid
 
     def get_bvid(self) -> str:
         return self._bvid
@@ -536,10 +524,11 @@ class Video:
 
 def make_video(vid: str, credential: Credential | None = None) -> Video:
     """Create a Video from a BV ID ('BV...') or AV ID ('av...'/'AV...' or numeric)."""
-    if isinstance(vid, str):
-        if vid.startswith("BV"):
-            return Video(bvid=vid, credential=credential)
-        raw = vid[2:] if vid.startswith(("av", "AV")) else vid
-        if raw and raw.isascii() and raw.isdigit():
-            return Video(aid=int(raw), credential=credential)
-    raise ArgsException("Invalid video id: expected BV... or av<id>.")
+    if not isinstance(vid, str):
+        raise ArgsException("Invalid video id: expected BV... or av<id>.")
+    if vid.startswith("BV"):
+        return Video(bvid=vid, credential=credential)
+    return Video(
+        aid=parse_positive_id(vid, "video id", prefixes=("av", "AV")),
+        credential=credential,
+    )

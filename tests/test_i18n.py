@@ -212,6 +212,25 @@ class I18nPluralTests(unittest.TestCase):
         i18n.set_supported_locales("en,de")
         self.assertIs(i18n.get_json_catalog("uk"), i18n.get_json_catalog("en"))
 
+    def test_gettext_msg_and_ngettext_msg_empty_list_entry_fall_back_safely(self):
+        i18n._JSON_CACHE["en"] = {
+            "empty_list_key": [],
+            "empty_first_key": [""],
+            "plural_empty": [],
+        }
+        i18n._TRANSLATOR_CACHE.clear()
+        translator = i18n.get_translator("en")
+
+        self.assertEqual(i18n.gettext_msg("en", "empty_list_key"), "empty_list_key")
+        self.assertEqual(i18n.gettext_msg("en", "empty_list_key"), translator.gettext("empty_list_key"))
+        self.assertEqual(i18n.gettext_msg("en", "empty_first_key"), "empty_first_key")
+        self.assertEqual(i18n.ngettext_msg("en", "plural_empty", "plural_empties", 1), "plural_empty")
+        self.assertEqual(i18n.ngettext_msg("en", "plural_empty", "plural_empties", 2), "plural_empties")
+        self.assertEqual(
+            i18n.ngettext_msg("en", "plural_empty", "plural_empties", 2),
+            translator.ngettext("plural_empty", "plural_empties", 2),
+        )
+
 
 _TRANSLATED_RENDER_KWARGS = frozenset({"status", "desc", "suggest", "message", "error"})
 

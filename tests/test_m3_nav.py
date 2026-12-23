@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from bs4 import BeautifulSoup
-from jinja2 import Environment, FileSystemLoader
+from template_test_helpers import create_template_env
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
@@ -157,16 +157,10 @@ class TestM3Nav(unittest.TestCase):
         html = BASE_HTML.read_text(encoding="utf-8")
         self.assertNotIn("is_live_page", html)
 
-        env = Environment(loader=FileSystemLoader(str(ROOT / "templates")))
-        env.globals["_"] = lambda s: s
-        env.globals["locale"] = "en"
-        env.globals["locale_choices"] = [("en", "English")]
-        env.globals["i18n_catalog"] = {}
-        env.globals["csrf_token"] = ""
-        env.globals["csp_nonce"] = "test-nonce"
-        env.globals["asset_version"] = "1"
-        env.globals["app_version"] = "test"
-        env.globals["privacy_enabled"] = False
+        env = create_template_env(
+            include_base_globals=True,
+            globals={"csrf_token": ""},
+        )
 
         tmpl = env.get_template("themes/modern/base.html")
 
