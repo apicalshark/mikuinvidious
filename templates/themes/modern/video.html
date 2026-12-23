@@ -496,7 +496,8 @@
                         {% set rv_link = '/bangumi/play/' + rv['bvid'] if rv['bvid'].startswith('ep') else ('/video/' + rv['bvid'] + ('?listen=1' if is_audio else '')) %}
                         <a href="{{ rv_link }}"
                            class="flex flex-col sm:flex-row gap-3 p-2 rounded-2xl bg-surface-container/50 hover:bg-surface-container transition-all group">
-                            <div class="w-full sm:w-36 aspect-video shrink-0 relative rounded-xl overflow-hidden bg-black/10">
+                            <div {% if rv.get('bvid') %}data-watch-vid="{{ rv['bvid'] }}" data-watch-compact="1"{% endif %}
+                                 class="w-full sm:w-36 aspect-video shrink-0 relative rounded-xl overflow-hidden bg-black/10">
                                 <img loading="lazy"
                                      class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                      src="{{ "{}@320w".format(rv['pic']) |pic }}"

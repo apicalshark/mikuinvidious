@@ -95,6 +95,7 @@
         <!-- Thumbnail -->
         <a href="{{ target_url }}"
            aria-label="{{ title }}"
+           {% if bvid and not is_live %}data-watch-vid="{{ bvid }}"{% endif %}
            class="relative block aspect-video overflow-hidden bg-black/10">
             <img {% if loading %}loading="{{ loading }}"{% endif %}
                  {% if fetchpriority %}fetchpriority="{{ fetchpriority }}"{% endif %}
