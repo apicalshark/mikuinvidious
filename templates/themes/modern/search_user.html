@@ -55,7 +55,7 @@
                              class="w-full h-full rounded-full object-cover group-hover:opacity-90 transition-opacity" />
                     </div>
                     <span class="text-on-surface font-bold text-center line-clamp-1 group-hover:text-primary transition-colors">{{ u['uname'] }}</span>
-                    <span class="text-xs text-on-surface-variant mt-1">MID: {{ u['mid'] }}</span>
+                    <span class="text-xs text-on-surface-variant mt-1">{{ _("Creator ID: %(id)s")|format(id=u['mid']) }}</span>
                 </a>
             {% endfor %}
         </div>

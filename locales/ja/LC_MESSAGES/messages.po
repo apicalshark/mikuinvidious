@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:16+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ja\n"
@@ -14,158 +14,134 @@ msgstr ""
 "Generated-By: Babel 2.19.0\n"
 
 #: python/miku/ui/i18n_strings.py:18
-msgid "Article does not exist or parse error"
-msgstr "記事が存在しないか解析エラーです"
-
-#: python/miku/ui/i18n_strings.py:19
 msgid "Article not found"
 msgstr "記事が見つかりません"
 
-#: python/miku/ui/i18n_strings.py:20
+#: python/miku/ui/i18n_strings.py:19
 msgid "Audio mode load failed"
 msgstr "オーディオモードの読み込みに失敗しました"
 
-#: python/miku/ui/i18n_strings.py:21
-msgid "Backend server sent an invalid response"
-msgstr "バックエンドサーバーが無効な応答を送信しました"
-
-#: python/miku/ui/i18n_strings.py:22
+#: python/miku/ui/i18n_strings.py:20
 msgid "Bad request"
 msgstr "不正なリクエスト"
 
-#: python/miku/ui/i18n_strings.py:23
+#: python/miku/ui/i18n_strings.py:21
 msgid "Bangumi load failed"
 msgstr "番組の読み込みに失敗しました"
 
-#: python/miku/ui/i18n_strings.py:24
-msgid "Bilibili returned empty result (-404)"
-msgstr "Bilibiliが空の結果を返しました (-404)"
-
-#: python/miku/ui/i18n_strings.py:25
+#: python/miku/ui/i18n_strings.py:36
 msgid "Failed to fetch the live list. Please try again later."
 msgstr "ライブ一覧の取得に失敗しました。後でもう一度お試しください。"
 
-#: python/miku/ui/i18n_strings.py:26
+#: python/miku/ui/i18n_strings.py:37
 msgid "Failed to fetch this user's profile. Please try again later."
 msgstr "このユーザーのプロフィールを取得できませんでした。後でもう一度お試しください。"
 
-#: python/miku/ui/i18n_strings.py:27
+#: python/miku/ui/i18n_strings.py:38
 msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr "番組情報の読み込みに失敗しました。ネットワークを確認するか、後でもう一度お試しください。"
 
-#: python/miku/ui/i18n_strings.py:28
+#: python/miku/ui/i18n_strings.py:39
 msgid "Failed to load the live room. Please check your network or try again later."
 msgstr "ライブルームの読み込みに失敗しました。ネットワークを確認するか、後でもう一度お試しください。"
 
-#: python/miku/ui/i18n_strings.py:29
+#: python/miku/ui/i18n_strings.py:40
 msgid "Failed to resolve the redirect target."
 msgstr "リダイレクト先を解決できませんでした。"
 
-#: python/miku/ui/i18n_strings.py:30
+#: python/miku/ui/i18n_strings.py:41
 msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
 msgstr "短縮リンクを解決できませんでした。ネットワーク接続またはプロキシ設定を確認してください。"
 
-#: python/miku/ui/i18n_strings.py:31
+#: python/miku/ui/i18n_strings.py:42
 msgid "Internal server error. Please try again later or contact the administrator."
 msgstr "サーバー内部エラーです。後でもう一度お試しいただくか、管理者に連絡してください。"
 
-#: python/miku/ui/i18n_strings.py:32
+#: python/miku/ui/i18n_strings.py:45
 msgid "Invalid request parameters. Please check and try again."
 msgstr "リクエストパラメータが無効です。確認して再試行してください。"
 
-#: python/miku/ui/i18n_strings.py:33
+#: python/miku/ui/i18n_strings.py:51
 msgid "Live list load failed"
 msgstr "ライブ一覧の読み込みに失敗しました"
 
-#: python/miku/ui/i18n_strings.py:34
+#: python/miku/ui/i18n_strings.py:52
 msgid "Live load failed"
 msgstr "ライブの読み込みに失敗しました"
 
-#: python/miku/ui/i18n_strings.py:35
+#: python/miku/ui/i18n_strings.py:53
 msgid "Network error"
 msgstr "ネットワークエラー"
 
-#: python/miku/ui/i18n_strings.py:36
+#: python/miku/ui/i18n_strings.py:54
 msgid "No search keyword provided."
 msgstr "検索キーワードが指定されていません。"
 
-#: python/miku/ui/i18n_strings.py:37
+#: python/miku/ui/i18n_strings.py:55
 msgid "No songs found"
 msgstr "曲が見つかりません"
 
-#: python/miku/ui/i18n_strings.py:38
+#: python/miku/ui/i18n_strings.py:56
 msgid "Page not found (404)"
 msgstr "ページが見つかりません (404)"
 
-#: python/miku/ui/i18n_strings.py:39
+#: python/miku/ui/i18n_strings.py:57
 msgid "Parse error"
 msgstr "解析エラー"
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:58
 msgid "Playlist empty"
 msgstr "プレイリストが空です"
 
-#: python/miku/ui/i18n_strings.py:41
+#: python/miku/ui/i18n_strings.py:61
 msgid "Please check the URL."
 msgstr "URLを確認してください。"
 
-#: python/miku/ui/i18n_strings.py:42
+#: python/miku/ui/i18n_strings.py:63
 msgid "Please check your network connection or proxy settings."
 msgstr "ネットワーク接続またはプロキシ設定を確認してください。"
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:64
 msgid "Please check your network or try again later."
 msgstr "ネットワークを確認するか、後でもう一度お試しください。"
 
-#: python/miku/ui/i18n_strings.py:44
+#: python/miku/ui/i18n_strings.py:65
 msgid "Please check your request and try again."
 msgstr "リクエストを確認して再試行してください。"
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:66
 msgid "Please enter a search keyword and try again."
 msgstr "検索キーワードを入力して再試行してください。"
 
-#: python/miku/ui/i18n_strings.py:46
-msgid "Please try refreshing the page, or check the server network connection."
-msgstr "ページを更新するか、サーバーのネットワーク接続を確認してください。"
-
-#: python/miku/ui/i18n_strings.py:47
+#: python/miku/ui/i18n_strings.py:71
 msgid "Search failed"
 msgstr "検索に失敗しました"
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:72
 msgid "Server error"
 msgstr "サーバーエラー"
 
-#: python/miku/ui/i18n_strings.py:49
+#: python/miku/ui/i18n_strings.py:73
 msgid "Space load failed"
 msgstr "スペースの読み込みに失敗しました"
 
-#: python/miku/ui/i18n_strings.py:50
-msgid "The article you requested most likely does not exist. Please check your request."
-msgstr "リクエストされた記事は存在しない可能性が高いです。リクエストを確認してください。"
-
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:74
 msgid "The requested page does not exist."
 msgstr "リクエストされたページは存在しません。"
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:75
 msgid "The requested resource does not exist."
 msgstr "リクエストされたリソースは存在しません。"
 
-#: python/miku/ui/i18n_strings.py:54
+#: python/miku/ui/i18n_strings.py:79
 msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
 msgstr "このコンテンツは通常、お住まいの地域では利用できないか、Bilibiliにより削除されています。後でもう一度お試しください。"
 
-#: python/miku/ui/i18n_strings.py:57
+#: python/miku/ui/i18n_strings.py:83
 msgid "This content may be region-restricted or removed."
 msgstr "このコンテンツは地域制限されているか削除された可能性があります。"
 
-#: python/miku/ui/i18n_strings.py:58
-msgid "This video may have been deleted, is under review, or is region-restricted."
-msgstr "この動画は削除されたか、審査中であるか、地域制限されている可能性があります。"
-
-#: python/miku/ui/i18n_strings.py:59
+#: python/miku/ui/i18n_strings.py:86
 msgid "Video load failed"
 msgstr "動画の読み込みエラー"
 
@@ -301,11 +277,11 @@ msgid "Episode list"
 msgstr "エピソード一覧"
 
 #: templates/themes/modern/bangumi_view.html:58
-#: templates/themes/modern/bangumi_view.html:68
+#: templates/themes/modern/bangumi_view.html:67
 msgid "Episode "
 msgstr "第"
 
-#: templates/themes/modern/bangumi_view.html:96
+#: templates/themes/modern/bangumi_view.html:95
 msgid "Searching Nyaa..."
 msgstr "Nyaaを検索中..."
 
@@ -457,7 +433,7 @@ msgid ""
 "consider reporting it via the source code link below."
 msgstr "リクエストを確認してください。サイトの問題だと思われる場合は管理者に連絡してください。管理者の方は下のソースコードリンクから報告を検討してください。"
 
-#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:432
+#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:431
 msgid "Back to home"
 msgstr "ホームに戻る"
 
@@ -517,7 +493,7 @@ msgstr "Bilibiliで見る"
 msgid "Audio mode"
 msgstr "オーディオモード"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:771
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -549,38 +525,34 @@ msgstr "ライセンス"
 msgid "Traditional Chinese conversion"
 msgstr "繁体字変換"
 
-#: templates/themes/modern/pref.html:138
-msgid "Convert content to Traditional Chinese with OpenCC"
-msgstr "OpenCCで簡体字を繁体字に変換する"
-
-#: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:146
-#: templates/themes/modern/pref.html:162 templates/themes/modern/pref.html:177
-#: templates/themes/modern/pref.html:192 templates/themes/modern/pref.html:299
-#: templates/themes/modern/pref.html:315
+#: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:145
+#: templates/themes/modern/pref.html:161 templates/themes/modern/pref.html:176
+#: templates/themes/modern/pref.html:191 templates/themes/modern/pref.html:298
+#: templates/themes/modern/pref.html:314
 msgid "Loading..."
 msgstr "読み込み中..."
 
-#: templates/themes/modern/pref.html:152
+#: templates/themes/modern/pref.html:151
 msgid "Auto-convert search to Simplified Chinese"
 msgstr "検索を簡体字に自動変換"
 
-#: templates/themes/modern/pref.html:154
+#: templates/themes/modern/pref.html:153
 msgid "Automatically convert keywords to Simplified Chinese when searching"
 msgstr "検索時にキーワードを自動で簡体字に変換する"
 
-#: templates/themes/modern/pref.html:168
+#: templates/themes/modern/pref.html:167
 msgid "Pin best audio quality"
 msgstr "最高音質に固定"
 
-#: templates/themes/modern/pref.html:169
+#: templates/themes/modern/pref.html:168
 msgid "Always play the highest available audio track instead of following video quality"
 msgstr "画質に連動せず、常に最高の音声トラックを再生する"
 
-#: templates/themes/modern/pref.html:183
+#: templates/themes/modern/pref.html:182
 msgid "Lock video resolution"
 msgstr "画質を固定"
 
-#: templates/themes/modern/pref.html:184
+#: templates/themes/modern/pref.html:183
 msgid "Always play the highest available video track instead of auto-switching quality"
 msgstr "画質の自動切り替えを行わず、常に利用可能な最高画質で再生します"
 
@@ -1171,27 +1143,19 @@ msgstr "映像を再多重化しています。しばらくお待ちください
 msgid "Codec"
 msgstr "コーデック"
 
-#: templates/themes/modern/pref.html:198
+#: templates/themes/modern/pref.html:197
 msgid "Preferred video codec"
 msgstr "優先ビデオコーデック"
 
-#: templates/themes/modern/pref.html:200
+#: templates/themes/modern/pref.html:199
 msgid "Preferred codec for playback and downloads (falls back automatically if unavailable)"
 msgstr "再生およびダウンロード時に優先するコーデック（利用できない場合は自動的にフォールバックします）"
 
-#: templates/themes/modern/pref.html:212
+#: templates/themes/modern/pref.html:211
 msgid "Auto (AV1 → HEVC → AVC)"
 msgstr "自動 (AV1 → HEVC → AVC)"
 
-#: templates/themes/modern/pref.html:223
-msgid "Live player backend"
-msgstr "ライブプレーヤーバックエンド"
-
-#: templates/themes/modern/pref.html:224
-msgid "Player engine used for live streams (falls back automatically if unavailable)"
-msgstr "ライブ配信の再生に使用するプレーヤーエンジン（利用できない場合は自動的にフォールバックします）"
-
-#: templates/themes/modern/pref.html:236
+#: templates/themes/modern/pref.html:235
 #, python-format
 msgid "Auto (default: %(backend)s)"
 msgstr "自動（デフォルト: %(backend)s）"
@@ -1207,15 +1171,15 @@ msgstr "動画タイトルをファイル名にする"
 msgid "Retry"
 msgstr "再試行"
 
-#: templates/themes/modern/pref.html:251
+#: templates/themes/modern/pref.html:250
 msgid "Bilibili content translation"
 msgstr "Bilibili コンテンツ翻訳"
 
-#: templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:243
 msgid "Off (Original)"
 msgstr "オフ（原文）"
 
-#: templates/themes/modern/pref.html:253
+#: templates/themes/modern/pref.html:252
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "Bilibili の翻訳されたタイトルと説明をリクエスト"
 
@@ -1463,7 +1427,7 @@ msgid "Add keyword..."
 msgstr "キーワードを追加..."
 
 #: static/themes/modern/js/player_ui.js:3145
-#: templates/themes/modern/pref.html:382
+#: templates/themes/modern/pref.html:381
 msgid "Add"
 msgstr "追加"
 
@@ -1541,7 +1505,7 @@ msgstr "弾幕"
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:57
-#: templates/themes/modern/pref.html:401
+#: templates/themes/modern/pref.html:400
 msgid "Subscriptions"
 msgstr "登録チャンネル"
 
@@ -1576,7 +1540,7 @@ msgstr "インポート"
 
 #: templates/themes/modern/history.html:89
 #: templates/themes/modern/history.html:191
-#: templates/themes/modern/pref.html:368
+#: templates/themes/modern/pref.html:367
 msgid "Clear all"
 msgstr "すべて消去"
 
@@ -1627,118 +1591,114 @@ msgstr "視聴履歴を消去しますか？"
 msgid "This removes all locally saved watch history and resume positions from this browser. This action cannot be undone."
 msgstr "このブラウザにローカル保存された視聴履歴と再生位置をすべて削除します。この操作は取り消せません。"
 
-#: templates/themes/modern/pref.html:277
+#: templates/themes/modern/pref.html:276
 msgid "Watch History (Local)"
 msgstr "視聴履歴（ローカル）"
 
-#: templates/themes/modern/pref.html:280
+#: templates/themes/modern/pref.html:279
 msgid "View history"
 msgstr "履歴を表示"
 
-#: templates/themes/modern/pref.html:283
+#: templates/themes/modern/pref.html:282
 msgid "Stored only in your browser. Never sent to the server or saved in cookies."
 msgstr "ブラウザ内にのみ保存されます。サーバーへの送信や Cookie への保存は一切行われません。"
 
-#: templates/themes/modern/pref.html:289
+#: templates/themes/modern/pref.html:288
 msgid "Save watch history"
 msgstr "視聴履歴を保存"
 
-#: templates/themes/modern/pref.html:291
-msgid "Record watched videos and playback positions locally in IndexedDB"
-msgstr "視聴した動画と再生位置をローカルの IndexedDB に記録"
-
-#: templates/themes/modern/pref.html:305
+#: templates/themes/modern/pref.html:304
 msgid "Automatic resume"
 msgstr "自動レジューム"
 
-#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/pref.html:306
 msgid "Resume unfinished videos automatically where you left off (below 90%)"
 msgstr "未完了の動画（90%未満）を前回の続きから自動再開"
 
-#: templates/themes/modern/pref.html:321
+#: templates/themes/modern/pref.html:320
 msgid "Auto-delete watch history"
 msgstr "視聴履歴の自動削除"
 
-#: templates/themes/modern/pref.html:323
+#: templates/themes/modern/pref.html:322
 msgid "Automatically remove local entries older than the selected window"
 msgstr "選択した期間より古いローカル履歴を自動的に削除"
 
 #: static/themes/modern/js/history_page.js:17
-#: templates/themes/modern/pref.html:345
+#: templates/themes/modern/pref.html:344
 msgid "Never"
 msgstr "しない"
 
 #: static/themes/modern/js/history_page.js:8
-#: templates/themes/modern/pref.html:336
+#: templates/themes/modern/pref.html:335
 msgid "1 hour"
 msgstr "1時間"
 
 #: static/themes/modern/js/history_page.js:9
-#: templates/themes/modern/pref.html:337
+#: templates/themes/modern/pref.html:336
 msgid "6 hours"
 msgstr "6時間"
 
 #: static/themes/modern/js/history_page.js:10
-#: templates/themes/modern/pref.html:338
+#: templates/themes/modern/pref.html:337
 msgid "12 hours"
 msgstr "12時間"
 
 #: static/themes/modern/js/history_page.js:11
-#: templates/themes/modern/pref.html:339
+#: templates/themes/modern/pref.html:338
 msgid "24 hours"
 msgstr "24時間"
 
 #: static/themes/modern/js/history_page.js:12
-#: templates/themes/modern/pref.html:340
+#: templates/themes/modern/pref.html:339
 msgid "3 days"
 msgstr "3日"
 
 #: static/themes/modern/js/history_page.js:13
-#: templates/themes/modern/pref.html:341
+#: templates/themes/modern/pref.html:340
 msgid "7 days"
 msgstr "7日"
 
 #: static/themes/modern/js/history_page.js:14
-#: templates/themes/modern/pref.html:342
+#: templates/themes/modern/pref.html:341
 msgid "14 days"
 msgstr "14日"
 
 #: static/themes/modern/js/history_page.js:15
-#: templates/themes/modern/pref.html:343
+#: templates/themes/modern/pref.html:342
 msgid "30 days"
 msgstr "30日"
 
 #: static/themes/modern/js/history_page.js:16
-#: templates/themes/modern/pref.html:344
+#: templates/themes/modern/pref.html:343
 msgid "2 months"
 msgstr "2か月"
 
-#: templates/themes/modern/pref.html:359
+#: templates/themes/modern/pref.html:358
 msgid "Danmaku Filters"
 msgstr "弾幕フィルター"
 
-#: templates/themes/modern/pref.html:362
+#: templates/themes/modern/pref.html:361
 msgid "Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive)."
 msgstr "動画やライブ配信で、以下のキーワードを含む弾幕を非表示にします（大文字・小文字を区別しません）。"
 
-#: templates/themes/modern/pref.html:373
+#: templates/themes/modern/pref.html:372
 msgid "Add blocked keyword"
 msgstr "NGキーワードを追加"
 
-#: templates/themes/modern/pref.html:378
+#: templates/themes/modern/pref.html:377
 msgid "Add blocked keyword..."
 msgstr "NGキーワードを追加..."
 
-#: templates/themes/modern/pref.html:394
+#: templates/themes/modern/pref.html:393
 msgid "No blocked keywords yet."
 msgstr "NGキーワードはまだありません。"
 
 #: templates/themes/modern/history.html:222
-#: templates/themes/modern/pref.html:422
+#: templates/themes/modern/pref.html:421
 msgid "Export JSON"
 msgstr "JSON エクスポート"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:307
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1833,35 +1793,31 @@ msgstr "一致する動画がありません"
 msgid "Try adjusting your search filter or turning off Unfinished only."
 msgstr "検索条件を変更するか、「未完了のみ」をオフにしてみてください。"
 
-#: static/themes/modern/js/history_page.js:485
-msgid "Browser IndexedDB storage is unavailable (for example, in private browsing mode)."
-msgstr "ブラウザの IndexedDB ストレージが利用できません（プライベートブラウジングモードなど）。"
-
-#: static/themes/modern/js/history_page.js:589
+#: static/themes/modern/js/history_page.js:587
 msgid "Clear all locally saved watch history?"
 msgstr "ローカル保存された視聴履歴をすべて消去しますか？"
 
-#: static/themes/modern/js/history_page.js:593
-#: static/themes/modern/js/history_page.js:604
+#: static/themes/modern/js/history_page.js:591
+#: static/themes/modern/js/history_page.js:602
 msgid "Watch history cleared."
 msgstr "視聴履歴を消去しました。"
 
-#: static/themes/modern/js/history_page.js:622
+#: static/themes/modern/js/history_page.js:620
 #, python-format
 msgid "Exported %(count)s watch history entries."
 msgstr "%(count)s 件の視聴履歴をエクスポートしました。"
 
-#: static/themes/modern/js/history_page.js:641
+#: static/themes/modern/js/history_page.js:639
 #, python-format
 msgid "Import failed: %(reason)s"
 msgstr "インポートに失敗しました: %(reason)s"
 
-#: static/themes/modern/js/history_page.js:645
+#: static/themes/modern/js/history_page.js:643
 #, python-format
 msgid "Imported %(count)s entries."
 msgstr "%(count)s 件のエントリをインポートしました。"
 
-#: static/themes/modern/js/history_page.js:647
+#: static/themes/modern/js/history_page.js:645
 msgid "Import failed: could not read file."
 msgstr "インポートに失敗しました: ファイルを読み込めませんでした。"
 
@@ -1965,7 +1921,7 @@ msgstr "ブロックするキーワードを入力してください。"
 msgid "That keyword is already blocked."
 msgstr "そのキーワードはすでにブロックされています。"
 
-#: templates/themes/modern/bangumi_view.html:68
+#: templates/themes/modern/bangumi_view.html:67
 msgid "Torrents"
 msgstr "トレント"
 
@@ -1993,11 +1949,11 @@ msgid ""
 msgstr "投稿者のチャンネルや動画ページで「登録」をクリックしてブラウザ内でローカルにフォローするか、JSON 登録リストをインポートしてください。"
 
 #: templates/themes/modern/history.html:263
-#: templates/themes/modern/pref.html:412
+#: templates/themes/modern/pref.html:411
 msgid "Import JSON"
 msgstr "JSON インポート"
 
-#: templates/themes/modern/pref.html:404
+#: templates/themes/modern/pref.html:403
 msgid "Import or export your browser-local creator subscriptions as JSON."
 msgstr "ブラウザにローカル保存された登録チャンネルを JSON 形式でインポート・エクスポートします。"
 
@@ -2009,76 +1965,76 @@ msgstr "記録を一時停止中"
 msgid "Remove"
 msgstr "削除"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:180
 msgid "Invalid JSON file."
 msgstr "無効な JSON ファイルです。"
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:190
 msgid "No subscriptions found in JSON file."
 msgstr "JSON ファイルに登録チャンネルが見つかりません。"
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:215
 msgid "The selected file is empty."
 msgstr "選択されたファイルは空です。"
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:297
 msgid "Subscribed"
 msgstr "登録済み"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:353
 msgid "No subscriptions to export."
 msgstr "エクスポートする登録チャンネルがありません。"
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:361
 msgid "Exported JSON subscriptions."
 msgstr "JSON 登録リストをエクスポートしました。"
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:377
 msgid "Import file is too large (max 5 MB)."
 msgstr "インポートファイルが大きすぎます（最大 5 MB）。"
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:388
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "ファイル内に有効な Bilibili 投稿者の登録が見つかりません。"
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:394
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "%(added)s 件の投稿者を新規インポートしました（合計 %(total)s 件）。"
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:403
 msgid "Failed to read import file."
 msgstr "インポートファイルの読み込みに失敗しました。"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:505
 msgid "1 creator"
 msgstr "1人の投稿者"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:505
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s人の投稿者"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:528
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1人の投稿者が Bilibili により一時的にレート制限されています。キャッシュ済みの動画を表示しています (%(names)s)。"
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:534
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s人の投稿者が Bilibili により一時的にレート制限されています。キャッシュ済みの動画を表示しています (%(names)s)。"
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:595
 msgid "All creators"
 msgstr "すべての投稿者"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:646
+#: static/themes/modern/js/subscriptions.js:647
 msgid "Unsubscribe"
 msgstr "登録解除"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:853
 msgid "No recent uploads available for the selected creator."
 msgstr "選択した投稿者の最近の動画はありません。"
 
@@ -2135,6 +2091,7 @@ msgid "Browser storage is unavailable"
 msgstr "ブラウザのストレージが利用できません"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "もっと読み込む"
 
@@ -2285,6 +2242,177 @@ msgstr "キュー内で下に移動しました"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "キューをクリアしました"
+
+#: python/miku/ui/i18n_strings.py:22
+msgid "Bilibili could not complete this request right now."
+msgstr "Bilibiliはこのリクエストを現在処理できませんでした。"
+
+#: python/miku/ui/i18n_strings.py:23
+msgid "Bilibili took too long to respond."
+msgstr "Bilibiliからの応答がタイムアウトしました。"
+
+#: python/miku/ui/i18n_strings.py:24
+msgid "Connection problem"
+msgstr "接続エラー"
+
+#: python/miku/ui/i18n_strings.py:25
+msgid "Content unavailable"
+msgstr "コンテンツを利用できません"
+
+#: python/miku/ui/i18n_strings.py:26
+msgid "Could not connect to Bilibili right now."
+msgstr "現在Bilibiliに接続できません。"
+
+#: python/miku/ui/i18n_strings.py:27
+msgid "Could not export this article right now."
+msgstr "現在この記事をエクスポートできません。"
+
+#: python/miku/ui/i18n_strings.py:28
+msgid "Could not load article"
+msgstr "記事を読み込めませんでした"
+
+#: python/miku/ui/i18n_strings.py:29
+msgid "Could not load content"
+msgstr "コンテンツを読み込めませんでした"
+
+#: python/miku/ui/i18n_strings.py:30
+msgid "Could not load creator feed"
+msgstr "投稿者フィードを読み込めませんでした"
+
+#: python/miku/ui/i18n_strings.py:31
+msgid "Could not load this article right now."
+msgstr "現在この記事を読み込めません。"
+
+#: python/miku/ui/i18n_strings.py:32
+msgid "Could not load this creator's uploads right now. Please try again later."
+msgstr "現在この投稿者の動画一覧を読み込めません。しばらくしてからもう一度お試しください。"
+
+#: python/miku/ui/i18n_strings.py:33
+msgid "Could not load this video right now."
+msgstr "現在この動画を読み込めません。"
+
+#: python/miku/ui/i18n_strings.py:34
+msgid "Creator not found"
+msgstr "投稿者が見つかりません"
+
+#: python/miku/ui/i18n_strings.py:35
+msgid "Export failed"
+msgstr "エクスポートに失敗しました"
+
+#: python/miku/ui/i18n_strings.py:43
+msgid "Invalid creator ID."
+msgstr "無効な投稿者IDです。"
+
+#: python/miku/ui/i18n_strings.py:46
+msgid ""
+"It may have been removed or the link may be incorrect. Please check the "
+"link and try again."
+msgstr "削除されたか、リンクが正しくない可能性があります。リンクを確認してもう一度お試しください。"
+
+#: python/miku/ui/i18n_strings.py:48
+msgid ""
+"It may have been removed, set to private, or restricted in your region. "
+"Please check the link or try again later."
+msgstr "削除されたか、非公開に設定されているか、お住まいの地域では制限されている可能性があります。リンクを確認するか、しばらくしてからもう一度お試しください。"
+
+#: python/miku/ui/i18n_strings.py:59
+msgid "Please check the link and try again."
+msgstr "リンクを確認してもう一度お試しください。"
+
+#: python/miku/ui/i18n_strings.py:60
+msgid ""
+"Please check the link and try again. If the content was removed, it may "
+"no longer be accessible."
+msgstr "リンクを確認してもう一度お試しください。コンテンツが削除された場合はアクセスできなくなっている可能性があります。"
+
+#: python/miku/ui/i18n_strings.py:62
+msgid "Please check your connection or try again in a moment."
+msgstr "ネットワーク接続を確認するか、しばらくしてからもう一度お試しください。"
+
+#: python/miku/ui/i18n_strings.py:67
+msgid "Please try again in a moment."
+msgstr "しばらくしてからもう一度お試しください。"
+
+#: python/miku/ui/i18n_strings.py:68
+msgid "Please try refreshing the page or try again in a moment."
+msgstr "ページを再読み込みするか、しばらくしてからもう一度お試しください。"
+
+#: python/miku/ui/i18n_strings.py:69
+msgid "Please wait a moment and try again."
+msgstr "少し待ってからもう一度お試しください。"
+
+#: python/miku/ui/i18n_strings.py:70
+msgid "Request timed out"
+msgstr "リクエストがタイムアウトしました"
+
+#: python/miku/ui/i18n_strings.py:76
+msgid "This article is unavailable or could not be displayed."
+msgstr "この記事は利用できないか、表示できませんでした。"
+
+#: python/miku/ui/i18n_strings.py:77
+msgid "This article link is not valid."
+msgstr "この記事のリンクは無効です。"
+
+#: python/miku/ui/i18n_strings.py:82
+msgid "This content is unavailable or could not be found."
+msgstr "このコンテンツは利用できないか、見つかりませんでした。"
+
+#: python/miku/ui/i18n_strings.py:84
+msgid "This video could not be found or is no longer available."
+msgstr "この動画は見つからないか、利用できなくなっています。"
+
+#: python/miku/ui/i18n_strings.py:85
+msgid "Unsupported export format"
+msgstr "未対応のエクスポート形式"
+
+#: python/miku/ui/i18n_strings.py:87
+msgid "Video unavailable"
+msgstr "動画を利用できません"
+
+#: templates/themes/modern/pref.html:137
+msgid ""
+"Automatically convert Simplified Chinese text on pages to Traditional "
+"Chinese"
+msgstr "ページ上の簡体字中国語テキストを自動的に繁体字中国語へ変換します"
+
+#: templates/themes/modern/pref.html:222
+msgid "Live stream playback mode"
+msgstr "ライブ配信の再生モード"
+
+#: templates/themes/modern/pref.html:223
+msgid ""
+"Choose between lower latency and broader browser compatibility for live "
+"streams (falls back automatically if unavailable)"
+msgstr "ライブ配信で低遅延と幅広いブラウザー互換性のどちらかを選択します（利用できない場合は自動で切り替わります）"
+
+#: templates/themes/modern/pref.html:236
+msgid "Low latency (FLV)"
+msgstr "低遅延 (FLV)"
+
+#: templates/themes/modern/pref.html:237
+msgid "High compatibility (HLS)"
+msgstr "高互換性 (HLS)"
+
+#: templates/themes/modern/pref.html:290
+msgid "Save watched videos and playback positions locally in your browser"
+msgstr "視聴した動画と再生位置をお使いのブラウザー内に保存します"
+
+#: static/themes/modern/js/subscriptions.js:29
+#: templates/themes/modern/components/creator_profile.html:53
+#: templates/themes/modern/search_user.html:58
+#, python-format
+msgid "Creator ID: %(id)s"
+msgstr "投稿者ID: %(id)s"
+
+#: static/themes/modern/js/history_page.js:485
+msgid ""
+"Local browser storage is unavailable (for example, in private browsing "
+"mode)."
+msgstr "ブラウザーのローカルストレージを利用できません（プライベートブラウジングモードなど）。"
+
+#: python/miku/ui/i18n_strings.py:44
+msgid "Invalid format"
+msgstr "無効な形式"
 
 #~ msgid "Personalization settings"
 #~ msgstr "個人設定"
@@ -2456,3 +2584,42 @@ msgstr "キューをクリアしました"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s日前"
+
+#~ msgid "Article does not exist or parse error"
+#~ msgstr "記事が存在しないか解析エラーです"
+
+#~ msgid "Backend server sent an invalid response"
+#~ msgstr "バックエンドサーバーが無効な応答を送信しました"
+
+#~ msgid "Bilibili returned empty result (-404)"
+#~ msgstr "Bilibiliが空の結果を返しました (-404)"
+
+#~ msgid "Please try refreshing the page, or check the server network connection."
+#~ msgstr "ページを更新するか、サーバーのネットワーク接続を確認してください。"
+
+#~ msgid "The article you requested most likely does not exist. Please check your request."
+#~ msgstr "リクエストされた記事は存在しない可能性が高いです。リクエストを確認してください。"
+
+#~ msgid "This video may have been deleted, is under review, or is region-restricted."
+#~ msgstr "この動画は削除されたか、審査中であるか、地域制限されている可能性があります。"
+
+#~ msgid "Convert content to Traditional Chinese with OpenCC"
+#~ msgstr "OpenCCで簡体字を繁体字に変換する"
+
+#~ msgid "Live player backend"
+#~ msgstr "ライブプレーヤーバックエンド"
+
+#~ msgid "Player engine used for live streams (falls back automatically if unavailable)"
+#~ msgstr "ライブ配信の再生に使用するプレーヤーエンジン（利用できない場合は自動的にフォールバックします）"
+
+#~ msgid "Record watched videos and playback positions locally in IndexedDB"
+#~ msgstr "視聴した動画と再生位置をローカルの IndexedDB に記録"
+
+#~ msgid "Browser IndexedDB storage is unavailable (for example, in private browsing mode)."
+#~ msgstr "ブラウザの IndexedDB ストレージが利用できません（プライベートブラウジングモードなど）。"
+
+#~ msgid "Please choose a different format and try again."
+#~ msgstr "別の形式を選択してもう一度お試しください。"
+
+#~ msgid "The requested export format is not supported."
+#~ msgstr "指定されたエクスポート形式はサポートされていません。"

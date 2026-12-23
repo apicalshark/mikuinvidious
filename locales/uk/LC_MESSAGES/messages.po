@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:16+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: uk\n"
@@ -14,158 +14,134 @@ msgstr ""
 "Generated-By: Babel 2.19.0\n"
 
 #: python/miku/ui/i18n_strings.py:18
-msgid "Article does not exist or parse error"
-msgstr "Стаття не існує або помилка розбору"
-
-#: python/miku/ui/i18n_strings.py:19
 msgid "Article not found"
 msgstr "Статтю не знайдено"
 
-#: python/miku/ui/i18n_strings.py:20
+#: python/miku/ui/i18n_strings.py:19
 msgid "Audio mode load failed"
 msgstr "Не вдалося завантажити аудіорежим"
 
-#: python/miku/ui/i18n_strings.py:21
-msgid "Backend server sent an invalid response"
-msgstr "Сервер надіслав недійсну відповідь"
-
-#: python/miku/ui/i18n_strings.py:22
+#: python/miku/ui/i18n_strings.py:20
 msgid "Bad request"
 msgstr "Неправильний запит"
 
-#: python/miku/ui/i18n_strings.py:23
+#: python/miku/ui/i18n_strings.py:21
 msgid "Bangumi load failed"
 msgstr "Не вдалося завантажити банґумі"
 
-#: python/miku/ui/i18n_strings.py:24
-msgid "Bilibili returned empty result (-404)"
-msgstr "Bilibili повернув порожній результат (-404)"
-
-#: python/miku/ui/i18n_strings.py:25
+#: python/miku/ui/i18n_strings.py:36
 msgid "Failed to fetch the live list. Please try again later."
 msgstr "Не вдалося отримати список трансляцій. Спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:26
+#: python/miku/ui/i18n_strings.py:37
 msgid "Failed to fetch this user's profile. Please try again later."
 msgstr "Не вдалося отримати профіль цього користувача. Спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:27
+#: python/miku/ui/i18n_strings.py:38
 msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr "Не вдалося завантажити інформацію про банґумі. Перевірте мережу або спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:28
+#: python/miku/ui/i18n_strings.py:39
 msgid "Failed to load the live room. Please check your network or try again later."
 msgstr "Не вдалося завантажити кімнату трансляції. Перевірте мережу або спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:29
+#: python/miku/ui/i18n_strings.py:40
 msgid "Failed to resolve the redirect target."
 msgstr "Не вдалося визначити ціль перенаправлення."
 
-#: python/miku/ui/i18n_strings.py:30
+#: python/miku/ui/i18n_strings.py:41
 msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
 msgstr "Не вдалося обробити коротке посилання. Перевірте мережеве з’єднання або налаштування проксі."
 
-#: python/miku/ui/i18n_strings.py:31
+#: python/miku/ui/i18n_strings.py:42
 msgid "Internal server error. Please try again later or contact the administrator."
 msgstr "Внутрішня помилка сервера. Спробуйте пізніше або зверніться до адміністратора."
 
-#: python/miku/ui/i18n_strings.py:32
+#: python/miku/ui/i18n_strings.py:45
 msgid "Invalid request parameters. Please check and try again."
 msgstr "Недійсні параметри запиту. Перевірте та спробуйте знову."
 
-#: python/miku/ui/i18n_strings.py:33
+#: python/miku/ui/i18n_strings.py:51
 msgid "Live list load failed"
 msgstr "Не вдалося завантажити список трансляцій"
 
-#: python/miku/ui/i18n_strings.py:34
+#: python/miku/ui/i18n_strings.py:52
 msgid "Live load failed"
 msgstr "Не вдалося завантажити трансляцію"
 
-#: python/miku/ui/i18n_strings.py:35
+#: python/miku/ui/i18n_strings.py:53
 msgid "Network error"
 msgstr "Помилка мережі"
 
-#: python/miku/ui/i18n_strings.py:36
+#: python/miku/ui/i18n_strings.py:54
 msgid "No search keyword provided."
 msgstr "Не вказано ключове слово для пошуку."
 
-#: python/miku/ui/i18n_strings.py:37
+#: python/miku/ui/i18n_strings.py:55
 msgid "No songs found"
 msgstr "Пісень не знайдено"
 
-#: python/miku/ui/i18n_strings.py:38
+#: python/miku/ui/i18n_strings.py:56
 msgid "Page not found (404)"
 msgstr "Сторінку не знайдено (404)"
 
-#: python/miku/ui/i18n_strings.py:39
+#: python/miku/ui/i18n_strings.py:57
 msgid "Parse error"
 msgstr "Помилка розбору"
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:58
 msgid "Playlist empty"
 msgstr "Список відтворення порожній"
 
-#: python/miku/ui/i18n_strings.py:41
+#: python/miku/ui/i18n_strings.py:61
 msgid "Please check the URL."
 msgstr "Перевірте URL-адресу."
 
-#: python/miku/ui/i18n_strings.py:42
+#: python/miku/ui/i18n_strings.py:63
 msgid "Please check your network connection or proxy settings."
 msgstr "Перевірте мережеве з’єднання або налаштування проксі."
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:64
 msgid "Please check your network or try again later."
 msgstr "Перевірте мережу або спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:44
+#: python/miku/ui/i18n_strings.py:65
 msgid "Please check your request and try again."
 msgstr "Перевірте свій запит і спробуйте знову."
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:66
 msgid "Please enter a search keyword and try again."
 msgstr "Введіть ключове слово та спробуйте знову."
 
-#: python/miku/ui/i18n_strings.py:46
-msgid "Please try refreshing the page, or check the server network connection."
-msgstr "Спробуйте оновити сторінку або перевірте мережеве з’єднання сервера."
-
-#: python/miku/ui/i18n_strings.py:47
+#: python/miku/ui/i18n_strings.py:71
 msgid "Search failed"
 msgstr "Пошук не вдався"
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:72
 msgid "Server error"
 msgstr "Помилка сервера"
 
-#: python/miku/ui/i18n_strings.py:49
+#: python/miku/ui/i18n_strings.py:73
 msgid "Space load failed"
 msgstr "Не вдалося завантажити простір"
 
-#: python/miku/ui/i18n_strings.py:50
-msgid "The article you requested most likely does not exist. Please check your request."
-msgstr "Запитаної статті, найімовірніше, не існує. Перевірте свій запит."
-
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:74
 msgid "The requested page does not exist."
 msgstr "Запитаної сторінки не існує."
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:75
 msgid "The requested resource does not exist."
 msgstr "Запитаного ресурсу не існує."
 
-#: python/miku/ui/i18n_strings.py:54
+#: python/miku/ui/i18n_strings.py:79
 msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
 msgstr "Цей вміст зазвичай недоступний у вашому регіоні або його видалено Bilibili. Спробуйте пізніше."
 
-#: python/miku/ui/i18n_strings.py:57
+#: python/miku/ui/i18n_strings.py:83
 msgid "This content may be region-restricted or removed."
 msgstr "Цей вміст може бути обмежено за регіоном або видалено."
 
-#: python/miku/ui/i18n_strings.py:58
-msgid "This video may have been deleted, is under review, or is region-restricted."
-msgstr "Це відео могли видалити, воно на перевірці або обмежене за регіоном."
-
-#: python/miku/ui/i18n_strings.py:59
+#: python/miku/ui/i18n_strings.py:86
 msgid "Video load failed"
 msgstr "Не вдалося завантажити відео"
 
@@ -301,11 +277,11 @@ msgid "Episode list"
 msgstr "Список епізодів"
 
 #: templates/themes/modern/bangumi_view.html:58
-#: templates/themes/modern/bangumi_view.html:68
+#: templates/themes/modern/bangumi_view.html:67
 msgid "Episode "
 msgstr "Епізод "
 
-#: templates/themes/modern/bangumi_view.html:96
+#: templates/themes/modern/bangumi_view.html:95
 msgid "Searching Nyaa..."
 msgstr "Пошук на Nyaa..."
 
@@ -457,7 +433,7 @@ msgid ""
 "consider reporting it via the source code link below."
 msgstr "Перевірте свій запит. Якщо вважаєте, що це проблема сайту, зверніться до адміністратора. Якщо ви адміністратор, повідомте про це за посиланням на сирцевий код нижче."
 
-#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:432
+#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:431
 msgid "Back to home"
 msgstr "На головну"
 
@@ -517,7 +493,7 @@ msgstr "Дивитися на Bilibili"
 msgid "Audio mode"
 msgstr "Аудіорежим"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:771
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -549,38 +525,34 @@ msgstr "Ліцензія"
 msgid "Traditional Chinese conversion"
 msgstr "Перетворення на традиційну китайську"
 
-#: templates/themes/modern/pref.html:138
-msgid "Convert content to Traditional Chinese with OpenCC"
-msgstr "Перетворювати вміст на традиційну китайську за допомогою OpenCC"
-
-#: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:146
-#: templates/themes/modern/pref.html:162 templates/themes/modern/pref.html:177
-#: templates/themes/modern/pref.html:192 templates/themes/modern/pref.html:299
-#: templates/themes/modern/pref.html:315
+#: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:145
+#: templates/themes/modern/pref.html:161 templates/themes/modern/pref.html:176
+#: templates/themes/modern/pref.html:191 templates/themes/modern/pref.html:298
+#: templates/themes/modern/pref.html:314
 msgid "Loading..."
 msgstr "Завантаження..."
 
-#: templates/themes/modern/pref.html:152
+#: templates/themes/modern/pref.html:151
 msgid "Auto-convert search to Simplified Chinese"
 msgstr "Автоперетворення пошуку на спрощену китайську"
 
-#: templates/themes/modern/pref.html:154
+#: templates/themes/modern/pref.html:153
 msgid "Automatically convert keywords to Simplified Chinese when searching"
 msgstr "Автоматично перетворювати ключові слова на спрощену китайську під час пошуку"
 
-#: templates/themes/modern/pref.html:168
+#: templates/themes/modern/pref.html:167
 msgid "Pin best audio quality"
 msgstr "Закріпити найкращу якість аудіо"
 
-#: templates/themes/modern/pref.html:169
+#: templates/themes/modern/pref.html:168
 msgid "Always play the highest available audio track instead of following video quality"
 msgstr "Завжди відтворювати найкращу доступну аудіодоріжку замість якості відео"
 
-#: templates/themes/modern/pref.html:183
+#: templates/themes/modern/pref.html:182
 msgid "Lock video resolution"
 msgstr "Зафіксувати якість відео"
 
-#: templates/themes/modern/pref.html:184
+#: templates/themes/modern/pref.html:183
 msgid "Always play the highest available video track instead of auto-switching quality"
 msgstr "Завжди відтворювати найвищу доступну якість замість автоматичного перемикання"
 
@@ -1173,27 +1145,19 @@ msgstr "Перемуксування відео, зачекайте..."
 msgid "Codec"
 msgstr "Кодек"
 
-#: templates/themes/modern/pref.html:198
+#: templates/themes/modern/pref.html:197
 msgid "Preferred video codec"
 msgstr "Бажаний відеокодек"
 
-#: templates/themes/modern/pref.html:200
+#: templates/themes/modern/pref.html:199
 msgid "Preferred codec for playback and downloads (falls back automatically if unavailable)"
 msgstr "Бажаний кодек для відтворення та завантаження (автоматично перемикається на резервний, якщо недоступний)"
 
-#: templates/themes/modern/pref.html:212
+#: templates/themes/modern/pref.html:211
 msgid "Auto (AV1 → HEVC → AVC)"
 msgstr "Авто (AV1 → HEVC → AVC)"
 
-#: templates/themes/modern/pref.html:223
-msgid "Live player backend"
-msgstr "Рушій live-плеєра"
-
-#: templates/themes/modern/pref.html:224
-msgid "Player engine used for live streams (falls back automatically if unavailable)"
-msgstr "Рушій відтворення для прямих трансляцій (автоматично перемикається на резервний, якщо недоступний)"
-
-#: templates/themes/modern/pref.html:236
+#: templates/themes/modern/pref.html:235
 #, python-format
 msgid "Auto (default: %(backend)s)"
 msgstr "Авто (за замовчуванням: %(backend)s)"
@@ -1209,15 +1173,15 @@ msgstr "Використовувати назву відео як ім'я фай
 msgid "Retry"
 msgstr "Повторити"
 
-#: templates/themes/modern/pref.html:251
+#: templates/themes/modern/pref.html:250
 msgid "Bilibili content translation"
 msgstr "Переклад контенту Bilibili"
 
-#: templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:243
 msgid "Off (Original)"
 msgstr "Вимк. (Оригінал)"
 
-#: templates/themes/modern/pref.html:253
+#: templates/themes/modern/pref.html:252
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "Запитувати перекладені назви та описи від Bilibili"
 
@@ -1465,7 +1429,7 @@ msgid "Add keyword..."
 msgstr "Додати ключове слово..."
 
 #: static/themes/modern/js/player_ui.js:3145
-#: templates/themes/modern/pref.html:382
+#: templates/themes/modern/pref.html:381
 msgid "Add"
 msgstr "Додати"
 
@@ -1543,7 +1507,7 @@ msgstr "Данмаку"
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:57
-#: templates/themes/modern/pref.html:401
+#: templates/themes/modern/pref.html:400
 msgid "Subscriptions"
 msgstr "Підписки"
 
@@ -1578,7 +1542,7 @@ msgstr "Імпорт"
 
 #: templates/themes/modern/history.html:89
 #: templates/themes/modern/history.html:191
-#: templates/themes/modern/pref.html:368
+#: templates/themes/modern/pref.html:367
 msgid "Clear all"
 msgstr "Очистити все"
 
@@ -1629,118 +1593,114 @@ msgstr "Очистити історію переглядів?"
 msgid "This removes all locally saved watch history and resume positions from this browser. This action cannot be undone."
 msgstr "Це видалить усю локально збережену історію переглядів і позиції відтворення з цього браузера. Цю дію неможливо скасувати."
 
-#: templates/themes/modern/pref.html:277
+#: templates/themes/modern/pref.html:276
 msgid "Watch History (Local)"
 msgstr "Історія переглядів (Локальна)"
 
-#: templates/themes/modern/pref.html:280
+#: templates/themes/modern/pref.html:279
 msgid "View history"
 msgstr "Переглянути історію"
 
-#: templates/themes/modern/pref.html:283
+#: templates/themes/modern/pref.html:282
 msgid "Stored only in your browser. Never sent to the server or saved in cookies."
 msgstr "Зберігається лише у вашому браузері. Ніколи не надсилається на сервер і не зберігається в cookie."
 
-#: templates/themes/modern/pref.html:289
+#: templates/themes/modern/pref.html:288
 msgid "Save watch history"
 msgstr "Зберігати історію переглядів"
 
-#: templates/themes/modern/pref.html:291
-msgid "Record watched videos and playback positions locally in IndexedDB"
-msgstr "Записувати переглянуті відео та позиції відтворення локально в IndexedDB"
-
-#: templates/themes/modern/pref.html:305
+#: templates/themes/modern/pref.html:304
 msgid "Automatic resume"
 msgstr "Автоматичне продовження"
 
-#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/pref.html:306
 msgid "Resume unfinished videos automatically where you left off (below 90%)"
 msgstr "Автоматично продовжувати незавершені відео з місця зупинки (менше 90%)"
 
-#: templates/themes/modern/pref.html:321
+#: templates/themes/modern/pref.html:320
 msgid "Auto-delete watch history"
 msgstr "Автовидалення історії переглядів"
 
-#: templates/themes/modern/pref.html:323
+#: templates/themes/modern/pref.html:322
 msgid "Automatically remove local entries older than the selected window"
 msgstr "Автоматично видаляти локальні записи, старіші за вибраний період"
 
 #: static/themes/modern/js/history_page.js:17
-#: templates/themes/modern/pref.html:345
+#: templates/themes/modern/pref.html:344
 msgid "Never"
 msgstr "Ніколи"
 
 #: static/themes/modern/js/history_page.js:8
-#: templates/themes/modern/pref.html:336
+#: templates/themes/modern/pref.html:335
 msgid "1 hour"
 msgstr "1 година"
 
 #: static/themes/modern/js/history_page.js:9
-#: templates/themes/modern/pref.html:337
+#: templates/themes/modern/pref.html:336
 msgid "6 hours"
 msgstr "6 годин"
 
 #: static/themes/modern/js/history_page.js:10
-#: templates/themes/modern/pref.html:338
+#: templates/themes/modern/pref.html:337
 msgid "12 hours"
 msgstr "12 годин"
 
 #: static/themes/modern/js/history_page.js:11
-#: templates/themes/modern/pref.html:339
+#: templates/themes/modern/pref.html:338
 msgid "24 hours"
 msgstr "24 години"
 
 #: static/themes/modern/js/history_page.js:12
-#: templates/themes/modern/pref.html:340
+#: templates/themes/modern/pref.html:339
 msgid "3 days"
 msgstr "3 дні"
 
 #: static/themes/modern/js/history_page.js:13
-#: templates/themes/modern/pref.html:341
+#: templates/themes/modern/pref.html:340
 msgid "7 days"
 msgstr "7 днів"
 
 #: static/themes/modern/js/history_page.js:14
-#: templates/themes/modern/pref.html:342
+#: templates/themes/modern/pref.html:341
 msgid "14 days"
 msgstr "14 днів"
 
 #: static/themes/modern/js/history_page.js:15
-#: templates/themes/modern/pref.html:343
+#: templates/themes/modern/pref.html:342
 msgid "30 days"
 msgstr "30 днів"
 
 #: static/themes/modern/js/history_page.js:16
-#: templates/themes/modern/pref.html:344
+#: templates/themes/modern/pref.html:343
 msgid "2 months"
 msgstr "2 місяці"
 
-#: templates/themes/modern/pref.html:359
+#: templates/themes/modern/pref.html:358
 msgid "Danmaku Filters"
 msgstr "Фільтри данмаку"
 
-#: templates/themes/modern/pref.html:362
+#: templates/themes/modern/pref.html:361
 msgid "Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive)."
 msgstr "Приховувати коментарі данмаку, що містять будь-яке з цих ключових слів, у відео та прямих трансляціях (без урахування регістру)."
 
-#: templates/themes/modern/pref.html:373
+#: templates/themes/modern/pref.html:372
 msgid "Add blocked keyword"
 msgstr "Додати заблоковане слово"
 
-#: templates/themes/modern/pref.html:378
+#: templates/themes/modern/pref.html:377
 msgid "Add blocked keyword..."
 msgstr "Додати заблоковане слово..."
 
-#: templates/themes/modern/pref.html:394
+#: templates/themes/modern/pref.html:393
 msgid "No blocked keywords yet."
 msgstr "Заблокованих ключових слів ще немає."
 
 #: templates/themes/modern/history.html:222
-#: templates/themes/modern/pref.html:422
+#: templates/themes/modern/pref.html:421
 msgid "Export JSON"
 msgstr "Експортувати JSON"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:307
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1835,35 +1795,31 @@ msgstr "Відповідних відео не знайдено"
 msgid "Try adjusting your search filter or turning off Unfinished only."
 msgstr "Спробуйте змінити пошуковий фільтр або вимкнути «Лише незавершені»."
 
-#: static/themes/modern/js/history_page.js:485
-msgid "Browser IndexedDB storage is unavailable (for example, in private browsing mode)."
-msgstr "Сховище IndexedDB браузера недоступне (наприклад, у приватному режимі перегляду)."
-
-#: static/themes/modern/js/history_page.js:589
+#: static/themes/modern/js/history_page.js:587
 msgid "Clear all locally saved watch history?"
 msgstr "Очистити всю локально збережену історію переглядів?"
 
-#: static/themes/modern/js/history_page.js:593
-#: static/themes/modern/js/history_page.js:604
+#: static/themes/modern/js/history_page.js:591
+#: static/themes/modern/js/history_page.js:602
 msgid "Watch history cleared."
 msgstr "Історію переглядів очищено."
 
-#: static/themes/modern/js/history_page.js:622
+#: static/themes/modern/js/history_page.js:620
 #, python-format
 msgid "Exported %(count)s watch history entries."
 msgstr "Експортовано %(count)s записів історії переглядів."
 
-#: static/themes/modern/js/history_page.js:641
+#: static/themes/modern/js/history_page.js:639
 #, python-format
 msgid "Import failed: %(reason)s"
 msgstr "Помилка імпорту: %(reason)s"
 
-#: static/themes/modern/js/history_page.js:645
+#: static/themes/modern/js/history_page.js:643
 #, python-format
 msgid "Imported %(count)s entries."
 msgstr "Імпортовано %(count)s записів."
 
-#: static/themes/modern/js/history_page.js:647
+#: static/themes/modern/js/history_page.js:645
 msgid "Import failed: could not read file."
 msgstr "Помилка імпорту: не вдалося прочитати файл."
 
@@ -1967,7 +1923,7 @@ msgstr "Введіть ключове слово для блокування."
 msgid "That keyword is already blocked."
 msgstr "Це ключове слово вже заблоковано."
 
-#: templates/themes/modern/bangumi_view.html:68
+#: templates/themes/modern/bangumi_view.html:67
 msgid "Torrents"
 msgstr "Торенти"
 
@@ -1995,11 +1951,11 @@ msgid ""
 msgstr "Натисніть «Підписатися» на сторінці каналу чи відео автора, щоб відстежувати його завантаження локально у браузері, або імпортуйте список підписок JSON."
 
 #: templates/themes/modern/history.html:263
-#: templates/themes/modern/pref.html:412
+#: templates/themes/modern/pref.html:411
 msgid "Import JSON"
 msgstr "Імпортувати JSON"
 
-#: templates/themes/modern/pref.html:404
+#: templates/themes/modern/pref.html:403
 msgid "Import or export your browser-local creator subscriptions as JSON."
 msgstr "Імпортуйте або експортуйте локальні підписки на авторів у форматі JSON."
 
@@ -2011,76 +1967,76 @@ msgstr "Запис призупинено"
 msgid "Remove"
 msgstr "Видалити"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:180
 msgid "Invalid JSON file."
 msgstr "Недійсний файл JSON."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:190
 msgid "No subscriptions found in JSON file."
 msgstr "У файлі JSON не знайдено підписок."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:215
 msgid "The selected file is empty."
 msgstr "Вибраний файл порожній."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:297
 msgid "Subscribed"
 msgstr "Підписано"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:353
 msgid "No subscriptions to export."
 msgstr "Немає підписок для експорту."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:361
 msgid "Exported JSON subscriptions."
 msgstr "Підписки JSON експортовано."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:377
 msgid "Import file is too large (max 5 MB)."
 msgstr "Файл імпорту завеликий (макс. 5 МБ)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:388
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "У файлі не знайдено дійсних підписок на авторів Bilibili."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:394
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "Імпортовано %(added)s нових авторів (усього %(total)s)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:403
 msgid "Failed to read import file."
 msgstr "Не вдалося прочитати файл імпорту."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:505
 msgid "1 creator"
 msgstr "1 автор"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:505
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s авторів"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:528
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 автора тимчасово обмежено Bilibili; показано кешовані відео (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:534
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s авторів тимчасово обмежено Bilibili; показано кешовані відео (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:595
 msgid "All creators"
 msgstr "Усі автори"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:646
+#: static/themes/modern/js/subscriptions.js:647
 msgid "Unsubscribe"
 msgstr "Відписатися"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:853
 msgid "No recent uploads available for the selected creator."
 msgstr "Для вибраного автора немає нещодавніх завантажень."
 
@@ -2137,6 +2093,7 @@ msgid "Browser storage is unavailable"
 msgstr "Сховище браузера недоступне"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "Завантажити ще"
 
@@ -2287,6 +2244,177 @@ msgstr "Переміщено вниз у черзі"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "Чергу очищено"
+
+#: python/miku/ui/i18n_strings.py:22
+msgid "Bilibili could not complete this request right now."
+msgstr "Bilibili зараз не зміг виконати цей запит."
+
+#: python/miku/ui/i18n_strings.py:23
+msgid "Bilibili took too long to respond."
+msgstr "Bilibili відповідав занадто довго."
+
+#: python/miku/ui/i18n_strings.py:24
+msgid "Connection problem"
+msgstr "Проблема зі з’єднанням"
+
+#: python/miku/ui/i18n_strings.py:25
+msgid "Content unavailable"
+msgstr "Вміст недоступний"
+
+#: python/miku/ui/i18n_strings.py:26
+msgid "Could not connect to Bilibili right now."
+msgstr "Зараз не вдалося підключитися до Bilibili."
+
+#: python/miku/ui/i18n_strings.py:27
+msgid "Could not export this article right now."
+msgstr "Зараз не вдалося експортувати цю статтю."
+
+#: python/miku/ui/i18n_strings.py:28
+msgid "Could not load article"
+msgstr "Не вдалося завантажити статтю"
+
+#: python/miku/ui/i18n_strings.py:29
+msgid "Could not load content"
+msgstr "Не вдалося завантажити вміст"
+
+#: python/miku/ui/i18n_strings.py:30
+msgid "Could not load creator feed"
+msgstr "Не вдалося завантажити стрічку автора"
+
+#: python/miku/ui/i18n_strings.py:31
+msgid "Could not load this article right now."
+msgstr "Зараз не вдалося завантажити цю статтю."
+
+#: python/miku/ui/i18n_strings.py:32
+msgid "Could not load this creator's uploads right now. Please try again later."
+msgstr "Зараз не вдалося завантажити відео цього автора. Спробуйте пізніше."
+
+#: python/miku/ui/i18n_strings.py:33
+msgid "Could not load this video right now."
+msgstr "Зараз не вдалося завантажити це відео."
+
+#: python/miku/ui/i18n_strings.py:34
+msgid "Creator not found"
+msgstr "Автора не знайдено"
+
+#: python/miku/ui/i18n_strings.py:35
+msgid "Export failed"
+msgstr "Помилка експорту"
+
+#: python/miku/ui/i18n_strings.py:43
+msgid "Invalid creator ID."
+msgstr "Недійсний ID автора."
+
+#: python/miku/ui/i18n_strings.py:46
+msgid ""
+"It may have been removed or the link may be incorrect. Please check the "
+"link and try again."
+msgstr "Можливо, її видалили або посилання неправильне. Перевірте посилання та спробуйте ще раз."
+
+#: python/miku/ui/i18n_strings.py:48
+msgid ""
+"It may have been removed, set to private, or restricted in your region. "
+"Please check the link or try again later."
+msgstr "Можливо, його видалили, зробили приватним або обмежили у вашому регіоні. Перевірте посилання або спробуйте пізніше."
+
+#: python/miku/ui/i18n_strings.py:59
+msgid "Please check the link and try again."
+msgstr "Перевірте посилання та спробуйте ще раз."
+
+#: python/miku/ui/i18n_strings.py:60
+msgid ""
+"Please check the link and try again. If the content was removed, it may "
+"no longer be accessible."
+msgstr "Перевірте посилання та спробуйте ще раз. Якщо вміст видалили, він може бути більше недоступним."
+
+#: python/miku/ui/i18n_strings.py:62
+msgid "Please check your connection or try again in a moment."
+msgstr "Перевірте підключення або спробуйте ще раз за мить."
+
+#: python/miku/ui/i18n_strings.py:67
+msgid "Please try again in a moment."
+msgstr "Спробуйте ще раз за мить."
+
+#: python/miku/ui/i18n_strings.py:68
+msgid "Please try refreshing the page or try again in a moment."
+msgstr "Спробуйте оновити сторінку або повторити спробу за мить."
+
+#: python/miku/ui/i18n_strings.py:69
+msgid "Please wait a moment and try again."
+msgstr "Зачекайте мить і спробуйте ще раз."
+
+#: python/miku/ui/i18n_strings.py:70
+msgid "Request timed out"
+msgstr "Час очікування запиту вичерпано"
+
+#: python/miku/ui/i18n_strings.py:76
+msgid "This article is unavailable or could not be displayed."
+msgstr "Ця стаття недоступна або її не вдалося відобразити."
+
+#: python/miku/ui/i18n_strings.py:77
+msgid "This article link is not valid."
+msgstr "Це посилання на статтю недійсне."
+
+#: python/miku/ui/i18n_strings.py:82
+msgid "This content is unavailable or could not be found."
+msgstr "Цей вміст недоступний або його не вдалося знайти."
+
+#: python/miku/ui/i18n_strings.py:84
+msgid "This video could not be found or is no longer available."
+msgstr "Це відео не знайдено або воно більше недоступне."
+
+#: python/miku/ui/i18n_strings.py:85
+msgid "Unsupported export format"
+msgstr "Непідтримуваний формат експорту"
+
+#: python/miku/ui/i18n_strings.py:87
+msgid "Video unavailable"
+msgstr "Відео недоступне"
+
+#: templates/themes/modern/pref.html:137
+msgid ""
+"Automatically convert Simplified Chinese text on pages to Traditional "
+"Chinese"
+msgstr "Автоматично перетворювати текст спрощеною китайською на сторінках у традиційну китайську"
+
+#: templates/themes/modern/pref.html:222
+msgid "Live stream playback mode"
+msgstr "Режим відтворення прямих трансляцій"
+
+#: templates/themes/modern/pref.html:223
+msgid ""
+"Choose between lower latency and broader browser compatibility for live "
+"streams (falls back automatically if unavailable)"
+msgstr "Виберіть між меншою затримкою та ширшою сумісністю з браузерами для прямих трансляцій (автоматично перемикається, якщо недоступно)"
+
+#: templates/themes/modern/pref.html:236
+msgid "Low latency (FLV)"
+msgstr "Низька затримка (FLV)"
+
+#: templates/themes/modern/pref.html:237
+msgid "High compatibility (HLS)"
+msgstr "Висока сумісність (HLS)"
+
+#: templates/themes/modern/pref.html:290
+msgid "Save watched videos and playback positions locally in your browser"
+msgstr "Зберігати переглянуті відео та позиції відтворення локально у вашому браузері"
+
+#: static/themes/modern/js/subscriptions.js:29
+#: templates/themes/modern/components/creator_profile.html:53
+#: templates/themes/modern/search_user.html:58
+#, python-format
+msgid "Creator ID: %(id)s"
+msgstr "ID автора: %(id)s"
+
+#: static/themes/modern/js/history_page.js:485
+msgid ""
+"Local browser storage is unavailable (for example, in private browsing "
+"mode)."
+msgstr "Локальне сховище браузера недоступне (наприклад, у приватному режимі)."
+
+#: python/miku/ui/i18n_strings.py:44
+msgid "Invalid format"
+msgstr "Недійсний формат"
 
 #~ msgid "No articles yet"
 #~ msgstr "Статей поки немає"
@@ -2440,3 +2568,42 @@ msgstr "Чергу очищено"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s дн. тому"
+
+#~ msgid "Article does not exist or parse error"
+#~ msgstr "Стаття не існує або помилка розбору"
+
+#~ msgid "Backend server sent an invalid response"
+#~ msgstr "Сервер надіслав недійсну відповідь"
+
+#~ msgid "Bilibili returned empty result (-404)"
+#~ msgstr "Bilibili повернув порожній результат (-404)"
+
+#~ msgid "Please try refreshing the page, or check the server network connection."
+#~ msgstr "Спробуйте оновити сторінку або перевірте мережеве з’єднання сервера."
+
+#~ msgid "The article you requested most likely does not exist. Please check your request."
+#~ msgstr "Запитаної статті, найімовірніше, не існує. Перевірте свій запит."
+
+#~ msgid "This video may have been deleted, is under review, or is region-restricted."
+#~ msgstr "Це відео могли видалити, воно на перевірці або обмежене за регіоном."
+
+#~ msgid "Convert content to Traditional Chinese with OpenCC"
+#~ msgstr "Перетворювати вміст на традиційну китайську за допомогою OpenCC"
+
+#~ msgid "Live player backend"
+#~ msgstr "Рушій live-плеєра"
+
+#~ msgid "Player engine used for live streams (falls back automatically if unavailable)"
+#~ msgstr "Рушій відтворення для прямих трансляцій (автоматично перемикається на резервний, якщо недоступний)"
+
+#~ msgid "Record watched videos and playback positions locally in IndexedDB"
+#~ msgstr "Записувати переглянуті відео та позиції відтворення локально в IndexedDB"
+
+#~ msgid "Browser IndexedDB storage is unavailable (for example, in private browsing mode)."
+#~ msgstr "Сховище IndexedDB браузера недоступне (наприклад, у приватному режимі перегляду)."
+
+#~ msgid "Please choose a different format and try again."
+#~ msgstr "Виберіть інший формат і спробуйте ще раз."
+
+#~ msgid "The requested export format is not supported."
+#~ msgstr "Запитаний формат експорту не підтримується."

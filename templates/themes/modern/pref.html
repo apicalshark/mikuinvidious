@@ -134,8 +134,7 @@
                     <div class="text-left pr-3">
                         <div id="label_opencc"
                              class="font-bold text-sm text-on-surface">{{ _("Traditional Chinese conversion") }}</div>
-                        <div id="desc_opencc"
-                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Convert content to Traditional Chinese with OpenCC") }}</div>
+                        <div id="desc_opencc" class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically convert Simplified Chinese text on pages to Traditional Chinese") }}</div>
                     </div>
                     <button type="button"
                             id="toggle_opencc"
@@ -220,8 +219,8 @@
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
                     <div class="text-left sm:pr-3">
                         <div id="label_live_backend"
-                             class="font-bold text-sm text-on-surface">{{ _("Live player backend") }}</div>
-                        <div id="desc_live_backend" class="text-xs text-on-surface-variant mt-0.5">{{ _("Player engine used for live streams (falls back automatically if unavailable)") }}</div>
+                             class="font-bold text-sm text-on-surface">{{ _("Live stream playback mode") }}</div>
+                        <div id="desc_live_backend" class="text-xs text-on-surface-variant mt-0.5">{{ _("Choose between lower latency and broader browser compatibility for live streams (falls back automatically if unavailable)") }}</div>
                     </div>
                     {{ m3_dropdown(id="live_backend_dropdown",
                         btn_id="select_live_backend_btn",
@@ -233,9 +232,9 @@
                         aria_describedby="desc_live_backend",
                         selected="auto",
                         options=[
-                            ("auto", _("Auto (default: %(backend)s)")|format(backend=default_live_backend)),
-                            ("mpegts", "mpegts.js (FLV)"),
-                            ("hls", "hls.js (HLS)")
+                            ("auto", _("Auto (default: %(backend)s)")|format(backend=_(default_live_backend))),
+                            ("mpegts", _("Low latency (FLV)")),
+                            ("hls", _("High compatibility (HLS)"))
                         ],
                         btn_cls="w-full sm:w-auto") }}
                 </div>
@@ -288,7 +287,7 @@
                         <div id="label_watch_history"
                              class="font-bold text-sm text-on-surface">{{ _("Save watch history") }}</div>
                         <div id="desc_watch_history"
-                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Record watched videos and playback positions locally in IndexedDB") }}</div>
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Save watched videos and playback positions locally in your browser") }}</div>
                     </div>
                     <button type="button"
                             id="toggle_watch_history"

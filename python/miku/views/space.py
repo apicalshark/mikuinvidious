@@ -359,26 +359,25 @@ async def _fetch_space_feed_data(mid: str):
 @app.route("/space/<mid>/json")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("space_json"))
 async def space_json_feed(mid):
+    from miku.ui.errors import json_error_response
+
     if not _is_valid_mid(mid):
-        return Response(
-            pydantic_core.to_json({"error": "Invalid user ID"}),
-            status=404,
-            content_type="application/json",
-        )
+        return json_error_response("space_invalid_user", http_status=404, log_context="Space")
     try:
         uinfo, uvids, cache_ttl, cache_hit, degraded, stale = await _fetch_space_feed_data(mid)
     except Exception as e:
-        print(f"[Space] Error fetching space data for {mid}: {e}")
-        return Response(
-            pydantic_core.to_json({"error": str(e)}),
-            status=502,
-            content_type="application/json",
+        return json_error_response(
+            "space_feed_unavailable",
+            http_status=502,
+            detail=e,
+            log_context=f"Space:{mid}",
         )
     if not isinstance(uinfo, dict) or not isinstance(uvids, dict):
-        return Response(
-            pydantic_core.to_json({"error": "Unexpected response format from Bilibili API"}),
-            status=502,
-            content_type="application/json",
+        return json_error_response(
+            "space_feed_unavailable",
+            http_status=502,
+            detail="Unexpected response format from Bilibili API",
+            log_context=f"Space:{mid}",
         )
 
     site_url = appconf["site"]["site_url"].rstrip("/")
@@ -995,15 +994,16 @@ async def _scrape_article_outcome(
 @app.route("/read/<cid>")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("article"))
 async def read_view(cid):
+    from miku.ui.errors import render_error_page
+
     is_opus = request.path.lower().startswith("/opus/")
     if is_opus:
         if not (cid.isascii() and cid.isdigit()):
-            return await render_template_with_theme(
-                "error.html",
-                status="Article not found",
-                desc="Invalid opus ID",
-                suggest="Please check the opus URL and try again.",
-            ), 404
+            return await render_error_page(
+                "article_invalid_link",
+                http_status=404,
+                render_fn=render_template_with_theme,
+            )
         cvid = cid
         url = f"https://www.bilibili.com/opus/{cvid}"
     else:
@@ -1015,12 +1015,11 @@ async def read_view(cid):
         else:
             cvid = ""
         if not (cvid.isascii() and cvid.isdigit()):
-            return await render_template_with_theme(
-                "error.html",
-                status="Article not found",
-                desc="Invalid article ID",
-                suggest="Please check the article URL and try again.",
-            ), 404
+            return await render_error_page(
+                "article_invalid_link",
+                http_status=404,
+                render_fn=render_template_with_theme,
+            )
         url = f"https://www.bilibili.com/read/cv{cvid}/"
     neg_key = f"{'opus' if is_opus else 'cv'}:{cvid}"
     want_format = (
@@ -1043,12 +1042,11 @@ async def read_view(cid):
             return redirect(url_for("opus_view", cid=mapped_opus))
 
     if want_format is None and _article_neg_cache.get(neg_key) is not None:
-        return await render_template_with_theme(
-            "error.html",
-            status="Article not found",
-            desc="Backend server sent an invalid response",
-            suggest="The article you requested most likely does not exist. Please check your request.",
-        ), 404
+        return await render_error_page(
+            "article_unavailable",
+            http_status=404,
+            render_fn=render_template_with_theme,
+        )
 
     outcome = await _read_cached_article(cache_key, cache_ttl, resolved_opus_id) if use_cache else None
     if outcome is None:
@@ -1091,19 +1089,17 @@ async def read_view(cid):
         try:
             exported = await article_to_any(outcome["export_text"], want_format)
         except ValueError:
-            return await render_template_with_theme(
-                "error.html",
-                status="Invalid format",
-                desc="Unsupported export format",
-                suggest=None,
-            ), 400
+            return await render_error_page(
+                "article_export_invalid_format",
+                http_status=400,
+                render_fn=render_template_with_theme,
+            )
         if not exported:
-            return await render_template_with_theme(
-                "error.html",
-                status="Server error",
-                desc="Failed to export article",
-                suggest=None,
-            ), 502
+            return await render_error_page(
+                "article_export_failed",
+                http_status=502,
+                render_fn=render_template_with_theme,
+            )
         content_type, ext, _is_binary = get_pandoc_format_meta(want_format)
         response = Response(exported, content_type=content_type)
         response.headers["Content-Disposition"] = f'attachment; filename="article-{cvid}.{ext}"'
@@ -1112,20 +1108,16 @@ async def read_view(cid):
     if "error_status" in outcome:
         err_status = outcome["error_status"]
         if outcome.get("parse_error"):
-            return await render_template_with_theme(
-                "error.html",
-                status="Article not found",
-                desc="Article does not exist or parse error",
-                suggest="The article you requested most likely does not exist. Please check your request.",
-            ), 404
-        return await render_template_with_theme(
-            "error.html",
-            status="Article not found" if err_status == 404 else "Server error",
-            desc="Backend server sent an invalid response",
-            suggest="The article you requested most likely does not exist. Please check your request."
-            if err_status == 404
-            else None,
-        ), err_status
+            return await render_error_page(
+                "article_unavailable",
+                http_status=404,
+                render_fn=render_template_with_theme,
+            )
+        return await render_error_page(
+            "article_unavailable" if err_status == 404 else "article_load_failed",
+            http_status=err_status,
+            render_fn=render_template_with_theme,
+        )
 
     arinfo_out = dict(outcome["arinfo"])
     article_html = outcome["content"]

@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:16+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: de\n"
@@ -14,158 +14,134 @@ msgstr ""
 "Generated-By: Babel 2.19.0\n"
 
 #: python/miku/ui/i18n_strings.py:18
-msgid "Article does not exist or parse error"
-msgstr "Artikel existiert nicht oder Parserfehler"
-
-#: python/miku/ui/i18n_strings.py:19
 msgid "Article not found"
 msgstr "Artikel nicht gefunden"
 
-#: python/miku/ui/i18n_strings.py:20
+#: python/miku/ui/i18n_strings.py:19
 msgid "Audio mode load failed"
 msgstr "Audiomodus konnte nicht geladen werden"
 
-#: python/miku/ui/i18n_strings.py:21
-msgid "Backend server sent an invalid response"
-msgstr "Backend-Server hat eine ungültige Antwort gesendet"
-
-#: python/miku/ui/i18n_strings.py:22
+#: python/miku/ui/i18n_strings.py:20
 msgid "Bad request"
 msgstr "Ungültige Anfrage"
 
-#: python/miku/ui/i18n_strings.py:23
+#: python/miku/ui/i18n_strings.py:21
 msgid "Bangumi load failed"
 msgstr "Bangumi konnte nicht geladen werden"
 
-#: python/miku/ui/i18n_strings.py:24
-msgid "Bilibili returned empty result (-404)"
-msgstr "Bilibili hat ein leeres Ergebnis zurückgegeben (-404)"
-
-#: python/miku/ui/i18n_strings.py:25
+#: python/miku/ui/i18n_strings.py:36
 msgid "Failed to fetch the live list. Please try again later."
 msgstr "Livliste konnte nicht abgerufen werden. Bitte versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:26
+#: python/miku/ui/i18n_strings.py:37
 msgid "Failed to fetch this user's profile. Please try again later."
 msgstr "Profil dieses Benutzers konnte nicht abgerufen werden. Bitte versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:27
+#: python/miku/ui/i18n_strings.py:38
 msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr "Bangumi-Info konnte nicht geladen werden. Bitte prüfe dein Netzwerk oder versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:28
+#: python/miku/ui/i18n_strings.py:39
 msgid "Failed to load the live room. Please check your network or try again later."
 msgstr "Liveraum konnte nicht geladen werden. Bitte prüfe dein Netzwerk oder versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:29
+#: python/miku/ui/i18n_strings.py:40
 msgid "Failed to resolve the redirect target."
 msgstr "Weiterleitungsziel konnte nicht aufgelöst werden."
 
-#: python/miku/ui/i18n_strings.py:30
+#: python/miku/ui/i18n_strings.py:41
 msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
 msgstr "Kurzlink konnte nicht aufgelöst werden. Bitte prüfe deine Netzwerkverbindung oder Proxy-Einstellungen."
 
-#: python/miku/ui/i18n_strings.py:31
+#: python/miku/ui/i18n_strings.py:42
 msgid "Internal server error. Please try again later or contact the administrator."
 msgstr "Interner Serverfehler. Bitte versuche es später erneut oder wende dich an den Administrator."
 
-#: python/miku/ui/i18n_strings.py:32
+#: python/miku/ui/i18n_strings.py:45
 msgid "Invalid request parameters. Please check and try again."
 msgstr "Ungültige Anfrageparameter. Bitte prüfe sie und versuche es erneut."
 
-#: python/miku/ui/i18n_strings.py:33
+#: python/miku/ui/i18n_strings.py:51
 msgid "Live list load failed"
 msgstr "Livliste konnte nicht geladen werden"
 
-#: python/miku/ui/i18n_strings.py:34
+#: python/miku/ui/i18n_strings.py:52
 msgid "Live load failed"
 msgstr "Live konnte nicht geladen werden"
 
-#: python/miku/ui/i18n_strings.py:35
+#: python/miku/ui/i18n_strings.py:53
 msgid "Network error"
 msgstr "Netzwerkfehler"
 
-#: python/miku/ui/i18n_strings.py:36
+#: python/miku/ui/i18n_strings.py:54
 msgid "No search keyword provided."
 msgstr "Kein Suchbegriff angegeben."
 
-#: python/miku/ui/i18n_strings.py:37
+#: python/miku/ui/i18n_strings.py:55
 msgid "No songs found"
 msgstr "Keine Lieder gefunden"
 
-#: python/miku/ui/i18n_strings.py:38
+#: python/miku/ui/i18n_strings.py:56
 msgid "Page not found (404)"
 msgstr "Seite nicht gefunden (404)"
 
-#: python/miku/ui/i18n_strings.py:39
+#: python/miku/ui/i18n_strings.py:57
 msgid "Parse error"
 msgstr "Parserfehler"
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:58
 msgid "Playlist empty"
 msgstr "Wiedergabeliste leer"
 
-#: python/miku/ui/i18n_strings.py:41
+#: python/miku/ui/i18n_strings.py:61
 msgid "Please check the URL."
 msgstr "Bitte prüfe die URL."
 
-#: python/miku/ui/i18n_strings.py:42
+#: python/miku/ui/i18n_strings.py:63
 msgid "Please check your network connection or proxy settings."
 msgstr "Bitte prüfe deine Netzwerkverbindung oder Proxy-Einstellungen."
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:64
 msgid "Please check your network or try again later."
 msgstr "Bitte prüfe dein Netzwerk oder versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:44
+#: python/miku/ui/i18n_strings.py:65
 msgid "Please check your request and try again."
 msgstr "Bitte prüfe deine Anfrage und versuche es erneut."
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:66
 msgid "Please enter a search keyword and try again."
 msgstr "Bitte gib einen Suchbegriff ein und versuche es erneut."
 
-#: python/miku/ui/i18n_strings.py:46
-msgid "Please try refreshing the page, or check the server network connection."
-msgstr "Bitte aktualisiere die Seite oder prüfe die Netzwerkverbindung des Servers."
-
-#: python/miku/ui/i18n_strings.py:47
+#: python/miku/ui/i18n_strings.py:71
 msgid "Search failed"
 msgstr "Suche fehlgeschlagen"
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:72
 msgid "Server error"
 msgstr "Serverfehler"
 
-#: python/miku/ui/i18n_strings.py:49
+#: python/miku/ui/i18n_strings.py:73
 msgid "Space load failed"
 msgstr "Space konnte nicht geladen werden"
 
-#: python/miku/ui/i18n_strings.py:50
-msgid "The article you requested most likely does not exist. Please check your request."
-msgstr "Der angeforderte Artikel existiert höchstwahrscheinlich nicht. Bitte prüfe deine Anfrage."
-
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:74
 msgid "The requested page does not exist."
 msgstr "Die angeforderte Seite existiert nicht."
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:75
 msgid "The requested resource does not exist."
 msgstr "Die angeforderte Ressource existiert nicht."
 
-#: python/miku/ui/i18n_strings.py:54
+#: python/miku/ui/i18n_strings.py:79
 msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
 msgstr "Dieser Inhalt ist in deiner Region meist nicht verfügbar oder wurde von Bilibili entfernt. Bitte versuche es später erneut."
 
-#: python/miku/ui/i18n_strings.py:57
+#: python/miku/ui/i18n_strings.py:83
 msgid "This content may be region-restricted or removed."
 msgstr "Dieser Inhalt ist möglicherweise regional gesperrt oder entfernt."
 
-#: python/miku/ui/i18n_strings.py:58
-msgid "This video may have been deleted, is under review, or is region-restricted."
-msgstr "Dieses Video wurde möglicherweise gelöscht, wird geprüft oder ist regional gesperrt."
-
-#: python/miku/ui/i18n_strings.py:59
+#: python/miku/ui/i18n_strings.py:86
 msgid "Video load failed"
 msgstr "Video konnte nicht geladen werden"
 
@@ -301,11 +277,11 @@ msgid "Episode list"
 msgstr "Episodenliste"
 
 #: templates/themes/modern/bangumi_view.html:58
-#: templates/themes/modern/bangumi_view.html:68
+#: templates/themes/modern/bangumi_view.html:67
 msgid "Episode "
 msgstr "Episode "
 
-#: templates/themes/modern/bangumi_view.html:96
+#: templates/themes/modern/bangumi_view.html:95
 msgid "Searching Nyaa..."
 msgstr "Suche auf Nyaa …"
 
@@ -457,7 +433,7 @@ msgid ""
 "consider reporting it via the source code link below."
 msgstr "Prüfe deine Anfrage. Wenn du meinst, dass es ein Websiteproblem ist, wende dich an den Administrator. Wenn du der Administrator bist, melde es über den Quellcode-Link unten."
 
-#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:432
+#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:431
 msgid "Back to home"
 msgstr "Zurück zur Startseite"
 
@@ -517,7 +493,7 @@ msgstr "Auf Bilibili ansehen"
 msgid "Audio mode"
 msgstr "Audiomodus"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:771
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -549,38 +525,34 @@ msgstr "Lizenz"
 msgid "Traditional Chinese conversion"
 msgstr "Umwandlung in traditionelles Chinesisch"
 
-#: templates/themes/modern/pref.html:138
-msgid "Convert content to Traditional Chinese with OpenCC"
-msgstr "Inhalte mit OpenCC in traditionelles Chinesisch umwandeln"
-
-#: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:146
-#: templates/themes/modern/pref.html:162 templates/themes/modern/pref.html:177
-#: templates/themes/modern/pref.html:192 templates/themes/modern/pref.html:299
-#: templates/themes/modern/pref.html:315
+#: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:145
+#: templates/themes/modern/pref.html:161 templates/themes/modern/pref.html:176
+#: templates/themes/modern/pref.html:191 templates/themes/modern/pref.html:298
+#: templates/themes/modern/pref.html:314
 msgid "Loading..."
 msgstr "Wird geladen …"
 
-#: templates/themes/modern/pref.html:152
+#: templates/themes/modern/pref.html:151
 msgid "Auto-convert search to Simplified Chinese"
 msgstr "Suche automatisch in vereinfachtes Chinesisch umwandeln"
 
-#: templates/themes/modern/pref.html:154
+#: templates/themes/modern/pref.html:153
 msgid "Automatically convert keywords to Simplified Chinese when searching"
 msgstr "Suchbegriffe bei der Suche automatisch in vereinfachtes Chinesisch umwandeln"
 
-#: templates/themes/modern/pref.html:168
+#: templates/themes/modern/pref.html:167
 msgid "Pin best audio quality"
 msgstr "Beste Audioqualität anpinnen"
 
-#: templates/themes/modern/pref.html:169
+#: templates/themes/modern/pref.html:168
 msgid "Always play the highest available audio track instead of following video quality"
 msgstr "Immer die beste verfügbare Audiospur wiedergeben, statt der Videoqualität zu folgen"
 
-#: templates/themes/modern/pref.html:183
+#: templates/themes/modern/pref.html:182
 msgid "Lock video resolution"
 msgstr "Videoauflösung sperren"
 
-#: templates/themes/modern/pref.html:184
+#: templates/themes/modern/pref.html:183
 msgid "Always play the highest available video track instead of auto-switching quality"
 msgstr "Immer die höchste verfügbare Videospur abspielen statt automatischer Qualitätsanpassung"
 
@@ -1172,27 +1144,19 @@ msgstr "Video wird neu gemuxt, bitte warten …"
 msgid "Codec"
 msgstr "Codec"
 
-#: templates/themes/modern/pref.html:198
+#: templates/themes/modern/pref.html:197
 msgid "Preferred video codec"
 msgstr "Bevorzugter Videocodec"
 
-#: templates/themes/modern/pref.html:200
+#: templates/themes/modern/pref.html:199
 msgid "Preferred codec for playback and downloads (falls back automatically if unavailable)"
 msgstr "Bevorzugter Codec für Wiedergabe und Downloads (weicht automatisch aus, falls nicht verfügbar)"
 
-#: templates/themes/modern/pref.html:212
+#: templates/themes/modern/pref.html:211
 msgid "Auto (AV1 → HEVC → AVC)"
 msgstr "Automatisch (AV1 → HEVC → AVC)"
 
-#: templates/themes/modern/pref.html:223
-msgid "Live player backend"
-msgstr "Live-Player-Backend"
-
-#: templates/themes/modern/pref.html:224
-msgid "Player engine used for live streams (falls back automatically if unavailable)"
-msgstr "Wiedergabe-Engine für Livestreams (weicht automatisch aus, falls nicht verfügbar)"
-
-#: templates/themes/modern/pref.html:236
+#: templates/themes/modern/pref.html:235
 #, python-format
 msgid "Auto (default: %(backend)s)"
 msgstr "Automatisch (Standard: %(backend)s)"
@@ -1208,15 +1172,15 @@ msgstr "Videotitel als Dateinamen verwenden"
 msgid "Retry"
 msgstr "Erneut versuchen"
 
-#: templates/themes/modern/pref.html:251
+#: templates/themes/modern/pref.html:250
 msgid "Bilibili content translation"
 msgstr "Bilibili-Inhaltsübersetzung"
 
-#: templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:243
 msgid "Off (Original)"
 msgstr "Aus (Original)"
 
-#: templates/themes/modern/pref.html:253
+#: templates/themes/modern/pref.html:252
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "Übersetzte Titel und Beschreibungen von Bilibili anfordern"
 
@@ -1464,7 +1428,7 @@ msgid "Add keyword..."
 msgstr "Schlüsselwort hinzufügen..."
 
 #: static/themes/modern/js/player_ui.js:3145
-#: templates/themes/modern/pref.html:382
+#: templates/themes/modern/pref.html:381
 msgid "Add"
 msgstr "Hinzufügen"
 
@@ -1542,7 +1506,7 @@ msgstr "Danmaku"
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:57
-#: templates/themes/modern/pref.html:401
+#: templates/themes/modern/pref.html:400
 msgid "Subscriptions"
 msgstr "Abonnements"
 
@@ -1577,7 +1541,7 @@ msgstr "Importieren"
 
 #: templates/themes/modern/history.html:89
 #: templates/themes/modern/history.html:191
-#: templates/themes/modern/pref.html:368
+#: templates/themes/modern/pref.html:367
 msgid "Clear all"
 msgstr "Alle löschen"
 
@@ -1628,118 +1592,114 @@ msgstr "Wiedergabeverlauf löschen?"
 msgid "This removes all locally saved watch history and resume positions from this browser. This action cannot be undone."
 msgstr "Dadurch werden der gesamte lokal gespeicherte Wiedergabeverlauf und alle Fortsetzungspositionen aus diesem Browser entfernt. Diese Aktion kann nicht rückgängig gemacht werden."
 
-#: templates/themes/modern/pref.html:277
+#: templates/themes/modern/pref.html:276
 msgid "Watch History (Local)"
 msgstr "Wiedergabeverlauf (Lokal)"
 
-#: templates/themes/modern/pref.html:280
+#: templates/themes/modern/pref.html:279
 msgid "View history"
 msgstr "Verlauf anzeigen"
 
-#: templates/themes/modern/pref.html:283
+#: templates/themes/modern/pref.html:282
 msgid "Stored only in your browser. Never sent to the server or saved in cookies."
 msgstr "Wird nur in deinem Browser gespeichert. Niemals an den Server gesendet oder in Cookies gespeichert."
 
-#: templates/themes/modern/pref.html:289
+#: templates/themes/modern/pref.html:288
 msgid "Save watch history"
 msgstr "Wiedergabeverlauf speichern"
 
-#: templates/themes/modern/pref.html:291
-msgid "Record watched videos and playback positions locally in IndexedDB"
-msgstr "Angesehene Videos und Wiedergabepositionen lokal in IndexedDB speichern"
-
-#: templates/themes/modern/pref.html:305
+#: templates/themes/modern/pref.html:304
 msgid "Automatic resume"
 msgstr "Automatisches Fortsetzen"
 
-#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/pref.html:306
 msgid "Resume unfinished videos automatically where you left off (below 90%)"
 msgstr "Nicht beendete Videos automatisch an der letzten Stelle fortsetzen (unter 90 %)"
 
-#: templates/themes/modern/pref.html:321
+#: templates/themes/modern/pref.html:320
 msgid "Auto-delete watch history"
 msgstr "Wiedergabeverlauf automatisch löschen"
 
-#: templates/themes/modern/pref.html:323
+#: templates/themes/modern/pref.html:322
 msgid "Automatically remove local entries older than the selected window"
 msgstr "Lokale Einträge automatisch entfernen, die älter als der gewählte Zeitraum sind"
 
 #: static/themes/modern/js/history_page.js:17
-#: templates/themes/modern/pref.html:345
+#: templates/themes/modern/pref.html:344
 msgid "Never"
 msgstr "Nie"
 
 #: static/themes/modern/js/history_page.js:8
-#: templates/themes/modern/pref.html:336
+#: templates/themes/modern/pref.html:335
 msgid "1 hour"
 msgstr "1 Stunde"
 
 #: static/themes/modern/js/history_page.js:9
-#: templates/themes/modern/pref.html:337
+#: templates/themes/modern/pref.html:336
 msgid "6 hours"
 msgstr "6 Stunden"
 
 #: static/themes/modern/js/history_page.js:10
-#: templates/themes/modern/pref.html:338
+#: templates/themes/modern/pref.html:337
 msgid "12 hours"
 msgstr "12 Stunden"
 
 #: static/themes/modern/js/history_page.js:11
-#: templates/themes/modern/pref.html:339
+#: templates/themes/modern/pref.html:338
 msgid "24 hours"
 msgstr "24 Stunden"
 
 #: static/themes/modern/js/history_page.js:12
-#: templates/themes/modern/pref.html:340
+#: templates/themes/modern/pref.html:339
 msgid "3 days"
 msgstr "3 Tage"
 
 #: static/themes/modern/js/history_page.js:13
-#: templates/themes/modern/pref.html:341
+#: templates/themes/modern/pref.html:340
 msgid "7 days"
 msgstr "7 Tage"
 
 #: static/themes/modern/js/history_page.js:14
-#: templates/themes/modern/pref.html:342
+#: templates/themes/modern/pref.html:341
 msgid "14 days"
 msgstr "14 Tage"
 
 #: static/themes/modern/js/history_page.js:15
-#: templates/themes/modern/pref.html:343
+#: templates/themes/modern/pref.html:342
 msgid "30 days"
 msgstr "30 Tage"
 
 #: static/themes/modern/js/history_page.js:16
-#: templates/themes/modern/pref.html:344
+#: templates/themes/modern/pref.html:343
 msgid "2 months"
 msgstr "2 Monate"
 
-#: templates/themes/modern/pref.html:359
+#: templates/themes/modern/pref.html:358
 msgid "Danmaku Filters"
 msgstr "Danmaku-Filter"
 
-#: templates/themes/modern/pref.html:362
+#: templates/themes/modern/pref.html:361
 msgid "Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive)."
 msgstr "Danmaku-Kommentare mit einem dieser Schlüsselwörter in Videos und Livestreams ausblenden (Groß-/Kleinschreibung wird ignoriert)."
 
-#: templates/themes/modern/pref.html:373
+#: templates/themes/modern/pref.html:372
 msgid "Add blocked keyword"
 msgstr "Gesperrtes Schlüsselwort hinzufügen"
 
-#: templates/themes/modern/pref.html:378
+#: templates/themes/modern/pref.html:377
 msgid "Add blocked keyword..."
 msgstr "Gesperrtes Schlüsselwort hinzufügen..."
 
-#: templates/themes/modern/pref.html:394
+#: templates/themes/modern/pref.html:393
 msgid "No blocked keywords yet."
 msgstr "Noch keine gesperrten Schlüsselwörter."
 
 #: templates/themes/modern/history.html:222
-#: templates/themes/modern/pref.html:422
+#: templates/themes/modern/pref.html:421
 msgid "Export JSON"
 msgstr "JSON exportieren"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:307
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1834,35 +1794,31 @@ msgstr "Keine passenden Videos"
 msgid "Try adjusting your search filter or turning off Unfinished only."
 msgstr "Versuche, den Suchfilter anzupassen oder „Nur nicht beendet“ zu deaktivieren."
 
-#: static/themes/modern/js/history_page.js:485
-msgid "Browser IndexedDB storage is unavailable (for example, in private browsing mode)."
-msgstr "Der IndexedDB-Speicher des Browsers ist nicht verfügbar (z. B. im privaten Modus)."
-
-#: static/themes/modern/js/history_page.js:589
+#: static/themes/modern/js/history_page.js:587
 msgid "Clear all locally saved watch history?"
 msgstr "Gesamten lokal gespeicherten Wiedergabeverlauf löschen?"
 
-#: static/themes/modern/js/history_page.js:593
-#: static/themes/modern/js/history_page.js:604
+#: static/themes/modern/js/history_page.js:591
+#: static/themes/modern/js/history_page.js:602
 msgid "Watch history cleared."
 msgstr "Wiedergabeverlauf gelöscht."
 
-#: static/themes/modern/js/history_page.js:622
+#: static/themes/modern/js/history_page.js:620
 #, python-format
 msgid "Exported %(count)s watch history entries."
 msgstr "%(count)s Verlaufseinträge exportiert."
 
-#: static/themes/modern/js/history_page.js:641
+#: static/themes/modern/js/history_page.js:639
 #, python-format
 msgid "Import failed: %(reason)s"
 msgstr "Import fehlgeschlagen: %(reason)s"
 
-#: static/themes/modern/js/history_page.js:645
+#: static/themes/modern/js/history_page.js:643
 #, python-format
 msgid "Imported %(count)s entries."
 msgstr "%(count)s Einträge importiert."
 
-#: static/themes/modern/js/history_page.js:647
+#: static/themes/modern/js/history_page.js:645
 msgid "Import failed: could not read file."
 msgstr "Import fehlgeschlagen: Datei konnte nicht gelesen werden."
 
@@ -1966,7 +1922,7 @@ msgstr "Gib ein Schlüsselwort zum Sperren ein."
 msgid "That keyword is already blocked."
 msgstr "Dieses Schlüsselwort ist bereits gesperrt."
 
-#: templates/themes/modern/bangumi_view.html:68
+#: templates/themes/modern/bangumi_view.html:67
 msgid "Torrents"
 msgstr "Torrents"
 
@@ -1994,11 +1950,11 @@ msgid ""
 msgstr "Klicke auf einer Kanal- oder Videoseite auf „Abonnieren“, um Uploads lokal im Browser zu verfolgen, oder importiere eine JSON-Abonnementliste."
 
 #: templates/themes/modern/history.html:263
-#: templates/themes/modern/pref.html:412
+#: templates/themes/modern/pref.html:411
 msgid "Import JSON"
 msgstr "JSON importieren"
 
-#: templates/themes/modern/pref.html:404
+#: templates/themes/modern/pref.html:403
 msgid "Import or export your browser-local creator subscriptions as JSON."
 msgstr "Importiere oder exportiere deine lokal im Browser gespeicherten Creator-Abonnements als JSON."
 
@@ -2010,76 +1966,76 @@ msgstr "Aufzeichnung pausiert"
 msgid "Remove"
 msgstr "Entfernen"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:180
 msgid "Invalid JSON file."
 msgstr "Ungültige JSON-Datei."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:190
 msgid "No subscriptions found in JSON file."
 msgstr "Keine Abonnements in der JSON-Datei gefunden."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:215
 msgid "The selected file is empty."
 msgstr "Die ausgewählte Datei ist leer."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:297
 msgid "Subscribed"
 msgstr "Abonniert"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:353
 msgid "No subscriptions to export."
 msgstr "Keine Abonnements zum Exportieren vorhanden."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:361
 msgid "Exported JSON subscriptions."
 msgstr "JSON-Abonnements exportiert."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:377
 msgid "Import file is too large (max 5 MB)."
 msgstr "Die Importdatei ist zu groß (max. 5 MB)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:388
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "Keine gültigen Bilibili-Creator-Abonnements in der Datei gefunden."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:394
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "%(added)s neue Creator importiert (%(total)s insgesamt)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:403
 msgid "Failed to read import file."
 msgstr "Importdatei konnte nicht gelesen werden."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:505
 msgid "1 creator"
 msgstr "1 Creator"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:505
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s Creator"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:528
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:534
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:595
 msgid "All creators"
 msgstr "Alle Creator"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:646
+#: static/themes/modern/js/subscriptions.js:647
 msgid "Unsubscribe"
 msgstr "Abo beenden"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:853
 msgid "No recent uploads available for the selected creator."
 msgstr "Keine aktuellen Uploads für den ausgewählten Creator verfügbar."
 
@@ -2136,6 +2092,7 @@ msgid "Browser storage is unavailable"
 msgstr "Browser-Speicher ist nicht verfügbar"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "Mehr laden"
 
@@ -2286,6 +2243,177 @@ msgstr "In der Warteschlange nach unten verschoben"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "Warteschlange geleert"
+
+#: python/miku/ui/i18n_strings.py:22
+msgid "Bilibili could not complete this request right now."
+msgstr "Bilibili konnte diese Anfrage derzeit nicht abschließen."
+
+#: python/miku/ui/i18n_strings.py:23
+msgid "Bilibili took too long to respond."
+msgstr "Bilibili hat zu lange für eine Antwort gebraucht."
+
+#: python/miku/ui/i18n_strings.py:24
+msgid "Connection problem"
+msgstr "Verbindungsproblem"
+
+#: python/miku/ui/i18n_strings.py:25
+msgid "Content unavailable"
+msgstr "Inhalt nicht verfügbar"
+
+#: python/miku/ui/i18n_strings.py:26
+msgid "Could not connect to Bilibili right now."
+msgstr "Verbindung zu Bilibili derzeit nicht möglich."
+
+#: python/miku/ui/i18n_strings.py:27
+msgid "Could not export this article right now."
+msgstr "Dieser Artikel konnte derzeit nicht exportiert werden."
+
+#: python/miku/ui/i18n_strings.py:28
+msgid "Could not load article"
+msgstr "Artikel konnte nicht geladen werden"
+
+#: python/miku/ui/i18n_strings.py:29
+msgid "Could not load content"
+msgstr "Inhalt konnte nicht geladen werden"
+
+#: python/miku/ui/i18n_strings.py:30
+msgid "Could not load creator feed"
+msgstr "Creator-Feed konnte nicht geladen werden"
+
+#: python/miku/ui/i18n_strings.py:31
+msgid "Could not load this article right now."
+msgstr "Dieser Artikel konnte derzeit nicht geladen werden."
+
+#: python/miku/ui/i18n_strings.py:32
+msgid "Could not load this creator's uploads right now. Please try again later."
+msgstr "Die Uploads dieses Creators konnten derzeit nicht geladen werden. Bitte versuche es später erneut."
+
+#: python/miku/ui/i18n_strings.py:33
+msgid "Could not load this video right now."
+msgstr "Dieses Video konnte derzeit nicht geladen werden."
+
+#: python/miku/ui/i18n_strings.py:34
+msgid "Creator not found"
+msgstr "Creator nicht gefunden"
+
+#: python/miku/ui/i18n_strings.py:35
+msgid "Export failed"
+msgstr "Export fehlgeschlagen"
+
+#: python/miku/ui/i18n_strings.py:43
+msgid "Invalid creator ID."
+msgstr "Ungültige Creator-ID."
+
+#: python/miku/ui/i18n_strings.py:46
+msgid ""
+"It may have been removed or the link may be incorrect. Please check the "
+"link and try again."
+msgstr "Möglicherweise wurde er entfernt oder der Link ist falsch. Bitte überprüfe den Link und versuche es erneut."
+
+#: python/miku/ui/i18n_strings.py:48
+msgid ""
+"It may have been removed, set to private, or restricted in your region. "
+"Please check the link or try again later."
+msgstr "Es wurde möglicherweise entfernt, auf privat gestellt oder ist in deiner Region eingeschränkt. Bitte überprüfe den Link oder versuche es später erneut."
+
+#: python/miku/ui/i18n_strings.py:59
+msgid "Please check the link and try again."
+msgstr "Bitte überprüfe den Link und versuche es erneut."
+
+#: python/miku/ui/i18n_strings.py:60
+msgid ""
+"Please check the link and try again. If the content was removed, it may "
+"no longer be accessible."
+msgstr "Bitte überprüfe den Link und versuche es erneut. Falls der Inhalt entfernt wurde, ist er möglicherweise nicht mehr zugänglich."
+
+#: python/miku/ui/i18n_strings.py:62
+msgid "Please check your connection or try again in a moment."
+msgstr "Bitte überprüfe deine Verbindung oder versuche es gleich noch einmal."
+
+#: python/miku/ui/i18n_strings.py:67
+msgid "Please try again in a moment."
+msgstr "Bitte versuche es gleich noch einmal."
+
+#: python/miku/ui/i18n_strings.py:68
+msgid "Please try refreshing the page or try again in a moment."
+msgstr "Bitte lade die Seite neu oder versuche es gleich noch einmal."
+
+#: python/miku/ui/i18n_strings.py:69
+msgid "Please wait a moment and try again."
+msgstr "Bitte warte einen Moment und versuche es erneut."
+
+#: python/miku/ui/i18n_strings.py:70
+msgid "Request timed out"
+msgstr "Zeitüberschreitung der Anfrage"
+
+#: python/miku/ui/i18n_strings.py:76
+msgid "This article is unavailable or could not be displayed."
+msgstr "Dieser Artikel ist nicht verfügbar oder konnte nicht angezeigt werden."
+
+#: python/miku/ui/i18n_strings.py:77
+msgid "This article link is not valid."
+msgstr "Dieser Artikellink ist nicht gültig."
+
+#: python/miku/ui/i18n_strings.py:82
+msgid "This content is unavailable or could not be found."
+msgstr "Dieser Inhalt ist nicht verfügbar oder konnte nicht gefunden werden."
+
+#: python/miku/ui/i18n_strings.py:84
+msgid "This video could not be found or is no longer available."
+msgstr "Dieses Video konnte nicht gefunden werden oder ist nicht mehr verfügbar."
+
+#: python/miku/ui/i18n_strings.py:85
+msgid "Unsupported export format"
+msgstr "Nicht unterstütztes Exportformat"
+
+#: python/miku/ui/i18n_strings.py:87
+msgid "Video unavailable"
+msgstr "Video nicht verfügbar"
+
+#: templates/themes/modern/pref.html:137
+msgid ""
+"Automatically convert Simplified Chinese text on pages to Traditional "
+"Chinese"
+msgstr "Text in vereinfachtem Chinesisch auf Seiten automatisch in traditionelles Chinesisch umwandeln"
+
+#: templates/themes/modern/pref.html:222
+msgid "Live stream playback mode"
+msgstr "Wiedergabemodus für Livestreams"
+
+#: templates/themes/modern/pref.html:223
+msgid ""
+"Choose between lower latency and broader browser compatibility for live "
+"streams (falls back automatically if unavailable)"
+msgstr "Wähle für Livestreams zwischen geringerer Latenz und breiterer Browser-Kompatibilität (wechselt bei Nichtverfügbarkeit automatisch)"
+
+#: templates/themes/modern/pref.html:236
+msgid "Low latency (FLV)"
+msgstr "Geringe Latenz (FLV)"
+
+#: templates/themes/modern/pref.html:237
+msgid "High compatibility (HLS)"
+msgstr "Hohe Kompatibilität (HLS)"
+
+#: templates/themes/modern/pref.html:290
+msgid "Save watched videos and playback positions locally in your browser"
+msgstr "Angesehene Videos und Wiedergabepositionen lokal in deinem Browser speichern"
+
+#: static/themes/modern/js/subscriptions.js:29
+#: templates/themes/modern/components/creator_profile.html:53
+#: templates/themes/modern/search_user.html:58
+#, python-format
+msgid "Creator ID: %(id)s"
+msgstr "Creator-ID: %(id)s"
+
+#: static/themes/modern/js/history_page.js:485
+msgid ""
+"Local browser storage is unavailable (for example, in private browsing "
+"mode)."
+msgstr "Der lokale Browserspeicher ist nicht verfügbar (z. B. im privaten Modus)."
+
+#: python/miku/ui/i18n_strings.py:44
+msgid "Invalid format"
+msgstr "Ungültiges Format"
 
 #~ msgid "No articles yet"
 #~ msgstr "Noch keine Artikel"
@@ -2439,3 +2567,42 @@ msgstr "Warteschlange geleert"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "vor %(n)s T."
+
+#~ msgid "Article does not exist or parse error"
+#~ msgstr "Artikel existiert nicht oder Parserfehler"
+
+#~ msgid "Backend server sent an invalid response"
+#~ msgstr "Backend-Server hat eine ungültige Antwort gesendet"
+
+#~ msgid "Bilibili returned empty result (-404)"
+#~ msgstr "Bilibili hat ein leeres Ergebnis zurückgegeben (-404)"
+
+#~ msgid "Please try refreshing the page, or check the server network connection."
+#~ msgstr "Bitte aktualisiere die Seite oder prüfe die Netzwerkverbindung des Servers."
+
+#~ msgid "The article you requested most likely does not exist. Please check your request."
+#~ msgstr "Der angeforderte Artikel existiert höchstwahrscheinlich nicht. Bitte prüfe deine Anfrage."
+
+#~ msgid "This video may have been deleted, is under review, or is region-restricted."
+#~ msgstr "Dieses Video wurde möglicherweise gelöscht, wird geprüft oder ist regional gesperrt."
+
+#~ msgid "Convert content to Traditional Chinese with OpenCC"
+#~ msgstr "Inhalte mit OpenCC in traditionelles Chinesisch umwandeln"
+
+#~ msgid "Live player backend"
+#~ msgstr "Live-Player-Backend"
+
+#~ msgid "Player engine used for live streams (falls back automatically if unavailable)"
+#~ msgstr "Wiedergabe-Engine für Livestreams (weicht automatisch aus, falls nicht verfügbar)"
+
+#~ msgid "Record watched videos and playback positions locally in IndexedDB"
+#~ msgstr "Angesehene Videos und Wiedergabepositionen lokal in IndexedDB speichern"
+
+#~ msgid "Browser IndexedDB storage is unavailable (for example, in private browsing mode)."
+#~ msgstr "Der IndexedDB-Speicher des Browsers ist nicht verfügbar (z. B. im privaten Modus)."
+
+#~ msgid "Please choose a different format and try again."
+#~ msgstr "Bitte wähle ein anderes Format und versuche es erneut."
+
+#~ msgid "The requested export format is not supported."
+#~ msgstr "Das angeforderte Exportformat wird nicht unterstützt."
