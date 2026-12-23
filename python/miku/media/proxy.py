@@ -873,7 +873,7 @@ class _WaveRetryCoordinator:
         has_more_mirrors = wave_idx < self.max_waves and any(
             cdn not in item.tried_hosts for cdn in _FALLBACK_MIRROR_ORDER
         )
-        ok, cand_host, cand_ips = await _resolve_safe_proxy_ips(candidate_url)
+        ok, cand_host, cand_ips = await _resolve_safe_proxy_ips(candidate_url, use_dns_cache=True)
         if not ok:
             result, should_retry = None, has_more_mirrors
         else:
@@ -1122,7 +1122,7 @@ async def _fetch_image_once(
                 loc = resp.headers["location"]
                 await resp.aclose()
                 next_url = urljoin(current_url, loc)
-                ok, next_host, next_ips = await _resolve_safe_proxy_ips(next_url)
+                ok, next_host, next_ips = await _resolve_safe_proxy_ips(next_url, use_dns_cache=True)
                 if not ok:
                     print(f"[Proxy] Forbidden redirect destination: {next_url}")
                     return _ImageResult(403, b"Forbidden: Invalid redirect target", "text/plain; charset=utf-8"), False
@@ -1246,7 +1246,7 @@ async def _run_singleflight_fetch(url: str, state: _LoopImageState) -> _ImageRes
             neg_expires_at=neg.neg_expires_at,
         )
 
-    ok, pinned_host, pinned_ips = await _resolve_safe_proxy_ips(url)
+    ok, pinned_host, pinned_ips = await _resolve_safe_proxy_ips(url, use_dns_cache=True)
     if not ok:
         return _ImageResult(403, b"Forbidden", "text/plain; charset=utf-8")
 
