@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import re
 import stat
@@ -62,6 +63,17 @@ def _int_env(name: str, default: int) -> int:
         return int(os.environ.get(name, default))
     except TypeError, ValueError:
         return default
+
+
+def _float_env(name: str, default: float) -> float:
+    """Parse a finite non-negative float env var, falling back to default."""
+    try:
+        val = float(os.environ.get(name, default))
+    except TypeError, ValueError:
+        return default
+    if not math.isfinite(val) or val < 0:
+        return default
+    return val
 
 
 def parse_bool(raw: Any, default: bool = False) -> bool:
@@ -291,6 +303,7 @@ def get_default_config() -> dict[str, Any]:
             "username": os.environ.get("REDIS_USERNAME"),
             "password": os.environ.get("REDIS_PASSWORD"),
             "redis_url": os.environ.get("REDIS_URL"),
+            "cache_cooldown_seconds": _float_env("REDIS_CACHE_COOLDOWN_SECONDS", 30.0),
         },
         "rate_limit": {
             "enabled": os.environ.get("RATE_LIMIT_ENABLED", "false").lower() == "true",
@@ -396,6 +409,11 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
         conf["dash"]["warmup_cache_mb"] = _int_env("DASH_WARMUP_CACHE_MB", 32)
     if "DASH_WARMUP_MAX_CONCURRENT" in os.environ:
         conf["dash"]["warmup_max_concurrent"] = _int_env("DASH_WARMUP_MAX_CONCURRENT", 4)
+
+    if not isinstance(conf.get("redis"), dict):
+        conf["redis"] = {}
+    if "REDIS_CACHE_COOLDOWN_SECONDS" in os.environ:
+        conf["redis"]["cache_cooldown_seconds"] = _float_env("REDIS_CACHE_COOLDOWN_SECONDS", 30.0)
 
     # Initialize locale allowlist
     from miku.ui.i18n import set_supported_locales

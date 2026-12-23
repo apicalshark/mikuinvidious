@@ -438,5 +438,280 @@ class CacheWrites(unittest.IsolatedAsyncioTestCase):
             cache.assert_awaited_once()
 
 
+class CacheCircuitBreaker(unittest.IsolatedAsyncioTestCase):
+    async def test_trip_and_skip_across_all_cache_helpers(self):
+        import redis.exceptions as redis_exc
+        from miku.services.cache import cache_get, cache_get_stale, cache_mget, cache_set
+
+        fake_redis = MagicMock()
+        fake_redis.get = AsyncMock(side_effect=redis_exc.TimeoutError("timed out"))
+        fake_redis.mget = AsyncMock(return_value=[None])
+        fake_redis.set = AsyncMock()
+
+        with self.assertLogs("miku.services.cache", level="INFO") as logs:
+            self.assertIsNone(await cache_get(fake_redis, "video:1", max_age_seconds=60))
+            self.assertIsNone(await cache_get(fake_redis, "video:2", max_age_seconds=60))
+            self.assertEqual(await cache_mget(fake_redis, ["a", "b"], max_age_seconds=60), [None, None])
+            self.assertEqual(await cache_get_stale(fake_redis, "video:3", max_age_seconds=60), (None, False))
+            with patch("miku.services.cache.pydantic_core.to_json") as to_json_mock:
+                await cache_set(fake_redis, "video:4", {"title": "skip"}, ttl_seconds=60)
+                to_json_mock.assert_not_called()
+
+        self.assertEqual(fake_redis.get.await_count, 1)
+        fake_redis.mget.assert_not_awaited()
+        fake_redis.set.assert_not_awaited()
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("OPEN", logs.output[0])
+
+    async def test_all_connectivity_errors_trip_breaker(self):
+        import redis.exceptions as redis_exc
+        from miku.services.cache import cache_get
+
+        connectivity_errors = (
+            ConnectionError("conn"),
+            TimeoutError("timeout"),
+            OSError("os"),
+            redis_exc.ConnectionError("redis conn"),
+            redis_exc.TimeoutError("redis timeout"),
+            redis_exc.BusyLoadingError("loading"),
+            redis_exc.MaxConnectionsError("pool full"),
+        )
+        for exc in connectivity_errors:
+            with self.subTest(exc=type(exc).__name__):
+                client = MagicMock()
+                client.get = AsyncMock(side_effect=exc)
+                self.assertIsNone(await cache_get(client, "k:1", max_age_seconds=60))
+                self.assertIsNone(await cache_get(client, "k:2", max_age_seconds=60))
+                self.assertEqual(client.get.await_count, 1)
+
+    async def test_non_connectivity_errors_do_not_trip_breaker(self):
+        import redis.exceptions as redis_exc
+        from miku.services.cache import cache_get, cache_set
+
+        non_connectivity_errors = (
+            ValueError("bad value"),
+            TypeError("bad type"),
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid"),
+            redis_exc.ResponseError("WRONGTYPE"),
+            redis_exc.DataError("bad data"),
+        )
+        for exc in non_connectivity_errors:
+            with self.subTest(exc=type(exc).__name__):
+                client = MagicMock()
+                client.get = AsyncMock(side_effect=exc)
+                self.assertIsNone(await cache_get(client, "k:1", max_age_seconds=60))
+                self.assertIsNone(await cache_get(client, "k:2", max_age_seconds=60))
+                self.assertEqual(client.get.await_count, 2)
+
+        set_client = MagicMock()
+        set_client.set = AsyncMock()
+        await cache_set(set_client, "k:bad-json", {"bad": object()}, ttl_seconds=60)
+        await cache_set(set_client, "k:good-json", {"ok": True}, ttl_seconds=60)
+        self.assertEqual(set_client.set.await_count, 1)
+
+    async def test_half_open_single_flight_probe_and_recovery(self):
+        import asyncio
+        import json
+        import time
+
+        from miku.services.cache import cache_get
+
+        now_mono = [100.0]
+        probe_started = asyncio.Event()
+        release_probe = asyncio.Event()
+        call_count = 0
+
+        async def fake_get(_cache_name: str):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                raise TimeoutError("initial outage")
+            probe_started.set()
+            await release_probe.wait()
+            return json.dumps({"title": "recovered", "fetched_at": time.time()})
+
+        client = MagicMock()
+        client.get = AsyncMock(side_effect=fake_get)
+
+        with patch("miku.services.cache._monotonic", side_effect=lambda: now_mono[0]):
+            with self.assertLogs("miku.services.cache", level="INFO") as logs:
+                self.assertIsNone(await cache_get(client, "video:1", max_age_seconds=60))
+                self.assertEqual(call_count, 1)
+
+                now_mono[0] = 115.0
+                self.assertIsNone(await cache_get(client, "video:1", max_age_seconds=60))
+                self.assertEqual(call_count, 1)
+
+                now_mono[0] = 131.0
+                probe_task = asyncio.create_task(cache_get(client, "video:1", max_age_seconds=60))
+                await probe_started.wait()
+
+                concurrent_results = await asyncio.gather(
+                    cache_get(client, "video:2", max_age_seconds=60),
+                    cache_get(client, "video:3", max_age_seconds=60),
+                    cache_get(client, "video:4", max_age_seconds=60),
+                )
+                self.assertEqual(concurrent_results, [None, None, None])
+                self.assertEqual(call_count, 2)
+
+                release_probe.set()
+                probe_result = await probe_task
+                self.assertIsNotNone(probe_result)
+                assert probe_result is not None
+                self.assertEqual(probe_result["title"], "recovered")
+
+                after_result = await cache_get(client, "video:5", max_age_seconds=60)
+                self.assertIsNotNone(after_result)
+                self.assertEqual(call_count, 3)
+
+        self.assertEqual(len(logs.output), 2)
+        self.assertIn("OPEN", logs.output[0])
+        self.assertIn("CLOSED", logs.output[1])
+
+    async def test_half_open_probe_failure_and_cancellation_reopen_breaker(self):
+        import asyncio
+
+        from miku.services.cache import cache_get
+
+        now_mono = [200.0]
+        probe_started = asyncio.Event()
+        call_count = 0
+
+        async def fake_get(_cache_name: str):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                raise ConnectionError("down")
+            if call_count == 2:
+                raise TimeoutError("still down")
+            probe_started.set()
+            await asyncio.Future()
+
+        client = MagicMock()
+        client.get = AsyncMock(side_effect=fake_get)
+
+        with patch("miku.services.cache._monotonic", side_effect=lambda: now_mono[0]):
+            self.assertIsNone(await cache_get(client, "k:1", max_age_seconds=60))
+            self.assertEqual(client.get.await_count, 1)
+
+            now_mono[0] = 231.0
+            self.assertIsNone(await cache_get(client, "k:2", max_age_seconds=60))
+            self.assertEqual(client.get.await_count, 2)
+
+            now_mono[0] = 240.0
+            self.assertIsNone(await cache_get(client, "k:3", max_age_seconds=60))
+            self.assertEqual(client.get.await_count, 2)
+
+            now_mono[0] = 262.0
+            probe_task = asyncio.create_task(cache_get(client, "k:4", max_age_seconds=60))
+            await probe_started.wait()
+            probe_task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await probe_task
+
+            now_mono[0] = 270.0
+            self.assertIsNone(await cache_get(client, "k:5", max_age_seconds=60))
+            self.assertEqual(client.get.await_count, 3)
+
+    async def test_multi_client_isolation_and_weakref_cleanup(self):
+        import gc
+        import json
+        import time
+
+        from miku.services.cache import _breakers, cache_get
+
+        client_a = MagicMock()
+        client_a.get = AsyncMock(side_effect=ConnectionError("a down"))
+        client_b = MagicMock()
+        client_b.get = AsyncMock(return_value=json.dumps({"ok": True, "fetched_at": time.time()}))
+
+        self.assertIsNone(await cache_get(client_a, "k:a", max_age_seconds=60))
+        self.assertIsNone(await cache_get(client_a, "k:a2", max_age_seconds=60))
+        self.assertEqual(client_a.get.await_count, 1)
+
+        result_b = await cache_get(client_b, "k:b", max_age_seconds=60)
+        self.assertIsNotNone(result_b)
+        assert result_b is not None
+        self.assertTrue(result_b["ok"])
+        self.assertEqual(client_b.get.await_count, 1)
+
+        ephemeral = MagicMock()
+        ephemeral.get = AsyncMock(side_effect=TimeoutError("gone"))
+        await cache_get(ephemeral, "k:eph", max_age_seconds=60)
+        self.assertIn(ephemeral, _breakers)
+        del ephemeral
+        gc.collect()
+        self.assertNotIn(None, _breakers)
+
+    async def test_cooldown_configuration_override_and_disable(self):
+        import os
+
+        from miku.core.config import get_default_config
+        from miku.services.cache import cache_get
+        from miku.services.redis import create_redis_client
+
+        with patch.dict(os.environ, {"REDIS_CACHE_COOLDOWN_SECONDS": "0"}):
+            self.assertEqual(get_default_config()["redis"]["cache_cooldown_seconds"], 0.0)
+            disabled_client = MagicMock()
+            disabled_client.get = AsyncMock(side_effect=TimeoutError("slow"))
+            await cache_get(disabled_client, "k:1", max_age_seconds=60)
+            await cache_get(disabled_client, "k:2", max_age_seconds=60)
+            self.assertEqual(disabled_client.get.await_count, 2)
+
+        with patch.dict(os.environ, {"REDIS_CACHE_COOLDOWN_SECONDS": "not-a-number"}):
+            self.assertEqual(get_default_config()["redis"]["cache_cooldown_seconds"], 30.0)
+            fallback_client = MagicMock()
+            fallback_client.get = AsyncMock(side_effect=TimeoutError("slow"))
+            await cache_get(fallback_client, "k:1", max_age_seconds=60)
+            await cache_get(fallback_client, "k:2", max_age_seconds=60)
+            self.assertEqual(fallback_client.get.await_count, 1)
+
+        now_mono = [500.0]
+        configured_client = create_redis_client({"redis": {"cache_cooldown_seconds": 5.0}})
+        try:
+            with (
+                patch.object(configured_client, "get", AsyncMock(side_effect=TimeoutError("down"))) as mock_get,
+                patch("miku.services.cache._monotonic", side_effect=lambda: now_mono[0]),
+            ):
+                await cache_get(configured_client, "k:1", max_age_seconds=60)
+                now_mono[0] = 504.0
+                await cache_get(configured_client, "k:2", max_age_seconds=60)
+                self.assertEqual(mock_get.await_count, 1)
+                now_mono[0] = 506.0
+                await cache_get(configured_client, "k:3", max_age_seconds=60)
+                self.assertEqual(mock_get.await_count, 2)
+        finally:
+            await configured_client.aclose()
+
+    async def test_cache_mset_and_set_many_respect_circuit_breaker(self):
+        from miku.services.cache import CircuitState, _get_breaker, cache_mset, cache_set_many
+
+        now_mono = [600.0]
+        pipe = MagicMock()
+        pipe.set = MagicMock(return_value=pipe)
+        pipe.execute = AsyncMock(side_effect=[ConnectionError("redis down"), [True]])
+
+        client = MagicMock()
+        client.pipeline = MagicMock(return_value=pipe)
+
+        with patch("miku.services.cache._monotonic", side_effect=lambda: now_mono[0]):
+            await cache_mset(client, {"k:1": {"v": 1}}, ttl_seconds=60)
+            self.assertEqual(pipe.execute.await_count, 1)
+            breaker = _get_breaker(client)
+            assert breaker is not None
+            self.assertIs(breaker.state, CircuitState.OPEN)
+
+            with patch("miku.services.cache.pydantic_core.to_json") as mock_to_json:
+                await cache_mset(client, {"k:2": {"v": 2}}, ttl_seconds=60)
+                await cache_set_many(client, {"k:3": {"v": 3}}, ttl_seconds=60)
+                mock_to_json.assert_not_called()
+            self.assertEqual(client.pipeline.call_count, 1)
+
+            now_mono[0] = 631.0
+            await cache_set_many(client, {"k:4": {"v": 4}}, ttl_seconds=60)
+            self.assertEqual(pipe.execute.await_count, 2)
+            self.assertIs(breaker.state, CircuitState.CLOSED)
+
+
 if __name__ == "__main__":
     unittest.main()
