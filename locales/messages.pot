@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:13+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -194,7 +194,8 @@ msgid "This video is restricted content and cannot be played anonymously."
 msgstr ""
 
 #: static/themes/modern/js/comments.js:184
-#: static/themes/modern/js/player.js:1937 templates/macros.html:30
+#: static/themes/modern/js/player.js:480 static/themes/modern/js/player.js:2389
+#: templates/macros.html:30
 #: templates/themes/modern/components/m3_components.html:142
 #: templates/themes/modern/components/m3_components.html:143
 #: templates/themes/modern/video.html:238
@@ -486,7 +487,7 @@ msgstr ""
 msgid "Quality"
 msgstr ""
 
-#: static/themes/modern/js/player.js:3070 templates/macros.html:1184
+#: static/themes/modern/js/player.js:3570 templates/macros.html:1184
 #: templates/macros.html:1224 templates/macros.html:1262
 msgid "Auto"
 msgstr ""
@@ -771,8 +772,8 @@ msgstr ""
 
 #: static/themes/modern/js/comments.js:168
 #: static/themes/modern/js/comments.js:349
-#: static/themes/modern/js/player.js:1172
-#: static/themes/modern/js/player.js:1915 templates/themes/modern/error.html:21
+#: static/themes/modern/js/player.js:460 static/themes/modern/js/player.js:1624
+#: static/themes/modern/js/player.js:2367 templates/themes/modern/error.html:21
 msgid "Retry"
 msgstr ""
 
@@ -865,6 +866,7 @@ msgid "Unfinished only"
 msgstr ""
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr ""
 
@@ -1397,14 +1399,14 @@ msgstr ""
 msgid "Online"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
 msgid "views"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1643,8 +1645,8 @@ msgid "Load more replies"
 msgstr ""
 
 #: static/themes/modern/js/comments.js:35
-#: static/themes/modern/js/player.js:1168
-#: static/themes/modern/js/player.js:1903
+#: static/themes/modern/js/player.js:1620
+#: static/themes/modern/js/player.js:2355
 msgid "Load failed"
 msgstr ""
 
@@ -1941,15 +1943,28 @@ msgstr ""
 msgid "Live chat resumed"
 msgstr ""
 
-#: static/themes/modern/js/player.js:488
+#: static/themes/modern/js/player.js:333
+#, python-format
+msgid "Reconnecting (%(attempt)s/%(max)s)..."
+msgstr ""
+
+#: static/themes/modern/js/player.js:382
+msgid "Retry now"
+msgstr ""
+
+#: static/themes/modern/js/player.js:406
+msgid "Playback failed. Please try again."
+msgstr ""
+
+#: static/themes/modern/js/player.js:891
 msgid "Stream ended"
 msgstr ""
 
-#: static/themes/modern/js/player.js:489 static/themes/modern/js/player.js:500
+#: static/themes/modern/js/player.js:892 static/themes/modern/js/player.js:903
 msgid "Live stream has ended"
 msgstr ""
 
-#: static/themes/modern/js/player.js:2950
+#: static/themes/modern/js/player.js:3446
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr ""
@@ -2178,80 +2193,80 @@ msgstr ""
 msgid "Failed to copy link"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid ""
 "1 creator temporarily rate-limited by Bilibili; showing cached uploads "
 "(%(names)s)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid ""
 "%(count)s creators temporarily rate-limited by Bilibili; showing cached "
 "uploads (%(names)s)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr ""
 

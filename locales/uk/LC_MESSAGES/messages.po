@@ -2,12 +2,13 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:13+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: uk\n"
 "Language-Team: uk <LL@li.org>\n"
-"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -54,7 +55,9 @@ msgid "Failed to load bangumi info. Please check your network or try again later
 msgstr "Не вдалося завантажити інформацію про банґумі. Перевірте мережу або спробуйте пізніше."
 
 #: python/miku/ui/i18n_strings.py:28
-msgid "Failed to load the live room. Please check your network or try again later."
+msgid ""
+"Failed to load the live room. Please check your network or try again "
+"later."
 msgstr "Не вдалося завантажити кімнату трансляції. Перевірте мережу або спробуйте пізніше."
 
 #: python/miku/ui/i18n_strings.py:29
@@ -62,11 +65,15 @@ msgid "Failed to resolve the redirect target."
 msgstr "Не вдалося визначити ціль перенаправлення."
 
 #: python/miku/ui/i18n_strings.py:30
-msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
+msgid ""
+"Failed to resolve the short link. Please check your network connection or"
+" proxy settings."
 msgstr "Не вдалося обробити коротке посилання. Перевірте мережеве з’єднання або налаштування проксі."
 
 #: python/miku/ui/i18n_strings.py:31
-msgid "Internal server error. Please try again later or contact the administrator."
+msgid ""
+"Internal server error. Please try again later or contact the "
+"administrator."
 msgstr "Внутрішня помилка сервера. Спробуйте пізніше або зверніться до адміністратора."
 
 #: python/miku/ui/i18n_strings.py:32
@@ -142,7 +149,9 @@ msgid "Space load failed"
 msgstr "Не вдалося завантажити простір"
 
 #: python/miku/ui/i18n_strings.py:50
-msgid "The article you requested most likely does not exist. Please check your request."
+msgid ""
+"The article you requested most likely does not exist. Please check your "
+"request."
 msgstr "Запитаної статті, найімовірніше, не існує. Перевірте свій запит."
 
 #: python/miku/ui/i18n_strings.py:51
@@ -154,7 +163,9 @@ msgid "The requested resource does not exist."
 msgstr "Запитаного ресурсу не існує."
 
 #: python/miku/ui/i18n_strings.py:54
-msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
+msgid ""
+"This content is usually unavailable in your region or has been removed by"
+" Bilibili. Please try again later."
 msgstr "Цей вміст зазвичай недоступний у вашому регіоні або його видалено Bilibili. Спробуйте пізніше."
 
 #: python/miku/ui/i18n_strings.py:57
@@ -162,7 +173,9 @@ msgid "This content may be region-restricted or removed."
 msgstr "Цей вміст може бути обмежено за регіоном або видалено."
 
 #: python/miku/ui/i18n_strings.py:58
-msgid "This video may have been deleted, is under review, or is region-restricted."
+msgid ""
+"This video may have been deleted, is under review, or is region-"
+"restricted."
 msgstr "Це відео могли видалити, воно на перевірці або обмежене за регіоном."
 
 #: python/miku/ui/i18n_strings.py:59
@@ -382,7 +395,9 @@ msgid "Link Converter"
 msgstr "Конвертер посилань"
 
 #: templates/themes/modern/convert.html:12
-msgid "Convert b23.tv shortlinks and Bilibili URLs into clean, tracking-free links and MikuInvidious pages."
+msgid ""
+"Convert b23.tv shortlinks and Bilibili URLs into clean, tracking-free "
+"links and MikuInvidious pages."
 msgstr "Перетворюйте короткі посилання b23.tv та URL-адреси Bilibili на чисті посилання без відстеження та сторінки MikuInvidious."
 
 #: templates/themes/modern/convert.html:22
@@ -453,8 +468,9 @@ msgstr "Помилка"
 
 #: templates/themes/modern/error.html:14
 msgid ""
-"Check your request. If you believe this is a site issue, contact the administrator. If you are the administrator, "
-"consider reporting it via the source code link below."
+"Check your request. If you believe this is a site issue, contact the "
+"administrator. If you are the administrator, consider reporting it via "
+"the source code link below."
 msgstr "Перевірте свій запит. Якщо вважаєте, що це проблема сайту, зверніться до адміністратора. Якщо ви адміністратор, повідомте про це за посиланням на сирцевий код нижче."
 
 #: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:432
@@ -478,7 +494,9 @@ msgid "MikuInvidious is a free Bilibili frontend."
 msgstr "MikuInvidious — вільний фронтенд Bilibili."
 
 #: templates/themes/modern/home.html:16
-msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
+msgid ""
+"This is a MikuInvidious fork that supports pasting Bilibili links "
+"directly into the search box."
 msgstr "Це форк MikuInvidious, який підтримує вставлення посилань Bilibili прямо в поле пошуку."
 
 #: templates/themes/modern/home.html:19
@@ -502,7 +520,8 @@ msgid "suffix."
 msgstr "суфікс."
 
 #: static/themes/modern/js/comments.js:184
-#: static/themes/modern/js/player.js:1937 templates/macros.html:30
+#: static/themes/modern/js/player.js:480 static/themes/modern/js/player.js:2389
+#: templates/macros.html:30
 #: templates/themes/modern/components/m3_components.html:142
 #: templates/themes/modern/components/m3_components.html:143
 #: templates/themes/modern/video.html:238
@@ -517,7 +536,7 @@ msgstr "Дивитися на Bilibili"
 msgid "Audio mode"
 msgstr "Аудіорежим"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -534,7 +553,9 @@ msgid "JavaScript license information"
 msgstr "Інформація про ліцензії JavaScript"
 
 #: templates/themes/modern/licenses.html:7
-msgid "License information for the free JavaScript software used on this site is listed below."
+msgid ""
+"License information for the free JavaScript software used on this site is"
+" listed below."
 msgstr "Інформація про ліцензії вільного програмного забезпечення JavaScript, використаного на цьому сайті, наведена нижче."
 
 #: templates/themes/modern/licenses.html:14
@@ -573,7 +594,9 @@ msgid "Pin best audio quality"
 msgstr "Закріпити найкращу якість аудіо"
 
 #: templates/themes/modern/pref.html:169
-msgid "Always play the highest available audio track instead of following video quality"
+msgid ""
+"Always play the highest available audio track instead of following video "
+"quality"
 msgstr "Завжди відтворювати найкращу доступну аудіодоріжку замість якості відео"
 
 #: templates/themes/modern/pref.html:183
@@ -581,7 +604,9 @@ msgid "Lock video resolution"
 msgstr "Зафіксувати якість відео"
 
 #: templates/themes/modern/pref.html:184
-msgid "Always play the highest available video track instead of auto-switching quality"
+msgid ""
+"Always play the highest available video track instead of auto-switching "
+"quality"
 msgstr "Завжди відтворювати найвищу доступну якість замість автоматичного перемикання"
 
 #: templates/themes/modern/read.html:12
@@ -678,12 +703,14 @@ msgstr "Користувачів не знайдено"
 
 #: templates/themes/modern/space.html:45
 msgid ""
-"Video list temporarily unavailable — Bilibili rate-limited this instance. Profile shown; videos should return in a "
-"few minutes."
+"Video list temporarily unavailable — Bilibili rate-limited this instance."
+" Profile shown; videos should return in a few minutes."
 msgstr "Список відео тимчасово недоступний — Bilibili обмежив частоту запитів для цього інстанса. Профіль показано; відео мають повернутися за кілька хвилин."
 
 #: templates/themes/modern/space.html:49
-msgid "Video list could not be loaded due to a network error. Profile shown; please retry shortly."
+msgid ""
+"Video list could not be loaded due to a network error. Profile shown; "
+"please retry shortly."
 msgstr "Не вдалося завантажити список відео через помилку мережі. Профіль показано; спробуйте ще раз за мить."
 
 #: templates/themes/modern/space.html:73
@@ -786,8 +813,8 @@ msgid "Load more comments"
 msgstr "Завантажити більше коментарів"
 
 #: static/themes/modern/js/comments.js:35
-#: static/themes/modern/js/player.js:1168
-#: static/themes/modern/js/player.js:1903
+#: static/themes/modern/js/player.js:1620
+#: static/themes/modern/js/player.js:2355
 msgid "Load failed"
 msgstr "Не вдалося завантажити"
 
@@ -906,20 +933,20 @@ msgstr "Втрачено з’єднання із сервером, спробу
 msgid "Creating download task..."
 msgstr "Створення завдання завантаження..."
 
-#: static/themes/modern/js/player.js:488
+#: static/themes/modern/js/player.js:891
 msgid "Stream ended"
 msgstr "Потік завершено"
 
-#: static/themes/modern/js/player.js:489 static/themes/modern/js/player.js:500
+#: static/themes/modern/js/player.js:892 static/themes/modern/js/player.js:903
 msgid "Live stream has ended"
 msgstr "Трансляція завершилася"
 
-#: static/themes/modern/js/player.js:2950
+#: static/themes/modern/js/player.js:3446
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "Авто (%(height)sp)"
 
-#: static/themes/modern/js/player.js:3070 templates/macros.html:1184
+#: static/themes/modern/js/player.js:3570 templates/macros.html:1184
 #: templates/macros.html:1224 templates/macros.html:1262
 msgid "Auto"
 msgstr "Авто"
@@ -1178,7 +1205,9 @@ msgid "Preferred video codec"
 msgstr "Бажаний відеокодек"
 
 #: templates/themes/modern/pref.html:200
-msgid "Preferred codec for playback and downloads (falls back automatically if unavailable)"
+msgid ""
+"Preferred codec for playback and downloads (falls back automatically if "
+"unavailable)"
 msgstr "Бажаний кодек для відтворення та завантаження (автоматично перемикається на резервний, якщо недоступний)"
 
 #: templates/themes/modern/pref.html:212
@@ -1190,7 +1219,9 @@ msgid "Live player backend"
 msgstr "Рушій live-плеєра"
 
 #: templates/themes/modern/pref.html:224
-msgid "Player engine used for live streams (falls back automatically if unavailable)"
+msgid ""
+"Player engine used for live streams (falls back automatically if "
+"unavailable)"
 msgstr "Рушій відтворення для прямих трансляцій (автоматично перемикається на резервний, якщо недоступний)"
 
 #: templates/themes/modern/pref.html:236
@@ -1204,8 +1235,8 @@ msgstr "Використовувати назву відео як ім'я фай
 
 #: static/themes/modern/js/comments.js:168
 #: static/themes/modern/js/comments.js:349
-#: static/themes/modern/js/player.js:1172
-#: static/themes/modern/js/player.js:1915 templates/themes/modern/error.html:21
+#: static/themes/modern/js/player.js:460 static/themes/modern/js/player.js:1624
+#: static/themes/modern/js/player.js:2367 templates/themes/modern/error.html:21
 msgid "Retry"
 msgstr "Повторити"
 
@@ -1626,7 +1657,9 @@ msgid "Clear watch history?"
 msgstr "Очистити історію переглядів?"
 
 #: templates/themes/modern/history.html:183
-msgid "This removes all locally saved watch history and resume positions from this browser. This action cannot be undone."
+msgid ""
+"This removes all locally saved watch history and resume positions from "
+"this browser. This action cannot be undone."
 msgstr "Це видалить усю локально збережену історію переглядів і позиції відтворення з цього браузера. Цю дію неможливо скасувати."
 
 #: templates/themes/modern/pref.html:277
@@ -1720,7 +1753,9 @@ msgid "Danmaku Filters"
 msgstr "Фільтри данмаку"
 
 #: templates/themes/modern/pref.html:362
-msgid "Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive)."
+msgid ""
+"Hide danmaku comments containing any of these keywords across videos and "
+"live streams (case-insensitive)."
 msgstr "Приховувати коментарі данмаку, що містять будь-яке з цих ключових слів, у відео та прямих трансляціях (без урахування регістру)."
 
 #: templates/themes/modern/pref.html:373
@@ -1740,7 +1775,7 @@ msgstr "Заблокованих ключових слів ще немає."
 msgid "Export JSON"
 msgstr "Експортувати JSON"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1836,7 +1871,9 @@ msgid "Try adjusting your search filter or turning off Unfinished only."
 msgstr "Спробуйте змінити пошуковий фільтр або вимкнути «Лише незавершені»."
 
 #: static/themes/modern/js/history_page.js:485
-msgid "Browser IndexedDB storage is unavailable (for example, in private browsing mode)."
+msgid ""
+"Browser IndexedDB storage is unavailable (for example, in private "
+"browsing mode)."
 msgstr "Сховище IndexedDB браузера недоступне (наприклад, у приватному режимі перегляду)."
 
 #: static/themes/modern/js/history_page.js:589
@@ -1990,8 +2027,8 @@ msgstr "Сортувати за"
 
 #: templates/themes/modern/history.html:251
 msgid ""
-"Click Subscribe on any creator's channel or video page to follow their uploads locally in your browser, or import a "
-"JSON subscription list."
+"Click Subscribe on any creator's channel or video page to follow their "
+"uploads locally in your browser, or import a JSON subscription list."
 msgstr "Натисніть «Підписатися» на сторінці каналу чи відео автора, щоб відстежувати його завантаження локально у браузері, або імпортуйте список підписок JSON."
 
 #: templates/themes/modern/history.html:263
@@ -2011,76 +2048,80 @@ msgstr "Запис призупинено"
 msgid "Remove"
 msgstr "Видалити"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "Недійсний файл JSON."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "У файлі JSON не знайдено підписок."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "Вибраний файл порожній."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "Підписано"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "Немає підписок для експорту."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "Підписки JSON експортовано."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "Файл імпорту завеликий (макс. 5 МБ)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "У файлі не знайдено дійсних підписок на авторів Bilibili."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "Імпортовано %(added)s нових авторів (усього %(total)s)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "Не вдалося прочитати файл імпорту."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "1 автор"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s авторів"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
-msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
+msgid ""
+"1 creator temporarily rate-limited by Bilibili; showing cached uploads "
+"(%(names)s)."
 msgstr "1 автора тимчасово обмежено Bilibili; показано кешовані відео (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
-msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
+msgid ""
+"%(count)s creators temporarily rate-limited by Bilibili; showing cached "
+"uploads (%(names)s)."
 msgstr "%(count)s авторів тимчасово обмежено Bilibili; показано кешовані відео (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "Усі автори"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "Відписатися"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "Для вибраного автора немає нещодавніх завантажень."
 
@@ -2137,6 +2178,7 @@ msgid "Browser storage is unavailable"
 msgstr "Сховище браузера недоступне"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "Завантажити ще"
 
@@ -2288,6 +2330,19 @@ msgstr "Переміщено вниз у черзі"
 msgid "Queue cleared"
 msgstr "Чергу очищено"
 
+#: static/themes/modern/js/player.js:333
+#, python-format
+msgid "Reconnecting (%(attempt)s/%(max)s)..."
+msgstr "Повторне підключення (%(attempt)s/%(max)s)..."
+
+#: static/themes/modern/js/player.js:382
+msgid "Retry now"
+msgstr "Спробувати зараз"
+
+#: static/themes/modern/js/player.js:406
+msgid "Playback failed. Please try again."
+msgstr "Помилка відтворення. Спробуйте ще раз."
+
 #~ msgid "No articles yet"
 #~ msgstr "Статей поки немає"
 
@@ -2414,7 +2469,10 @@ msgstr "Чергу очищено"
 #~ msgid "Toggle episode details"
 #~ msgstr ""
 
-#~ msgid "Import or export your browser-local creator subscriptions as OPML 2.0 (Atom feeds) or JSON."
+#~ msgid ""
+#~ "Import or export your browser-local "
+#~ "creator subscriptions as OPML 2.0 (Atom"
+#~ " feeds) or JSON."
 #~ msgstr ""
 
 #~ msgid "Import OPML / JSON"
@@ -2427,9 +2485,11 @@ msgstr "Чергу очищено"
 #~ msgstr ""
 
 #~ msgid ""
-#~ "Click Subscribe on any creator's channel or video page to"
-#~ " follow their uploads locally in your browser, or import "
-#~ "an OPML or JSON subscription list."
+#~ "Click Subscribe on any creator's channel"
+#~ " or video page to follow their "
+#~ "uploads locally in your browser, or "
+#~ "import an OPML or JSON subscription "
+#~ "list."
 #~ msgstr ""
 
 #~ msgid "%(n)s min ago"
