@@ -184,6 +184,7 @@ default_locale = 'zh-CN'
 space_minutes = 5
 space_json_minutes = 5
 video_minutes = 15
+comment_minutes = 5
 bangumi_minutes = 60
 author_minutes = 30
 article_minutes = 30

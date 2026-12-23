@@ -17,6 +17,7 @@ from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate
 from miku.core.singleflight import SingleflightGroup
 from miku.core.url_signing import build_signed_pic_url, resign_pic_url, sign_dash_manifest_url
 from miku.dash.common import _is_valid_vid
+from miku.services.comments import empty_comments_payload, get_comments_cached, get_sub_comments_cached
 from miku.state import (
     app,
     appcred,
@@ -587,19 +588,20 @@ async def api_component_meta(vid, idx):
     comments_closed = False
     bili_locale = get_request_bili_locale(request.cookies)
     try:
-        comment_kwargs = {"timeout": 4.0}
-        if bili_locale:
-            comment_kwargs["bili_locale"] = bili_locale
-        raw_result = await comment.get_comments(
-            vid, comment.CommentResourceType.VIDEO, 1, comment.OrderType.LIKE, **comment_kwargs
+        res = await get_comments_cached(
+            vid,
+            comment.CommentResourceType.VIDEO,
+            1,
+            comment.OrderType.LIKE,
+            timeout=4.0,
+            bili_locale=bili_locale,
         )
+        vcomments = res.data
+        comments_closed = res.comments_closed
     except Exception as exc:
         debug(f"safe_api exception for vid={vid}: {type(exc).__name__}: {exc}")
         comments_closed = getattr(exc, "code", None) in comment.COMMENTS_CLOSED_CODES
-        raw_result = None
-
-    _empty = {"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True}
-    vcomments = raw_result if raw_result and not isinstance(raw_result, Exception) else _empty
+        vcomments = empty_comments_payload()
 
     return await render_template_with_theme(
         "components/meta_part.html",
@@ -629,14 +631,20 @@ async def api_component_meta_more(vid, idx):
 
     bili_locale = get_request_bili_locale(request.cookies)
     try:
-        comment_kwargs = {"next_offset": next_offset, "timeout": 4.0}
-        if bili_locale:
-            comment_kwargs["bili_locale"] = bili_locale
-        raw = await comment.get_comments(vid, comment_type, 1, order, **comment_kwargs)
+        res = await get_comments_cached(
+            vid,
+            comment_type,
+            1,
+            order,
+            next_offset=next_offset,
+            timeout=4.0,
+            bili_locale=bili_locale,
+        )
+        raw = res.data
     except Exception:
         raw = None
     failed = not isinstance(raw, dict)
-    vcomments = {"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True} if failed else raw
+    vcomments = empty_comments_payload() if failed else raw
 
     body = await render_template_with_theme(
         "components/comment_items.html",
@@ -665,11 +673,14 @@ async def api_component_sub_comments(vid, rpid):
 
     bili_locale = get_request_bili_locale(request.cookies)
     try:
-        async with asyncio.timeout(4.0):
-            if bili_locale:
-                result = await comment.get_sub_comments(vid, rpid, comment_type, page, bili_locale=bili_locale)
-            else:
-                result = await comment.get_sub_comments(vid, rpid, comment_type, page)
+        result = await get_sub_comments_cached(
+            vid,
+            rpid,
+            comment_type,
+            page,
+            timeout=4.0,
+            bili_locale=bili_locale,
+        )
     except Exception:
         result = None
     if not isinstance(result, dict):
