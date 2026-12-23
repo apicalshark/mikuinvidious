@@ -63,7 +63,7 @@
                                 data-mid="{{ uinfo['mid'] }}"
                                 data-name="{{ uinfo['name'] }}"
                                 aria-pressed="false"
-                                class="px-4 py-2 rounded-full bg-primary text-on-primary hover:opacity-95 transition-all text-sm font-medium flex items-center gap-2 shadow-xs">
+                                class="md3-button md3-button-filled">
                             <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
                             <span data-sub-label>{{ _("Subscribe") }}</span>
                         </button>
@@ -71,25 +71,23 @@
                     <a href="https://space.bilibili.com/{{ uinfo['mid'] }}"
                        target="_blank"
                        rel="noopener noreferrer"
-                       class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
-                        <i class="icon ion-logo-youtube text-red-500"></i>
+                       class="md3-button md3-button-tonal">
+                        <i class="icon ion-md-open" aria-hidden="true"></i>
                         <span>{{ _("Bilibili Space") }}</span>
                     </a>
                     {% if mode == "space" %}
-                        <a href="/author/{{ uinfo['mid'] }}"
-                           class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
-                            <i class="icon ion-ios-paper text-primary"></i>
+                        <a href="/author/{{ uinfo['mid'] }}" class="md3-button md3-button-tonal">
+                            <i class="icon ion-ios-paper" aria-hidden="true"></i>
                             <span>{{ _("Articles") }}</span>
                         </a>
                         <a href="/space/{{ uinfo['mid'] }}/json"
-                           class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
-                            <i class="icon ion-ios-code text-on-surface-variant" aria-hidden="true"></i>
+                           class="md3-button md3-button-outlined">
+                            <i class="icon ion-ios-code" aria-hidden="true"></i>
                             <span>{{ _("JSON Feed") }}</span>
                         </a>
                     {% elif mode == "author" %}
-                        <a href="/space/{{ uinfo['mid'] }}"
-                           class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
-                            <i class="icon ion-md-videocam text-primary"></i>
+                        <a href="/space/{{ uinfo['mid'] }}" class="md3-button md3-button-filled">
+                            <i class="icon ion-md-videocam" aria-hidden="true"></i>
                             <span>{{ _("Videos") }}</span>
                         </a>
                     {% endif %}

@@ -57,6 +57,10 @@ class TestM3Views(unittest.TestCase):
             self.assertIsNotNone(tmpl)
 
     def test_secondary_views_contain_m3_surface_container(self):
+        components_html = (ROOT / "templates" / "themes" / "modern" / "components" / "m3_components.html").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("surface-container", components_html, "m3_components.html lacks M3 surface-container tokens")
         for name in [
             "space.html",
             "bangumi_index.html",
@@ -71,9 +75,18 @@ class TestM3Views(unittest.TestCase):
         ]:
             path = ROOT / "templates" / "themes" / "modern" / name
             html = path.read_text(encoding="utf-8")
-            self.assertIn("surface-container", html, f"{name} lacks M3 surface-container tokens")
+            uses_m3_surface_macro = any(macro in html for macro in ("m3_card(", "m3_article_card(", "m3_empty_state("))
+            self.assertTrue(
+                "surface-container" in html or uses_m3_surface_macro,
+                f"{name} lacks M3 surface-container tokens",
+            )
 
     def test_modern_card_templates_use_surface_container_low(self):
+        components_html = (ROOT / "templates" / "themes" / "modern" / "components" / "m3_components.html").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("bg-surface-container-low", components_html)
+        self.assertIn("hover:bg-surface-container", components_html)
         migrated_templates = [
             "video.html",
             "search_article.html",
@@ -92,17 +105,24 @@ class TestM3Views(unittest.TestCase):
         for name in migrated_templates:
             path = ROOT / "templates" / "themes" / "modern" / name
             html = path.read_text(encoding="utf-8")
-            self.assertIn("bg-surface-container-low", html, f"{name} missing bg-surface-container-low")
+            uses_article_macro = "m3_article_card(" in html
+            self.assertTrue(
+                "bg-surface-container-low" in html or uses_article_macro,
+                f"{name} missing bg-surface-container-low",
+            )
             for legacy in legacy_card_classes:
                 self.assertNotIn(legacy, html, f"{name} still contains legacy class {legacy!r}")
         for name in ["search_article.html", "search_user.html", "bangumi_view.html"]:
             html = (ROOT / "templates" / "themes" / "modern" / name).read_text(encoding="utf-8")
             self.assertNotIn("bg-surface-variant/10", html, f"{name} still contains bg-surface-variant/10")
-            self.assertIn("hover:bg-surface-container", html, f"{name} missing hover:bg-surface-container")
+            self.assertTrue(
+                "hover:bg-surface-container" in html or "m3_article_card(" in html,
+                f"{name} missing hover:bg-surface-container",
+            )
         bangumi_html = (ROOT / "templates" / "themes" / "modern" / "bangumi_view.html").read_text(encoding="utf-8")
         self.assertNotIn("hover:bg-surface-variant/20", bangumi_html)
         author_html = (ROOT / "templates" / "themes" / "modern" / "author.html").read_text(encoding="utf-8")
-        self.assertIn("hover:bg-surface-container", author_html, "author.html missing hover:bg-surface-container")
+        self.assertIn("m3_article_card(", author_html, "author.html missing m3_article_card macro")
 
     def test_search_category_and_sort_unified_across_types(self):
         for name in ["search.html", "search_article.html", "search_user.html"]:

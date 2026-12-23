@@ -206,6 +206,9 @@ host = 'localhost'
 port = 6379
 # username = ''
 # password = ''
+# Cooldown in seconds before probing Redis again after a cache connectivity/timeout error.
+# Set to 0 to disable the cache circuit breaker (also REDIS_CACHE_COOLDOWN_SECONDS env).
+# cache_cooldown_seconds = 30.0
 
 [rate_limit]
 enabled = true
