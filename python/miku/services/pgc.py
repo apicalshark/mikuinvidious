@@ -72,7 +72,7 @@ def _normalize_season(res: dict[str, Any]) -> dict[str, Any]:
                 if isinstance(raw_sec_eps, list)
                 else []
             )
-            sections.append({"episodes": sec_eps})
+            sections.append({"title": sec.get("title") or "", "episodes": sec_eps})
 
     return {
         "season_id": res.get("season_id"),

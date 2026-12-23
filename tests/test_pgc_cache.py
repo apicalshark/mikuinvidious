@@ -224,7 +224,15 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ep1_ctx["vinfo"]["desc"], "A test anime series.")
             self.assertEqual(ep1_ctx["vinfo"]["stat"]["view"], 123456)
             self.assertEqual(ep1_ctx["vset"], [{"page": 1, "part": "First Song"}])
-            self.assertEqual([item["bvid"] for item in ep1_ctx["vrelated"]], ["ep1002", "ep2001"])
+            self.assertEqual(ep1_ctx["vrelated"], [])
+            ep1_season = ep1_ctx["bangumi_season"]
+            self.assertEqual(ep1_season["ssid"], 42001)
+            self.assertEqual(ep1_season["ep_count"], 3)
+            self.assertEqual(ep1_season["current_ep_id"], 1001)
+            self.assertIsNone(ep1_season["prev_ep_id"])
+            self.assertEqual(ep1_season["next_ep_id"], 1002)
+            self.assertEqual(len(ep1_season["sections"]), 2)
+            self.assertEqual(ep1_season["sections"][1]["title"], "PV")
 
             resp_ep2 = await client.get("/bangumi/play/ep1002")
             self.assertEqual(resp_ep2.status_code, 200)
@@ -234,7 +242,11 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ep2_ctx["vid"], "BV1xx411c7mE")
             self.assertEqual(ep2_ctx["vinfo"]["title"], "Miku Chronicles - 2")
             self.assertEqual(ep2_ctx["vset"], [{"page": 1, "part": "Second Song"}])
-            self.assertEqual([item["bvid"] for item in ep2_ctx["vrelated"]], ["ep1001", "ep2001"])
+            self.assertEqual(ep2_ctx["vrelated"], [])
+            ep2_season = ep2_ctx["bangumi_season"]
+            self.assertEqual(ep2_season["current_ep_id"], 1002)
+            self.assertEqual(ep2_season["prev_ep_id"], 1001)
+            self.assertEqual(ep2_season["next_ep_id"], 2001)
 
             resp_player_ep2 = await client.get("/api/component/player/BV1xx411c7mE/0?ep_id=1002")
             self.assertEqual(resp_player_ep2.status_code, 200)

@@ -4,6 +4,10 @@
 import re
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+
+from bs4 import BeautifulSoup
+from jinja2 import Environment, FileSystemLoader
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
@@ -31,6 +35,7 @@ class TestM3Nav(unittest.TestCase):
         self.assertIn('aria-expanded="false"', mobile_nav)
         self.assertIn('aria-controls="mobile_nav_menu"', mobile_nav)
 
+        self.assertNotIn('href="/live"', mobile_nav)
         self.assertNotIn('href="/bangumi"', mobile_nav)
         self.assertNotIn('href="/history"', mobile_nav)
         self.assertNotIn('id="toggle_theme_mobile"', mobile_nav)
@@ -51,9 +56,13 @@ class TestM3Nav(unittest.TestCase):
         self.assertIn('popover="auto"', menu_attrs)
         self.assertIn("min-w-52", menu_attrs)
 
+        self.assertIn('href="/live"', menu_body)
         self.assertIn('href="/bangumi"', menu_body)
         self.assertIn('href="/history"', menu_body)
         self.assertIn('aria-current="page"', menu_body)
+        self.assertIn('id="mobile-queue-btn"', menu_body)
+        self.assertIn('popovertarget="global-queue-popover"', menu_body)
+        self.assertIn('id="mobile-queue-badge"', menu_body)
         self.assertIn('id="toggle_theme_mobile"', menu_body)
         self.assertIn('id="mobile_lang_btn"', menu_body)
         self.assertIn('popovertarget="lang_menu"', menu_body)
@@ -79,17 +88,26 @@ class TestM3Nav(unittest.TestCase):
         self.assertIsNotNone(desktop_nav_match, "Primary navigation <nav> not found")
         desktop_nav = desktop_nav_match.group(1)
 
+        self.assertIn('href="/live"', desktop_nav)
         self.assertIn('href="/bangumi"', desktop_nav)
         self.assertIn('href="/history"', desktop_nav)
         self.assertIn('id="toggle_theme"', desktop_nav)
         self.assertIn('id="lang_btn"', desktop_nav)
         self.assertIn('href="/preferences"', desktop_nav)
+        self.assertIn('id="desktop-queue-btn"', desktop_nav)
+        self.assertIn('popovertarget="global-queue-popover"', desktop_nav)
+        self.assertIn('id="desktop-queue-badge"', desktop_nav)
 
     def test_language_menu_uses_popover_api(self):
         html = BASE_HTML.read_text(encoding="utf-8")
         self.assertIn('popover="auto"', html)
         self.assertIn('id="lang_menu"', html)
         self.assertIn('popovertarget="lang_menu"', html)
+        self.assertIn('id="global-queue-popover"', html)
+        self.assertIn('popovertarget="global-queue-popover"', html)
+        self.assertIn('id="global-queue-play"', html)
+        self.assertIn('id="global-queue-clear"', html)
+        self.assertIn('id="global-queue-list"', html)
 
     def test_themes_js_handles_mobile_nav_menu_resize_and_clamping(self):
         js = THEMES_JS.read_text(encoding="utf-8")
@@ -125,3 +143,40 @@ class TestM3Nav(unittest.TestCase):
         desktop_block = media_match.group(1)
         self.assertRegex(desktop_block, r"#lang_btn\s*\{[^}]*anchor-name:\s*--lang-btn;")
         self.assertRegex(desktop_block, r"#lang_menu\s*\{[^}]*position-anchor:\s*--lang-btn;")
+        self.assertRegex(
+            block,
+            r"#global-queue-popover\s*\{[^}]*position-anchor:\s*--mobile-nav-more-btn;",
+        )
+        self.assertRegex(desktop_block, r"#desktop-queue-btn\s*\{[^}]*anchor-name:\s*--desktop-queue-btn;")
+        self.assertRegex(
+            desktop_block,
+            r"#global-queue-popover\s*\{[^}]*position-anchor:\s*--desktop-queue-btn;",
+        )
+
+    def test_live_nav_links_mark_aria_current_when_active(self):
+        env = Environment(loader=FileSystemLoader(str(ROOT / "templates")))
+        env.globals["_"] = lambda s: s
+        env.globals["locale"] = "en"
+        env.globals["locale_choices"] = [("en", "English")]
+        env.globals["i18n_catalog"] = {}
+        env.globals["csrf_token"] = ""
+        env.globals["csp_nonce"] = "test-nonce"
+        env.globals["asset_version"] = "1"
+        env.globals["app_version"] = "test"
+        env.globals["privacy_enabled"] = False
+
+        tmpl = env.get_template("themes/modern/base.html")
+
+        live_html = tmpl.render(request=SimpleNamespace(path="/live", args={}))
+        live_soup = BeautifulSoup(live_html, "html.parser")
+        live_links = live_soup.select('a[href="/live"]')
+        self.assertEqual(len(live_links), 2)
+        for link in live_links:
+            self.assertEqual(link.get("aria-current"), "page")
+
+        home_html = tmpl.render(request=SimpleNamespace(path="/", args={}))
+        home_soup = BeautifulSoup(home_html, "html.parser")
+        home_live_links = home_soup.select('a[href="/live"]')
+        self.assertEqual(len(home_live_links), 2)
+        for link in home_live_links:
+            self.assertIsNone(link.get("aria-current"))

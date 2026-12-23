@@ -12,23 +12,61 @@
                  data-vid="{{ comment_vid|default(vid) }}"
                  data-idx="{{ idx if idx is defined else 0 }}"
                  data-comment-type="{{ comment_type|default(1) }}">
+                <span id="comments-sort-spinner"
+                      class="hidden items-center"
+                      aria-hidden="true">
+                    <svg class="miku-m3-spinner miku-m3-spinner-16" viewBox="25 25 50 50">
+                        <circle cx="50" cy="50" r="20"></circle>
+                    </svg>
+                </span>
                 <button type="button"
-                        class="comment-sort-btn inline-flex items-center justify-center min-h-6 min-w-6 px-1 py-1 transition-colors cursor-pointer {{ 'text-primary font-bold' if active_mode != 2 else 'text-on-surface-variant hover:text-primary' }}"
+                        class="comment-sort-btn inline-flex items-center justify-center min-h-6 min-w-6 px-1 py-1 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed {{ 'text-primary font-bold' if active_mode != 2 else 'text-on-surface-variant hover:text-primary' }}"
                         data-sort="3"
                         aria-pressed="{{ 'true' if active_mode != 2 else 'false' }}">{{ _("Hot") }}</button>
                 <span class="text-outline-variant/60 select-none" aria-hidden="true">|</span>
                 <button type="button"
-                        class="comment-sort-btn inline-flex items-center justify-center min-h-6 min-w-6 px-1 py-1 transition-colors cursor-pointer {{ 'text-primary font-bold' if active_mode == 2 else 'text-on-surface-variant hover:text-primary' }}"
+                        class="comment-sort-btn inline-flex items-center justify-center min-h-6 min-w-6 px-1 py-1 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed {{ 'text-primary font-bold' if active_mode == 2 else 'text-on-surface-variant hover:text-primary' }}"
                         data-sort="2"
                         aria-pressed="{{ 'true' if active_mode == 2 else 'false' }}">{{ _("Newest") }}</button>
             </div>
         </div>
-        <div class="space-y-6" id="comments-list">
+        <div id="comments-sort-error"
+             role="alert"
+             class="hidden mb-4 rounded-xl bg-error-container/80 dark:bg-error-container/60 text-on-error-container px-4 py-3 items-center justify-between gap-4">
+            <div class="flex items-center gap-3 min-w-0">
+                <i class="icon ion-md-alert text-error text-lg shrink-0"
+                   aria-hidden="true"></i>
+                <p data-comments-sort-error-msg="1" class="text-sm font-medium truncate"></p>
+            </div>
+            <button type="button"
+                    data-comments-sort-retry="1"
+                    class="px-4 py-1.5 rounded-full bg-surface-container-high text-on-surface hover:bg-surface-container-highest text-xs font-semibold shrink-0 transition-colors cursor-pointer">
+                {{ _("Retry") }}
+            </button>
+        </div>
+        <div class="space-y-6 transition-opacity duration-200" id="comments-list">
             {% include "themes/modern/components/comment_items.html" %}
             {% if not vcomments["replies"] and comments_closed %}
                 <p class="text-center text-on-surface-variant py-8">{{ _("Comments are closed by the uploader.") }}</p>
+            {% elif not vcomments["replies"] and comments_failed %}
+                <div class="flex flex-col items-center justify-center py-8 gap-3 text-center"
+                     data-comments-empty-error="1">
+                    <div class="w-12 h-12 rounded-full bg-error-container/60 text-error flex items-center justify-center">
+                        <i class="icon ion-md-alert text-xl" aria-hidden="true"></i>
+                    </div>
+                    <p class="text-sm text-on-surface-variant">{{ _("Failed to load comments") }}</p>
+                    <button type="button"
+                            class="md3-button md3-button-tonal"
+                            data-comments-inline-retry="1"
+                            data-vid="{{ comment_vid|default(vid) }}"
+                            data-idx="{{ idx if idx is defined else 0 }}"
+                            data-comment-type="{{ comment_type|default(1) }}">
+                        <i class="icon ion-md-refresh" aria-hidden="true"></i>
+                        <span>{{ _("Retry") }}</span>
+                    </button>
+                </div>
             {% elif not vcomments["replies"] %}
-                <p class="text-center text-on-surface-variant py-8">{{ _("No comments yet or failed to load") }}</p>
+                <p class="text-center text-on-surface-variant py-8">{{ _("No comments yet") }}</p>
             {% endif %}
         </div>
         {% set has_more = not vcomments.get('is_end', True) and vcomments.get('next_offset') %}

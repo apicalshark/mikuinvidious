@@ -4,16 +4,282 @@
 import unittest
 from pathlib import Path
 
+from node_test_helpers import assert_node_script
+
 ROOT = Path(__file__).resolve().parent.parent
 PREF_HTML = ROOT / "templates" / "themes" / "modern" / "pref.html"
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
 
 
 class TestM3Preferences(unittest.TestCase):
     def test_preferences_page_has_color_palette_picker(self):
         html = PREF_HTML.read_text(encoding="utf-8")
         self.assertIn('id="m3-seed-picker"', html)
-        self.assertIn('data-seed="#a85383"', html)  # Sakura
-        self.assertIn('data-seed="#fb7299"', html)  # Bilibili Pink
-        self.assertIn('data-seed="#00aeec"', html)  # Bilibili Cyan
-        self.assertIn('data-seed="#39c5bb"', html)  # Miku Cyan
-        self.assertIn('data-seed="#ff7a00"', html)  # Orange
+        self.assertIn('data-seed="#a85383"', html)
+        self.assertIn('data-seed="#fb7299"', html)
+        self.assertIn('data-seed="#00aeec"', html)
+        self.assertIn('data-seed="#39c5bb"', html)
+        self.assertIn('data-seed="#ff7a00"', html)
+
+    def test_preferences_page_has_organized_headings_and_local_data_links(self):
+        html = PREF_HTML.read_text(encoding="utf-8")
+        for heading in (
+            '{{ _("Theme Color") }}',
+            '{{ _("Playback & Quality") }}',
+            '{{ _("Language & Conversion") }}',
+            '{{ _("Watch History (Local)") }}',
+            '{{ _("Danmaku Filters") }}',
+            '{{ _("Local Data & Backups") }}',
+        ):
+            self.assertIn(heading, html)
+        self.assertIn('href="/history"', html)
+        self.assertIn('href="/history?tab=subscriptions"', html)
+        self.assertNotIn("data-sub-export-json", html)
+        self.assertNotIn("data-sub-import-trigger", html)
+        self.assertNotIn("subscriptions.min.js", html)
+
+    def test_cookie_toggles_update_in_place_without_reload(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+
+function makeClassList(initial = []) {{
+  const set = new Set(initial);
+  return {{
+    add(...cls) {{ cls.forEach((c) => set.add(c)); }},
+    remove(...cls) {{ cls.forEach((c) => set.delete(c)); }},
+    toggle(c, force) {{
+      if (force === undefined) {{
+        if (set.has(c)) {{ set.delete(c); return false; }}
+        set.add(c); return true;
+      }}
+      if (force) set.add(c); else set.delete(c);
+      return !!force;
+    }},
+    contains(c) {{ return set.has(c); }},
+  }};
+}}
+
+function makeElement(tagName, id = "") {{
+  const listeners = new Map();
+  const attrs = new Map();
+  return {{
+    nodeType: 1,
+    tagName: tagName.toUpperCase(),
+    id,
+    innerText: "",
+    value: "",
+    placeholder: "",
+    title: "",
+    type: "",
+    childNodes: [],
+    classList: makeClassList(),
+    addEventListener(type, fn) {{
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    }},
+    dispatchEvent(evt) {{
+      const list = listeners.get(evt.type) || [];
+      for (const fn of list) fn(evt);
+    }},
+    click() {{
+      this.dispatchEvent({{ type: "click", preventDefault() {{}} }});
+    }},
+    setAttribute(k, v) {{ attrs.set(k, String(v)); }},
+    getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
+  }};
+}}
+
+const storageMap = new Map();
+const localStorageMock = new Proxy(
+  {{
+    getItem(k) {{ return storageMap.has(k) ? storageMap.get(k) : null; }},
+    setItem(k, v) {{ storageMap.set(k, String(v)); }},
+    removeItem(k) {{ storageMap.delete(k); }},
+  }},
+  {{
+    get(target, prop) {{
+      if (prop in target) return target[prop];
+      return storageMap.get(String(prop));
+    }},
+    set(target, prop, value) {{
+      storageMap.set(String(prop), String(value));
+      return true;
+    }},
+  }}
+);
+
+const elements = new Map();
+for (const id of [
+  "toggle_opencc",
+  "toggle_search_opencc",
+  "toggle_best_audio",
+  "toggle_lock_video",
+]) {{
+  elements.set(id, makeElement("button", id));
+}}
+const searchbox = makeElement("input", "searchbox");
+elements.set("searchbox", searchbox);
+const searchForm = makeElement("form");
+
+const textNode = {{ nodeType: 3, nodeValue: "简体文本" }};
+const submitInput = makeElement("input");
+submitInput.type = "submit";
+submitInput.value = "提交按钮";
+const titledDiv = makeElement("div");
+titledDiv.title = "标题提示";
+titledDiv.placeholder = "搜索提示";
+titledDiv.childNodes = [textNode];
+const body = makeElement("body");
+body.childNodes = [titledDiv, submitInput];
+
+let cookieStore = "";
+let reloadCalls = 0;
+let observerObserveCalls = 0;
+let observerDisconnectCalls = 0;
+
+class FakeMutationObserver {{
+  constructor(cb) {{ this.cb = cb; }}
+  observe() {{ observerObserveCalls += 1; }}
+  disconnect() {{ observerDisconnectCalls += 1; }}
+}}
+
+const context = {{
+  console,
+  setTimeout,
+  clearTimeout,
+  Promise,
+  Node: {{ TEXT_NODE: 3, ELEMENT_NODE: 1 }},
+  MutationObserver: FakeMutationObserver,
+  localStorage: localStorageMock,
+  I18n: {{ t(s) {{ return s; }} }},
+  location: {{
+    protocol: "https:",
+    href: "https://example.test/preferences",
+    reload() {{ reloadCalls += 1; }},
+    replace() {{}},
+  }},
+  addEventListener() {{}},
+  document: {{
+    readyState: "complete",
+    documentElement: {{
+      lang: "zh-CN",
+      classList: makeClassList(["dark"]),
+    }},
+    body,
+    head: {{ appendChild() {{}} }},
+    get cookie() {{ return cookieStore; }},
+    set cookie(val) {{
+      const pair = String(val).split(";")[0];
+      const eq = pair.indexOf("=");
+      const k = pair.slice(0, eq);
+      const v = pair.slice(eq + 1);
+      const map = new Map(
+        cookieStore
+          .split(";")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => {{
+            const i = s.indexOf("=");
+            return [s.slice(0, i), s.slice(i + 1)];
+          }})
+      );
+      map.set(k, v);
+      cookieStore = Array.from(map.entries()).map(([mk, mv]) => mk + "=" + mv).join("; ");
+    }},
+    getElementById(id) {{ return elements.get(id) || null; }},
+    querySelector(sel) {{
+      if (sel === 'form[action="/search"]') return searchForm;
+      return null;
+    }},
+    querySelectorAll() {{ return []; }},
+    addEventListener() {{}},
+    createElement(tag) {{ return makeElement(tag); }},
+  }},
+}};
+context.window = context;
+context.globalThis = context;
+context.OpenCC = {{
+  Converter({{ from, to }}) {{
+    if (from === "cn" && to === "twp") {{
+      return (s) => "TW:" + s;
+    }}
+    if (from === "tw" && to === "cn") {{
+      return (s) => "CN:" + s;
+    }}
+    return (s) => s;
+  }},
+}};
+
+vm.createContext(context);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), context);
+vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), context);
+
+(async () => {{
+  const bestAudio = elements.get("toggle_best_audio");
+  assert.strictEqual(bestAudio.getAttribute("aria-checked"), "true");
+  assert.strictEqual(bestAudio.innerText, "On");
+  assert.strictEqual(bestAudio.classList.contains("is-on"), true);
+
+  bestAudio.click();
+  assert.strictEqual(bestAudio.getAttribute("aria-checked"), "false");
+  assert.strictEqual(bestAudio.innerText, "Off");
+  assert.strictEqual(bestAudio.classList.contains("is-on"), false);
+  assert.strictEqual(context.helpers.storage.get("best_audio"), "0");
+  assert.ok(cookieStore.includes("best_audio=0"));
+  assert.strictEqual(reloadCalls, 0);
+
+  const lockVideo = elements.get("toggle_lock_video");
+  assert.strictEqual(lockVideo.getAttribute("aria-checked"), "false");
+  lockVideo.click();
+  assert.strictEqual(lockVideo.getAttribute("aria-checked"), "true");
+  assert.strictEqual(lockVideo.innerText, "On");
+  assert.strictEqual(context.helpers.storage.get("lock_video"), "1");
+  assert.ok(cookieStore.includes("lock_video=1"));
+  assert.strictEqual(reloadCalls, 0);
+
+  const openccBtn = elements.get("toggle_opencc");
+  openccBtn.click();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.strictEqual(openccBtn.getAttribute("aria-checked"), "true");
+  assert.strictEqual(textNode.nodeValue, "TW:简体文本");
+  assert.strictEqual(submitInput.value, "TW:提交按钮");
+  assert.strictEqual(titledDiv.title, "TW:标题提示");
+  assert.strictEqual(titledDiv.placeholder, "TW:搜索提示");
+  assert.strictEqual(context.document.documentElement.lang, "zh-Hant");
+  assert.strictEqual(observerObserveCalls, 1);
+
+  openccBtn.click();
+  assert.strictEqual(openccBtn.getAttribute("aria-checked"), "false");
+  assert.strictEqual(textNode.nodeValue, "简体文本");
+  assert.strictEqual(submitInput.value, "提交按钮");
+  assert.strictEqual(titledDiv.title, "标题提示");
+  assert.strictEqual(titledDiv.placeholder, "搜索提示");
+  assert.strictEqual(context.document.documentElement.lang, "zh-CN");
+  assert.strictEqual(observerDisconnectCalls, 1);
+
+  const searchOpenccBtn = elements.get("toggle_search_opencc");
+  searchbox.value = "繁體關鍵字";
+  searchForm.dispatchEvent({{ type: "submit", preventDefault() {{}} }});
+  assert.strictEqual(searchbox.value, "繁體關鍵字");
+
+  searchOpenccBtn.click();
+  await Promise.resolve();
+  await Promise.resolve();
+  searchForm.dispatchEvent({{ type: "submit", preventDefault() {{}} }});
+  assert.strictEqual(searchbox.value, "CN:繁體關鍵字");
+
+  searchOpenccBtn.click();
+  searchbox.value = "保持原樣";
+  searchForm.dispatchEvent({{ type: "submit", preventDefault() {{}} }});
+  assert.strictEqual(searchbox.value, "保持原樣");
+  assert.strictEqual(reloadCalls, 0);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)

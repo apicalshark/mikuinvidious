@@ -556,6 +556,7 @@ async def api_component_meta(vid, idx):
         print("[comments]", *args, file=sys.stderr, flush=True)
 
     comments_closed = False
+    comments_failed = False
     bili_locale = get_request_bili_locale(request.cookies)
     try:
         res = await get_comments_cached(
@@ -571,6 +572,7 @@ async def api_component_meta(vid, idx):
     except Exception as exc:
         debug(f"safe_api exception for vid={vid}: {type(exc).__name__}: {exc}")
         comments_closed = getattr(exc, "code", None) in comment.COMMENTS_CLOSED_CODES
+        comments_failed = not comments_closed
         vcomments = empty_comments_payload()
 
     return await render_template_with_theme(
@@ -580,6 +582,7 @@ async def api_component_meta(vid, idx):
         vcomments=vcomments,
         is_live=False,
         comments_closed=comments_closed,
+        comments_failed=comments_failed,
     )
 
 
@@ -909,20 +912,24 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
 
     outcome = await _video_sf.do(sf_key, _load_video)
     if "error" in outcome:
-        err_msg = outcome["error"]
+        from miku.ui.errors import render_error_page
+
+        err_msg = str(outcome["error"] or "")
         if "啥都木有" in err_msg or "-404" in err_msg:
-            return await render_template_with_theme(
-                "error.html",
-                status="Video load failed",
-                desc="Bilibili returned empty result (-404)",
-                suggest="This video may have been deleted, is under review, or is region-restricted.",
-            ), 404
-        return await render_template_with_theme(
-            "error.html",
-            status="Video load failed",
-            desc=err_msg,
-            suggest="Please try refreshing the page, or check the server network connection.",
-        ), 500
+            return await render_error_page(
+                "video_unavailable",
+                http_status=404,
+                detail=err_msg,
+                log_context="Video",
+                render_fn=render_template_with_theme,
+            )
+        return await render_error_page(
+            "video_load_failed",
+            http_status=500,
+            detail=err_msg,
+            log_context="Video",
+            render_fn=render_template_with_theme,
+        )
 
     vinfo, vtags, vrelated, vset = (
         outcome["vinfo"],

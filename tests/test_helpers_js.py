@@ -197,3 +197,114 @@ assertEq(H.getInitial(null), "?", "initial null");
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_show_snackbar_single_instance_action_expire_and_error_tone(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+function createDomEnv() {{
+  const doc = new globalThis.EventTarget();
+  doc.readyState = "complete";
+  doc.body = new MockEl("body");
+  doc.documentElement = new MockEl("html");
+  doc.createElement = (tag) => createMockElement(tag);
+  doc.createElementNS = (_ns, tag) => createMockElement(tag);
+  doc.createDocumentFragment = () => createMockFragment();
+  doc.getElementById = (id) => doc.body.querySelector("#" + id);
+  doc.querySelector = (sel) => doc.body.querySelector(sel);
+  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+  const win = new globalThis.EventTarget();
+  return {{ document: doc, window: win }};
+}}
+
+function assertEq(actual, expected, label) {{
+  if (actual !== expected) {{
+    throw new Error(label + ": expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
+  }}
+}}
+
+const dom = createDomEnv();
+const timers = [];
+let nextTimerId = 1;
+const fakeSetTimeout = (fn, ms) => {{
+  const id = nextTimerId++;
+  timers.push({{ id, fn, ms, cleared: false }});
+  return id;
+}};
+const fakeClearTimeout = (id) => {{
+  const t = timers.find((x) => x.id === id);
+  if (t) t.cleared = true;
+}};
+
+const ctx = {{
+  console,
+  Date,
+  Math,
+  Number,
+  String,
+  Array,
+  Object,
+  Intl,
+  Event: globalThis.Event,
+  setTimeout: fakeSetTimeout,
+  clearTimeout: fakeClearTimeout,
+  document: dom.document,
+  window: dom.window,
+}};
+ctx.window.I18N = {{ locale: "en", msgs: {{}} }};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+const H = ctx.window.helpers;
+
+const announced = [];
+H.announce = (msg, level) => announced.push({{ msg, level }});
+
+let actionCalls = 0;
+let expireCalls = 0;
+const first = H.showSnackbar("Cleared 3 videos from queue", {{
+  duration: 6000,
+  actionLabel: "Undo",
+  onAction: () => {{ actionCalls += 1; }},
+  onExpire: () => {{ expireCalls += 1; }},
+}});
+
+const el = dom.document.getElementById("m3-snackbar");
+if (!el || first.element !== el) throw new Error("Expected #m3-snackbar element");
+assertEq(el.getAttribute("role"), "status", "default role");
+assertEq(el.getAttribute("data-tone"), "default", "default tone");
+assertEq(el.querySelector("[data-snackbar-message]").textContent, "Cleared 3 videos from queue", "first message");
+assertEq(el.querySelector("[data-snackbar-action]").textContent, "Undo", "action label");
+assertEq(announced.length, 1, "first announce");
+assertEq(announced[0].level, "polite", "default politeness");
+assertEq(timers[0].ms, 6000, "custom duration");
+
+el.querySelector("[data-snackbar-action]").dispatchEvent(new globalThis.Event("click"));
+assertEq(actionCalls, 1, "onAction invoked");
+assertEq(expireCalls, 0, "onExpire skipped on action");
+assertEq(el.classList.contains("hidden"), true, "hidden after action");
+assertEq(timers[0].cleared, true, "timer cleared on action");
+
+let replacedExpireCalls = 0;
+H.showSnackbar("First", {{ duration: 5000, onExpire: () => {{ replacedExpireCalls += 1; }} }});
+H.showSnackbar("Watch queue is full (50/50)", {{ tone: "error", duration: 4000 }});
+assertEq(replacedExpireCalls, 1, "previous snackbar expired when replaced");
+assertEq(dom.document.body.querySelectorAll("#m3-snackbar").length, 1, "single snackbar instance");
+assertEq(el.getAttribute("role"), "alert", "error role");
+assertEq(el.getAttribute("data-tone"), "error", "error tone");
+assertEq(announced[announced.length - 1].level, "assertive", "error politeness");
+
+const lastTimer = timers[timers.length - 1];
+assertEq(lastTimer.ms, 4000, "error duration");
+lastTimer.fn();
+assertEq(el.classList.contains("hidden"), true, "hidden after timeout");
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)

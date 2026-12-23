@@ -482,9 +482,7 @@
         setAllEntries([]);
         render();
         showStatus(
-          I18n.t(
-            "Browser IndexedDB storage is unavailable (for example, in private browsing mode)."
-          ),
+          I18n.t("Local browser storage is unavailable (for example, in private browsing mode)."),
           true
         );
         return;

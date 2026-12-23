@@ -22,7 +22,6 @@ WATCH_PROGRESS_CARDS_JS = ROOT / "static" / "themes" / "modern" / "js" / "watch_
 WATCH_SCRIPTS = (
     "watch_history.min.js",
     "watch_progress_cards.min.js",
-    "watch_queue.min.js",
 )
 CARD_TEMPLATES = (HOME_HTML, SEARCH_HTML, SPACE_HTML, VIDEO_HTML)
 UNUSED_WATCH_TEMPLATES = (
@@ -76,11 +75,15 @@ class WatchProgressCardTemplateTests(unittest.TestCase):
         base_html = BASE_HTML.read_text(encoding="utf-8")
         for script in WATCH_SCRIPTS:
             self.assertNotIn(script, base_html)
+        self.assertEqual(base_html.count("watch_queue.min.js"), 1)
 
         for template_path in CARD_TEMPLATES:
             html = template_path.read_text(encoding="utf-8")
             for script in WATCH_SCRIPTS:
                 self.assertIn(script, html, f"Expected {script} in {template_path.name}")
+            self.assertNotIn(
+                "watch_queue.min.js", html, f"Unexpected duplicate watch_queue.min.js in {template_path.name}"
+            )
             self.assertLess(
                 html.index("watch_history.min.js"),
                 html.index("watch_progress_cards.min.js"),
@@ -94,7 +97,7 @@ class WatchProgressCardTemplateTests(unittest.TestCase):
         self.assertIn("{% endif %}", lowerbody)
         after_owner_guard = lowerbody.split("{% endif %}", 1)[1]
         self.assertIn("watch_progress_cards.min.js", after_owner_guard)
-        self.assertIn("watch_queue.min.js", after_owner_guard)
+        self.assertNotIn("watch_queue.min.js", html)
 
     def test_unused_modern_templates_omit_watch_scripts(self):
         for name in UNUSED_WATCH_TEMPLATES:

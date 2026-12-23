@@ -68,6 +68,13 @@
   --color-tertiary: var(--md-sys-color-tertiary);
   --color-tertiary-container: var(--md-sys-color-tertiary-container);
   --color-on-tertiary-container: var(--md-sys-color-on-tertiary-container);
+  --color-error: var(--md-sys-color-error);
+  --color-on-error: var(--md-sys-color-on-error);
+  --color-error-container: var(--md-sys-color-error-container);
+  --color-on-error-container: var(--md-sys-color-on-error-container);
+  --color-inverse-surface: var(--md-sys-color-inverse-surface);
+  --color-inverse-on-surface: var(--md-sys-color-inverse-on-surface);
+  --color-inverse-primary: var(--md-sys-color-inverse-primary);
   --color-sakura: #fb7299;
   --color-sakura-light: #ff9fba;
   --color-sakura-dark: #e75480;
@@ -393,6 +400,14 @@
       margin: 8px 0 0 0;
     }
 
+    #global-queue-popover {
+      position-anchor: --mobile-nav-more-btn;
+      inset: auto;
+      top: anchor(bottom);
+      right: anchor(right);
+      margin: 8px 0 0 0;
+    }
+
     @media (min-width: 768px) {
       #lang_btn {
         anchor-name: --lang-btn;
@@ -400,6 +415,14 @@
 
       #lang_menu {
         position-anchor: --lang-btn;
+      }
+
+      #desktop-queue-btn {
+        anchor-name: --desktop-queue-btn;
+      }
+
+      #global-queue-popover {
+        position-anchor: --desktop-queue-btn;
       }
     }
   }
@@ -593,6 +616,10 @@
     animation: miku-m3-rotate 1.4s linear infinite;
   }
 
+  .miku-m3-spinner-16 {
+    --miku-spinner-size: 16px;
+  }
+
   .miku-m3-spinner-24 {
     --miku-spinner-size: 24px;
   }
@@ -609,6 +636,10 @@
     stroke-dasharray: 80px, 200px;
     stroke-dashoffset: 0;
     animation: miku-m3-dash 1.4s ease-in-out infinite;
+  }
+
+  .home-tip-dismissed #home_tip_bar {
+    display: none;
   }
 }
 

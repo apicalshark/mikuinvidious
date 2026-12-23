@@ -1858,15 +1858,14 @@ c2.setAttribute("href", "/video/BV1colB?listen=1");
 colPanel.appendChild(c1);
 colPanel.appendChild(c2);
 
-const continueCb = new MockEl("input");
-const colContinueCb = new MockEl("input");
+const autoplayBtn = new MockEl("button");
+autoplayBtn.setAttribute("aria-checked", "false");
 
 let activePanels = [partsPanel, colPanel];
 const doc = new EventTarget();
 doc.activeElement = root;
 doc.getElementById = (id) => {{
-  if (id === "continue") return continueCb;
-  if (id === "collection-continue") return colContinueCb;
+  if (id === "watch-queue-autoplay") return autoplayBtn;
   return null;
 }};
 doc.querySelectorAll = (sel) => (sel === "[data-playlist-panel]" ? activePanels : []);
@@ -1977,9 +1976,9 @@ if (video.currentTime !== 0) throw new Error("Expected frame step back to clamp 
 if (!keydown(root, "]") || window.location.href !== "/video/BV1test:2") {{
   throw new Error("Expected ] to navigate to next part, got: " + window.location.href);
 }}
-continueCb.checked = true;
+autoplayBtn.setAttribute("aria-checked", "true");
 if (!keydown(root, "P", {{ shiftKey: true }}) || window.location.href !== "/video/BV1test:0?ato=1") {{
-  throw new Error("Expected Shift+P with #continue checked to preserve ?ato=1, got: " + window.location.href);
+  throw new Error("Expected Shift+P with autoplay enabled to preserve ?ato=1, got: " + window.location.href);
 }}
 p2.removeAttribute("aria-current");
 p1.setAttribute("aria-current", "page");
@@ -1996,7 +1995,7 @@ if (keydown(root, "N", {{ shiftKey: true }}) || window.location.href !== "/video
 
 partsPanel.classList.add("hidden");
 colPanel.classList.remove("hidden");
-colContinueCb.checked = true;
+autoplayBtn.setAttribute("aria-checked", "true");
 if (!keydown(root, "N", {{ shiftKey: true }}) || window.location.href !== "/video/BV1colB?listen=1&ato=1") {{
   throw new Error("Expected collection Shift+N to preserve listen=1 and ato=1, got: " + window.location.href);
 }}
@@ -2624,7 +2623,13 @@ function runAutoNextCase(search, storedVal, windowAto) {{
     getAttribute: (k) => (k === "href" ? avHref : null),
     setAttribute: (k, v) => {{ if (k === "href") avHref = v; }},
   }};
-  const continueCb = {{ checked: true, dataset: {{}}, addEventListener() {{}} }};
+  const autoplayBtn = {{
+    attrs: new Map([["aria-checked", "true"]]),
+    dataset: {{}},
+    setAttribute(k, v) {{ this.attrs.set(k, String(v)); }},
+    getAttribute(k) {{ return this.attrs.get(k) ?? null; }},
+    addEventListener() {{}},
+  }};
   const video = new EventTarget();
   const ctx = {{
     URL,
@@ -2633,7 +2638,7 @@ function runAutoNextCase(search, storedVal, windowAto) {{
     playerStorageGet: () => storedVal,
     playerStorageSet: () => {{}},
     document: {{
-      getElementById: (id) => (id === "avswitch" ? avswitch : id === "continue" ? continueCb : null),
+      getElementById: (id) => (id === "avswitch" ? avswitch : id === "watch-queue-autoplay" ? autoplayBtn : null),
       querySelectorAll: () => [],
     }},
     window: {{
@@ -2642,7 +2647,7 @@ function runAutoNextCase(search, storedVal, windowAto) {{
     }},
   }};
   vm.runInNewContext(setupSrc + "\\nsetupAutoNext(video);", Object.assign(ctx, {{ video }}));
-  return {{ avHref, checked: continueCb.checked }};
+  return {{ avHref, checked: autoplayBtn.getAttribute("aria-checked") === "true" }};
 }}
 
 const resQueryZero = runAutoNextCase("?ato=0", "1", true);

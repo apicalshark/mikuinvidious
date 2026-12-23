@@ -1382,3 +1382,242 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         )
         self.assertEqual(events[:2], ["season:start", "season:end"])
         self.assertEqual(set(events[2:4]), {"dash:start", "subs:start"})
+
+
+class TestBangumiWatchSeasonCardAndPlaylist(unittest.TestCase):
+    def setUp(self):
+        self.env = Environment(loader=FileSystemLoader("templates"))
+        self.env.globals["_"] = lambda s: s
+        self.env.filters["pic"] = lambda s: f"/proxy/pic/signed/{str(s).removeprefix('https://')}"
+        self.env.filters["date"] = lambda s: "2023-09-29 00:00" if s else ""
+        self.env.filters["intsep"] = lambda s: str(s)
+        self.env.filters["format_desc"] = lambda s: s
+        self.env.filters["reply_content"] = lambda s, **_kw: s
+        self.env.filters["reply_pictures"] = lambda s: []
+        self.env.filters["ugc_season"] = lambda s: None
+        self.env.filters["secdur"] = lambda s: f"0:{int(s) // 60:02d}:{int(s) % 60:02d}"
+        self.env.filters["danmaku_url"] = lambda s: f"/res/danmaku/s/test/{s}"
+        self.env.filters["subtitle_url"] = lambda s: f"/res/subtitle/s/test/{s}"
+
+    def _base_bangumi_ctx(self, *, main_count=24, extra_count=2, current_ep_id=103, ato=False, is_audio=False):
+        main_eps = [
+            {
+                "id": 100 + i,
+                "bvid": f"BV1bangumi{i:02d}",
+                "cid": 5000 + i,
+                "title": str(i),
+                "long_title": f"Episode Title {i}",
+                "cover": f"https://i0.hdslb.com/ep{i}.jpg",
+                "duration": 1450,
+            }
+            for i in range(1, main_count + 1)
+        ]
+        extra_eps = [
+            {
+                "id": 200 + i,
+                "bvid": f"BV1extra{i:02d}",
+                "cid": 6000 + i,
+                "title": f"PV{i}",
+                "long_title": f"Trailer {i}",
+                "cover": f"https://i0.hdslb.com/pv{i}.jpg",
+                "duration": 90,
+            }
+            for i in range(1, extra_count + 1)
+        ]
+        season_res = {
+            "season_id": 45001,
+            "title": "Frieren: Beyond Journey's End",
+            "evaluate": "After a ten-year quest...",
+            "cover": "https://i0.hdslb.com/season-cover.jpg",
+            "episodes": main_eps,
+            "section": [{"title": "Specials & PVs", "episodes": extra_eps}] if extra_eps else [],
+        }
+        current_ep = next(ep for ep in main_eps + extra_eps if ep["id"] == current_ep_id)
+        bangumi_season = views_bangumi._build_bangumi_season(season_res, current_ep_id, current_ep)
+        return {
+            "vid": current_ep["bvid"],
+            "vinfo": {
+                "bvid": current_ep["bvid"],
+                "title": f"{season_res['title']} - {current_ep['title']}",
+                "pic": current_ep["cover"],
+                "desc": season_res["evaluate"],
+                "pubdate": 1695945600,
+                "stat": {"view": 1800000, "like": 142000, "coin": 48000, "favorite": 89000, "share": 12000},
+                "owner": {"name": "Bangumi (Official)", "mid": 0, "face": ""},
+                "duration": current_ep["duration"],
+            },
+            "vset": [{"page": 1, "part": current_ep["long_title"]}],
+            "idx": 0,
+            "is_live": False,
+            "is_audio": is_audio,
+            "is_progressive_audio": False,
+            "vtags": [],
+            "vrelated": [],
+            "supported_src": [],
+            "ato": ato,
+            "ep_id": current_ep_id,
+            "ssid": 45001,
+            "bangumi_season": bangumi_season,
+            "site_allow_download": True,
+            "csrf_token": "tok",
+            "asset_version": "1",
+            "i18n_catalog": {},
+            "locale": "en",
+            "csp_nonce": "nonce",
+            "vcomments": {"page": {"count": 0}, "replies": []},
+        }
+
+    def test_bangumi_long_season_renders_season_card_full_playlist_and_no_space_zero(self):
+        template = self.env.get_template("themes/modern/video.html")
+        rendered = template.render(
+            **self._base_bangumi_ctx(main_count=24, extra_count=2, current_ep_id=103, ato=True, is_audio=True)
+        )
+
+        self.assertNotIn("/space/0", rendered)
+        self.assertNotIn("data-subscribe-btn", rendered)
+        self.assertNotIn("Recommended", rendered)
+        self.assertIn('href="/bangumi/view/45001"', rendered)
+        self.assertIn("Season overview", rendered)
+        self.assertIn("/proxy/pic/signed/i0.hdslb.com/season-cover.jpg", rendered)
+        self.assertNotIn("https://i0.hdslb.com/season-cover.jpg", rendered)
+        self.assertNotIn("https://i0.hdslb.com/ep1.jpg", rendered)
+
+        self.assertIn("Episodes (26)", rendered)
+        self.assertIn("Main episodes", rendered)
+        self.assertIn("Specials & PVs", rendered)
+        self.assertIn("Playing now", rendered)
+        self.assertIn('aria-current="page"', rendered)
+        self.assertIn('id="watch-queue-autoplay"', rendered)
+        self.assertIn('href="/bangumi/play/ep124?listen=1"', rendered)
+        self.assertIn('href="/bangumi/play/ep202?listen=1"', rendered)
+        self.assertIn("/proxy/pic/signed/i0.hdslb.com/ep24.jpg@320w", rendered)
+
+        self.assertIn('"prevUrl": "/bangumi/play/ep102?listen=1\\u0026ato=1"', rendered)
+        self.assertIn('"nextUrl": "/bangumi/play/ep104?listen=1\\u0026ato=1"', rendered)
+        self.assertIn('data-prev-url="/bangumi/play/ep102"', rendered)
+        self.assertIn('data-next-url="/bangumi/play/ep104"', rendered)
+
+    def test_bangumi_single_episode_ova_shows_season_card_without_empty_playlist_or_recommended(self):
+        template = self.env.get_template("themes/modern/video.html")
+        rendered = template.render(**self._base_bangumi_ctx(main_count=1, extra_count=0, current_ep_id=101))
+
+        self.assertNotIn("/space/0", rendered)
+        self.assertNotIn("data-subscribe-btn", rendered)
+        self.assertIn('href="/bangumi/view/45001"', rendered)
+        self.assertIn("Season overview", rendered)
+        self.assertNotIn("data-playlist-home", rendered)
+        self.assertNotIn("Recommended", rendered)
+        self.assertIn('"prevUrl": ""', rendered)
+        self.assertIn('"nextUrl": ""', rendered)
+
+    def test_player_js_bangumi_adjacent_tracks_and_autoplay_next(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        script = r"""
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[1], "utf8");
+
+function makeAnchor(href, title, pic, dur) {
+  return {
+    getAttribute: (k) => (k === "href" ? href : null),
+    querySelector: (sel) => {
+      if (sel === "p") return { textContent: title };
+      if (sel === "img") return { getAttribute: (k) => (k === "src" ? pic : null) };
+      if (sel === "span") return { textContent: dur };
+      return null;
+    },
+  };
+}
+
+const ep4Link = makeAnchor("/bangumi/play/ep104", "4. The Land Where Souls Rest", "/proxy/pic/signed/ep4.jpg", "0:24:10");
+const colPanel = {
+  dataset: { prevUrl: "/bangumi/play/ep102", nextUrl: "/bangumi/play/ep104", prevEpId: "102", nextEpId: "104" },
+  querySelectorAll: (sel) => (sel === "a[data-playlist-item]" ? [ep4Link] : []),
+};
+const autoplayBtn = {
+  dataset: {},
+  getAttribute: (k) => (k === "aria-checked" ? "true" : null),
+  setAttribute() {},
+  addEventListener() {},
+};
+
+const listeners = new Map();
+const video = {
+  loop: false,
+  addEventListener(type, fn) {
+    listeners.set(type, fn);
+  },
+};
+
+let navigatedTo = null;
+let upNextTarget = null;
+
+globalThis.window = {
+  current_vid: "BV1bangumi03",
+  idx: 0,
+  total_pages: 1,
+  ato: true,
+  is_audio: false,
+  is_progressive_audio: false,
+  media_meta: { artist: "Bangumi (Official)" },
+  location: {
+    origin: "http://localhost:8888",
+    search: "?ato=1",
+    set href(v) { navigatedTo = v; },
+  },
+  MikuPlayerUI: {
+    showUpNext(target, handlers) {
+      upNextTarget = target;
+      handlers.onPlayNow();
+      return true;
+    },
+  },
+  addEventListener() {},
+};
+globalThis.document = {
+  getElementById: (id) => (id === "watch-queue-autoplay" ? autoplayBtn : null),
+  querySelector: (sel) => (sel === '[data-playlist-panel="collection"]' ? colPanel : null),
+  querySelectorAll: () => [],
+  addEventListener() {},
+};
+
+const getAdjMatch = src.match(/function getAdjacentTrackUrls\(\)[\s\S]*?\n\}/);
+const setupAutoMatch = src.match(/function setupAutoNext\(video\)[\s\S]*?\n\}/);
+if (!getAdjMatch || !setupAutoMatch) throw new Error("Failed to extract player.js functions");
+
+eval(getAdjMatch[0] + "\n" + setupAutoMatch[0]);
+
+const adj = getAdjacentTrackUrls();
+if (adj.prevUrl !== "/bangumi/play/ep102?ato=1") {
+  throw new Error("Unexpected prevUrl: " + adj.prevUrl);
+}
+if (adj.nextUrl !== "/bangumi/play/ep104?ato=1") {
+  throw new Error("Unexpected nextUrl: " + adj.nextUrl);
+}
+
+window.is_audio = true;
+const adjAudio = getAdjacentTrackUrls();
+if (adjAudio.prevUrl !== "/bangumi/play/ep102?listen=1&ato=1") {
+  throw new Error("Unexpected audio prevUrl: " + adjAudio.prevUrl);
+}
+if (adjAudio.nextUrl !== "/bangumi/play/ep104?listen=1&ato=1") {
+  throw new Error("Unexpected audio nextUrl: " + adjAudio.nextUrl);
+}
+
+window.is_audio = false;
+setupAutoNext(video);
+listeners.get("ended")();
+if (!upNextTarget || upNextTarget.url !== "/bangumi/play/ep104?ato=1") {
+  throw new Error("Unexpected upNextTarget: " + JSON.stringify(upNextTarget));
+}
+if (upNextTarget.title !== "4. The Land Where Souls Rest") {
+  throw new Error("Unexpected upNext title: " + upNextTarget.title);
+}
+if (upNextTarget.pic !== "/proxy/pic/signed/ep4.jpg") {
+  throw new Error("Unexpected upNext pic: " + upNextTarget.pic);
+}
+if (navigatedTo !== "/bangumi/play/ep104?ato=1") {
+  throw new Error("Unexpected navigation: " + navigatedTo);
+}
+"""
+        proc = run_node_script(script, str(player_js))
+        self.assertEqual(proc.returncode, 0, msg=f"Node bangumi player test failed:\n{proc.stderr}\n{proc.stdout}")

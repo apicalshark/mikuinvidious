@@ -17,7 +17,7 @@ from miku.api.bvid import av2bv
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.nyaa import search_nyaa
-from miku.services.pgc import get_pgc_season_by_ep, iter_season_episodes
+from miku.services.pgc import get_pgc_season_by_ep
 
 bangumi_bp = Blueprint("bangumi", __name__, url_prefix="/bangumi")
 _bangumi_sf = SingleflightGroup()
@@ -268,10 +268,109 @@ async def bangumi_play_season(ssid):
     return redirect(url_for("bangumi.bangumi_view", ssid=ssid))
 
 
+def _safe_int(v, default=0) -> int:
+    try:
+        if v == "--" or v is None:
+            return default
+        return int(v)
+    except ValueError, TypeError:
+        return default
+
+
+def _normalize_pic_url(url) -> str:
+    if not isinstance(url, str):
+        return ""
+    if url.startswith("http:"):
+        return "https:" + url[5:]
+    return url
+
+
+def _format_bangumi_ep_title(ep: dict, eid: int) -> str:
+    ep_title = str(ep.get("title") or "").strip()
+    long_title = str(ep.get("long_title") or "").strip()
+    if ep_title and long_title and long_title != ep_title:
+        return f"{ep_title}. {long_title}"
+    return ep_title or long_title or f"ep{eid}"
+
+
+def _build_bangumi_season(res: dict, ep_id: int, current_ep: dict) -> dict:
+    season_cover = _normalize_pic_url(res.get("cover"))
+    sections: list[dict] = []
+    flat_ep_ids: list[int] = []
+
+    def _collect_section_eps(raw_eps) -> list[dict]:
+        items: list[dict] = []
+        if not isinstance(raw_eps, list):
+            return items
+        for ep in raw_eps:
+            if not isinstance(ep, dict):
+                continue
+            eid = ep.get("id")
+            if eid is None:
+                continue
+            eid_int = _safe_int(eid, -1)
+            if eid_int <= 0:
+                continue
+            pic = _normalize_pic_url(ep.get("cover")) or season_cover
+            items.append(
+                {
+                    "ep_id": eid_int,
+                    "bvid": ep.get("bvid") or "",
+                    "title": _format_bangumi_ep_title(ep, eid_int),
+                    "short_title": str(ep.get("title") or "").strip(),
+                    "long_title": str(ep.get("long_title") or "").strip(),
+                    "pic": pic,
+                    "duration": _safe_int(ep.get("duration")),
+                }
+            )
+            flat_ep_ids.append(eid_int)
+        return items
+
+    main_eps = _collect_section_eps(res.get("episodes"))
+    if main_eps:
+        sections.append({"title": "", "is_main": True, "episodes": main_eps})
+
+    for sec in res.get("section") or []:
+        if not isinstance(sec, dict):
+            continue
+        sec_eps = _collect_section_eps(sec.get("episodes"))
+        if sec_eps:
+            sections.append(
+                {
+                    "title": str(sec.get("title") or "").strip(),
+                    "is_main": False,
+                    "episodes": sec_eps,
+                }
+            )
+
+    prev_ep_id = None
+    next_ep_id = None
+    if ep_id in flat_ep_ids:
+        pos = flat_ep_ids.index(ep_id)
+        if pos > 0:
+            prev_ep_id = flat_ep_ids[pos - 1]
+        if pos + 1 < len(flat_ep_ids):
+            next_ep_id = flat_ep_ids[pos + 1]
+
+    return {
+        "ssid": res.get("season_id"),
+        "title": res.get("title") or "",
+        "cover": season_cover,
+        "ep_count": len(flat_ep_ids),
+        "sections": sections,
+        "current_ep_id": ep_id,
+        "current_ep_label": _format_bangumi_ep_title(current_ep, ep_id),
+        "prev_ep_id": prev_ep_id,
+        "next_ep_id": next_ep_id,
+    }
+
+
 @bangumi_bp.route("/play/ep<int:ep_id>")
 @bangumi_bp.route("/play/ep<int:ep_id>/")
 @rate_limit(**RATE_LIMITS["normal"])
 async def bangumi_play(ep_id):
+    ato = request.args.get("ato") == "1"
+    is_audio = request.args.get("listen") == "1"
     try:
         pgc_result = await get_pgc_season_by_ep(ep_id, credential=shared.appcred)
         res = pgc_result.season
@@ -292,50 +391,26 @@ async def bangumi_play(ep_id):
             except Exception:
                 pub_ts = 0
 
-        def safe_int(v, default=0):
-            try:
-                if v == "--" or v is None:
-                    return default
-                return int(v)
-            except ValueError, TypeError:
-                return default
-
         vinfo = {
             "title": f"{res.get('title', '')} - {current_ep.get('title', '')}",
             "desc": res.get("evaluate", "No description"),
             "pic": current_ep.get("cover") or res.get("cover"),
             "owner": {"name": "Bangumi (Official)", "mid": 0, "face": ""},
             "stat": {
-                "view": safe_int(res.get("stat", {}).get("views")),
-                "like": safe_int(res.get("stat", {}).get("likes")),
-                "coin": safe_int(res.get("stat", {}).get("coins")),
-                "favorite": safe_int(res.get("stat", {}).get("favorites")),
-                "share": safe_int(res.get("stat", {}).get("share")),
+                "view": _safe_int(res.get("stat", {}).get("views")),
+                "like": _safe_int(res.get("stat", {}).get("likes")),
+                "coin": _safe_int(res.get("stat", {}).get("coins")),
+                "favorite": _safe_int(res.get("stat", {}).get("favorites")),
+                "share": _safe_int(res.get("stat", {}).get("share")),
             },
             "pubdate": pub_ts,
             "bvid": bvid,
             "cid": cid,
-            "duration": safe_int(current_ep.get("duration")),
+            "duration": _safe_int(current_ep.get("duration")),
         }
 
         vset = [{"page": 1, "part": current_ep.get("long_title", current_ep.get("title"))}]
-
-        all_eps = iter_season_episodes(res)
-
-        vrelated = []
-        for ep in all_eps:
-            if ep.get("id") == ep_id:
-                continue
-            vrelated.append(
-                {
-                    "pic": ep.get("cover"),
-                    "title": f"{ep.get('title')} - {ep.get('long_title')}",
-                    "owner": {"name": "Bangumi"},
-                    "stat": {"view": 0, "danmaku": 0},
-                    "duration": ep.get("duration", 0),
-                    "bvid": f"ep{ep['id']}",
-                }
-            )
+        bangumi_season = _build_bangumi_season(res, ep_id, current_ep)
 
     except Exception as e:
         import traceback
@@ -355,15 +430,17 @@ async def bangumi_play(ep_id):
         vid=bvid,
         vinfo=vinfo,
         vcomments={"page": {"count": 0}, "replies": []},
-        vrelated=vrelated[:20],
+        vrelated=[],
         keywords="",
         supported_src=[],
-        ato=False,
+        ato=ato,
+        is_audio=is_audio,
         idx=0,
         vset=vset,
         is_live=False,
         ep_id=ep_id,
         ssid=ssid,
+        bangumi_season=bangumi_season,
     )
 
 

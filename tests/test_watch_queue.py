@@ -435,12 +435,379 @@ win.MikuPlayerUI.destroy();
         self.assertIn("hidden", overlay_snippet)
         self.assertNotIn("backdrop-blur-", overlay_snippet)
 
+        video_html = (ROOT / "templates" / "themes" / "modern" / "video.html").read_text(encoding="utf-8")
+        self.assertIn('id="watch-autoplay-bar"', video_html)
+        self.assertEqual(video_html.count('id="watch-queue-autoplay"'), 1)
+        self.assertNotIn('id="continue"', video_html)
+        self.assertNotIn('id="collection-continue"', video_html)
+        card_start = video_html.index('id="watch-queue-card"')
+        card_tag_end = video_html.index(">", card_start)
+        self.assertIn("hidden", video_html[card_start:card_tag_end])
+
+    def test_sidebar_hiding_global_popover_badges_play_and_cross_tab_sync(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const {{ EventTarget }} = globalThis;
+
+class MockClassList {{
+  constructor(initial = []) {{ this._set = new Set(initial); }}
+  add(...cs) {{ cs.forEach((c) => this._set.add(c)); }}
+  remove(...cs) {{ cs.forEach((c) => this._set.delete(c)); }}
+  toggle(c, force) {{
+    if (force === undefined) {{
+      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+    }} else if (force) {{
+      this._set.add(c);
+    }} else {{
+      this._set.delete(c);
+    }}
+  }}
+  contains(c) {{ return this._set.has(c); }}
+}}
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div", classes = [], id = "") {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.id = id;
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.children = [];
+    this.parentElement = null;
+    this.textContent = "";
+    this.disabled = false;
+    this.classList = new MockClassList(classes);
+  }}
+  setAttribute(k, v) {{
+    this.attrs.set(k, String(v));
+    if (k.startsWith("data-")) {{
+      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      this.dataset[camel] = String(v);
+    }}
+  }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  appendChild(ch) {{
+    if (ch.tagName === "FRAG") {{
+      ch.children.forEach((c) => {{ c.parentElement = this; this.children.push(c); }});
+    }} else {{
+      ch.parentElement = this;
+      this.children.push(ch);
+    }}
+    return ch;
+  }}
+  set textContent(val) {{
+    this._text = String(val);
+    if (val === "") this.children = [];
+  }}
+  get textContent() {{ return this._text || ""; }}
+  closest(sel) {{
+    const parts = sel.split(",").map((s) => s.trim());
+    let cur = this;
+    while (cur) {{
+      for (const p of parts) {{
+        if (p.startsWith("#") && cur.id === p.slice(1)) return cur;
+        const m = p.match(/^\\[([^\\]=]+)\\]$/);
+        if (m && cur.attrs.has(m[1])) return cur;
+      }}
+      cur = cur.parentElement;
+    }}
+    return null;
+  }}
+  _all() {{
+    const out = [];
+    const walk = (n) => {{
+      for (const c of n.children || []) {{
+        out.push(c);
+        walk(c);
+      }}
+    }};
+    walk(this);
+    return out;
+  }}
+  querySelectorAll(sel) {{
+    const m = sel.match(/^\\[([^\\]=]+)\\]$/);
+    if (m) return this._all().filter((el) => el.attrs.has(m[1]));
+    return [];
+  }}
+  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+}}
+
+const store = new Map();
+const localStorageMock = {{
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => {{ store.set(k, String(v)); }},
+  removeItem: (k) => {{ store.delete(k); }},
+}};
+
+const sidebarCard = new MockEl("section", ["hidden"], "watch-queue-card");
+const sidebarList = new MockEl("div", [], "watch-queue-list");
+const sidebarCount = new MockEl("span", [], "watch-queue-count");
+const sidebarClear = new MockEl("button", ["hidden"], "watch-queue-clear");
+
+const globalPopover = new MockEl("div", [], "global-queue-popover");
+let popoverHidden = false;
+globalPopover.hidePopover = () => {{ popoverHidden = true; }};
+const globalList = new MockEl("div", [], "global-queue-list");
+const globalCount = new MockEl("span", [], "global-queue-count");
+const globalClear = new MockEl("button", ["hidden"], "global-queue-clear");
+const globalPlay = new MockEl("button", ["hidden"], "global-queue-play");
+
+const desktopBtn = new MockEl("button", [], "desktop-queue-btn");
+const desktopBadge = new MockEl("span", ["hidden"], "desktop-queue-badge");
+desktopBadge.setAttribute("data-queue-badge", "");
+const mobileBtn = new MockEl("button", [], "mobile-queue-btn");
+const mobileBadge = new MockEl("span", ["hidden"], "mobile-queue-badge");
+mobileBadge.setAttribute("data-queue-badge", "");
+
+const byId = new Map([
+  ["watch-queue-card", sidebarCard],
+  ["watch-queue-list", sidebarList],
+  ["watch-queue-count", sidebarCount],
+  ["watch-queue-clear", sidebarClear],
+  ["global-queue-popover", globalPopover],
+  ["global-queue-list", globalList],
+  ["global-queue-count", globalCount],
+  ["global-queue-clear", globalClear],
+  ["global-queue-play", globalPlay],
+  ["desktop-queue-btn", desktopBtn],
+  ["desktop-queue-badge", desktopBadge],
+  ["mobile-queue-btn", mobileBtn],
+  ["mobile-queue-badge", mobileBadge],
+]);
+
+const doc = new EventTarget();
+doc.readyState = "complete";
+doc.getElementById = (id) => byId.get(id) || null;
+doc.querySelectorAll = (sel) => (sel === "[data-queue-badge]" ? [desktopBadge, mobileBadge] : []);
+doc.createElement = (tag) => new MockEl(tag);
+doc.createElementNS = (_ns, tag) => new MockEl(tag);
+doc.createDocumentFragment = () => new MockEl("frag");
+
+let navigated = null;
+const announcements = [];
+const win = new EventTarget();
+win.localStorage = localStorageMock;
+win.location = {{ assign: (u) => {{ navigated = u; }}, set href(u) {{ navigated = u; }} }};
+win.I18n = {{
+  t: (k, vars) => {{
+    let out = String(k);
+    if (vars) Object.keys(vars).forEach((vk) => {{ out = out.split("%(" + vk + ")s").join(String(vars[vk])); }});
+    return out;
+  }},
+}};
+win.helpers = {{ announce: (msg) => announcements.push(msg) }};
+
+const ctx = {{
+  console,
+  document: doc,
+  window: win,
+  localStorage: localStorageMock,
+  URL,
+  encodeURIComponent,
+  Event,
+}};
+vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
+const Q = win.MikuWatchQueue;
+
+// Empty state hides sidebar card, badges, and popover action buttons
+if (!sidebarCard.classList.contains("hidden")) throw new Error("Expected empty sidebar card hidden");
+if (!desktopBadge.classList.contains("hidden") || !mobileBadge.classList.contains("hidden")) {{
+  throw new Error("Expected empty badges hidden");
+}}
+if (!globalPlay.classList.contains("hidden") || !globalClear.classList.contains("hidden")) {{
+  throw new Error("Expected empty popover buttons hidden");
+}}
+
+// Adding items reveals sidebar card, populates both lists, updates badges & labels
+Q.add({{ bvid: "BV1aa0000001", title: "First Video", author: "Creator 1", duration: "04:10", pic: "/proxy/pic/a.jpg" }});
+Q.add({{ bvid: "BV1bb0000002", title: "Second Video", author: "Creator 2", duration: "06:20", pic: "/proxy/pic/b.jpg" }});
+
+if (sidebarCard.classList.contains("hidden")) throw new Error("Expected sidebar card visible when non-empty");
+if (sidebarCount.textContent !== "2" || globalCount.textContent !== "2") throw new Error("Expected count 2");
+if (sidebarList.children.length !== 2 || globalList.children.length !== 2) throw new Error("Expected 2 rows in both lists");
+if (desktopBadge.classList.contains("hidden") || desktopBadge.textContent !== "2") throw new Error("Expected desktop badge 2");
+if (mobileBadge.classList.contains("hidden") || mobileBadge.textContent !== "2") throw new Error("Expected mobile badge 2");
+if (desktopBtn.getAttribute("aria-label") !== "Watch Queue (2)") throw new Error("Expected desktop aria-label Watch Queue (2)");
+if (globalPlay.classList.contains("hidden") || globalClear.classList.contains("hidden")) throw new Error("Expected popover buttons visible");
+
+// Play queue launches first item with ato=1, consumes it, hides popover, updates remaining count to 1
+const playClick = new Event("click");
+Object.defineProperty(playClick, "target", {{ value: globalPlay }});
+playClick.preventDefault = () => {{}};
+doc.dispatchEvent(playClick);
+if (navigated !== "/video/BV1aa0000001?ato=1") throw new Error("Expected Play queue to navigate to first item with ato=1, got " + navigated);
+if (!popoverHidden) throw new Error("Expected Play queue to close popover");
+if (Q.load().length !== 1 || desktopBadge.textContent !== "1") throw new Error("Expected 1 item left after Play queue");
+
+// Removing last item hides sidebar card and badges again
+Q.remove("BV1bb0000002");
+if (!sidebarCard.classList.contains("hidden")) throw new Error("Expected sidebar card hidden when emptied");
+if (!desktopBadge.classList.contains("hidden") || !mobileBadge.classList.contains("hidden")) throw new Error("Expected badges hidden when emptied");
+
+// Cross-tab storage event updates sidebar card, popover, and badges
+store.set("miku_watch_queue_v1", JSON.stringify({{ version: 1, items: [{{ bvid: "BV1cc0000003", title: "Cross Tab", pic: "/proxy/pic/c.jpg" }}] }}));
+const storageEvt = new Event("storage");
+storageEvt.key = "miku_watch_queue_v1";
+win.dispatchEvent(storageEvt);
+if (sidebarCard.classList.contains("hidden") || globalCount.textContent !== "1" || desktopBadge.textContent !== "1") {{
+  throw new Error("Expected cross-tab storage event to sync sidebar card, popover, and badges");
+}}
+"""
+        self._run_node(script)
+
+    def test_clear_undo_snackbar_and_full_queue_feedback(self):
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+function createDomEnv() {{
+  const doc = new globalThis.EventTarget();
+  doc.readyState = "complete";
+  doc.body = new MockEl("body");
+  doc.documentElement = new MockEl("html");
+  doc.createElement = (tag) => createMockElement(tag);
+  doc.createElementNS = (_ns, tag) => createMockElement(tag);
+  doc.createDocumentFragment = () => createMockFragment();
+  doc.getElementById = (id) => doc.body.querySelector("#" + id);
+  doc.querySelector = (sel) => doc.body.querySelector(sel);
+  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+  const win = new globalThis.EventTarget();
+  return {{ document: doc, window: win }};
+}}
+
+function assertEq(actual, expected, label) {{
+  if (actual !== expected) {{
+    throw new Error(label + ": expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
+  }}
+}}
+
+const dom = createDomEnv();
+const store = new Map();
+const localStorageMock = {{
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => {{ store.set(k, String(v)); }},
+  removeItem: (k) => {{ store.delete(k); }},
+}};
+
+const timers = [];
+let nextTimerId = 1;
+const fakeSetTimeout = (fn, ms) => {{
+  const id = nextTimerId++;
+  timers.push({{ id, fn, ms, cleared: false }});
+  return id;
+}};
+const fakeClearTimeout = (id) => {{
+  const t = timers.find((x) => x.id === id);
+  if (t) t.cleared = true;
+}};
+
+const listEl = new MockEl("div", {{ id: "watch-queue-list" }});
+const countEl = new MockEl("span", {{ id: "watch-queue-count", textContent: "0" }});
+const clearBtn = new MockEl("button", {{ id: "watch-queue-clear", classes: ["hidden"] }});
+const addOverflowBtn = new MockEl("button");
+addOverflowBtn.setAttribute("data-queue-add", "");
+addOverflowBtn.setAttribute("data-bvid", "BV9999999999");
+addOverflowBtn.setAttribute("data-title", "Overflow Video");
+dom.document.body.append(listEl, countEl, clearBtn, addOverflowBtn);
+
+const ctx = {{
+  console,
+  Date,
+  Math,
+  Number,
+  String,
+  Array,
+  Object,
+  Intl,
+  URL,
+  encodeURIComponent,
+  Event: globalThis.Event,
+  setTimeout: fakeSetTimeout,
+  clearTimeout: fakeClearTimeout,
+  document: dom.document,
+  window: dom.window,
+  localStorage: localStorageMock,
+}};
+ctx.window.localStorage = localStorageMock;
+ctx.window.I18N = {{ locale: "en", msgs: {{}} }};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
+
+const Q = ctx.window.MikuWatchQueue;
+Q.add({{ bvid: "BV1000000001", title: "Alpha" }});
+Q.add({{ bvid: "BV1000000002", title: "Beta" }});
+Q.add({{ bvid: "BV1000000003", title: "Gamma" }});
+assertEq(countEl.textContent, "3", "count before clear");
+
+const clearEv = new globalThis.Event("click");
+Object.defineProperty(clearEv, "target", {{ value: clearBtn }});
+dom.document.dispatchEvent(clearEv);
+
+assertEq(Q.load().length, 0, "queue cleared immediately");
+assertEq(countEl.textContent, "0", "count after clear");
+const snackbar = dom.document.getElementById("m3-snackbar");
+if (!snackbar || snackbar.classList.contains("hidden")) {{
+  throw new Error("Expected undo snackbar to be visible");
+}}
+assertEq(
+  snackbar.querySelector("[data-snackbar-message]").textContent,
+  "Cleared 3 videos from queue",
+  "cleared message"
+);
+const undoBtn = snackbar.querySelector("[data-snackbar-action]");
+assertEq(undoBtn.textContent, "Undo", "undo button label");
+const clearTimer = timers.find((t) => t.ms === 6000 && !t.cleared);
+if (!clearTimer) throw new Error("Expected 6-second snackbar timer");
+
+undoBtn.dispatchEvent(new globalThis.Event("click"));
+const restored = Q.load();
+assertEq(restored.length, 3, "restored count");
+assertEq(restored.map((x) => x.bvid).join(","), "BV1000000001,BV1000000002,BV1000000003", "original order");
+
+// Snapshot cleared when a new video is added after clear
+dom.document.dispatchEvent(clearEv);
+assertEq(Q.load().length, 0, "cleared again");
+Q.add({{ bvid: "BV2000000001", title: "Fresh" }});
+const staleUndo = dom.document.getElementById("m3-snackbar").querySelector("[data-snackbar-action]");
+if (staleUndo) staleUndo.dispatchEvent(new globalThis.Event("click"));
+assertEq(Q.load().map((x) => x.bvid).join(","), "BV2000000001", "snapshot cleared after add()");
+
+// Fill queue to 50 and verify 50 / 50 header and error snackbar on 51st add
+Q.clear();
+for (let i = 0; i < 50; i++) {{
+  Q.add({{ bvid: "BV" + String(i).padStart(10, "0"), title: "Item " + i }});
+}}
+assertEq(countEl.textContent, "50 / 50", "full queue header count");
+assertEq(countEl.classList.contains("text-error"), true, "full queue error highlight");
+
+const addEv = new globalThis.Event("click");
+Object.defineProperty(addEv, "target", {{ value: addOverflowBtn }});
+dom.document.dispatchEvent(addEv);
+
+assertEq(snackbar.getAttribute("data-tone"), "error", "full queue snackbar tone");
+assertEq(
+  snackbar.querySelector("[data-snackbar-message]").textContent,
+  "Watch queue is full (50/50)",
+  "full queue snackbar message"
+);
+assertEq(Q.load().length, 50, "queue intact at 50");
+"""
+        self._run_node(script)
+
     def test_all_new_translations_present_in_six_locales(self):
         required_keys = [
             "Up Next",
             "Autoplay",
             "Play now",
+            "Play queue",
+            "Playing queue",
             "Watch Queue",
+            "Watch Queue (%(count)s)",
             "Clear",
             "Queue is empty",
             "Add to queue",
@@ -453,17 +820,29 @@ win.MikuPlayerUI.destroy();
             "Move down",
             "Removed from queue",
             "Added to queue",
-            "Watch queue is full",
+            "Watch queue is full (%(max)s/%(max)s)",
             "Moved up in queue",
             "Moved down in queue",
-            "Queue cleared",
+            "Cleared %(count)s video from queue",
+            "Cleared %(count)s videos from queue",
+            "Undo",
+            "Queue restored",
+            "Failed to load comments",
+            "No comments yet",
+            "Load failed. Tap to retry",
+            "Couldn't switch to Newest comments",
+            "Couldn't switch to Hot comments",
         ]
         for loc in ("de", "ja", "ko", "uk", "zh_CN", "zh_TW"):
             catalog_path = ROOT / "locales" / loc / "LC_MESSAGES" / "messages.json"
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             for key in required_keys:
                 self.assertIn(key, catalog, f"Missing {key!r} in {loc}")
-                self.assertTrue(str(catalog[key]).strip(), f"Empty translation for {key!r} in {loc}")
+                val = catalog[key]
+                if isinstance(val, list):
+                    self.assertTrue(all(str(x).strip() for x in val), f"Empty plural translation for {key!r} in {loc}")
+                else:
+                    self.assertTrue(str(val).strip(), f"Empty translation for {key!r} in {loc}")
 
 
 if __name__ == "__main__":

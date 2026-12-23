@@ -201,6 +201,418 @@ function collectPlayerDiagnostics(video) {
   };
 }
 
+class StreamRecoveryController {
+  constructor(options = {}) {
+    this.video = options.video || null;
+    this.isLive = Boolean(options.isLive);
+    this.maxAttempts = Number(options.maxAttempts) > 0 ? Number(options.maxAttempts) : 5;
+    this.baseDelayMs = Number(options.baseDelayMs) > 0 ? Number(options.baseDelayMs) : 1500;
+    this.maxDelayMs = Number(options.maxDelayMs) > 0 ? Number(options.maxDelayMs) : 10000;
+    this.jitterMs = Number(options.jitterMs) >= 0 ? Number(options.jitterMs) : 300;
+    this.onBeforeWait = typeof options.onBeforeWait === "function" ? options.onBeforeWait : null;
+    this.onRetry = typeof options.onRetry === "function" ? options.onRetry : null;
+    this.onManualRetry = typeof options.onManualRetry === "function" ? options.onManualRetry : null;
+    this.onExhausted = typeof options.onExhausted === "function" ? options.onExhausted : null;
+    this.onRecovered = typeof options.onRecovered === "function" ? options.onRecovered : null;
+    this.shouldRetry = typeof options.shouldRetry === "function" ? options.shouldRetry : null;
+    this.getMinResumeTime =
+      typeof options.getMinResumeTime === "function" ? options.getMinResumeTime : null;
+
+    this.attempts = 0;
+    this.isWaiting = false;
+    this.timer = null;
+    this.destroyed = false;
+    this._pillEl = null;
+    this._overlayEl = null;
+    this._onPlaying = null;
+    this._onTimeUpdate = null;
+    this._hasPlayed = false;
+    this._playStartTime = null;
+  }
+
+  getBackoffDelay(attempt = this.attempts) {
+    const n = Math.max(1, Number(attempt) || 1);
+    const expDelay = Math.min(this.baseDelayMs * Math.pow(2, n - 1), this.maxDelayMs);
+    const jitter = this.jitterMs > 0 ? Math.floor(Math.random() * this.jitterMs) : 0;
+    return expDelay + jitter;
+  }
+
+  _getContainer() {
+    if (!this.video) return null;
+    if (typeof this.video.closest === "function") {
+      const mikuPlayer = this.video.closest("#miku-player");
+      if (mikuPlayer) return mikuPlayer;
+    }
+    return this.video.parentElement || null;
+  }
+
+  _announce(message, politeness) {
+    if (
+      typeof window !== "undefined" &&
+      window.helpers &&
+      typeof window.helpers.announce === "function"
+    ) {
+      window.helpers.announce(message, politeness);
+    }
+  }
+
+  _clearPlaybackListeners() {
+    if (this.video && typeof this.video.removeEventListener === "function") {
+      if (this._onPlaying) {
+        this.video.removeEventListener("playing", this._onPlaying);
+      }
+      if (this._onTimeUpdate) {
+        this.video.removeEventListener("timeupdate", this._onTimeUpdate);
+      }
+    }
+    this._onPlaying = null;
+    this._onTimeUpdate = null;
+    this._hasPlayed = false;
+    this._playStartTime = null;
+  }
+
+  _attachPlaybackListeners() {
+    this._clearPlaybackListeners();
+    if (!this.video || typeof this.video.addEventListener !== "function") return;
+
+    const checkRecovered = () => {
+      if (this.destroyed || !this.video) return;
+      if (!this._hasPlayed || this.video.paused || this.video.seeking) return;
+      if (typeof this.video.readyState === "number" && this.video.readyState < 3) return;
+      const nowTime = Number(this.video.currentTime);
+      if (!Number.isFinite(nowTime)) return;
+      const minResume = this.getMinResumeTime ? Number(this.getMinResumeTime()) || 0 : 0;
+      if (minResume > 0 && nowTime < Math.max(0, minResume - 1)) return;
+      if (this._playStartTime === null) {
+        this._playStartTime = nowTime;
+        return;
+      }
+      if (nowTime - this._playStartTime >= 0.5) {
+        this.attempts = 0;
+        this._hidePill();
+        this._hideOverlay();
+        this._clearPlaybackListeners();
+        if (this.onRecovered) this.onRecovered();
+      }
+    };
+
+    this._onPlaying = () => {
+      this._hasPlayed = true;
+      const t = Number(this.video?.currentTime);
+      if (Number.isFinite(t) && this._playStartTime === null) {
+        this._playStartTime = t;
+      }
+      checkRecovered();
+    };
+
+    this._onTimeUpdate = () => {
+      checkRecovered();
+    };
+
+    this.video.addEventListener("playing", this._onPlaying);
+    this.video.addEventListener("timeupdate", this._onTimeUpdate);
+  }
+
+  _hidePill() {
+    if (this._pillEl) {
+      this._pillEl.remove();
+      this._pillEl = null;
+    }
+  }
+
+  _hideOverlay() {
+    if (this._overlayEl) {
+      this._overlayEl.remove();
+      this._overlayEl = null;
+    }
+  }
+
+  _showPill(attempt) {
+    const statusText =
+      typeof I18n !== "undefined"
+        ? I18n.t("Reconnecting (%(attempt)s/%(max)s)...", {
+            attempt,
+            max: this.maxAttempts,
+          })
+        : "Reconnecting (" + attempt + "/" + this.maxAttempts + ")...";
+
+    this._hideOverlay();
+
+    const container = this._getContainer();
+    if (
+      container &&
+      typeof document !== "undefined" &&
+      typeof document.createElement === "function"
+    ) {
+      if (!this._pillEl) {
+        const existing =
+          typeof container.querySelector === "function"
+            ? container.querySelector("[data-stream-recovery-pill]")
+            : null;
+        if (existing) existing.remove();
+
+        const pill = document.createElement("div");
+        pill.dataset.streamRecoveryPill = "1";
+        pill.setAttribute("role", "status");
+        pill.setAttribute("aria-live", "off");
+        pill.className =
+          "absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 max-w-[calc(100%-2rem)] rounded-full bg-black/75 px-4 py-2 text-white shadow-lg";
+
+        const stopProp = (e) => {
+          e.stopPropagation();
+        };
+        pill.addEventListener("click", stopProp);
+        pill.addEventListener("pointerdown", stopProp);
+
+        const spinner = document.createElement("span");
+        spinner.setAttribute("aria-hidden", "true");
+        spinner.className =
+          "size-4 shrink-0 rounded-full border-2 border-sakura border-t-transparent animate-spin motion-reduce:animate-none";
+
+        const label = document.createElement("span");
+        label.dataset.recoveryStatus = "1";
+        label.className = "text-xs font-semibold text-white whitespace-nowrap tabular-nums";
+        label.textContent = statusText;
+
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.dataset.recoveryRetryNow = "1";
+        retryBtn.className =
+          "ml-1 rounded-full px-1.5 py-0.5 text-xs font-semibold text-sakura-light hover:text-white active:scale-95 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
+        retryBtn.textContent = typeof I18n !== "undefined" ? I18n.t("Retry now") : "Retry now";
+        retryBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.retryNow();
+        });
+
+        pill.append(spinner, label, retryBtn);
+        container.appendChild(pill);
+        this._pillEl = pill;
+      } else {
+        const label =
+          typeof this._pillEl.querySelector === "function"
+            ? this._pillEl.querySelector("[data-recovery-status]")
+            : null;
+        if (label) label.textContent = statusText;
+      }
+    }
+
+    this._announce(statusText, "polite");
+  }
+
+  _hideAutoplayOverlay() {
+    if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+    const autoplayOverlay = document.getElementById("autoplay-overlay");
+    if (!autoplayOverlay) return;
+    autoplayOverlay.inert = true;
+    autoplayOverlay.classList.add("hidden", "opacity-0", "pointer-events-none");
+    autoplayOverlay.classList.remove(
+      "flex",
+      "backdrop-blur-xs",
+      "opacity-100",
+      "pointer-events-auto"
+    );
+  }
+
+  _showTerminalOverlay() {
+    const failMessage =
+      typeof I18n !== "undefined"
+        ? I18n.t("Playback failed. Please try again.")
+        : "Playback failed. Please try again.";
+
+    this._hidePill();
+    this._hideAutoplayOverlay();
+
+    const container = this._getContainer();
+    if (
+      container &&
+      typeof document !== "undefined" &&
+      typeof document.createElement === "function"
+    ) {
+      if (!this._overlayEl) {
+        const existing =
+          typeof container.querySelector === "function"
+            ? container.querySelector("[data-stream-recovery-overlay]")
+            : null;
+        if (existing) existing.remove();
+
+        const overlay = document.createElement("div");
+        overlay.dataset.streamRecoveryOverlay = "1";
+        overlay.setAttribute("role", "alert");
+        overlay.setAttribute("aria-live", "off");
+        overlay.className =
+          "absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center";
+
+        const stopProp = (e) => {
+          e.stopPropagation();
+        };
+        overlay.addEventListener("click", stopProp);
+        overlay.addEventListener("pointerdown", stopProp);
+
+        const iconWrap = document.createElement("div");
+        iconWrap.className =
+          "w-12 h-12 rounded-full bg-red-900/30 text-red-400 flex items-center justify-center";
+        const warnIcon = document.createElement("i");
+        warnIcon.className = "icon ion-ios-warning text-2xl";
+        warnIcon.setAttribute("aria-hidden", "true");
+        iconWrap.appendChild(warnIcon);
+
+        const msg = document.createElement("p");
+        msg.className = "text-sm font-medium text-white/90 max-w-sm";
+        msg.textContent = failMessage;
+
+        const actions = document.createElement("div");
+        actions.className = "flex flex-wrap items-center justify-center gap-3";
+
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.dataset.recoveryRetry = "1";
+        retryBtn.className = "md3-button md3-button-filled";
+        const retryIcon = document.createElement("i");
+        retryIcon.className = "icon ion-md-refresh";
+        retryIcon.setAttribute("aria-hidden", "true");
+        const retryLabel = document.createElement("span");
+        retryLabel.textContent = typeof I18n !== "undefined" ? I18n.t("Retry") : "Retry";
+        retryBtn.append(retryIcon, retryLabel);
+        retryBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.manualRetry();
+        });
+        actions.appendChild(retryBtn);
+
+        if (this.isLive && typeof window !== "undefined" && window.current_vid) {
+          const originLink = document.createElement("a");
+          originLink.dataset.recoveryBilibiliLink = "1";
+          originLink.href = `https://live.bilibili.com/${encodeURIComponent(window.current_vid)}`;
+          originLink.target = "_blank";
+          originLink.rel = "noopener noreferrer";
+          originLink.className = "md3-button md3-button-tonal";
+          const originIcon = document.createElement("i");
+          originIcon.className = "icon ion-md-open";
+          originIcon.setAttribute("aria-hidden", "true");
+          const originLabel = document.createElement("span");
+          originLabel.textContent =
+            typeof I18n !== "undefined" ? I18n.t("Watch on Bilibili") : "Watch on Bilibili";
+          originLink.append(originIcon, originLabel);
+          actions.appendChild(originLink);
+        }
+
+        overlay.append(iconWrap, msg, actions);
+        container.appendChild(overlay);
+        this._overlayEl = overlay;
+      }
+    }
+
+    this._announce(failMessage, "assertive");
+  }
+
+  _executeAttempt() {
+    if (this.destroyed) return;
+    if (this.shouldRetry && !this.shouldRetry()) {
+      this.clear();
+      return;
+    }
+    this._attachPlaybackListeners();
+    if (this.onRetry) {
+      this.onRetry(this.attempts);
+    }
+  }
+
+  scheduleRetry() {
+    if (this.destroyed || this.isWaiting) return false;
+    if (this.shouldRetry && !this.shouldRetry()) {
+      this.clear();
+      return false;
+    }
+
+    this._clearPlaybackListeners();
+    if (this.onBeforeWait) {
+      this.onBeforeWait();
+    }
+
+    this.attempts += 1;
+    if (this.attempts > this.maxAttempts) {
+      if (this.onExhausted) {
+        this.onExhausted();
+      }
+      this._showTerminalOverlay();
+      return false;
+    }
+
+    this.isWaiting = true;
+    const delayMs = this.getBackoffDelay(this.attempts);
+    this._showPill(this.attempts);
+
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.isWaiting = false;
+      this._executeAttempt();
+    }, delayMs);
+
+    return true;
+  }
+
+  retryNow() {
+    if (this.destroyed) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.isWaiting = false;
+    this._executeAttempt();
+  }
+
+  manualRetry() {
+    if (this.destroyed) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.isWaiting = false;
+    this.attempts = 0;
+    this._hideOverlay();
+    this._hidePill();
+    if (this.onManualRetry) {
+      this.onManualRetry();
+      return;
+    }
+    this._executeAttempt();
+  }
+
+  failImmediately() {
+    if (this.destroyed) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.isWaiting = false;
+    this._clearPlaybackListeners();
+    this._showTerminalOverlay();
+  }
+
+  clear() {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.isWaiting = false;
+    this.attempts = 0;
+    this._clearPlaybackListeners();
+    this._hidePill();
+    this._hideOverlay();
+  }
+
+  destroy() {
+    this.destroyed = true;
+    this.clear();
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.StreamRecoveryController = StreamRecoveryController;
+}
+
 class LiveStreamManager {
   constructor(videoElement, streamUrl, qualityList, qualityLabel) {
     this.video = videoElement;
@@ -266,6 +678,26 @@ class LiveStreamManager {
     };
     window.addEventListener("pagehide", this._pingHandler);
     window.addEventListener("beforeunload", this._pingHandler);
+
+    this.recovery = new StreamRecoveryController({
+      video: this.video,
+      isLive: true,
+      maxAttempts: 5,
+      shouldRetry: () => !this.streamEnded && !this.destroyed,
+      onBeforeWait: () => {
+        this.destroy(false);
+      },
+      onRetry: () => {
+        this.isReconnecting = true;
+        this.reconnectCount += 1;
+        this.destroyed = false;
+        this.init();
+        this.isReconnecting = false;
+      },
+      onExhausted: () => {
+        this.isReconnecting = false;
+      },
+    });
   }
 
   init() {
@@ -371,10 +803,10 @@ class LiveStreamManager {
       console.error("[LiveManager] Stream Error:", errorType, errorDetail);
       if (this.streamEnded) {
         console.log("[LiveManager] Stream has ended, not reconnecting");
+        this.recovery.clear();
         this._showOverlayWhenBufferDrained();
         return;
       }
-      // STRATEGY 3: Exponential Backoff Reconnection
       this.reconnect();
     });
 
@@ -387,6 +819,7 @@ class LiveStreamManager {
       if (metadata && metadata.__stream_ended__) {
         console.log("[LiveManager] Stream ended signal received");
         this.streamEnded = true;
+        this.recovery.clear();
         this._showOverlayWhenBufferDrained();
       }
     });
@@ -413,19 +846,8 @@ class LiveStreamManager {
   }
 
   reconnect() {
-    if (this.isReconnecting || this.streamEnded) return;
-    this.isReconnecting = true;
-    this.reconnectCount += 1;
-
-    console.log("[LiveManager] Attempting to reconnect...");
-    this.destroy();
-
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = setTimeout(() => {
-      this.destroyed = false;
-      this.init();
-      this.isReconnecting = false;
-    }, 3000);
+    if (this.streamEnded || this.destroyed) return;
+    this.recovery.scheduleRetry();
   }
 
   _showOverlayWhenBufferDrained() {
@@ -501,11 +923,16 @@ class LiveStreamManager {
     }
   }
 
-  destroy() {
-    this.destroyed = true;
-    if (this._pingHandler) {
-      window.removeEventListener("pagehide", this._pingHandler);
-      window.removeEventListener("beforeunload", this._pingHandler);
+  destroy(isFinal = true) {
+    if (isFinal) {
+      this.destroyed = true;
+      if (this._pingHandler) {
+        window.removeEventListener("pagehide", this._pingHandler);
+        window.removeEventListener("beforeunload", this._pingHandler);
+      }
+      if (this.recovery) {
+        this.recovery.destroy();
+      }
     }
     if (this.monitorInterval) {
       clearInterval(this.monitorInterval);
@@ -521,9 +948,11 @@ class LiveStreamManager {
       this.video.removeEventListener("timeupdate", this._timeUpdateHandler);
       this._timeUpdateHandler = null;
     }
-    const overlay = document.getElementById("stream-ended-overlay");
-    if (overlay) {
-      overlay.remove();
+    if (isFinal) {
+      const overlay = document.getElementById("stream-ended-overlay");
+      if (overlay) {
+        overlay.remove();
+      }
     }
 
     this.video.onpause = null;
@@ -574,6 +1003,54 @@ class VodStreamManager {
     this.destroyed = false;
     this.reconnectCount = 0;
     this.mediaInfo = null;
+    this._resumeTargetTime = 0;
+    this._onLoadedMetadata = null;
+
+    this.recovery = new StreamRecoveryController({
+      video: this.video,
+      isLive: false,
+      maxAttempts: 5,
+      shouldRetry: () => !this.destroyed,
+      getMinResumeTime: () => this._resumeTargetTime,
+      onBeforeWait: () => {
+        this.destroy(false);
+      },
+      onRetry: () => {
+        this.isReconnecting = true;
+        this.reconnectCount += 1;
+        this.destroyed = false;
+        this.init();
+
+        const targetTime = this._resumeTargetTime;
+        this._clearLoadedListener();
+        if (targetTime > 0 && this.video && typeof this.video.addEventListener === "function") {
+          this._onLoadedMetadata = () => {
+            this.video.currentTime = targetTime;
+            this.video.play().catch(() => {});
+            this._clearLoadedListener();
+          };
+          this.video.addEventListener("loadedmetadata", this._onLoadedMetadata);
+        }
+        this.isReconnecting = false;
+      },
+      onRecovered: () => {
+        this._resumeTargetTime = 0;
+      },
+      onExhausted: () => {
+        this.isReconnecting = false;
+      },
+    });
+  }
+
+  _clearLoadedListener() {
+    if (
+      this._onLoadedMetadata &&
+      this.video &&
+      typeof this.video.removeEventListener === "function"
+    ) {
+      this.video.removeEventListener("loadedmetadata", this._onLoadedMetadata);
+    }
+    this._onLoadedMetadata = null;
   }
 
   init() {
@@ -625,30 +1102,12 @@ class VodStreamManager {
   }
 
   reconnect() {
-    if (this.isReconnecting || this.destroyed) return;
-    this.isReconnecting = true;
-    this.reconnectCount += 1;
-
-    const currentTime = this.video.currentTime;
-    console.log("[VodManager] Connection lost, recovering at:", currentTime.toFixed(2));
-
-    // Destroy existing player but keep this manager alive
-    this.destroy(false);
-
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = setTimeout(() => {
-      this.destroyed = false;
-      this.init();
-
-      const onLoaded = () => {
-        console.log("[VodManager] Recovery successful, seeking to:", currentTime.toFixed(2));
-        this.video.currentTime = currentTime;
-        this.video.play().catch(() => {});
-        this.video.removeEventListener("loadedmetadata", onLoaded);
-      };
-      this.video.addEventListener("loadedmetadata", onLoaded);
-      this.isReconnecting = false;
-    }, 2000); // Wait 2s before retry
+    if (this.destroyed) return;
+    const nowPos = this.video ? Number(this.video.currentTime) : 0;
+    if (Number.isFinite(nowPos) && nowPos > 0) {
+      this._resumeTargetTime = nowPos;
+    }
+    this.recovery.scheduleRetry();
   }
 
   startMonitoring() {
@@ -668,9 +1127,21 @@ class VodStreamManager {
   }
 
   destroy(isFinal = true) {
-    if (isFinal) this.destroyed = true;
-    if (this.monitorInterval) clearInterval(this.monitorInterval);
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    if (isFinal) {
+      this.destroyed = true;
+      if (this.recovery) {
+        this.recovery.destroy();
+      }
+    }
+    this._clearLoadedListener();
+    if (this.monitorInterval) {
+      clearInterval(this.monitorInterval);
+      this.monitorInterval = null;
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
 
     if (this.player) {
       try {
@@ -2889,6 +3360,10 @@ function initDanmaku(video, container, controller) {
 }
 
 function mountLiveHlsPlayer(video, hlsUrl, list, label) {
+  if (window._mikuHlsRecovery) {
+    window._mikuHlsRecovery.destroy();
+    window._mikuHlsRecovery = null;
+  }
   if (typeof Hls !== "undefined" && Hls.isSupported()) {
     const hls = new Hls({
       enableWorker: true,
@@ -2914,6 +3389,46 @@ function mountLiveHlsPlayer(video, hlsUrl, list, label) {
       liveMaxLatencyDuration: 6,
     });
     hls._mikuReconnectCount = 0;
+    let hlsDestroyed = false;
+    let pendingFatalType = null;
+
+    const destroyHlsOnce = () => {
+      if (hlsDestroyed) return;
+      hlsDestroyed = true;
+      try {
+        hls.destroy();
+      } catch {
+        /* ignore */
+      }
+      if (window.hls === hls) {
+        window.hls = null;
+      }
+    };
+
+    const recovery = new StreamRecoveryController({
+      video,
+      isLive: true,
+      maxAttempts: 5,
+      shouldRetry: () => !hlsDestroyed && window.hls === hls,
+      onRetry: () => {
+        if (hlsDestroyed || window.hls !== hls) return;
+        hls._mikuReconnectCount = (hls._mikuReconnectCount || 0) + 1;
+        if (pendingFatalType === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError();
+        } else {
+          hls.startLoad();
+        }
+      },
+      onExhausted: () => {
+        destroyHlsOnce();
+      },
+      onManualRetry: () => {
+        destroyHlsOnce();
+        mountLiveHlsPlayer(video, hlsUrl, list, label);
+      },
+    });
+    window._mikuHlsRecovery = recovery;
+
     hls.loadSource(hlsUrl);
     hls.attachMedia(video);
     window.hls = hls;
@@ -2924,23 +3439,23 @@ function mountLiveHlsPlayer(video, hlsUrl, list, label) {
     });
 
     hls.on(Hls.Events.ERROR, (event, data) => {
-      if (data.fatal) {
-        switch (data.type) {
-          case Hls.ErrorTypes.NETWORK_ERROR:
-            console.warn("[Player] Fatal HLS network error, attempting to recover...");
-            hls._mikuReconnectCount = (hls._mikuReconnectCount || 0) + 1;
-            hls.startLoad();
-            break;
-          case Hls.ErrorTypes.MEDIA_ERROR:
-            console.warn("[Player] Fatal HLS media error, attempting to recover...");
-            hls._mikuReconnectCount = (hls._mikuReconnectCount || 0) + 1;
-            hls.recoverMediaError();
-            break;
-          default:
-            console.error("[Player] Unrecoverable HLS error:", data);
-            hls.destroy();
-            break;
-        }
+      if (!data || !data.fatal || hlsDestroyed) return;
+      switch (data.type) {
+        case Hls.ErrorTypes.NETWORK_ERROR:
+          console.warn("[Player] Fatal HLS network error, attempting to recover...");
+          pendingFatalType = Hls.ErrorTypes.NETWORK_ERROR;
+          recovery.scheduleRetry();
+          break;
+        case Hls.ErrorTypes.MEDIA_ERROR:
+          console.warn("[Player] Fatal HLS media error, attempting to recover...");
+          pendingFatalType = Hls.ErrorTypes.MEDIA_ERROR;
+          recovery.scheduleRetry();
+          break;
+        default:
+          console.error("[Player] Unrecoverable HLS error:", data);
+          destroyHlsOnce();
+          recovery.failImmediately();
+          break;
       }
     });
 
@@ -2980,6 +3495,10 @@ function setupLivePlayer(video, list, label) {
     window.live_format === "hls" || (firstSrc && firstSrc.url && firstSrc.url.includes(".m3u8"));
 
   // Clean up any existing players
+  if (window._mikuHlsRecovery) {
+    window._mikuHlsRecovery.destroy();
+    window._mikuHlsRecovery = null;
+  }
   if (window.hls) {
     window.hls.destroy();
     window.hls = null;
@@ -3083,6 +3602,9 @@ function updateLiveQualityMenu(video, hls, liveManager, list, label, isHls) {
     window.MikuPlayerUI?.setupLiveMenu({
       items,
       onSelect: (item) => {
+        if (window._mikuHlsRecovery) {
+          window._mikuHlsRecovery.clear();
+        }
         hls.currentLevel = Number(item.value);
         if (label) label.innerText = item.label;
       },
@@ -3188,11 +3710,13 @@ function toggleDanmaku(forceEnabled) {
 function getAdjacentTrackUrls() {
   const vid = String(window.current_vid || "");
   const isAudio = Boolean(window.is_audio);
-  const continueCb = document.getElementById("continue");
-  const colContinueCb = document.getElementById("collection-continue");
+  const queueAutoplayBtn = document.getElementById("watch-queue-autoplay");
   const colPanel = document.querySelector('[data-playlist-panel="collection"]');
+  const atoEnabled = queueAutoplayBtn
+    ? queueAutoplayBtn.getAttribute("aria-checked") === "true"
+    : Boolean(window.ato);
 
-  const buildQuery = (atoEnabled, includeListen) => {
+  const buildQuery = (includeListen) => {
     const params = [];
     if (includeListen && isAudio) params.push("listen=1");
     if (atoEnabled) params.push("ato=1");
@@ -3202,12 +3726,11 @@ function getAdjacentTrackUrls() {
   const totalPages = Number(window.total_pages) || 0;
   const idx = Number(window.idx) || 0;
   if (totalPages > 1 && vid) {
-    const atoEnabled = Boolean(continueCb?.checked || window.ato);
     const buildPartUrl = (targetIdx) => {
       if (vid.startsWith("am")) {
-        return `/audio_list/${vid}:${targetIdx}${buildQuery(atoEnabled, false)}`;
+        return `/audio_list/${vid}:${targetIdx}${buildQuery(false)}`;
       }
-      return `/video/${vid}:${targetIdx}${buildQuery(atoEnabled, true)}`;
+      return `/video/${vid}:${targetIdx}${buildQuery(true)}`;
     };
     return {
       prevUrl: idx > 0 ? buildPartUrl(idx - 1) : null,
@@ -3215,11 +3738,20 @@ function getAdjacentTrackUrls() {
     };
   }
 
+  const prevUrlBase = colPanel?.dataset?.prevUrl || "";
+  const nextUrlBase = colPanel?.dataset?.nextUrl || "";
+  if (prevUrlBase || nextUrlBase) {
+    const qs = buildQuery(true);
+    return {
+      prevUrl: prevUrlBase ? `${prevUrlBase}${qs}` : null,
+      nextUrl: nextUrlBase ? `${nextUrlBase}${qs}` : null,
+    };
+  }
+
   const prevBvid = colPanel?.dataset?.prevBvid || "";
-  const nextBvid = colContinueCb?.dataset?.nextBvid || colPanel?.dataset?.nextBvid || "";
+  const nextBvid = colPanel?.dataset?.nextBvid || "";
   if (prevBvid || nextBvid) {
-    const atoEnabled = Boolean(colContinueCb?.checked || window.ato);
-    const qs = buildQuery(atoEnabled, true);
+    const qs = buildQuery(true);
     return {
       prevUrl: prevBvid ? `/video/${prevBvid}${qs}` : null,
       nextUrl: nextBvid ? `/video/${nextBvid}${qs}` : null,
@@ -3388,8 +3920,6 @@ function setupMediaSession(video) {
 }
 
 function setupAutoNext(video) {
-  const continueCb = document.getElementById("continue");
-  const colContinueCb = document.getElementById("collection-continue");
   const queueAutoplayBtn = document.getElementById("watch-queue-autoplay");
   const syncQueueSwitch = (checked) => {
     if (!queueAutoplayBtn) return;
@@ -3454,39 +3984,21 @@ function setupAutoNext(video) {
     if (typeof playerStorageSet === "function") {
       playerStorageSet(AUTOPLAY_STORAGE_KEY, autoplayEnabled ? "1" : "0");
     }
-    if (continueCb && continueCb.checked !== autoplayEnabled) continueCb.checked = autoplayEnabled;
-    if (colContinueCb && colContinueCb.checked !== autoplayEnabled) {
-      colContinueCb.checked = autoplayEnabled;
-    }
     syncQueueSwitch(autoplayEnabled);
     syncAutoplayLinks(autoplayEnabled);
   };
-  if (continueCb && !continueCb.dataset.atoInit) {
-    continueCb.checked = initialAutoplay;
-    continueCb.dataset.atoInit = "1";
-    continueCb.addEventListener("change", () => onAutoplayChange(continueCb.checked));
-  }
-  if (colContinueCb && !colContinueCb.dataset.atoInit) {
-    colContinueCb.checked = initialAutoplay;
-    colContinueCb.dataset.atoInit = "1";
-    colContinueCb.addEventListener("change", () => onAutoplayChange(colContinueCb.checked));
-  }
   if (queueAutoplayBtn && !queueAutoplayBtn.dataset.atoInit) {
-    syncQueueSwitch(initialAutoplay);
     queueAutoplayBtn.dataset.atoInit = "1";
     queueAutoplayBtn.addEventListener("click", () => onAutoplayChange(!autoplayEnabled));
   }
-  autoplayEnabled =
-    continueCb || colContinueCb
-      ? Boolean(continueCb?.checked || colContinueCb?.checked)
-      : initialAutoplay;
   syncQueueSwitch(autoplayEnabled);
   syncAutoplayLinks(autoplayEnabled);
 
   const buildVideoUrl = (bvid) => {
     const id = String(bvid || "");
     if (id.toLowerCase().startsWith("ep")) {
-      return `/bangumi/play/${encodeURIComponent(id)}`;
+      const suffix = window.is_audio && !window.is_progressive_audio ? "?listen=1&ato=1" : "?ato=1";
+      return `/bangumi/play/${encodeURIComponent(id)}${suffix}`;
     }
     if (id.toLowerCase().startsWith("am")) {
       return `/audio_list/${encodeURIComponent(id)}?ato=1`;
@@ -3556,7 +4068,42 @@ function setupAutoNext(video) {
       typeof document.querySelector === "function"
         ? document.querySelector('[data-playlist-panel="collection"]')
         : null;
-    const nextColBvid = colContinueCb?.dataset?.nextBvid || colPanel?.dataset?.nextBvid || "";
+    const nextColUrlBase = colPanel?.dataset?.nextUrl || "";
+    const nextColEpId = colPanel?.dataset?.nextEpId || "";
+    if (nextColUrlBase) {
+      const targetId = nextColEpId ? `ep${nextColEpId}` : nextColUrlBase;
+      let title = targetId;
+      let pic = "";
+      let duration = "";
+      if (colPanel && typeof colPanel.querySelectorAll === "function") {
+        const eps = Array.from(colPanel.querySelectorAll("a[data-playlist-item]"));
+        const match = eps.find((a) => {
+          const href = a.getAttribute("href") || "";
+          return href === nextColUrlBase || href.startsWith(`${nextColUrlBase}?`);
+        });
+        if (match) {
+          const pEl = match.querySelector ? match.querySelector("p") : null;
+          if (pEl && pEl.textContent) title = pEl.textContent.trim();
+          const imgEl = match.querySelector ? match.querySelector("img") : null;
+          const imgSrc = imgEl ? imgEl.getAttribute("src") : "";
+          if (imgSrc && imgSrc.startsWith("/proxy/pic/")) pic = imgSrc;
+          const spanEl = match.querySelector ? match.querySelector("span") : null;
+          if (spanEl && spanEl.textContent) duration = spanEl.textContent.trim();
+        }
+      }
+      const suffix = isAudio ? "?listen=1&ato=1" : "?ato=1";
+      return {
+        source: "collection",
+        bvid: targetId,
+        title,
+        author: window.media_meta?.artist || "",
+        duration,
+        pic,
+        url: `${nextColUrlBase}${suffix}`,
+      };
+    }
+
+    const nextColBvid = colPanel?.dataset?.nextBvid || "";
     if (nextColBvid) {
       let title = nextColBvid;
       let pic = "";
@@ -3682,6 +4229,14 @@ function teardownMikuPlayerForBfcache() {
       /* ignore */
     }
     window.vodManager = null;
+  }
+  if (window._mikuHlsRecovery) {
+    try {
+      window._mikuHlsRecovery.destroy?.();
+    } catch {
+      /* ignore */
+    }
+    window._mikuHlsRecovery = null;
   }
   if (window.hls) {
     try {

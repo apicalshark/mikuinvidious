@@ -9,7 +9,7 @@
         <meta name="default-accent"
               content="{{ default_accent|default('#a85383') }}" />
         {% if user_accent %}<meta name="user-accent" content="{{ user_accent }}" />{% endif %}
-        <script nonce="{{ csp_nonce }}">try{var __m=localStorage.getItem("dark_mode");if(__m){try{__m=decodeURIComponent(__m);var __p=JSON.parse(__m);if(typeof __p==="string")__m=__p;}catch(__e){}if(__m.length>1&&__m.charAt(0)==='"')__m=__m.slice(1,-1);}else{__m=null;}if(__m!=="dark"&&__m!=="light"){__m=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}if(__m==="dark")document.documentElement.classList.add("dark");var __s=null;try{var __sc=document.cookie.match(/(?:^|;\s*)m3_seed=([^;]+)/);if(__sc)__s=decodeURIComponent(__sc[1]);else __s=localStorage.getItem("m3_seed");}catch(__e){}var __ua={{ (user_accent or '') | tojson }};if(!__s&&__ua){__s=__ua;}var __da={{ (default_accent or '#a85383') | tojson }};if(!__s&&__da&&__da!=="#a85383"){__s=__da;}if(__s){var __pMap={sakura:"#a85383",bili_pink:"#fb7299",bili_blue:"#00aeec",miku:"#39c5bb",orange:"#ff7a00",lavender:"#795290",ocean:"#2563eb"};if(__pMap[__s])__s=__pMap[__s];document.documentElement.dataset.m3Seed=__s;var __isD=(__m==="dark");var __isSak=(__s==="#a85383"||__s==="sakura"||__s==="#ff97b5");var __p=__isSak?(__isD?"#ff97b5":"#a85383"):__s;var __playerP=__isSak?"#ff97b5":__s;document.documentElement.style.setProperty("--theme-primary",__p);document.documentElement.style.setProperty("--md-sys-color-primary",__p);document.documentElement.style.setProperty("--player-primary",__playerP);}}catch(__e){}</script>
+        <script nonce="{{ csp_nonce }}">try{var __m=localStorage.getItem("dark_mode");if(__m){try{__m=decodeURIComponent(__m);var __p=JSON.parse(__m);if(typeof __p==="string")__m=__p;}catch(__e){}if(__m.length>1&&__m.charAt(0)==='"')__m=__m.slice(1,-1);}else{__m=null;}if(__m!=="dark"&&__m!=="light"){__m=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}if(__m==="dark")document.documentElement.classList.add("dark");var __s=null;try{var __sc=document.cookie.match(/(?:^|;\s*)m3_seed=([^;]+)/);if(__sc)__s=decodeURIComponent(__sc[1]);else __s=localStorage.getItem("m3_seed");}catch(__e){}var __ua={{ (user_accent or '') | tojson }};if(!__s&&__ua){__s=__ua;}var __da={{ (default_accent or '#a85383') | tojson }};if(!__s&&__da&&__da!=="#a85383"){__s=__da;}if(__s){var __pMap={sakura:"#a85383",bili_pink:"#fb7299",bili_blue:"#00aeec",miku:"#39c5bb",orange:"#ff7a00",lavender:"#795290",ocean:"#2563eb"};if(__pMap[__s])__s=__pMap[__s];document.documentElement.dataset.m3Seed=__s;var __isD=(__m==="dark");var __isSak=(__s==="#a85383"||__s==="sakura"||__s==="#ff97b5");var __p=__isSak?(__isD?"#ff97b5":"#a85383"):__s;var __playerP=__isSak?"#ff97b5":__s;document.documentElement.style.setProperty("--theme-primary",__p);document.documentElement.style.setProperty("--md-sys-color-primary",__p);document.documentElement.style.setProperty("--player-primary",__playerP);}}catch(__e){}try{if(localStorage.getItem("miku_home_tip_dismissed")==="1")document.documentElement.classList.add("home-tip-dismissed");}catch(__e){}</script>
         {% block head %}<title>MikuInvidious</title>{% endblock %}
         <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
         <link rel="icon"
@@ -85,6 +85,13 @@
                     --md-sys-color-tertiary: color-mix(in srgb, var(--theme-primary), #2563eb 40%);
                     --md-sys-color-tertiary-container: color-mix(in srgb, var(--theme-primary), white 80%);
                     --md-sys-color-on-tertiary-container: color-mix(in srgb, var(--theme-primary), black 75%);
+                    --md-sys-color-error: #ba1a1a;
+                    --md-sys-color-on-error: #ffffff;
+                    --md-sys-color-error-container: #ffdad6;
+                    --md-sys-color-on-error-container: #410002;
+                    --md-sys-color-inverse-surface: #313030;
+                    --md-sys-color-inverse-on-surface: #f4eff1;
+                    --md-sys-color-inverse-primary: #ff97b5;
 
                     /* Video Player Tokens */
                     --player-primary: #ff97b5;
@@ -148,6 +155,13 @@
                     --md-sys-color-tertiary: color-mix(in srgb, var(--theme-primary), #60a5fa 40%);
                     --md-sys-color-tertiary-container: color-mix(in srgb, var(--theme-primary), black 50%);
                     --md-sys-color-on-tertiary-container: color-mix(in srgb, var(--theme-primary), white 85%);
+                    --md-sys-color-error: #ffb4ab;
+                    --md-sys-color-on-error: #690005;
+                    --md-sys-color-error-container: #93000a;
+                    --md-sys-color-on-error-container: #ffdad6;
+                    --md-sys-color-inverse-surface: var(--md-sys-color-surface-container-high);
+                    --md-sys-color-inverse-on-surface: var(--md-sys-color-on-surface);
+                    --md-sys-color-inverse-primary: var(--md-sys-color-primary);
                 }
             }
         </style>
@@ -166,6 +180,7 @@
         <header class="sticky top-0 z-50 w-full backdrop-blur-xl bg-background/65 transition-colors duration-200 border-b border-outline-variant/15">
             <div class="mx-auto w-full max-w-[1750px] px-4 md:px-6 py-2.5 flex flex-col md:flex-row items-center justify-between gap-2 md:gap-4">
                 {% set is_library_page = request is defined and (request.path == '/history' or request.path.startswith('/subscriptions')) %}
+                {% set is_live_page = request is defined and (request.path == '/live' or request.path.startswith('/live/')) %}
                 <!-- Brand & Mobile Action Buttons Row -->
                 <div class="w-full md:w-auto flex justify-between items-center">
                     <a href="/"
@@ -220,7 +235,7 @@
                                    autocapitalize="none"
                                    spellcheck="false"
                                    name="q"
-                                   placeholder="{{ _('Search for something?') }}"
+                                   placeholder="{{ _('Search or paste a Bilibili / b23.tv link...') }}"
                                    class="w-full pl-11 pr-4 py-2.5 rounded-full bg-surface-container text-on-surface text-base placeholder:text-sm md:placeholder:text-base placeholder-on-surface-variant/70 focus:bg-surface-container-high focus:border-none transition-all shadow-xs border-none appearance-none"
                                    {% if q %}value="{{ q }}"{% endif %} />
                         </div>
@@ -230,6 +245,20 @@
                 <!-- Desktop Action Buttons Row -->
                 <nav aria-label="{{ _('Primary navigation') }}"
                      class="hidden md:flex items-center gap-1 md:gap-2 user-field shrink-0">
+                    <a title="{{ _('Live') }}"
+                       aria-label="{{ _('Live') }}"
+                       href="/live"
+                       {% if is_live_page %}aria-current="page"{% endif %}
+                       class="md3-icon-button{% if is_live_page %} bg-secondary-container/50 text-primary{% endif %}">
+                        <svg xmlns="http://www.w3.org/2000/svg"
+                             width="22"
+                             height="22"
+                             viewBox="0 0 24 24"
+                             fill="currentColor"
+                             aria-hidden="true">
+                            <path d="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z" />
+                        </svg>
+                    </a>
                     <a title="{{ _('Bangumi') }}"
                        aria-label="{{ _('Bangumi') }}"
                        href="/bangumi"
@@ -286,6 +315,28 @@
                        class="md3-icon-button">
                         <i class="icon ion-ios-cog" aria-hidden="true"></i>
                     </a>
+                    <button type="button"
+                            id="desktop-queue-btn"
+                            title="{{ _('Watch Queue') }}"
+                            aria-label="{{ _('Watch Queue') }}"
+                            popovertarget="global-queue-popover"
+                            aria-haspopup="true"
+                            aria-expanded="false"
+                            aria-controls="global-queue-popover"
+                            class="md3-icon-button">
+                        <svg xmlns="http://www.w3.org/2000/svg"
+                             width="22"
+                             height="22"
+                             viewBox="0 0 24 24"
+                             fill="currentColor"
+                             aria-hidden="true">
+                            <path d="M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm13-1v8l6-4-6-4z" />
+                        </svg>
+                        <span id="desktop-queue-badge"
+                              data-queue-badge
+                              aria-hidden="true"
+                              class="hidden absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-on-primary text-[11px] font-bold leading-none flex items-center justify-center pointer-events-none">0</span>
+                    </button>
                 </nav>
 
                 <!-- Native HTML Popover Mobile Overflow Menu -->
@@ -293,6 +344,20 @@
                      popover="auto"
                      class="m3-popover bg-surface-container-high text-on-surface rounded-2xl shadow-2xl border border-outline-variant/20 p-2 min-w-52 max-w-[calc(100vw-1rem)] backdrop-blur-md">
                     <div class="flex flex-col gap-1">
+                        <a href="/live"
+                           {% if is_live_page %}aria-current="page"{% endif %}
+                           class="w-full text-left px-3.5 py-2.5 text-sm text-on-surface/90 hover:bg-surface-container-highest hover:text-on-surface transition-colors rounded-xl flex items-center gap-3{% if is_live_page %} bg-secondary-container/50 text-primary font-semibold{% endif %}">
+                            <svg xmlns="http://www.w3.org/2000/svg"
+                                 width="20"
+                                 height="20"
+                                 viewBox="0 0 24 24"
+                                 fill="currentColor"
+                                 class="w-5 shrink-0"
+                                 aria-hidden="true">
+                                <path d="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z" />
+                            </svg>
+                            <span>{{ _("Live") }}</span>
+                        </a>
                         <a href="/bangumi"
                            class="w-full text-left px-3.5 py-2.5 text-sm text-on-surface/90 hover:bg-surface-container-highest hover:text-on-surface transition-colors rounded-xl flex items-center gap-3">
                             <i class="icon ion-ios-film" aria-hidden="true"></i>
@@ -312,6 +377,30 @@
                             </svg>
                             <span>{{ _("History & Subscriptions") }}</span>
                         </a>
+                        <button type="button"
+                                id="mobile-queue-btn"
+                                popovertarget="global-queue-popover"
+                                aria-haspopup="true"
+                                aria-expanded="false"
+                                aria-controls="global-queue-popover"
+                                class="w-full text-left px-3.5 py-2.5 text-sm text-on-surface/90 hover:bg-surface-container-highest hover:text-on-surface transition-colors rounded-xl flex items-center justify-between gap-3">
+                            <span class="flex items-center gap-3 min-w-0">
+                                <svg xmlns="http://www.w3.org/2000/svg"
+                                     width="20"
+                                     height="20"
+                                     viewBox="0 0 24 24"
+                                     fill="currentColor"
+                                     class="w-5 shrink-0"
+                                     aria-hidden="true">
+                                    <path d="M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm13-1v8l6-4-6-4z" />
+                                </svg>
+                                <span>{{ _("Watch Queue") }}</span>
+                            </span>
+                            <span id="mobile-queue-badge"
+                                  data-queue-badge
+                                  aria-hidden="true"
+                                  class="hidden min-w-[20px] h-5 px-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold leading-none inline-flex items-center justify-center shrink-0">0</span>
+                        </button>
                         <button type="button"
                                 id="toggle_theme_mobile"
                                 aria-pressed="false"
@@ -359,6 +448,44 @@
                                                                 aria-hidden="true"></i>
                             </button>
                         {% endfor %}
+                    </div>
+                </div>
+
+                <!-- Native HTML Popover Watch Queue -->
+                <div id="global-queue-popover"
+                     popover="auto"
+                     role="dialog"
+                     aria-label="{{ _('Watch Queue') }}"
+                     class="m3-popover bg-surface-container text-on-surface rounded-2xl shadow-2xl border border-outline-variant/40 p-4 w-[min(24rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)]">
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <h2 class="text-base font-bold text-on-surface flex items-center gap-1.5 min-w-0">
+                            <span class="truncate">{{ _("Watch Queue") }}</span>
+                            <span class="text-sm font-semibold text-on-surface-variant shrink-0">(<span id="global-queue-count">0</span>)</span>
+                        </h2>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button type="button"
+                                    id="global-queue-clear"
+                                    class="hidden px-2.5 py-1 rounded-full text-xs font-semibold text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors">
+                                {{ _("Clear") }}
+                            </button>
+                            <button type="button"
+                                    id="global-queue-play"
+                                    class="hidden px-3.5 py-1.5 rounded-full bg-primary text-on-primary text-xs font-semibold hover:opacity-90 transition-opacity inline-flex items-center gap-1.5">
+                                <svg xmlns="http://www.w3.org/2000/svg"
+                                     width="14"
+                                     height="14"
+                                     viewBox="0 0 24 24"
+                                     fill="currentColor"
+                                     aria-hidden="true">
+                                    <path d="M8 5v14l11-7z" />
+                                </svg>
+                                <span>{{ _("Play queue") }}</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="global-queue-list"
+                         class="flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-0.5 custom-scrollbar">
+                        <p class="text-xs text-on-surface-variant/80 py-6 text-center">{{ _("Queue is empty") }}</p>
                     </div>
                 </div>
             </div>
@@ -448,6 +575,8 @@
              aria-atomic="true"></div>
         <script defer
                 src="/static/themes/modern/dist/js/themes.min.js?v={{ asset_version }}"></script>
+        <script defer
+                src="/static/themes/modern/dist/js/watch_queue.min.js?v={{ asset_version }}"></script>
         {% block lowerbody %}{% endblock %}
     </body>
 </html>

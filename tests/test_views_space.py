@@ -551,7 +551,9 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
                 "User",
                 return_value=MagicMock(get_user_info=AsyncMock(return_value={})),
             ),
-            patch.object(views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "7376731", 12, False))),
+            patch.object(
+                views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "7376731", 12, False, False))
+            ),
             patch.object(views_space, "render_template_with_theme", render),
         ):
             async with app.test_request_context("/opus/428546721494533554"):
@@ -589,7 +591,7 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "article_to_html", return_value="<p>ok</p>"),
             patch.object(views_space, "get_article_info", return_value={"title": "T", "stats": {"view": 1}}),
             patch.object(views_space.opus, "Opus", return_value=MagicMock(get_info=AsyncMock(return_value={}))),
-            patch.object(views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "", 12, False))),
+            patch.object(views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "", 12, False, False))),
             patch.object(views_space, "render_template_with_theme", render),
         ):
             async with app.test_request_context("/opus/99887766"):
@@ -1365,6 +1367,22 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(tier3_paths), 1)
         self.assertIn("orderby=pubdate", tier3_paths[0])
         self.assertIn("dm_img_str=", tier3_paths[0])
+
+    async def test_space_degraded_and_load_failed_banners_include_retry_button(self):
+        uinfo = {"mid": 12345, "name": "MikuChan", "face": "", "sign": ""}
+        uvids = {"list": {"vlist": []}, "page": {"count": 0, "pn": 1, "ps": 30}}
+
+        for flags in ({"degraded": True, "load_failed": False}, {"degraded": False, "load_failed": True}):
+            with self.subTest(**flags):
+                async with app.test_request_context("/space/12345"):
+                    html = await render_template_with_theme(
+                        "space.html",
+                        uinfo=uinfo,
+                        uvids=uvids,
+                        **flags,
+                    )
+                self.assertIn('data-error-action="retry"', html)
+                self.assertIn("Retry", html)
 
 
 if __name__ == "__main__":

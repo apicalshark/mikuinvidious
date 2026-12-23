@@ -1886,14 +1886,9 @@
       if (!targetItem) return false;
       const href = targetItem.getAttribute("href") || targetItem.href;
       if (!href) return false;
-      const panelType =
-        activePanel.dataset?.playlistPanel || activePanel.getAttribute?.("data-playlist-panel");
-      const autoCb =
-        panelType === "collection"
-          ? document.getElementById("collection-continue")
-          : document.getElementById("continue");
+      const autoplayBtn = document.getElementById("watch-queue-autoplay");
       let dest = href;
-      if (autoCb?.checked) {
+      if (autoplayBtn?.getAttribute("aria-checked") === "true") {
         try {
           const origin =
             window.location?.origin && window.location.origin !== "null"

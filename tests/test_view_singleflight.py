@@ -658,7 +658,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 views_space,
                 "_fetch_article_comments",
-                AsyncMock(return_value=({"page": {"count": 0}, "replies": []}, "987654321", 11, False)),
+                AsyncMock(return_value=({"page": {"count": 0}, "replies": []}, "987654321", 11, False, False)),
             ),
             patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="<html>opus</html>")),
         ):
@@ -737,7 +737,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "get_wbi_mixin_key", AsyncMock(return_value="")),
             patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=mobile_client)),
             patch.object(views_space.asyncio, "sleep", AsyncMock()),
-            patch.object(views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "123", 12, False))),
+            patch.object(views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "123", 12, False, False))),
             patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="<html>mobile</html>")),
         ):
             async with app.test_request_context("/read/mobile/123456"):

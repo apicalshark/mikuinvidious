@@ -16,7 +16,12 @@ from miku.core.config import load_privacy_paragraphs
 from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, rate_limit
 from miku.core.singleflight import SingleflightGroup
-from miku.media.b23_resolver import extract_b23_or_bili_url, resolve_b23_target
+from miku.media.b23_resolver import (
+    _is_valid_domain,
+    clean_bilibili_url,
+    extract_b23_or_bili_url,
+    resolve_b23_target,
+)
 from miku.state import (
     app,
     appconf,
@@ -202,57 +207,55 @@ async def search_view():
             suggest="Please enter a search keyword and try again.",
         ), 400
 
-    # URL Jump logic
-    b23_link = extract_b23_or_bili_url(q)
-    b23_host = (urlparse(b23_link).hostname or "").lower() if b23_link else ""
-    if b23_host == "b23.tv" or b23_host.endswith(".b23.tv"):
+    extracted_url = extract_b23_or_bili_url(q)
+    extracted_host = (urlparse(extracted_url).hostname or "").lower() if extracted_url else ""
+    if _is_valid_domain(extracted_host, "b23.tv"):
         res = await resolve_b23_target(q)
         if res.get("status") == "ok" and res.get("local_path"):
             return redirect(res["local_path"])
         return await render_b23_error_response(res)
+    if _is_valid_domain(extracted_host, "bilibili.com"):
+        cleaned = clean_bilibili_url(extracted_url)
+        if cleaned.get("type") != "unknown" and cleaned.get("local_path"):
+            return redirect(cleaned["local_path"])
 
-    # 1. Video (BV/av)
-    m = re.search(r"(BV[a-zA-Z0-9]{10}|av\d+)", q, re.I)
-    if m:
-        return redirect(url_for("video_view", vid=m.group(0)))
+    if not extracted_url and not re.search(r"https?://", q, re.I):
+        m = re.search(r"(BV[a-zA-Z0-9]{10}|av\d+)", q, re.I)
+        if m:
+            return redirect(url_for("video_view", vid=m.group(0)))
 
-    # 2. Article (cv/opus)
-    m = re.search(r"cv(\d+)", q, re.I)
-    if m:
-        return redirect(url_for("read_view", cid=f"cv{m.group(1)}"))
+        m = re.search(r"cv(\d+)", q, re.I)
+        if m:
+            return redirect(url_for("read_view", cid=f"cv{m.group(1)}"))
 
-    m = re.search(r"opus(\d+)", q, re.I)
-    if m:
-        return redirect(url_for("opus_view", cid=m.group(1)))
+        m = re.search(r"opus(\d+)", q, re.I)
+        if m:
+            return redirect(url_for("opus_view", cid=m.group(1)))
 
-    m = re.search(r"bilibili\.com/read/mobile/(\d+)", q, re.I)
-    if m:
-        return redirect(url_for("read_view", cid=f"cv{m.group(1)}"))
-
-    m = re.search(r"bilibili\.com/opus/(\d+)", q, re.I)
-    if m:
-        return redirect(url_for("opus_view", cid=m.group(1)))
-
-    # 3. Live
-    m = re.search(r"live\.bilibili\.com/(\d+)", q)
-    if m:
-        return redirect(url_for("live_room_view", room_id=m.group(1)))
-
-    # 4. Space / Author
-    m = re.search(r"space\.bilibili\.com/(\d+)", q)
-    if m:
-        return redirect(url_for("space_view", mid=m.group(1)))
-
-    order_map = {
-        "rank": search.OrderVideo.TOTALRANK,
-        "click": search.OrderVideo.CLICK,
-        "pubdate": search.OrderVideo.PUBDATE,
-        "dm": search.OrderVideo.DM,
-        "stow": search.OrderVideo.STOW,
-        "scores": search.OrderVideo.SCORES,
-        "attention": search.OrderArticle.ATTENTION,
-        "fans": search.OrderUser.FANS,
-        "level": search.OrderUser.LEVEL,
+    order_maps = {
+        search.SearchObjectType.VIDEO: {
+            "rank": search.OrderVideo.TOTALRANK,
+            "click": search.OrderVideo.CLICK,
+            "pubdate": search.OrderVideo.PUBDATE,
+            "dm": search.OrderVideo.DM,
+            "stow": search.OrderVideo.STOW,
+            "scores": search.OrderVideo.SCORES,
+        },
+        search.SearchObjectType.LIVE: {
+            "online": search.OrderLiveRoom.ONLINE,
+            "live_time": search.OrderLiveRoom.NEWLIVE,
+        },
+        search.SearchObjectType.ARTICLE: {
+            "rank": search.OrderArticle.TOTALRANK,
+            "click": search.OrderArticle.CLICK,
+            "pubdate": search.OrderArticle.PUBDATE,
+            "attention": search.OrderArticle.ATTENTION,
+            "scores": search.OrderArticle.SCORES,
+        },
+        search.SearchObjectType.USER: {
+            "fans": search.OrderUser.FANS,
+            "level": search.OrderUser.LEVEL,
+        },
     }
     if request.args.get("t") == "article":
         search_type, tmpl = search.SearchObjectType.ARTICLE, "search_article.html"
@@ -263,7 +266,11 @@ async def search_view():
     else:
         search_type, tmpl = search.SearchObjectType.VIDEO, "search.html"
 
-    order_type = order_map.get(request.args.get("sort"))
+    sort_param = request.args.get("sort")
+    type_order_map = order_maps[search_type]
+    active_sort = sort_param if sort_param in type_order_map else None
+    default_order = search.OrderLiveRoom.ONLINE if search_type == search.SearchObjectType.LIVE else None
+    order_type = type_order_map.get(active_sort, default_order)
     bili_locale = get_request_bili_locale(request.cookies)
     cache_key = _search_cache_key(search_type, q, i, order_type, bili_locale)
     cache_ttl = cache_minutes("search_minutes") * 60
@@ -369,7 +376,7 @@ async def search_view():
                 results.append(card)
     else:
         results = sinfo.get("result", [])
-    html = await render_template_with_theme(tmpl, q=q, sinfo=sinfo, rs=results, sort=request.args.get("sort"))
+    html = await render_template_with_theme(tmpl, q=q, sinfo=sinfo, rs=results, sort=active_sort)
     if cache_ttl > 0:
         return Response(
             html,

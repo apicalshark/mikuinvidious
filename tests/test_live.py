@@ -82,6 +82,63 @@ class TestLiveRoutes(unittest.IsolatedAsyncioTestCase):
         resp = await self.client.get("/live/-1")
         self.assertEqual(resp.status_code, 404)
 
+    async def test_live_list_renders_dedicated_live_index_with_pagination(self):
+        import miku.views.live as views_live
+
+        payload = {
+            "has_more": 1,
+            "list": [
+                {
+                    "roomid": 3939,
+                    "title": "Miku Concert Live",
+                    "cover": "https://i0.hdslb.com/bfs/live/3939.jpg",
+                    "uname": "Miku",
+                    "uid": 39,
+                    "online": 1234,
+                }
+            ],
+        }
+        with (
+            patch.object(views_live, "cache_minutes", return_value=0),
+            patch.object(views_live.live_area, "get_list_by_area", AsyncMock(return_value=payload)),
+        ):
+            resp = await self.client.get("/live?i=2", headers={"Cookie": "lang=en"})
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn("<title>Live - MikuInvidious</title>", body)
+        self.assertNotIn('id="home_tip_bar"', body)
+        self.assertIn('href="/live?i=1"', body)
+        self.assertIn('href="/live?i=3"', body)
+        self.assertIn('aria-current="page"', body)
+
+    async def test_live_list_respects_has_more_zero(self):
+        import miku.views.live as views_live
+
+        payload = {
+            "has_more": 0,
+            "list": [
+                {
+                    "roomid": 3939,
+                    "title": "Last Page Room",
+                    "cover": "https://i0.hdslb.com/bfs/live/3939.jpg",
+                    "uname": "Miku",
+                    "uid": 39,
+                    "online": 100,
+                }
+            ],
+        }
+        with (
+            patch.object(views_live, "cache_minutes", return_value=0),
+            patch.object(views_live.live_area, "get_list_by_area", AsyncMock(return_value=payload)),
+        ):
+            resp = await self.client.get("/live?i=2")
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn('href="/live?i=1"', body)
+        self.assertNotIn('href="/live?i=3"', body)
+
     async def test_video_listen_invalid_idx_400(self):
         resp = await self.client.get("/video_listen/BV1xx411c7mD:notanumber")
         self.assertEqual(resp.status_code, 400)
@@ -1062,13 +1119,13 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 200)
             html = await resp.get_data(as_text=True)
             self.assertIn("live_backend_dropdown", html)
-            self.assertIn("Auto (default: mpegts.js)", html)
+            self.assertIn("Auto (default: Low latency (FLV))", html)
 
         with patch.dict(miku_app.appconf["live"], {"prefer_hls": True}):
             resp = await self.client.get("/preferences", headers={"Accept-Language": "en"})
             self.assertEqual(resp.status_code, 200)
             html = await resp.get_data(as_text=True)
-            self.assertIn("Auto (default: hls.js)", html)
+            self.assertIn("Auto (default: High compatibility (HLS))", html)
 
     async def test_live_room_view_respects_cookie_and_scopes_cache(self):
         from unittest.mock import MagicMock
