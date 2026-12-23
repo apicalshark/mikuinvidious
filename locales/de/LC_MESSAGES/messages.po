@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 16:07+0000\n"
+"POT-Creation-Date: 2026-12-23 16:17+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: de\n"
@@ -295,62 +295,62 @@ msgstr "Suche auf Nyaa …"
 msgid "Failed to load Nyaa resources"
 msgstr "Nyaa-Ressourcen konnten nicht geladen werden"
 
-#: templates/themes/modern/base.html:262 templates/themes/modern/base.html:263
-#: templates/themes/modern/base.html:364
+#: templates/themes/modern/base.html:247 templates/themes/modern/base.html:248
+#: templates/themes/modern/base.html:335
 msgid "Bangumi"
 msgstr "Bangumi"
 
-#: templates/themes/modern/base.html:284 templates/themes/modern/base.html:285
-#: templates/themes/modern/base.html:409
+#: templates/themes/modern/base.html:269 templates/themes/modern/base.html:270
+#: templates/themes/modern/base.html:380
 msgid "Toggle theme"
 msgstr "Theme wechseln"
 
-#: templates/themes/modern/base.html:293 templates/themes/modern/base.html:294
-#: templates/themes/modern/base.html:428
+#: templates/themes/modern/base.html:278 templates/themes/modern/base.html:279
+#: templates/themes/modern/base.html:399
 msgid "Language"
 msgstr "Sprache"
 
-#: templates/themes/modern/base.html:312 templates/themes/modern/base.html:313
-#: templates/themes/modern/base.html:433 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:297 templates/themes/modern/base.html:298
+#: templates/themes/modern/base.html:404 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr "Einstellungen"
 
-#: templates/themes/modern/base.html:506
+#: templates/themes/modern/base.html:477
 msgid "Original source code"
 msgstr "Originaler Quellcode"
 
-#: templates/themes/modern/base.html:508
+#: templates/themes/modern/base.html:479
 msgid "Modified source code"
 msgstr "Geänderter Quellcode"
 
-#: templates/themes/modern/base.html:511
+#: templates/themes/modern/base.html:482
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "Quellcode"
 
-#: templates/themes/modern/base.html:517
+#: templates/themes/modern/base.html:488
 msgid "Documentation"
 msgstr "Dokumentation"
 
-#: templates/themes/modern/base.html:522
+#: templates/themes/modern/base.html:493
 msgid "Link converter"
 msgstr "Link-Konverter"
 
-#: templates/themes/modern/base.html:528
+#: templates/themes/modern/base.html:499
 msgid "Proudly released under AGPLv3"
 msgstr "Stolz unter AGPLv3 veröffentlicht"
 
-#: templates/themes/modern/base.html:534
+#: templates/themes/modern/base.html:505
 msgid "View JavaScript licenses"
 msgstr "JavaScript-Lizenzen ansehen"
 
-#: templates/themes/modern/base.html:540 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:511 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "Datenschutzerklärung"
 
-#: templates/themes/modern/base.html:548
+#: templates/themes/modern/base.html:519
 msgid "Donate"
 msgstr "Spenden"
 
@@ -439,8 +439,8 @@ msgstr "Prüfe deine Anfrage. Wenn du meinst, dass es ein Websiteproblem ist, we
 msgid "Back to home"
 msgstr "Zurück zur Startseite"
 
-#: templates/themes/modern/base.html:195 templates/themes/modern/base.html:196
-#: templates/themes/modern/base.html:226 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:194 templates/themes/modern/base.html:195
+#: templates/themes/modern/base.html:225 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:28
@@ -537,8 +537,6 @@ msgstr "Illustrationen"
 msgid "Search category:"
 msgstr "Suchkategorie:"
 
-#: templates/themes/modern/base.html:248 templates/themes/modern/base.html:249
-#: templates/themes/modern/base.html:359
 #: templates/themes/modern/live_index.html:5
 #: templates/themes/modern/live_index.html:10
 #: templates/themes/modern/search.html:22
@@ -1164,11 +1162,11 @@ msgstr "Übersetzte Titel und Beschreibungen von Bilibili anfordern"
 msgid "Skip to main content"
 msgstr "Zum Hauptinhalt springen"
 
-#: templates/themes/modern/base.html:190
+#: templates/themes/modern/base.html:189
 msgid "Mobile navigation"
 msgstr "Mobile Navigation"
 
-#: templates/themes/modern/base.html:246
+#: templates/themes/modern/base.html:245
 msgid "Primary navigation"
 msgstr "Hauptnavigation"
 
@@ -1903,8 +1901,8 @@ msgstr "Dieses Schlüsselwort ist bereits gesperrt."
 msgid "Torrents"
 msgstr "Torrents"
 
-#: templates/themes/modern/base.html:268 templates/themes/modern/base.html:269
-#: templates/themes/modern/base.html:378
+#: templates/themes/modern/base.html:253 templates/themes/modern/base.html:254
+#: templates/themes/modern/base.html:349
 msgid "History & Subscriptions"
 msgstr "Verlauf & Abonnements"
 
@@ -2011,7 +2009,7 @@ msgstr "Abo beenden"
 msgid "No recent uploads available for the selected creator."
 msgstr "Keine aktuellen Uploads für den ausgewählten Creator verfügbar."
 
-#: templates/themes/modern/base.html:204 templates/themes/modern/base.html:205
+#: templates/themes/modern/base.html:203 templates/themes/modern/base.html:204
 msgid "More options"
 msgstr "Weitere Optionen"
 
@@ -2138,20 +2136,20 @@ msgid "Next chapter"
 msgstr "Nächstes Kapitel"
 
 #: static/themes/modern/js/watch_queue.js:386
-#: templates/themes/modern/base.html:320 templates/themes/modern/base.html:321
-#: templates/themes/modern/base.html:397 templates/themes/modern/base.html:458
-#: templates/themes/modern/base.html:462 templates/themes/modern/video.html:439
+#: templates/themes/modern/base.html:305 templates/themes/modern/base.html:306
+#: templates/themes/modern/base.html:368 templates/themes/modern/base.html:429
+#: templates/themes/modern/base.html:433 templates/themes/modern/video.html:439
 #: templates/themes/modern/video.html:443
 msgid "Watch Queue"
 msgstr "Warteschlange"
 
-#: templates/themes/modern/base.html:469 templates/themes/modern/video.html:449
+#: templates/themes/modern/base.html:440 templates/themes/modern/video.html:449
 msgid "Clear"
 msgstr "Leeren"
 
 #: static/themes/modern/js/watch_queue.js:271
 #: static/themes/modern/js/watch_queue.js:613
-#: templates/themes/modern/base.html:488 templates/themes/modern/video.html:454
+#: templates/themes/modern/base.html:459 templates/themes/modern/video.html:454
 msgid "Queue is empty"
 msgstr "Warteschlange ist leer"
 
@@ -2521,11 +2519,11 @@ msgstr "Du hast keine Berechtigung, auf diese Ressource zuzugreifen."
 msgid "You have sent too many requests in a short period of time."
 msgstr "Du hast in kurzer Zeit zu viele Anfragen gesendet."
 
-#: templates/themes/modern/base.html:238
+#: templates/themes/modern/base.html:237
 msgid "Search or paste a Bilibili / b23.tv link..."
 msgstr "Suchen oder Bilibili-/b23.tv-Link einfügen..."
 
-#: templates/themes/modern/base.html:482
+#: templates/themes/modern/base.html:453
 msgid "Play queue"
 msgstr "Warteschlange abspielen"
 
