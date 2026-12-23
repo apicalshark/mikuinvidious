@@ -116,7 +116,7 @@
         <div id="video-details-col" class="lg:col-span-3 space-y-6">
 
             <!-- Video Metadata Card -->
-            <div class="bg-surface-container-low text-on-surface md:rounded-3xl rounded-none overflow-hidden shadow-xs">
+            <div class="bg-surface-container-low text-on-surface rounded-3xl overflow-hidden shadow-xs">
                 <!-- Title & Basic Actions -->
                 <div class="p-4 md:p-6 space-y-4">
                     {% if not is_audio %}
@@ -342,7 +342,7 @@
                 <!-- Live Chat Box -->
                 <!-- UPDATED: Fixed height (h-500px), shrink-0 header, break-words handling -->
                 <div data-live-chat-home
-                     class="bg-surface dark:bg-background rounded-2xl shadow-xs flex flex-col h-[80svh] border-[3px] border-primary sticky top-6 overflow-hidden z-10">
+                     class="bg-surface-container-low rounded-2xl shadow-xs flex flex-col h-[80svh] border-[3px] border-primary sticky top-6 overflow-hidden z-10">
                     <!-- Header: shrink-0 added so it doesn't collapse -->
                     <div class="shrink-0 p-3 border-b border-primary/30 flex items-center justify-between gap-2 bg-surface dark:bg-black/10"
                          title="{{ _('Live chat') }}">
@@ -384,7 +384,7 @@
             {% set has_season = season and not is_live %}
             {% if has_parts or has_season %}
                 <div data-playlist-home
-                     class="bg-surface dark:bg-background rounded-2xl p-4 shadow-xs">
+                     class="bg-surface-container-low rounded-2xl p-4 shadow-xs">
                     <div data-playlist-content
                          {% if has_parts and has_season %}data-playlist-tabs{% endif %}>
                         {% if has_parts and has_season %}

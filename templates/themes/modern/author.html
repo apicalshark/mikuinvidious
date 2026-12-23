@@ -18,7 +18,7 @@
 {% endblock %}
 {% block content %}
     <!-- Profile Header -->
-    <div class="bg-surface dark:bg-surface-variant/20 rounded-3xl p-6 md:p-10 mb-8 shadow-xs relative overflow-hidden">
+    <div class="bg-surface-container-low rounded-3xl p-6 md:p-10 mb-8 shadow-xs relative overflow-hidden">
         <div class="relative flex flex-col md:flex-row items-center md:items-start gap-6 md:gap-8">
             <!-- Avatar -->
             <div class="w-32 h-32 md:w-40 md:h-40 rounded-full border-4 border-surface shadow-md overflow-hidden shrink-0 bg-surface">
@@ -59,7 +59,7 @@
     {% if uarts["articles"] %}
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {% for a in uarts['articles'] %}
-                <div class="group bg-surface dark:bg-surface-variant/20 rounded-2xl overflow-hidden hover:bg-surface-variant/30 flex flex-col transition-all duration-300 hover:shadow-[0_0_20px_rgba(156,65,116,0.15)] dark:hover:shadow-[0_0_20px_rgba(255,177,218,0.1)] hover:-translate-y-1">
+                <div class="group bg-surface-container-low rounded-2xl overflow-hidden hover:bg-surface-container flex flex-col transition-all duration-300 hover:shadow-[0_0_20px_rgba(156,65,116,0.15)] dark:hover:shadow-[0_0_20px_rgba(255,177,218,0.1)] hover:-translate-y-1">
                     <!-- Thumbnail -->
                     <a href="{{ '/opus/' ~ a['opus_id'] if a.get('opus_id') else '/read/cv' ~ a['id'] }}"
                        aria-label="{{ a['title'] }}"

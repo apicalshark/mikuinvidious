@@ -367,19 +367,6 @@
 
   /* Popover Anchor Positioning */
   @supports (anchor-name: --lang-btn) {
-    #lang_btn,
-    #mobile_lang_btn {
-      anchor-name: --lang-btn;
-    }
-
-    #lang_menu {
-      position-anchor: --lang-btn;
-      inset: auto;
-      top: anchor(bottom);
-      right: anchor(right);
-      margin: 8px 0 0 0;
-    }
-
     #mobile_nav_more_btn {
       anchor-name: --mobile-nav-more-btn;
     }
@@ -390,6 +377,24 @@
       top: anchor(bottom);
       right: anchor(right);
       margin: 8px 0 0 0;
+    }
+
+    #lang_menu {
+      position-anchor: --mobile-nav-more-btn;
+      inset: auto;
+      top: anchor(bottom);
+      right: anchor(right);
+      margin: 8px 0 0 0;
+    }
+
+    @media (min-width: 768px) {
+      #lang_btn {
+        anchor-name: --lang-btn;
+      }
+
+      #lang_menu {
+        position-anchor: --lang-btn;
+      }
     }
   }
 
