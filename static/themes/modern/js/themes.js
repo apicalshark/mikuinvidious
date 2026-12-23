@@ -795,19 +795,22 @@ async function setLanguage(lang) {
     return;
   }
   // Send POST /set_lang to keep server session/cookies in sync
-  helpers.xhr(
-    "POST",
-    "/set_lang",
-    {
-      payload: "lang=" + encodeURIComponent(lang) + "&csrf_token=" + encodeURIComponent(csrfToken),
-    },
-    {
-      on200: reloadClean,
-      onNon200: reloadClean,
-      onError: reloadClean,
-      onTimeout: reloadClean,
-    }
-  );
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  try {
+    await fetch("/set_lang", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: "lang=" + encodeURIComponent(lang) + "&csrf_token=" + encodeURIComponent(csrfToken),
+      signal: controller.signal,
+    });
+  } catch {
+  } finally {
+    clearTimeout(timeoutId);
+    reloadClean();
+  }
 }
 
 document.querySelectorAll(".lang-option").forEach((opt) => {
