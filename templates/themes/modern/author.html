@@ -24,6 +24,8 @@
             <div class="w-32 h-32 md:w-40 md:h-40 rounded-full border-4 border-surface shadow-md overflow-hidden shrink-0 bg-surface">
                 <img src="{{ (uinfo['face'] + "@160w_160h.webp")|pic }}"
                      alt="{{ uinfo['name'] }}"
+                     fetchpriority="high"
+                     decoding="async"
                      class="w-full h-full object-cover" />
             </div>
             <!-- Info -->
@@ -64,7 +66,9 @@
                     <a href="{{ '/opus/' ~ a['opus_id'] if a.get('opus_id') else '/read/cv' ~ a['id'] }}"
                        aria-label="{{ a['title'] }}"
                        class="relative block aspect-video overflow-hidden">
-                        <img loading="lazy"
+                        <img loading="{{ 'eager' if loop.index0 < 4 else 'lazy' }}"
+                             {% if loop.index0 == 0 %}fetchpriority="high"{% endif %}
+                             decoding="async"
                              class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                              src="{{ "{}@320w".format(a['image_urls'][0]) |pic }}"
                              alt="" />
