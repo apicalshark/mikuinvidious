@@ -1,11 +1,15 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
+import socket
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
+import miku.core.dns_cache as dns_cache
 from miku.app import app
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url
 from miku.media.proxy import _rewrite_hls_playlist
@@ -1169,3 +1173,248 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(captured_kwargs.get("proxy_url"), "socks5h://127.0.0.1:1080")
         finally:
             proxy.direct_stream_slots.reset()
+
+
+class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import miku.media.proxy as proxy
+
+        dns_cache.clear_cache()
+        await proxy.hls_keepalive_pool.close_all()
+        proxy.direct_stream_slots.reset()
+
+    async def asyncTearDown(self):
+        import miku.media.proxy as proxy
+
+        dns_cache.clear_cache()
+        await proxy.hls_keepalive_pool.close_all()
+        proxy.direct_stream_slots.reset()
+
+    async def test_proxy_live_hls_caches_dns_within_ttl_pins_ips_and_keeps_default_uncached(self):
+        import miku.media.proxy as proxy
+
+        host = "d1--ov-gotcha207.bilivideo.com"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        seen_pins: list[tuple[str, ...] | None] = []
+
+        async def fake_establish(url, headers, proxy_url):
+            seen_pins.append(dns_cache.get_pinned_ips(host))
+            return _FakeCdnConn([b"segdata"]), SimpleNamespace(
+                status_code=200,
+                http_version="HTTP/1.1",
+                headers={"content-type": "video/mp4", "content-length": "7", "connection": "close"},
+            )
+
+        client = app.test_client()
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai,
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", side_effect=fake_establish),
+        ):
+            for idx in range(5):
+                signed = sign_live_hls_url(f"https://{host}/live-bvc/525756/seg{idx}.m4s")
+                resp = await client.get(signed)
+                self.assertEqual(resp.status_code, 200)
+                await resp.get_data()
+
+            self.assertEqual(mock_gai.call_count, 1)
+            self.assertEqual(seen_pins, [("93.184.216.34",)] * 5)
+
+            ok1, resolved_host1, resolved_ips1 = await proxy._resolve_safe_proxy_ips(f"https://{host}/vod.mp4")
+            ok2, resolved_host2, resolved_ips2 = await proxy._resolve_safe_proxy_ips(f"https://{host}/vod2.mp4")
+            self.assertTrue(ok1 and ok2)
+            self.assertEqual(resolved_host1, host)
+            self.assertEqual(resolved_host2, host)
+            self.assertEqual(resolved_ips1, ("93.184.216.34",))
+            self.assertEqual(resolved_ips2, ("93.184.216.34",))
+            self.assertEqual(mock_gai.call_count, 3)
+
+    async def test_proxy_live_hls_concurrent_cold_requests_coalesce_via_singleflight(self):
+        import miku.media.proxy as proxy
+
+        host = "d2--ov-gotcha207.bilivideo.com"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        started = threading.Event()
+        release = threading.Event()
+        gai_calls = 0
+
+        def blocking_gai(target_host, *args, **kwargs):
+            nonlocal gai_calls
+            gai_calls += 1
+            started.set()
+            release.wait(timeout=2.0)
+            return public_info
+
+        async def fake_establish(url, headers, proxy_url):
+            return _FakeCdnConn([b"segdata"]), SimpleNamespace(
+                status_code=200,
+                http_version="HTTP/1.1",
+                headers={"content-type": "video/mp4", "content-length": "7", "connection": "close"},
+            )
+
+        client = app.test_client()
+        urls = [sign_live_hls_url(f"https://{host}/live-bvc/525756/c{i}.m4s") for i in range(4)]
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", side_effect=blocking_gai),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", side_effect=fake_establish),
+        ):
+            tasks = [asyncio.create_task(client.get(u)) for u in urls]
+            await asyncio.to_thread(started.wait, 2.0)
+            await asyncio.sleep(0.05)
+            release.set()
+            resps = await asyncio.gather(*tasks)
+            for resp in resps:
+                self.assertEqual(resp.status_code, 200)
+                await resp.get_data()
+
+        self.assertEqual(gai_calls, 1)
+
+    async def test_follow_hls_redirects_reuses_dns_cache_pins_ips_and_blocks_unsafe_targets(self):
+        import miku.media.proxy as proxy
+
+        redir_host = "d3--ov-gotcha207.bilivideo.com"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        private_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+        seen_pins: list[tuple[str, ...] | None] = []
+
+        def fake_gai(target_host, *args, **kwargs):
+            if target_host == redir_host:
+                return public_info
+            return private_info
+
+        async def fake_handshake(url, headers, proxy_url, label=""):
+            seen_pins.append(dns_cache.get_pinned_ips(redir_host))
+            return _FakeCdnConn([b"ok"]), SimpleNamespace(status_code=200, headers={})
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_gai) as mock_gai,
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy, "_cdn_handshake", side_effect=fake_handshake),
+        ):
+            for idx in range(3):
+                conn = _FakeCdnConn([])
+                rh = SimpleNamespace(
+                    status_code=302,
+                    headers={"location": f"https://{redir_host}/live-bvc/525756/seg{idx}.m4s"},
+                )
+                out_conn, out_rh, final_url, err = await proxy._follow_hls_redirects(
+                    conn, rh, "https://live.bilibili.com/xlive/play.m3u8", {}, None
+                )
+                self.assertIsNone(err)
+                self.assertIsNotNone(out_conn)
+                self.assertEqual(out_rh.status_code, 200)
+                self.assertEqual(urlparse(final_url).hostname, redir_host)
+                await out_conn.close()
+
+            self.assertEqual(mock_gai.call_count, 1)
+            self.assertEqual(seen_pins, [("93.184.216.34",)] * 3)
+
+            for bad_loc in (
+                "https://evil.example.com/seg.m4s",
+                "http://127.0.0.1/seg.m4s",
+                "https://d4--ov-gotcha207.bilivideo.com/private.m4s",
+            ):
+                bad_conn = _FakeCdnConn([])
+                bad_rh = SimpleNamespace(status_code=302, headers={"location": bad_loc})
+                out_conn, _, _, err = await proxy._follow_hls_redirects(
+                    bad_conn, bad_rh, "https://live.bilibili.com/xlive/play.m3u8", {}, None
+                )
+                self.assertIsNone(out_conn)
+                self.assertIsNotNone(err)
+                self.assertEqual(err.status_code, 403)
+
+    async def test_connect_hls_with_failover_reuses_dns_cache_pins_ips_and_skips_private_backup(self):
+        import miku.media.proxy as proxy
+
+        primary_url = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/525756/seg.m4s"
+        private_bak = "https://d1--cn-gotcha208.bilivideo.com/live-bvc/525756/seg.m4s"
+        disallowed_bak = "https://evil.example.com/live-bvc/525756/seg.m4s"
+        good_bak_host = "d1--ov-gotcha207.bilivideo.com"
+        good_bak = f"https://{good_bak_host}/live-bvc/525756/seg.m4s"
+
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        private_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.1", 0))]
+        gai_hosts: list[str] = []
+        seen_pins: list[tuple[str, ...] | None] = []
+        attempted_backups: list[str] = []
+
+        def fake_gai(target_host, *args, **kwargs):
+            gai_hosts.append(target_host)
+            if target_host == good_bak_host:
+                return public_info
+            return private_info
+
+        async def fake_handshake(url, headers, proxy_url, label=""):
+            attempted_backups.append(url)
+            seen_pins.append(dns_cache.get_pinned_ips(good_bak_host))
+            return _FakeCdnConn([b"ok"]), SimpleNamespace(status_code=200, headers={})
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_gai),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(None, None))),
+            patch.object(proxy, "_cdn_handshake", side_effect=fake_handshake),
+        ):
+            for _ in range(3):
+                conn, rh, final_url, err = await proxy._connect_hls_with_failover(
+                    primary_url,
+                    [disallowed_bak, private_bak, good_bak],
+                    {},
+                    None,
+                    use_pool=False,
+                )
+                self.assertIsNone(err)
+                self.assertIsNotNone(conn)
+                self.assertEqual(rh.status_code, 200)
+                self.assertEqual(final_url, good_bak)
+                await conn.close()
+
+        self.assertEqual(gai_hosts.count(good_bak_host), 1)
+        self.assertEqual(attempted_backups, [good_bak] * 3)
+        self.assertEqual(seen_pins, [("93.184.216.34",)] * 3)
+
+    async def test_proxy_live_hls_rejects_unsafe_target_before_slots_and_respects_media_proxy(self):
+        import miku.media.proxy as proxy
+
+        private_host = "d5--ov-gotcha207.bilivideo.com"
+        private_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+        client = app.test_client()
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=private_info),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.direct_stream_slots, "try_acquire") as mock_slot,
+            patch.object(proxy.hls_keepalive_pool, "take", AsyncMock()) as mock_pool_take,
+        ):
+            resp = await client.get(sign_live_hls_url(f"https://{private_host}/live-bvc/1/seg.m4s"))
+            self.assertEqual(resp.status_code, 403)
+            mock_slot.assert_not_called()
+            mock_pool_take.assert_not_awaited()
+
+        dns_cache.clear_cache()
+        allowed_url = "https://d6--ov-gotcha207.bilivideo.com/live-bvc/1/seg.m4s"
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", side_effect=AssertionError("local DNS leaked")),
+            patch.object(proxy.Network, "get_media_proxy", return_value="socks5h://127.0.0.1:1080"),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(
+                proxy,
+                "_establish_cdn_connection",
+                AsyncMock(
+                    return_value=(
+                        _FakeCdnConn([b"ok"]),
+                        SimpleNamespace(status_code=200, headers={"content-type": "video/mp4", "content-length": "2"}),
+                    )
+                ),
+            ),
+        ):
+            ok_resp = await client.get(sign_live_hls_url(allowed_url))
+            self.assertEqual(ok_resp.status_code, 200)
+            await ok_resp.get_data()
+
+            bad_resp = await client.get(sign_live_hls_url("https://evil.example.com/seg.m4s"))
+            self.assertEqual(bad_resp.status_code, 403)
