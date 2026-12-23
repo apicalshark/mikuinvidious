@@ -3,7 +3,7 @@
 import unittest
 from decimal import Decimal
 
-from miku.core.app import PydanticCoreJSONProvider, create_app
+from miku.core.app import PydanticCoreJSONProvider, _BodySizeLimitMiddleware, create_app
 from miku.core.config import get_default_config
 from quart import jsonify, request
 from quart.sessions import SecureCookieSessionInterface
@@ -210,6 +210,153 @@ class TestPydanticCoreJSONProvider(unittest.IsolatedAsyncioTestCase):
             await resp.get_json(),
             {"pos_inf": None, "neg_inf": None, "nan": None, "finite": 1.5},
         )
+
+
+class TestBodySizeLimitMiddleware(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def _make_scope(method: str, headers: list[tuple[bytes, bytes]] | None = None) -> dict:
+        return {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": method,
+            "scheme": "http",
+            "path": "/test",
+            "raw_path": b"/test",
+            "query_string": b"",
+            "headers": headers if headers is not None else [(b"host", b"localhost")],
+            "client": ("127.0.0.1", 12345),
+            "server": ("localhost", 80),
+        }
+
+    async def _run_body_limit_case(
+        self,
+        app,
+        method: str,
+        headers: list[tuple[bytes, bytes]] | None,
+        chunks: list[bytes],
+    ) -> tuple[bool, bool, list[dict]]:
+        captured: dict = {}
+
+        async def inner(scope, receive, send):
+            captured["receive"] = receive
+            captured["send"] = send
+            while True:
+                msg = await receive()
+                if not msg.get("more_body", False):
+                    break
+
+        middleware = _BodySizeLimitMiddleware(inner, app)
+        remaining = list(chunks)
+        sent: list[dict] = []
+
+        async def receive():
+            if remaining:
+                body = remaining.pop(0)
+                return {"type": "http.request", "body": body, "more_body": bool(remaining)}
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        await middleware(self._make_scope(method, headers), receive, send)
+        return captured["receive"] is receive, captured["send"] is send, sent
+
+    async def test_bodyless_methods_pass_original_receive_and_send(self):
+        conf = get_default_config()
+        conf["quart"] = {"MAX_CONTENT_LENGTH": 256}
+        app = create_app(conf)
+
+        for method in ("GET", "HEAD", "OPTIONS"):
+            with self.subTest(method=method):
+                orig_receive, orig_send, _ = await self._run_body_limit_case(app, method, None, [])
+                self.assertTrue(orig_receive)
+                self.assertTrue(orig_send)
+
+    async def test_bodyless_method_with_oversized_content_length_returns_413(self):
+        conf = get_default_config()
+        conf["quart"] = {"MAX_CONTENT_LENGTH": 256}
+        app = create_app(conf)
+        called = False
+
+        async def inner(scope, receive, send):
+            nonlocal called
+            called = True
+
+        middleware = _BodySizeLimitMiddleware(inner, app)
+        sent: list[dict] = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        scope = self._make_scope("GET", [(b"host", b"localhost"), (b"content-length", b"512")])
+        await middleware(scope, receive, send)
+        self.assertFalse(called)
+        start = next(m for m in sent if m["type"] == "http.response.start")
+        self.assertEqual(start["status"], 413)
+
+    async def test_bodyless_method_with_duplicate_content_length_returns_413(self):
+        conf = get_default_config()
+        conf["quart"] = {"MAX_CONTENT_LENGTH": 256}
+        app = create_app(conf)
+        called = False
+
+        async def inner(scope, receive, send):
+            nonlocal called
+            called = True
+
+        middleware = _BodySizeLimitMiddleware(inner, app)
+        sent: list[dict] = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        scope = self._make_scope(
+            "GET",
+            [(b"host", b"localhost"), (b"content-length", b"0"), (b"content-length", b"1024")],
+        )
+        await middleware(scope, receive, send)
+        self.assertFalse(called)
+        start = next(m for m in sent if m["type"] == "http.response.start")
+        self.assertEqual(start["status"], 413)
+
+    async def test_bodyless_method_with_content_length_or_chunked_enforces_limit(self):
+        conf = get_default_config()
+        conf["quart"] = {"MAX_CONTENT_LENGTH": 256}
+        app = create_app(conf)
+
+        cases = [
+            ("small_content_length", [(b"host", b"localhost"), (b"content-length", b"0")]),
+            ("malformed_content_length", [(b"host", b"localhost"), (b"content-length", b"not-a-number")]),
+            ("chunked_transfer_encoding", [(b"host", b"localhost"), (b"transfer-encoding", b"chunked")]),
+        ]
+
+        for label, headers in cases:
+            with self.subTest(case=label):
+                orig_receive, orig_send, sent = await self._run_body_limit_case(
+                    app, "GET", headers, [b"A" * 160, b"B" * 160]
+                )
+                self.assertFalse(orig_receive)
+                self.assertFalse(orig_send)
+                start = next(m for m in sent if m["type"] == "http.response.start")
+                self.assertEqual(start["status"], 413)
+
+    async def test_non_bodyless_method_without_headers_still_wraps_and_enforces_limit(self):
+        conf = get_default_config()
+        conf["quart"] = {"MAX_CONTENT_LENGTH": 256}
+        app = create_app(conf)
+
+        orig_receive, orig_send, sent = await self._run_body_limit_case(app, "POST", None, [b"A" * 200, b"B" * 200])
+        self.assertFalse(orig_receive)
+        self.assertFalse(orig_send)
+        start = next(m for m in sent if m["type"] == "http.response.start")
+        self.assertEqual(start["status"], 413)
 
 
 if __name__ == "__main__":

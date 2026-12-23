@@ -53,6 +53,35 @@ class BangumiQueryValidationTests(unittest.IsolatedAsyncioTestCase):
                     resp = await client.get(url)
                     self.assertEqual(resp.status_code, 200)
 
+    async def test_bangumi_unconfigured_filters_and_order_fall_back_to_canonical_cache_key(self):
+        client = miku.app.app.test_client()
+        seen_keys: list[str] = []
+        render_mock = AsyncMock(return_value="ok")
+
+        async def recording_cache_get(key, ttl):
+            seen_keys.append(key)
+            return None
+
+        with (
+            patch("miku.api.client.Api", FakeApi.factory(response={"list": [], "has_next": 0})),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=15),
+            patch.object(views_bangumi.shared, "cache_get", AsyncMock(side_effect=recording_cache_get)),
+            patch.object(views_bangumi.shared, "cache_set", AsyncMock()),
+            patch.object(views_bangumi.shared, "render_template_with_theme", render_mock),
+        ):
+            r_default = await client.get("/bangumi/")
+            r_invalid = await client.get(
+                "/bangumi/?season_status=arbitrary-injection&year=9999&order=999&unknown_param=foo"
+            )
+
+        self.assertEqual(r_default.status_code, 200)
+        self.assertEqual(r_invalid.status_code, 200)
+        self.assertEqual(len(set(seen_keys)), 1)
+        self.assertTrue(seen_keys[0].startswith("bangumi:index:"))
+        self.assertEqual(render_mock.await_args_list[-1].kwargs["current_filters"]["season_status"], "-1")
+        self.assertEqual(render_mock.await_args_list[-1].kwargs["current_filters"]["year"], "-1")
+        self.assertEqual(render_mock.await_args_list[-1].kwargs["current_order"], "3")
+
 
 class SearchAndLivePageValidationTests(unittest.IsolatedAsyncioTestCase):
     async def test_search_invalid_page_defaults_to_1(self):

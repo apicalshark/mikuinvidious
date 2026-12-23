@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="csrf-token" content="{{ csrf_token }}" />
+        {% if csrf_token %}<meta name="csrf-token" content="{{ csrf_token }}" />{% endif %}
         <meta name="csp-nonce" content="{{ csp_nonce }}" />
         <meta name="asset-version" content="{{ asset_version }}" />
         <meta name="default-accent"
@@ -448,12 +448,6 @@
              aria-atomic="true"></div>
         <script defer
                 src="/static/themes/modern/dist/js/themes.min.js?v={{ asset_version }}"></script>
-        <script defer
-                src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
-        <script defer
-                src="/static/themes/modern/dist/js/watch_progress_cards.min.js?v={{ asset_version }}"></script>
-        <script defer
-                src="/static/themes/modern/dist/js/watch_queue.min.js?v={{ asset_version }}"></script>
         {% block lowerbody %}{% endblock %}
     </body>
 </html>

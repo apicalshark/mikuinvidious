@@ -9,7 +9,7 @@ client pools, caching, and template rendering.
 from __future__ import annotations
 
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from quart import render_template, request
 
@@ -47,7 +47,13 @@ from miku.services.cache import (
     cache_mget as _svc_cache_mget,
 )
 from miku.services.cache import (
+    cache_mset as _svc_cache_mset,
+)
+from miku.services.cache import (
     cache_set as _svc_cache_set,
+)
+from miku.services.cache import (
+    cache_set_many as _svc_cache_set_many,
 )
 from miku.services.cache import safe_json_loads
 from miku.services.credential import decrypt_if_encrypted, init_credentials
@@ -111,9 +117,19 @@ async def cache_mget(keys: Sequence[str], max_age_seconds: float):
     return await _svc_cache_mget(appredis, keys, max_age_seconds)
 
 
+async def cache_mset(items: Mapping[str, dict], ttl_seconds: int):
+    """Store multiple payload dicts in one Redis pipeline; failures are silent."""
+    await _svc_cache_mset(appredis, items, ttl_seconds)
+
+
 async def cache_set(key: str, payload: dict, ttl_seconds: int):
     """Store a payload dict with a fetched_at stamp; failures are silent."""
     await _svc_cache_set(appredis, key, payload, ttl_seconds)
+
+
+async def cache_set_many(entries: Mapping[str, dict], ttl_seconds: int):
+    """Store multiple payload dicts in a single Redis pipeline; failures are silent."""
+    await _svc_cache_set_many(appredis, entries, ttl_seconds)
 
 
 # 4. Credentials initialization
@@ -145,7 +161,9 @@ __all__ = [
     "cache_get_stale",
     "cache_mget",
     "cache_minutes",
+    "cache_mset",
     "cache_set",
+    "cache_set_many",
     "close_global_client",
     "decrypt_if_encrypted",
     "deep_update",

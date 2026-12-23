@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import pydantic_core
-from quart import Quart
+from quart import Quart, g, has_app_context, has_request_context, request, session
 from quart.json.provider import JSONProvider
 from quart.sessions import SecureCookieSessionInterface
+from quart.templating import _default_template_ctx_processor
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from miku.core.config import load_config
@@ -105,6 +106,9 @@ class _TrustedProxySchemeMiddleware:
         return await self._asgi_app(scope, receive, send)
 
 
+_BODYLESS_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
 class _BodySizeLimitMiddleware:
     def __init__(self, asgi_app, app: Quart) -> None:
         self._asgi_app = asgi_app
@@ -133,15 +137,22 @@ class _BodySizeLimitMiddleware:
         if not max_bytes or max_bytes <= 0:
             return await self._asgi_app(scope, receive, send)
 
+        has_body_header = False
         for name, value in scope.get("headers", ()):
-            if name.lower() == b"content-length":
+            lname = name.lower()
+            if lname == b"content-length":
+                has_body_header = True
                 try:
                     if int(value) > max_bytes:
                         await self._send_413(send)
                         return None
                 except ValueError:
                     pass
-                break
+            elif lname == b"transfer-encoding":
+                has_body_header = True
+
+        if not has_body_header and scope.get("method") in _BODYLESS_HTTP_METHODS:
+            return await self._asgi_app(scope, receive, send)
 
         received = 0
         response_started = False
@@ -168,6 +179,33 @@ class _BodySizeLimitMiddleware:
                 await self._send_413(send)
 
 
+async def _lazy_session_template_ctx_processor() -> dict[str, Any]:
+    context: dict[str, Any] = {}
+    if has_app_context():
+        context["g"] = g
+    if has_request_context():
+        context["request"] = request
+        context["session"] = session
+    return context
+
+
+class _MikuQuart(Quart):
+    async def process_response(self, ctx, response):
+        names = [*ctx.request.blueprints, None]
+
+        for function in ctx._after_request_functions:
+            response = await self.ensure_async(function)(response)
+
+        for name in names:
+            for function in reversed(self.after_request_funcs[name]):
+                response = await self.ensure_async(function)(response)
+
+        session_ = ctx._session
+        if session_ is not None and not self.session_interface.is_null_session(session_):
+            await self.ensure_async(self.session_interface.save_session)(self, session_, response)
+        return response
+
+
 def create_app(config: dict[str, Any] | None = None) -> Quart:
     """Create and configure a Quart application instance."""
     appconf = config or load_config()
@@ -180,11 +218,15 @@ def create_app(config: dict[str, Any] | None = None) -> Quart:
     template_folder = str(root_dir / "templates")
     static_folder = str(root_dir / "static")
 
-    app = Quart(
+    app = _MikuQuart(
         "miku",
         template_folder=template_folder,
         static_folder=static_folder,
     )
+    app.template_context_processors[None] = [
+        _lazy_session_template_ctx_processor if proc is _default_template_ctx_processor else proc
+        for proc in app.template_context_processors[None]
+    ]
 
     app.debug = appconf.get("server", {}).get("debug", False)
     app.json = PydanticCoreJSONProvider(app)

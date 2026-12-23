@@ -400,6 +400,7 @@ async def convert_view():
 
     return await render_template_with_theme(
         "convert.html",
+        include_csrf=True,
         url=url,
         result=result,
         error=error,

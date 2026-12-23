@@ -587,7 +587,7 @@ class VodStreamManager {
         url: absoluteUrl,
       },
       {
-        enableWorker: false,
+        enableWorker: true,
         enableStashBuffer: true,
         stashInitialSize: 1024 * 1024, // 1MB for stable buffer
         autoCleanupSourceBuffer: true,
@@ -2891,7 +2891,7 @@ function initDanmaku(video, container, controller) {
 function mountLiveHlsPlayer(video, hlsUrl, list, label) {
   if (typeof Hls !== "undefined" && Hls.isSupported()) {
     const hls = new Hls({
-      enableWorker: false,
+      enableWorker: true,
       lowLatencyMode: false,
       progressive: true,
       fetchSetup: (context, initParams) => {

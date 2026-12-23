@@ -186,11 +186,13 @@ space_json_minutes = 5
 video_minutes = 15
 comment_minutes = 5
 bangumi_minutes = 60
+bangumi_index_minutes = 15
 author_minutes = 30
 article_minutes = 30
 audio_minutes = 30
 home_minutes = 30
 search_minutes = 5
+live_list_minutes = 2
 
 [redis]
 # Redis connection settings. Redis is used for caching, ticket storage, and rate

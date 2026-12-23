@@ -1,6 +1,9 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
+import threading
+import time
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -239,6 +242,193 @@ class TestSearchNyaa(unittest.IsolatedAsyncioTestCase):
             results = await nyaa.search_nyaa("Missing")
 
         self.assertEqual(results, [])
+
+    async def test_page_one_is_parsed_once(self):
+        page1_html = """
+        <html><body>
+          <table class="torrent-list">
+            <tbody>
+              <tr class="success">
+                <td>Cat</td>
+                <td><a href="/view/301" title="Page 1 Row">Row 1</a></td>
+                <td>
+                  <a href="/download/301.torrent">DL</a>
+                  <a href="magnet:?xt=urn:btih:301">Magnet</a>
+                </td>
+                <td>1.0 GiB</td>
+                <td data-timestamp="1700000301">2023-11-14</td>
+                <td>12</td>
+                <td>1</td>
+                <td>50</td>
+              </tr>
+            </tbody>
+          </table>
+          <ul class="pagination">
+            <li><a href="?p=1">1</a></li>
+            <li><a href="?p=2">2</a></li>
+            <li><a href="?p=3">3</a></li>
+          </ul>
+        </body></html>
+        """
+        page2_html = """
+        <html><body>
+          <table class="torrent-list">
+            <tbody>
+              <tr>
+                <td>Cat</td>
+                <td><a href="/view/302" title="Page 2 Row">Row 2</a></td>
+                <td></td>
+                <td>2.0 GiB</td>
+                <td data-timestamp="1700000302">2023-11-14</td>
+                <td>5</td>
+                <td>0</td>
+                <td>10</td>
+              </tr>
+            </tbody>
+          </table>
+        </body></html>
+        """
+        page3_html = """
+        <html><body>
+          <table class="torrent-list">
+            <tbody>
+              <tr>
+                <td>Cat</td>
+                <td><a href="/view/303" title="Page 3 Row">Row 3</a></td>
+                <td></td>
+                <td>3.0 GiB</td>
+                <td data-timestamp="1700000303">2023-11-14</td>
+                <td>8</td>
+                <td>2</td>
+                <td>20</td>
+              </tr>
+            </tbody>
+          </table>
+        </body></html>
+        """
+        client = _FakeClient(
+            {
+                1: _FakeResponse(page1_html),
+                2: _FakeResponse(page2_html),
+                3: _FakeResponse(page3_html),
+            }
+        )
+
+        with (
+            patch.object(nyaa.Network, "get_async_client", new=AsyncMock(return_value=client)),
+            patch.object(nyaa.lxml_html, "fromstring", wraps=nyaa.lxml_html.fromstring) as mock_fromstring,
+        ):
+            results = await nyaa.search_nyaa("Show", max_pages=3)
+
+        self.assertEqual([r.id for r in results], ["301", "302", "303"])
+        self.assertEqual(mock_fromstring.call_count, 3)
+
+    async def test_empty_whitespace_and_malformed_html_return_empty_safely(self):
+        for bad_html in (
+            "   \n\t  ",
+            '<?xml version="1.0" encoding="utf-8"?><html></html>',
+            "<!-- comment only -->",
+        ):
+            client = _FakeClient({1: _FakeResponse(bad_html)})
+            with patch.object(nyaa.Network, "get_async_client", new=AsyncMock(return_value=client)):
+                results = await nyaa.search_nyaa("Malformed")
+            self.assertEqual(results, [])
+
+        page1_html = """
+        <html><body>
+          <table class="torrent-list">
+            <tbody>
+              <tr>
+                <td>Cat</td>
+                <td><a href="/view/401" title="Valid Row">Valid</a></td>
+              </tr>
+            </tbody>
+          </table>
+          <ul class="pagination">
+            <li><a href="?p=1">1</a></li>
+            <li><a href="?p=2">2</a></li>
+            <li><a href="?p=3">3</a></li>
+          </ul>
+        </body></html>
+        """
+        client = _FakeClient(
+            {
+                1: _FakeResponse(page1_html),
+                2: _FakeResponse("   "),
+                3: _FakeResponse('<?xml version="1.0" encoding="utf-8"?><html></html>'),
+            }
+        )
+        with patch.object(nyaa.Network, "get_async_client", new=AsyncMock(return_value=client)):
+            results = await nyaa.search_nyaa("PartialBad", max_pages=3)
+
+        self.assertEqual([r.id for r in results], ["401"])
+
+    async def test_parsing_offloads_and_yields_to_concurrent_tasks(self):
+        page1_html = """
+        <html><body>
+          <table class="torrent-list">
+            <tbody>
+              <tr>
+                <td>Cat</td>
+                <td><a href="/view/501" title="Threaded Row">Threaded</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </body></html>
+        """
+        client = _FakeClient({1: _FakeResponse(page1_html)})
+        loop_thread_id = threading.get_ident()
+        parse_thread_ids: list[int] = []
+        parse_started = threading.Event()
+        allow_finish = threading.Event()
+        released_by_concurrent_task = False
+        real_fromstring = nyaa.lxml_html.fromstring
+
+        def blocking_fromstring(raw_html):
+            nonlocal released_by_concurrent_task
+            parse_thread_ids.append(threading.get_ident())
+            parse_started.set()
+            released_by_concurrent_task = allow_finish.wait(timeout=2.0)
+            return real_fromstring(raw_html)
+
+        async def concurrent_task():
+            while not parse_started.is_set():
+                await asyncio.sleep(0.005)
+            allow_finish.set()
+            return "ran"
+
+        with (
+            patch.object(nyaa.Network, "get_async_client", new=AsyncMock(return_value=client)),
+            patch.object(nyaa.lxml_html, "fromstring", side_effect=blocking_fromstring),
+        ):
+            results, task_result = await asyncio.gather(nyaa.search_nyaa("Threaded"), concurrent_task())
+
+        self.assertEqual(task_result, "ran")
+        self.assertTrue(released_by_concurrent_task)
+        self.assertEqual(len(parse_thread_ids), 1)
+        self.assertNotEqual(parse_thread_ids[0], loop_thread_id)
+        self.assertEqual([r.id for r in results], ["501"])
+
+    async def test_parse_concurrency_bounded_by_semaphore(self):
+        lock = threading.Lock()
+        active = 0
+        max_active = 0
+
+        def slow_parse():
+            nonlocal active, max_active
+            with lock:
+                active += 1
+                if active > max_active:
+                    max_active = active
+            time.sleep(0.03)
+            with lock:
+                active -= 1
+            return True
+
+        results = await asyncio.gather(*(nyaa._run_nyaa_parse(slow_parse) for _ in range(4)))
+        self.assertEqual(results, [True, True, True, True])
+        self.assertLessEqual(max_active, nyaa._NYAA_PARSE_CONCURRENCY)
+        self.assertEqual(nyaa._NYAA_PARSE_CONCURRENCY, 2)
 
 
 if __name__ == "__main__":

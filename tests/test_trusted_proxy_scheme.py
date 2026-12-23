@@ -256,14 +256,14 @@ class TestAppSchemeSecurityHeadersAndCookies(unittest.IsolatedAsyncioTestCase):
         status, headers, body = await _call_asgi(
             miku_app.asgi_app,
             "GET",
-            "/preferences",
+            "/convert",
             client=client,
             headers=extra_headers,
         )
         self.assertEqual(status, 200)
         html = body.decode("utf-8", errors="replace")
         match = re.search(r'<meta\s+name="csrf-token"\s+content="([^"]+)"', html)
-        self.assertIsNotNone(match, "Expected csrf-token meta tag on /preferences")
+        self.assertIsNotNone(match, "Expected csrf-token meta tag on /convert")
         assert match is not None
         csrf_token = match.group(1)
 

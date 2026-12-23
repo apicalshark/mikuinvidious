@@ -1032,11 +1032,14 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         vid = "BV1xx411c7mD"
         cache_store = {}
 
-        async def fake_cache_get(key, ttl):
-            return cache_store.get(key)
+        async def fake_cache_get_stale(key, ttl, *_args, **_kwargs):
+            return cache_store.get(key), False
 
         async def fake_cache_set(key, payload, ttl):
             cache_store[key] = payload
+
+        async def fake_cache_set_many(entries, ttl):
+            cache_store.update(entries)
 
         season_payload = {
             "result": {
@@ -1074,12 +1077,11 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
 
         with (
             patch("miku.api.client.Api", FakeApi.factory(handler=lambda _api: season_request())),
-            patch.object(views_bangumi.shared, "cache_minutes", return_value=60),
-            patch.object(views_bangumi.shared, "cache_set", AsyncMock(side_effect=fake_cache_set)),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+            patch.object(shared_state, "cache_get_stale", AsyncMock(side_effect=fake_cache_get_stale)),
+            patch.object(shared_state, "cache_set", AsyncMock(side_effect=fake_cache_set)),
+            patch.object(shared_state, "cache_set_many", AsyncMock(side_effect=fake_cache_set_many)),
             patch.object(views_bangumi.shared, "render_template_with_theme", render_bangumi),
-            patch.object(views_video, "cache_minutes", return_value=60),
-            patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
-            patch.object(views_video, "cache_set", AsyncMock(side_effect=fake_cache_set)),
             patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
             patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
             patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(side_effect=fake_dash_fetch)),
@@ -1092,7 +1094,12 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
             self.assertEqual(season_request.await_count, 1)
             self.assertEqual(
                 cache_store.get(f"pgc:ep:{ep_id}"),
-                {"pic": "https://i0.hdslb.com/ep1.jpg", "title": "Test Anime - EP1", "cid": 998877},
+                {
+                    "pic": "https://i0.hdslb.com/ep1.jpg",
+                    "title": "Test Anime - EP1",
+                    "cid": 998877,
+                    "season_id": 1234,
+                },
             )
 
             resp_player = await client.get(f"/api/component/player/{vid}/0?ep_id={ep_id}")
@@ -1300,11 +1307,14 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         events = []
         cache_store = {}
 
-        async def fake_cache_get(key, ttl):
-            return cache_store.get(key)
+        async def fake_cache_get_stale(key, ttl, *_args, **_kwargs):
+            return cache_store.get(key), False
 
         async def fake_cache_set(key, payload, ttl):
             cache_store[key] = payload
+
+        async def fake_cache_set_many(entries, ttl):
+            cache_store.update(entries)
 
         async def season_handler(_api):
             events.append("season:start")
@@ -1348,9 +1358,10 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         with (
             patch("miku.api.client.Api", FakeApi.factory(handler=season_handler)),
             patch.object(views_video.video, "Video", return_value=fake_video),
-            patch.object(views_video, "cache_minutes", return_value=60),
-            patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
-            patch.object(views_video, "cache_set", AsyncMock(side_effect=fake_cache_set)),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+            patch.object(shared_state, "cache_get_stale", AsyncMock(side_effect=fake_cache_get_stale)),
+            patch.object(shared_state, "cache_set", AsyncMock(side_effect=fake_cache_set)),
+            patch.object(shared_state, "cache_set_many", AsyncMock(side_effect=fake_cache_set_many)),
             patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
             patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
             patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),

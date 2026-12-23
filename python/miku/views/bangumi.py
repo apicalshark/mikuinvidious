@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import hashlib
 import json
 import re
 from datetime import datetime
@@ -16,6 +17,7 @@ from miku.api.bvid import av2bv
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.nyaa import search_nyaa
+from miku.services.pgc import get_pgc_season_by_ep, iter_season_episodes
 
 bangumi_bp = Blueprint("bangumi", __name__, url_prefix="/bangumi")
 _bangumi_sf = SingleflightGroup()
@@ -29,27 +31,54 @@ except Exception:
     INDEX_PARAMS = {}
 
 
+def _is_healthy_bangumi_index_payload(payload) -> bool:
+    return isinstance(payload, dict) and isinstance(payload.get("list"), list) and bool(payload["list"])
+
+
+def _bangumi_index_cache_key(stype: str, order_int: int, pn: int, filters: dict) -> str:
+    sorted_filters = sorted((str(k), str(v)) for k, v in filters.items())
+    canonical = json.dumps(
+        [stype, order_int, pn, sorted_filters],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return f"bangumi:index:{digest}"
+
+
 @bangumi_bp.route("/")
+@rate_limit(**RATE_LIMITS["normal"])
 async def bangumi_home():
     stype = request.args.get("type", "anime")
     if stype not in INDEX_PARAMS:
         stype = "anime"
 
-    current_params = INDEX_PARAMS[stype]
+    current_params = INDEX_PARAMS.get(stype, {})
     filters = {}
 
     for f_item in current_params.get("filters", []):
+        allowed = {str(opt["value"]): opt["value"] for opt in f_item.get("list", []) if "value" in opt}
         val = request.args.get(f_item["key"], "-1")
-        try:
-            filters[f_item["key"]] = int(val)
-        except TypeError, ValueError:
-            filters[f_item["key"]] = val
+        if val in allowed:
+            filters[f_item["key"]] = allowed[val]
+        else:
+            filters[f_item["key"]] = allowed.get("-1", -1)
 
-    order = request.args.get("order", "3")
+    order_meta = current_params.get("orders", [])
+    valid_orders = {str(o["key"]) for o in order_meta if "key" in o}
+    raw_order = request.args.get("order", "3")
+    if raw_order in valid_orders:
+        order = raw_order
+    elif "3" in valid_orders or not valid_orders:
+        order = "3"
+    else:
+        order = str(order_meta[0]["key"])
     try:
         order_int = int(order)
     except TypeError, ValueError:
+        order = "3"
         order_int = 3
+
     try:
         pn = max(int(request.args.get("page", 1)), 1)
     except TypeError, ValueError:
@@ -59,7 +88,7 @@ async def bangumi_home():
 
     api_info = bangumi.API["info"]["index"]
 
-    ss_type = int(current_params["ssType"])
+    ss_type = int(current_params.get("ssType", 1))
 
     query_params = {
         "type": ss_type,
@@ -71,23 +100,60 @@ async def bangumi_home():
     }
     query_params.update(filters)
 
-    try:
-        res = await Api(**api_info, credential=shared.appcred).update_params(**query_params).result
-    except Exception as e:
-        print(f"[Bangumi] Index API Error: {e}")
-        res = {"list": [], "has_next": 0}
+    cache_key = _bangumi_index_cache_key(stype, order_int, pn, filters)
+    cache_ttl = shared.cache_minutes("bangumi_index_minutes", 15) * 60
+    cache_hit: bool | str = False
+    res = None
 
-    return await shared.render_template_with_theme(
+    if cache_ttl > 0:
+        cached = await shared.cache_get(cache_key, cache_ttl)
+        if isinstance(cached, dict) and _is_healthy_bangumi_index_payload(cached.get("payload")):
+            res = cached["payload"]
+            cache_hit = True
+
+    if not cache_hit:
+
+        async def _load_bangumi_index():
+            if cache_ttl > 0:
+                cached = await shared.cache_get(cache_key, cache_ttl)
+                if isinstance(cached, dict) and _is_healthy_bangumi_index_payload(cached.get("payload")):
+                    return cached["payload"], True
+            try:
+                loaded = await Api(**api_info, credential=shared.appcred).update_params(**query_params).result
+            except Exception as e:
+                if cache_ttl > 0:
+                    stale_data, is_stale = await shared.cache_get_stale(cache_key, cache_ttl)
+                    if isinstance(stale_data, dict) and _is_healthy_bangumi_index_payload(stale_data.get("payload")):
+                        return stale_data["payload"], "STALE" if is_stale else True
+                print(f"[Bangumi] Index API Error: {e}")
+                return {"list": [], "has_next": 0}, False
+            if cache_ttl > 0 and _is_healthy_bangumi_index_payload(loaded):
+                await shared.cache_set(cache_key, {"payload": loaded}, cache_ttl)
+            if not isinstance(loaded, dict):
+                return {"list": [], "has_next": 0}, False
+            return loaded, False
+
+        res, cache_hit = await _bangumi_sf.do(cache_key, _load_bangumi_index)
+
+    html = await shared.render_template_with_theme(
         "bangumi_index.html",
         bangumi_list=res.get("list", []),
         has_next=res.get("has_next", 0),
         filter_meta=current_params.get("filters", []),
-        order_meta=current_params.get("orders", []),
+        order_meta=order_meta,
         current_filters={k: str(v) for k, v in filters.items()},
         current_order=order,
         current_type=stype,
         page=pn,
     )
+    if cache_ttl > 0:
+        return Response(
+            html,
+            status=200,
+            content_type="text/html",
+            headers={"X-Cache": "STALE" if cache_hit == "STALE" else ("HIT" if cache_hit else "MISS")},
+        )
+    return html
 
 
 @bangumi_bp.route("/view/<int:ssid>")
@@ -206,34 +272,10 @@ async def bangumi_play_season(ssid):
 @bangumi_bp.route("/play/ep<int:ep_id>/")
 @rate_limit(**RATE_LIMITS["normal"])
 async def bangumi_play(ep_id):
-    from miku.api.client import Api
-
-    # 1. Fetch Season Info using ep_id
-    cred = shared.appcred
-    has_sess = cred and cred.sessdata
-
-    api = Api("https://api.bilibili.com/pgc/view/web/season", "GET", verify=(not not has_sess), credential=cred)
-    api.params = {"ep_id": ep_id}
-
     try:
-        data = await api.request()
-        # Fix: API might return unwrapped result
-        res = data.get("result", data)
-
-        # 2. Extract Metadata
-        # Find the specific episode
-        eps = res.get("episodes", [])
-        current_ep = next((e for e in eps if e["id"] == ep_id), None)
-
-        if not current_ep:
-            for section in res.get("section", []):
-                for ep in section.get("episodes", []):
-                    if ep["id"] == ep_id:
-                        current_ep = ep
-                        break
-                if current_ep:
-                    break
-
+        pgc_result = await get_pgc_season_by_ep(ep_id, credential=shared.appcred)
+        res = pgc_result.season
+        current_ep = pgc_result.episode
         if not current_ep:
             raise Exception("Episode not found in season data")
 
@@ -241,8 +283,7 @@ async def bangumi_play(ep_id):
         cid = current_ep.get("cid")
         ssid = res.get("season_id")
 
-        # Parse pubdate to timestamp (int)
-        pub_time_str = res.get("publish", {}).get("pub_time", "")
+        pub_time_str = res.get("pub_time", "")
         pub_ts = 0
         if pub_time_str:
             try:
@@ -259,7 +300,6 @@ async def bangumi_play(ep_id):
             except ValueError, TypeError:
                 return default
 
-        # Construct vinfo for video.html
         vinfo = {
             "title": f"{res.get('title', '')} - {current_ep.get('title', '')}",
             "desc": res.get("evaluate", "No description"),
@@ -278,28 +318,13 @@ async def bangumi_play(ep_id):
             "duration": safe_int(current_ep.get("duration")),
         }
 
-        ep_cache_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
-        if ep_cache_ttl > 0:
-            try:
-                await shared.cache_set(
-                    f"pgc:ep:{ep_id}",
-                    {"pic": vinfo["pic"], "title": vinfo["title"], "cid": cid},
-                    ep_cache_ttl,
-                )
-            except Exception:
-                pass
-
-        # Construct vset (episode list)
         vset = [{"page": 1, "part": current_ep.get("long_title", current_ep.get("title"))}]
 
-        # Related Videos (Other episodes from all sections)
-        all_eps = res.get("episodes", []).copy()
-        for section in res.get("section", []):
-            all_eps.extend(section.get("episodes", []))
+        all_eps = iter_season_episodes(res)
 
         vrelated = []
         for ep in all_eps:
-            if ep["id"] == ep_id:
+            if ep.get("id") == ep_id:
                 continue
             vrelated.append(
                 {
@@ -326,6 +351,7 @@ async def bangumi_play(ep_id):
 
     return await shared.render_template_with_theme(
         "video.html",
+        include_csrf=shared.downloads_allowed(),
         vid=bvid,
         vinfo=vinfo,
         vcomments={"page": {"count": 0}, "replies": []},

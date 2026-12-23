@@ -39,6 +39,7 @@ from miku.state import (
     cache_get,
     cache_get_stale,
     cache_minutes,
+    cache_mset,
     cache_set,
     render_template_with_theme,
 )
@@ -101,6 +102,7 @@ async def _write_space_data(mid, uinfo, uvids, pn=1, ttl=None, bili_locale=None)
 _space_sf = SingleflightGroup()
 _space_profile_sf = SingleflightGroup()
 _author_sf = SingleflightGroup()
+_author_opus_sf = SingleflightGroup()
 _article_sf = SingleflightGroup()
 _article_neg_cache = BoundedNegativeCache(ttl_seconds=60.0)
 
@@ -446,27 +448,129 @@ def _unique_title_opus_map(items: list) -> dict[str, str]:
     return title_to_opus
 
 
-async def _enrich_author_articles_with_opus(u, uarticles: dict, pn: int, first_opus_res, article_ttl: int) -> None:
+_AUTHOR_OPUS_MAX_PAGES = 5
+
+
+def _author_opus_cache_key(mid) -> str:
+    return f"author:opus:v1:{mid}"
+
+
+def _compact_opus_items(raw_items) -> list[dict[str, str]]:
+    if not isinstance(raw_items, list):
+        return []
+    compact: list[dict[str, str]] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        oid = str(item.get("opus_id") or "").strip()
+        content = str(item.get("content") or "").strip()
+        if oid.isdigit() and content:
+            compact.append({"opus_id": oid, "content": content})
+    return compact
+
+
+def _parse_opus_cursor_state(data) -> dict | None:
+    if not isinstance(data, dict):
+        return None
+    items = data.get("items")
+    pages_fetched = data.get("pages_fetched")
+    if (
+        not isinstance(items, list)
+        or not isinstance(pages_fetched, int)
+        or isinstance(pages_fetched, bool)
+        or pages_fetched < 1
+    ):
+        return None
+    return {
+        "items": _compact_opus_items(items),
+        "pages_fetched": pages_fetched,
+        "offset": str(data.get("offset") or ""),
+        "has_more": bool(data.get("has_more")),
+    }
+
+
+async def _load_author_opus_items(u, mid, target_pages: int, author_ttl: int) -> list[dict[str, str]]:
+    """Load accumulated opus items up to target_pages using cached cursor state and per-author singleflight."""
+    depth = min(max(int(target_pages), 0), _AUTHOR_OPUS_MAX_PAGES)
+    if depth <= 0:
+        return []
+    opus_cache_key = _author_opus_cache_key(mid)
+    state: dict | None = None
+    if author_ttl > 0:
+        state = _parse_opus_cursor_state(await cache_get(opus_cache_key, author_ttl))
+        if state is not None and (state["pages_fetched"] >= depth or not state["has_more"] or not state["offset"]):
+            return state["items"]
+
+    while True:
+        if state is not None and (state["pages_fetched"] >= depth or not state["has_more"] or not state["offset"]):
+            return state["items"]
+        prev_pages = state["pages_fetched"] if state is not None else 0
+        seed_state = state
+
+        async def _fetch_delta(seed=seed_state) -> tuple[dict | None, bool]:
+            base = seed
+            if author_ttl > 0:
+                fresh = _parse_opus_cursor_state(await cache_get(opus_cache_key, author_ttl))
+                if fresh is not None and (base is None or fresh["pages_fetched"] > base["pages_fetched"]):
+                    base = fresh
+            if base is not None and (base["pages_fetched"] >= depth or not base["has_more"] or not base["offset"]):
+                return base, False
+
+            items = list(base["items"]) if base is not None else []
+            pages_fetched = base["pages_fetched"] if base is not None else 0
+            offset = base["offset"] if base is not None else ""
+            has_more = base["has_more"] if base is not None else True
+            failed = False
+
+            while pages_fetched < depth:
+                if pages_fetched > 0 and (not has_more or not offset):
+                    break
+                try:
+                    cur = await u.get_opus_articles(offset=offset) if pages_fetched > 0 else await u.get_opus_articles()
+                except Exception:
+                    failed = True
+                    break
+                if not isinstance(cur, dict):
+                    failed = True
+                    break
+                items.extend(_compact_opus_items(cur.get("items") or []))
+                pages_fetched += 1
+                offset = str(cur.get("offset") or "")
+                has_more = bool(cur.get("has_more"))
+
+            if pages_fetched == 0:
+                return base, failed
+
+            new_state = {
+                "items": items,
+                "pages_fetched": pages_fetched,
+                "offset": offset,
+                "has_more": has_more,
+            }
+            if author_ttl > 0 and (base is None or pages_fetched > base["pages_fetched"]):
+                await cache_set(opus_cache_key, new_state, author_ttl)
+            return new_state, failed
+
+        state, failed = await _author_opus_sf.do(str(mid), _fetch_delta)
+        if failed or state is None or state["pages_fetched"] <= prev_pages:
+            return state["items"] if state is not None else []
+
+
+async def _enrich_author_articles_with_opus(uarticles: dict, opus_items, article_ttl: int) -> None:
     """Attach opus_id to creator space articles and warm cv->opus cache entries."""
     articles = uarticles.get("articles") if isinstance(uarticles, dict) else None
     if not isinstance(articles, list) or not articles:
         return
-    opus_items = []
-    cur = first_opus_res
-    if isinstance(cur, dict):
-        opus_items.extend(cur.get("items") or [])
-        for _ in range(1, min(pn, 5)):
-            if not cur.get("has_more") or not cur.get("offset"):
-                break
-            try:
-                cur = await u.get_opus_articles(offset=cur["offset"])
-            except Exception:
-                break
-            if not isinstance(cur, dict):
-                break
-            opus_items.extend(cur.get("items") or [])
+    if isinstance(opus_items, dict):
+        resolved_items = opus_items.get("items") or []
+    elif isinstance(opus_items, list):
+        resolved_items = opus_items
+    else:
+        return
+    if not resolved_items:
+        return
 
-    title_to_opus = _unique_title_opus_map(opus_items)
+    title_to_opus = _unique_title_opus_map(resolved_items)
     article_title_counts: dict[str, int] = {}
     for art in articles:
         if isinstance(art, dict):
@@ -474,7 +578,7 @@ async def _enrich_author_articles_with_opus(u, uarticles: dict, pn: int, first_o
             if t:
                 article_title_counts[t] = article_title_counts.get(t, 0) + 1
 
-    warm_tasks = []
+    warm_entries: dict[str, dict[str, str]] = {}
     for art in articles:
         if not isinstance(art, dict):
             continue
@@ -485,9 +589,9 @@ async def _enrich_author_articles_with_opus(u, uarticles: dict, pn: int, first_o
         if matched:
             art["opus_id"] = matched
             if article_ttl > 0 and art.get("id"):
-                warm_tasks.append(cache_set(f"cv:opus:{art['id']}", {"opus_id": matched}, article_ttl))
-    if warm_tasks:
-        await asyncio.gather(*warm_tasks, return_exceptions=True)
+                warm_entries[f"cv:opus:{art['id']}"] = {"opus_id": matched}
+    if warm_entries:
+        await cache_mset(warm_entries, article_ttl)
 
 
 @app.route("/author/<mid>")
@@ -529,8 +633,12 @@ async def author_view(mid):
                     if isinstance(cuinfo, dict) and bool(cuinfo) and isinstance(cuarticles, dict):
                         return cuinfo, cuarticles, True
             u = user.User(mid, credential=appcred)
-            opus_coro = u.get_opus_articles() if pn <= 5 else asyncio.sleep(0, result=None)
-            loaded_uinfo, loaded_uarticles, first_opus = await asyncio.gather(
+            opus_coro = (
+                _load_author_opus_items(u, mid, pn, cache_ttl)
+                if pn <= _AUTHOR_OPUS_MAX_PAGES
+                else asyncio.sleep(0, result=None)
+            )
+            loaded_uinfo, loaded_uarticles, loaded_opus_items = await asyncio.gather(
                 u.get_user_info(),
                 u.get_articles(pn=pn, ps=20),
                 opus_coro,
@@ -541,7 +649,7 @@ async def author_view(mid):
             if isinstance(loaded_uarticles, BaseException):
                 raise loaded_uarticles
             article_ttl = cache_minutes("article_minutes") * 60
-            await _enrich_author_articles_with_opus(u, loaded_uarticles, pn, first_opus, article_ttl)
+            await _enrich_author_articles_with_opus(loaded_uarticles, loaded_opus_items, article_ttl)
             if use_cache and isinstance(loaded_uinfo, dict) and loaded_uinfo and isinstance(loaded_uarticles, dict):
                 await cache_set(cache_key, {"uinfo": loaded_uinfo, "uarticles": loaded_uarticles}, cache_ttl)
             return loaded_uinfo, loaded_uarticles, False

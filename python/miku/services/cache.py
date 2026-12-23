@@ -11,7 +11,7 @@ import os
 import re
 import time
 import weakref
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Any
 
@@ -348,3 +348,63 @@ async def cache_set(redis_client, key: str, payload: dict[str, Any], ttl_seconds
         return
     if breaker is not None:
         breaker.on_success(is_probe)
+
+
+async def cache_mset(
+    redis_client,
+    items: Mapping[str, dict[str, Any]],
+    ttl_seconds: int,
+) -> None:
+    """Store multiple payload dicts in one non-transactional Redis pipeline; failures are silent."""
+    if ttl_seconds <= 0 or not isinstance(items, Mapping) or not items:
+        return
+    if not any(isinstance(payload, dict) for payload in items.values()):
+        return
+    breaker, allowed, is_probe = _allow_cache_call(redis_client)
+    if not allowed:
+        return
+    try:
+        now = time.time()
+        expiry = ttl_seconds + CACHE_STALE_GRACE_SECONDS
+        encoded: list[tuple[str, str]] = []
+        for entry_key, payload in items.items():
+            if not isinstance(payload, dict):
+                continue
+            stamped = dict(payload)
+            stamped["fetched_at"] = now
+            raw = pydantic_core.to_json(stamped, inf_nan_mode="null")
+            encoded.append(
+                (
+                    versioned_key(entry_key),
+                    raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),
+                )
+            )
+        if not encoded:
+            if breaker is not None and is_probe:
+                breaker.on_non_connectivity_error(is_probe)
+            return
+        if hasattr(redis_client, "pipeline"):
+            pipe = redis_client.pipeline(transaction=False)
+            for vkey, value in encoded:
+                pipe.set(vkey, value, ex=expiry)
+            await pipe.execute()
+        else:
+            for vkey, value in encoded:
+                await redis_client.set(vkey, value, ex=expiry)
+    except asyncio.CancelledError:
+        _record_probe_cancelled(breaker, is_probe)
+        raise
+    except Exception as exc:
+        _record_cache_error(breaker, exc, is_probe)
+        return
+    if breaker is not None:
+        breaker.on_success(is_probe)
+
+
+async def cache_set_many(
+    redis_client,
+    entries: Mapping[str, dict[str, Any]],
+    ttl_seconds: int,
+) -> None:
+    """Store multiple payload dicts with a fetched_at stamp in one Redis pipeline."""
+    await cache_mset(redis_client, entries, ttl_seconds)

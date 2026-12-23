@@ -1,0 +1,463 @@
+# Copyright (c) 2023-2026 MikuInvidious Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Unit tests for the shared Redis PGC season cache service and singleflight coalescing."""
+
+import asyncio
+import json
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import miku.core.rate_limit as rate_limit
+import miku.dash.fetch as dash_fetch
+import miku.services.cache as svc_cache
+import miku.services.pgc as svc_pgc
+import miku.state as shared_state
+import miku.views.bangumi as views_bangumi
+import miku.views.video as views_video
+from fake_api import FakeApi
+from miku.app import app
+from miku.core.config import CACHE_STALE_GRACE_SECONDS
+from miku.services.cache import cache_set_many, versioned_key
+
+
+class _FakeClock:
+    def __init__(self, initial: float = 10_000.0) -> None:
+        self.now = initial
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class _InMemoryPipeline:
+    def __init__(self, redis_client: _InMemoryAsyncRedis) -> None:
+        self._redis = redis_client
+        self._ops: list[tuple[str, str, int | None]] = []
+
+    def set(self, name: str, value: str, ex: int | None = None):
+        self._ops.append((name, value, ex))
+        return self
+
+    async def execute(self):
+        self._redis.pipeline_executes += 1
+        self._redis.pipeline_batch_sizes.append(len(self._ops))
+        for name, value, ex in self._ops:
+            self._redis.store[name] = value
+            self._redis.ttls[name] = ex
+        results = [True] * len(self._ops)
+        self._ops.clear()
+        return results
+
+
+class _InMemoryAsyncRedis:
+    def __init__(self) -> None:
+        self.store: dict[str, str] = {}
+        self.ttls: dict[str, int | None] = {}
+        self.get_calls = 0
+        self.set_calls = 0
+        self.pipeline_calls = 0
+        self.pipeline_executes = 0
+        self.pipeline_batch_sizes: list[int] = []
+
+    async def get(self, name: str):
+        self.get_calls += 1
+        return self.store.get(name)
+
+    async def set(self, name: str, value: str, ex: int | None = None):
+        self.set_calls += 1
+        self.store[name] = value
+        self.ttls[name] = ex
+        return True
+
+    def pipeline(self, *, transaction: bool = True):
+        self.pipeline_calls += 1
+        return _InMemoryPipeline(self)
+
+
+class _BrokenRedis:
+    def __init__(self) -> None:
+        self.get_calls = 0
+        self.set_calls = 0
+        self.pipeline_calls = 0
+
+    async def get(self, _name: str):
+        self.get_calls += 1
+        raise ConnectionError("redis down")
+
+    async def set(self, _name: str, _value: str, ex: int | None = None):
+        self.set_calls += 1
+        raise ConnectionError("redis down")
+
+    def pipeline(self, *, transaction: bool = True):
+        self.pipeline_calls += 1
+        raise ConnectionError("redis down")
+
+
+def _sample_season_response() -> dict:
+    return {
+        "result": {
+            "season_id": 42001,
+            "title": "Miku Chronicles",
+            "evaluate": "A test anime series.",
+            "cover": "https://i0.hdslb.com/season.jpg",
+            "publish": {"pub_time": "2025-04-01 12:00:00", "is_finish": 1},
+            "stat": {
+                "views": 123456,
+                "likes": 7890,
+                "coins": 456,
+                "favorites": 3210,
+                "share": 111,
+                "danmakus": 99999,
+            },
+            "actors": "Very long unused actors blob",
+            "areas": [{"id": 2, "name": "Japan"}],
+            "rights": {"allow_bp": 0},
+            "episodes": [
+                {
+                    "id": 1001,
+                    "bvid": "BV1xx411c7mD",
+                    "cid": 5001,
+                    "title": "1",
+                    "long_title": "First Song",
+                    "cover": "https://i0.hdslb.com/ep1.jpg",
+                    "duration": 1440,
+                    "badge": "VIP",
+                    "share_url": "https://b23.tv/ep1001",
+                },
+                {
+                    "id": 1002,
+                    "bvid": "BV1xx411c7mE",
+                    "cid": 5002,
+                    "title": "2",
+                    "long_title": "Second Song",
+                    "cover": "https://i0.hdslb.com/ep2.jpg",
+                    "duration": 1420,
+                    "badge": "VIP",
+                },
+            ],
+            "section": [
+                {
+                    "id": 99,
+                    "title": "PV",
+                    "episodes": [
+                        {
+                            "id": 2001,
+                            "bvid": "BV1xx411c7mF",
+                            "cid": 6001,
+                            "title": "PV1",
+                            "long_title": "Trailer",
+                            "cover": "https://i0.hdslb.com/pv1.jpg",
+                            "duration": 90,
+                            "extra_unused": True,
+                        }
+                    ],
+                }
+            ],
+        }
+    }
+
+
+def _sample_dash() -> dict:
+    return {
+        "dash": {
+            "video": [
+                {"id": 80, "bandwidth": 1500000, "SegmentBase": {"indexRange": "0-100"}},
+            ],
+            "audio": [{"id": 30280, "bandwidth": 192000}],
+        },
+        "support_formats": [{"quality": 80, "new_description": "1080P"}],
+    }
+
+
+class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        svc_pgc.clear_pgc_singleflight()
+        dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
+        dash_fetch._dash_inflight.clear()
+        dash_fetch._dash_redis_until = 0.0
+
+    async def asyncTearDown(self) -> None:
+        svc_pgc.clear_pgc_singleflight()
+        dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
+        dash_fetch._dash_inflight.clear()
+        dash_fetch._dash_redis_until = 0.0
+
+    async def test_sequential_episodes_and_sibling_player_hydration_reuse_single_upstream_fetch(self):
+        fake_redis = _InMemoryAsyncRedis()
+        clock = _FakeClock()
+        season_request = AsyncMock(side_effect=lambda: _sample_season_response())
+        render_bangumi = AsyncMock(return_value="<html>bangumi</html>")
+        render_player = AsyncMock(return_value="<html>player</html>")
+        seen_dash_calls: list[tuple[int | None, int | None]] = []
+
+        async def fake_dash_fetch(_v, _idx, ep_id=None, cid=None):
+            seen_dash_calls.append((ep_id, cid))
+            return _sample_dash()
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch("miku.api.client.Api", FakeApi.factory(handler=lambda _api: season_request())),
+            patch.object(svc_cache.time, "time", clock),
+            patch.object(shared_state, "appredis", fake_redis),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+            patch.object(shared_state, "appcred", None),
+            patch.object(views_bangumi.shared, "render_template_with_theme", render_bangumi),
+            patch.object(views_video, "render_template_with_theme", render_player),
+            patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(side_effect=fake_dash_fetch)),
+        ):
+            client = app.test_client()
+
+            resp_ep1 = await client.get("/bangumi/play/ep1001")
+            self.assertEqual(resp_ep1.status_code, 200)
+            self.assertEqual(season_request.await_count, 1)
+
+            ep1_ctx = render_bangumi.await_args.kwargs
+            self.assertEqual(ep1_ctx["vid"], "BV1xx411c7mD")
+            self.assertEqual(ep1_ctx["ssid"], 42001)
+            self.assertEqual(ep1_ctx["vinfo"]["title"], "Miku Chronicles - 1")
+            self.assertEqual(ep1_ctx["vinfo"]["desc"], "A test anime series.")
+            self.assertEqual(ep1_ctx["vinfo"]["stat"]["view"], 123456)
+            self.assertEqual(ep1_ctx["vset"], [{"page": 1, "part": "First Song"}])
+            self.assertEqual([item["bvid"] for item in ep1_ctx["vrelated"]], ["ep1002", "ep2001"])
+
+            resp_ep2 = await client.get("/bangumi/play/ep1002")
+            self.assertEqual(resp_ep2.status_code, 200)
+            self.assertEqual(season_request.await_count, 1)
+
+            ep2_ctx = render_bangumi.await_args.kwargs
+            self.assertEqual(ep2_ctx["vid"], "BV1xx411c7mE")
+            self.assertEqual(ep2_ctx["vinfo"]["title"], "Miku Chronicles - 2")
+            self.assertEqual(ep2_ctx["vset"], [{"page": 1, "part": "Second Song"}])
+            self.assertEqual([item["bvid"] for item in ep2_ctx["vrelated"]], ["ep1001", "ep2001"])
+
+            resp_player_ep2 = await client.get("/api/component/player/BV1xx411c7mE/0?ep_id=1002")
+            self.assertEqual(resp_player_ep2.status_code, 200)
+            resp_player_pv = await client.get("/api/component/player/BV1xx411c7mF/0?ep_id=2001")
+            self.assertEqual(resp_player_pv.status_code, 200)
+            self.assertEqual(season_request.await_count, 1)
+            self.assertEqual(seen_dash_calls, [(1002, 5002), (2001, 6001)])
+            self.assertEqual(render_player.await_args.kwargs["vinfo"]["title"], "Miku Chronicles - PV1")
+
+        self.assertEqual(fake_redis.pipeline_executes, 1)
+        self.assertEqual(fake_redis.pipeline_batch_sizes, [3])
+
+        season_key = versioned_key("pgc:season:42001")
+        self.assertIn(season_key, fake_redis.store)
+        stored_season = json.loads(fake_redis.store[season_key])
+        self.assertEqual(
+            set(stored_season.keys()),
+            {"season_id", "title", "evaluate", "cover", "pub_time", "stat", "episodes", "section", "fetched_at"},
+        )
+        self.assertNotIn("actors", stored_season)
+        self.assertNotIn("areas", stored_season)
+        self.assertNotIn("rights", stored_season)
+        self.assertNotIn("danmakus", stored_season["stat"])
+        self.assertEqual(
+            set(stored_season["episodes"][0].keys()),
+            {"id", "bvid", "cid", "title", "long_title", "cover", "duration"},
+        )
+        self.assertEqual(
+            set(stored_season["section"][0]["episodes"][0].keys()),
+            {"id", "bvid", "cid", "title", "long_title", "cover", "duration"},
+        )
+
+        for eid, expected_cid in ((1001, 5001), (1002, 5002), (2001, 6001)):
+            ep_key = versioned_key(f"pgc:ep:{eid}")
+            self.assertIn(ep_key, fake_redis.store)
+            ep_doc = json.loads(fake_redis.store[ep_key])
+            self.assertEqual(set(ep_doc.keys()), {"pic", "title", "cid", "season_id", "fetched_at"})
+            self.assertEqual(ep_doc["cid"], expected_cid)
+            self.assertEqual(ep_doc["season_id"], 42001)
+
+    async def test_concurrent_cold_requests_coalesce_across_bangumi_play_and_player_component(self):
+        fake_redis = _InMemoryAsyncRedis()
+        started = asyncio.Event()
+        release = asyncio.Event()
+        upstream_calls = 0
+
+        async def slow_season(_api):
+            nonlocal upstream_calls
+            upstream_calls += 1
+            started.set()
+            await release.wait()
+            return _sample_season_response()
+
+        render_bangumi = AsyncMock(return_value="<html>bangumi</html>")
+        render_player = AsyncMock(return_value="<html>player</html>")
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch("miku.api.client.Api", FakeApi.factory(handler=slow_season)),
+            patch.object(shared_state, "appredis", fake_redis),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+            patch.object(shared_state, "appcred", None),
+            patch.object(views_bangumi.shared, "render_template_with_theme", render_bangumi),
+            patch.object(views_video, "render_template_with_theme", render_player),
+            patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=_sample_dash())),
+        ):
+
+            async def hit_play():
+                async with app.test_request_context("/bangumi/play/ep1001"):
+                    return await views_bangumi.bangumi_play(1001)
+
+            async def hit_player():
+                async with app.test_request_context("/api/component/player/BV1xx411c7mD/0?ep_id=1001"):
+                    return await views_video.api_component_player("BV1xx411c7mD", 0)
+
+            tasks = [
+                asyncio.create_task(hit_play()),
+                asyncio.create_task(hit_play()),
+                asyncio.create_task(hit_player()),
+                asyncio.create_task(hit_player()),
+            ]
+
+            await asyncio.wait_for(started.wait(), timeout=2.0)
+            loop = asyncio.get_running_loop()
+            sf_key = "pgc:ep:1001"
+            while True:
+                entry = svc_pgc._pgc_season_sf._loops.get(loop, {}).get(sf_key)
+                if entry is not None and entry.waiters >= len(tasks):
+                    break
+                await asyncio.sleep(0)
+
+            release.set()
+            results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=2.0)
+
+        self.assertEqual(upstream_calls, 1)
+        self.assertEqual(results[:2], ["<html>bangumi</html>", "<html>bangumi</html>"])
+        self.assertEqual(results[2:], ["<html>player</html>", "<html>player</html>"])
+
+    async def test_stale_season_served_when_upstream_refresh_fails_within_grace_window(self):
+        fake_redis = _InMemoryAsyncRedis()
+        clock = _FakeClock()
+        should_fail = False
+        upstream_calls = 0
+
+        async def season_handler(_api):
+            nonlocal upstream_calls
+            upstream_calls += 1
+            if should_fail:
+                raise RuntimeError("upstream 412")
+            return _sample_season_response()
+
+        render_bangumi = AsyncMock(return_value="<html>bangumi</html>")
+        render_player = AsyncMock(return_value="<html>player</html>")
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch("miku.api.client.Api", FakeApi.factory(handler=season_handler)),
+            patch.object(svc_cache.time, "time", clock),
+            patch.object(shared_state, "appredis", fake_redis),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+            patch.object(shared_state, "appcred", None),
+            patch.object(views_bangumi.shared, "render_template_with_theme", render_bangumi),
+            patch.object(views_video, "render_template_with_theme", render_player),
+            patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=_sample_dash())),
+        ):
+            client = app.test_client()
+            resp_warm = await client.get("/bangumi/play/ep1001")
+            self.assertEqual(resp_warm.status_code, 200)
+            self.assertEqual(upstream_calls, 1)
+
+            should_fail = True
+            clock.advance(60 * 60 + 30)
+
+            resp_stale_play = await client.get("/bangumi/play/ep1002")
+            self.assertEqual(resp_stale_play.status_code, 200)
+            self.assertEqual(render_bangumi.await_args.args[0], "video.html")
+            self.assertEqual(render_bangumi.await_args.kwargs["vinfo"]["title"], "Miku Chronicles - 2")
+
+            resp_stale_player = await client.get("/api/component/player/BV1xx411c7mE/0?ep_id=1002")
+            self.assertEqual(resp_stale_player.status_code, 200)
+            self.assertEqual(render_player.await_args.kwargs["vinfo"]["title"], "Miku Chronicles - 2")
+
+            clock.advance(CACHE_STALE_GRACE_SECONDS + 10)
+            resp_expired = await client.get("/bangumi/play/ep1002")
+            self.assertEqual(resp_expired.status_code, 200)
+            self.assertEqual(render_bangumi.await_args.args[0], "error.html")
+
+    async def test_zero_ttl_bypasses_redis_reads_and_writes(self):
+        fake_redis = _InMemoryAsyncRedis()
+        season_request = AsyncMock(side_effect=lambda: _sample_season_response())
+        render_bangumi = AsyncMock(return_value="<html>bangumi</html>")
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch("miku.api.client.Api", FakeApi.factory(handler=lambda _api: season_request())),
+            patch.object(shared_state, "appredis", fake_redis),
+            patch.object(shared_state, "cache_minutes", return_value=0),
+            patch.object(shared_state, "appcred", None),
+            patch.object(views_bangumi.shared, "render_template_with_theme", render_bangumi),
+        ):
+            client = app.test_client()
+            resp1 = await client.get("/bangumi/play/ep1001")
+            resp2 = await client.get("/bangumi/play/ep1001")
+
+        self.assertEqual(resp1.status_code, 200)
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(season_request.await_count, 2)
+        self.assertEqual(fake_redis.get_calls, 0)
+        self.assertEqual(fake_redis.set_calls, 0)
+        self.assertEqual(fake_redis.pipeline_calls, 0)
+
+    async def test_redis_failures_fall_back_cleanly_to_live_fetch(self):
+        broken_redis = _BrokenRedis()
+        season_request = AsyncMock(side_effect=lambda: _sample_season_response())
+        render_bangumi = AsyncMock(return_value="<html>bangumi</html>")
+        render_player = AsyncMock(return_value="<html>player</html>")
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch("miku.api.client.Api", FakeApi.factory(handler=lambda _api: season_request())),
+            patch.object(shared_state, "appredis", broken_redis),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+            patch.object(shared_state, "appcred", None),
+            patch.object(views_bangumi.shared, "render_template_with_theme", render_bangumi),
+            patch.object(views_video, "render_template_with_theme", render_player),
+            patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=_sample_dash())),
+        ):
+            client = app.test_client()
+            resp_play = await client.get("/bangumi/play/ep1001")
+            resp_player = await client.get("/api/component/player/BV1xx411c7mD/0?ep_id=1001")
+
+        self.assertEqual(resp_play.status_code, 200)
+        self.assertEqual(render_bangumi.await_args.args[0], "video.html")
+        self.assertEqual(resp_player.status_code, 200)
+        self.assertEqual(render_player.await_args.kwargs["vinfo"]["title"], "Miku Chronicles - 1")
+        self.assertGreaterEqual(broken_redis.get_calls, 1)
+
+    async def test_cache_set_many_batches_writes_and_fails_silently(self):
+        fake_redis = _InMemoryAsyncRedis()
+        await cache_set_many(
+            fake_redis,
+            {
+                "pgc:ep:1": {"pic": "a.jpg", "title": "A", "cid": 1, "season_id": 9},
+                "pgc:ep:2": {"pic": "b.jpg", "title": "B", "cid": 2, "season_id": 9},
+            },
+            ttl_seconds=120,
+        )
+        self.assertEqual(fake_redis.pipeline_calls, 1)
+        self.assertEqual(fake_redis.pipeline_executes, 1)
+        self.assertEqual(fake_redis.pipeline_batch_sizes, [2])
+        self.assertIn(versioned_key("pgc:ep:1"), fake_redis.store)
+        self.assertIn(versioned_key("pgc:ep:2"), fake_redis.store)
+
+        failing_pipe = MagicMock()
+        failing_pipe.set = MagicMock()
+        failing_pipe.execute = AsyncMock(side_effect=ConnectionError("pipe failed"))
+        failing_redis = MagicMock()
+        failing_redis.pipeline = MagicMock(return_value=failing_pipe)
+        await cache_set_many(failing_redis, {"pgc:ep:3": {"cid": 3}}, ttl_seconds=60)
+        failing_pipe.execute.assert_awaited_once()
