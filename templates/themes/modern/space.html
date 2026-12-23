@@ -41,12 +41,24 @@
     </div>
 
     {% if degraded %}
-        <div class="mb-6 px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-sm leading-relaxed">
-            {{ _("Video list temporarily unavailable — Bilibili rate-limited this instance. Profile shown; videos should return in a few minutes.") }}
+        <div class="mb-6 px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-sm leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span>{{ _("Video list temporarily unavailable — Bilibili rate-limited this instance. Profile shown; videos should return in a few minutes.") }}</span>
+            <button type="button"
+                    data-error-action="retry"
+                    class="md3-button md3-button-tonal shrink-0 self-start sm:self-center">
+                <i class="icon ion-md-refresh" aria-hidden="true"></i>
+                <span>{{ _("Retry") }}</span>
+            </button>
         </div>
     {% elif load_failed %}
-        <div class="mb-6 px-4 py-3 rounded-2xl bg-surface-container-high border border-outline-variant/30 text-on-surface-variant text-sm leading-relaxed">
-            {{ _("Video list could not be loaded due to a network error. Profile shown; please retry shortly.") }}
+        <div class="mb-6 px-4 py-3 rounded-2xl bg-surface-container-high border border-outline-variant/30 text-on-surface-variant text-sm leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span>{{ _("Video list could not be loaded due to a network error. Profile shown; please retry shortly.") }}</span>
+            <button type="button"
+                    data-error-action="retry"
+                    class="md3-button md3-button-tonal shrink-0 self-start sm:self-center">
+                <i class="icon ion-md-refresh" aria-hidden="true"></i>
+                <span>{{ _("Retry") }}</span>
+            </button>
         </div>
     {% endif %}
 
