@@ -21,11 +21,12 @@ from quart import Blueprint, Response, has_request_context, request
 from miku import state as shared
 from miku.api.live import ScreenResolution
 from miku.core.dns_cache import (
-    BILIBILI_AKAMAI_HOSTS,
+    ALLOWED_PROXY_DOMAINS,
+    UNSET_PROXY,
     is_allowed_url_host,
     is_safe_public_url,
     pinned_dns_context,
-    resolve_safe_public_ips,
+    resolve_safe_url_ips,
 )
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
@@ -540,16 +541,6 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
     return None, None
 
 
-_ALLOWED_PROXY_DOMAINS = (
-    ".hdslb.com",
-    ".biliimg.com",
-    ".bilivideo.com",
-    ".bilivideo.cn",
-    ".bilibili.com",
-    ".acgvideo.com",
-    *BILIBILI_AKAMAI_HOSTS,
-)
-
 # Verified fast HTTP/2 BFS image CDN mirrors (~290-540ms p50 on 30-image bursts):
 #   i0.hdslb.com   - Baidu (bdydns.com) / Wangsu (cdn20.com), HTTP/2
 #   i1.hdslb.com   - Wangsu (cdn20.com), HTTP/2
@@ -990,14 +981,11 @@ def _get_image_mirror_candidates(url: str) -> list[str]:
     return [url, *fallbacks]
 
 
-_UNSET_PROXY = object()
-
-
 async def is_safe_proxy_url(url: str) -> bool:
     """Validate that a URL is safe to proxy (not pointing to internal/private IPs)."""
     return await is_safe_public_url(
         url,
-        _ALLOWED_PROXY_DOMAINS,
+        ALLOWED_PROXY_DOMAINS,
         use_dns_cache=False,
         resolve_dns=not bool(Network.get_media_proxy()),
     )
@@ -1009,21 +997,18 @@ _DEFAULT_IS_SAFE_PROXY_URL = is_safe_proxy_url
 async def _resolve_safe_proxy_ips(
     url: str,
     *,
-    proxy_url: object = _UNSET_PROXY,
+    proxy_url: object = UNSET_PROXY,
     use_dns_cache: bool = False,
 ) -> tuple[bool, str | None, tuple[str, ...] | None]:
-    if is_safe_proxy_url is _DEFAULT_IS_SAFE_PROXY_URL:
-        effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
-        resolved = await resolve_safe_public_ips(
-            url,
-            _ALLOWED_PROXY_DOMAINS,
-            use_dns_cache=use_dns_cache,
-            resolve_dns=not bool(effective_proxy),
-        )
-        if resolved is None:
-            return False, None, None
-        return True, resolved[0], resolved[1] or None
-    return bool(await is_safe_proxy_url(url)), None, None
+    effective_proxy = Network.get_media_proxy() if proxy_url is UNSET_PROXY else proxy_url
+    return await resolve_safe_url_ips(
+        url,
+        ALLOWED_PROXY_DOMAINS,
+        active_checker=is_safe_proxy_url,
+        default_checker=_DEFAULT_IS_SAFE_PROXY_URL,
+        use_dns_cache=use_dns_cache,
+        resolve_dns=not bool(effective_proxy),
+    )
 
 
 async def _fetch_with_origin_guard(
@@ -1323,7 +1308,7 @@ def _verify_pic_request_url(req_path: str) -> str | None:
 
 
 async def _serve_verified_pic(url: str):
-    if is_allowed_url_host(url, _ALLOWED_PROXY_DOMAINS) is None:
+    if is_allowed_url_host(url, ALLOWED_PROXY_DOMAINS) is None:
         return Response("Forbidden", status=403)
 
     # 1. Check local disk cache (fast path, bypasses semaphore and network)
@@ -1554,7 +1539,7 @@ async def _rewrite_hls_playlist(playlist_text: str, base_url: str) -> str:
                         except ValueError:
                             parts.append(raw_uri)
                         else:
-                            host = is_allowed_url_host(abs_uri, _ALLOWED_PROXY_DOMAINS)
+                            host = is_allowed_url_host(abs_uri, ALLOWED_PROXY_DOMAINS)
                             parts.append(sign_live_hls_url(abs_uri) if host is not None else raw_uri)
                     last_end = match.end(1)
                 parts.append(line[last_end:])
@@ -1568,7 +1553,7 @@ async def _rewrite_hls_playlist(playlist_text: str, base_url: str) -> str:
         except ValueError:
             rewritten.append(line)
             continue
-        host = is_allowed_url_host(abs_uri, _ALLOWED_PROXY_DOMAINS)
+        host = is_allowed_url_host(abs_uri, ALLOWED_PROXY_DOMAINS)
         rewritten.append(sign_live_hls_url(abs_uri) if host is not None else line)
 
     return "\n".join(rewritten) + "\n"

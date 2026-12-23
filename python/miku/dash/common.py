@@ -13,6 +13,7 @@ from miku import state as shared
 from miku.core.config import parse_bool
 from miku.core.dns_cache import (
     BILIBILI_AKAMAI_HOSTS,
+    UNSET_PROXY,
     is_allowed_url_host,
     is_safe_public_url,
     resolve_safe_public_ips,
@@ -588,10 +589,7 @@ def _is_safe_dash_url(url: str) -> bool:
     return is_allowed_url_host(url, _ALLOWED_DASH_DOMAINS) is not None
 
 
-_UNSET_PROXY = object()
-
-
-async def _is_safe_dash_url_async(url: str, *, proxy_url: object = _UNSET_PROXY) -> bool:
+async def _is_safe_dash_url_async(url: str, *, proxy_url: object = UNSET_PROXY) -> bool:
     """Full DASH URL check: domain allowlist + private-IP DNS reject.
 
     Mirrors ``proxy.is_safe_proxy_url`` so the DASH track proxy, muxed
@@ -602,7 +600,7 @@ async def _is_safe_dash_url_async(url: str, *, proxy_url: object = _UNSET_PROXY)
     """
     from miku.services.network import Network
 
-    effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
+    effective_proxy = Network.get_media_proxy() if proxy_url is UNSET_PROXY else proxy_url
     return await is_safe_public_url(
         url,
         _ALLOWED_DASH_DOMAINS,
@@ -614,11 +612,11 @@ async def _is_safe_dash_url_async(url: str, *, proxy_url: object = _UNSET_PROXY)
 async def _resolve_safe_dash_ips(
     url: str,
     *,
-    proxy_url: object = _UNSET_PROXY,
+    proxy_url: object = UNSET_PROXY,
 ) -> tuple[str, tuple[str, ...]] | None:
     from miku.services.network import Network
 
-    effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
+    effective_proxy = Network.get_media_proxy() if proxy_url is UNSET_PROXY else proxy_url
     return await resolve_safe_public_ips(
         url,
         _ALLOWED_DASH_DOMAINS,

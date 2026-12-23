@@ -11,9 +11,10 @@ from miku.api import video
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.dns_cache import (
     BILIBILI_AKAMAI_HOSTS,
+    UNSET_PROXY,
     is_safe_public_url,
     pinned_dns_context,
-    resolve_safe_public_ips,
+    resolve_safe_url_ips,
 )
 from miku.core.fingerprints import FIXED_CHROME_UA
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
@@ -52,9 +53,6 @@ def _is_valid_vid(vid: str) -> bool:
 make_video = video.make_video
 
 
-_UNSET_PROXY = object()
-
-
 async def _is_safe_subtitle_url(url: str) -> bool:
     return await is_safe_public_url(
         url,
@@ -71,21 +69,18 @@ _DEFAULT_IS_SAFE_SUBTITLE_URL = _is_safe_subtitle_url
 async def _resolve_safe_subtitle_ips(
     url: str,
     *,
-    proxy_url: object = _UNSET_PROXY,
+    proxy_url: object = UNSET_PROXY,
 ) -> tuple[bool, str | None, tuple[str, ...] | None]:
-    if _is_safe_subtitle_url is _DEFAULT_IS_SAFE_SUBTITLE_URL:
-        effective_proxy = shared.Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
-        resolved = await resolve_safe_public_ips(
-            url,
-            _ALLOWED_SUBTITLE_SUFFIXES,
-            allowed_schemes=frozenset({"https"}),
-            use_dns_cache=False,
-            resolve_dns=not bool(effective_proxy),
-        )
-        if resolved is None:
-            return False, None, None
-        return True, resolved[0], resolved[1] or None
-    return bool(await _is_safe_subtitle_url(url)), None, None
+    effective_proxy = shared.Network.get_media_proxy() if proxy_url is UNSET_PROXY else proxy_url
+    return await resolve_safe_url_ips(
+        url,
+        _ALLOWED_SUBTITLE_SUFFIXES,
+        active_checker=_is_safe_subtitle_url,
+        default_checker=_DEFAULT_IS_SAFE_SUBTITLE_URL,
+        allowed_schemes=frozenset({"https"}),
+        use_dns_cache=False,
+        resolve_dns=not bool(effective_proxy),
+    )
 
 
 DANMAKU_CACHE_TTL = 900
