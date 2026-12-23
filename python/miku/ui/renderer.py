@@ -128,7 +128,7 @@ async def render_template_with_theme(fp: str, *, include_csrf: bool = False, **k
     ngettext = translator.ngettext
 
     # Translate standard UI response messages
-    for key in ("status", "desc", "suggest", "message"):
+    for key in ("status", "desc", "suggest", "message", "error"):
         val = kwargs.get(key)
         if isinstance(val, str):
             kwargs[key] = gettext(val)
