@@ -204,3 +204,21 @@ class TestCsrfSession(unittest.IsolatedAsyncioTestCase):
             with self.subTest(path=path):
                 resp = await client.post(path, **kwargs)
                 self.assertEqual(resp.status_code, 403)
+
+    async def test_validate_csrf_token_rejects_non_ascii_and_non_string_tokens(self):
+        async with app.test_request_context("/"):
+            await get_csrf_token()
+            for bad_token in ("你好", "tok\u00e9n", "\ud800", None, 12345, b"bytes-token"):
+                with self.subTest(bad_token=bad_token):
+                    self.assertFalse(await validate_csrf_token(bad_token))
+
+    async def test_non_ascii_csrf_token_returns_403_not_500(self):
+        client = app.test_client()
+        init_resp = await client.get("/convert")
+        self.assertEqual(init_resp.status_code, 200)
+
+        resp_lang = await client.post("/set_lang", form={"lang": "en", "csrf_token": "你好"})
+        self.assertEqual(resp_lang.status_code, 403)
+
+        resp_disconnect = await client.post("/proxy/live/disconnect", form={"csrf_token": "你好"})
+        self.assertEqual(resp_disconnect.status_code, 403)

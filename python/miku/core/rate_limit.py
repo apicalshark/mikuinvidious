@@ -86,9 +86,27 @@ def _parse_trusted_networks(raw: str) -> tuple[ipaddress.IPv4Network | ipaddress
     return tuple(nets)
 
 
+def _normalize_trusted_proxies(raw) -> str:
+    if raw is None or raw == "":
+        return ""
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, (list, tuple, set)):
+        items = sorted(raw, key=lambda x: (type(x).__name__, str(x))) if isinstance(raw, set) else raw
+        parts: list[str] = []
+        for entry in items:
+            if isinstance(entry, str):
+                parts.append(entry)
+            else:
+                print(f"[RateLimit] Ignoring non-string TRUSTED_PROXIES entry: {type(entry).__name__}")
+        return ",".join(parts)
+    print(f"[RateLimit] Ignoring unsupported TRUSTED_PROXIES type: {type(raw).__name__}")
+    return ""
+
+
 def _trusted_networks() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
-    raw = (appconf.get("rate_limit") or {}).get("trusted_proxies") or ""
-    return _parse_trusted_networks(raw)
+    raw = (appconf.get("rate_limit") or {}).get("trusted_proxies")
+    return _parse_trusted_networks(_normalize_trusted_proxies(raw))
 
 
 def _normalize_ip(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -401,28 +419,30 @@ def rate_limits(*rules: Mapping[str, Any], exempt_when=None):
                 return await f(*args, **kwargs)
 
             buckets: list[tuple[str, int, int]] = []
-            for rule in rules:
-                rule_exempt = rule.get("exempt_when")
-                if rule_exempt and await rule_exempt(request):
-                    continue
-                eff_limit, eff_window = resolve_rate_limit(
-                    rule.get("profile"),
-                    rule.get("limit", 60),
-                    rule.get("window", 60),
-                )
-                key_func = rule.get("key_func")
-                if key_func:
-                    key = await key_func(request)
-                else:
-                    url_rule = getattr(request, "url_rule", None)
-                    route_key = url_rule.rule if url_rule is not None else request.path
-                    key = f"{get_client_ip(request)}:{route_key}"
-                buckets.append((key, eff_limit, eff_window))
-
-            if not buckets:
-                return await f(*args, **kwargs)
-
+            fallback_limit, fallback_window = 60, 60
             try:
+                for rule in rules:
+                    rule_exempt = rule.get("exempt_when")
+                    if rule_exempt and await rule_exempt(request):
+                        continue
+                    eff_limit, eff_window = resolve_rate_limit(
+                        rule.get("profile"),
+                        rule.get("limit", 60),
+                        rule.get("window", 60),
+                    )
+                    fallback_limit, fallback_window = eff_limit, eff_window
+                    key_func = rule.get("key_func")
+                    if key_func:
+                        key = await key_func(request)
+                    else:
+                        url_rule = getattr(request, "url_rule", None)
+                        route_key = url_rule.rule if url_rule is not None else request.path
+                        key = f"{get_client_ip(request)}:{route_key}"
+                    buckets.append((key, eff_limit, eff_window))
+
+                if not buckets:
+                    return await f(*args, **kwargs)
+
                 limiter = get_rate_limiter()
                 if len(buckets) == 1:
                     key, eff_limit, eff_window = buckets[0]
@@ -438,7 +458,9 @@ def rate_limits(*rules: Mapping[str, Any], exempt_when=None):
                             break
             except Exception as e:
                 print(f"[RateLimit] Unexpected error checking rate limit: {type(e).__name__}: {e}. Failing open.")
-                last_limit, last_window = buckets[-1][1], buckets[-1][2]
+                last_limit, last_window = (
+                    (buckets[-1][1], buckets[-1][2]) if buckets else (fallback_limit, fallback_window)
+                )
                 allowed = True
                 info = {"remaining": last_limit, "reset": int(time.time()) + last_window, "limit": last_limit}
 

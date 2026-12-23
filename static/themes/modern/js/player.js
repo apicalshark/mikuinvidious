@@ -2913,6 +2913,15 @@ async function initMikuPlayer() {
         .catch(() => {});
     }
 
+    const bfcacheVodUrl =
+      typeof window._mikuBfcacheVodUrl === "string" && window._mikuBfcacheVodUrl
+        ? window._mikuBfcacheVodUrl
+        : null;
+    window._mikuBfcacheVodUrl = null;
+    if (bfcacheVodUrl && !video.src) {
+      video.src = bfcacheVodUrl;
+    }
+
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
     const bfcacheResumeTime =
@@ -3018,6 +3027,7 @@ async function initMikuPlayer() {
       const manager = new VodStreamManager(video, flvUrl);
       window.vodManager = manager;
       const playNativeFallback = () => {
+        attachNativeErrorRecovery(video);
         scheduleInitialSeek(video, initialStartTime);
         video.play().catch((error) => {
           if (error.name === "NotAllowedError") {
@@ -3096,17 +3106,23 @@ async function initMikuPlayer() {
 
   // 4. Global Error Recovery for Native Player (MP4/Progressive)
   if (!window.is_live && !window.vodManager && !window.hls && !window.dashManager) {
-    video.onerror = () => {
-      const err = video.error;
-      if (!err || window.isNativeRecovering) return;
-
-      console.warn("[Player] Native video error:", err.code, err.message);
-
-      if (err.code === 2 || err.code === 3 || err.code === 4) {
-        triggerNativeRecovery(video);
-      }
-    };
+    attachNativeErrorRecovery(video);
   }
+}
+
+function attachNativeErrorRecovery(video) {
+  if (!video) return;
+  video.onerror = () => {
+    if (window.is_live || window.vodManager || window.hls || window.dashManager) return;
+    const err = video.error;
+    if (!err || window.isNativeRecovering) return;
+
+    console.warn("[Player] Native video error:", err.code, err.message);
+
+    if (err.code === 2 || err.code === 3 || err.code === 4) {
+      triggerNativeRecovery(video);
+    }
+  };
 }
 
 function claimWatchPrefetch(kind, vid, idx, url) {
@@ -4302,6 +4318,9 @@ function teardownMikuPlayerForBfcache() {
   } else {
     window._mikuBfcacheResumeTime = null;
   }
+  if (video) {
+    delete video._flvFallbackTried;
+  }
   window._mikuPlayerBootstrapGen = (window._mikuPlayerBootstrapGen || 0) + 1;
   window._mikuLiveSetupGen = (window._mikuLiveSetupGen || 0) + 1;
   window._mikuBfcacheHidden = true;
@@ -4315,6 +4334,10 @@ function teardownMikuPlayerForBfcache() {
     }
     window.dashManager = null;
   }
+  window._mikuBfcacheVodUrl =
+    window.vodManager && typeof window.vodManager.url === "string" && window.vodManager.url
+      ? window.vodManager.url
+      : null;
   if (window.vodManager) {
     try {
       window.vodManager.destroy?.(true);

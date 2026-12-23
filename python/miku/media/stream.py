@@ -423,7 +423,10 @@ class CdnConnection:
             parts = status_line.strip().split(b" ", maxsplit=2)
             if len(parts) < 2:
                 raise CdnProtocolError(f"Bad status line: {status_line!r}")
-            resp.http_version = parts[0].decode()
+            try:
+                resp.http_version = parts[0].decode("ascii")
+            except UnicodeDecodeError as e:
+                raise CdnProtocolError(f"Bad HTTP version: {parts[0]!r}") from e
             try:
                 resp.status_code = int(parts[1])
             except ValueError as e:
@@ -479,13 +482,17 @@ class CdnConnection:
                     line = await _read_line(self._reader)
                 if line == b"":
                     raise CdnProtocolError("Connection closed prematurely before receiving final chunk")
-                hex_len = line.strip().split(b";")[0]
+                hex_len = line.strip().split(b";")[0].strip()
                 if not hex_len:
                     continue
+                if hex_len[:1] in (b"-", b"+"):
+                    raise CdnProtocolError(f"Bad chunk size: {hex_len!r}")
                 try:
                     chunk_size = int(hex_len, 16)
                 except ValueError as e:
                     raise CdnProtocolError(f"Bad chunk size: {hex_len!r}") from e
+                if chunk_size < 0:
+                    raise CdnProtocolError(f"Bad chunk size: {hex_len!r}")
                 if chunk_size == 0:
                     while True:
                         async with asyncio.timeout(self._read_timeout):

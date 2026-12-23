@@ -446,6 +446,15 @@ async def _safe_redis_get(key: str, *, default=None):
         return default
 
 
+async def _safe_redis_delete(key: str) -> bool:
+    try:
+        await appredis.delete(key)
+        return True
+    except Exception as e:
+        print(f"[Proxy] Redis delete failed for {key}: {e}")
+        return False
+
+
 async def _cdn_handshake(target_url: str, headers: dict, proxy_url: str | None, label: str):
     """Connect + send request + read headers; (conn, headers) or (None, None)."""
     c = CdnConnection(target_url, headers=headers, proxy_url=proxy_url, read_timeout=PROXY_READ_TIMEOUT)
@@ -1442,14 +1451,20 @@ async def _first_live_quality_url(room_id: str, fmt: str | None = None):
     cursor = 0
     truncated = False
     for _ in range(8):
-        cursor, keys = await appredis.scan(cursor=cursor, match=f"{prefix}_*", count=100)
+        try:
+            cursor, keys = await appredis.scan(cursor=cursor, match=f"{prefix}_*", count=100)
+        except Exception as e:
+            print(f"[Proxy] Redis scan failed for {prefix}_*: {e}")
+            return _REDIS_GET_ERROR
         # Redis treats COUNT as a hint, so cap follow-up GETs explicitly.
         truncated |= len(keys) > 100
         for key in keys[:100]:
             key_str = key.decode() if isinstance(key, bytes) else str(key)
             if key_str.endswith("_bak"):
                 continue
-            url = await appredis.get(key)
+            url = await _safe_redis_get(key, default=_REDIS_GET_ERROR)
+            if url is _REDIS_GET_ERROR:
+                return _REDIS_GET_ERROR
             if url:
                 return url
         if not cursor:
@@ -1458,7 +1473,9 @@ async def _first_live_quality_url(room_id: str, fmt: str | None = None):
     # qualities can also be checked directly without traversing the keyspace.
     if cursor or truncated:
         for quality in ScreenResolution:
-            url = await appredis.get(f"{prefix}_{quality.value}")
+            url = await _safe_redis_get(f"{prefix}_{quality.value}", default=_REDIS_GET_ERROR)
+            if url is _REDIS_GET_ERROR:
+                return _REDIS_GET_ERROR
             if url:
                 return url
     return None
@@ -1833,12 +1850,12 @@ async def proxy_main(subpath):
                 scoped_key = (
                     f"miku_live_{live_fmt}_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{live_fmt}_{room_id}"
                 )
-                url = await appredis.get(scoped_key)
-                if url:
+                url = await _safe_redis_get(scoped_key, default=_REDIS_GET_ERROR)
+                if url is not _REDIS_GET_ERROR and url:
                     matched_bak_key = f"{scoped_key}_bak"
-                elif vqn == "default":
+                elif url is not _REDIS_GET_ERROR and vqn == "default":
                     url = await _first_live_quality_url(room_id, live_fmt)
-                    if url:
+                    if url is not _REDIS_GET_ERROR and url:
                         matched_bak_key = f"miku_live_{live_fmt}_{room_id}_bak"
             else:
                 fmt_order = ("hls", "flv") if appconf["live"]["prefer_hls"] else ("flv", "hls")
@@ -1848,26 +1865,33 @@ async def proxy_main(subpath):
                         if vqn != "default"
                         else f"miku_live_{candidate_fmt}_{room_id}"
                     )
-                    url = await appredis.get(scoped_key)
+                    url = await _safe_redis_get(scoped_key, default=_REDIS_GET_ERROR)
+                    if url is _REDIS_GET_ERROR:
+                        break
                     if url:
                         matched_bak_key = f"{scoped_key}_bak"
                     elif vqn == "default":
                         url = await _first_live_quality_url(room_id, candidate_fmt)
+                        if url is _REDIS_GET_ERROR:
+                            break
                         if url:
                             matched_bak_key = f"miku_live_{candidate_fmt}_{room_id}_bak"
                     if url:
                         break
             if not url:
                 redis_key = f"miku_live_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{room_id}"
-                url = await appredis.get(redis_key)
-                if url:
+                url = await _safe_redis_get(redis_key, default=_REDIS_GET_ERROR)
+                if url is not _REDIS_GET_ERROR and url:
                     matched_bak_key = f"{redis_key}_bak"
-                elif vqn == "default":
+                elif url is not _REDIS_GET_ERROR and vqn == "default":
                     url = await _first_live_quality_url(room_id)
-                    if url:
+                    if url is not _REDIS_GET_ERROR and url:
                         matched_bak_key = f"miku_live_{room_id}_bak"
         else:
-            url = await appredis.get(f"mikuinv_{vid}_{vidx}_{vqn}")
+            url = await _safe_redis_get(f"mikuinv_{vid}_{vidx}_{vqn}", default=_REDIS_GET_ERROR)
+
+        if url is _REDIS_GET_ERROR:
+            return Response("Service Unavailable", status=503)
 
         if not url:
             return Response("Not Found", status=404)
@@ -2086,19 +2110,21 @@ async def proxy_main(subpath):
                         return None, None, None
 
                     # CDN URL is stale — delete it so the backend re-fetches
-                    await appredis.delete(f"mikuinv_{vid}_{vidx}_{vqn}")
+                    await _safe_redis_delete(f"mikuinv_{vid}_{vidx}_{vqn}")
                     print(f"[Proxy] Deleted stale CDN URL for qn={vqn}")
 
                     # 1) Try backup URL for current quality
                     bak_key = f"mikuinv_{vid}_{vidx}_{vqn}_bak"
-                    bak_url = await appredis.get(bak_key)
+                    bak_url = await _safe_redis_get(bak_key, default=_REDIS_GET_ERROR)
+                    if bak_url is _REDIS_GET_ERROR:
+                        bak_url = None
                     if bak_url:
                         bak_url = bak_url.decode() if isinstance(bak_url, bytes) else bak_url
                         bak_conn, bak_rh, bak_used = await try_url(bak_url, f"backup qn={vqn}")
                         if bak_conn:
                             conn, resp_headers, used_url = bak_conn, bak_rh, bak_used
                         else:
-                            await appredis.delete(bak_key)
+                            await _safe_redis_delete(bak_key)
 
                     # 1b) Try synthesized .bilivideo.{com,cn} mirrors before lowering quality
                     if resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES:
@@ -2123,7 +2149,9 @@ async def proxy_main(subpath):
                         for fq in QUALITY_ORDER:
                             if fq >= current_qn:
                                 continue
-                            fu = await appredis.get(f"mikuinv_{vid}_{vidx}_{fq}")
+                            fu = await _safe_redis_get(f"mikuinv_{vid}_{vidx}_{fq}", default=_REDIS_GET_ERROR)
+                            if fu is _REDIS_GET_ERROR:
+                                break
                             if not fu:
                                 continue
                             fu = fu.decode() if isinstance(fu, bytes) else fu
@@ -2133,7 +2161,9 @@ async def proxy_main(subpath):
                                 fallback_url = fu
                                 break
                             # Try backup URL for this quality
-                            fq_bak = await appredis.get(f"mikuinv_{vid}_{vidx}_{fq}_bak")
+                            fq_bak = await _safe_redis_get(f"mikuinv_{vid}_{vidx}_{fq}_bak", default=_REDIS_GET_ERROR)
+                            if fq_bak is _REDIS_GET_ERROR:
+                                break
                             if fq_bak:
                                 fq_bak = fq_bak.decode() if isinstance(fq_bak, bytes) else fq_bak
                                 fq_conn2, fq_rh2, fq_used2 = await try_url(fq_bak, f"qn={fq} backup")

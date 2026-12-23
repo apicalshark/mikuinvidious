@@ -208,14 +208,20 @@ async def audio_list_view(amid, idx=0):
     cache_hit = False
     songs = ainfo = list_info = None
     acomments = {"page": {"count": 0}, "replies": []}
+
+    def _is_valid_song_list(items) -> bool:
+        return (
+            isinstance(items, list)
+            and bool(items)
+            and all(isinstance(s, dict) and s.get("id") is not None for s in items)
+        )
+
     if cache_ttl > 0:
         data = await cache_get(cache_key, cache_ttl)
         cached_songs = data.get("songs") if isinstance(data, dict) else None
         if (
             isinstance(data, dict)
-            and isinstance(cached_songs, list)
-            and cached_songs
-            and all(isinstance(s, dict) and "id" in s for s in cached_songs)
+            and _is_valid_song_list(cached_songs)
             and isinstance(data.get("ainfo"), dict)
             and data.get("ainfo")
             and isinstance(data.get("list_info"), dict)
@@ -235,11 +241,7 @@ async def audio_list_view(amid, idx=0):
             if cache_ttl > 0:
                 cached = await cache_get(cache_key, cache_ttl)
                 cached_list = cached.get("songs") if isinstance(cached, dict) else None
-                if (
-                    isinstance(cached_list, list)
-                    and cached_list
-                    and all(isinstance(s, dict) and "id" in s for s in cached_list)
-                ):
+                if _is_valid_song_list(cached_list):
                     return cached_list
             al = audio.AudioList(amid_int, credential=appcred)
             try:
@@ -248,7 +250,8 @@ async def audio_list_view(amid, idx=0):
                 if e.code in (-404, -400, 72010017, 72000000):
                     return []
                 raise
-            return songs_res.get("data", []) if isinstance(songs_res, dict) else []
+            raw_songs = songs_res.get("data") if isinstance(songs_res, dict) else None
+            return raw_songs if _is_valid_song_list(raw_songs) else []
 
         loaded_songs = await _audiolist_songs_sf.do(str(amid_int), _load_song_list)
         if not loaded_songs or idx >= len(loaded_songs):
@@ -262,10 +265,8 @@ async def audio_list_view(amid, idx=0):
                 cached_list = cached.get("songs") if isinstance(cached, dict) else None
                 if (
                     isinstance(cached, dict)
-                    and isinstance(cached_list, list)
-                    and cached_list
+                    and _is_valid_song_list(cached_list)
                     and idx < len(cached_list)
-                    and all(isinstance(s, dict) and "id" in s for s in cached_list)
                     and cached_list[idx].get("id") == song_id
                     and isinstance(cached.get("ainfo"), dict)
                     and cached.get("ainfo")

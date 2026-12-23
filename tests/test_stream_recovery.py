@@ -563,6 +563,173 @@ appendedScripts[0].onload();
 """
         assert_node_script(self, script)
 
+    def test_mpegts_fallback_attaches_native_error_recovery_and_respects_active_manager(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+function runScenario(mode) {{
+  const doc = new globalThis.EventTarget();
+  doc.readyState = "complete";
+  doc.body = new MockEl("body");
+  doc.head = new MockEl("head");
+  doc.documentElement = new MockEl("html");
+  doc.createElement = (tag) => createMockElement(tag);
+  doc.createElementNS = (_ns, tag) => createMockElement(tag);
+  doc.createDocumentFragment = () => createMockFragment();
+  doc.getElementById = (id) => doc.body.querySelector("#" + id);
+  doc.querySelector = (sel) => doc.body.querySelector(sel) || doc.head.querySelector(sel);
+  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+  const appendedScripts = [];
+  const origAppend = doc.head.appendChild.bind(doc.head);
+  doc.head.appendChild = (el) => {{
+    appendedScripts.push(el);
+    return origAppend(el);
+  }};
+
+  const video = createMockElement("video");
+  video.id = "player";
+  video.src = "/proxy/video/BV1test_0_64.mp4";
+  video.currentTime = 0;
+  video.paused = false;
+  video.play = () => Promise.resolve();
+  video.pause = () => {{}};
+  video.load = () => {{}};
+  doc.body.appendChild(video);
+
+  const win = new globalThis.EventTarget();
+  win.location = {{ href: "https://miku.example/video/BV1test", pathname: "/video/BV1test", search: "", protocol: "https:" }};
+  win.current_vid = "BV1test";
+  win.idx = 0;
+  win.is_live = false;
+  win.is_dash = false;
+  win.is_audio = false;
+  win.supported_src = [
+    {{ quality: 80, new_description: "1080P", ext: ".flv" }},
+    {{ quality: 64, new_description: "720P", ext: ".mp4" }},
+  ];
+
+  const ctx = {{
+    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    Promise,
+    Map,
+    Set,
+    URL,
+    URLSearchParams,
+    Date,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    JSON,
+    Error,
+    Event: globalThis.Event,
+    CustomEvent: globalThis.CustomEvent,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {{}},
+    document: doc,
+    window: win,
+    location: win.location,
+    localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  }};
+  ctx.globalThis = ctx;
+
+  let recoveryCalls = 0;
+  vm.runInNewContext(
+    fs.readFileSync({str(player_js)!r}, "utf8") +
+      "\\ntriggerNativeRecovery = () => {{ __recoveryHook(); }};",
+    Object.assign(ctx, {{ __recoveryHook: () => {{ recoveryCalls += 1; }} }})
+  );
+
+  win.initMikuPlayer();
+  assert.strictEqual(appendedScripts.length, 1);
+
+  if (mode === "network_error") {{
+    appendedScripts[0].onerror(new Error("network failed"));
+  }} else {{
+    ctx.mpegts = {{ isSupported: () => false }};
+    appendedScripts[0].onload();
+  }}
+
+  return (async () => {{
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(win.vodManager, null, mode + ": vodManager should clear on fallback");
+    assert.strictEqual(typeof video.onerror, "function", mode + ": video.onerror must be attached");
+
+    for (const code of [2, 3, 4]) {{
+      video.error = {{ code, message: "err-" + code }};
+      video.onerror();
+    }}
+    assert.strictEqual(recoveryCalls, 3, mode + ": expected recovery on error codes 2, 3, 4");
+
+    win.vodManager = {{ active: true }};
+    video.error = {{ code: 3, message: "ignored while manager active" }};
+    video.onerror();
+    assert.strictEqual(recoveryCalls, 3, mode + ": must ignore native error while vodManager active");
+  }})();
+}}
+
+(async () => {{
+  await runScenario("network_error");
+  await runScenario("unsupported");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+    def test_flv_bfcache_teardown_preserves_url_and_restores_vod_manager(self):
+        script = _build_harness(
+            """
+win.is_live = false;
+win.is_dash = false;
+win.is_audio = false;
+win.current_vid = "BV1bfcache1";
+win.idx = 0;
+win.supported_src = [
+  { quality: 80, new_description: "1080P", ext: ".flv" },
+  { quality: 64, new_description: "720P", ext: ".mp4" },
+];
+video.src = "/proxy/video/BV1bfcache1_0_64.mp4";
+video.removeAttribute = (name) => {
+  if (name === "src") video.src = "";
+};
+
+win.initMikuPlayer();
+assert(win.vodManager !== null, "expected initial VodStreamManager");
+assert(win.vodManager.url === "/proxy/video/BV1bfcache1_0_80.flv", "unexpected initial FLV URL");
+assert(video._flvFallbackTried === true, "expected _flvFallbackTried to be set");
+
+// Simulate MSE attaching a blob URL during playback and advancing to 55s
+video.src = "blob:https://example.test/1234-5678";
+video.currentTime = 55;
+
+win.teardownMikuPlayerForBfcache();
+assert(win.vodManager === null, "vodManager should be destroyed on pagehide");
+assert(video.src === "", "blob: src should be cleared on pagehide");
+assert(win._mikuBfcacheVodUrl === "/proxy/video/BV1bfcache1_0_80.flv", "FLV URL must be saved on pagehide");
+assert(video._flvFallbackTried === undefined, "_flvFallbackTried must be cleared on pagehide");
+
+const countBeforeRestore = mpegtsPlayers.length;
+win.restoreMikuPlayerFromBfcache({ persisted: true });
+assert(win._mikuBfcacheVodUrl === null, "saved FLV URL must be cleared after restore");
+assert(win.vodManager !== null, "VodStreamManager must be recreated on pageshow restore");
+assert(win.vodManager.url === "/proxy/video/BV1bfcache1_0_80.flv", "restored FLV URL mismatch");
+assert(mpegtsPlayers.length === countBeforeRestore + 1, "expected new mpegts player on restore");
+"""
+        )
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -63,6 +63,47 @@ class TestLive(unittest.TestCase):
         res = self.ld._unpack(bad_brotli)
         self.assertIsInstance(res, list)
 
+    def test_transform_live_room_upgrades_http_urls_without_double_colon(self):
+        from miku.media.transformers import transform_live_room
+
+        nested = transform_live_room(
+            {
+                "room_info": {
+                    "room_id": 123,
+                    "title": "Test Room",
+                    "cover": "http://i0.hdslb.com/bfs/live/cover.jpg",
+                },
+                "anchor_info": {
+                    "base_info": {
+                        "uname": "Host",
+                        "face": "http://i1.hdslb.com/bfs/face/avatar.jpg",
+                    }
+                },
+            }
+        )
+        self.assertEqual(nested["pic"], "https://i0.hdslb.com/bfs/live/cover.jpg")
+        self.assertEqual(nested["face"], "https://i1.hdslb.com/bfs/face/avatar.jpg")
+
+        flat = transform_live_room(
+            {
+                "room_id": 456,
+                "title": "Flat Room",
+                "cover": "http://i2.hdslb.com/bfs/live/flat.jpg",
+                "face": "https://i2.hdslb.com/bfs/face/already.jpg",
+            }
+        )
+        self.assertEqual(flat["pic"], "https://i2.hdslb.com/bfs/live/flat.jpg")
+        self.assertEqual(flat["face"], "https://i2.hdslb.com/bfs/face/already.jpg")
+
+        proto_rel = transform_live_room(
+            {
+                "room_info": {"room_id": 789, "cover": "//i0.hdslb.com/bfs/live/rel.jpg"},
+                "anchor_info": {"base_info": {"face": ""}},
+            }
+        )
+        self.assertEqual(proto_rel["pic"], "//i0.hdslb.com/bfs/live/rel.jpg")
+        self.assertEqual(proto_rel["face"], "")
+
 
 class TestLiveRoutes(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -138,6 +179,27 @@ class TestLiveRoutes(unittest.IsolatedAsyncioTestCase):
         body = await resp.get_data(as_text=True)
         self.assertIn('href="/live?i=1"', body)
         self.assertNotIn('href="/live?i=3"', body)
+
+    async def test_live_list_handles_null_and_non_list_payloads(self):
+        import miku.views.live as views_live
+
+        for payload in (
+            {"list": None, "has_more": 0},
+            {"list": "not-a-list", "has_more": 0},
+            {"list": None},
+            None,
+        ):
+            with self.subTest(payload=payload):
+                with (
+                    patch.object(views_live, "cache_minutes", return_value=0),
+                    patch.object(views_live.live_area, "get_list_by_area", AsyncMock(return_value=payload)),
+                ):
+                    resp = await self.client.get("/live", headers={"Cookie": "lang=en"})
+                self.assertEqual(resp.status_code, 200)
+                body = await resp.get_data(as_text=True)
+                main_html = body.split("<main", 1)[1]
+                self.assertIn("No live streams right now", main_html)
+                self.assertNotIn("Live list load failed", main_html)
 
     async def test_video_listen_invalid_idx_400(self):
         resp = await self.client.get("/video_listen/BV1xx411c7mD:notanumber")

@@ -182,6 +182,19 @@ class TestTrustedProxySchemeMiddleware(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(seen), 1)
         self.assertIs(seen[0], lifespan_scope)
 
+    async def test_trusted_proxies_list_config_rewrites_scheme_without_crashing(self):
+        app = self._make_probe_app()
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": ["10.0.0.1/32", "::1/128"]}):
+            status, _, body = await _call_asgi(
+                app.asgi_app,
+                "GET",
+                "/probe",
+                client=("10.0.0.1", 50000),
+                headers=[(b"x-forwarded-proto", b"https")],
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(app.json.loads(body), {"scheme": "https", "is_secure": True})
+
     async def test_trusted_peer_applies_sanitized_x_forwarded_prefix(self):
         from quart import url_for
 

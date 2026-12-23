@@ -97,3 +97,26 @@ class AudioCacheTests(unittest.IsolatedAsyncioTestCase):
                     async with app.test_request_context("/audio_list/am123"):
                         await audio.audio_list_view("am123")
                 self.assertEqual(await self.redis.mget(proxy, song), [b"new-url", b"300"] if changed else [None, None])
+
+
+class AudioListMalformedPayloadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_audio_list_rejects_malformed_upstream_song_lists_with_404(self):
+        client = app.test_client()
+        for payload in (
+            {"data": [{"title": "missing id"}]},
+            {"data": [{"id": None, "title": "null id"}]},
+            {"data": None},
+            {"data": ["not-a-dict"]},
+            {"data": "not-a-list"},
+        ):
+            with self.subTest(payload=payload):
+                playlist = MagicMock()
+                playlist.get_song_list = AsyncMock(return_value=payload)
+                with (
+                    patch.object(audio, "cache_minutes", return_value=0),
+                    patch.object(audio.audio, "AudioList", return_value=playlist),
+                ):
+                    resp = await client.get("/audio_list/am12345")
+                self.assertEqual(resp.status_code, 404)
+                body = await resp.get_data(as_text=True)
+                self.assertIn("Playlist empty", body)

@@ -237,11 +237,14 @@ async def bangumi_view(ssid):
 
     meta, episodes, cache_hit, err = await _bangumi_sf.do(str(ssid), _load_bangumi)
     if err is not None:
-        return await shared.render_template_with_theme(
-            "error.html",
-            status="Bangumi load failed",
-            desc="Backend server sent an invalid response",
-            suggest="This content is usually unavailable in your region or has been removed by Bilibili. Please try again later.",
+        return (
+            await shared.render_template_with_theme(
+                "error.html",
+                status="Bangumi load failed",
+                desc="Backend server sent an invalid response",
+                suggest="This content is usually unavailable in your region or has been removed by Bilibili. Please try again later.",
+            ),
+            500,
         )
 
     html = await shared.render_template_with_theme(
@@ -387,17 +390,19 @@ async def bangumi_play(ep_id):
             except Exception:
                 pub_ts = 0
 
+        raw_stat = res.get("stat")
+        stat = raw_stat if isinstance(raw_stat, dict) else {}
         vinfo = {
             "title": f"{res.get('title', '')} - {current_ep.get('title', '')}",
             "desc": res.get("evaluate", "No description"),
             "pic": current_ep.get("cover") or res.get("cover"),
             "owner": {"name": "Bangumi (Official)", "mid": 0, "face": ""},
             "stat": {
-                "view": _safe_int(res.get("stat", {}).get("views")),
-                "like": _safe_int(res.get("stat", {}).get("likes")),
-                "coin": _safe_int(res.get("stat", {}).get("coins")),
-                "favorite": _safe_int(res.get("stat", {}).get("favorites")),
-                "share": _safe_int(res.get("stat", {}).get("share")),
+                "view": _safe_int(stat.get("views")),
+                "like": _safe_int(stat.get("likes")),
+                "coin": _safe_int(stat.get("coins")),
+                "favorite": _safe_int(stat.get("favorites")),
+                "share": _safe_int(stat.get("share")),
             },
             "pubdate": pub_ts,
             "bvid": bvid,
@@ -413,11 +418,14 @@ async def bangumi_play(ep_id):
 
         traceback.print_exc()
         print(f"[Bangumi] Play Error: {e}")
-        return await shared.render_template_with_theme(
-            "error.html",
-            status="Bangumi load failed",
-            desc="Failed to load bangumi info. Please check your network or try again later.",
-            suggest="Please check your network or try again later.",
+        return (
+            await shared.render_template_with_theme(
+                "error.html",
+                status="Bangumi load failed",
+                desc="Failed to load bangumi info. Please check your network or try again later.",
+                suggest="Please check your network or try again later.",
+            ),
+            500,
         )
 
     return await shared.render_template_with_theme(
