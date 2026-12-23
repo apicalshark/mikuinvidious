@@ -86,6 +86,9 @@ _PROXY_MAIN_ALLOWED_HEADERS = frozenset(
 _HLS_POOL_MAX_PER_ORIGIN = 4
 _HLS_POOL_MAX_TOTAL = 16
 _HLS_POOL_IDLE_TTL = 25.0
+_PROGRESSIVE_POOL_MAX_PER_ORIGIN = 4
+_PROGRESSIVE_POOL_MAX_TOTAL = 16
+_PROGRESSIVE_POOL_IDLE_TTL = 25.0
 
 
 def _hls_pool_origin_key(url: str, proxy_url: str | None) -> tuple[str, str, str, int] | None:
@@ -309,6 +312,11 @@ class _HlsKeepAlivePool:
 
 
 hls_keepalive_pool = _HlsKeepAlivePool()
+progressive_keepalive_pool = _HlsKeepAlivePool(
+    max_per_origin=_PROGRESSIVE_POOL_MAX_PER_ORIGIN,
+    max_total=_PROGRESSIVE_POOL_MAX_TOTAL,
+    ttl=_PROGRESSIVE_POOL_IDLE_TTL,
+)
 
 
 def _has_declared_content_length(headers: dict) -> bool:
@@ -474,6 +482,32 @@ _PROGRESSIVE_MIRROR_HOSTS = (
 _PROGRESSIVE_FAILOVER_STATUSES = frozenset((301, 302, 303, 307, 308, 403, 412, 514))
 
 
+def _is_progressive_pool_retryable_status(status_code: int) -> bool:
+    return status_code in _PROGRESSIVE_FAILOVER_STATUSES or status_code in (400, 408) or status_code >= 500
+
+
+async def _progressive_handshake_with_pool(
+    target_url: str,
+    headers: dict[str, str],
+    proxy_url: str | None,
+    label: str,
+    *,
+    establish: bool = False,
+):
+    pooled = await progressive_keepalive_pool.take(target_url, proxy_url)
+    if pooled is not None:
+        try:
+            rh = await pooled.next_request(headers, path=_url_request_path(target_url))
+            if not _is_progressive_pool_retryable_status(rh.status_code):
+                return pooled, rh
+            await quiet_close_conn(pooled)
+        except Exception:
+            await quiet_close_conn(pooled)
+    if establish:
+        return await _establish_cdn_connection(target_url, headers, proxy_url)
+    return await _cdn_handshake(target_url, headers, proxy_url, label)
+
+
 def _is_acceptable_progressive_status(status_code: int, req_headers: dict | None) -> bool:
     if status_code in (200, 206):
         return True
@@ -512,33 +546,37 @@ def _synthesize_progressive_mirrors(url: str) -> list[str]:
 
 
 async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, *, primary_url: str | None = None):
-    """Try the cached backup CDN URL, then synthesized .bilivideo mirrors; (conn, headers) or (None, None)."""
+    """Try the cached backup CDN URL, then synthesized .bilivideo mirrors; (conn, headers, url) or (None, None, None)."""
     bak_url = await appredis.get(f"mikuinv_{vid}_{vidx}_{vqn}_bak")
     if bak_url:
         if isinstance(bak_url, bytes):
             bak_url = bak_url.decode()
-        ok, bak_host, bak_ips = await _resolve_safe_proxy_ips(bak_url)
+        ok, bak_host, bak_ips = await _resolve_safe_proxy_ips(bak_url, use_dns_cache=True)
         if ok:
             with pinned_dns_context(bak_host, bak_ips):
-                conn, rh = await _establish_cdn_connection(bak_url, headers, proxy_url)
+                conn, rh = await _progressive_handshake_with_pool(
+                    bak_url, headers, proxy_url, f"progressive backup qn={vqn}", establish=True
+                )
             if conn is not None:
                 if _is_acceptable_progressive_status(rh.status_code, headers):
-                    return conn, rh
+                    return conn, rh, bak_url
                 await conn.close()
     if primary_url:
         for mirror_url in _synthesize_progressive_mirrors(primary_url):
             if mirror_url == bak_url:
                 continue
-            ok, mirror_host, mirror_ips = await _resolve_safe_proxy_ips(mirror_url)
+            ok, mirror_host, mirror_ips = await _resolve_safe_proxy_ips(mirror_url, use_dns_cache=True)
             if not ok:
                 continue
             with pinned_dns_context(mirror_host, mirror_ips):
-                conn, rh = await _cdn_handshake(mirror_url, headers, proxy_url, f"progressive mirror qn={vqn}")
+                conn, rh = await _progressive_handshake_with_pool(
+                    mirror_url, headers, proxy_url, f"progressive mirror qn={vqn}", establish=False
+                )
             if conn is not None:
                 if _is_acceptable_progressive_status(rh.status_code, headers):
-                    return conn, rh
+                    return conn, rh, mirror_url
                 await conn.close()
-    return None, None
+    return None, None, None
 
 
 # Verified fast HTTP/2 BFS image CDN mirrors (~290-540ms p50 on 30-image bursts):
@@ -1846,7 +1884,7 @@ async def proxy_main(subpath):
         if isinstance(url, bytes):
             url = url.decode()
 
-        ok, pinned_host, pinned_ips = await _resolve_safe_proxy_ips(url)
+        ok, pinned_host, pinned_ips = await _resolve_safe_proxy_ips(url, use_dns_cache=True)
         if not ok:
             return Response("Forbidden: Invalid proxy target", status=403)
 
@@ -1963,25 +2001,33 @@ async def proxy_main(subpath):
         try:
             proxy_url = Network.get_media_proxy()
 
+            used_url = url
             if is_hls_live:
                 with pinned_dns_context(pinned_host, pinned_ips):
                     conn, resp_headers, url, err_resp = await _connect_hls_with_failover(
-                        url, live_backup_urls, headers, proxy_url
+                        url, live_backup_urls, headers, proxy_url, use_pool=True
                     )
                 if err_resp is not None:
                     return err_resp
+                used_url = url
             else:
                 with pinned_dns_context(pinned_host, pinned_ips):
-                    conn, resp_headers = await _establish_cdn_connection(url, headers, proxy_url)
+                    conn, resp_headers = await _progressive_handshake_with_pool(
+                        url, headers, proxy_url, "primary", establish=True
+                    )
                 if conn is None:
                     # Primary unreachable (transport-level, not URL staleness — so the
                     # backup key is kept) — try the backup URL and mirrors before 502.
-                    conn, resp_headers = await _try_backup_url(vid, vidx, vqn, headers, proxy_url, primary_url=url)
+                    conn, resp_headers, bak_used_url = await _try_backup_url(
+                        vid, vidx, vqn, headers, proxy_url, primary_url=url
+                    )
+                    if bak_used_url is not None:
+                        used_url = bak_used_url
                 if conn is None:
                     return Response("Upstream error", status=502)
 
             try:
-                print(f"[Proxy] Connected: {url[:50]}... Status: {resp_headers.status_code}")
+                print(f"[Proxy] Connected: {used_url[:50]}... Status: {resp_headers.status_code}")
 
                 if not is_hls_live and resp_headers.status_code in [403, 412, 514]:
                     # Read response body for debugging
@@ -2010,10 +2056,20 @@ async def proxy_main(subpath):
                     await conn.close()
 
                     async def try_url(target_url: str, label: str) -> tuple:
-                        ok_fb, fb_host, fb_ips = await _resolve_safe_proxy_ips(target_url)
+                        ok_fb, fb_host, fb_ips = await _resolve_safe_proxy_ips(target_url, use_dns_cache=True)
                         if not ok_fb:
                             print(f"[Proxy] {label} rejected unsafe fallback URL")
-                            return None, None
+                            return None, None, None
+                        pooled = await progressive_keepalive_pool.take(target_url, proxy_url)
+                        if pooled is not None:
+                            try:
+                                rh = await pooled.next_request(headers, path=_url_request_path(target_url))
+                                if _is_acceptable_progressive_status(rh.status_code, headers):
+                                    print(f"[Proxy] {label} succeeded ({rh.status_code})")
+                                    return pooled, rh, target_url
+                                await quiet_close_conn(pooled)
+                            except Exception:
+                                await quiet_close_conn(pooled)
                         with pinned_dns_context(fb_host, fb_ips):
                             c = CdnConnection(
                                 target_url, headers=headers, proxy_url=proxy_url, read_timeout=PROXY_READ_TIMEOUT
@@ -2024,12 +2080,12 @@ async def proxy_main(subpath):
                             rh = await c.read_response_headers()
                             if _is_acceptable_progressive_status(rh.status_code, headers):
                                 print(f"[Proxy] {label} succeeded ({rh.status_code})")
-                                return c, rh
+                                return c, rh, target_url
                             await c.close()
                         except Exception as e:
                             print(f"[Proxy] {label} failed: {e}")
                             await c.close()
-                        return None, None
+                        return None, None, None
 
                     # CDN URL is stale — delete it so the backend re-fetches
                     await appredis.delete(f"mikuinv_{vid}_{vidx}_{vqn}")
@@ -2040,9 +2096,9 @@ async def proxy_main(subpath):
                     bak_url = await appredis.get(bak_key)
                     if bak_url:
                         bak_url = bak_url.decode() if isinstance(bak_url, bytes) else bak_url
-                        bak_conn, bak_rh = await try_url(bak_url, f"backup qn={vqn}")
+                        bak_conn, bak_rh, bak_used = await try_url(bak_url, f"backup qn={vqn}")
                         if bak_conn:
-                            conn, resp_headers = bak_conn, bak_rh
+                            conn, resp_headers, used_url = bak_conn, bak_rh, bak_used
                         else:
                             await appredis.delete(bak_key)
 
@@ -2051,9 +2107,9 @@ async def proxy_main(subpath):
                         for mirror_url in _synthesize_progressive_mirrors(url):
                             if mirror_url == bak_url:
                                 continue
-                            m_conn, m_rh = await try_url(mirror_url, f"mirror qn={vqn}")
+                            m_conn, m_rh, m_used = await try_url(mirror_url, f"mirror qn={vqn}")
                             if m_conn:
-                                conn, resp_headers = m_conn, m_rh
+                                conn, resp_headers, used_url = m_conn, m_rh, m_used
                                 break
 
                     # 2) If backup and mirrors also failed, try lower quality URLs from Redis
@@ -2073,18 +2129,18 @@ async def proxy_main(subpath):
                             if not fu:
                                 continue
                             fu = fu.decode() if isinstance(fu, bytes) else fu
-                            fq_conn, fq_rh = await try_url(fu, f"qn={fq} primary")
+                            fq_conn, fq_rh, fq_used = await try_url(fu, f"qn={fq} primary")
                             if fq_conn:
-                                conn, resp_headers = fq_conn, fq_rh
+                                conn, resp_headers, used_url = fq_conn, fq_rh, fq_used
                                 fallback_url = fu
                                 break
                             # Try backup URL for this quality
                             fq_bak = await appredis.get(f"mikuinv_{vid}_{vidx}_{fq}_bak")
                             if fq_bak:
                                 fq_bak = fq_bak.decode() if isinstance(fq_bak, bytes) else fq_bak
-                                fq_conn2, fq_rh2 = await try_url(fq_bak, f"qn={fq} backup")
+                                fq_conn2, fq_rh2, fq_used2 = await try_url(fq_bak, f"qn={fq} backup")
                                 if fq_conn2:
-                                    conn, resp_headers = fq_conn2, fq_rh2
+                                    conn, resp_headers, used_url = fq_conn2, fq_rh2, fq_used2
                                     fallback_url = fq_bak
                                     break
                         if not fallback_url:
@@ -2100,8 +2156,17 @@ async def proxy_main(subpath):
                         )
                         if err_resp is not None:
                             return err_resp
+                        used_url = url
                     if resp_headers.status_code == 200 and _is_hls_playlist_response(url, resp_headers):
-                        return await _build_hls_playlist_response(conn, url, proxy_url=proxy_url)
+                        playlist_conn = conn
+                        conn = None
+                        return await _build_hls_playlist_response(
+                            playlist_conn,
+                            url,
+                            resp_headers=resp_headers,
+                            proxy_url=proxy_url,
+                            reuse_pool=hls_keepalive_pool,
+                        )
 
                 extra_headers: dict[str, str] = {}
                 if request.args.get("dl") == "1" and not is_live:
@@ -2117,20 +2182,29 @@ async def proxy_main(subpath):
                     else:
                         extra_headers["Content-Type"] = "video/x-flv"
 
+                reuse_pool = (
+                    hls_keepalive_pool if is_hls_live else (progressive_keepalive_pool if not is_live else None)
+                )
+                stream_conn = conn
+                conn = None
                 proxy_resp = _build_streaming_proxy_response(
-                    conn,
+                    stream_conn,
                     resp_headers,
                     slot,
                     allowed_headers=allowed_headers,
                     extra_headers=extra_headers,
-                    sanitize_content_type_url=None if is_live else url,
-                    log_url=url,
+                    sanitize_content_type_url=None if is_live else used_url,
+                    log_url=used_url,
+                    reuse_pool=reuse_pool,
+                    reuse_url=used_url,
+                    reuse_proxy_url=proxy_url,
                 )
                 handed_off = True
                 return proxy_resp
             except Exception as e:
-                print(f"[Proxy] Error proxying {url}: {e}")
-                await conn.close()
+                print(f"[Proxy] Error proxying {used_url}: {e}")
+                if conn is not None:
+                    await conn.close()
                 return Response("Upstream error", status=502)
         finally:
             if not handed_off:

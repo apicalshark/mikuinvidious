@@ -1,0 +1,412 @@
+# Copyright (c) 2023-2026 MikuInvidious Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+from __future__ import annotations
+
+import asyncio
+import socket
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import miku.core.dns_cache as dns_cache
+import miku.media.proxy as proxy
+from fake_cdn import FakeCdnConnection, make_cdn_response
+from miku.app import app
+
+
+class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        dns_cache.clear_cache()
+        await proxy.progressive_keepalive_pool.close_all()
+        await proxy.hls_keepalive_pool.close_all()
+        proxy.direct_stream_slots.reset()
+
+    async def asyncTearDown(self):
+        dns_cache.clear_cache()
+        await proxy.progressive_keepalive_pool.close_all()
+        await proxy.hls_keepalive_pool.close_all()
+        proxy.direct_stream_slots.reset()
+
+    async def test_proxy_video_caches_dns_within_ttl_pins_ips_and_preserves_default_uncached(self):
+        host = "upos-sz-mirrorcos.bilivideo.com"
+        video_url = f"https://{host}/upgcxcode/80.mp4?e=1"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        seen_pins: list[tuple[str, ...] | None] = []
+
+        async def fake_establish(url, headers, proxy_url):
+            seen_pins.append(dns_cache.get_pinned_ips(host))
+            return (
+                FakeCdnConnection(url=url, connected=True, chunks=[b"chunk"]),
+                make_cdn_response(
+                    206,
+                    {
+                        "content-type": "video/mp4",
+                        "content-length": "5",
+                        "content-range": "bytes 0-4/100",
+                        "connection": "close",
+                    },
+                ),
+            )
+
+        async def fake_redis_get(key):
+            if key == "mikuinv_BV1xx411c7xx_0_80":
+                return video_url.encode()
+            return None
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai,
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "_establish_cdn_connection", side_effect=fake_establish),
+        ):
+            for idx in range(4):
+                async with app.test_request_context(
+                    "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                    headers={"X-Real-IP": "10.2.0.1", "Range": f"bytes={idx * 5}-{idx * 5 + 4}"},
+                ):
+                    resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                    self.assertEqual(resp.status_code, 206)
+                    async with resp.response as body:
+                        data = b"".join([c async for c in aiter(body)])
+                    self.assertEqual(data, b"chunk")
+
+            self.assertEqual(mock_gai.call_count, 1)
+            self.assertEqual(seen_pins, [("93.184.216.34",)] * 4)
+
+            ok1, _, _ = await proxy._resolve_safe_proxy_ips(f"https://{host}/a.mp4")
+            ok2, _, _ = await proxy._resolve_safe_proxy_ips(f"https://{host}/b.mp4")
+            self.assertTrue(ok1 and ok2)
+            self.assertEqual(mock_gai.call_count, 3)
+
+    async def test_sequential_range_requests_reuse_one_connection_via_next_request(self):
+        host = "upos-sz-mirrorcos.bilivideo.com"
+        video_url = f"https://{host}/upgcxcode/80.mp4?e=1"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        connect_calls = 0
+
+        def on_connect(conn):
+            nonlocal connect_calls
+            connect_calls += 1
+
+        rh1 = make_cdn_response(
+            206,
+            {"content-type": "video/mp4", "content-length": "5", "content-range": "bytes 0-4/10"},
+        )
+        rh2 = make_cdn_response(
+            206,
+            {"content-type": "video/mp4", "content-length": "5", "content-range": "bytes 5-9/10"},
+        )
+        vod_cls = FakeCdnConnection.factory(
+            chunks=[b"01234"],
+            on_connect=on_connect,
+            on_read_response_headers=lambda conn: rh1,
+            next_responses=[(rh2, [b"56789"])],
+        )
+
+        async def fake_redis_get(key):
+            if key == "mikuinv_BV1xx411c7xx_0_80":
+                return video_url.encode()
+            return None
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai,
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "CdnConnection", vod_cls),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                headers={"X-Real-IP": "10.2.0.2", "Range": "bytes=0-4"},
+            ):
+                resp1 = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                async with resp1.response as body1:
+                    data1 = b"".join([c async for c in aiter(body1)])
+
+            self.assertEqual(resp1.status_code, 206)
+            self.assertEqual(data1, b"01234")
+            self.assertEqual(connect_calls, 1)
+            self.assertIsNone(await proxy.hls_keepalive_pool.take(video_url, None))
+
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                headers={"X-Real-IP": "10.2.0.2", "Range": "bytes=5-9"},
+            ):
+                resp2 = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                async with resp2.response as body2:
+                    data2 = b"".join([c async for c in aiter(body2)])
+
+            self.assertEqual(resp2.status_code, 206)
+            self.assertEqual(data2, b"56789")
+            self.assertEqual(connect_calls, 1)
+            self.assertEqual(len(vod_cls.instances), 1)
+            self.assertEqual(vod_cls.instances[0].next_paths, ["/upgcxcode/80.mp4?e=1"])
+            self.assertEqual(vod_cls.instances[0].next_headers[0]["range"], "bytes=5-9")
+            self.assertEqual(mock_gai.call_count, 1)
+
+    async def test_aborted_progressive_streams_close_and_do_not_bank_socket(self):
+        host = "upos-sz-mirrorcos.bilivideo.com"
+        video_url = f"https://{host}/upgcxcode/80.mp4?e=1"
+        rh = make_cdn_response(
+            206,
+            {"content-type": "video/mp4", "content-length": "10", "content-range": "bytes 0-9/100"},
+        )
+
+        async def fake_redis_get(key):
+            if key == "mikuinv_BV1xx411c7xx_0_80":
+                return video_url.encode()
+            return None
+
+        cases = [
+            ("cancelled", [b"12345", asyncio.CancelledError()]),
+            ("mid_body_cut", [b"12345", ConnectionResetError("reset")]),
+            ("generator_exit", [b"12345", b"67890"]),
+        ]
+        for name, chunks in cases:
+            with self.subTest(case=name):
+                await proxy.progressive_keepalive_pool.close_all()
+                conn = FakeCdnConnection(url=video_url, connected=True, chunks=chunks)
+                with (
+                    patch.object(proxy.Network, "get_media_proxy", return_value=None),
+                    patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+                    patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+                    patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+                    patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(conn, rh))),
+                ):
+                    async with app.test_request_context(
+                        "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                        headers={"X-Real-IP": "10.2.0.3", "Range": "bytes=0-"},
+                    ):
+                        resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                        if name == "cancelled":
+                            with self.assertRaises(asyncio.CancelledError):
+                                async with resp.response as body:
+                                    _ = [c async for c in aiter(body)]
+                        elif name == "mid_body_cut":
+                            async with resp.response as body:
+                                data = b"".join([c async for c in aiter(body)])
+                            self.assertEqual(data, b"12345")
+                        else:
+                            async with resp.response as body:
+                                it = aiter(body)
+                                first = await anext(it)
+                                self.assertEqual(first, b"12345")
+                                await it.aclose()
+
+                self.assertTrue(conn.closed)
+                self.assertIsNone(await proxy.progressive_keepalive_pool.take(video_url, None))
+
+    async def test_stale_pooled_socket_falls_back_transparently_without_502(self):
+        host = "upos-sz-mirrorcos.bilivideo.com"
+        video_url = f"https://{host}/upgcxcode/80.mp4?e=1"
+        fresh_rh = make_cdn_response(
+            206,
+            {"content-type": "video/mp4", "content-length": "4", "content-range": "bytes 0-3/10"},
+        )
+
+        async def fake_redis_get(key):
+            if key == "mikuinv_BV1xx411c7xx_0_80":
+                return video_url.encode()
+            return None
+
+        for label, stale_behavior in [
+            ("raises", ConnectionResetError("stale EOF")),
+            ("status_408", make_cdn_response(408)),
+            ("status_403", make_cdn_response(403)),
+        ]:
+            with self.subTest(case=label):
+                await proxy.progressive_keepalive_pool.close_all()
+                stale_conn = FakeCdnConnection(url=video_url, connected=True, next_response=stale_behavior)
+                fresh_conn = FakeCdnConnection(url=video_url, connected=True, chunks=[b"GOOD"])
+                await proxy.progressive_keepalive_pool.give(video_url, None, stale_conn)
+
+                with (
+                    patch.object(proxy.Network, "get_media_proxy", return_value=None),
+                    patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+                    patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+                    patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+                    patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(fresh_conn, fresh_rh))),
+                ):
+                    async with app.test_request_context(
+                        "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                        headers={"X-Real-IP": "10.2.0.4", "Range": "bytes=0-3"},
+                    ):
+                        resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                        self.assertEqual(resp.status_code, 206)
+                        async with resp.response as body:
+                            data = b"".join([c async for c in aiter(body)])
+                        self.assertEqual(data, b"GOOD")
+
+                self.assertTrue(stale_conn.closed)
+                self.assertFalse(fresh_conn.closed)
+                banked = await proxy.progressive_keepalive_pool.take(video_url, None)
+                self.assertIs(banked, fresh_conn)
+                await banked.close()
+
+    async def test_failover_caches_dns_tracks_used_url_and_banks_only_winning_origin(self):
+        primary_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
+        bak_url = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4?e=1"
+        winning_mirror = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/80.mp4?e=1"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+        redis_map = {
+            "mikuinv_BV1xx411c7xx_0_80": primary_url.encode(),
+            "mikuinv_BV1xx411c7xx_0_80_bak": bak_url.encode(),
+        }
+
+        async def fake_redis_get(key):
+            return redis_map.get(key)
+
+        gai_hosts: list[str] = []
+
+        def fake_gai(target_host, *args, **kwargs):
+            gai_hosts.append(target_host)
+            return public_info
+
+        def on_headers(conn):
+            if conn.url == winning_mirror:
+                return make_cdn_response(
+                    206,
+                    {"content-type": "video/mp4", "content-length": "4", "content-range": "bytes 0-3/10"},
+                )
+            return make_cdn_response(403)
+
+        mirror_cls = FakeCdnConnection.factory(chunks=[b"MIRR"], on_read_response_headers=on_headers)
+        primary_403 = FakeCdnConnection(url=primary_url, connected=True, debug_body=b"403")
+        rh_403 = make_cdn_response(403)
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_gai),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "delete", AsyncMock(return_value=1)),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_403, rh_403))),
+            patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(primary_403, rh_403))),
+            patch.object(proxy, "CdnConnection", mirror_cls),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                headers={"X-Real-IP": "10.2.0.5", "Range": "bytes=0-3"},
+            ):
+                resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                self.assertEqual(resp.status_code, 206)
+                async with resp.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+                self.assertEqual(data, b"MIRR")
+
+        self.assertIsNone(await proxy.progressive_keepalive_pool.take(primary_url, None))
+        self.assertIsNone(await proxy.progressive_keepalive_pool.take(bak_url, None))
+        banked = await proxy.progressive_keepalive_pool.take(winning_mirror, None)
+        self.assertIsNotNone(banked)
+        self.assertEqual(banked.url, winning_mirror)
+        await banked.close()
+
+        # Second failover via _try_backup_url reuses cached DNS for backup and mirror hosts
+        gai_hosts.clear()
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_gai),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(None, None))),
+            patch.object(proxy, "CdnConnection", mirror_cls),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                headers={"X-Real-IP": "10.2.0.5", "Range": "bytes=0-3"},
+            ):
+                resp2 = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                self.assertEqual(resp2.status_code, 206)
+                async with resp2.response as body2:
+                    data2 = b"".join([c async for c in aiter(body2)])
+                self.assertEqual(data2, b"MIRR")
+
+        self.assertEqual(gai_hosts, [])
+        self.assertIsNone(await proxy.progressive_keepalive_pool.take(primary_url, None))
+        banked2 = await proxy.progressive_keepalive_pool.take(winning_mirror, None)
+        self.assertIsNotNone(banked2)
+        self.assertEqual(banked2.url, winning_mirror)
+        await banked2.close()
+
+    async def test_live_hls_entry_via_proxy_main_caches_dns_and_reuses_hls_keepalive_pool(self):
+        host = "d1--ov-gotcha207.bilivideo.com"
+        playlist_url = f"https://{host}/live-bvc/525756/index.m3u8"
+        seg_url = f"https://{host}/live-bvc/525756/seg1.m4s"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+        playlist_bytes = b"#EXTM3U\n#EXTINF:2.0,\nseg1.m4s\n"
+        playlist_rh = make_cdn_response(
+            200,
+            {"content-type": "application/vnd.apple.mpegurl", "content-length": str(len(playlist_bytes))},
+        )
+        playlist_conn = FakeCdnConnection(url=playlist_url, connected=True, chunks=[playlist_bytes])
+
+        async def fake_redis_get(key):
+            if key == "miku_live_hls_525756_10000":
+                return playlist_url.encode()
+            return None
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai,
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(playlist_conn, playlist_rh))),
+        ):
+            async with app.test_request_context(
+                "/proxy/live/525756_10000?format=hls",
+                headers={"X-Real-IP": "10.2.0.6"},
+            ):
+                resp = await proxy.proxy_main("live/525756_10000")
+                self.assertEqual(resp.status_code, 200)
+                text = (await resp.get_data()).decode()
+                self.assertIn("/proxy/live_hls?", text)
+
+        self.assertEqual(mock_gai.call_count, 1)
+        self.assertIsNone(await proxy.progressive_keepalive_pool.take(seg_url, None))
+        warm_hls = await proxy.hls_keepalive_pool.take(seg_url, None)
+        self.assertIs(warm_hls, playlist_conn)
+
+        # Also verify non-playlist streaming handoff for is_hls_live reuses hls_keepalive_pool
+        stream_url = f"https://{host}/live-bvc/525756/stream.ts"
+        stream_rh = make_cdn_response(200, {"content-type": "video/mp2t", "content-length": "4"})
+        warm_hls._chunks = [b"TSPK"]
+        warm_hls._next_response = stream_rh
+        await proxy.hls_keepalive_pool.give(stream_url, None, warm_hls)
+
+        async def fake_stream_redis_get(key):
+            if key == "miku_live_hls_525756_10000":
+                return stream_url.encode()
+            return None
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai2,
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", side_effect=fake_stream_redis_get),
+            patch.object(
+                proxy,
+                "_establish_cdn_connection",
+                AsyncMock(side_effect=AssertionError("should reuse pooled HLS conn")),
+            ),
+        ):
+            async with app.test_request_context(
+                "/proxy/live/525756_10000?format=hls",
+                headers={"X-Real-IP": "10.2.0.6"},
+            ):
+                resp2 = await proxy.proxy_main("live/525756_10000")
+                self.assertEqual(resp2.status_code, 200)
+                async with resp2.response as body2:
+                    data2 = b"".join([c async for c in aiter(body2)])
+                self.assertEqual(data2, b"TSPK")
+
+        self.assertEqual(mock_gai2.call_count, 0)
+        banked_stream = await proxy.hls_keepalive_pool.take(seg_url, None)
+        self.assertIs(banked_stream, warm_hls)
+        await banked_stream.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
