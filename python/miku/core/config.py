@@ -327,6 +327,7 @@ def get_default_config() -> dict[str, Any]:
             "space_minutes": _int_env("SPACE_CACHE_MINUTES", 5),
             "space_json_minutes": _int_env("SPACE_JSON_CACHE_MINUTES", 5),
             "video_minutes": _int_env("VIDEO_CACHE_MINUTES", 15),
+            "comment_minutes": _int_env("COMMENT_CACHE_MINUTES", 5),
             "bangumi_minutes": _int_env("BANGUMI_CACHE_MINUTES", 60),
             "author_minutes": _int_env("AUTHOR_CACHE_MINUTES", 30),
             "article_minutes": _int_env("ARTICLE_CACHE_MINUTES", 30),

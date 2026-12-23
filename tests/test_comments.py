@@ -3,17 +3,74 @@
 """Unit tests for comment component and pagination endpoints."""
 
 import asyncio
+import os
+import time
 import unittest
 from unittest.mock import AsyncMock, patch
+from urllib.parse import urlparse
 
 import miku.api.comment as api_comment
+import miku.services.cache as svc_cache
+import miku.services.comments as svc_comments
+import miku.views.audio as views_audio
 import miku.views.space as views_space
 import miku.views.video as views_video
-from miku.api.exceptions import ResponseCodeException
+from miku.api.cooldown import SURFACE_REPLY_WBI_MAIN, RiskCooldownTracker
+from miku.api.exceptions import NetworkException, ResponseCodeException
+from miku.core.config import CACHE_STALE_GRACE_SECONDS, get_default_config
 from miku.state import app
 
 
+class _FakeClock:
+    def __init__(self, initial: float = 1000.0) -> None:
+        self.now = initial
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class _InMemoryAsyncRedis:
+    def __init__(self) -> None:
+        self.store: dict[str, str] = {}
+        self.get_calls = 0
+        self.set_calls = 0
+
+    async def get(self, name: str):
+        self.get_calls += 1
+        return self.store.get(name)
+
+    async def set(self, name: str, value: str, ex: int | None = None):
+        self.set_calls += 1
+        self.store[name] = value
+        return True
+
+
+def _make_api_router(handler):
+    class FakeApi:
+        def __init__(self, url, **kwargs):
+            self.url = url
+            self.kwargs = kwargs
+            self.params = {}
+
+        def update_params(self, **params):
+            self.params.update(params)
+            return self
+
+        @property
+        def result(self):
+            return handler(self.url, self.params, self.kwargs)
+
+    return FakeApi
+
+
 class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        api_comment.reset_risk_cooldowns()
+        self.addCleanup(api_comment.reset_risk_cooldowns)
+
     async def test_meta_more_returns_503_on_upstream_failure(self):
         with (
             patch("miku.views.video.comment.get_comments", AsyncMock(side_effect=TimeoutError("upstream timeout"))),
@@ -174,6 +231,483 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
         with patch("miku.views.space.comment.get_comments", AsyncMock(side_effect=err)):
             _, _, _, comments_closed = await views_space._fetch_article_comments({}, "12345", False)
             self.assertTrue(comments_closed)
+
+
+class CommentCacheServiceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.fake_redis = _InMemoryAsyncRedis()
+        svc_comments.clear_comment_singleflight()
+        self.addCleanup(svc_comments.clear_comment_singleflight)
+
+        async def _get_stale(cache_name: str, max_age: float, stale_window: float = CACHE_STALE_GRACE_SECONDS):
+            return await svc_cache.cache_get_stale(self.fake_redis, cache_name, max_age, stale_window)
+
+        async def _set(cache_name: str, payload: dict, ttl: int):
+            await svc_cache.cache_set(self.fake_redis, cache_name, payload, ttl)
+
+        self._p_get = patch.object(svc_comments, "cache_get_stale", side_effect=_get_stale)
+        self._p_set = patch.object(svc_comments, "cache_set", side_effect=_set)
+        self._p_ttl = patch.object(svc_comments, "cache_minutes", return_value=5)
+        self._p_get.start()
+        self._p_set.start()
+        self._p_ttl.start()
+        self.addCleanup(self._p_get.stop)
+        self.addCleanup(self._p_set.stop)
+        self.addCleanup(self._p_ttl.stop)
+
+    def test_comment_minutes_config_default_and_env_override(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("COMMENT_CACHE_MINUTES", None)
+            self.assertEqual(get_default_config()["cache"]["comment_minutes"], 5)
+        with patch.dict(os.environ, {"COMMENT_CACHE_MINUTES": "12"}, clear=False):
+            self.assertEqual(get_default_config()["cache"]["comment_minutes"], 12)
+
+    async def test_bv_and_av_ids_share_redis_cache_entry(self):
+        payload = {
+            "page": {"count": 1, "num": 1, "size": 20},
+            "replies": [{"rpid": 101, "content": {"message": "hello"}}],
+            "next_offset": "",
+            "is_end": True,
+        }
+        upstream = AsyncMock(return_value=payload)
+        render_mock = AsyncMock(return_value="rendered_meta")
+        with (
+            patch.object(api_comment, "get_comments", upstream),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+        ):
+            async with app.test_request_context("/api/component/meta/BV17x411w7KC/0"):
+                await views_video.api_component_meta("BV17x411w7KC", 0)
+            async with app.test_request_context("/api/component/meta/av170001/0"):
+                await views_video.api_component_meta("av170001", 0)
+
+        self.assertEqual(upstream.await_count, 1)
+        self.assertEqual(render_mock.await_count, 2)
+        self.assertEqual(render_mock.await_args_list[0].kwargs["vcomments"], payload)
+        self.assertEqual(render_mock.await_args_list[1].kwargs["vcomments"], payload)
+
+    async def test_bili_locale_isolates_cache_entries(self):
+        async def fake_comments(_oid, _type, _page, _order, **kwargs):
+            loc = kwargs.get("bili_locale") or "orig"
+            return {
+                "page": {"count": 1, "num": 1, "size": 20},
+                "replies": [{"rpid": 1, "content": {"message": f"msg-{loc}"}}],
+                "next_offset": "",
+                "is_end": True,
+            }
+
+        upstream = AsyncMock(side_effect=fake_comments)
+        render_mock = AsyncMock(return_value="ok")
+        with (
+            patch.object(api_comment, "get_comments", upstream),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+        ):
+            async with app.test_request_context(
+                "/api/component/meta/BV17x411w7KC/0", headers={"Cookie": "bili_locale=en"}
+            ):
+                await views_video.api_component_meta("BV17x411w7KC", 0)
+            async with app.test_request_context(
+                "/api/component/meta/BV17x411w7KC/0", headers={"Cookie": "bili_locale=ja"}
+            ):
+                await views_video.api_component_meta("BV17x411w7KC", 0)
+            async with app.test_request_context(
+                "/api/component/meta/BV17x411w7KC/0", headers={"Cookie": "bili_locale=en"}
+            ):
+                await views_video.api_component_meta("BV17x411w7KC", 0)
+
+        self.assertEqual(upstream.await_count, 2)
+        self.assertEqual(
+            render_mock.await_args_list[0].kwargs["vcomments"]["replies"][0]["content"]["message"], "msg-en"
+        )
+        self.assertEqual(
+            render_mock.await_args_list[1].kwargs["vcomments"]["replies"][0]["content"]["message"], "msg-ja"
+        )
+        self.assertEqual(
+            render_mock.await_args_list[2].kwargs["vcomments"]["replies"][0]["content"]["message"], "msg-en"
+        )
+
+    async def test_singleflight_coalesces_all_comment_endpoints(self):
+        payload = {
+            "page": {"count": 1, "num": 1, "size": 20},
+            "replies": [{"rpid": 42}],
+            "next_offset": "cursor2",
+            "is_end": False,
+        }
+        sub_payload = {
+            "page": {"count": 1, "num": 1, "size": 20},
+            "replies": [{"rpid": 99}],
+        }
+
+        def _make_gated(gate_event: asyncio.Event, started_event: asyncio.Event, result: dict):
+            async def _fn(*_args, **_kwargs):
+                started_event.set()
+                await gate_event.wait()
+                return result
+
+            return _fn
+
+        # 1. api_component_meta
+        started, release = asyncio.Event(), asyncio.Event()
+        upstream = AsyncMock(side_effect=_make_gated(release, started, payload))
+        with (
+            patch.object(api_comment, "get_comments", upstream),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="meta")),
+        ):
+
+            async def call_meta():
+                async with app.test_request_context("/api/component/meta/BV17x411w7KC/0"):
+                    return await views_video.api_component_meta("BV17x411w7KC", 0)
+
+            tasks = [asyncio.create_task(call_meta()) for _ in range(3)]
+            await asyncio.wait_for(started.wait(), timeout=1.0)
+            release.set()
+            results = await asyncio.gather(*tasks)
+            self.assertEqual(results, ["meta", "meta", "meta"])
+            self.assertEqual(upstream.await_count, 1)
+
+        # 2. api_component_meta_more
+        self.fake_redis.store.clear()
+        started, release = asyncio.Event(), asyncio.Event()
+        upstream = AsyncMock(side_effect=_make_gated(release, started, payload))
+        with (
+            patch.object(api_comment, "get_comments", upstream),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="more")),
+        ):
+
+            async def call_more():
+                async with app.test_request_context("/api/component/comments/BV17x411w7KC/0/more?next=offsetA"):
+                    return await views_video.api_component_meta_more("BV17x411w7KC", 0)
+
+            tasks = [asyncio.create_task(call_more()) for _ in range(3)]
+            await asyncio.wait_for(started.wait(), timeout=1.0)
+            release.set()
+            results = await asyncio.gather(*tasks)
+            self.assertEqual(results, ["more", "more", "more"])
+            self.assertEqual(upstream.await_count, 1)
+
+        # 3. api_component_sub_comments
+        self.fake_redis.store.clear()
+        started, release = asyncio.Event(), asyncio.Event()
+        sub_upstream = AsyncMock(side_effect=_make_gated(release, started, sub_payload))
+        with (
+            patch.object(api_comment, "get_sub_comments", sub_upstream),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="sub")),
+        ):
+
+            async def call_sub():
+                async with app.test_request_context("/api/component/comments/BV17x411w7KC/555?page=1"):
+                    return await views_video.api_component_sub_comments("BV17x411w7KC", 555)
+
+            tasks = [asyncio.create_task(call_sub()) for _ in range(3)]
+            await asyncio.wait_for(started.wait(), timeout=1.0)
+            release.set()
+            results = await asyncio.gather(*tasks)
+            self.assertEqual(results, ["sub", "sub", "sub"])
+            self.assertEqual(sub_upstream.await_count, 1)
+
+        # 4. audio_view (cache-hit metadata + concurrent comments -> 1 upstream call, then 0 on repeat)
+        self.fake_redis.store.clear()
+        started, release = asyncio.Event(), asyncio.Event()
+        upstream = AsyncMock(side_effect=_make_gated(release, started, payload))
+        cached_audio = {"ainfo": {"title": "Track", "author": "Singer", "mid": 1, "statistic": {}}}
+        with (
+            patch.object(api_comment, "get_comments", upstream),
+            patch.object(views_audio, "cache_minutes", return_value=30),
+            patch.object(views_audio, "cache_get", AsyncMock(return_value=cached_audio)),
+            patch.object(views_audio, "render_template_with_theme", AsyncMock(return_value="audio_html")),
+        ):
+
+            async def call_audio():
+                async with app.test_request_context("/audio/au12345"):
+                    return await views_audio.audio_view("au12345")
+
+            tasks = [asyncio.create_task(call_audio()) for _ in range(3)]
+            await asyncio.wait_for(started.wait(), timeout=1.0)
+            release.set()
+            await asyncio.gather(*tasks)
+            self.assertEqual(upstream.await_count, 1)
+            await call_audio()
+            self.assertEqual(upstream.await_count, 1)
+
+        # 5. audio_list_view (cache-hit metadata serves cached comments for same song without live call)
+        cached_list = {
+            "songs": [{"id": 12345, "title": "Track", "duration": 60}],
+            "ainfo": {"title": "Track", "author": "Singer", "mid": 1, "statistic": {}},
+            "list_info": {"title": "Playlist"},
+        }
+        with (
+            patch.object(api_comment, "get_comments", upstream),
+            patch.object(views_audio, "cache_minutes", return_value=30),
+            patch.object(views_audio, "cache_get", AsyncMock(return_value=cached_list)),
+            patch.object(views_audio, "render_template_with_theme", AsyncMock(return_value="list_html")),
+        ):
+            async with app.test_request_context("/audio_list/am9999"):
+                await views_audio.audio_list_view("am9999")
+            self.assertEqual(upstream.await_count, 1)
+
+        # 6. article view (_fetch_article_comments)
+        self.fake_redis.store.clear()
+        started, release = asyncio.Event(), asyncio.Event()
+        upstream = AsyncMock(side_effect=_make_gated(release, started, payload))
+        with patch.object(api_comment, "get_comments", upstream):
+            tasks = [asyncio.create_task(views_space._fetch_article_comments({}, "77777", False)) for _ in range(3)]
+            await asyncio.wait_for(started.wait(), timeout=1.0)
+            release.set()
+            art_results = await asyncio.gather(*tasks)
+            self.assertEqual(upstream.await_count, 1)
+            self.assertTrue(all(r[0] == payload and not r[3] for r in art_results))
+            cached_art = await views_space._fetch_article_comments({}, "77777", False)
+            self.assertEqual(cached_art[0], payload)
+            self.assertEqual(upstream.await_count, 1)
+
+    async def test_zero_comment_minutes_bypasses_redis_but_keeps_singleflight(self):
+        payload = {
+            "page": {"count": 1, "num": 1, "size": 20},
+            "replies": [{"rpid": 7}],
+            "next_offset": "",
+            "is_end": True,
+        }
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_comments(*_a, **_kw):
+            started.set()
+            await release.wait()
+            return payload
+
+        upstream = AsyncMock(side_effect=slow_comments)
+        with (
+            patch.object(svc_comments, "cache_minutes", return_value=0),
+            patch.object(api_comment, "get_comments", upstream),
+        ):
+            t1 = asyncio.create_task(
+                svc_comments.get_comments_cached(
+                    "BV17x411w7KC", api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
+                )
+            )
+            t2 = asyncio.create_task(
+                svc_comments.get_comments_cached(
+                    "av170001", api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
+                )
+            )
+            await asyncio.wait_for(started.wait(), timeout=1.0)
+            release.set()
+            r1, r2 = await asyncio.gather(t1, t2)
+
+        self.assertEqual(r1.data, payload)
+        self.assertEqual(r2.data, payload)
+        self.assertEqual(upstream.await_count, 1)
+        self.assertEqual(self.fake_redis.get_calls, 0)
+        self.assertEqual(self.fake_redis.set_calls, 0)
+
+    async def test_stale_fallback_serves_expired_entry_on_upstream_timeout(self):
+        payload = {
+            "page": {"count": 1, "num": 1, "size": 20},
+            "replies": [{"rpid": 88, "content": {"message": "stale ok"}}],
+            "next_offset": "",
+            "is_end": True,
+        }
+        sub_payload = {
+            "page": {"count": 1, "num": 1, "size": 20},
+            "replies": [{"rpid": 89, "content": {"message": "stale sub"}}],
+        }
+        base_now = time.time()
+
+        with (
+            patch.object(svc_cache.time, "time", return_value=base_now),
+            patch.object(api_comment, "get_comments", AsyncMock(return_value=payload)),
+            patch.object(api_comment, "get_sub_comments", AsyncMock(return_value=sub_payload)),
+        ):
+            first = await svc_comments.get_comments_cached(
+                170001, api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
+            )
+            first_sub = await svc_comments.get_sub_comments_cached(170001, 88, 1, 1)
+            self.assertEqual(first.data, payload)
+            self.assertEqual(first_sub, sub_payload)
+
+        expired_within_grace = base_now + 600
+        with (
+            patch.object(svc_cache.time, "time", return_value=expired_within_grace),
+            patch.object(api_comment, "get_comments", AsyncMock(side_effect=TimeoutError("upstream down"))),
+            patch.object(api_comment, "get_sub_comments", AsyncMock(side_effect=TimeoutError("upstream down"))),
+        ):
+            stale_res = await svc_comments.get_comments_cached(
+                170001, api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
+            )
+            stale_sub = await svc_comments.get_sub_comments_cached(170001, 88, 1, 1)
+
+        self.assertEqual(stale_res.data, payload)
+        self.assertTrue(stale_res.from_cache)
+        self.assertTrue(stale_res.stale)
+        self.assertEqual(stale_sub, sub_payload)
+
+    async def test_closed_comments_marker_cached_for_12002_and_12061(self):
+        for code in (12002, 12061):
+            with self.subTest(code=code):
+                self.fake_redis.store.clear()
+                upstream = AsyncMock(side_effect=ResponseCodeException(code, "comments closed"))
+                render_mock = AsyncMock(return_value="closed_html")
+                with (
+                    patch.object(api_comment, "get_comments", upstream),
+                    patch.object(views_video, "render_template_with_theme", render_mock),
+                ):
+                    async with app.test_request_context("/api/component/meta/BV17x411w7KC/0"):
+                        await views_video.api_component_meta("BV17x411w7KC", 0)
+                    async with app.test_request_context("/api/component/meta/av170001/0"):
+                        await views_video.api_component_meta("av170001", 0)
+
+                self.assertEqual(upstream.await_count, 1)
+                self.assertTrue(render_mock.await_args_list[0].kwargs["comments_closed"])
+                self.assertTrue(render_mock.await_args_list[1].kwargs["comments_closed"])
+                self.assertEqual(render_mock.await_args_list[1].kwargs["vcomments"]["replies"], [])
+
+    async def test_errors_and_empty_first_page_failures_not_cached_and_status_preserved(self):
+        with (
+            patch.object(api_comment, "get_sub_comments", AsyncMock(side_effect=TimeoutError("timeout"))),
+        ):
+            async with app.test_request_context("/api/component/comments/BV17x411w7KC/555?page=1"):
+                resp = await views_video.api_component_sub_comments("BV17x411w7KC", 555)
+            self.assertEqual(resp.status_code, 502)
+        self.assertEqual(self.fake_redis.set_calls, 0)
+
+        non_terminal_empty = {
+            "page": {"count": 25, "num": 1, "size": 20},
+            "replies": [],
+            "next_offset": "",
+            "is_end": True,
+        }
+        with patch.object(api_comment, "get_comments", AsyncMock(return_value=non_terminal_empty)):
+            res = await svc_comments.get_comments_cached(
+                170001, api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
+            )
+        self.assertEqual(res.data, non_terminal_empty)
+        self.assertEqual(self.fake_redis.set_calls, 0)
+
+
+class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.clock = _FakeClock(1000.0)
+        self.tracker = RiskCooldownTracker(
+            base_cooldown=60.0,
+            max_cooldown=900.0,
+            clock=self.clock,
+            rng=lambda _lo, _hi: 1.0,
+        )
+        p = patch.object(api_comment, "_risk_cooldowns", self.tracker)
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(api_comment.reset_risk_cooldowns)
+
+    async def test_wbi_risk_errors_activate_cooldown_and_bypass_to_plain_until_probe_succeeds(self):
+        risk_errors = [
+            ResponseCodeException(-352, "risk"),
+            ResponseCodeException(-412, "risk"),
+            ResponseCodeException(-509, "risk"),
+            ResponseCodeException(-799, "risk"),
+            NetworkException(412, "banned"),
+            NetworkException(429, "rate limited"),
+        ]
+        plain_ok = {
+            "cursor": {"all_count": 1, "is_end": True, "pagination_reply": {"next_offset": ""}},
+            "replies": [{"rpid": 1}],
+        }
+        for exc in risk_errors:
+            with self.subTest(exc=str(exc)):
+                api_comment.reset_risk_cooldowns()
+                self.assertFalse(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+                paths: list[str] = []
+                wbi_state = {"fail": True}
+
+                async def handler(url, _params, _kwargs, exc=exc, paths=paths, wbi_state=wbi_state):
+                    path = urlparse(url).path
+                    paths.append(path)
+                    if path == SURFACE_REPLY_WBI_MAIN and wbi_state["fail"]:
+                        raise exc
+                    return plain_ok
+
+                with patch.object(api_comment, "Api", _make_api_router(handler)):
+                    first = await api_comment._fetch_comment_page(170001, 1, 3, "", {}, None)
+                    self.assertEqual(first, plain_ok)
+                    self.assertTrue(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+
+                    second = await api_comment._fetch_comment_page(170002, 1, 3, "", {}, None)
+                    self.assertEqual(second, plain_ok)
+
+                    self.clock.advance(61.0)
+                    wbi_state["fail"] = False
+                    third = await api_comment._fetch_comment_page(170003, 1, 3, "", {}, None)
+                    self.assertEqual(third, plain_ok)
+                    self.assertFalse(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+
+                self.assertEqual(
+                    paths,
+                    [
+                        "/x/v2/reply/wbi/main",
+                        "/x/v2/reply/main",
+                        "/x/v2/reply/main",
+                        "/x/v2/reply/wbi/main",
+                    ],
+                )
+
+    async def test_non_risk_error_does_not_trigger_wbi_cooldown(self):
+        paths: list[str] = []
+
+        async def handler(url, _params, _kwargs):
+            path = urlparse(url).path
+            paths.append(path)
+            if path == SURFACE_REPLY_WBI_MAIN:
+                raise TimeoutError("transient timeout")
+            return {"cursor": {"all_count": 0, "is_end": True}, "replies": []}
+
+        with patch.object(api_comment, "Api", _make_api_router(handler)):
+            await api_comment._fetch_comment_page(170001, 1, 3, "", {}, None)
+            self.assertFalse(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+            await api_comment._fetch_comment_page(170002, 1, 3, "", {}, None)
+
+        self.assertEqual(
+            paths,
+            [
+                "/x/v2/reply/wbi/main",
+                "/x/v2/reply/main",
+                "/x/v2/reply/wbi/main",
+                "/x/v2/reply/main",
+            ],
+        )
+
+    async def test_guest_retry_skips_wbi_when_first_attempt_entered_cooldown(self):
+        paths: list[str] = []
+
+        async def handler(url, params, _kwargs):
+            path = urlparse(url).path
+            paths.append(path)
+            if path == SURFACE_REPLY_WBI_MAIN:
+                raise ResponseCodeException(-352, "risk")
+            if "x-bili-device-req-json" in params:
+                return {
+                    "cursor": {"all_count": 5, "is_end": True, "pagination_reply": {"next_offset": ""}},
+                    "replies": [{"rpid": 55}],
+                }
+            return {
+                "cursor": {"all_count": 5, "is_end": True, "pagination_reply": {"next_offset": ""}},
+                "top_replies": [],
+                "replies": [],
+            }
+
+        with patch.object(api_comment, "Api", _make_api_router(handler)):
+            res = await api_comment.get_comments(
+                170001, api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
+            )
+            self.assertEqual([r["rpid"] for r in res["replies"]], [55])
+            await api_comment.get_comments(170002, api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE)
+
+        self.assertEqual(
+            paths,
+            [
+                "/x/v2/reply/wbi/main",
+                "/x/v2/reply/main",
+                "/x/v2/reply/main",
+                "/x/v2/reply/main",
+                "/x/v2/reply/main",
+            ],
+        )
 
 
 if __name__ == "__main__":
