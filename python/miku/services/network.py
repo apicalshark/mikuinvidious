@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
+from collections.abc import Callable
 
 import h2.connection
 import h2.errors
@@ -408,56 +409,73 @@ class Network:
         return cls.get_proxy()
 
     @classmethod
-    async def get_async_client(cls) -> httpx.AsyncClient:
-        """Return the shared HTTPX async client (HTTP/1.1 for standard upstream APIs)."""
-        if cls._async_client is None or cls._async_client.is_closed:
-            async with cls._async_lock:
-                if cls._async_client is None or cls._async_client.is_closed:
-                    cls._async_client = httpx.AsyncClient(
-                        proxy=cls.get_proxy(),
+    async def _get_or_create_client(
+        cls,
+        attr_name: str,
+        lock: asyncio.Lock,
+        proxy_getter: Callable[[], str | None],
+        *,
+        http2: bool,
+        max_connections: int,
+        max_keepalive_connections: int,
+    ) -> httpx.AsyncClient:
+        client: httpx.AsyncClient | None = getattr(cls, attr_name)
+        if client is None or client.is_closed:
+            async with lock:
+                client = getattr(cls, attr_name)
+                if client is None or client.is_closed:
+                    if http2:
+                        _ensure_safe_httpcore_http2()
+                    client = httpx.AsyncClient(
+                        proxy=proxy_getter(),
                         trust_env=False,
-                        http2=False,
+                        http2=http2,
                         timeout=httpx.Timeout(None, connect=15.0, pool=30.0, read=30.0),
-                        limits=httpx.Limits(max_connections=100, max_keepalive_connections=30),
+                        limits=httpx.Limits(
+                            max_connections=max_connections,
+                            max_keepalive_connections=max_keepalive_connections,
+                        ),
                         follow_redirects=False,
                     )
-                    _install_pinned_network_backend(cls._async_client)
-        return cls._async_client
+                    _install_pinned_network_backend(client)
+                    setattr(cls, attr_name, client)
+        return client
+
+    @classmethod
+    async def get_async_client(cls) -> httpx.AsyncClient:
+        """Return the shared HTTPX async client (HTTP/1.1 for standard upstream APIs)."""
+        return await cls._get_or_create_client(
+            "_async_client",
+            cls._async_lock,
+            cls.get_proxy,
+            http2=False,
+            max_connections=100,
+            max_keepalive_connections=30,
+        )
 
     @classmethod
     async def get_media_async_client(cls) -> httpx.AsyncClient:
         """Return the shared HTTPX async client for media streaming (HTTP/1.1)."""
-        if cls._media_async_client is None or cls._media_async_client.is_closed:
-            async with cls._media_async_lock:
-                if cls._media_async_client is None or cls._media_async_client.is_closed:
-                    cls._media_async_client = httpx.AsyncClient(
-                        proxy=cls.get_media_proxy(),
-                        trust_env=False,
-                        http2=False,
-                        timeout=httpx.Timeout(None, connect=15.0, pool=30.0, read=30.0),
-                        limits=httpx.Limits(max_connections=100, max_keepalive_connections=30),
-                        follow_redirects=False,
-                    )
-                    _install_pinned_network_backend(cls._media_async_client)
-        return cls._media_async_client
+        return await cls._get_or_create_client(
+            "_media_async_client",
+            cls._media_async_lock,
+            cls.get_media_proxy,
+            http2=False,
+            max_connections=100,
+            max_keepalive_connections=30,
+        )
 
     @classmethod
     async def get_image_client(cls) -> httpx.AsyncClient:
         """Return the shared HTTPX async client for image proxying (HTTP/2 enabled)."""
-        if cls._image_client is None or cls._image_client.is_closed:
-            async with cls._image_lock:
-                if cls._image_client is None or cls._image_client.is_closed:
-                    _ensure_safe_httpcore_http2()
-                    cls._image_client = httpx.AsyncClient(
-                        proxy=cls.get_media_proxy(),
-                        trust_env=False,
-                        http2=True,
-                        timeout=httpx.Timeout(None, connect=15.0, pool=30.0, read=30.0),
-                        limits=httpx.Limits(max_connections=150, max_keepalive_connections=50),
-                        follow_redirects=False,
-                    )
-                    _install_pinned_network_backend(cls._image_client)
-        return cls._image_client
+        return await cls._get_or_create_client(
+            "_image_client",
+            cls._image_lock,
+            cls.get_media_proxy,
+            http2=True,
+            max_connections=150,
+            max_keepalive_connections=50,
+        )
 
 
 async def close_global_client() -> None:
