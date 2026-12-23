@@ -233,6 +233,9 @@ class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("data-sub-import-trigger", html)
         self.assertIn('id="subs-degraded-banner"', html)
         self.assertIn('id="subs-video-grid"', html)
+        self.assertIn('id="subs-pagination"', html)
+        self.assertIn('id="subs-scroll-sentinel"', html)
+        self.assertIn('id="subs-load-more-btn"', html)
         self.assertNotIn("<img", html.lower())
         self.assertNotIn("/proxy/pic/", html)
 
@@ -611,6 +614,425 @@ eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
   console.error(err);
   process.exit(1);
 }});
+"""
+        assert_node_script(self, test_script)
+
+    def test_subscriptions_progressive_rendering_mounts_first_wave_before_all_complete(self):
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const channels = [1, 2, 3, 4].map((i) => ({{
+  mid: String(1000 + i),
+  name: "Creator " + i,
+  addedAt: 1700000000000 + i,
+}}));
+const lsMap = new Map([["miku_subscriptions_v1", JSON.stringify({{ version: 1, channels }})] ]);
+const ssMap = new Map();
+
+const elements = {{
+  "subscriptions-page": new MockEl("div"),
+  "panel-subscriptions": new MockEl("section"),
+  "subs-creator-count": new MockEl("span"),
+  "subs-tab-count": new MockEl("span"),
+  "subs-creator-strip": new MockEl("div"),
+  "subs-degraded-banner": new MockEl("div"),
+  "subs-degraded-text": new MockEl("p"),
+  "subs-loading": new MockEl("div"),
+  "subs-empty-state": new MockEl("div"),
+  "subs-video-grid": new MockEl("div"),
+  "subs-pagination": new MockEl("div"),
+  "subs-scroll-sentinel": new MockEl("div"),
+  "subs-load-more-btn": new MockEl("button"),
+  "subs-refresh-btn": new MockEl("button"),
+}};
+elements["panel-subscriptions"].hidden = false;
+
+const doc = new EventTarget();
+doc.readyState = "complete";
+doc.getElementById = (id) => elements[id] || null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ _isFragment: true, children: [], appendChild(c) {{ this.children.push(c); return c; }} }});
+
+globalThis.document = doc;
+globalThis.window = Object.assign(new EventTarget(), {{
+  location: {{ origin: "http://localhost:8000" }},
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+  sessionStorage: {{
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k),
+  }},
+}});
+globalThis.localStorage = globalThis.window.localStorage;
+globalThis.sessionStorage = globalThis.window.sessionStorage;
+
+const resolvers = new Map();
+let activeFetches = 0;
+let maxConcurrent = 0;
+globalThis.fetch = (url) => {{
+  activeFetches += 1;
+  if (activeFetches > maxConcurrent) maxConcurrent = activeFetches;
+  const mid = String(url).match(/\\/space\\/(\\d+)\\/json/)[1];
+  const idx = Number(mid) - 1000;
+  return new Promise((resolve) => {{
+    resolvers.set(mid, () => {{
+      activeFetches -= 1;
+      const items = [];
+      for (let v = 0; v < 25; v++) {{
+        items.push({{
+          id: `BV1p${{idx}}v${{v}}`,
+          title: `Video ${{idx}}-${{v}}`,
+          _duration: "03:00",
+          _views: 500 + v,
+          _created: 1700000000 + idx * 100 + v,
+        }});
+      }}
+      resolve({{
+        ok: true,
+        headers: {{ get: () => null }},
+        json: async () => ({{ title: `Creator ${{idx}}`, items }}),
+      }});
+    }});
+  }});
+}};
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+
+(async () => {{
+  await new Promise((r) => setTimeout(r, 15));
+  if (maxConcurrent !== 2) throw new Error("Expected MAX_CONCURRENT_FETCHES=2, got " + maxConcurrent);
+  if (!resolvers.has("1001") || !resolvers.has("1002")) {{
+    throw new Error("Expected first wave fetches for 1001 and 1002");
+  }}
+  if (resolvers.has("1003") || resolvers.has("1004")) {{
+    throw new Error("Second wave should not start before first wave completes");
+  }}
+
+  resolvers.get("1001")();
+  resolvers.get("1002")();
+  await new Promise((r) => setTimeout(r, 20));
+
+  if (elements["subs-video-grid"].children.length !== 40) {{
+    throw new Error("Expected 40 cards mounted after first wave, got " + elements["subs-video-grid"].children.length);
+  }}
+  if (!elements["subs-loading"].classList.contains("hidden")) {{
+    throw new Error("Expected #subs-loading to be hidden after first wave paints");
+  }}
+  if (!elements["subs-refresh-btn"].disabled) {{
+    throw new Error("Expected #subs-refresh-btn to remain disabled while second wave is in flight");
+  }}
+  if (elements["subs-pagination"].classList.contains("hidden")) {{
+    throw new Error("Expected #subs-pagination to be visible when 50 videos > 40 page size");
+  }}
+
+  resolvers.get("1003")();
+  resolvers.get("1004")();
+  await new Promise((r) => setTimeout(r, 25));
+
+  if (elements["subs-refresh-btn"].disabled) {{
+    throw new Error("Expected #subs-refresh-btn to be re-enabled after all waves complete");
+  }}
+  if (elements["subs-video-grid"].children.length !== 40) {{
+    throw new Error("Expected initial page to stay bounded at 40 cards, got " + elements["subs-video-grid"].children.length);
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)
+
+    def test_subscriptions_pagination_and_in_place_chip_updates(self):
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const channels = [1, 2, 3].map((i) => ({{
+  mid: String(2000 + i),
+  name: "Creator " + i,
+  addedAt: 1700000000000 + i,
+}}));
+const lsMap = new Map([["miku_subscriptions_v1", JSON.stringify({{ version: 1, channels }})] ]);
+const ssMap = new Map();
+let lsGetCount = 0;
+
+const elements = {{
+  "subscriptions-page": new MockEl("div"),
+  "panel-subscriptions": new MockEl("section"),
+  "subs-creator-count": new MockEl("span"),
+  "subs-tab-count": new MockEl("span"),
+  "subs-creator-strip": new MockEl("div"),
+  "subs-degraded-banner": new MockEl("div"),
+  "subs-degraded-text": new MockEl("p"),
+  "subs-loading": new MockEl("div"),
+  "subs-empty-state": new MockEl("div"),
+  "subs-video-grid": new MockEl("div"),
+  "subs-pagination": new MockEl("div"),
+  "subs-scroll-sentinel": new MockEl("div"),
+  "subs-load-more-btn": new MockEl("button"),
+  "subs-refresh-btn": new MockEl("button"),
+}};
+elements["panel-subscriptions"].hidden = false;
+
+const observerInstances = [];
+globalThis.IntersectionObserver = class MockIntersectionObserver {{
+  constructor(cb, opts) {{
+    this.cb = cb;
+    this.opts = opts;
+    this.observed = [];
+    this.disconnected = false;
+    observerInstances.push(this);
+  }}
+  observe(el) {{
+    this.observed.push(el);
+  }}
+  disconnect() {{
+    this.disconnected = true;
+  }}
+}};
+
+const doc = new EventTarget();
+doc.readyState = "complete";
+doc.getElementById = (id) => elements[id] || null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ _isFragment: true, children: [], appendChild(c) {{ this.children.push(c); return c; }} }});
+
+globalThis.document = doc;
+globalThis.window = Object.assign(new EventTarget(), {{
+  location: {{ origin: "http://localhost:8000" }},
+  localStorage: {{
+    getItem: (k) => {{
+      lsGetCount += 1;
+      return lsMap.has(k) ? lsMap.get(k) : null;
+    }},
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+  sessionStorage: {{
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k),
+  }},
+}});
+globalThis.localStorage = globalThis.window.localStorage;
+globalThis.sessionStorage = globalThis.window.sessionStorage;
+
+globalThis.fetch = async (url) => {{
+  const mid = String(url).match(/\\/space\\/(\\d+)\\/json/)[1];
+  const idx = Number(mid) - 2000;
+  const items = [];
+  for (let v = 0; v < 30; v++) {{
+    items.push({{
+      id: `BV1q${{idx}}v${{v}}`,
+      title: `Video ${{idx}}-${{v}}`,
+      _duration: "04:00",
+      _views: 1000 + v,
+      _created: 1700000000 + idx * 100 + v,
+    }});
+  }}
+  return {{
+    ok: true,
+    headers: {{ get: () => null }},
+    json: async () => ({{ title: `Creator ${{idx}}`, items }}),
+  }};
+}};
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+
+(async () => {{
+  await new Promise((r) => setTimeout(r, 40));
+
+  if (elements["subs-video-grid"].children.length !== 40) {{
+    throw new Error("Expected 40 initial cards, got " + elements["subs-video-grid"].children.length);
+  }}
+  if (elements["subs-pagination"].classList.contains("hidden")) {{
+    throw new Error("Expected pagination container visible with 90 videos");
+  }}
+  const activeObs = observerInstances[observerInstances.length - 1];
+  if (!activeObs || activeObs.opts.rootMargin !== "200px 0px") {{
+    throw new Error("Expected IntersectionObserver with rootMargin 200px 0px");
+  }}
+  if (!activeObs.observed.includes(elements["subs-scroll-sentinel"])) {{
+    throw new Error("Expected IntersectionObserver to observe #subs-scroll-sentinel");
+  }}
+
+  // Click Load more -> 80 cards
+  elements["subs-load-more-btn"].click();
+  if (elements["subs-video-grid"].children.length !== 80) {{
+    throw new Error("Expected 80 cards after Load more click, got " + elements["subs-video-grid"].children.length);
+  }}
+  if (elements["subs-pagination"].classList.contains("hidden")) {{
+    throw new Error("Expected pagination still visible with 10 remaining videos");
+  }}
+
+  // Trigger IntersectionObserver -> 90 cards, pagination hidden, observer disconnected
+  activeObs.cb([{{ isIntersecting: true }}]);
+  if (elements["subs-video-grid"].children.length !== 90) {{
+    throw new Error("Expected 90 cards after scroll sentinel intersect, got " + elements["subs-video-grid"].children.length);
+  }}
+  if (!elements["subs-pagination"].classList.contains("hidden")) {{
+    throw new Error("Expected pagination hidden after all cards rendered");
+  }}
+  if (!elements["subs-load-more-btn"].hidden) {{
+    throw new Error("Expected Load more button hidden after all cards rendered");
+  }}
+  if (!activeObs.disconnected) {{
+    throw new Error("Expected observer to disconnect after all cards rendered");
+  }}
+
+  // Test in-place creator chip selection
+  const stripChildren = elements["subs-creator-strip"].children.slice();
+  const allBtn = stripChildren[0];
+  const chip1 = stripChildren[1];
+  const filterBtn1 = chip1.children[0];
+
+  const lsBefore = lsGetCount;
+  filterBtn1.click();
+  if (lsGetCount !== lsBefore) {{
+    throw new Error("Creator chip click must not read localStorage, got " + (lsGetCount - lsBefore));
+  }}
+  if (elements["subs-creator-strip"].children[1] !== chip1) {{
+    throw new Error("Creator chip DOM element was recreated on filter click");
+  }}
+  if (filterBtn1.getAttribute("aria-pressed") !== "true") {{
+    throw new Error("Expected clicked creator chip aria-pressed=true");
+  }}
+  if (!chip1.classList.contains("ring-2") || !chip1.classList.contains("ring-primary")) {{
+    throw new Error("Expected active ring classes on selected chip");
+  }}
+  if (allBtn.getAttribute("aria-pressed") !== "false" || allBtn.classList.contains("bg-primary")) {{
+    throw new Error("Expected All creators button to be deselected in place");
+  }}
+  if (elements["subs-video-grid"].children.length !== 30) {{
+    throw new Error("Expected 30 cards for Creator 1, got " + elements["subs-video-grid"].children.length);
+  }}
+
+  const lsBeforeAll = lsGetCount;
+  allBtn.click();
+  if (lsGetCount !== lsBeforeAll) {{
+    throw new Error("All creators click must not read localStorage, got " + (lsGetCount - lsBeforeAll));
+  }}
+  if (elements["subs-creator-strip"].children[0] !== allBtn) {{
+    throw new Error("All creators button was recreated on click");
+  }}
+  if (allBtn.getAttribute("aria-pressed") !== "true" || !allBtn.classList.contains("bg-primary")) {{
+    throw new Error("Expected All creators button active in place");
+  }}
+  if (filterBtn1.getAttribute("aria-pressed") !== "false" || chip1.classList.contains("ring-2")) {{
+    throw new Error("Expected Creator 1 chip deselected in place");
+  }}
+  if (elements["subs-video-grid"].children.length !== 40) {{
+    throw new Error("Expected All creators click to reset grid to 40 cards, got " + elements["subs-video-grid"].children.length);
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)
+
+    def test_subscribe_buttons_batch_localstorage_and_import_channels_merges_in_order(self):
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const lsMap = new Map([
+  [
+    "miku_subscriptions_v1",
+    JSON.stringify({{
+      version: 1,
+      channels: [
+        {{ mid: "101", name: "UID 101", group: "", addedAt: 1 }},
+        {{ mid: "103", name: "Creator 103", group: "Music", addedAt: 2 }},
+      ],
+    }}),
+  ],
+]);
+let lsGetCount = 0;
+
+const buttons = ["101", "102", "103", "104", "105"].map((mid) => {{
+  const btn = new MockEl("button");
+  btn.setAttribute("data-mid", mid);
+  btn.setAttribute("data-name", "Creator " + mid);
+  return btn;
+}});
+
+const doc = new EventTarget();
+doc.readyState = "complete";
+doc.getElementById = () => null;
+doc.querySelector = () => null;
+doc.querySelectorAll = (sel) => (sel === "[data-subscribe-btn]" ? buttons : []);
+
+const win = Object.assign(new EventTarget(), {{
+  I18n: {{ t: (k) => k }},
+  localStorage: {{
+    getItem: (k) => {{
+      lsGetCount += 1;
+      return lsMap.has(k) ? lsMap.get(k) : null;
+    }},
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+  sessionStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+}});
+globalThis.document = doc;
+globalThis.window = win;
+globalThis.I18n = win.I18n;
+globalThis.localStorage = win.localStorage;
+globalThis.sessionStorage = win.sessionStorage;
+
+eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+
+if (lsGetCount !== 1) {{
+  throw new Error("Expected initSubscribeButtons() to parse localStorage once, got " + lsGetCount);
+}}
+if (buttons[0].getAttribute("aria-pressed") !== "true" || buttons[1].getAttribute("aria-pressed") !== "false") {{
+  throw new Error("Unexpected initial subscribe button states");
+}}
+
+const storageEv = new Event("storage");
+storageEv.key = "miku_subscriptions_v1";
+win.dispatchEvent(storageEv);
+if (lsGetCount !== 2) {{
+  throw new Error("Expected syncAllSubscribeButtons() to parse localStorage once, got " + (lsGetCount - 1));
+}}
+
+const res = window.MikuSubscriptions.importChannels([
+  {{ mid: "101", name: "Resolved 101", group: "Vocaloid" }},
+  {{ mid: "103", name: "UID 103", group: "UpdatedGroup" }},
+  {{ mid: "200", name: "New 200", group: "" }},
+]);
+if (res.added !== 1 || res.updated !== 2 || res.total !== 3) {{
+  throw new Error("Unexpected importChannels counts: " + JSON.stringify(res));
+}}
+const loaded = window.MikuSubscriptions.load();
+if (loaded.map((c) => c.mid).join(",") !== "101,103,200") {{
+  throw new Error("Unexpected merged order: " + JSON.stringify(loaded));
+}}
+if (loaded[0].name !== "Resolved 101" || loaded[0].group !== "Vocaloid") {{
+  throw new Error("Expected channel 101 name and group to update: " + JSON.stringify(loaded[0]));
+}}
+if (loaded[1].name !== "Creator 103" || loaded[1].group !== "UpdatedGroup") {{
+  throw new Error("Expected channel 103 to keep non-placeholder name and update group: " + JSON.stringify(loaded[1]));
+}}
 """
         assert_node_script(self, test_script)
 
