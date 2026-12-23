@@ -174,10 +174,11 @@
     } catch {}
   }
 
-  function normalizeDanmakuKeywords(list) {
-    if (!Array.isArray(list)) return [];
+  function normalizeDanmakuKeywordLists(list) {
+    if (!Array.isArray(list)) return { keywords: [], keywordsLower: [] };
     const seen = new Set();
     const out = [];
+    const lowerOut = [];
     for (let i = 0; i < list.length; i++) {
       if (typeof list[i] !== "string") continue;
       const trimmed = list[i].trim();
@@ -186,8 +187,13 @@
       if (seen.has(lower)) continue;
       seen.add(lower);
       out.push(trimmed);
+      lowerOut.push(lower);
     }
-    return out;
+    return { keywords: out, keywordsLower: lowerOut };
+  }
+
+  function normalizeDanmakuKeywords(list) {
+    return normalizeDanmakuKeywordLists(list).keywords;
   }
 
   function normalizeDanmakuSettings(raw, legacySize) {
@@ -206,14 +212,15 @@
     const rawTypes = obj.types && typeof obj.types === "object" ? obj.types : {};
     const scrollEnabled =
       rawTypes.scrolling !== undefined ? rawTypes.scrolling !== false : rawTypes.scroll !== false;
-    const normalizedKeywords = normalizeDanmakuKeywords(
-      Array.isArray(obj.keywords)
-        ? obj.keywords
-        : Array.isArray(obj.blockedKeywords)
-          ? obj.blockedKeywords
-          : []
-    );
-    return {
+    const { keywords: normalizedKeywords, keywordsLower: normalizedKeywordsLower } =
+      normalizeDanmakuKeywordLists(
+        Array.isArray(obj.keywords)
+          ? obj.keywords
+          : Array.isArray(obj.blockedKeywords)
+            ? obj.blockedKeywords
+            : []
+      );
+    const normalized = {
       version: 1,
       enabled: obj.enabled !== false,
       opacity,
@@ -230,6 +237,12 @@
       keywords: normalizedKeywords,
       blockedKeywords: normalizedKeywords.slice(),
     };
+    Object.defineProperty(normalized, "keywordsLower", {
+      value: normalizedKeywordsLower,
+      enumerable: false,
+      configurable: true,
+    });
+    return normalized;
   }
 
   function loadDanmakuSettings() {
@@ -356,12 +369,23 @@
       const color = (style && (style.color || style.fillStyle)) || "#ffffff";
       if (!isWhiteDanmakuColor(color)) return false;
     }
-    const keywords = Array.isArray(cfg.keywords) ? cfg.keywords : [];
-    if (keywords.length > 0) {
-      const textLower = String(comment.text || "").toLowerCase();
-      for (let i = 0; i < keywords.length; i++) {
-        const kw = keywords[i];
-        if (kw && textLower.includes(kw.toLowerCase())) return false;
+    const keywordsLower = Array.isArray(cfg.keywordsLower) ? cfg.keywordsLower : null;
+    if (keywordsLower) {
+      if (keywordsLower.length > 0) {
+        const textLower = String(comment.text || "").toLowerCase();
+        for (let i = 0; i < keywordsLower.length; i++) {
+          const kw = keywordsLower[i];
+          if (kw && textLower.includes(kw)) return false;
+        }
+      }
+    } else {
+      const keywords = Array.isArray(cfg.keywords) ? cfg.keywords : [];
+      if (keywords.length > 0) {
+        const textLower = String(comment.text || "").toLowerCase();
+        for (let i = 0; i < keywords.length; i++) {
+          const kw = keywords[i];
+          if (kw && textLower.includes(kw.toLowerCase())) return false;
+        }
       }
     }
     return true;
@@ -391,10 +415,10 @@
 
   function scaleDanmakuComment(c, scale, isRunning) {
     const style = c?.style;
-    if (!style || typeof style !== "object") return;
+    if (!style || typeof style !== "object") return false;
     let baseline = danmakuFontBaselines.get(style);
     if (!baseline) {
-      if (scale === 1) return;
+      if (scale === 1) return false;
       const parsed = parseFloat(style.fontSize);
       baseline = {
         size: Number.isFinite(parsed) && parsed > 0 ? parsed : 25,
@@ -421,16 +445,11 @@
       if (c.style.fontSize) c.node.style.fontSize = c.style.fontSize;
     }
     if (isRunning) {
-      if (c.node) {
-        const nextW = c.node.offsetWidth;
-        const nextH = c.node.offsetHeight;
-        if (nextW > 0) c.width = nextW;
-        if (nextH > 0) c.height = nextH;
-      }
-    } else {
-      delete c.width;
-      delete c.height;
+      return Boolean(c.node);
     }
+    delete c.width;
+    delete c.height;
+    return false;
   }
 
   function applyDanmakuScaleToInstance(dm) {
@@ -439,11 +458,21 @@
     if (!target) return scale;
     const runningList = Array.isArray(target._?.runningList) ? target._.runningList : [];
     const runningSet = new Set(runningList);
+    const runningToMeasure = [];
     if (Array.isArray(target.comments)) {
       for (let i = 0; i < target.comments.length; i++) {
         const c = target.comments[i];
-        scaleDanmakuComment(c, scale, runningSet.has(c));
+        if (scaleDanmakuComment(c, scale, runningSet.has(c))) {
+          runningToMeasure.push(c);
+        }
       }
+    }
+    for (let i = 0; i < runningToMeasure.length; i++) {
+      const c = runningToMeasure[i];
+      const nextW = c.node.offsetWidth;
+      const nextH = c.node.offsetHeight;
+      if (nextW > 0) c.width = nextW;
+      if (nextH > 0) c.height = nextH;
     }
     if (!target._mikuEmitWrapped && typeof target.emit === "function") {
       const origEmit = target.emit;
@@ -473,6 +502,11 @@
 
     const shouldRefilter =
       !reason || reason === "filter" || reason === "reset" || reason === "storage";
+    const shouldScale =
+      reason !== "opacity" && reason !== "speed" && reason !== "area" && reason !== "enabled";
+    const shouldResize =
+      reason !== "mount" && reason !== "opacity" && reason !== "speed" && reason !== "enabled";
+
     if (shouldRefilter && Array.isArray(target.comments)) {
       if (!Array.isArray(target._mikuAllComments)) {
         target._mikuAllComments = target.comments.slice();
@@ -498,7 +532,7 @@
       }
     }
 
-    if (target._ && Array.isArray(target._.runningList)) {
+    if (shouldRefilter && target._ && Array.isArray(target._.runningList)) {
       for (let i = target._.runningList.length - 1; i >= 0; i--) {
         const c = target._.runningList[i];
         if (!shouldShowDanmakuComment(c, cfg)) {
@@ -510,8 +544,10 @@
       }
     }
 
-    applyDanmakuScaleToInstance(target);
-    if (typeof target.resize === "function") {
+    if (shouldScale) {
+      applyDanmakuScaleToInstance(target);
+    }
+    if (shouldResize && typeof target.resize === "function") {
       try {
         target.resize();
       } catch {}
@@ -2163,8 +2199,6 @@
         DANMAKU_SIZES.find((item) => item.key === DEFAULT_DANMAKU_SIZE_KEY) ||
         DANMAKU_SIZES[0];
       updateDanmakuSettings({ size: entry.key }, "size");
-      applyDanmakuScaleToInstance(window.dm);
-      syncDanmakuControls();
     }
 
     function buildDanmakuSettingsBody(idPrefix) {
@@ -4215,9 +4249,9 @@
         "storage",
         (e) => {
           if (e.key === DANMAKU_SETTINGS_STORAGE_KEY || e.key === DANMAKU_PREFS_STORAGE_KEY) {
-            loadDanmakuSettings();
+            const nextCfg = loadDanmakuSettings();
             syncDanmakuControls();
-            if (window.dm) applyDanmakuPreferencesToInstance(window.dm);
+            if (window.dm) applyDanmakuPreferencesToInstance(window.dm, nextCfg, "storage");
             notifyDanmakuListeners("storage");
           }
         },
@@ -5307,8 +5341,8 @@
     shouldShowDanmaku(comment) {
       return shouldShowDanmakuComment(comment, getDanmakuSettings());
     },
-    applyDanmakuPreferences(dm) {
-      return applyDanmakuPreferencesToInstance(dm);
+    applyDanmakuPreferences(dm, settings, reason) {
+      return applyDanmakuPreferencesToInstance(dm, settings, reason);
     },
     onDanmakuSettingsChange(fn) {
       if (typeof fn !== "function") return () => {};
