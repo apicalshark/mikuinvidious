@@ -22,17 +22,12 @@ from miku.dash.common import (
     _parse_content_range_full,
 )
 from miku.dash.fetch import _normalize_track_urls
+from miku.dash.tracks import _coerce_nonneg_int, select_playback_audio_tracks, sort_video_codec_groups
 from miku.services.network import Network
 
 TrackKey = tuple[str, int, str, int, int]
 RangeKey = tuple[TrackKey, int, int]
 
-_WARMUP_VIDEO_CODEC_PRIORITIES: dict[str, dict[int, int]] = {
-    "auto": {13: 0, 12: 1, 7: 2},
-    "av1": {13: 0, 12: 1, 7: 2},
-    "hevc": {12: 0, 7: 1, 13: 2},
-    "avc": {7: 0, 12: 1, 13: 2},
-}
 _WARMUP_MAX_VIDEO_QN = 80
 _WARMUP_SIDX_TABLE_MAX = 256
 _WARMUP_WAIT_TIMEOUT = 1.5
@@ -51,16 +46,6 @@ def _get_warmup_semaphore() -> asyncio.Semaphore:
     sem = asyncio.Semaphore(limit)
     _loop_semaphores[loop] = (limit, sem)
     return sem
-
-
-def _coerce_nonneg_int(val) -> int | None:
-    if val is None or isinstance(val, bool):
-        return None
-    try:
-        num = int(val)
-    except TypeError, ValueError:
-        return None
-    return num if num >= 0 else None
 
 
 def _parse_index_range(track: dict) -> tuple[int, int] | None:
@@ -180,23 +165,12 @@ def select_warmup_tracks(
             bw = _coerce_nonneg_int(track.get("bandwidth", 0)) or 0
             codec_groups.setdefault(cid, []).append((qn, cid, bw, track))
 
-        priority = _WARMUP_VIDEO_CODEC_PRIORITIES.get(
-            (preferred_codec or "auto").lower(),
-            _WARMUP_VIDEO_CODEC_PRIORITIES["auto"],
-        )
-        for _cid, tracks in sorted(
-            codec_groups.items(),
-            key=lambda pair: (priority.get(pair[0], 99), pair[0]),
-        ):
+        for _cid, tracks in sort_video_codec_groups(codec_groups, preferred_codec):
             best = max(tracks, key=lambda t: (t[0], t[2]))
             selected.append(("video", best[0], best[1], best[3]))
             break
 
-    audios = _normalize_track_urls(dash.get("audio", []))
-    if not audios:
-        audios = _normalize_track_urls((dash.get("dolby") or {}).get("audio", []))
-    if not audios:
-        audios = _normalize_track_urls((dash.get("flac") or {}).get("audio", []))
+    audios = select_playback_audio_tracks(dash)
 
     audio_candidates: list[tuple[int, int, int, dict]] = []
     for track in audios:

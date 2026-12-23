@@ -6,7 +6,7 @@ MikuInvidious employs Dynamic Adaptive Streaming over HTTP (ISO/IEC 23009-1 DASH
 
 ## 1. Architectural Overview
 
-The DASH engine is divided into eight modular components located in `python/miku/dash/`:
+The DASH engine is divided into nine modular components located in `python/miku/dash/`:
 
 ```
                [ Client Browser (dash.js v5) ]
@@ -21,7 +21,14 @@ The DASH engine is divided into eight modular components located in `python/miku
     |                 |   (RAM LRU)     | Socket Keep-Alive Pool|
     +-----------------+                 +-----------------------+
             |                               |               |
-            v                               v               v
+            v                               |               |
+    +-----------------+                     |               |
+    |    tracks.py    |                     |               |
+    | Playback Codec  |                     |               |
+    | & Audio Helpers |                     |               |
+    +-----------------+                     |               |
+            |                               v               v
+            v                               |               |
     +-----------------+       +-----------------+   +-------------------+
     |    fetch.py     |       |    common.py    |   |     probe.py      |
     | Playurl Fetch & |       | Pool-Aware CDN  |   | Self-Calibrating  |

@@ -87,10 +87,8 @@ class TestWbiSigner(unittest.TestCase):
         self.assertEqual(_WBI_FALLBACK_TTL, 300.0)
 
     def test_oe_permutation_table_valid(self):
-        from miku.api.client import OE as client_oe
         from miku.api.wbi import OE as wbi_oe
 
-        self.assertIs(client_oe, wbi_oe)
         self.assertEqual(len(wbi_oe), 64)
         self.assertEqual(set(wbi_oe), set(range(64)))
 

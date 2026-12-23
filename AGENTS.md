@@ -130,13 +130,14 @@ docker run --rm -w /repo -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sh
 - `python/miku/dash/`: DASH streaming & download engine:
   - `common.py`: Constants, pool-diverse CDN presets (never synthesizing `akamaized.net`), mirror health & range-shy caches.
   - `fetch.py`: Playurl retrieval, Redis caching, signature freshness.
+  - `tracks.py`: Shared playback track helpers (non-negative int coercion, video codec priority sorting, three-step audio fallback) for `mpd.py` and `warmup.py`.
   - `mpd.py`: Dynamic ISO/IEC 23009-1 MPD manifest generation.
   - `probe.py`: Self-calibrating background pool prober when `cdn_region = "auto"`.
   - `stream.py`: HTTP Range track proxying (`Network.get_media_proxy()`), hedged opens, overlap-verified multi-mirror failover, watchdog.
   - `warmup.py`: Bounded in-memory `init+sidx` & first-segment startup pre-warming cache and opportunistic next-segment prefetch.
   - `download_track.py`: Segmented downloading, adaptive pacing, ffmpeg muxing.
   - `download_job.py`: Background job registry, queue concurrency, REST API.
-- `python/miku/media/`: Progressive media & HLS backup proxy (`proxy.py`), live FLV raw-socket buffering & `gotcha` failover (`live_manager.py`, `stream.py`), danmaku (`danmaku.py`), image cache (`image_cache.py`), transformers (`transformers.py`), and resolvers (`b23_resolver.py`, `nyaa.py`, `extra.py`, `res.py`, `refresher.py`).
+- `python/miku/media/`: Stateless CDN host classification & bilivideo mirror synthesis (`cdn.py`), progressive media & HLS backup proxy (`proxy.py`), live FLV raw-socket buffering & `gotcha` failover (`live_manager.py`, `stream.py`), danmaku (`danmaku.py`), image cache (`image_cache.py`), transformers (`transformers.py`), and resolvers (`b23_resolver.py`, `nyaa.py`, `extra.py`, `res.py`, `refresher.py`).
 - `python/miku/api/`: Local async Bilibili API wrapper (`client.py`, `cooldown.py`, `wbi.py`, `bvid.py`, `video.py`, `user.py`, `live.py`, `bangumi.py`, etc.).
 - `python/miku/ui/`: Safe error catalog (`errors.py`), Jinja2 filters (`filters.py`), i18n (`i18n.py`, `i18n_strings.py`), theme renderer (`renderer.py`), and HTML sanitizer (`sanitizer.py`).
 

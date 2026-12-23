@@ -417,15 +417,7 @@ def get_translator(locale: str) -> LocaleTranslator:
 
 def gettext_msg(locale: str, msgid: str) -> str:
     """Translate a msgid for the given locale (falls back to msgid)."""
-    if not msgid:
-        return ""
-    catalog = get_json_catalog(locale)
-    val = catalog.get(msgid)
-    if isinstance(val, list):
-        return val[0] or msgid
-    if isinstance(val, str):
-        return val or msgid
-    return msgid
+    return get_translator(locale).gettext(msgid)
 
 
 def ngettext_msg(locale: str, singular: str, plural: str, n: int) -> str:
@@ -437,27 +429,7 @@ def ngettext_msg(locale: str, singular: str, plural: str, n: int) -> str:
     exactly. Locales without plural data keep the legacy behaviour (CJK-style
     locales use the single translated form for every n, others pick by n).
     """
-    canonical, catalog = _resolve_catalog(locale)
-    val = catalog.get(singular)
-    if isinstance(val, list) and val:
-        order = catalog.get("__plural", {}).get("order", ["one", "other"])
-        tag = _plural_tag(canonical, n)
-        idx = order.index(tag) if tag in order else (0 if n == 1 else len(val) - 1)
-        idx = max(0, min(idx, len(val) - 1))
-        return val[idx] or val[0] or (singular if n == 1 else plural)
-    if canonical.split("-")[0].lower() in _CJK_BASES:
-        single = catalog.get(singular)
-        if isinstance(single, str) and single and single != singular:
-            return single
-        multi = catalog.get(plural)
-        if isinstance(multi, str) and multi and multi != plural:
-            return multi
-        return singular if n == 1 else plural
-    if n == 1:
-        single = catalog.get(singular)
-        return single if isinstance(single, str) and single else singular
-    multi = catalog.get(plural)
-    return multi if isinstance(multi, str) and multi else plural
+    return get_translator(locale).ngettext(singular, plural, n)
 
 
 def get_json_catalog(locale: str) -> dict:

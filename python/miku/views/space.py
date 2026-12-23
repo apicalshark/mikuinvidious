@@ -826,9 +826,7 @@ async def _scrape_article_outcome(
     attempts_made = 0
     max_attempts = 5
     client = await Network.get_async_client()
-    opus_lookup_done = False
     if not is_opus and not resolved_opus_id:
-        opus_lookup_done = True
         dyn_id = await _resolve_cv_opus_id(client, cvid, scrape_headers["Cookie"])
         if dyn_id:
             if cache_ttl > 0:
@@ -878,32 +876,6 @@ async def _scrape_article_outcome(
             print(
                 f"[Article] Attempt {attempts_made}/{max_attempts} for {cid} ({url}) stripped or unparseable content (length={len(body)})"
             )
-            if not is_opus and not opus_lookup_done and "article-web-app" in body:
-                opus_lookup_done = True
-                dyn_id = await _resolve_cv_opus_id(client, cvid, scrape_headers["Cookie"])
-                if dyn_id:
-                    if cache_ttl > 0:
-                        await cache_set(opus_map_key, {"opus_id": dyn_id}, cache_ttl)
-                    if want_format is None:
-                        return {"redirect_opus_id": dyn_id}
-                    resolved_opus_id = dyn_id
-                    url = f"https://www.bilibili.com/opus/{dyn_id}"
-                    opus_req = await client.send(
-                        client.build_request("GET", url, headers=scrape_headers),
-                        follow_redirects=True,
-                    )
-                    opus_status, opus_body = opus_req.status_code, opus_req.text
-                    await opus_req.aclose()
-                    last_status = opus_status
-                    if opus_status == 200:
-                        try:
-                            opus_parsed = article_to_html(opus_body)
-                        except Exception as e:
-                            opus_parsed = "<p>Failed to parse article content.</p>"
-                            last_error = f"Parse exception: {e}"
-                        if want_format is not None or "Failed to parse article content" not in opus_parsed:
-                            text, content = opus_body, opus_parsed
-                            break
         except Exception as e:
             last_error = f"{type(e).__name__}: {e}"
             print(f"[Article] Attempt {attempts_made}/{max_attempts} for {cid} ({url}) network error: {e}")
@@ -998,7 +970,7 @@ async def _scrape_article_outcome(
 
         traceback.print_exc()
         print(f"[Article] Error processing {cid}: {e}")
-        return {"error_status": 404, "parse_error": True}
+        return {"error_status": 404}
 
 
 @app.route("/opus/<cid>/", endpoint="opus_view_slash")
@@ -1122,12 +1094,6 @@ async def read_view(cid):
         return response
     if "error_status" in outcome:
         err_status = outcome["error_status"]
-        if outcome.get("parse_error"):
-            return await render_error_page(
-                "article_unavailable",
-                http_status=404,
-                render_fn=render_template_with_theme,
-            )
         return await render_error_page(
             "article_unavailable" if err_status == 404 else "article_load_failed",
             http_status=err_status,

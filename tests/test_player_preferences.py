@@ -335,9 +335,14 @@ const fs = require("fs");
 const vm = require("vm");
 
 const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const overlayStart = src.indexOf("function _dataAttrToDatasetKey(");
+const recoveryEnd = src.indexOf("\\nclass LiveStreamManager {{", overlayStart);
 const start = src.indexOf("class DashPlayerManager {{");
 const end = src.indexOf("\\nclass ", start + 1);
-const classSrc = end > start ? src.slice(start, end) : src.slice(start);
+const classSrc =
+  src.slice(overlayStart, recoveryEnd) +
+  "\\n" +
+  (end > start ? src.slice(start, end) : src.slice(start));
 
 const store = new Map();
 const localStorageMock = {{

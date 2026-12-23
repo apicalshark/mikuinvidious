@@ -4,9 +4,9 @@
 import unittest
 from pathlib import Path
 
-from jinja2 import Environment, FileSystemLoader
 from miku.media.transformers import extract_ugc_season
 from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+from template_test_helpers import create_template_env
 
 ROOT = Path(__file__).resolve().parent.parent
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
@@ -16,18 +16,13 @@ PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 
 class TestPlayerControlsTemplates(unittest.TestCase):
     def setUp(self):
-        self.env = Environment(loader=FileSystemLoader(str(ROOT / "templates")), autoescape=True)
-        self.env.globals["_"] = lambda s: s
-        self.env.filters["pic"] = lambda s: s
-        self.env.filters["date"] = lambda s: str(s)
-        self.env.filters["intsep"] = lambda s: str(s)
-        self.env.filters["format_desc"] = lambda s: s
-        self.env.filters["reply_content"] = lambda s: s
-        self.env.filters["reply_pictures"] = lambda s: []
-        self.env.filters["ugc_season"] = extract_ugc_season
-        self.env.filters["secdur"] = lambda s: str(s)
-        self.env.filters["danmaku_url"] = lambda s: f"/res/danmaku/s/test/{s}"
-        self.env.filters["subtitle_url"] = lambda s: f"/res/subtitle/s/test/{s}"
+        self.env = create_template_env(
+            autoescape=True,
+            filters={
+                "date": lambda s: str(s),
+                "ugc_season": extract_ugc_season,
+            },
+        )
 
     def _base_ctx(self, **overrides):
         ctx = {

@@ -5,8 +5,8 @@ import re
 import unittest
 from pathlib import Path
 
-from jinja2 import Environment, FileSystemLoader
 from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+from template_test_helpers import create_template_env
 
 ROOT = Path(__file__).resolve().parent.parent
 MODERN_TEMPLATES = ROOT / "templates" / "themes" / "modern"
@@ -17,25 +17,14 @@ DOWNLOAD_JS = MODERN_JS / "download.js"
 
 class M3DropdownTemplateTests(unittest.TestCase):
     def setUp(self):
-        self.env = Environment(loader=FileSystemLoader(str(ROOT / "templates")))
-        self.env.globals["_"] = lambda s: s
-        self.env.globals["locale"] = "en"
-        self.env.globals["csrf_token"] = "tok"
-        self.env.globals["csp_nonce"] = "nonce"
-        self.env.globals["asset_version"] = "1"
-        self.env.globals["i18n_catalog"] = {}
-        self.env.globals["default_accent"] = "#a85383"
-        self.env.globals["user_accent"] = ""
-        self.env.globals["app_version"] = "test"
-        self.env.globals["privacy_enabled"] = False
-        self.env.globals["commit_url"] = ""
-        self.env.globals["git_commit"] = ""
-        self.env.globals["supported_locales"] = [("en", "English")]
-        self.env.filters["pic"] = lambda s: s
-        self.env.filters["date"] = lambda s: s
-        self.env.filters["intsep"] = lambda s: str(s)
-        self.env.filters["danmaku_url"] = lambda s: f"/res/danmaku/{s}"
-        self.env.filters["subtitle_url"] = lambda s: f"/res/subtitle/{s}"
+        self.env = create_template_env(
+            include_base_globals=True,
+            globals={"csrf_token": "tok", "csp_nonce": "nonce"},
+            filters={
+                "danmaku_url": lambda s: f"/res/danmaku/{s}",
+                "subtitle_url": lambda s: f"/res/subtitle/{s}",
+            },
+        )
 
     def test_no_native_select_elements_in_modern_theme(self):
         for path in sorted(MODERN_TEMPLATES.rglob("*.html")):

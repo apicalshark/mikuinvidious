@@ -104,16 +104,15 @@ class MobilePlayerControlsTests(unittest.TestCase):
         self.assertIn("h-7 rounded-full", js_src)
 
     def test_mobile_control_bar_responsive_classes_prevent_overlap(self):
-        import jinja2
+        from template_test_helpers import create_template_env
 
-        env = jinja2.Environment(
-            loader=jinja2.FileSystemLoader(str(ROOT / "templates")),
+        env = create_template_env(
             autoescape=True,
+            filters={
+                "subtitle_url": lambda s: f"/sub/{s}",
+                "danmaku_url": lambda s: f"/dm/{s}",
+            },
         )
-        env.globals["_"] = lambda s: s
-        env.filters["subtitle_url"] = lambda s: f"/sub/{s}"
-        env.filters["danmaku_url"] = lambda s: f"/dm/{s}"
-        env.filters["pic"] = lambda s: s
         tpl = env.from_string(
             "{% from 'macros.html' import video_player %}"
             "{{ video_player('BV1test', {}, 0, [], is_live=is_live, is_audio=is_audio, prev_url=prev_url, next_url=next_url, subtitles=subtitles) }}"
@@ -1259,16 +1258,15 @@ win.MikuPlayerUI.destroy();
         assert_node_script(self, script)
 
     def test_mobile_sheet_codec_audio_10_speeds_and_listen_mode_markup(self):
-        import jinja2
+        from template_test_helpers import create_template_env
 
-        env = jinja2.Environment(
-            loader=jinja2.FileSystemLoader(str(ROOT / "templates")),
+        env = create_template_env(
             autoescape=True,
+            filters={
+                "subtitle_url": lambda s: f"/sub/{s}",
+                "danmaku_url": lambda s: f"/dm/{s}",
+            },
         )
-        env.globals["_"] = lambda s: s
-        env.filters["subtitle_url"] = lambda s: f"/sub/{s}"
-        env.filters["danmaku_url"] = lambda s: f"/dm/{s}"
-        env.filters["pic"] = lambda s: s
         tpl = env.from_string(
             "{% from 'macros.html' import video_player %}"
             "{{ video_player('BV1test', {}, 0, [], is_live=is_live, is_audio=is_audio, subtitles=subtitles) }}"

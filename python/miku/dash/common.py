@@ -5,7 +5,7 @@ import inspect
 import re
 import time
 import zlib
-from urllib.parse import parse_qs, quote, urlparse, urlunparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from quart import Blueprint
 
@@ -17,6 +17,13 @@ from miku.core.dns_cache import (
     is_allowed_url_host,
     is_safe_public_url,
     resolve_safe_public_ips,
+)
+from miku.media.cdn import (
+    is_akamai_cdn_url,
+    is_dead_bilivideo_host,
+    is_mcdn_url,
+    is_rewritable_bilivideo_host,
+    synthesize_bilivideo_mirrors,
 )
 from miku.media.stream import CdnConnectError, CdnProtocolError, CdnTimeoutError
 from miku.services.credential import apply_cdn_cred_headers
@@ -134,33 +141,9 @@ _ALLOWED_DASH_DOMAINS = [
 ]
 
 
-_MCDN_HOST_SUFFIXES = (
-    ".mcdn.bilivideo.cn",
-    ".mcdn.bilivideo.com",
-    ".mountaintoys.cn",
-    ".szbdyd.com",
-)
-_MCDN_HOSTS = frozenset(h.lstrip(".") for h in _MCDN_HOST_SUFFIXES)
-
-
 def _is_mcdn_url(url: str) -> bool:
-    """Detect Bilibili M-CDN / PCDN edge nodes and PCDN-only resource paths.
-
-    Typically ``*.mcdn.bilivideo.cn``, ``*.edge.mountaintoys.cn``,
-    ``*.szbdyd.com``, or ``/v1/resource`` PCDN paths. They are built for the
-    web player: flaky HEAD, non-browser 403s, short-lived signatures, and
-    ``/v1/resource`` rejects host-rewriting to regular ``upos`` mirrors.
-    """
-    try:
-        parsed = urlparse(url)
-    except ValueError:
-        return False
-    host = (parsed.hostname or "").lower()
-    if host in _MCDN_HOSTS or host.endswith(_MCDN_HOST_SUFFIXES):
-        return True
-    if "mcdn" in parse_qs(parsed.query).get("os", []):
-        return True
-    return "/v1/resource" in parsed.path
+    """Detect Bilibili M-CDN / PCDN edge nodes and PCDN-only resource paths."""
+    return is_mcdn_url(url)
 
 
 # Probed Bilibili DASH playback CDNs (2026-11-15, Range 0-262143 on signed .m4s):
@@ -328,13 +311,6 @@ _DASH_CDN_REGION_ALIASES: dict[str, str] = {
     "cn": "mainland",
     "off": "none",
 }
-
-_DEAD_DASH_CDN_SET = frozenset(
-    {
-        "upos-sz-mirrorhwov.bilivideo.com",
-        "upos-hz-mirroraliov.bilivideo.com",
-    }
-)
 
 # Host-locked stream memory: some playurl signatures (e.g. os=cosovbv) reject
 # host-rewriting with 403. Lock a signature only when the original playurl URL
@@ -505,12 +481,7 @@ def _get_dash_cdn_tiers() -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 
 def _is_rewritable_bilivideo_host(host: str | None) -> bool:
-    h = (host or "").strip().lower()
-    if not h or h in _DEAD_DASH_CDN_SET:
-        return False
-    if h in _MCDN_HOSTS or h.endswith(_MCDN_HOST_SUFFIXES):
-        return False
-    return h.endswith((".bilivideo.com", ".bilivideo.cn"))
+    return is_rewritable_bilivideo_host(host)
 
 
 def _is_tier2_dash_url(url: str) -> bool:
@@ -519,29 +490,18 @@ def _is_tier2_dash_url(url: str) -> bool:
 
 
 def _is_dead_dash_url(url: str) -> bool:
-    return (urlparse(url).hostname or "").lower() in _DEAD_DASH_CDN_SET
+    return is_dead_bilivideo_host(urlparse(url).hostname)
 
 
 def _synthesize_dash_mirrors(url: str) -> tuple[list[str], list[str]]:
     """Generate Tier 1 and Tier 2 mirror URLs from a rewritable bilivideo URL."""
-    if not url or _is_mcdn_url(url) or _is_host_locked_url(url):
-        return [], []
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    if not _is_rewritable_bilivideo_host(host):
+    if not url or _is_host_locked_url(url):
         return [], []
     tier1_hosts, tier2_hosts = _get_dash_cdn_tiers()
-    tier1 = [
-        urlunparse(parsed._replace(netloc=cdn))
-        for cdn in tier1_hosts
-        if cdn != host and _is_rewritable_bilivideo_host(cdn)
-    ]
-    tier2 = [
-        urlunparse(parsed._replace(netloc=cdn))
-        for cdn in tier2_hosts
-        if cdn != host and _is_rewritable_bilivideo_host(cdn)
-    ]
-    return tier1, tier2
+    return (
+        synthesize_bilivideo_mirrors(url, tier1_hosts),
+        synthesize_bilivideo_mirrors(url, tier2_hosts),
+    )
 
 
 def _shard_dash_urls(urls: list[str], seed_url: str) -> list[str]:
@@ -570,13 +530,7 @@ def _is_direct_cdn_url(url: str) -> bool:
 
 def _is_akamai_cdn_url(url: str) -> bool:
     """Detect upstream Akamai CDN URLs (e.g. *.akamaized.net)."""
-    if not url or _is_mcdn_url(url):
-        return False
-    try:
-        h = (urlparse(url).hostname or "").lower()
-    except ValueError:
-        return False
-    return h.endswith(".akamaized.net")
+    return is_akamai_cdn_url(url)
 
 
 def _is_tier1_direct_dash_url(url: str, *, region: str | None = None) -> bool:

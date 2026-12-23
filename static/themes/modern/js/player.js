@@ -203,6 +203,126 @@ function collectPlayerDiagnostics(video) {
   };
 }
 
+function _dataAttrToDatasetKey(attr) {
+  return attr.replace(/^data-/, "").replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+}
+
+function mountRetryOverlay({
+  container,
+  overlayAttr,
+  zIndexClass = "z-40",
+  bgClass = "bg-black/80",
+  message,
+  onRetry,
+  fallbackUrl = null,
+  replaceExisting = false,
+}) {
+  if (
+    !container ||
+    typeof document === "undefined" ||
+    typeof document.createElement !== "function"
+  ) {
+    return null;
+  }
+
+  const existing =
+    typeof container.querySelector === "function"
+      ? container.querySelector(`[${overlayAttr}]`)
+      : null;
+  if (existing) {
+    if (!replaceExisting) {
+      return null;
+    }
+    existing.remove();
+  }
+
+  const overlay = document.createElement("div");
+  overlay.setAttribute(overlayAttr, "1");
+  if (overlay.dataset) {
+    overlay.dataset[_dataAttrToDatasetKey(overlayAttr)] = "1";
+  }
+  overlay.setAttribute("role", "alert");
+  overlay.setAttribute("aria-live", "off");
+  overlay.className = `absolute inset-0 ${zIndexClass} flex flex-col items-center justify-center gap-3 ${bgClass} px-6 text-center`;
+
+  const stopProp = (e) => {
+    if (e && typeof e.stopPropagation === "function") {
+      e.stopPropagation();
+    }
+  };
+  overlay.addEventListener("click", stopProp);
+  overlay.addEventListener("pointerdown", stopProp);
+
+  const iconWrap = document.createElement("div");
+  iconWrap.className =
+    "w-12 h-12 rounded-full bg-red-900/30 text-red-400 flex items-center justify-center";
+  const warnIcon = document.createElement("i");
+  warnIcon.className = "icon ion-ios-warning text-2xl";
+  warnIcon.setAttribute("aria-hidden", "true");
+  iconWrap.append(warnIcon);
+
+  const msg = document.createElement("p");
+  msg.className = "text-sm font-medium text-white/90 max-w-sm";
+  msg.textContent = message;
+
+  const actions = document.createElement("div");
+  actions.className = "flex flex-wrap items-center justify-center gap-3";
+
+  const retryBtn = document.createElement("button");
+  retryBtn.type = "button";
+  retryBtn.setAttribute("data-recovery-retry", "1");
+  if (retryBtn.dataset) {
+    retryBtn.dataset.recoveryRetry = "1";
+  }
+  retryBtn.className = "md3-button md3-button-filled";
+  const retryIcon = document.createElement("i");
+  retryIcon.className = "icon ion-md-refresh";
+  retryIcon.setAttribute("aria-hidden", "true");
+  const retryLabel = document.createElement("span");
+  retryLabel.textContent = typeof I18n !== "undefined" ? I18n.t("Retry") : "Retry";
+  retryBtn.append(retryIcon, retryLabel);
+  retryBtn.addEventListener("click", (e) => {
+    stopProp(e);
+    if (typeof onRetry === "function") {
+      onRetry(overlay);
+    }
+  });
+  actions.append(retryBtn);
+
+  if (fallbackUrl) {
+    const originLink = document.createElement("a");
+    originLink.setAttribute("data-recovery-bilibili-link", "1");
+    if (originLink.dataset) {
+      originLink.dataset.recoveryBilibiliLink = "1";
+    }
+    originLink.href = fallbackUrl;
+    originLink.target = "_blank";
+    originLink.rel = "noopener noreferrer";
+    originLink.className = "md3-button md3-button-tonal";
+    const originIcon = document.createElement("i");
+    originIcon.className = "icon ion-md-open";
+    originIcon.setAttribute("aria-hidden", "true");
+    const originLabel = document.createElement("span");
+    originLabel.textContent =
+      typeof I18n !== "undefined" ? I18n.t("Watch on Bilibili") : "Watch on Bilibili";
+    originLink.append(originIcon, originLabel);
+    actions.append(originLink);
+  }
+
+  overlay.append(iconWrap, msg, actions);
+  container.appendChild(overlay);
+
+  if (
+    typeof window !== "undefined" &&
+    window.helpers &&
+    typeof window.helpers.announce === "function"
+  ) {
+    window.helpers.announce(message, "assertive");
+  }
+
+  return overlay;
+}
+
 class StreamRecoveryController {
   constructor(options = {}) {
     this.video = options.video || null;
@@ -211,6 +331,12 @@ class StreamRecoveryController {
     this.baseDelayMs = Number(options.baseDelayMs) > 0 ? Number(options.baseDelayMs) : 1500;
     this.maxDelayMs = Number(options.maxDelayMs) > 0 ? Number(options.maxDelayMs) : 10000;
     this.jitterMs = Number(options.jitterMs) >= 0 ? Number(options.jitterMs) : 300;
+    this.overlayAttr =
+      typeof options.overlayAttr === "string" && options.overlayAttr
+        ? options.overlayAttr
+        : "data-stream-recovery-overlay";
+    this.getFallbackUrl =
+      typeof options.getFallbackUrl === "function" ? options.getFallbackUrl : null;
     this.onBeforeWait = typeof options.onBeforeWait === "function" ? options.onBeforeWait : null;
     this.onRetry = typeof options.onRetry === "function" ? options.onRetry : null;
     this.onManualRetry = typeof options.onManualRetry === "function" ? options.onManualRetry : null;
@@ -326,7 +452,14 @@ class StreamRecoveryController {
     if (this._overlayEl) {
       this._overlayEl.remove();
       this._overlayEl = null;
+      return;
     }
+    const container = this._getContainer();
+    const existing =
+      container && typeof container.querySelector === "function"
+        ? container.querySelector(`[${this.overlayAttr}]`)
+        : null;
+    if (existing) existing.remove();
   }
 
   _showPill(attempt) {
@@ -425,87 +558,31 @@ class StreamRecoveryController {
     this._hidePill();
     this._hideAutoplayOverlay();
 
-    const container = this._getContainer();
-    if (
-      container &&
-      typeof document !== "undefined" &&
-      typeof document.createElement === "function"
-    ) {
-      if (!this._overlayEl) {
-        const existing =
-          typeof container.querySelector === "function"
-            ? container.querySelector("[data-stream-recovery-overlay]")
-            : null;
-        if (existing) existing.remove();
-
-        const overlay = document.createElement("div");
-        overlay.dataset.streamRecoveryOverlay = "1";
-        overlay.setAttribute("role", "alert");
-        overlay.setAttribute("aria-live", "off");
-        overlay.className =
-          "absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center";
-
-        const stopProp = (e) => {
-          e.stopPropagation();
-        };
-        overlay.addEventListener("click", stopProp);
-        overlay.addEventListener("pointerdown", stopProp);
-
-        const iconWrap = document.createElement("div");
-        iconWrap.className =
-          "w-12 h-12 rounded-full bg-red-900/30 text-red-400 flex items-center justify-center";
-        const warnIcon = document.createElement("i");
-        warnIcon.className = "icon ion-ios-warning text-2xl";
-        warnIcon.setAttribute("aria-hidden", "true");
-        iconWrap.appendChild(warnIcon);
-
-        const msg = document.createElement("p");
-        msg.className = "text-sm font-medium text-white/90 max-w-sm";
-        msg.textContent = failMessage;
-
-        const actions = document.createElement("div");
-        actions.className = "flex flex-wrap items-center justify-center gap-3";
-
-        const retryBtn = document.createElement("button");
-        retryBtn.type = "button";
-        retryBtn.dataset.recoveryRetry = "1";
-        retryBtn.className = "md3-button md3-button-filled";
-        const retryIcon = document.createElement("i");
-        retryIcon.className = "icon ion-md-refresh";
-        retryIcon.setAttribute("aria-hidden", "true");
-        const retryLabel = document.createElement("span");
-        retryLabel.textContent = typeof I18n !== "undefined" ? I18n.t("Retry") : "Retry";
-        retryBtn.append(retryIcon, retryLabel);
-        retryBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          this.manualRetry();
-        });
-        actions.appendChild(retryBtn);
-
-        if (this.isLive && typeof window !== "undefined" && window.current_vid) {
-          const originLink = document.createElement("a");
-          originLink.dataset.recoveryBilibiliLink = "1";
-          originLink.href = `https://live.bilibili.com/${encodeURIComponent(window.current_vid)}`;
-          originLink.target = "_blank";
-          originLink.rel = "noopener noreferrer";
-          originLink.className = "md3-button md3-button-tonal";
-          const originIcon = document.createElement("i");
-          originIcon.className = "icon ion-md-open";
-          originIcon.setAttribute("aria-hidden", "true");
-          const originLabel = document.createElement("span");
-          originLabel.textContent =
-            typeof I18n !== "undefined" ? I18n.t("Watch on Bilibili") : "Watch on Bilibili";
-          originLink.append(originIcon, originLabel);
-          actions.appendChild(originLink);
-        }
-
-        overlay.append(iconWrap, msg, actions);
-        container.appendChild(overlay);
-        this._overlayEl = overlay;
-      }
+    let fallbackUrl = null;
+    if (this.getFallbackUrl) {
+      fallbackUrl = this.getFallbackUrl();
+    } else if (this.isLive && typeof window !== "undefined" && window.current_vid) {
+      fallbackUrl = `https://live.bilibili.com/${encodeURIComponent(window.current_vid)}`;
     }
 
-    this._announce(failMessage, "assertive");
+    if (!this._overlayEl) {
+      this._overlayEl = mountRetryOverlay({
+        container: this._getContainer(),
+        overlayAttr: this.overlayAttr,
+        zIndexClass: "z-40",
+        bgClass: "bg-black/80",
+        message: failMessage,
+        onRetry: () => {
+          this.manualRetry();
+        },
+        fallbackUrl,
+        replaceExisting: true,
+      });
+    }
+
+    if (!this._overlayEl) {
+      this._announce(failMessage, "assertive");
+    }
   }
 
   _executeAttempt() {
@@ -1189,7 +1266,6 @@ class DashPlayerManager {
     this._initialSeekApplied = false;
     this.player = null;
     this.isReconnecting = false;
-    this.reconnectTimer = null;
     this.destroyed = false;
     this.reconnectCount = 0;
     this._errorHandler = null;
@@ -1214,6 +1290,65 @@ class DashPlayerManager {
     this._onVideoSeeking = null;
     this._onVideoTimeUpdate = null;
     this._onVideoEnded = null;
+    this._resumeTargetTime = 0;
+    this._onLoadedMetadata = null;
+
+    this.recovery = new StreamRecoveryController({
+      video: this.video,
+      isLive: false,
+      maxAttempts: 5,
+      maxDelayMs: 5000,
+      overlayAttr: "data-dash-retry-overlay",
+      shouldRetry: () => !this.destroyed,
+      getMinResumeTime: () => this._resumeTargetTime,
+      getFallbackUrl: () => {
+        if (typeof window !== "undefined" && window.current_vid && !window.is_live) {
+          const originPath = window.is_progressive_audio ? "audio" : "video";
+          return `https://www.bilibili.com/${originPath}/${encodeURIComponent(window.current_vid)}`;
+        }
+        return null;
+      },
+      onBeforeWait: () => {
+        this.destroy(false);
+      },
+      onRetry: (attempt) => {
+        this.isReconnecting = true;
+        this.reconnectCount += 1;
+        this.destroyed = false;
+        const resumeTime = this._resumeTargetTime || 0;
+        console.log(
+          "[DashManager] Connection lost, recovering at:",
+          resumeTime.toFixed(2),
+          `(attempt ${attempt}/${this.recovery.maxAttempts})`
+        );
+        this.init();
+        this._clearLoadedListener();
+        if (this.video && typeof this.video.addEventListener === "function") {
+          this._onLoadedMetadata = () => {
+            if (resumeTime > 0) {
+              this.video.currentTime = resumeTime;
+            }
+            this.video.play().catch(() => {});
+            this._clearLoadedListener();
+          };
+          this.video.addEventListener("loadedmetadata", this._onLoadedMetadata);
+        }
+        this.isReconnecting = false;
+      },
+      onManualRetry: () => {
+        this._decodeErrorCount = 0;
+        this.isReconnecting = false;
+        this.reconnect();
+      },
+      onRecovered: () => {
+        this._decodeErrorCount = 0;
+        this._resumeTargetTime = 0;
+      },
+      onExhausted: () => {
+        console.warn("[DashManager] Max reconnect attempts reached");
+        this.isReconnecting = false;
+      },
+    });
   }
 
   init() {
@@ -1368,7 +1503,8 @@ class DashPlayerManager {
           console.warn("[DashManager] Decode error circuit breaker tripped; stopping recovery");
           this.isReconnecting = false;
           this.destroy(false);
-          this._showRetryOverlay();
+          this.recovery.video = this.video;
+          this.recovery.failImmediately();
           return;
         }
         if (this._resignMpdUrlAndReconnect(true)) {
@@ -1627,126 +1763,25 @@ class DashPlayerManager {
     return true;
   }
 
-  _showRetryOverlay() {
-    const container = this.video ? this.video.closest("#miku-player") : null;
-    if (!container || container.querySelector("[data-dash-retry-overlay]")) return;
-    const overlay = document.createElement("div");
-    overlay.dataset.dashRetryOverlay = "1";
-    overlay.setAttribute("role", "alert");
-    overlay.setAttribute("aria-live", "off");
-    overlay.className =
-      "absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center";
-    const msg = document.createElement("p");
-    msg.className = "text-sm text-white/90";
-    msg.textContent = typeof I18n !== "undefined" ? I18n.t("Load failed") : "Load failed";
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "md3-button md3-button-filled";
-    btn.textContent = typeof I18n !== "undefined" ? I18n.t("Retry") : "Retry";
-    btn.addEventListener("click", () => {
-      overlay.remove();
-      this._reconnectAttempts = 0;
-      this._decodeErrorCount = 0;
-      this.isReconnecting = false;
-      this.reconnect();
-    });
-    overlay.append(msg, btn);
-    container.appendChild(overlay);
-    if (window.helpers && typeof window.helpers.announce === "function") {
-      window.helpers.announce(msg.textContent, "assertive");
+  _clearLoadedListener() {
+    if (
+      this._onLoadedMetadata &&
+      this.video &&
+      typeof this.video.removeEventListener === "function"
+    ) {
+      this.video.removeEventListener("loadedmetadata", this._onLoadedMetadata);
     }
-  }
-
-  _clearReconnectListeners() {
-    if (this.video) {
-      if (this._reconnectOnLoaded) {
-        this.video.removeEventListener("loadedmetadata", this._reconnectOnLoaded);
-      }
-      if (this._reconnectOnPlaying) {
-        this.video.removeEventListener("playing", this._reconnectOnPlaying);
-      }
-      if (this._reconnectOnTimeUpdate) {
-        this.video.removeEventListener("timeupdate", this._reconnectOnTimeUpdate);
-      }
-    }
-    this._reconnectOnLoaded = null;
-    this._reconnectOnPlaying = null;
-    this._reconnectOnTimeUpdate = null;
+    this._onLoadedMetadata = null;
   }
 
   reconnect() {
     if (this.isReconnecting || this.destroyed) return;
-    const maxAttempts = 5;
-    this._reconnectAttempts = (this._reconnectAttempts || 0) + 1;
-    if (this._reconnectAttempts > maxAttempts) {
-      console.warn("[DashManager] Max reconnect attempts reached");
-      this._showRetryOverlay();
-      return;
-    }
-    this.isReconnecting = true;
-    this.reconnectCount += 1;
     const nowPos = this.video ? Number(this.video.currentTime) : 0;
     if (Number.isFinite(nowPos) && nowPos > 0) {
       this._resumeTargetTime = nowPos;
     }
-    const resumeTime = this._resumeTargetTime || 0;
-    const delayMs = Math.min(1500 * Math.pow(2, this._reconnectAttempts - 1), 5000);
-    console.log(
-      "[DashManager] Connection lost, recovering at:",
-      resumeTime.toFixed(2),
-      `(attempt ${this._reconnectAttempts}/${maxAttempts})`
-    );
-
-    this.destroy(false);
-
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = setTimeout(() => {
-      this.destroyed = false;
-      this.init();
-      this._clearReconnectListeners();
-      let hasPlayed = false;
-      const checkRecovered = () => {
-        if (
-          hasPlayed &&
-          this.video &&
-          !this.video.paused &&
-          !this.video.seeking &&
-          this.video.readyState >= 3 &&
-          this.video.currentTime >= Math.max(0, resumeTime - 1)
-        ) {
-          this._reconnectAttempts = 0;
-          this._decodeErrorCount = 0;
-          this._resumeTargetTime = 0;
-          const container = this.video.closest("#miku-player");
-          const overlay = container ? container.querySelector("[data-dash-retry-overlay]") : null;
-          if (overlay) overlay.remove();
-          this._clearReconnectListeners();
-        }
-      };
-      this._reconnectOnLoaded = () => {
-        if (resumeTime > 0) {
-          this.video.currentTime = resumeTime;
-        }
-        this.video.play().catch(() => {});
-        if (this.video && this._reconnectOnLoaded) {
-          this.video.removeEventListener("loadedmetadata", this._reconnectOnLoaded);
-        }
-        this._reconnectOnLoaded = null;
-      };
-      this._reconnectOnPlaying = () => {
-        hasPlayed = true;
-        checkRecovered();
-      };
-      this._reconnectOnTimeUpdate = () => {
-        checkRecovered();
-      };
-      if (this.video) {
-        this.video.addEventListener("loadedmetadata", this._reconnectOnLoaded);
-        this.video.addEventListener("playing", this._reconnectOnPlaying);
-        this.video.addEventListener("timeupdate", this._reconnectOnTimeUpdate);
-      }
-      this.isReconnecting = false;
-    }, delayMs);
+    this.recovery.video = this.video;
+    this.recovery.scheduleRetry();
   }
 
   _repQn(rep) {
@@ -2263,12 +2298,12 @@ class DashPlayerManager {
     if (isFinal) {
       this.destroyed = true;
       this.isReconnecting = false;
+      if (this.recovery) {
+        this.recovery.video = this.video;
+        this.recovery.destroy();
+      }
     }
     this._bufferedSeekId = null;
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
     if (this._resignAbortController) {
       try {
         this._resignAbortController.abort();
@@ -2277,11 +2312,8 @@ class DashPlayerManager {
       }
       this._resignAbortController = null;
     }
-    this._clearReconnectListeners();
+    this._clearLoadedListener();
     if (this.video) {
-      const container = this.video.closest ? this.video.closest("#miku-player") : null;
-      const overlay = container ? container.querySelector("[data-dash-retry-overlay]") : null;
-      if (overlay) overlay.remove();
       if (this._onVideoPlaying) this.video.removeEventListener("playing", this._onVideoPlaying);
       if (this._onVideoSeeking) this.video.removeEventListener("seeking", this._onVideoSeeking);
       if (this._onVideoTimeUpdate)
@@ -2356,64 +2388,28 @@ function abortVideoLoad(video) {
 }
 
 function showNativeRetryOverlay(video) {
-  const container = video ? video.closest("#miku-player") : null;
-  if (!container || container.querySelector("[data-native-retry-overlay]")) return;
-  const overlay = document.createElement("div");
-  overlay.dataset.nativeRetryOverlay = "1";
-  overlay.className =
-    "absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black px-6 text-center";
+  const container =
+    video && typeof video.closest === "function" ? video.closest("#miku-player") : null;
+  const fallbackUrl =
+    typeof window !== "undefined" && window.current_vid && !window.is_live
+      ? `https://www.bilibili.com/${window.is_progressive_audio ? "audio" : "video"}/${encodeURIComponent(window.current_vid)}`
+      : null;
 
-  const iconWrap = document.createElement("div");
-  iconWrap.className =
-    "w-12 h-12 rounded-full bg-red-900/30 text-red-400 flex items-center justify-center";
-  const warnIcon = document.createElement("i");
-  warnIcon.className = "icon ion-ios-warning text-2xl";
-  warnIcon.setAttribute("aria-hidden", "true");
-  iconWrap.appendChild(warnIcon);
-
-  const msg = document.createElement("p");
-  msg.className = "text-sm font-medium text-white/90";
-  msg.textContent = typeof I18n !== "undefined" ? I18n.t("Load failed") : "Load failed";
-
-  const actions = document.createElement("div");
-  actions.className = "flex flex-wrap items-center justify-center gap-3";
-
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "md3-button md3-button-filled";
-  const retryIcon = document.createElement("i");
-  retryIcon.className = "icon ion-md-refresh";
-  retryIcon.setAttribute("aria-hidden", "true");
-  const retryLabel = document.createElement("span");
-  retryLabel.textContent = typeof I18n !== "undefined" ? I18n.t("Retry") : "Retry";
-  btn.append(retryIcon, retryLabel);
-  btn.addEventListener("click", () => {
-    overlay.remove();
-    window.isNativeRecovering = false;
-    window.lastNativeRecoveryTime = 0;
-    triggerNativeRecovery(video);
+  mountRetryOverlay({
+    container,
+    overlayAttr: "data-native-retry-overlay",
+    zIndexClass: "z-50",
+    bgClass: "bg-black",
+    message: typeof I18n !== "undefined" ? I18n.t("Load failed") : "Load failed",
+    onRetry: (overlay) => {
+      overlay.remove();
+      window.isNativeRecovering = false;
+      window.lastNativeRecoveryTime = 0;
+      triggerNativeRecovery(video);
+    },
+    fallbackUrl,
+    replaceExisting: false,
   });
-  actions.appendChild(btn);
-
-  if (window.current_vid && !window.is_live) {
-    const originLink = document.createElement("a");
-    const originPath = window.is_progressive_audio ? "audio" : "video";
-    originLink.href = `https://www.bilibili.com/${originPath}/${encodeURIComponent(window.current_vid)}`;
-    originLink.target = "_blank";
-    originLink.rel = "noopener noreferrer";
-    originLink.className = "md3-button md3-button-tonal";
-    const originIcon = document.createElement("i");
-    originIcon.className = "icon ion-md-open";
-    originIcon.setAttribute("aria-hidden", "true");
-    const originLabel = document.createElement("span");
-    originLabel.textContent =
-      typeof I18n !== "undefined" ? I18n.t("Watch on Bilibili") : "Watch on Bilibili";
-    originLink.append(originIcon, originLabel);
-    actions.appendChild(originLink);
-  }
-
-  overlay.append(iconWrap, msg, actions);
-  container.appendChild(overlay);
 }
 
 async function triggerNativeRecovery(video) {

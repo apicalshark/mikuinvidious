@@ -223,7 +223,14 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
     async def test_ensure_numeric_oid_accepts_au_prefixed_audio_ids(self):
         self.assertEqual(await api_comment._ensure_numeric_oid("au12345"), 12345)
         self.assertEqual(await api_comment._ensure_numeric_oid("AU67890"), 67890)
+        self.assertEqual(await api_comment._ensure_numeric_oid("Au42"), 42)
         self.assertEqual(await api_comment._ensure_numeric_oid("av170001"), 170001)
+        self.assertEqual(await api_comment._ensure_numeric_oid("AV170001"), 170001)
+        self.assertEqual(await api_comment._ensure_numeric_oid("BV17x411w7KC"), 170001)
+        for bad_oid in (True, False, 0, -1, 1.5, "au", "av0", "1_000", "²"):
+            with self.subTest(bad_oid=bad_oid):
+                with self.assertRaises(api_comment.ArgsException):
+                    await api_comment._ensure_numeric_oid(bad_oid)
 
     async def test_audio_comment_pagination_and_sub_comments_accept_au_prefix(self):
         comments_payload = {
@@ -778,20 +785,18 @@ class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
 
 class CommentInlineStatesTests(unittest.TestCase):
     def test_meta_part_separates_empty_and_failed_states(self):
-        from pathlib import Path
+        from template_test_helpers import create_template_env
 
-        from jinja2 import Environment, FileSystemLoader
-
-        root = Path(__file__).resolve().parent.parent
-        env = Environment(loader=FileSystemLoader(str(root / "templates")))
-        env.globals["_"] = lambda s: s
-        env.globals["ngettext"] = lambda s, p, n: s if n == 1 else p
-        for name, fn in app.jinja_env.filters.items():
-            env.filters[name] = fn
-        env.filters.setdefault("reply_content", lambda v, **_kw: str(v))
-        env.filters.setdefault("pic", lambda s: str(s))
-        env.filters.setdefault("date", lambda s: str(s))
-        env.filters.setdefault("intsep", lambda s: str(s))
+        env = create_template_env(
+            globals={"ngettext": lambda s, p, n: s if n == 1 else p},
+            filters={
+                "reply_content": lambda v, **_kw: str(v),
+                "pic": lambda s: str(s),
+                "date": lambda s: str(s),
+                "intsep": lambda s: str(s),
+                **app.jinja_env.filters,
+            },
+        )
         tpl = env.get_template("themes/modern/components/meta_part.html")
 
         empty_html = tpl.render(

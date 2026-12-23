@@ -13,8 +13,8 @@ import miku.views.bangumi as views_bangumi
 import miku.views.video as views_video
 import pydantic_core
 from fake_api import FakeApi
-from jinja2 import Environment, FileSystemLoader
 from node_test_helpers import DOM_MOCK_PATH, run_node_script
+from template_test_helpers import create_template_env
 
 ROOT = Path(__file__).resolve().parent.parent
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
@@ -27,18 +27,7 @@ COMMENTS_JS = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
 
 class TestM3Video(unittest.TestCase):
     def setUp(self):
-        self.env = Environment(loader=FileSystemLoader("templates"))
-        self.env.globals["_"] = lambda s: s
-        self.env.filters["pic"] = lambda s: s
-        self.env.filters["date"] = lambda s: s
-        self.env.filters["intsep"] = lambda s: str(s)
-        self.env.filters["format_desc"] = lambda s: s
-        self.env.filters["reply_content"] = lambda s, **_kw: s
-        self.env.filters["reply_pictures"] = lambda s: []
-        self.env.filters["ugc_season"] = lambda s: None
-        self.env.filters["secdur"] = lambda s: str(s)
-        self.env.filters["danmaku_url"] = lambda s: f"/res/danmaku/s/test/{s}"
-        self.env.filters["subtitle_url"] = lambda s: f"/res/subtitle/s/test/{s}"
+        self.env = create_template_env()
 
     def test_video_template_syntax_and_structure(self):
         html = VIDEO_HTML.read_text(encoding="utf-8")
@@ -1386,18 +1375,13 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
 
 class TestBangumiWatchSeasonCardAndPlaylist(unittest.TestCase):
     def setUp(self):
-        self.env = Environment(loader=FileSystemLoader("templates"))
-        self.env.globals["_"] = lambda s: s
-        self.env.filters["pic"] = lambda s: f"/proxy/pic/signed/{str(s).removeprefix('https://')}"
-        self.env.filters["date"] = lambda s: "2023-09-29 00:00" if s else ""
-        self.env.filters["intsep"] = lambda s: str(s)
-        self.env.filters["format_desc"] = lambda s: s
-        self.env.filters["reply_content"] = lambda s, **_kw: s
-        self.env.filters["reply_pictures"] = lambda s: []
-        self.env.filters["ugc_season"] = lambda s: None
-        self.env.filters["secdur"] = lambda s: f"0:{int(s) // 60:02d}:{int(s) % 60:02d}"
-        self.env.filters["danmaku_url"] = lambda s: f"/res/danmaku/s/test/{s}"
-        self.env.filters["subtitle_url"] = lambda s: f"/res/subtitle/s/test/{s}"
+        self.env = create_template_env(
+            filters={
+                "pic": lambda s: f"/proxy/pic/signed/{str(s).removeprefix('https://')}",
+                "date": lambda s: "2023-09-29 00:00" if s else "",
+                "secdur": lambda s: f"0:{int(s) // 60:02d}:{int(s) % 60:02d}",
+            }
+        )
 
     def _base_bangumi_ctx(self, *, main_count=24, extra_count=2, current_ep_id=103, ato=False, is_audio=False):
         main_eps = [

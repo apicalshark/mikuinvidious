@@ -24,7 +24,7 @@ from curl_cffi import CurlOpt
 from curl_cffi.requests import AsyncSession
 from curl_cffi.requests import exceptions as curl_exceptions
 
-from miku.api.wbi import _WBI_FALLBACK_TTL, OE, encode_wbi_query
+from miku.api.wbi import _WBI_FALLBACK_TTL, encode_wbi_query
 from miku.api.wbi import enc_wbi as _enc_wbi
 from miku.api.wbi import mixin_from_keys as _mixin_from_keys
 from miku.core import dns_cache
@@ -429,12 +429,7 @@ async def _get_mixin_key(credential: Credential = None) -> str:
         url = (wbi_img.get(key) or "").split("/")[-1].split(".")[0]
         return url
 
-    ae = split("img_url") + split("sub_url")
-    le = []
-    for i in OE:
-        if i < len(ae):
-            le.append(ae[i])
-    return "".join(le)[:32]
+    return _mixin_from_keys(split("img_url"), split("sub_url"))
 
 
 async def get_wbi_mixin_key(credential: Credential = None) -> str:
@@ -487,28 +482,31 @@ def _parse_positive_ttl(val: Any, default: int = _DEFAULT_BILI_TICKET_TTL) -> in
     return ttl if ttl > 0 else default
 
 
-async def _get_bili_ticket(credential: Credential = None) -> tuple[str, int]:
-    credential = credential or Credential()
-    client = await get_bili_client()
-    ts = int(time.time())
-    o = _hmac_sha256("XgwSnGZ1p", f"ts{ts}")
+async def _post_web_ticket(client: Any, ts: int, headers: dict[str, str]):
     params = {
         "key_id": "ec02",
-        "hexsign": o,
+        "hexsign": _hmac_sha256("XgwSnGZ1p", f"ts{ts}"),
         "context[ts]": str(ts),
         "csrf": "",
     }
-    headers = dict(HEADERS)
-    cookie_str = _build_cookie_header(credential.get_cookies())
-    if cookie_str:
-        headers["Cookie"] = cookie_str
-    resp = await _request_with_dns_fallback(
+    return await _request_with_dns_fallback(
         client,
         "POST",
         _TICKET_URL,
         params=params,
         headers=headers,
     )
+
+
+async def _get_bili_ticket(credential: Credential = None) -> tuple[str, int]:
+    credential = credential or Credential()
+    client = await get_bili_client()
+    ts = int(time.time())
+    headers = dict(HEADERS)
+    cookie_str = _build_cookie_header(credential.get_cookies())
+    if cookie_str:
+        headers["Cookie"] = cookie_str
+    resp = await _post_web_ticket(client, ts, headers)
     if resp.status_code != 200:
         raise NetworkException(resp.status_code, resp.text)
     try:
@@ -623,21 +621,14 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
     # DASH proxy) is managed separately by shared.TicketManager.
     try:
         ts = int(now)
-        hex_sign = _hmac_sha256("XgwSnGZ1p", f"ts{ts}")
-        resp = await _request_with_dns_fallback(
-            client,
-            "POST",
-            _TICKET_URL,
-            params={
-                "key_id": "ec02",
-                "hexsign": hex_sign,
-                "context[ts]": str(ts),
-                "csrf": "",
-            },
-            headers=HEADERS,
-        )
-        ticket_data = resp.json().get("data") or {}
-        expires = ts + int(ticket_data.get("ttl") or 259200)
+        resp = await _post_web_ticket(client, ts, HEADERS)
+        payload = resp.json()
+        if not isinstance(payload, dict):
+            raise ValueError("GenWebTicket response is not a JSON object")
+        ticket_data = payload.get("data") or {}
+        if not isinstance(ticket_data, dict):
+            raise ValueError("GenWebTicket data is not a JSON object")
+        expires = ts + _parse_positive_ttl(ticket_data.get("ttl"))
     except Exception:
         expires = now + 60  # retry in 60s
     return cookies, expires

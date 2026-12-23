@@ -11,6 +11,7 @@ MikuInvidious. Also mirrors ``bangumi_index_params.json`` via ``data/``.
 from .client import Api
 from .credential import Credential
 from .exceptions import ArgsException
+from .validation import parse_positive_id
 
 __all__ = ["Bangumi", "API"]
 
@@ -52,27 +53,11 @@ API = {
 }
 
 
-def _validate_positive_id(value, name: str) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        raise ArgsException(f"{name} must be a positive integer, not bool")
-    if isinstance(value, str):
-        if not value or not value.isascii() or not value.isdigit():
-            raise ArgsException(f"{name} must be a positive integer")
-        value = int(value)
-    elif not isinstance(value, int):
-        raise ArgsException(f"{name} must be a positive integer")
-    if value <= 0:
-        raise ArgsException(f"{name} must be greater than 0")
-    return value
-
-
 class Bangumi:
     def __init__(self, ssid=None, media_id=None, epid=None, credential=None, **kwargs):
-        self.ssid = _validate_positive_id(ssid, "ssid")
-        self.media_id = _validate_positive_id(media_id, "media_id")
-        self.epid = _validate_positive_id(epid, "epid")
+        self.ssid = parse_positive_id(ssid, "ssid") if ssid is not None else None
+        self.media_id = parse_positive_id(media_id, "media_id") if media_id is not None else None
+        self.epid = parse_positive_id(epid, "epid") if epid is not None else None
         if self.ssid is None and self.media_id is None and self.epid is None:
             raise ArgsException("Provide at least one of ssid, media_id, or epid")
         self.credential = credential if credential is not None else Credential()
@@ -94,7 +79,7 @@ class Bangumi:
             season_id = media.get("season_id") if isinstance(media, dict) else None
             if not season_id:
                 raise ArgsException(f"Could not resolve season_id from media_id={self.media_id}")
-            self.ssid = _validate_positive_id(season_id, "ssid")
+            self.ssid = parse_positive_id(season_id, "ssid")
             params = {"season_id": self.ssid}
         else:
             raise ArgsException("Provide at least one of ssid, media_id, or epid")

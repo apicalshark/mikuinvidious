@@ -592,8 +592,9 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
     def test_dash_candidate_urls_includes_upstream_akamai_in_tier1_for_non_mainland(self):
         from urllib.parse import urlparse
 
-        from miku.dash.common import _DEAD_DASH_CDN_SET, _TIER1_DASH_CDNS, _TIER2_DASH_CDNS
+        from miku.dash.common import _TIER1_DASH_CDNS, _TIER2_DASH_CDNS
         from miku.dash.stream import _dash_candidate_urls
+        from miku.media.cdn import DEAD_BILIVIDEO_CDN_HOSTS
 
         dash_common._host_locked_os.clear()
         track = {
@@ -621,7 +622,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                     idx = hosts.index(h)
                     self.assertGreaterEqual(idx, expected_tier1_count)
                     self.assertLess(idx, mcdn_idx)
-                for h in _DEAD_DASH_CDN_SET:
+                for h in DEAD_BILIVIDEO_CDN_HOSTS:
                     self.assertNotIn(h, hosts)
 
         with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "overseas_hk_tw", "custom_cdn_mirrors": []}}):

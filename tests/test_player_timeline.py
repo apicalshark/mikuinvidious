@@ -860,16 +860,15 @@ async function flush() {{
 
 class TestChapterPillAndOverlay(unittest.TestCase):
     def test_templates_and_locales_include_chapter_controls(self):
-        import jinja2
+        from template_test_helpers import create_template_env
 
-        env = jinja2.Environment(
-            loader=jinja2.FileSystemLoader(str(ROOT / "templates")),
+        env = create_template_env(
             autoescape=True,
+            filters={
+                "subtitle_url": lambda s: f"/sub/{s}",
+                "danmaku_url": lambda s: f"/dm/{s}",
+            },
         )
-        env.globals["_"] = lambda s: s
-        env.filters["subtitle_url"] = lambda s: f"/sub/{s}"
-        env.filters["danmaku_url"] = lambda s: f"/dm/{s}"
-        env.filters["pic"] = lambda s: s
         tpl = env.from_string(
             "{% from 'macros.html' import video_player %}"
             "{{ video_player('BV1test', {'title': 'Test', 'owner': {'name': 'UP'}}, 0, [], is_live=is_live, is_audio=is_audio) }}"

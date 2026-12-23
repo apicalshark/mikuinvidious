@@ -48,26 +48,11 @@ def av2bv(x: int | str) -> str:
 
     Raises ArgsException unless the parsed aid is an integer with 0 < aid < 2**51.
     """
-    if isinstance(x, bool):
-        from miku.api.exceptions import ArgsException
+    from miku.api.validation import parse_positive_id
 
-        raise ArgsException("Invalid aid: bool is not allowed.")
+    aid = parse_positive_id(x, "aid", prefixes=("av", "AV"), max_exclusive=_MAX_AID)
 
-    if isinstance(x, str):
-        if x.startswith(("av", "AV")):
-            x = x[2:]
-        if not x or not x.isascii() or not x.isdigit():
-            from miku.api.exceptions import ArgsException
-
-            raise ArgsException("Invalid aid: must be an integer or numeric string.")
-        x = int(x)
-
-    if not isinstance(x, int) or not 0 < x < _MAX_AID:
-        from miku.api.exceptions import ArgsException
-
-        raise ArgsException(f"aid must be greater than 0 and less than {_MAX_AID}.")
-
-    tmp = (_MAX_AID | x) ^ _XOR_CODE
+    tmp = (_MAX_AID | aid) ^ _XOR_CODE
     r = list("BV1000000000")
     idx = len(r) - 1
     while tmp > 0:
