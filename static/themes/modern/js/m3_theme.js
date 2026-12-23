@@ -331,17 +331,25 @@
     return DEFAULT_SEED;
   }
 
+  let lastAppliedSeed = null;
+  let lastAppliedIsDark = null;
+
   function applyTokens(hex, isDark) {
     if (typeof isDark !== "boolean") {
       isDark = document.documentElement.classList.contains("dark");
     }
     const seed = hex && typeof hex === "string" ? hex : getStoredSeed();
+    if (seed === lastAppliedSeed && isDark === lastAppliedIsDark) {
+      return;
+    }
     const root = document.documentElement;
 
     const tokens = computeTokens(seed, isDark);
     for (const [prop, val] of Object.entries(tokens)) {
       root.style.setProperty(prop, val);
     }
+    lastAppliedSeed = seed;
+    lastAppliedIsDark = isDark;
   }
 
   function setSeedColor(hex) {

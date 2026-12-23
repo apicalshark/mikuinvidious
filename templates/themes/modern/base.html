@@ -151,7 +151,8 @@
                 }
             }
         </style>
-        <script src="/static/themes/modern/js/m3_theme.js?v={{ asset_version }}"></script>
+        <script defer
+                src="/static/themes/modern/js/m3_theme.js?v={{ asset_version }}"></script>
         <script defer
                 src="/static/themes/modern/js/_helpers.js?v={{ asset_version }}"></script>
         <script nonce="{{ csp_nonce }}">window.I18N={locale:"{{ locale }}",msgs:{{ i18n_catalog | tojson }}};</script>
