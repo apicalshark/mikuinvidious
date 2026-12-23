@@ -20,29 +20,13 @@
     localUrlInput.value = window.location.origin + localUrlInput.value;
   }
 
-  function fallbackCopy(text, cb) {
-    var ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
-    try {
-      document.execCommand("copy");
-      if (cb) cb();
-    } catch {
-      // Clipboard fallback may fail in restricted contexts.
-    }
-    document.body.removeChild(ta);
-  }
-
-  function copyToClipboard(text, btnElement) {
+  function copyValueWithFeedback(text, btnElement) {
     if (!text) return;
     var label = btnElement.querySelector(".btn-label");
     var originalText = label ? label.textContent : "";
 
-    function setCopied() {
+    window.helpers.copyToClipboard(text).then(function (ok) {
+      if (!ok) return;
       var copiedMsg = I18n.t("Copied!");
       if (label) label.textContent = copiedMsg;
       btnElement.classList.add("is-on");
@@ -53,29 +37,18 @@
         if (label) label.textContent = originalText;
         btnElement.classList.remove("is-on");
       }, 2000);
-    }
-
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(text)
-        .then(setCopied)
-        .catch(function () {
-          fallbackCopy(text, setCopied);
-        });
-    } else {
-      fallbackCopy(text, setCopied);
-    }
+    });
   }
 
   if (copyCleanBtn) {
     copyCleanBtn.addEventListener("click", function () {
-      copyToClipboard(cleanUrlInput.value, copyCleanBtn);
+      copyValueWithFeedback(cleanUrlInput.value, copyCleanBtn);
     });
   }
 
   if (copyLocalBtn) {
     copyLocalBtn.addEventListener("click", function () {
-      copyToClipboard(localUrlInput.value, copyLocalBtn);
+      copyValueWithFeedback(localUrlInput.value, copyLocalBtn);
     });
   }
 

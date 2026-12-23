@@ -181,9 +181,6 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
     return "\n".join(mpd)
 
 
-_generate_vod_mpd_py = generate_vod_mpd
-
-
 # ---------------------------------------------------------------------------
 
 

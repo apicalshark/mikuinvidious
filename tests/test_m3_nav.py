@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
+TAILWIND_INPUT_CSS = ROOT / "static" / "themes" / "modern" / "css" / "tailwind-input.css"
 THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
 
 
@@ -96,3 +97,31 @@ class TestM3Nav(unittest.TestCase):
         self.assertIn("window.innerWidth >= 768", js)
         self.assertIn("mobileNavMenu.hidePopover()", js)
         self.assertIn("popRect.right > window.innerWidth - 8", js)
+        self.assertIn('!CSS.supports("anchor-name", "--lang-btn")', js)
+
+    def test_popover_anchor_names_are_unique_and_breakpoint_scoped(self):
+        css = TAILWIND_INPUT_CSS.read_text(encoding="utf-8")
+        supports_match = re.search(
+            r"@supports\s*\(anchor-name:\s*--lang-btn\)\s*\{(.*?)\n\s*\}\n\n\s*#mobile_nav_menu\s+\.icon",
+            css,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(supports_match, "@supports (anchor-name: --lang-btn) block not found")
+        block = supports_match.group(1)
+
+        self.assertNotIn("#mobile_lang_btn", block)
+        self.assertEqual(len(re.findall(r"anchor-name:\s*--lang-btn\b", block)), 1)
+        self.assertEqual(len(re.findall(r"anchor-name:\s*--mobile-nav-more-btn\b", block)), 1)
+        self.assertRegex(
+            block,
+            r"#lang_menu\s*\{[^}]*position-anchor:\s*--mobile-nav-more-btn;",
+        )
+        media_match = re.search(
+            r"@media\s*\(min-width:\s*768px\)\s*\{(.*)\}",
+            block,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(media_match, "@media (min-width: 768px) anchor scope not found")
+        desktop_block = media_match.group(1)
+        self.assertRegex(desktop_block, r"#lang_btn\s*\{[^}]*anchor-name:\s*--lang-btn;")
+        self.assertRegex(desktop_block, r"#lang_menu\s*\{[^}]*position-anchor:\s*--lang-btn;")

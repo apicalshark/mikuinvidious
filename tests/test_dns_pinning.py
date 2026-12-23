@@ -73,10 +73,9 @@ class TestResolveSafePublicIpsAndAllowlists(unittest.IsolatedAsyncioTestCase):
 
     def test_akamai_allowlists_reject_unrelated_tenants_and_accept_bilibili_mirrors(self):
         allowlists = {
-            "proxy": proxy._ALLOWED_PROXY_DOMAINS,
+            "proxy": dns_cache.ALLOWED_PROXY_DOMAINS,
             "dash": dash_common._ALLOWED_DASH_DOMAINS,
             "subtitle": res._ALLOWED_SUBTITLE_SUFFIXES,
-            "reply_emote": transformers._REPLY_EMOTE_DOMAINS,
         }
         for name, allowlist in allowlists.items():
             with self.subTest(allowlist=name):
@@ -96,6 +95,58 @@ class TestResolveSafePublicIpsAndAllowlists(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(transformers._parse_reply_media_target("https://unrelated-tenant.akamaized.net/a.png"))
         self.assertIsNotNone(transformers._parse_reply_media_target("https://upos-hz-mirrorakam.akamaized.net/a.png"))
+
+    async def test_resolve_safe_url_ips_default_and_patched_checker_paths(self):
+        async def default_checker(_url: str) -> bool:
+            raise AssertionError("default checker should not be invoked directly")
+
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        with patch.object(dns_cache.socket, "getaddrinfo", return_value=infos):
+            self.assertEqual(
+                await dns_cache.resolve_safe_url_ips(
+                    "https://i0.hdslb.com/a.jpg",
+                    dns_cache.ALLOWED_PROXY_DOMAINS,
+                    active_checker=default_checker,
+                    default_checker=default_checker,
+                    use_dns_cache=False,
+                ),
+                (True, "i0.hdslb.com", ("93.184.216.34",)),
+            )
+            self.assertEqual(
+                await dns_cache.resolve_safe_url_ips(
+                    "https://evil.example.com/a.jpg",
+                    dns_cache.ALLOWED_PROXY_DOMAINS,
+                    active_checker=default_checker,
+                    default_checker=default_checker,
+                    use_dns_cache=False,
+                ),
+                (False, None, None),
+            )
+
+        self.assertEqual(
+            await dns_cache.resolve_safe_url_ips(
+                "https://i0.hdslb.com/a.jpg",
+                dns_cache.ALLOWED_PROXY_DOMAINS,
+                active_checker=default_checker,
+                default_checker=default_checker,
+                use_dns_cache=False,
+                resolve_dns=False,
+            ),
+            (True, "i0.hdslb.com", None),
+        )
+
+        patched_checker = AsyncMock(return_value=True)
+        with patch.object(dns_cache, "resolve_safe_public_ips", side_effect=AssertionError("should not resolve")):
+            self.assertEqual(
+                await dns_cache.resolve_safe_url_ips(
+                    "https://evil.example.com/a.jpg",
+                    dns_cache.ALLOWED_PROXY_DOMAINS,
+                    active_checker=patched_checker,
+                    default_checker=default_checker,
+                ),
+                (True, None, None),
+            )
+        patched_checker.assert_awaited_once_with("https://evil.example.com/a.jpg")
 
 
 class TestCdnConnectionPinning(unittest.IsolatedAsyncioTestCase):

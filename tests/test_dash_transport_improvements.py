@@ -13,22 +13,10 @@ import miku.dash.common as dash_common
 import miku.dash.stream as dash_stream
 import miku.dash.warmup as dash_warmup
 import miku.media.stream as media_stream
+from fake_cdn import FakeCdnConnection
 from miku.app import app
 from miku.core.config import get_default_config, load_config
 from miku.core.url_signing import sign_dash_track_url
-
-
-class _FakeConn:
-    def __init__(self, chunks: list[bytes] | None = None):
-        self._chunks = list(chunks or [])
-        self.closed = False
-
-    async def iter_chunks(self):
-        for chunk in self._chunks:
-            yield chunk
-
-    async def close(self):
-        self.closed = True
 
 
 def _fake_resp(status_code: int = 206, headers: dict[str, str] | None = None):
@@ -145,7 +133,9 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             called.append(url)
-            return _FakeConn([b"ok"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+            return FakeCdnConnection(chunks=[b"ok"]), _fake_resp(
+                206, {"content-length": "2", "content-range": "bytes 0-1/10"}
+            )
 
         with (
             patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
@@ -177,7 +167,9 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
                     primary_cancelled.set()
                     raise
             await asyncio.sleep(0.01)
-            return _FakeConn([b"hi"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+            return FakeCdnConnection(chunks=[b"hi"]), _fake_resp(
+                206, {"content-length": "2", "content-range": "bytes 0-1/10"}
+            )
 
         with (
             patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
@@ -203,8 +195,10 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             called.append(url)
             if url == url1:
-                return _FakeConn(), _fake_resp(403, {})
-            return _FakeConn([b"ok"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+                return FakeCdnConnection(), _fake_resp(403, {})
+            return FakeCdnConnection(chunks=[b"ok"]), _fake_resp(
+                206, {"content-length": "2", "content-range": "bytes 0-1/10"}
+            )
 
         with (
             patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
@@ -229,13 +223,12 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
         url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
 
-        class _PooledConn(_FakeConn):
-            async def next_request(self, headers):
-                return _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
-
         class _FakePool:
             async def take(self, url, proxy_url):
-                return _PooledConn([b"ok"])
+                return FakeCdnConnection(
+                    chunks=[b"ok"],
+                    next_response=_fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"}),
+                )
 
         attempt_mock = AsyncMock()
         with (
@@ -288,7 +281,9 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
                     await close_release.wait()
                     raise
             await asyncio.sleep(0.01)
-            return _FakeConn([b"hi"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+            return FakeCdnConnection(chunks=[b"hi"]), _fake_resp(
+                206, {"content-length": "2", "content-range": "bytes 0-1/10"}
+            )
 
         with (
             patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
@@ -316,14 +311,12 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
         close_release = asyncio.Event()
         close_started = asyncio.Event()
 
-        class _SlowCloseConn(_FakeConn):
-            async def close(self):
-                close_started.set()
-                await close_release.wait()
-                self.closed = True
+        async def _slow_close(_conn):
+            close_started.set()
+            await close_release.wait()
 
-        c_403 = _SlowCloseConn()
-        c_win = _FakeConn([b"ok"])
+        c_403 = FakeCdnConnection(on_close=_slow_close)
+        c_win = FakeCdnConnection(chunks=[b"ok"])
 
         async def fake_race(*args, **kwargs):
             return [
@@ -363,14 +356,12 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
         close_release = asyncio.Event()
         close_started = asyncio.Event()
 
-        class _SlowCloseConn(_FakeConn):
-            async def close(self):
-                close_started.set()
-                await close_release.wait()
-                self.closed = True
+        async def _slow_close(_conn):
+            close_started.set()
+            await close_release.wait()
 
-        c_win = _FakeConn([b"ok"])
-        c_lose = _SlowCloseConn([b"ok"])
+        c_win = FakeCdnConnection(chunks=[b"ok"])
+        c_lose = FakeCdnConnection(chunks=[b"ok"], on_close=_slow_close)
 
         async def fake_race(*args, **kwargs):
             return [
@@ -411,11 +402,13 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             called.append(url)
             if url == url1:
-                return _FakeConn(), _fake_resp(403, {})
+                return FakeCdnConnection(), _fake_resp(403, {})
             if url == url2:
                 await asyncio.sleep(5.0)
             await asyncio.sleep(0.01)
-            return _FakeConn([b"ok"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+            return FakeCdnConnection(chunks=[b"ok"]), _fake_resp(
+                206, {"content-length": "2", "content-range": "bytes 0-1/10"}
+            )
 
         with (
             patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
@@ -446,10 +439,12 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             tickets_seen.append((url, tok))
             if url == url1:
                 await asyncio.sleep(0.05)
-                return _FakeConn(), _fake_resp(403, {})
+                return FakeCdnConnection(), _fake_resp(403, {})
             if tok != "fresh":
-                return _FakeConn(), _fake_resp(403, {})
-            return _FakeConn([b"ok"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+                return FakeCdnConnection(), _fake_resp(403, {})
+            return FakeCdnConnection(chunks=[b"ok"]), _fake_resp(
+                206, {"content-length": "2", "content-range": "bytes 0-1/10"}
+            )
 
         async def fake_refresh(headers):
             out = dict(headers)
@@ -477,8 +472,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_416_closes_other_raced_connection(self):
         url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
-        c1 = _FakeConn()
-        c2 = _FakeConn()
+        c1 = FakeCdnConnection()
+        c2 = FakeCdnConnection()
 
         async def fake_race(*args, **kwargs):
             return [
@@ -524,7 +519,9 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
                         cancel_count += 1
                         raise
                     raise
-            return _FakeConn([b"ok"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+            return FakeCdnConnection(chunks=[b"ok"]), _fake_resp(
+                206, {"content-length": "2", "content-range": "bytes 0-1/10"}
+            )
 
         with (
             patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
@@ -550,8 +547,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
         url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
         both_ready = asyncio.Event()
-        c1 = _FakeConn([b"p1"])
-        c2 = _FakeConn([b"h2"])
+        c1 = FakeCdnConnection(chunks=[b"p1"])
+        c2 = FakeCdnConnection(chunks=[b"h2"])
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             if url == url1:
@@ -585,7 +582,7 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
         url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
         cancel_count = 0
         teardown_completed = False
-        winner_conn = _FakeConn([b"ok"])
+        winner_conn = FakeCdnConnection(chunks=[b"ok"])
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             nonlocal cancel_count, teardown_completed
@@ -637,8 +634,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
         url_a = "https://upos-sz-mirrorcos.bilivideo.com/a.m4s"
         url_b = "https://upos-sz-mirrorcoso1.bilivideo.com/a.m4s"
         url_c = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
-        c_conn = _FakeConn()
-        b_conn = _FakeConn([b"ok"])
+        c_conn = FakeCdnConnection()
+        b_conn = FakeCdnConnection(chunks=[b"ok"])
         called: list[str] = []
 
         async def fake_attempt_b_ok(url, headers, proxy_url, timeout=None):
@@ -674,7 +671,7 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(c_conn.closed)
             await conn.close()
 
-        c_conn2 = _FakeConn()
+        c_conn2 = FakeCdnConnection()
 
         async def fake_attempt_b_fails(url, headers, proxy_url, timeout=None):
             if url == url_a:
@@ -682,7 +679,7 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
                 raise TimeoutError("primary timed out")
             if url == url_c:
                 return c_conn2, _fake_resp(416, {"content-range": "bytes */100"})
-            return _FakeConn(), _fake_resp(404, {})
+            return FakeCdnConnection(), _fake_resp(404, {})
 
         with (
             patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt_b_fails),
@@ -704,7 +701,7 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 416)
             await conn.close()
 
-        c_conn3 = _FakeConn()
+        c_conn3 = FakeCdnConnection()
 
         async def fake_attempt_b_403_over_budget(url, headers, proxy_url, timeout=None):
             if url == url_a:
@@ -712,7 +709,7 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
                 raise TimeoutError("primary timed out")
             if url == url_c:
                 return c_conn3, _fake_resp(416, {"content-range": "bytes */100"})
-            return _FakeConn(), _fake_resp(403, {})
+            return FakeCdnConnection(), _fake_resp(403, {})
 
         with (
             patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt_b_403_over_budget),
@@ -739,8 +736,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
     async def test_hedge_mismatched_206_range_does_not_win_race(self):
         url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
-        c_primary = _FakeConn([b"0123456789"])
-        c_bad_hedge = _FakeConn([b"WRONGWRONG"])
+        c_primary = FakeCdnConnection(chunks=[b"0123456789"])
+        c_bad_hedge = FakeCdnConnection(chunks=[b"WRONGWRONG"])
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             if url == url1:
@@ -780,7 +777,7 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
     async def test_race_unexpected_exception_reclaims_sibling_connection(self):
         url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
-        sibling_conn = _FakeConn([b"ok"])
+        sibling_conn = FakeCdnConnection(chunks=[b"ok"])
         both_ready = asyncio.Event()
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
@@ -809,8 +806,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
     async def test_preflight_validation_closes_both_sockets_on_unexpected_error(self):
         url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
-        c1 = _FakeConn()
-        c2 = _FakeConn()
+        c1 = FakeCdnConnection()
+        c2 = FakeCdnConnection()
 
         async def fake_race(*args, **kwargs):
             return [
@@ -847,8 +844,10 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.06)
                 raise TimeoutError("primary timed out")
             if url == url_c:
-                return _FakeConn(), _fake_resp(404, {})
-            return _FakeConn([b"ok"]), _fake_resp(206, {"content-length": "2", "content-range": "bytes 0-1/10"})
+                return FakeCdnConnection(), _fake_resp(404, {})
+            return FakeCdnConnection(chunks=[b"ok"]), _fake_resp(
+                206, {"content-length": "2", "content-range": "bytes 0-1/10"}
+            )
 
         with (
             patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
@@ -873,8 +872,8 @@ class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
     async def test_past_eof_416_alongside_usable_206_does_not_mark_range_shy(self):
         url1 = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url2 = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
-        c1 = _FakeConn()
-        c2 = _FakeConn([b"ok"])
+        c1 = FakeCdnConnection()
+        c2 = FakeCdnConnection(chunks=[b"ok"])
         range_shy: set[str] = set()
 
         async def fake_race(*args, **kwargs):
@@ -915,7 +914,7 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
 
         async def fake_fetch(candidates, headers, *args, **kwargs):
             self.assertEqual(headers["range"], "bytes=84-199")
-            conn = _FakeConn([b"01234567", b"89ABCDEF" + b"REST1", b"REST2"])
+            conn = FakeCdnConnection(chunks=[b"01234567", b"89ABCDEF" + b"REST1", b"REST2"])
             resp = _fake_resp(206, {"content-length": "116", "content-range": "bytes 84-199/200"})
             return conn, resp, url_ok, "116", "bytes 84-199/200"
 
@@ -944,8 +943,8 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
     async def test_overlap_mismatch_rejects_bad_mirror_and_uses_next(self):
         url_bad = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url_good = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
-        bad_conn = _FakeConn([b"XXXXXXXXXXXXXXXX" + b"BAD"])
-        good_conn = _FakeConn([b"0123456789ABCDEF" + b"GOOD"])
+        bad_conn = FakeCdnConnection(chunks=[b"XXXXXXXXXXXXXXXX" + b"BAD"])
+        good_conn = FakeCdnConnection(chunks=[b"0123456789ABCDEF" + b"GOOD"])
         calls = 0
 
         async def fake_fetch(candidates, headers, *args, **kwargs):
@@ -990,7 +989,7 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
         async def fake_fetch(candidates, headers, *args, **kwargs):
             seen_ranges.append(headers["range"])
             resp = _fake_resp(206, {"content-length": "100", "content-range": "bytes 100-199/200"})
-            return _FakeConn([b"DATA"]), resp, url_ok, "100", "bytes 100-199/200"
+            return FakeCdnConnection(chunks=[b"DATA"]), resp, url_ok, "100", "bytes 100-199/200"
 
         with (
             patch.object(dash_stream, "_fetch_dash_track", side_effect=fake_fetch),
@@ -1011,17 +1010,18 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
             await conn.close()
 
     async def test_overlap_rejects_zero_overlap_and_bounds_trickle_and_closes_on_cancel(self):
-        class _TrickleConn(_FakeConn):
-            async def iter_chunks(self):
-                for _ in range(20):
-                    await asyncio.sleep(0.02)
-                    yield b"x"
+        async def _trickle_chunks(_conn):
+            for _ in range(20):
+                await asyncio.sleep(0.02)
+                yield b"x"
 
-        ok, _, _ = await dash_stream._read_and_verify_overlap(_TrickleConn(), 0, b"x" * 16, timeout=0.06)
+        ok, _, _ = await dash_stream._read_and_verify_overlap(
+            FakeCdnConnection(on_iter_chunks=_trickle_chunks), 0, b"x" * 16, timeout=0.06
+        )
         self.assertFalse(ok)
 
         url_no_overlap = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
-        no_overlap_conn = _FakeConn([b"DATA"])
+        no_overlap_conn = FakeCdnConnection(chunks=[b"DATA"])
 
         async def fake_fetch_no_overlap(candidates, headers, *args, **kwargs):
             resp = _fake_resp(206, {"content-length": "100", "content-range": "bytes 100-199/200"})
@@ -1044,17 +1044,14 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
                 )
             self.assertTrue(no_overlap_conn.closed)
 
-        class _BlockingConn(_FakeConn):
-            def __init__(self):
-                super().__init__()
-                self.started = asyncio.Event()
+        blocking_started = asyncio.Event()
 
-            async def iter_chunks(self):
-                self.started.set()
-                await asyncio.sleep(5.0)
-                yield b"never"
+        async def _blocking_chunks(_conn):
+            blocking_started.set()
+            await asyncio.sleep(5.0)
+            yield b"never"
 
-        blocking_conn = _BlockingConn()
+        blocking_conn = FakeCdnConnection(on_iter_chunks=_blocking_chunks)
 
         async def fake_fetch_blocking(candidates, headers, *args, **kwargs):
             resp = _fake_resp(206, {"content-length": "116", "content-range": "bytes 84-199/200"})
@@ -1076,7 +1073,7 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
                     tail=b"0123456789ABCDEF",
                 )
             )
-            await blocking_conn.started.wait()
+            await blocking_started.wait()
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
@@ -1086,8 +1083,8 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
         url_partial = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url_full = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
         tail = b"0123456789ABCDEF"
-        partial_conn = _FakeConn([b"F" + b"CORRUPT"])
-        full_conn = _FakeConn([b"PREFIX" + tail + b"GOOD"])
+        partial_conn = FakeCdnConnection(chunks=[b"F" + b"CORRUPT"])
+        full_conn = FakeCdnConnection(chunks=[b"PREFIX" + tail + b"GOOD"])
         calls = 0
 
         async def fake_fetch(candidates, headers, *args, **kwargs):
@@ -1122,24 +1119,23 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
     async def test_audio_overlap_verification_skips_video_throughput_floor(self):
         tail = b"0123456789ABCDEF"
 
-        class _SlowAudioConn(_FakeConn):
-            async def iter_chunks(self):
-                yield b"01234567"
-                await asyncio.sleep(0.05)
-                yield b"89ABCDEF" + b"REST"
+        async def _slow_audio_chunks(_conn):
+            yield b"01234567"
+            await asyncio.sleep(0.05)
+            yield b"89ABCDEF" + b"REST"
 
         with (
             patch.object(dash_stream, "DASH_BODY_GRACE", 0.01),
             patch.object(dash_stream, "DASH_BODY_FLOOR_KBPS", 10_000),
         ):
             ok_audio, leftover, _ = await dash_stream._read_and_verify_overlap(
-                _SlowAudioConn(), 0, tail, 1.0, floor_watchdog=False
+                FakeCdnConnection(on_iter_chunks=_slow_audio_chunks), 0, tail, 1.0, floor_watchdog=False
             )
             self.assertTrue(ok_audio)
             self.assertEqual(leftover, b"REST")
 
             ok_video, _, _ = await dash_stream._read_and_verify_overlap(
-                _SlowAudioConn(), 0, tail, 1.0, floor_watchdog=True
+                FakeCdnConnection(on_iter_chunks=_slow_audio_chunks), 0, tail, 1.0, floor_watchdog=True
             )
             self.assertFalse(ok_video)
 
@@ -1147,8 +1143,8 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
         url_short = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url_full = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
         tail = b"0123456789ABCDEF"
-        short_conn = _FakeConn([tail + b"X" * 84])
-        full_conn = _FakeConn([tail + b"Y" * 100])
+        short_conn = FakeCdnConnection(chunks=[tail + b"X" * 84])
+        full_conn = FakeCdnConnection(chunks=[tail + b"Y" * 100])
         calls = 0
 
         async def fake_fetch(candidates, headers, *args, **kwargs):
@@ -1181,7 +1177,7 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(b"".join(chunks), b"Y" * 100)
             await resumed.close()
 
-        dl_short_conn = _FakeConn([b"Z" * 100])
+        dl_short_conn = FakeCdnConnection(chunks=[b"Z" * 100])
 
         async def fake_fetch_dl(candidates, headers, *args, **kwargs):
             resp = _fake_resp(206, {"content-length": "100", "content-range": "bytes 84-183/200"})
@@ -1202,6 +1198,45 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
             dl_chunks = [c async for c in resumed_dl.iter_chunks()]
             self.assertEqual(len(b"".join(dl_chunks)), 84)
             await resumed_dl.close()
+
+    async def test_http_200_overlap_verification_penalizes_mismatch_and_salvages_next(self):
+        url_bad = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
+        url_good = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
+        tail = b"0123456789ABCDEF"
+        bad_conn = FakeCdnConnection(chunks=[b"A" * 84 + b"X" * 16 + b"BAD"])
+        good_conn = FakeCdnConnection(chunks=[b"B" * 84 + tail + b"GOOD" + b"Z" * 96])
+        calls = 0
+
+        async def fake_fetch(candidates, headers, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            resp = _fake_resp(200, {"content-length": "200"})
+            if candidates[0] == url_bad:
+                return bad_conn, resp, url_bad, "200", ""
+            return good_conn, resp, url_good, "200", ""
+
+        with (
+            patch.object(dash_stream, "_fetch_dash_track", side_effect=fake_fetch),
+            patch.object(dash_stream, "_get_dash_overlap_verify_bytes", return_value=16),
+            patch.object(dash_stream, "_note_mirror_bad") as note_bad,
+        ):
+            conn, used, _ = await dash_stream._failover_dash_conn(
+                [url_bad, url_good],
+                {"range": "bytes=0-199"},
+                "",
+                "test",
+                "bytes=0-199",
+                100,
+                downstream_total=200,
+                tail=tail,
+            )
+            self.assertEqual(calls, 2)
+            self.assertTrue(bad_conn.closed)
+            self.assertEqual(used, url_good)
+            note_bad.assert_called_with("upos-sz-mirroraliov.bilivideo.com")
+            chunks = [c async for c in conn.iter_chunks()]
+            self.assertEqual(b"".join(chunks), b"GOOD" + b"Z" * 96)
+            await conn.close()
 
 
 class TestParseSidx(unittest.TestCase):
@@ -1374,7 +1409,7 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
         signed = sign_dash_track_url(vid, 0, "video", 80, 7)
         sig = signed.split("/")[4]
         url = track["baseUrl"]
-        fetch_mock = AsyncMock(return_value=(_FakeConn(), _fake_resp(304, {"etag": '"v1"'}), url, None, None))
+        fetch_mock = AsyncMock(return_value=(FakeCdnConnection(), _fake_resp(304, {"etag": '"v1"'}), url, None, None))
         try:
             with (
                 patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value=dash_data)),
@@ -1428,7 +1463,7 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
         tk = ("BV1handoff", 0, "video", 80, 7)
         url = "https://upos-sz-mirroraliov.bilivideo.com/v80.m4s"
         track = {"id": 80, "codecid": 7, "baseUrl": url}
-        conn = _FakeConn([b"0123456789"])
+        conn = FakeCdnConnection(chunks=[b"0123456789"])
         resp = _fake_resp(206, {"content-length": "10", "content-range": "bytes 0-9/100"})
         handed: list = []
 
@@ -1461,12 +1496,11 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
         track = {"id": 80, "codecid": 7, "baseUrl": url}
         close_started = asyncio.Event()
 
-        class _SlowCloseConn(_FakeConn):
-            async def close(self):
-                close_started.set()
-                await asyncio.sleep(5.0)
+        async def _slow_close(_conn):
+            close_started.set()
+            await asyncio.sleep(5.0)
 
-        conn = _SlowCloseConn([b"short"])
+        conn = FakeCdnConnection(chunks=[b"short"], on_close=_slow_close)
         resp = _fake_resp(206, {"content-length": "10", "content-range": "bytes 0-9/100"})
         sem = dash_warmup._get_warmup_semaphore()
         before_value = sem._value
@@ -1507,7 +1541,7 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
 
         try:
             for bad_cr in ("bytes 100-104/1000", "bytes 100-109/105"):
-                conn = _FakeConn([b"0123456789"])
+                conn = FakeCdnConnection(chunks=[b"0123456789"])
                 resp = _fake_resp(206, {"content-length": "10", "content-range": bad_cr})
                 with (
                     patch.object(dash_stream, "_filter_eager_safe_dash_urls", AsyncMock(return_value=([url], {url}))),
@@ -1523,7 +1557,7 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(dash_warmup.dash_warmup_cache.get(tk, 100, 109))
 
             ok_cr = "bytes 100-200/1000"
-            ok_conn = _FakeConn([b"ABCDEFGHIJ" + b"X" * 91])
+            ok_conn = FakeCdnConnection(chunks=[b"ABCDEFGHIJ" + b"X" * 91])
             ok_resp = _fake_resp(206, {"content-length": "101", "content-range": ok_cr})
             with (
                 patch.object(dash_stream, "_filter_eager_safe_dash_urls", AsyncMock(return_value=([url], {url}))),

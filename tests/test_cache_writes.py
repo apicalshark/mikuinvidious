@@ -104,6 +104,54 @@ class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(stale_loaded)
         self.assertFalse(is_stale)
 
+    async def test_cache_mget_batches_reads_filters_invalid_and_handles_errors(self):
+        import json
+        import os
+        import time
+
+        from miku.core.config import get_default_config
+        from miku.services.cache import cache_mget, versioned_key
+
+        now = time.time()
+        mget_mock = AsyncMock(
+            return_value=[
+                json.dumps({"opus_id": "111", "fetched_at": now}),
+                json.dumps({"opus_id": "222", "fetched_at": now - 120}),
+                "{corrupt json",
+                json.dumps([1, 2, 3]),
+                None,
+            ]
+        )
+        fake_redis = MagicMock()
+        fake_redis.mget = mget_mock
+
+        keys = ["cv:opus:1", "cv:opus:2", "cv:opus:3", "cv:opus:4", "cv:opus:5"]
+        result = await cache_mget(fake_redis, keys, max_age_seconds=60)
+        mget_mock.assert_awaited_once_with([versioned_key(k) for k in keys])
+        self.assertEqual(len(result), 5)
+        self.assertIsNotNone(result[0])
+        assert result[0] is not None
+        self.assertEqual(result[0]["opus_id"], "111")
+        self.assertIsNone(result[1])
+        self.assertIsNone(result[2])
+        self.assertIsNone(result[3])
+        self.assertIsNone(result[4])
+
+        empty_redis = MagicMock()
+        empty_redis.mget = AsyncMock()
+        self.assertEqual(await cache_mget(empty_redis, [], max_age_seconds=60), [])
+        empty_redis.mget.assert_not_awaited()
+
+        failing_redis = MagicMock()
+        failing_redis.mget = AsyncMock(side_effect=ConnectionError("redis down"))
+        self.assertEqual(await cache_mget(failing_redis, ["a", "b"], max_age_seconds=60), [None, None])
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SEARCH_CACHE_MINUTES", None)
+            self.assertEqual(get_default_config()["cache"]["search_minutes"], 5)
+        with patch.dict(os.environ, {"SEARCH_CACHE_MINUTES": "12"}):
+            self.assertEqual(get_default_config()["cache"]["search_minutes"], 12)
+
 
 class BoundedScan(unittest.IsolatedAsyncioTestCase):
     async def test_limits_empty_scan_rounds_and_finds_urls(self):

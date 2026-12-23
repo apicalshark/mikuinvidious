@@ -2,9 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import json
-import os
-import shutil
-import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -14,6 +11,7 @@ import miku.views.video as views_video
 from miku.api.video import Video
 from miku.core.url_signing import verify_signed_pic_subpath
 from miku.media.transformers import extract_ugc_season
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 COMMENTS_JS = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
@@ -430,21 +428,11 @@ class TestTimelineEndpoint(unittest.IsolatedAsyncioTestCase):
 
 
 class TestWatchPrefetchHandoff(unittest.TestCase):
-    def _find_node(self) -> str:
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-        return node_bin
-
     def test_parallel_prefetch_handoff_modes_abort_retry_and_generation_guard(self):
-        node_bin = self._find_node()
         test_script = f"""
 const fs = require("fs");
 const vm = require("vm");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const commentsSrc = fs.readFileSync({str(COMMENTS_JS)!r}, "utf8");
 const playerSrc = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
@@ -463,41 +451,8 @@ function createDeferred() {{
   return {{ promise, resolve, reject }};
 }}
 
-function makeEl(id) {{
-  const listeners = new Map();
-  return {{
-    id: id || "",
-    dataset: {{}},
-    style: {{}},
-    className: "",
-    innerHTML: "",
-    textContent: "",
-    children: [],
-    classList: {{
-      _s: new Set(),
-      add(...c) {{ c.forEach((x) => this._s.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._s.delete(x)); }},
-      contains(x) {{ return this._s.has(x); }},
-    }},
-    getBoundingClientRect() {{ return {{ width: 640, height: 360 }}; }},
-    setAttribute() {{}},
-    hasAttribute() {{ return false; }},
-    removeAttribute() {{}},
-    querySelector() {{ return null; }},
-    querySelectorAll() {{ return []; }},
-    addEventListener(type, fn) {{
-      const list = listeners.get(type) || [];
-      list.push(fn);
-      listeners.set(type, list);
-    }},
-    removeEventListener() {{}},
-    dispatch(type, evt) {{
-      for (const fn of listeners.get(type) || []) fn(evt || {{}});
-    }},
-    append(...cs) {{ this.children.push(...cs); }},
-    appendChild(c) {{ this.children.push(c); return c; }},
-  }};
-}}
+const rect640 = {{ left: 0, right: 640, top: 0, bottom: 360, width: 640, height: 360 }};
+const createEl = (id) => new MockEl("div", {{ id: id || "", rect: rect640 }});
 
 function runHarness(opts) {{
   const docListeners = [];
@@ -508,7 +463,7 @@ function runHarness(opts) {{
   let danmakuMounted = [];
   let retryBtn = null;
 
-  const playerWrapper = makeEl("player-placeholder-wrapper");
+  const playerWrapper = createEl("player-placeholder-wrapper");
   playerWrapper.innerHTML = "<div class='spinner'></div>";
   playerWrapper.appendChild = (frag) => {{
     if (frag && frag._isPlayerFragment) {{
@@ -520,15 +475,15 @@ function runHarness(opts) {{
     return frag;
   }};
 
-  const videoEl = makeEl("player");
+  const videoEl = createEl("player");
   videoEl.src = "/proxy/video/BV1test_0_80.mp4";
   videoEl.dataset.danmakuUrl = opts.danmakuUrl || "";
   videoEl.play = () => Promise.resolve();
   videoEl.pause = () => {{}};
   videoEl.load = () => {{}};
 
-  const dmContainer = makeEl("danmaku-container");
-  const playerContainer = makeEl("miku-player");
+  const dmContainer = createEl("danmaku-container");
+  const playerContainer = createEl("miku-player");
 
   const fakeDoc = {{
     addEventListener(type, fn) {{
@@ -545,7 +500,7 @@ function runHarness(opts) {{
     querySelector() {{ return null; }},
     querySelectorAll() {{ return []; }},
     createElement(tag) {{
-      const el = makeEl("");
+      const el = createEl("");
       if (tag === "button") {{
         const origAdd = el.addEventListener.bind(el);
         el.addEventListener = (type, fn) => {{
@@ -845,7 +800,7 @@ async function flush() {{
     if (!retryBtn) {{
       throw new Error("Expected retry button to render after player load error");
     }}
-    retryBtn.dispatch("click");
+    retryBtn.click();
     await flush();
     if (h.fetches.filter((f) => f.url === tlUrl).length !== 2 || h.fetches.filter((f) => f.url === dmUrl).length !== 2) {{
       throw new Error("Expected Retry to fall back to fresh timeline and danmaku fetches");
@@ -900,8 +855,344 @@ async function flush() {{
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
+
+
+class TestChapterPillAndOverlay(unittest.TestCase):
+    def test_templates_and_locales_include_chapter_controls(self):
+        import jinja2
+
+        env = jinja2.Environment(
+            loader=jinja2.FileSystemLoader(str(ROOT / "templates")),
+            autoescape=True,
+        )
+        env.globals["_"] = lambda s: s
+        env.filters["subtitle_url"] = lambda s: f"/sub/{s}"
+        env.filters["danmaku_url"] = lambda s: f"/dm/{s}"
+        env.filters["pic"] = lambda s: s
+        tpl = env.from_string(
+            "{% from 'macros.html' import video_player %}"
+            "{{ video_player('BV1test', {'title': 'Test', 'owner': {'name': 'UP'}}, 0, [], is_live=is_live, is_audio=is_audio) }}"
+        )
+
+        video_html = tpl.render(is_live=False, is_audio=False)
+        self.assertIn('id="chapters-btn"', video_html)
+        self.assertIn("data-chapter-pill", video_html)
+        self.assertIn('id="chapters-menu"', video_html)
+        self.assertIn("data-mobile-chapters-section", video_html)
+        self.assertIn("Previous chapter", video_html)
+        self.assertIn("Next chapter", video_html)
+        self.assertIn("<kbd>Shift+←</kbd>", video_html)
+        self.assertIn("<kbd>Shift+→</kbd>", video_html)
+        menu_idx = video_html.index('id="chapters-menu"')
+        menu_snippet = video_html[menu_idx : menu_idx + 500]
+        self.assertIn("hidden", menu_snippet)
+        self.assertIn("inert", menu_snippet)
+        self.assertIn("dark:bg-black", menu_snippet)
+        self.assertNotIn("backdrop-blur", menu_snippet)
+
+        audio_html = tpl.render(is_live=False, is_audio=True)
+        self.assertIn('id="audio-chapters-btn"', audio_html)
+        self.assertIn("data-chapter-pill", audio_html)
+        self.assertIn('id="chapters-menu"', audio_html)
+        self.assertIn("data-mobile-chapters-section", audio_html)
+
+        live_html = tpl.render(is_live=True, is_audio=False)
+        self.assertNotIn("data-chapter-pill", live_html)
+        self.assertNotIn('id="chapters-menu"', live_html)
+        self.assertNotIn("data-mobile-chapters-section", live_html)
+
+        for lang in ("de", "ja", "ko", "uk", "zh_CN", "zh_TW"):
+            catalog = json.loads(
+                (ROOT / "locales" / lang / "LC_MESSAGES" / "messages.json").read_text(encoding="utf-8")
+            )
+            for key in ("Chapters", "Previous chapter", "Next chapter"):
+                self.assertTrue(catalog.get(key), f"{lang} missing translation for {key}")
+
+    def test_chapter_pill_popover_mobile_sheet_and_shortcuts_in_node(self):
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockClassList {{
+  constructor(initial = []) {{ this._set = new Set(initial); }}
+  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
+  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
+  toggle(c, force) {{
+    if (force === undefined) {{
+      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+    }} else if (force) {{
+      this._set.add(c);
+    }} else {{
+      this._set.delete(c);
+    }}
+  }}
+  contains(c) {{ return this._set.has(c); }}
+}}
+
+let activeEl = null;
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div", classes = []) {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.id = "";
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{ setProperty(k, v) {{ this[k] = v; }} }};
+    this.children = [];
+    this.parentNode = null;
+    this._textContent = "";
+    this.textWrites = 0;
+    this._innerHTML = "";
+    this.inert = false;
+    this.offsetWidth = 320;
+    this.offsetHeight = 180;
+    this.classList = new MockClassList(classes);
+    this._rect = {{ left: 20, right: 160, top: 310, bottom: 350, width: 140, height: 40 }};
+  }}
+  get textContent() {{ return this._textContent; }}
+  set textContent(v) {{ this._textContent = String(v); this.textWrites += 1; }}
+  get innerHTML() {{ return this._innerHTML; }}
+  set innerHTML(v) {{ this._innerHTML = String(v); if (this._innerHTML === "") this.children = []; }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.has(k) ? this.attrs.get(k) : null; }}
+  hasAttribute(k) {{ return this.attrs.has(k); }}
+  removeAttribute(k) {{ this.attrs.delete(k); }}
+  appendChild(child) {{ child.parentNode = this; this.children.push(child); return child; }}
+  contains(target) {{
+    if (target === this) return true;
+    return this.children.some((c) => c.contains(target));
+  }}
+  focus() {{ activeEl = this; }}
+  scrollIntoView() {{}}
+  closest() {{ return null; }}
+  getBoundingClientRect() {{ return this._rect; }}
+  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+  querySelectorAll(sel) {{
+    const out = [];
+    const visit = (node) => {{
+      for (const c of node.children) {{
+        let match = false;
+        if (sel === "button[data-chapter-index]") {{
+          match = c.tagName === "BUTTON" && c.dataset.chapterIndex !== undefined;
+        }} else if (sel === "button.active") {{
+          match = c.tagName === "BUTTON" && c.classList.contains("active");
+        }} else if (sel.startsWith("#")) {{
+          match = c.id === sel.slice(1);
+        }} else if (sel.startsWith("[") && sel.endsWith("]")) {{
+          match = c.hasAttribute(sel.slice(1, -1));
+        }}
+        if (match) out.push(c);
+        visit(c);
+      }}
+    }};
+    visit(this);
+    return out;
+  }}
+}}
+
+let mobileViewport = false;
+const docTarget = new EventTarget();
+const winTarget = new EventTarget();
+globalThis.Element = MockEl;
+globalThis.window = Object.assign(winTarget, {{
+  innerHeight: 800,
+  matchMedia(q) {{ return {{ matches: q.includes("767.98") ? mobileViewport : false }}; }},
+  getComputedStyle() {{ return {{ paddingLeft: "0", paddingRight: "0", paddingTop: "0", paddingBottom: "0" }}; }},
+  localStorage: {{ getItem() {{ return null; }}, setItem() {{}} }},
+}});
+globalThis.document = Object.assign(docTarget, {{
+  createElement(tag) {{ return new MockEl(tag); }},
+  getElementById() {{ return null; }},
+  querySelector() {{ return null; }},
+  querySelectorAll() {{ return []; }},
+  fullscreenElement: null,
+}});
+Object.defineProperty(globalThis.document, "activeElement", {{
+  get() {{ return activeEl; }},
+  configurable: true,
+}});
+globalThis.localStorage = globalThis.window.localStorage;
+globalThis.I18n = {{ t: (k) => k }};
+
+eval(fs.readFileSync({str(helpers_js)!r}, "utf8"));
+eval(fs.readFileSync({str(player_ui_js)!r}, "utf8"));
+
+const root = new MockEl("div");
+root.id = "miku-player";
+root._rect = {{ left: 0, right: 800, top: 0, bottom: 450, width: 800, height: 450 }};
+
+const video = new MockEl("video");
+video.id = "player";
+video.currentTime = 0;
+video.duration = 300;
+video.volume = 1;
+video.muted = false;
+video.paused = false;
+video.ended = false;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+root.appendChild(video);
+
+const bottomBar = new MockEl("div");
+bottomBar.setAttribute("data-skin-bottom", "");
+root.appendChild(bottomBar);
+
+const hudPill = new MockEl("div");
+hudPill.setAttribute("data-player-hud-pill", "");
+const hudIcon = new MockEl("span");
+hudIcon.setAttribute("data-player-hud-icon", "");
+const hudText = new MockEl("span");
+hudText.setAttribute("data-player-hud-text", "");
+hudPill.appendChild(hudIcon);
+hudPill.appendChild(hudText);
+root.appendChild(hudPill);
+
+const chaptersBtn = new MockEl("button", ["hidden"]);
+chaptersBtn.id = "chapters-btn";
+chaptersBtn.setAttribute("data-chapter-pill", "");
+chaptersBtn.setAttribute("aria-expanded", "false");
+const chaptersBtnLabel = new MockEl("span");
+chaptersBtnLabel.setAttribute("data-chapter-pill-label", "");
+chaptersBtn.appendChild(chaptersBtnLabel);
+root.appendChild(chaptersBtn);
+
+const chaptersMenu = new MockEl("div", ["hidden"]);
+chaptersMenu.id = "chapters-menu";
+chaptersMenu.inert = true;
+const chaptersHeading = new MockEl("span");
+chaptersHeading.setAttribute("data-chapters-heading", "");
+const chaptersClose = new MockEl("button");
+chaptersClose.setAttribute("data-chapters-close", "");
+const chaptersList = new MockEl("div");
+chaptersList.id = "chapters-list";
+chaptersMenu.appendChild(chaptersHeading);
+chaptersMenu.appendChild(chaptersClose);
+chaptersMenu.appendChild(chaptersList);
+root.appendChild(chaptersMenu);
+
+const mobileSheet = new MockEl("div", ["hidden"]);
+mobileSheet.setAttribute("data-mobile-sheet", "");
+mobileSheet.inert = true;
+const mobileSheetPanel = new MockEl("div");
+mobileSheetPanel.setAttribute("data-mobile-sheet-panel", "");
+const mobileChaptersSection = new MockEl("div", ["hidden"]);
+mobileChaptersSection.setAttribute("data-mobile-chapters-section", "");
+const mobileChaptersRow = new MockEl("button");
+mobileChaptersRow.setAttribute("data-mobile-chapters-row", "");
+mobileChaptersRow.setAttribute("aria-expanded", "false");
+const mobileChaptersValue = new MockEl("span");
+mobileChaptersValue.setAttribute("data-mobile-chapters-value", "");
+const mobileChaptersChevron = new MockEl("span");
+mobileChaptersChevron.setAttribute("data-mobile-chapters-chevron", "");
+const mobileChaptersList = new MockEl("div", ["hidden"]);
+mobileChaptersList.setAttribute("data-mobile-chapters-list", "");
+mobileChaptersSection.appendChild(mobileChaptersRow);
+mobileChaptersSection.appendChild(mobileChaptersValue);
+mobileChaptersSection.appendChild(mobileChaptersChevron);
+mobileChaptersSection.appendChild(mobileChaptersList);
+mobileSheetPanel.appendChild(mobileChaptersSection);
+mobileSheet.appendChild(mobileSheetPanel);
+root.appendChild(mobileSheet);
+
+const ui = globalThis.window.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
+
+function assert(cond, msg) {{
+  if (!cond) throw new Error(msg);
+}}
+
+ui.setTimelineData({{ storyboard: null, chapters: [] }});
+assert(chaptersBtn.classList.contains("hidden"), "Zero chapters should keep pill hidden");
+assert(mobileChaptersSection.classList.contains("hidden"), "Zero chapters should keep mobile section hidden");
+
+const chapters = [
+  {{ from: 0, to: 60, title: "Intro" }},
+  {{ from: 60, to: 180, title: "Shader Setup" }},
+  {{ from: 180, to: 300, title: "Benchmarks" }},
+];
+ui.setTimelineData({{ storyboard: null, chapters }});
+
+assert(!chaptersBtn.classList.contains("hidden"), "Pill should be visible with chapters");
+assert(!mobileChaptersSection.classList.contains("hidden"), "Mobile section should be visible with chapters");
+assert(chaptersBtnLabel.textContent === "Intro", "Initial active chapter should be Intro");
+assert(chaptersHeading.textContent === "Chapters (3)", "Heading should include chapter count");
+assert(chaptersList.children.length === 3, "Desktop list should have 3 rows");
+assert(mobileChaptersList.children.length === 3, "Mobile list should have 3 rows");
+assert(chaptersList.children[0].classList.contains("active"), "Row 0 should be active");
+
+const writesBefore = chaptersBtnLabel.textWrites;
+video.currentTime = 25;
+video.dispatchEvent(new Event("timeupdate"));
+assert(chaptersBtnLabel.textWrites === writesBefore, "Same-chapter timeupdate must not rewrite pill label");
+
+video.currentTime = 75;
+video.dispatchEvent(new Event("timeupdate"));
+assert(chaptersBtnLabel.textContent === "Shader Setup", "Crossing into chapter 1 should update pill label");
+assert(chaptersList.children[1].classList.contains("active"), "Row 1 should be active");
+
+chaptersBtn.dispatchEvent(Object.assign(new Event("click"), {{ stopPropagation() {{}} }}));
+assert(!chaptersMenu.classList.contains("hidden") && !chaptersMenu.inert, "Clicking pill on desktop should open popover");
+assert(chaptersBtn.getAttribute("aria-expanded") === "true", "Pill aria-expanded should be true");
+assert(activeEl === chaptersList.children[1], "Opening popover should focus active chapter row");
+
+function fireKey(target, key, extra = {{}}) {{
+  const ev = Object.assign(new Event("keydown", {{ cancelable: true }}), {{
+    key,
+    shiftKey: Boolean(extra.shiftKey),
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+  }});
+  target.dispatchEvent(ev);
+  return ev;
+}}
+
+fireKey(chaptersMenu, "ArrowDown");
+assert(activeEl === chaptersList.children[2], "ArrowDown should move focus to next row");
+fireKey(chaptersMenu, "Home");
+assert(activeEl === chaptersList.children[0], "Home should focus first row");
+fireKey(chaptersMenu, "End");
+assert(activeEl === chaptersList.children[2], "End should focus last row");
+fireKey(chaptersMenu, "ArrowUp");
+assert(activeEl === chaptersList.children[1], "ArrowUp should focus previous row");
+fireKey(chaptersMenu, "Escape");
+assert(chaptersMenu.classList.contains("hidden") && chaptersMenu.inert, "Escape should close popover");
+assert(activeEl === chaptersBtn, "Closing popover with Escape should restore focus to pill");
+
+chaptersBtn.dispatchEvent(Object.assign(new Event("click"), {{ stopPropagation() {{}} }}));
+chaptersList.children[2].dispatchEvent(Object.assign(new Event("click"), {{ stopPropagation() {{}} }}));
+assert(video.currentTime === 180, "Clicking chapter row should seek to chapter.from");
+assert(chaptersBtnLabel.textContent === "Benchmarks", "Clicking chapter row should update active label");
+assert(chaptersMenu.classList.contains("hidden"), "Clicking chapter row should close popover");
+
+video.currentTime = 185;
+fireKey(docTarget, "ArrowLeft", {{ shiftKey: true }});
+assert(video.currentTime === 180, "Shift+ArrowLeft after >3s should restart current chapter");
+assert(hudText.textContent === "Benchmarks", "Shift+ArrowLeft should show target chapter in HUD");
+
+video.currentTime = 181;
+fireKey(docTarget, "ArrowLeft", {{ shiftKey: true }});
+assert(video.currentTime === 60, "Shift+ArrowLeft within 3s should jump to previous chapter");
+assert(hudText.textContent === "Shader Setup", "HUD should show previous chapter title");
+
+fireKey(docTarget, "ArrowRight", {{ shiftKey: true }});
+assert(video.currentTime === 180, "Shift+ArrowRight should jump to next chapter");
+assert(hudText.textContent === "Benchmarks", "HUD should show next chapter title");
+
+mobileViewport = true;
+chaptersBtn.dispatchEvent(Object.assign(new Event("click"), {{ stopPropagation() {{}} }}));
+assert(!mobileSheet.classList.contains("hidden"), "Tapping pill on mobile should open mobile sheet");
+assert(mobileChaptersRow.getAttribute("aria-expanded") === "true", "Mobile chapters section should auto-expand");
+mobileChaptersList.children[0].dispatchEvent(Object.assign(new Event("click"), {{ stopPropagation() {{}} }}));
+assert(video.currentTime === 0, "Tapping mobile chapter row should seek to chapter.from");
+assert(mobileSheet.classList.contains("hidden"), "Tapping mobile chapter row should close mobile sheet");
+
+ui.destroy();
+"""
+        assert_node_script(self, test_script)
 
 
 if __name__ == "__main__":

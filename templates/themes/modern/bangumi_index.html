@@ -94,7 +94,9 @@
                 <!-- Thumbnail -->
                 <a href="/bangumi/view/{{ b['season_id'] }}"
                    class="relative block aspect-[3/4.2] overflow-hidden">
-                    <img loading="lazy"
+                    <img loading="{{ 'eager' if loop.index0 < 6 else 'lazy' }}"
+                         {% if loop.index0 == 0 %}fetchpriority="high"{% endif %}
+                         decoding="async"
                          class="w-full h-full object-cover"
                          src="{{ b['cover']|pic }}"
                          alt="{{ b['title'] }}" />
