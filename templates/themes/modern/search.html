@@ -1,5 +1,5 @@
 {% extends "themes/modern/base.html" %}
-{% from 'themes/modern/components/m3_components.html' import m3_card, m3_pagination with context %}
+{% from 'themes/modern/components/m3_components.html' import m3_card, m3_empty_state, m3_pagination with context %}
 
 {% block head %}
     <title>{{ _("Search") }} - MikuInvidious</title>
@@ -43,11 +43,7 @@
 
     <!-- Results -->
     {% if sinfo["numResults"] == 0 and not rs %}
-        <div class="flex flex-col items-center justify-center py-20 bg-surface-container-low rounded-3xl border border-outline-variant/30 text-center px-4">
-            <i class="icon ion-ios-search text-6xl text-on-surface-variant/40 mb-3"></i>
-            <h2 class="text-xl font-bold text-on-surface">{{ _("No results found") }}</h2>
-            <p class="text-sm text-on-surface-variant/80 mt-1">{{ _("Try another keyword?") }}</p>
-        </div>
+        {{ m3_empty_state(title=_("No results found"), description=_("Try another keyword?"), icon='ion-ios-search') }}
     {% else %}
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {% for v in rs %}

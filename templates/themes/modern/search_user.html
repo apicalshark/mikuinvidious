@@ -1,5 +1,5 @@
 {% extends "themes/modern/base.html" %}
-{% from 'themes/modern/components/m3_components.html' import m3_pagination with context %}
+{% from 'themes/modern/components/m3_components.html' import m3_empty_state, m3_pagination with context %}
 {% block head %}
     <title>{{ _("Search") }} - MikuInvidious</title>
     <meta name="referrer" content="never" />
@@ -39,11 +39,7 @@
         </div>
     </div>
     {% if sinfo["numResults"] == 0 %}
-        <div class="flex flex-col items-center justify-center py-20 bg-surface-container-low rounded-2xl border-2 border-dashed border-surface-variant/30">
-            <i class="icon ion-ios-people text-6xl text-on-surface-variant/50 mb-4"></i>
-            <h2 class="text-xl font-bold text-on-surface-variant">{{ _("No users found") }}</h2>
-            <p class="text-on-surface-variant/70 mt-2">{{ _("Try another keyword?") }}</p>
-        </div>
+        {{ m3_empty_state(title=_("No users found"), description=_("Try another keyword?"), icon='ion-ios-people') }}
     {% else %}
         <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
             {% for u in rs %}
