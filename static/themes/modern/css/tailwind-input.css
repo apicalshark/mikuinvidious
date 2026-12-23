@@ -610,6 +610,10 @@
     stroke-dashoffset: 0;
     animation: miku-m3-dash 1.4s ease-in-out infinite;
   }
+
+  .home-tip-dismissed #home_tip_bar {
+    display: none;
+  }
 }
 
 @keyframes miku-m3-rotate {

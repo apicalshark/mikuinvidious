@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 14:16+0000\n"
+"POT-Creation-Date: 2026-12-23 14:31+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: de\n"
@@ -213,7 +213,7 @@ msgstr "Dieser Benutzer hat noch keine Bio."
 msgid "Bilibili Space"
 msgstr "Bilibili-Space"
 
-#: templates/themes/modern/components/creator_profile.html:93
+#: templates/themes/modern/components/creator_profile.html:91
 #: templates/themes/modern/search.html:19
 #: templates/themes/modern/search_article.html:17
 #: templates/themes/modern/search_user.html:17
@@ -222,20 +222,20 @@ msgid "Videos"
 msgstr "Videos"
 
 #: templates/themes/modern/author.html:10
-#: templates/themes/modern/components/creator_profile.html:82
+#: templates/themes/modern/components/creator_profile.html:81
 #: templates/themes/modern/read.html:14 templates/themes/modern/search.html:25
 #: templates/themes/modern/search_article.html:23
 #: templates/themes/modern/search_user.html:23
 msgid "Articles"
 msgstr "Artikel"
 
-#: templates/themes/modern/author.html:49
-#: templates/themes/modern/author.html:50 templates/themes/modern/read.html:75
+#: templates/themes/modern/components/m3_components.html:292
+#: templates/themes/modern/components/m3_components.html:293
+#: templates/themes/modern/read.html:75
 msgid "Read on Bilibili"
 msgstr "Auf Bilibili lesen"
 
-#: templates/themes/modern/author.html:59
-#: templates/themes/modern/search_article.html:85
+#: templates/themes/modern/components/m3_components.html:306
 msgid "reads"
 msgstr "Aufrufe"
 
@@ -249,7 +249,7 @@ msgstr "Vorherige Seite"
 msgid "Next page"
 msgstr "Nächste Seite"
 
-#: templates/themes/modern/author.html:72
+#: templates/themes/modern/author.html:36
 msgid "This user has no articles yet."
 msgstr "Dieser Benutzer hat noch keine Artikel."
 
@@ -315,66 +315,66 @@ msgstr "Suche auf Nyaa …"
 msgid "Failed to load Nyaa resources"
 msgstr "Nyaa-Ressourcen konnten nicht geladen werden"
 
-#: templates/themes/modern/base.html:233 templates/themes/modern/base.html:234
-#: templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:248 templates/themes/modern/base.html:249
+#: templates/themes/modern/base.html:328
 msgid "Bangumi"
 msgstr "Bangumi"
 
-#: templates/themes/modern/base.html:255 templates/themes/modern/base.html:256
-#: templates/themes/modern/base.html:320
+#: templates/themes/modern/base.html:270 templates/themes/modern/base.html:271
+#: templates/themes/modern/base.html:349
 msgid "Toggle theme"
 msgstr "Theme wechseln"
 
-#: templates/themes/modern/base.html:264 templates/themes/modern/base.html:265
-#: templates/themes/modern/base.html:339
+#: templates/themes/modern/base.html:279 templates/themes/modern/base.html:280
+#: templates/themes/modern/base.html:368
 msgid "Language"
 msgstr "Sprache"
 
-#: templates/themes/modern/base.html:283 templates/themes/modern/base.html:284
-#: templates/themes/modern/base.html:344 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:298 templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:373 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr "Einstellungen"
 
-#: templates/themes/modern/base.html:223
+#: templates/themes/modern/base.html:224
 msgid "Search for something?"
 msgstr "Nach etwas suchen?"
 
-#: templates/themes/modern/base.html:379
+#: templates/themes/modern/base.html:408
 msgid "Original source code"
 msgstr "Originaler Quellcode"
 
-#: templates/themes/modern/base.html:381
+#: templates/themes/modern/base.html:410
 msgid "Modified source code"
 msgstr "Geänderter Quellcode"
 
-#: templates/themes/modern/base.html:384
+#: templates/themes/modern/base.html:413
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "Quellcode"
 
-#: templates/themes/modern/base.html:390
+#: templates/themes/modern/base.html:419
 msgid "Documentation"
 msgstr "Dokumentation"
 
-#: templates/themes/modern/base.html:395
+#: templates/themes/modern/base.html:424 templates/themes/modern/home.html:24
 msgid "Link converter"
 msgstr "Link-Konverter"
 
-#: templates/themes/modern/base.html:401
+#: templates/themes/modern/base.html:430
 msgid "Proudly released under AGPLv3"
 msgstr "Stolz unter AGPLv3 veröffentlicht"
 
-#: templates/themes/modern/base.html:407
+#: templates/themes/modern/base.html:436
 msgid "View JavaScript licenses"
 msgstr "JavaScript-Lizenzen ansehen"
 
-#: templates/themes/modern/base.html:413 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:442 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "Datenschutzerklärung"
 
-#: templates/themes/modern/base.html:421
+#: templates/themes/modern/base.html:450
 msgid "Donate"
 msgstr "Spenden"
 
@@ -463,25 +463,13 @@ msgstr "Prüfe deine Anfrage. Wenn du meinst, dass es ein Websiteproblem ist, we
 msgid "Back to home"
 msgstr "Zurück zur Startseite"
 
-#: templates/themes/modern/base.html:180 templates/themes/modern/base.html:181
-#: templates/themes/modern/base.html:211 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:181 templates/themes/modern/base.html:182
+#: templates/themes/modern/base.html:212 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:28
 msgid "Search"
 msgstr "Suche"
-
-#: templates/themes/modern/home.html:12
-msgid "Hey, this is MikuInvidious!"
-msgstr "Hey, das ist MikuInvidious!"
-
-#: templates/themes/modern/home.html:12
-msgid "MikuInvidious is a free Bilibili frontend."
-msgstr "MikuInvidious ist ein freies Bilibili-Frontend."
-
-#: templates/themes/modern/home.html:16
-msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
-msgstr "Dieser MikuInvidious-Fork unterstützt das direkte Einfügen von Bilibili-Links in das Suchfeld."
 
 #: static/themes/modern/js/comments.js:184
 #: static/themes/modern/js/player.js:1937 templates/macros.html:30
@@ -499,7 +487,7 @@ msgstr "Auf Bilibili ansehen"
 msgid "Audio mode"
 msgstr "Audiomodus"
 
-#: static/themes/modern/js/subscriptions.js:760
+#: static/themes/modern/js/subscriptions.js:753
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -576,6 +564,10 @@ msgstr "Illustrationen"
 msgid "Search category:"
 msgstr "Suchkategorie:"
 
+#: templates/themes/modern/base.html:234 templates/themes/modern/base.html:235
+#: templates/themes/modern/base.html:323
+#: templates/themes/modern/live_index.html:5
+#: templates/themes/modern/live_index.html:10
 #: templates/themes/modern/search.html:22
 #: templates/themes/modern/search_article.html:20
 #: templates/themes/modern/search_user.html:20
@@ -623,18 +615,18 @@ msgstr "Meiste Favoriten"
 msgid "Most comments"
 msgstr "Meiste Kommentare"
 
-#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:46 templates/themes/modern/space.html:77
 msgid "No results found"
 msgstr "Keine Ergebnisse gefunden"
 
-#: templates/themes/modern/search.html:49
-#: templates/themes/modern/search_article.html:45
-#: templates/themes/modern/search_user.html:45
+#: templates/themes/modern/search.html:46
+#: templates/themes/modern/search_article.html:42
+#: templates/themes/modern/search_user.html:42
 msgid "Try another keyword?"
 msgstr "Anderen Suchbegriff versuchen?"
 
 #: templates/themes/modern/components/m3_components.html:205
-#: templates/themes/modern/search.html:59
+#: templates/themes/modern/search.html:55
 msgid "watching"
 msgstr "Zuschauer"
 
@@ -642,7 +634,7 @@ msgstr "Zuschauer"
 msgid "Most likes"
 msgstr "Meiste Likes"
 
-#: templates/themes/modern/search_article.html:44
+#: templates/themes/modern/search_article.html:42
 msgid "No articles found"
 msgstr "Keine Artikel gefunden"
 
@@ -654,7 +646,7 @@ msgstr "Meiste Fans"
 msgid "Highest level"
 msgstr "Höchstes Level"
 
-#: templates/themes/modern/search_user.html:44
+#: templates/themes/modern/search_user.html:42
 msgid "No users found"
 msgstr "Keine Benutzer gefunden"
 
@@ -1209,15 +1201,15 @@ msgstr "Übersetzte Titel und Beschreibungen von Bilibili anfordern"
 msgid "Skip to main content"
 msgstr "Zum Hauptinhalt springen"
 
-#: templates/themes/modern/base.html:175
+#: templates/themes/modern/base.html:176
 msgid "Mobile navigation"
 msgstr "Mobile Navigation"
 
-#: templates/themes/modern/base.html:231
+#: templates/themes/modern/base.html:232
 msgid "Primary navigation"
 msgstr "Hauptnavigation"
 
-#: templates/themes/modern/home.html:5
+#: templates/themes/modern/home.html:5 templates/themes/modern/home.html:10
 msgid "Home"
 msgstr "Startseite"
 
@@ -1231,7 +1223,7 @@ msgstr "Suchergebnisse"
 msgid "Pagination"
 msgstr "Seitennavigation"
 
-#: templates/themes/modern/bangumi_index.html:84
+#: templates/themes/modern/bangumi_index.html:83
 msgid "Apply"
 msgstr "Anwenden"
 
@@ -1727,14 +1719,14 @@ msgstr "Noch keine gesperrten Schlüsselwörter."
 msgid "Export JSON"
 msgstr "JSON exportieren"
 
-#: static/themes/modern/js/subscriptions.js:298
+#: static/themes/modern/js/subscriptions.js:291
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
 msgstr "Abonnieren"
 
 #: templates/themes/modern/components/creator_profile.html:20
-#: templates/themes/modern/components/creator_profile.html:87
+#: templates/themes/modern/components/creator_profile.html:86
 msgid "JSON Feed"
 msgstr "JSON-Feed"
 
@@ -1958,8 +1950,8 @@ msgstr "Dieses Schlüsselwort ist bereits gesperrt."
 msgid "Torrents"
 msgstr "Torrents"
 
-#: templates/themes/modern/base.html:239 templates/themes/modern/base.html:240
-#: templates/themes/modern/base.html:313
+#: templates/themes/modern/base.html:254 templates/themes/modern/base.html:255
+#: templates/themes/modern/base.html:342
 msgid "History & Subscriptions"
 msgstr "Verlauf & Abonnements"
 
@@ -2010,68 +2002,68 @@ msgstr "Keine Abonnements in der JSON-Datei gefunden."
 msgid "The selected file is empty."
 msgstr "Die ausgewählte Datei ist leer."
 
-#: static/themes/modern/js/subscriptions.js:288
+#: static/themes/modern/js/subscriptions.js:286
 msgid "Subscribed"
 msgstr "Abonniert"
 
-#: static/themes/modern/js/subscriptions.js:344
+#: static/themes/modern/js/subscriptions.js:337
 msgid "No subscriptions to export."
 msgstr "Keine Abonnements zum Exportieren vorhanden."
 
-#: static/themes/modern/js/subscriptions.js:352
+#: static/themes/modern/js/subscriptions.js:345
 msgid "Exported JSON subscriptions."
 msgstr "JSON-Abonnements exportiert."
 
-#: static/themes/modern/js/subscriptions.js:368
+#: static/themes/modern/js/subscriptions.js:361
 msgid "Import file is too large (max 5 MB)."
 msgstr "Die Importdatei ist zu groß (max. 5 MB)."
 
-#: static/themes/modern/js/subscriptions.js:379
+#: static/themes/modern/js/subscriptions.js:372
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "Keine gültigen Bilibili-Creator-Abonnements in der Datei gefunden."
 
-#: static/themes/modern/js/subscriptions.js:385
+#: static/themes/modern/js/subscriptions.js:378
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "%(added)s neue Creator importiert (%(total)s insgesamt)."
 
-#: static/themes/modern/js/subscriptions.js:394
+#: static/themes/modern/js/subscriptions.js:387
 msgid "Failed to read import file."
 msgstr "Importdatei konnte nicht gelesen werden."
 
-#: static/themes/modern/js/subscriptions.js:496
+#: static/themes/modern/js/subscriptions.js:489
 msgid "1 creator"
 msgstr "1 Creator"
 
-#: static/themes/modern/js/subscriptions.js:496
+#: static/themes/modern/js/subscriptions.js:489
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s Creator"
 
-#: static/themes/modern/js/subscriptions.js:519
+#: static/themes/modern/js/subscriptions.js:512
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:525
+#: static/themes/modern/js/subscriptions.js:518
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:586
+#: static/themes/modern/js/subscriptions.js:579
 msgid "All creators"
 msgstr "Alle Creator"
 
-#: static/themes/modern/js/subscriptions.js:635
-#: static/themes/modern/js/subscriptions.js:636
+#: static/themes/modern/js/subscriptions.js:628
+#: static/themes/modern/js/subscriptions.js:629
 msgid "Unsubscribe"
 msgstr "Abo beenden"
 
-#: static/themes/modern/js/subscriptions.js:842
+#: static/themes/modern/js/subscriptions.js:835
 msgid "No recent uploads available for the selected creator."
 msgstr "Keine aktuellen Uploads für den ausgewählten Creator verfügbar."
 
-#: templates/themes/modern/base.html:189 templates/themes/modern/base.html:190
+#: templates/themes/modern/base.html:190 templates/themes/modern/base.html:191
 msgid "More options"
 msgstr "Weitere Optionen"
 
@@ -2391,20 +2383,6 @@ msgstr "Upstream-Zeitüberschreitung (504)"
 msgid "User not found"
 msgstr "Benutzer nicht gefunden"
 
-#: templates/themes/modern/home.html:28
-#, python-format
-msgid ""
-"To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
-" MikuInvidious instance’s domain."
-msgstr "Um einen Bilibili-Link in MikuInvidious umzuwandeln, ersetze %(domain)s durch die Domain dieser MikuInvidious-Instanz."
-
-#: templates/themes/modern/home.html:31
-#, python-format
-msgid ""
-"For user spaces, paste the number after %(space_domain)s after the "
-"instance domain + %(suffix)s suffix."
-msgstr "Für Benutzer-Spaces füge die Zahl hinter %(space_domain)s nach der Instanz-Domain mit dem Suffix %(suffix)s ein."
-
 #: static/themes/modern/js/player_ui.js:5883
 msgid "Seek ±5s"
 msgstr "Springen ±5 s"
@@ -2448,6 +2426,23 @@ msgstr "Weiter / Zurück"
 #: static/themes/modern/js/player_ui.js:5895
 msgid "Toggle shortcuts"
 msgstr "Tastaturkürzel umschalten"
+
+#: templates/themes/modern/home.html:32 templates/themes/modern/home.html:33
+msgid "Dismiss tip"
+msgstr "Tipp ausblenden"
+
+#: templates/themes/modern/live_index.html:23
+msgid "No live streams right now"
+msgstr "Derzeit keine Livestreams"
+
+#: templates/themes/modern/live_index.html:24
+msgid "Check back later or go back to the previous page."
+msgstr "Schau später wieder vorbei oder gehe zur vorherigen Seite zurück."
+
+#: templates/themes/modern/home.html:27
+#, python-format
+msgid "Tip: Paste any Bilibili link into the search box, or open the %(link)s."
+msgstr "Tipp: Füge einen beliebigen Bilibili-Link in das Suchfeld ein oder öffne den %(link)s."
 
 #~ msgid "No articles yet"
 #~ msgstr "Noch keine Artikel"
@@ -2616,3 +2611,25 @@ msgstr "Tastaturkürzel umschalten"
 
 #~ msgid "suffix."
 #~ msgstr "Suffix ein."
+
+#~ msgid "Hey, this is MikuInvidious!"
+#~ msgstr "Hey, das ist MikuInvidious!"
+
+#~ msgid "MikuInvidious is a free Bilibili frontend."
+#~ msgstr "MikuInvidious ist ein freies Bilibili-Frontend."
+
+#~ msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
+#~ msgstr "Dieser MikuInvidious-Fork unterstützt das direkte Einfügen von Bilibili-Links in das Suchfeld."
+
+#~ msgid ""
+#~ "To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
+#~ " MikuInvidious instance’s domain."
+#~ msgstr "Um einen Bilibili-Link in MikuInvidious umzuwandeln, ersetze %(domain)s durch die Domain dieser MikuInvidious-Instanz."
+
+#~ msgid ""
+#~ "For user spaces, paste the number after %(space_domain)s after the "
+#~ "instance domain + %(suffix)s suffix."
+#~ msgstr "Für Benutzer-Spaces füge die Zahl hinter %(space_domain)s nach der Instanz-Domain mit dem Suffix %(suffix)s ein."
+
+#~ msgid "Tip: Paste any Bilibili link into the search box, or open the"
+#~ msgstr "Tipp: Füge einen beliebigen Bilibili-Link in das Suchfeld ein oder öffne den"

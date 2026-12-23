@@ -395,7 +395,9 @@ async def live_list_view():
             card = transformers.transform_live_card(item)
             if card:
                 rooms.append(card)
-        html = await render_template_with_theme("home.html", videos=rooms, title="Live")
+        raw_has_more = data.get("has_more") if isinstance(data, dict) else None
+        has_next = bool(raw_has_more) if raw_has_more is not None else bool(rooms)
+        html = await render_template_with_theme("live_index.html", videos=rooms, page=page, has_next=has_next)
         if cache_ttl > 0:
             return Response(
                 html,

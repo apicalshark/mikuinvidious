@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 14:16+0000\n"
+"POT-Creation-Date: 2026-12-23 14:31+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ja\n"
@@ -213,7 +213,7 @@ msgstr "このユーザーはまだ自己紹介を書いていません。"
 msgid "Bilibili Space"
 msgstr "ビリビリのスペース"
 
-#: templates/themes/modern/components/creator_profile.html:93
+#: templates/themes/modern/components/creator_profile.html:91
 #: templates/themes/modern/search.html:19
 #: templates/themes/modern/search_article.html:17
 #: templates/themes/modern/search_user.html:17
@@ -222,20 +222,20 @@ msgid "Videos"
 msgstr "動画"
 
 #: templates/themes/modern/author.html:10
-#: templates/themes/modern/components/creator_profile.html:82
+#: templates/themes/modern/components/creator_profile.html:81
 #: templates/themes/modern/read.html:14 templates/themes/modern/search.html:25
 #: templates/themes/modern/search_article.html:23
 #: templates/themes/modern/search_user.html:23
 msgid "Articles"
 msgstr "コラム"
 
-#: templates/themes/modern/author.html:49
-#: templates/themes/modern/author.html:50 templates/themes/modern/read.html:75
+#: templates/themes/modern/components/m3_components.html:292
+#: templates/themes/modern/components/m3_components.html:293
+#: templates/themes/modern/read.html:75
 msgid "Read on Bilibili"
 msgstr "Bilibiliで読む"
 
-#: templates/themes/modern/author.html:59
-#: templates/themes/modern/search_article.html:85
+#: templates/themes/modern/components/m3_components.html:306
 msgid "reads"
 msgstr "回閲覧"
 
@@ -249,7 +249,7 @@ msgstr "前のページ"
 msgid "Next page"
 msgstr "次のページ"
 
-#: templates/themes/modern/author.html:72
+#: templates/themes/modern/author.html:36
 msgid "This user has no articles yet."
 msgstr "このユーザーはまだ記事を投稿していません。"
 
@@ -315,66 +315,66 @@ msgstr "Nyaaを検索中..."
 msgid "Failed to load Nyaa resources"
 msgstr "Nyaaリソースの読み込みに失敗"
 
-#: templates/themes/modern/base.html:233 templates/themes/modern/base.html:234
-#: templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:248 templates/themes/modern/base.html:249
+#: templates/themes/modern/base.html:328
 msgid "Bangumi"
 msgstr "番組"
 
-#: templates/themes/modern/base.html:255 templates/themes/modern/base.html:256
-#: templates/themes/modern/base.html:320
+#: templates/themes/modern/base.html:270 templates/themes/modern/base.html:271
+#: templates/themes/modern/base.html:349
 msgid "Toggle theme"
 msgstr "テーマを切り替え"
 
-#: templates/themes/modern/base.html:264 templates/themes/modern/base.html:265
-#: templates/themes/modern/base.html:339
+#: templates/themes/modern/base.html:279 templates/themes/modern/base.html:280
+#: templates/themes/modern/base.html:368
 msgid "Language"
 msgstr "言語"
 
-#: templates/themes/modern/base.html:283 templates/themes/modern/base.html:284
-#: templates/themes/modern/base.html:344 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:298 templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:373 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr "設定"
 
-#: templates/themes/modern/base.html:223
+#: templates/themes/modern/base.html:224
 msgid "Search for something?"
 msgstr "何か検索してみよう"
 
-#: templates/themes/modern/base.html:379
+#: templates/themes/modern/base.html:408
 msgid "Original source code"
 msgstr "オリジナルのソースコード"
 
-#: templates/themes/modern/base.html:381
+#: templates/themes/modern/base.html:410
 msgid "Modified source code"
 msgstr "修正後のソースコード"
 
-#: templates/themes/modern/base.html:384
+#: templates/themes/modern/base.html:413
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "ソースコード"
 
-#: templates/themes/modern/base.html:390
+#: templates/themes/modern/base.html:419
 msgid "Documentation"
 msgstr "ドキュメント"
 
-#: templates/themes/modern/base.html:395
+#: templates/themes/modern/base.html:424 templates/themes/modern/home.html:24
 msgid "Link converter"
 msgstr "リンク変換"
 
-#: templates/themes/modern/base.html:401
+#: templates/themes/modern/base.html:430
 msgid "Proudly released under AGPLv3"
 msgstr "AGPLv3の下で誇りを持って公開"
 
-#: templates/themes/modern/base.html:407
+#: templates/themes/modern/base.html:436
 msgid "View JavaScript licenses"
 msgstr "JavaScriptライセンスを見る"
 
-#: templates/themes/modern/base.html:413 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:442 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "プライバシーポリシー"
 
-#: templates/themes/modern/base.html:421
+#: templates/themes/modern/base.html:450
 msgid "Donate"
 msgstr "寄付する"
 
@@ -463,25 +463,13 @@ msgstr "リクエストを確認してください。サイトの問題だと思
 msgid "Back to home"
 msgstr "ホームに戻る"
 
-#: templates/themes/modern/base.html:180 templates/themes/modern/base.html:181
-#: templates/themes/modern/base.html:211 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:181 templates/themes/modern/base.html:182
+#: templates/themes/modern/base.html:212 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:28
 msgid "Search"
 msgstr "検索"
-
-#: templates/themes/modern/home.html:12
-msgid "Hey, this is MikuInvidious!"
-msgstr "やあ、ここはMikuInvidious！"
-
-#: templates/themes/modern/home.html:12
-msgid "MikuInvidious is a free Bilibili frontend."
-msgstr "MikuInvidiousは自由なビリビリフロントエンドです。"
-
-#: templates/themes/modern/home.html:16
-msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
-msgstr "このMikuInvidiousフォークはBilibiliリンクを検索ボックスに直接貼り付けできます。"
 
 #: static/themes/modern/js/comments.js:184
 #: static/themes/modern/js/player.js:1937 templates/macros.html:30
@@ -499,7 +487,7 @@ msgstr "Bilibiliで見る"
 msgid "Audio mode"
 msgstr "オーディオモード"
 
-#: static/themes/modern/js/subscriptions.js:760
+#: static/themes/modern/js/subscriptions.js:753
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -576,6 +564,10 @@ msgstr "イラスト"
 msgid "Search category:"
 msgstr "検索カテゴリ:"
 
+#: templates/themes/modern/base.html:234 templates/themes/modern/base.html:235
+#: templates/themes/modern/base.html:323
+#: templates/themes/modern/live_index.html:5
+#: templates/themes/modern/live_index.html:10
 #: templates/themes/modern/search.html:22
 #: templates/themes/modern/search_article.html:20
 #: templates/themes/modern/search_user.html:20
@@ -623,18 +615,18 @@ msgstr "お気に入りが多い順"
 msgid "Most comments"
 msgstr "コメントが多い順"
 
-#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:46 templates/themes/modern/space.html:77
 msgid "No results found"
 msgstr "関連する結果が見つかりません"
 
-#: templates/themes/modern/search.html:49
-#: templates/themes/modern/search_article.html:45
-#: templates/themes/modern/search_user.html:45
+#: templates/themes/modern/search.html:46
+#: templates/themes/modern/search_article.html:42
+#: templates/themes/modern/search_user.html:42
 msgid "Try another keyword?"
 msgstr "別のキーワードで試してみてください"
 
 #: templates/themes/modern/components/m3_components.html:205
-#: templates/themes/modern/search.html:59
+#: templates/themes/modern/search.html:55
 msgid "watching"
 msgstr "人が視聴中"
 
@@ -642,7 +634,7 @@ msgstr "人が視聴中"
 msgid "Most likes"
 msgstr "いいねが多い順"
 
-#: templates/themes/modern/search_article.html:44
+#: templates/themes/modern/search_article.html:42
 msgid "No articles found"
 msgstr "関連するコラムが見つかりません"
 
@@ -654,7 +646,7 @@ msgstr "フォロワーが多い順"
 msgid "Highest level"
 msgstr "レベルが高い順"
 
-#: templates/themes/modern/search_user.html:44
+#: templates/themes/modern/search_user.html:42
 msgid "No users found"
 msgstr "関連するユーザーが見つかりません"
 
@@ -1208,15 +1200,15 @@ msgstr "Bilibili の翻訳されたタイトルと説明をリクエスト"
 msgid "Skip to main content"
 msgstr "メインコンテンツへスキップ"
 
-#: templates/themes/modern/base.html:175
+#: templates/themes/modern/base.html:176
 msgid "Mobile navigation"
 msgstr "モバイルナビゲーション"
 
-#: templates/themes/modern/base.html:231
+#: templates/themes/modern/base.html:232
 msgid "Primary navigation"
 msgstr "メインナビゲーション"
 
-#: templates/themes/modern/home.html:5
+#: templates/themes/modern/home.html:5 templates/themes/modern/home.html:10
 msgid "Home"
 msgstr "ホーム"
 
@@ -1230,7 +1222,7 @@ msgstr "検索結果"
 msgid "Pagination"
 msgstr "ページネーション"
 
-#: templates/themes/modern/bangumi_index.html:84
+#: templates/themes/modern/bangumi_index.html:83
 msgid "Apply"
 msgstr "適用"
 
@@ -1726,14 +1718,14 @@ msgstr "NGキーワードはまだありません。"
 msgid "Export JSON"
 msgstr "JSON エクスポート"
 
-#: static/themes/modern/js/subscriptions.js:298
+#: static/themes/modern/js/subscriptions.js:291
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
 msgstr "登録"
 
 #: templates/themes/modern/components/creator_profile.html:20
-#: templates/themes/modern/components/creator_profile.html:87
+#: templates/themes/modern/components/creator_profile.html:86
 msgid "JSON Feed"
 msgstr "JSON フィード"
 
@@ -1957,8 +1949,8 @@ msgstr "そのキーワードはすでにブロックされています。"
 msgid "Torrents"
 msgstr "トレント"
 
-#: templates/themes/modern/base.html:239 templates/themes/modern/base.html:240
-#: templates/themes/modern/base.html:313
+#: templates/themes/modern/base.html:254 templates/themes/modern/base.html:255
+#: templates/themes/modern/base.html:342
 msgid "History & Subscriptions"
 msgstr "履歴と登録チャンネル"
 
@@ -2009,68 +2001,68 @@ msgstr "JSON ファイルに登録チャンネルが見つかりません。"
 msgid "The selected file is empty."
 msgstr "選択されたファイルは空です。"
 
-#: static/themes/modern/js/subscriptions.js:288
+#: static/themes/modern/js/subscriptions.js:286
 msgid "Subscribed"
 msgstr "登録済み"
 
-#: static/themes/modern/js/subscriptions.js:344
+#: static/themes/modern/js/subscriptions.js:337
 msgid "No subscriptions to export."
 msgstr "エクスポートする登録チャンネルがありません。"
 
-#: static/themes/modern/js/subscriptions.js:352
+#: static/themes/modern/js/subscriptions.js:345
 msgid "Exported JSON subscriptions."
 msgstr "JSON 登録リストをエクスポートしました。"
 
-#: static/themes/modern/js/subscriptions.js:368
+#: static/themes/modern/js/subscriptions.js:361
 msgid "Import file is too large (max 5 MB)."
 msgstr "インポートファイルが大きすぎます（最大 5 MB）。"
 
-#: static/themes/modern/js/subscriptions.js:379
+#: static/themes/modern/js/subscriptions.js:372
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "ファイル内に有効な Bilibili 投稿者の登録が見つかりません。"
 
-#: static/themes/modern/js/subscriptions.js:385
+#: static/themes/modern/js/subscriptions.js:378
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "%(added)s 件の投稿者を新規インポートしました（合計 %(total)s 件）。"
 
-#: static/themes/modern/js/subscriptions.js:394
+#: static/themes/modern/js/subscriptions.js:387
 msgid "Failed to read import file."
 msgstr "インポートファイルの読み込みに失敗しました。"
 
-#: static/themes/modern/js/subscriptions.js:496
+#: static/themes/modern/js/subscriptions.js:489
 msgid "1 creator"
 msgstr "1人の投稿者"
 
-#: static/themes/modern/js/subscriptions.js:496
+#: static/themes/modern/js/subscriptions.js:489
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s人の投稿者"
 
-#: static/themes/modern/js/subscriptions.js:519
+#: static/themes/modern/js/subscriptions.js:512
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1人の投稿者が Bilibili により一時的にレート制限されています。キャッシュ済みの動画を表示しています (%(names)s)。"
 
-#: static/themes/modern/js/subscriptions.js:525
+#: static/themes/modern/js/subscriptions.js:518
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s人の投稿者が Bilibili により一時的にレート制限されています。キャッシュ済みの動画を表示しています (%(names)s)。"
 
-#: static/themes/modern/js/subscriptions.js:586
+#: static/themes/modern/js/subscriptions.js:579
 msgid "All creators"
 msgstr "すべての投稿者"
 
-#: static/themes/modern/js/subscriptions.js:635
-#: static/themes/modern/js/subscriptions.js:636
+#: static/themes/modern/js/subscriptions.js:628
+#: static/themes/modern/js/subscriptions.js:629
 msgid "Unsubscribe"
 msgstr "登録解除"
 
-#: static/themes/modern/js/subscriptions.js:842
+#: static/themes/modern/js/subscriptions.js:835
 msgid "No recent uploads available for the selected creator."
 msgstr "選択した投稿者の最近の動画はありません。"
 
-#: templates/themes/modern/base.html:189 templates/themes/modern/base.html:190
+#: templates/themes/modern/base.html:190 templates/themes/modern/base.html:191
 msgid "More options"
 msgstr "その他のオプション"
 
@@ -2390,20 +2382,6 @@ msgstr "上流タイムアウト (504)"
 msgid "User not found"
 msgstr "ユーザーが見つかりません"
 
-#: templates/themes/modern/home.html:28
-#, python-format
-msgid ""
-"To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
-" MikuInvidious instance’s domain."
-msgstr "Bilibili のリンクを MikuInvidious 用に変換するには、%(domain)s をこの MikuInvidious インスタンスのドメインに置き換えてください。"
-
-#: templates/themes/modern/home.html:31
-#, python-format
-msgid ""
-"For user spaces, paste the number after %(space_domain)s after the "
-"instance domain + %(suffix)s suffix."
-msgstr "ユーザースペースの場合は、%(space_domain)s の後ろにある数字を、インスタンスドメイン + %(suffix)s の後ろに貼り付けてください。"
-
 #: static/themes/modern/js/player_ui.js:5883
 msgid "Seek ±5s"
 msgstr "±5秒シーク"
@@ -2447,6 +2425,23 @@ msgstr "次へ / 前へ"
 #: static/themes/modern/js/player_ui.js:5895
 msgid "Toggle shortcuts"
 msgstr "ショートカット一覧を表示 / 非表示"
+
+#: templates/themes/modern/home.html:32 templates/themes/modern/home.html:33
+msgid "Dismiss tip"
+msgstr "ヒントを閉じる"
+
+#: templates/themes/modern/live_index.html:23
+msgid "No live streams right now"
+msgstr "現在ライブ配信はありません"
+
+#: templates/themes/modern/live_index.html:24
+msgid "Check back later or go back to the previous page."
+msgstr "しばらくしてから再度確認するか、前のページに戻ってください。"
+
+#: templates/themes/modern/home.html:27
+#, python-format
+msgid "Tip: Paste any Bilibili link into the search box, or open the %(link)s."
+msgstr "ヒント: Bilibili のリンクを検索ボックスに貼り付けるか、%(link)sを開いてください。"
 
 #~ msgid "Personalization settings"
 #~ msgstr "個人設定"
@@ -2633,3 +2628,25 @@ msgstr "ショートカット一覧を表示 / 非表示"
 
 #~ msgid "suffix."
 #~ msgstr "の後に貼り付けてください。"
+
+#~ msgid "Hey, this is MikuInvidious!"
+#~ msgstr "やあ、ここはMikuInvidious！"
+
+#~ msgid "MikuInvidious is a free Bilibili frontend."
+#~ msgstr "MikuInvidiousは自由なビリビリフロントエンドです。"
+
+#~ msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
+#~ msgstr "このMikuInvidiousフォークはBilibiliリンクを検索ボックスに直接貼り付けできます。"
+
+#~ msgid ""
+#~ "To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
+#~ " MikuInvidious instance’s domain."
+#~ msgstr "Bilibili のリンクを MikuInvidious 用に変換するには、%(domain)s をこの MikuInvidious インスタンスのドメインに置き換えてください。"
+
+#~ msgid ""
+#~ "For user spaces, paste the number after %(space_domain)s after the "
+#~ "instance domain + %(suffix)s suffix."
+#~ msgstr "ユーザースペースの場合は、%(space_domain)s の後ろにある数字を、インスタンスドメイン + %(suffix)s の後ろに貼り付けてください。"
+
+#~ msgid "Tip: Paste any Bilibili link into the search box, or open the"
+#~ msgstr "ヒント: Bilibiliのリンクを検索ボックスに貼り付けるか、次を開いてください:"
