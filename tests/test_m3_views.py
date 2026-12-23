@@ -354,3 +354,53 @@ class TestM3Views(unittest.TestCase):
         empty_soup = BeautifulSoup(empty_html, "html.parser")
         self.assertIn("No live streams right now", empty_soup.get_text())
         self.assertIsNone(empty_soup.find("a", href="/live?i=2"))
+
+    def test_search_live_renders_only_live_sort_pills(self):
+        self.env.globals["request"] = SimpleNamespace(args={"q": "vocaloid", "t": "live"}, path="/search")
+        html = self.env.get_template("themes/modern/search.html").render(
+            q="vocaloid",
+            sort=None,
+            sinfo={"numResults": 0, "page": 1, "numPages": 0},
+            rs=[],
+        )
+        soup = BeautifulSoup(html, "html.parser")
+        searchbox = soup.find("input", id="searchbox")
+        self.assertIsNotNone(searchbox)
+        self.assertEqual(searchbox.get("placeholder"), "Search or paste a Bilibili / b23.tv link...")
+
+        sort_links = [a for a in soup.select("a.md3-button") if "&sort=" in (a.get("href") or "")]
+        labels = [a.get_text(strip=True) for a in sort_links]
+        self.assertEqual(labels, ["Online", "Newest live"])
+        self.assertEqual(sort_links[0].get("aria-current"), "page")
+        self.assertIn("md3-button-filled", sort_links[0].get("class", []))
+        self.assertIsNone(sort_links[1].get("aria-current"))
+        self.assertIn("md3-button-tonal", sort_links[1].get("class", []))
+
+        html_newlive = self.env.get_template("themes/modern/search.html").render(
+            q="vocaloid",
+            sort="live_time",
+            sinfo={"numResults": 0, "page": 1, "numPages": 0},
+            rs=[],
+        )
+        soup_newlive = BeautifulSoup(html_newlive, "html.parser")
+        sort_links_newlive = [a for a in soup_newlive.select("a.md3-button") if "&sort=" in (a.get("href") or "")]
+        self.assertIsNone(sort_links_newlive[0].get("aria-current"))
+        self.assertEqual(sort_links_newlive[1].get("aria-current"), "page")
+        self.assertIn("md3-button-filled", sort_links_newlive[1].get("class", []))
+
+    def test_search_video_keeps_six_video_sort_pills(self):
+        self.env.globals["request"] = SimpleNamespace(args={"q": "vocaloid", "t": "video"}, path="/search")
+        html = self.env.get_template("themes/modern/search.html").render(
+            q="vocaloid",
+            sort=None,
+            sinfo={"numResults": 0, "page": 1, "numPages": 0},
+            rs=[],
+        )
+        soup = BeautifulSoup(html, "html.parser")
+        sort_links = [a for a in soup.select("a.md3-button") if "&sort=" in (a.get("href") or "")]
+        labels = [a.get_text(strip=True) for a in sort_links]
+        self.assertEqual(
+            labels,
+            ["Comprehensive", "Most clicks", "Newest", "Most danmaku", "Most favorites", "Most comments"],
+        )
+        self.assertEqual(sort_links[0].get("aria-current"), "page")

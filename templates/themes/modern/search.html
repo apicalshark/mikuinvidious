@@ -30,11 +30,17 @@
         <!-- Sort Tabs -->
         <div class="flex flex-wrap gap-2 items-center">
             <span class="px-3 py-1 text-xs font-bold uppercase tracking-wider text-on-surface-variant">{{ _("Sort by:") }}</span>
-            {% set sort_opts = [('rank', _('Comprehensive')), ('click', _('Most clicks')), ('pubdate', _('Newest')), ('dm', _('Most danmaku')), ('stow', _('Most favorites')), ('scores', _('Most comments'))] %}
+            {% if request.args.get("t") == "live" %}
+                {% set sort_opts = [('online', _('Online')), ('live_time', _('Newest live'))] %}
+                {% set default_sort = "online" %}
+            {% else %}
+                {% set sort_opts = [('rank', _('Comprehensive')), ('click', _('Most clicks')), ('pubdate', _('Newest')), ('dm', _('Most danmaku')), ('stow', _('Most favorites')), ('scores', _('Most comments'))] %}
+                {% set default_sort = "rank" %}
+            {% endif %}
             {% for key, label in sort_opts %}
                 <a href="/search?q={{ q }}&sort={{ key }}&t={{ request.args.get('t') or 'video' }}"
-                   {% if sort == key or (not sort and key == 'rank') %}aria-current="page"{% endif %}
-                   class="md3-button rounded-full! {{ 'md3-button-filled' if sort == key or (not sort and key == 'rank') else 'md3-button-tonal' }}">
+                   {% if sort == key or (not sort and key == default_sort) %}aria-current="page"{% endif %}
+                   class="md3-button rounded-full! {{ 'md3-button-filled' if sort == key or (not sort and key == default_sort) else 'md3-button-tonal' }}">
                     {{ label }}
                 </a>
             {% endfor %}

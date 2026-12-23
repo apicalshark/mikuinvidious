@@ -4,6 +4,7 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from miku.api import search as search_api
 from miku.app import app
 
 
@@ -284,3 +285,124 @@ class TestB23Redirect(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/opus/428546721494533554", body)
         self.assertNotIn("/read/opus", body)
         self.assertNotIn("/read/cv7376731", body)
+
+    async def test_search_redirects_all_supported_bilibili_urls(self):
+        cases = [
+            ("https://www.bilibili.com/video/BV1xx411c7xx?p=2&vd_source=track", "/video/BV1xx411c7xx:2"),
+            ("https://www.bilibili.com/video/BV1xx411c7xx?p=1&spm_id_from=333", "/video/BV1xx411c7xx"),
+            ("https://www.bilibili.com/video/av170001?p=3", "/video/av170001:3"),
+            ("https://www.bilibili.com/bangumi/play/ep123456?from_spmid=666", "/bangumi/play/ep123456"),
+            ("https://www.bilibili.com/bangumi/play/ss789012", "/bangumi/play/ss789012"),
+            ("https://www.bilibili.com/read/cv7376731/?from=search", "/read/cv7376731"),
+            ("https://www.bilibili.com/read/mobile/7376731", "/read/cv7376731"),
+            ("https://www.bilibili.com/opus/448554062135640432", "/opus/448554062135640432"),
+            ("https://live.bilibili.com/21452505?broadcast_type=0", "/live/21452505"),
+            ("https://space.bilibili.com/946974/video", "/space/946974"),
+            ("https://www.bilibili.com/audio/au123456", "/audio/au123456"),
+            ("https://www.bilibili.com/audio/am654321", "/audio_list/am654321"),
+            ("Check this out https://www.bilibili.com/bangumi/play/ep99999!", "/bangumi/play/ep99999"),
+        ]
+        for query, expected_location in cases:
+            with self.subTest(query=query):
+                resp = await self.client.get("/search", query_string={"q": query})
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp.headers.get("Location"), expected_location)
+
+    async def test_search_bare_id_fallbacks_still_redirect(self):
+        cases = [
+            ("BV1xx411c7xx", "/video/BV1xx411c7xx/"),
+            ("av170001", "/video/av170001/"),
+            ("cv7376731", "/read/cv7376731"),
+            ("opus733063343227535376", "/opus/733063343227535376"),
+        ]
+        for query, expected_location in cases:
+            with self.subTest(query=query):
+                resp = await self.client.get("/search", query_string={"q": query})
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp.headers.get("Location"), expected_location)
+
+    async def test_search_unknown_and_non_bilibili_urls_fall_through_to_keyword_search(self):
+        mock_search_result = {"page": 1, "numPages": 0, "numResults": 0, "result": []}
+        queries = [
+            "https://www.bilibili.com/blackboard/activity-xyz.html",
+            "https://evil-bilibili.com/video/BV1xx411c7xx",
+            "https://example.com/cv12345",
+        ]
+        for query in queries:
+            with (
+                self.subTest(query=query),
+                patch(
+                    "miku.views.home.search.search_by_type", new=AsyncMock(return_value=mock_search_result)
+                ) as mock_s,
+                patch("miku.views.home.cache_minutes", return_value=0),
+            ):
+                resp = await self.client.get("/search", query_string={"q": query})
+                self.assertEqual(resp.status_code, 200)
+                mock_s.assert_awaited_once()
+
+    async def test_live_search_sort_options_and_cross_tab_filtering(self):
+        live_payload = {
+            "page": 1,
+            "numPages": 1,
+            "numResults": 1,
+            "result": {
+                "live_room": [
+                    {
+                        "roomid": 12345,
+                        "title": "Vocaloid Live",
+                        "uname": "MikuStreamer",
+                        "uid": 39,
+                        "online": 1420,
+                        "user_cover": "https://i0.hdslb.com/bfs/live/a.jpg",
+                    }
+                ]
+            },
+        }
+        cases = [
+            ({"q": "vocaloid", "t": "live"}, search_api.OrderLiveRoom.ONLINE),
+            ({"q": "vocaloid", "t": "live", "sort": "online"}, search_api.OrderLiveRoom.ONLINE),
+            ({"q": "vocaloid", "t": "live", "sort": "live_time"}, search_api.OrderLiveRoom.NEWLIVE),
+            ({"q": "vocaloid", "t": "live", "sort": "dm"}, search_api.OrderLiveRoom.ONLINE),
+        ]
+        for query_string, expected_order in cases:
+            with (
+                self.subTest(query_string=query_string),
+                patch("miku.views.home.search.search_by_type", new=AsyncMock(return_value=live_payload)) as mock_search,
+                patch("miku.views.home.cache_minutes", return_value=0),
+            ):
+                resp = await self.client.get(
+                    "/search",
+                    query_string=query_string,
+                    headers={"Accept-Language": "en"},
+                )
+                self.assertEqual(resp.status_code, 200)
+                mock_search.assert_awaited_once()
+                _, kwargs = mock_search.await_args
+                self.assertEqual(kwargs["search_type"], search_api.SearchObjectType.LIVE)
+                self.assertEqual(kwargs["order_type"], expected_order)
+                body = await resp.get_data(as_text=True)
+                self.assertIn("Online", body)
+                self.assertIn("Newest live", body)
+                self.assertNotIn("Most danmaku", body)
+
+    async def test_video_and_article_search_ignore_cross_tab_sort_params(self):
+        empty_payload = {"page": 1, "numPages": 0, "numResults": 0, "result": []}
+        cases = [
+            ({"q": "vocaloid", "t": "video", "sort": "live_time"}, search_api.SearchObjectType.VIDEO, None),
+            ({"q": "vocaloid", "t": "video", "sort": "fans"}, search_api.SearchObjectType.VIDEO, None),
+            ({"q": "vocaloid", "t": "article", "sort": "dm"}, search_api.SearchObjectType.ARTICLE, None),
+            ({"q": "vocaloid", "t": "user", "sort": "online"}, search_api.SearchObjectType.USER, None),
+        ]
+        for query_string, expected_type, expected_order in cases:
+            with (
+                self.subTest(query_string=query_string),
+                patch(
+                    "miku.views.home.search.search_by_type", new=AsyncMock(return_value=empty_payload)
+                ) as mock_search,
+                patch("miku.views.home.cache_minutes", return_value=0),
+            ):
+                resp = await self.client.get("/search", query_string=query_string)
+                self.assertEqual(resp.status_code, 200)
+                _, kwargs = mock_search.await_args
+                self.assertEqual(kwargs["search_type"], expected_type)
+                self.assertEqual(kwargs["order_type"], expected_order)
