@@ -658,6 +658,53 @@ async def _read_and_verify_overlap(
     return True, leftover, iterator
 
 
+async def _salvage_dash_overlap(
+    conn,
+    *,
+    used: str,
+    used_host: str,
+    label: str,
+    skip: int,
+    limit: int | None,
+    expected: int,
+    verify_tail: bytes,
+    verify_timeout: float,
+    floor_watchdog: bool,
+    salvage_log: str,
+    short_overlap_log: str | None = None,
+    mismatch_prefix: str = "",
+) -> tuple[_ResumedDashConn | None, RuntimeError | None]:
+    if verify_tail:
+        if skip < len(verify_tail):
+            if short_overlap_log:
+                print(short_overlap_log)
+            await quiet_close_conn(conn)
+            return None, RuntimeError(f"resume overlap too short ({skip} bytes) on {used}")
+        pre_skip = skip - len(verify_tail)
+        try:
+            ok, leftover, it = await _read_and_verify_overlap(
+                conn,
+                pre_skip,
+                verify_tail,
+                verify_timeout,
+                floor_watchdog=floor_watchdog,
+            )
+        except BaseException:
+            await quiet_close_conn(conn)
+            raise
+        if not ok:
+            _note_mirror_bad(used_host)
+            await quiet_close_conn(conn)
+            print(
+                f"[DashProxy] {label} {used_host} {mismatch_prefix}resume overlap byte mismatch "
+                f"({len(verify_tail)}B at {expected}), trying next mirror"
+            )
+            return None, RuntimeError(f"resume overlap byte mismatch on {used}")
+        return _ResumedDashConn(conn, 0, limit, prefix=leftover, iterator=it), None
+    print(salvage_log)
+    return _ResumedDashConn(conn, skip, limit), None
+
+
 async def _failover_dash_conn(
     pending: list,
     headers: dict,
@@ -758,6 +805,7 @@ async def _failover_dash_conn(
         if yielded:
             status = resp_headers.status_code
             used_host = urlparse(used).hostname or ""
+            mismatch_log: str | None = None
             if status == 206:
                 start, end, _ = _parse_content_range_full(resp_headers.headers.get("content-range"))
                 required_end = (
@@ -780,50 +828,31 @@ async def _failover_dash_conn(
                 if start is not None and end is not None and expected is not None and start < expected <= end:
                     skip = expected - start
                     if skip <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
-                        if verify_tail:
-                            if skip < len(verify_tail):
-                                print(
-                                    f"[DashProxy] {label} {used_host} resume overlap too short "
-                                    f"(got {start}-{end}, want {len(verify_tail)}B before {expected}), trying next mirror"
-                                )
-                                _take(used)
-                                await quiet_close_conn(conn)
-                                last_error = RuntimeError(f"resume overlap too short ({skip} bytes) on {used}")
-                                continue
-                            pre_skip = skip - len(verify_tail)
-                            try:
-                                ok, leftover, it = await _read_and_verify_overlap(
-                                    conn,
-                                    pre_skip,
-                                    verify_tail,
-                                    verify_timeout,
-                                    floor_watchdog=floor_watchdog,
-                                )
-                            except BaseException:
-                                await quiet_close_conn(conn)
-                                raise
-                            if not ok:
-                                _take(used)
-                                _note_mirror_bad(used_host)
-                                await quiet_close_conn(conn)
-                                print(
-                                    f"[DashProxy] {label} {used_host} resume overlap byte mismatch "
-                                    f"({len(verify_tail)}B at {expected}), trying next mirror"
-                                )
-                                last_error = RuntimeError(f"resume overlap byte mismatch on {used}")
-                                continue
-                            _take(used)
-                            return (
-                                _ResumedDashConn(conn, 0, remaining, prefix=leftover, iterator=it),
-                                used,
-                                resp_headers,
-                            )
-                        _take(used)
-                        print(
-                            f"[DashProxy] {label} {used_host} resume overlap "
-                            f"(got {start}-{end}, want {expected}, skipping {skip}), salvaging"
+                        resumed, err = await _salvage_dash_overlap(
+                            conn,
+                            used=used,
+                            used_host=used_host,
+                            label=label,
+                            skip=skip,
+                            limit=remaining,
+                            expected=expected,
+                            verify_tail=verify_tail,
+                            verify_timeout=verify_timeout,
+                            floor_watchdog=floor_watchdog,
+                            salvage_log=(
+                                f"[DashProxy] {label} {used_host} resume overlap "
+                                f"(got {start}-{end}, want {expected}, skipping {skip}), salvaging"
+                            ),
+                            short_overlap_log=(
+                                f"[DashProxy] {label} {used_host} resume overlap too short "
+                                f"(got {start}-{end}, want {len(verify_tail)}B before {expected}), trying next mirror"
+                            ),
                         )
-                        return _ResumedDashConn(conn, skip, remaining), used, resp_headers
+                        _take(used)
+                        if resumed is not None:
+                            return resumed, used, resp_headers
+                        last_error = err
+                        continue
                     print(
                         f"[DashProxy] {label} {used_host} resume overlap too large "
                         f"(got {start}-{end}, want {expected}, skip {skip} > {_DASH_SALVAGE_MAX_DISCARD_BYTES}), "
@@ -833,16 +862,7 @@ async def _failover_dash_conn(
                     await quiet_close_conn(conn)
                     last_error = RuntimeError(f"resume overlap too large ({skip} bytes) on {used}")
                     continue
-                print(
-                    f"[DashProxy] {label} {used_host} resume mismatch "
-                    f"(want start={expected}, got status={status} "
-                    f"range={resp_headers.headers.get('content-range')}), trying next mirror"
-                )
-                _take(used)
-                await quiet_close_conn(conn)
-                last_error = RuntimeError(f"resume offset mismatch on {used}")
-                continue
-            if status == 416:
+            elif status == 416:
                 total = _parse_416_total(resp_headers.headers.get("content-range"))
                 _take(used)
                 await quiet_close_conn(conn)
@@ -858,68 +878,47 @@ async def _failover_dash_conn(
                 )
                 last_error = RuntimeError(f"range rejected (416) on {used}")
                 continue
-            if status == 200 and expected is not None:
+            elif status == 200 and expected is not None:
                 try:
                     total = int(str(resp_headers.headers.get("content-length") or "").strip())
                 except TypeError, ValueError:
                     total = None
                 if total is not None and total > expected and expected <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
                     limit = total - expected if remaining is None else min(remaining, total - expected)
-                    if verify_tail:
-                        if expected < len(verify_tail):
-                            _take(used)
-                            await quiet_close_conn(conn)
-                            last_error = RuntimeError(f"resume overlap too short ({expected} bytes) on {used}")
-                            continue
-                        pre_skip = expected - len(verify_tail)
-                        try:
-                            ok, leftover, it = await _read_and_verify_overlap(
-                                conn,
-                                pre_skip,
-                                verify_tail,
-                                verify_timeout,
-                                floor_watchdog=floor_watchdog,
-                            )
-                        except BaseException:
-                            await quiet_close_conn(conn)
-                            raise
-                        if not ok:
-                            _take(used)
-                            _note_mirror_bad(used_host)
-                            await quiet_close_conn(conn)
-                            print(
-                                f"[DashProxy] {label} {used_host} 200 resume overlap byte mismatch "
-                                f"({len(verify_tail)}B at {expected}), trying next mirror"
-                            )
-                            last_error = RuntimeError(f"resume overlap byte mismatch on {used}")
-                            continue
-                        _take(used)
-                        return _ResumedDashConn(conn, 0, limit, prefix=leftover, iterator=it), used, resp_headers
-                    _take(used)
-                    print(
-                        f"[DashProxy] {label} {used_host} ignored resume Range "
-                        f"(200 full body, discarding {expected} prefix), salvaging"
+                    resumed, err = await _salvage_dash_overlap(
+                        conn,
+                        used=used,
+                        used_host=used_host,
+                        label=label,
+                        skip=expected,
+                        limit=limit,
+                        expected=expected,
+                        verify_tail=verify_tail,
+                        verify_timeout=verify_timeout,
+                        floor_watchdog=floor_watchdog,
+                        salvage_log=(
+                            f"[DashProxy] {label} {used_host} ignored resume Range "
+                            f"(200 full body, discarding {expected} prefix), salvaging"
+                        ),
+                        mismatch_prefix="200 ",
                     )
-                    return _ResumedDashConn(conn, expected, limit), used, resp_headers
+                    _take(used)
+                    if resumed is not None:
+                        return resumed, used, resp_headers
+                    last_error = err
+                    continue
                 if total is not None and total > expected:
-                    print(
+                    mismatch_log = (
                         f"[DashProxy] {label} {used_host} ignored resume Range "
                         f"(200 full body, prefix {expected} > {_DASH_SALVAGE_MAX_DISCARD_BYTES}), trying next mirror"
                     )
-                else:
-                    print(
-                        f"[DashProxy] {label} {used_host} resume mismatch "
-                        f"(want start={expected}, got status={status} "
-                        f"range={resp_headers.headers.get('content-range')}), trying next mirror"
-                    )
-                _take(used)
-                await quiet_close_conn(conn)
-                last_error = RuntimeError(f"resume offset mismatch on {used}")
-                continue
             print(
-                f"[DashProxy] {label} {used_host} resume mismatch "
-                f"(want start={expected}, got status={resp_headers.status_code} "
-                f"range={resp_headers.headers.get('content-range')}), trying next mirror"
+                mismatch_log
+                or (
+                    f"[DashProxy] {label} {used_host} resume mismatch "
+                    f"(want start={expected}, got status={status} "
+                    f"range={resp_headers.headers.get('content-range')}), trying next mirror"
+                )
             )
             _take(used)
             await quiet_close_conn(conn)
