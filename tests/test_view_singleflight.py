@@ -1343,3 +1343,296 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rs[0].get("opus_id"), "999001")
         self.assertNotIn("opus_id", rs[1])
         self.assertEqual(rs[2].get("opus_id"), "999003")
+
+    async def test_video_warm_cache_hit_embeds_owner_info_and_skips_second_redis_read(self):
+        embedded_owner = {
+            "pendant": {"pid": 7},
+            "level": 6,
+            "level_info": {"current_level": 6},
+            "is_senior_member": 1,
+            "vip": {"status": 1},
+            "ip_location": "Tokyo",
+        }
+        cached_video = {
+            "vinfo": {
+                "bvid": "BV1xx411c7mD",
+                "title": "Cached Video",
+                "owner": {"name": "Up", "mid": 88001},
+                "pages": [{"page": 1, "part": "P1", "cid": 100}],
+            },
+            "vtags": [{"tag_name": "miku"}],
+            "vrelated": [{"bvid": "BV17x411w7KC", "title": "Rel"}],
+            "vset": [{"page": 1, "part": "P1", "cid": 100}],
+            "owner_info": embedded_owner,
+        }
+
+        for route, call_view in (
+            ("/video/BV1xx411c7mD", lambda: views_video.video_view("BV1xx411c7mD")),
+            ("/video_listen/BV1xx411c7mD", lambda: views_video.video_listen_view("BV1xx411c7mD")),
+        ):
+            cache_get_mock = AsyncMock(return_value=cached_video)
+            fetch_owner_mock = AsyncMock(return_value={"level": 1})
+            user_cls_mock = MagicMock()
+            render_mock = AsyncMock(return_value="<html>cached</html>")
+            with (
+                patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+                patch.object(views_video, "cache_minutes", return_value=10),
+                patch.object(views_video, "cache_get", cache_get_mock),
+                patch.object(views_video, "_fetch_owner_meta", fetch_owner_mock),
+                patch.object(views_video.user, "User", user_cls_mock),
+                patch.object(views_video, "render_template_with_theme", render_mock),
+            ):
+                async with app.test_request_context(route):
+                    resp = await call_view()
+
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers.get("X-Cache"), "HIT")
+            cache_get_mock.assert_awaited_once()
+            fetch_owner_mock.assert_not_awaited()
+            user_cls_mock.assert_not_called()
+            self.assertEqual(render_mock.await_args.kwargs["owner_info"], embedded_owner)
+
+    async def test_video_warm_cache_hit_legacy_entry_without_owner_info_falls_back(self):
+        legacy_cached_video = {
+            "vinfo": {
+                "bvid": "BV1xx411c7mD",
+                "title": "Legacy Cached Video",
+                "owner": {"name": "Up", "mid": 88002},
+                "pages": [{"page": 1, "part": "P1", "cid": 100}],
+            },
+            "vtags": [{"tag_name": "miku"}],
+            "vrelated": [{"bvid": "BV17x411w7KC", "title": "Rel"}],
+            "vset": [{"page": 1, "part": "P1", "cid": 100}],
+        }
+        fetched_owner = {"level": 5, "level_info": {"current_level": 5}}
+        fetch_owner_mock = AsyncMock(return_value=fetched_owner)
+        render_mock = AsyncMock(return_value="<html>legacy</html>")
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=legacy_cached_video)),
+            patch.object(views_video, "_fetch_owner_meta", fetch_owner_mock),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+        ):
+            async with app.test_request_context("/video/BV1xx411c7mD"):
+                resp = await views_video.video_view("BV1xx411c7mD")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("X-Cache"), "HIT")
+        fetch_owner_mock.assert_awaited_once()
+        self.assertEqual(render_mock.await_args.kwargs["owner_info"], fetched_owner)
+
+    async def test_video_cold_load_embeds_non_empty_owner_info_and_omits_empty(self):
+        fake_vinfo = {
+            "bvid": "BV1xx411c7mD",
+            "title": "Cold Video",
+            "owner": {"name": "Up", "mid": 88003},
+            "pages": [{"page": 1, "part": "P1", "cid": 100}],
+        }
+        fake_video = MagicMock()
+        fake_video.get_info = AsyncMock(return_value=dict(fake_vinfo))
+        fake_video.get_tags = AsyncMock(return_value=[{"tag_name": "miku"}])
+        fake_video.get_related = AsyncMock(return_value=[{"bvid": "BV17x411w7KC", "title": "Rel"}])
+
+        non_empty_owner = {
+            "pendant": None,
+            "level": 6,
+            "level_info": {"current_level": 6},
+            "is_senior_member": 0,
+            "vip": None,
+            "ip_location": None,
+        }
+        cache_set_non_empty = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", cache_set_non_empty),
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value=non_empty_owner)),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>cold</html>")),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
+        ):
+            async with app.test_request_context("/video/BV1xx411c7mD"):
+                await views_video.video_view("BV1xx411c7mD")
+
+        cache_set_non_empty.assert_awaited_once()
+        written_payload = cache_set_non_empty.await_args.args[1]
+        self.assertEqual(written_payload.get("owner_info"), non_empty_owner)
+
+        cache_set_empty = AsyncMock()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", cache_set_empty),
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>cold</html>")),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
+        ):
+            async with app.test_request_context("/video/BV1xx411c7mD"):
+                await views_video.video_view("BV1xx411c7mD")
+
+        cache_set_empty.assert_awaited_once()
+        written_empty_payload = cache_set_empty.await_args.args[1]
+        self.assertNotIn("owner_info", written_empty_payload)
+
+    async def test_video_stale_cache_fallback_reuses_embedded_owner_info(self):
+        embedded_owner = {"level": 6, "level_info": {"current_level": 6}}
+        stale_video = {
+            "vinfo": {
+                "bvid": "BV1xx411c7mD",
+                "title": "Stale Video",
+                "owner": {"name": "Up", "mid": 88004},
+                "pages": [{"page": 1, "part": "P1", "cid": 100}],
+            },
+            "vtags": [{"tag_name": "miku"}],
+            "vrelated": [{"bvid": "BV17x411w7KC", "title": "Rel"}],
+            "vset": [{"page": 1, "part": "P1", "cid": 100}],
+            "owner_info": embedded_owner,
+        }
+        failing_video = MagicMock()
+        failing_video.get_info = AsyncMock(side_effect=RuntimeError("risk control"))
+        failing_video.get_related = AsyncMock(return_value=[])
+        fetch_owner_mock = AsyncMock(return_value={"level": 1})
+        render_mock = AsyncMock(return_value="<html>stale</html>")
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(stale_video, True))),
+            patch.object(views_video.video, "Video", return_value=failing_video),
+            patch.object(views_video, "_fetch_owner_meta", fetch_owner_mock),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+        ):
+            async with app.test_request_context("/video/BV1xx411c7mD"):
+                resp = await views_video.video_view("BV1xx411c7mD")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("X-Cache"), "STALE")
+        fetch_owner_mock.assert_not_awaited()
+        self.assertEqual(render_mock.await_args.kwargs["owner_info"], embedded_owner)
+
+    async def test_fetch_owner_meta_coalesces_concurrent_misses(self):
+        views_video._owner_meta_neg_cache.clear()
+        gate = _SlowGate()
+
+        async def fake_get_user_info():
+            gate.calls += 1
+            gate.started.set()
+            await gate.release.wait()
+            return {
+                "pendant": {"pid": 3},
+                "level": 6,
+                "level_info": {"current_level": 6},
+                "is_senior_member": 1,
+                "vip": {"status": 1},
+                "ip_location": "Osaka",
+            }
+
+        fake_user = MagicMock()
+        fake_user.get_user_info = AsyncMock(side_effect=fake_get_user_info)
+        cache_set_mock = AsyncMock()
+
+        try:
+            with (
+                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+                patch.object(views_video, "cache_set", cache_set_mock),
+                patch.object(views_video, "cache_minutes", return_value=30),
+                patch.object(views_video.user, "User", return_value=fake_user),
+            ):
+                results = await self._run_coalesced(
+                    [views_video._fetch_owner_meta({"owner": {"mid": 77701}}) for _ in range(5)],
+                    gate,
+                    sf=views_video._owner_meta_sf,
+                    sf_key="77701",
+                )
+        finally:
+            views_video._owner_meta_neg_cache.clear()
+
+        self.assertEqual(gate.calls, 1)
+        self.assertEqual(len(results), 5)
+        expected = {
+            "pendant": {"pid": 3},
+            "level": 6,
+            "level_info": {"current_level": 6},
+            "is_senior_member": 1,
+            "vip": {"status": 1},
+            "ip_location": "Osaka",
+        }
+        for res in results:
+            self.assertEqual(res, expected)
+        cache_set_mock.assert_awaited_once()
+
+    async def test_fetch_owner_meta_serves_stale_and_caches_fallback_on_error(self):
+        views_video._owner_meta_neg_cache.clear()
+        stale_meta = {
+            "pendant": {"pid": 9},
+            "level": 5,
+            "level_info": {"current_level": 5},
+            "is_senior_member": 0,
+            "vip": {"status": 0},
+            "ip_location": "Sapporo",
+        }
+        fake_user = MagicMock()
+        fake_user.get_user_info = AsyncMock(side_effect=TimeoutError("upstream timeout"))
+        cache_get_stale_mock = AsyncMock(return_value=(stale_meta, True))
+
+        try:
+            with (
+                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+                patch.object(views_video, "cache_get_stale", cache_get_stale_mock),
+                patch.object(views_video, "cache_set", AsyncMock()),
+                patch.object(views_video, "cache_minutes", return_value=30),
+                patch.object(views_video.user, "User", return_value=fake_user),
+            ):
+                first = await views_video._fetch_owner_meta({"owner": {"mid": 77702}})
+                second = await views_video._fetch_owner_meta({"owner": {"mid": 77702}})
+        finally:
+            views_video._owner_meta_neg_cache.clear()
+
+        self.assertEqual(first, stale_meta)
+        self.assertEqual(second, stale_meta)
+        fake_user.get_user_info.assert_awaited_once()
+        cache_get_stale_mock.assert_awaited_once()
+
+    async def test_fetch_owner_meta_negative_caches_failure_and_empty_without_stale(self):
+        views_video._owner_meta_neg_cache.clear()
+        failing_user = MagicMock()
+        failing_user.get_user_info = AsyncMock(side_effect=RuntimeError("risk blocked"))
+        empty_user = MagicMock()
+        empty_user.get_user_info = AsyncMock(return_value={})
+
+        try:
+            with (
+                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+                patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(None, False))),
+                patch.object(views_video, "cache_set", AsyncMock()),
+                patch.object(views_video, "cache_minutes", return_value=30),
+                patch.object(views_video.user, "User", return_value=failing_user),
+            ):
+                r1 = await views_video._fetch_owner_meta({"owner": {"mid": 77703}})
+                r2 = await views_video._fetch_owner_meta({"owner": {"mid": 77703}})
+
+            self.assertEqual(r1, {})
+            self.assertEqual(r2, {})
+            failing_user.get_user_info.assert_awaited_once()
+
+            with (
+                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+                patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(None, False))),
+                patch.object(views_video, "cache_set", AsyncMock()),
+                patch.object(views_video, "cache_minutes", return_value=30),
+                patch.object(views_video.user, "User", return_value=empty_user),
+            ):
+                e1 = await views_video._fetch_owner_meta({"owner": {"mid": 77704}})
+                e2 = await views_video._fetch_owner_meta({"owner": {"mid": 77704}})
+
+            self.assertEqual(e1, {})
+            self.assertEqual(e2, {})
+            empty_user.get_user_info.assert_awaited_once()
+        finally:
+            views_video._owner_meta_neg_cache.clear()

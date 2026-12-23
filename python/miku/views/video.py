@@ -14,7 +14,7 @@ from miku.api import comment, user, video
 from miku.api.bvid import av2bv
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit
-from miku.core.singleflight import SingleflightGroup
+from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.core.url_signing import build_signed_pic_url, resign_pic_url, sign_dash_manifest_url
 from miku.dash.common import _is_valid_vid
 from miku.services.comments import empty_comments_payload, get_comments_cached, get_sub_comments_cached
@@ -31,6 +31,8 @@ from miku.state import (
 _background_tasks = set()
 _video_sf = SingleflightGroup()
 _timeline_sf = SingleflightGroup()
+_owner_meta_sf = SingleflightGroup()
+_owner_meta_neg_cache = BoundedNegativeCache(ttl_seconds=60.0)
 _TIMELINE_EMPTY_CACHE_TTL = 300
 _VIDEO_INFO_TRANSIENT_ERRORS = (TimeoutError, curl_exceptions.Timeout, curl_exceptions.ConnectionError)
 _VIDEO_INFO_RETRY_BACKOFF = 0.15
@@ -41,29 +43,44 @@ async def _fetch_owner_meta(vinfo: dict) -> dict:
     mid = owner.get("mid") if isinstance(owner, dict) else None
     if not mid:
         return {}
-    cache_key = f"owner:meta:{mid}"
+    mid_key = str(mid)
+    cache_key = f"owner:meta:{mid_key}"
     ttl = max(cache_minutes("space_minutes"), 30) * 60
     cached = await cache_get(cache_key, ttl)
     if isinstance(cached, dict) and cached:
         return cached
-    try:
-        async with asyncio.timeout(2.5):
-            uinfo = await user.User(mid, credential=appcred).get_user_info()
-    except Exception:
-        return {}
-    if not isinstance(uinfo, dict) or not uinfo:
-        return {}
-    raw_level_info = uinfo.get("level_info")
-    meta = {
-        "pendant": uinfo.get("pendant"),
-        "level": uinfo.get("level"),
-        "level_info": raw_level_info if isinstance(raw_level_info, dict) else {},
-        "is_senior_member": uinfo.get("is_senior_member"),
-        "vip": uinfo.get("vip"),
-        "ip_location": uinfo.get("ip_location"),
-    }
-    await cache_set(cache_key, meta, ttl)
-    return meta
+    neg_cached = _owner_meta_neg_cache.get(mid_key)
+    if neg_cached is not None:
+        return neg_cached
+
+    async def _load_owner_meta() -> dict:
+        neg_inner = _owner_meta_neg_cache.get(mid_key)
+        if neg_inner is not None:
+            return neg_inner
+        uinfo = None
+        try:
+            async with asyncio.timeout(2.5):
+                uinfo = await user.User(mid, credential=appcred).get_user_info()
+        except Exception:
+            uinfo = None
+        if not isinstance(uinfo, dict) or not uinfo:
+            stale_cached, _ = await cache_get_stale(cache_key, ttl)
+            if isinstance(stale_cached, dict) and stale_cached:
+                return _owner_meta_neg_cache.set(mid_key, stale_cached)
+            return _owner_meta_neg_cache.set(mid_key, {})
+        raw_level_info = uinfo.get("level_info")
+        meta = {
+            "pendant": uinfo.get("pendant"),
+            "level": uinfo.get("level"),
+            "level_info": raw_level_info if isinstance(raw_level_info, dict) else {},
+            "is_senior_member": uinfo.get("is_senior_member"),
+            "vip": uinfo.get("vip"),
+            "ip_location": uinfo.get("ip_location"),
+        }
+        await cache_set(cache_key, meta, ttl)
+        return meta
+
+    return await _owner_meta_sf.do(mid_key, _load_owner_meta)
 
 
 async def _component_ip_key(req) -> str:
@@ -740,7 +757,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         if cache_ttl > 0:
             cached, _ = await _read_video_cache(stale=False)
             if cached is not None:
-                return {
+                result = {
                     "vinfo": cached["vinfo"],
                     "vtags": cached["vtags"],
                     "vrelated": cached["vrelated"],
@@ -748,6 +765,10 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                     "cache_hit": True,
                     "stale": False,
                 }
+                cached_owner = cached.get("owner_info")
+                if isinstance(cached_owner, dict) and cached_owner:
+                    result["owner_info"] = cached_owner
+                return result
 
         async def fetch_info_timeout(timeout=4.0, retries=1):
             for attempt in range(retries + 1):
@@ -802,7 +823,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             if cache_ttl > 0:
                 stale_data, is_stale = await _read_video_cache(stale=True)
                 if stale_data is not None:
-                    return {
+                    result = {
                         "vinfo": stale_data["vinfo"],
                         "vtags": stale_data["vtags"],
                         "vrelated": stale_data["vrelated"],
@@ -810,6 +831,10 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                         "cache_hit": not is_stale,
                         "stale": is_stale,
                     }
+                    stale_owner = stale_data.get("owner_info")
+                    if isinstance(stale_owner, dict) and stale_owner:
+                        result["owner_info"] = stale_owner
+                    return result
             return {"error": err_msg}
 
         if bili_locale and loaded_vinfo.get("translated_title"):
@@ -874,9 +899,17 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             and related_ok
             and pages_ok
         ):
+            video_cache_payload = {
+                "vinfo": loaded_vinfo,
+                "vtags": loaded_vtags,
+                "vrelated": loaded_vrelated,
+                "vset": loaded_vset,
+            }
+            if isinstance(owner_info, dict) and owner_info:
+                video_cache_payload["owner_info"] = owner_info
             await cache_set(
                 cache_key,
-                {"vinfo": loaded_vinfo, "vtags": loaded_vtags, "vrelated": loaded_vrelated, "vset": loaded_vset},
+                video_cache_payload,
                 cache_ttl,
             )
 
