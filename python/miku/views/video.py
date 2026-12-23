@@ -681,7 +681,12 @@ async def api_component_sub_comments(vid, rpid):
     if not isinstance(result, dict):
         return Response("Failed to load replies", status=502)
 
-    return await render_template_with_theme("components/sub_comments.html", sub_comments=result, parent_rpid=rpid)
+    return await render_template_with_theme(
+        "components/sub_comments.html",
+        sub_comments=result,
+        parent_rpid=rpid,
+        comment_type=comment_type,
+    )
 
 
 @app.route("/video/<vid>")
