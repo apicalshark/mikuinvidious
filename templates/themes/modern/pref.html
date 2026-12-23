@@ -10,20 +10,23 @@
                 </div>
                 <div>
                     <h1 class="text-2xl font-bold tracking-tight text-on-surface">{{ _("Preferences") }}</h1>
+                    <p class="text-xs text-on-surface-variant mt-0.5">
+                        {{ _("Customize playback, appearance, and local data") }}
+                    </p>
                 </div>
             </div>
 
-            <!-- Material You Theme Palette Section -->
-            <div id="m3-seed-picker"
-                 class="p-5 rounded-2xl bg-surface-container space-y-4">
+            <section id="m3-seed-picker"
+                     aria-labelledby="m3-seed-picker-label"
+                     class="p-5 rounded-2xl bg-surface-container space-y-4">
                 <div class="flex items-center justify-between">
                     <div>
-                        <div id="m3-seed-picker-label"
-                             class="font-bold text-on-surface text-base flex items-center gap-2">
+                        <h2 id="m3-seed-picker-label"
+                            class="font-bold text-on-surface text-base flex items-center gap-2 m-0">
                             <i class="icon ion-md-color-palette text-primary text-lg"
                                aria-hidden="true"></i>
                             {{ _("Theme Color") }}
-                        </div>
+                        </h2>
                     </div>
                 </div>
 
@@ -126,40 +129,18 @@
                                class="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
                     </label>
                 </div>
-            </div>
+            </section>
 
-            <!-- Content & Playback Options -->
-            <div class="space-y-3">
-                <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
-                    <div class="text-left pr-3">
-                        <div id="label_opencc"
-                             class="font-bold text-sm text-on-surface">{{ _("Traditional Chinese conversion") }}</div>
-                        <div id="desc_opencc"
-                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Convert content to Traditional Chinese with OpenCC") }}</div>
-                    </div>
-                    <button type="button"
-                            id="toggle_opencc"
-                            role="switch"
-                            aria-checked="false"
-                            aria-labelledby="label_opencc"
-                            aria-describedby="desc_opencc"
-                            class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
-                </div>
-
-                <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
-                    <div class="text-left pr-3">
-                        <div id="label_search_opencc"
-                             class="font-bold text-sm text-on-surface">{{ _("Auto-convert search to Simplified Chinese") }}</div>
-                        <div id="desc_search_opencc"
-                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically convert keywords to Simplified Chinese when searching") }}</div>
-                    </div>
-                    <button type="button"
-                            id="toggle_search_opencc"
-                            role="switch"
-                            aria-checked="false"
-                            aria-labelledby="label_search_opencc"
-                            aria-describedby="desc_search_opencc"
-                            class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
+            <section id="playback-quality-settings"
+                     aria-labelledby="playback-quality-heading"
+                     class="space-y-3 pt-2 border-t border-outline-variant/20">
+                <div class="pt-2">
+                    <h2 id="playback-quality-heading"
+                        class="font-bold text-on-surface text-base flex items-center gap-2 m-0">
+                        <i class="icon ion-md-play-circle text-primary text-lg"
+                           aria-hidden="true"></i>
+                        {{ _("Playback & Quality") }}
+                    </h2>
                 </div>
 
                 <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
@@ -239,6 +220,50 @@
                         ],
                         btn_cls="w-full sm:w-auto") }}
                 </div>
+            </section>
+
+            <section id="language-conversion-settings"
+                     aria-labelledby="language-conversion-heading"
+                     class="space-y-3 pt-2 border-t border-outline-variant/20">
+                <div class="pt-2">
+                    <h2 id="language-conversion-heading"
+                        class="font-bold text-on-surface text-base flex items-center gap-2 m-0">
+                        <i class="icon ion-md-globe text-primary text-lg" aria-hidden="true"></i>
+                        {{ _("Language & Conversion") }}
+                    </h2>
+                </div>
+
+                <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left pr-3">
+                        <div id="label_opencc"
+                             class="font-bold text-sm text-on-surface">{{ _("Traditional Chinese conversion") }}</div>
+                        <div id="desc_opencc"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Convert content to Traditional Chinese with OpenCC") }}</div>
+                    </div>
+                    <button type="button"
+                            id="toggle_opencc"
+                            role="switch"
+                            aria-checked="false"
+                            aria-labelledby="label_opencc"
+                            aria-describedby="desc_opencc"
+                            class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
+                </div>
+
+                <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left pr-3">
+                        <div id="label_search_opencc"
+                             class="font-bold text-sm text-on-surface">{{ _("Auto-convert search to Simplified Chinese") }}</div>
+                        <div id="desc_search_opencc"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically convert keywords to Simplified Chinese when searching") }}</div>
+                    </div>
+                    <button type="button"
+                            id="toggle_search_opencc"
+                            role="switch"
+                            aria-checked="false"
+                            aria-labelledby="label_search_opencc"
+                            aria-describedby="desc_search_opencc"
+                            class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
+                </div>
 
                 {% if bili_locale_enabled %}
                     {% set bili_locale_ns = namespace(options=[("off", _("Off (Original)"))]) %}
@@ -267,15 +292,17 @@
                             btn_cls="w-full sm:w-auto") }}
                     </div>
                 {% endif %}
-            </div>
+            </section>
 
-            <div id="watch-history-settings"
-                 class="space-y-3 pt-2 border-t border-outline-variant/20">
+            <section id="watch-history-settings"
+                     aria-labelledby="watch-history-heading"
+                     class="space-y-3 pt-2 border-t border-outline-variant/20">
                 <div class="flex items-center justify-between pt-2">
-                    <div class="font-bold text-on-surface text-base flex items-center gap-2">
+                    <h2 id="watch-history-heading"
+                        class="font-bold text-on-surface text-base flex items-center gap-2 m-0">
                         <i class="icon ion-md-time text-primary text-lg" aria-hidden="true"></i>
                         {{ _("Watch History (Local)") }}
-                    </div>
+                    </h2>
                     <a href="/history"
                        class="text-xs font-medium text-primary hover:underline">{{ _("View history") }}</a>
                 </div>
@@ -346,7 +373,7 @@
                         ],
                         btn_cls="w-full sm:w-auto") }}
                 </div>
-            </div>
+            </section>
 
             <section id="danmaku-blocklist"
                      aria-labelledby="danmaku-blocklist-heading"
@@ -394,36 +421,31 @@
                    class="text-xs text-on-surface-variant/75 m-0">{{ _("No blocked keywords yet.") }}</p>
             </section>
 
-            <div class="p-5 rounded-2xl bg-surface-container space-y-4">
+            <section id="local-data-backups"
+                     aria-labelledby="local-data-backups-heading"
+                     class="p-5 rounded-2xl bg-surface-container space-y-4">
                 <div>
-                    <div class="font-bold text-on-surface text-base flex items-center gap-2">
-                        <i class="icon ion-ios-albums text-primary text-lg" aria-hidden="true"></i>
-                        {{ _("Subscriptions") }}
-                    </div>
-                    <div class="text-xs text-on-surface-variant mt-1">
-                        {{ _("Import or export your browser-local creator subscriptions as JSON.") }}
-                    </div>
+                    <h2 id="local-data-backups-heading"
+                        class="font-bold text-on-surface text-base flex items-center gap-2 m-0">
+                        <i class="icon ion-md-folder-open text-primary text-lg"
+                           aria-hidden="true"></i>
+                        {{ _("Local Data & Backups") }}
+                    </h2>
+                    <p class="text-xs text-on-surface-variant mt-1 m-0">
+                        {{ _("Export or import local Watch History and Subscriptions on the unified History page.") }}
+                    </p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2.5">
-                    <button type="button"
-                            data-sub-import-trigger="pref-subs-import-file"
-                            class="md3-button md3-button-tonal">
-                        <i class="icon ion-ios-cloud-upload text-base" aria-hidden="true"></i>
-                        <span>{{ _("Import JSON") }}</span>
-                    </button>
-                    <input type="file"
-                           id="pref-subs-import-file"
-                           accept=".json,application/json"
-                           class="hidden" />
-                    <button type="button"
-                            data-sub-export-json
-                            class="md3-button md3-button-filled">
-                        <i class="icon ion-ios-code-download text-base" aria-hidden="true"></i>
-                        <span>{{ _("Export JSON") }}</span>
-                    </button>
+                    <a href="/history" class="md3-button md3-button-tonal">
+                        <i class="icon ion-md-time text-base" aria-hidden="true"></i>
+                        <span>{{ _("Manage Watch History") }}</span>
+                    </a>
+                    <a href="/history?tab=subscriptions" class="md3-button md3-button-tonal">
+                        <i class="icon ion-ios-albums text-base" aria-hidden="true"></i>
+                        <span>{{ _("Manage Subscriptions") }}</span>
+                    </a>
                 </div>
-                <p data-sub-io-status class="hidden text-xs text-on-surface-variant"></p>
-            </div>
+            </section>
 
             <div class="pt-2 text-center">
                 <a href="/"
@@ -434,8 +456,4 @@
             </div>
         </div>
     </div>
-{% endblock %}
-{% block lowerbody %}
-    <script defer
-            src="/static/themes/modern/dist/js/subscriptions.min.js?v={{ asset_version }}"></script>
 {% endblock %}
