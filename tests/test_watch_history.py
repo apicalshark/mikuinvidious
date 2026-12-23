@@ -680,3 +680,421 @@ eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
 """
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_history_page_debounce_sort_cache_pagination_and_indexed_purge(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+function createIndexedMockDB(initialEntries) {{
+  const data = new Map(initialEntries.map((e) => [e.key, JSON.parse(JSON.stringify(e))]));
+  let getAllCalls = 0;
+  let indexLookupCalls = 0;
+  let keyCursorCalls = 0;
+  let lastRange = null;
+
+  function makeStore() {{
+    return {{
+      createIndex() {{}},
+      index(name) {{
+        if (name !== "watchedAt") throw new Error("Unexpected index: " + name);
+        indexLookupCalls += 1;
+        return {{
+          openKeyCursor(range) {{
+            keyCursorCalls += 1;
+            lastRange = range;
+            const matching = Array.from(data.values())
+              .filter((v) => !range || (range.upperOpen ? v.watchedAt < range.upper : v.watchedAt <= range.upper))
+              .sort((a, b) => a.watchedAt - b.watchedAt);
+            let idx = 0;
+            const req = {{ onsuccess: null, result: null }};
+            function step() {{
+              if (idx >= matching.length) {{
+                req.result = null;
+                queueMicrotask(() => req.onsuccess && req.onsuccess({{ target: req }}));
+                return;
+              }}
+              const row = matching[idx++];
+              req.result = {{
+                key: row.watchedAt,
+                primaryKey: row.key,
+                continue: step,
+              }};
+              queueMicrotask(() => req.onsuccess && req.onsuccess({{ target: req }}));
+            }}
+            step();
+            return req;
+          }},
+        }};
+      }},
+      getAll() {{
+        getAllCalls += 1;
+        const req = {{ onsuccess: null, result: Array.from(data.values()).map((v) => JSON.parse(JSON.stringify(v))) }};
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+      put(val) {{
+        data.set(val.key, JSON.parse(JSON.stringify(val)));
+        const req = {{ onsuccess: null, result: val.key }};
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+      delete(key) {{
+        data.delete(key);
+        const req = {{ onsuccess: null, result: undefined }};
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+      clear() {{
+        data.clear();
+        const req = {{ onsuccess: null, result: undefined }};
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+    }};
+  }}
+
+  const db = {{
+    objectStoreNames: {{ contains: () => true }},
+    transaction() {{
+      const tx = {{ oncomplete: null, onerror: null, onabort: null, objectStore: () => makeStore() }};
+      setTimeout(() => tx.oncomplete && tx.oncomplete(), 2);
+      return tx;
+    }},
+    close() {{}},
+  }};
+
+  return {{
+    stats: () => ({{ getAllCalls, indexLookupCalls, keyCursorCalls, lastRange, size: data.size }}),
+    hasKey: (k) => data.has(k),
+    open() {{
+      const req = {{ result: db, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null }};
+      queueMicrotask(() => req.onsuccess && req.onsuccess());
+      return req;
+    }},
+  }};
+}}
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div") {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{}};
+    this.textContent = "";
+    this.className = "";
+    this.children = [];
+    this.parentNode = null;
+    this.hidden = false;
+    this.value = "";
+    this.files = [];
+    this._innerHtmlClears = 0;
+    this.classList = {{
+      _set: new Set(),
+      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
+      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
+      toggle(c, force) {{
+        if (force === undefined) {{
+          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+        }} else if (force) {{
+          this._set.add(c);
+        }} else {{
+          this._set.delete(c);
+        }}
+      }},
+      contains(c) {{ return this._set.has(c); }},
+    }};
+  }}
+  set innerHTML(val) {{
+    if (val === "") {{
+      this._innerHtmlClears += 1;
+      this.children = [];
+    }}
+  }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  appendChild(child) {{
+    if (child && child._isFragment) {{
+      child.children.forEach((c) => this.appendChild(c));
+      child.children = [];
+      return child;
+    }}
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }}
+  remove() {{}}
+  click() {{ this.dispatchEvent(new Event("click")); }}
+  close() {{}}
+  closest(sel) {{
+    if (sel === "[data-remove-key]" && this.dataset && this.dataset.removeKey) return this;
+    return this.parentNode ? this.parentNode.closest(sel) : null;
+  }}
+}}
+
+const now = 1700000000000;
+const cutoff7d = now - 7 * 24 * 3600 * 1000;
+const entries = [];
+for (let i = 0; i < 1000; i++) {{
+  const isExpired = i < 100;
+  const isExactBoundary = i === 100;
+  entries.push({{
+    key: `BV1xx411c${{String(i).padStart(3, "0")}}:0`,
+    vid: `BV1xx411c${{String(i).padStart(3, "0")}}`,
+    idx: 0,
+    title: i % 20 === 0 ? `Miku Vocaloid Concert #${{String(i).padStart(3, "0")}}` : `Regular Video #${{String(i).padStart(3, "0")}}`,
+    partTitle: i % 5 === 0 ? `Part ${{i}}` : "",
+    author: i % 10 === 0 ? "HatsuneMiku" : `Creator${{i % 50}}`,
+    authorId: String(1000 + i),
+    duration: 300,
+    position: (i % 9) * 30,
+    progress: (i % 9) * 10,
+    completed: i % 2 === 0,
+    watchedAt: isExpired ? cutoff7d - (i + 1) * 1000 : isExactBoundary ? cutoff7d : now - i * 1000,
+    url: `/video/BV1xx411c${{String(i).padStart(3, "0")}}`,
+  }});
+}}
+
+const origDateNow = Date.now;
+Date.now = () => now;
+globalThis.IDBKeyRange = {{ upperBound: (upper, upperOpen = false) => ({{ upper, upperOpen }}) }};
+
+const observerInstances = [];
+globalThis.IntersectionObserver = class MockIntersectionObserver {{
+  constructor(cb, opts) {{
+    this.cb = cb;
+    this.opts = opts;
+    this.observed = [];
+    this.disconnected = false;
+    observerInstances.push(this);
+  }}
+  observe(el) {{ this.observed.push(el); }}
+  disconnect() {{ this.disconnected = true; }}
+  trigger(isIntersecting = true) {{
+    this.cb([{{ isIntersecting }}]);
+  }}
+}};
+
+const lsMap = new Map([["miku_watch_history_retention", "7d"]]);
+const mockIdb = createIndexedMockDB(entries);
+globalThis.indexedDB = mockIdb;
+
+const elements = {{
+  "history-grid": new MockEl("div"),
+  "history-pagination": new MockEl("div"),
+  "history-scroll-sentinel": new MockEl("div"),
+  "history-load-more-btn": new MockEl("button"),
+  "history-empty-state": new MockEl("div"),
+  "history-empty-title": new MockEl("h2"),
+  "history-empty-desc": new MockEl("p"),
+  "history-filter-input": new MockEl("input"),
+  "history-unfinished-toggle": new MockEl("button"),
+  "history-sort-select": new MockEl("select"),
+  "history-export-btn": new MockEl("button"),
+  "history-import-btn": new MockEl("button"),
+  "history-import-input": new MockEl("input"),
+  "history-clear-btn": new MockEl("button"),
+  "history-clear-dialog": new MockEl("dialog"),
+  "history-clear-cancel": new MockEl("button"),
+  "history-clear-confirm": new MockEl("button"),
+  "history-retention-notice": new MockEl("span"),
+  "history-tab-count": new MockEl("span"),
+  "history-status-banner": new MockEl("div"),
+  "history-status-text": new MockEl("span"),
+}};
+
+const doc = new EventTarget();
+doc.getElementById = (id) => elements[id] || null;
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ _isFragment: true, children: [], appendChild(c) {{ this.children.push(c); return c; }} }});
+doc.body = new MockEl("body");
+doc.title = "";
+globalThis.document = doc;
+globalThis.URL = {{ createObjectURL: () => "blob:mock", revokeObjectURL: () => {{}} }};
+globalThis.Blob = class MockBlob {{ constructor(parts) {{ this.textContent = parts.join(""); }} }};
+globalThis.window = {{
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+  }},
+  location: {{ search: "", hash: "", pathname: "/history", href: "http://localhost/history" }},
+  history: {{ replaceState() {{}} }},
+  addEventListener() {{}},
+  confirm: () => true,
+}};
+
+eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
+
+(async () => {{
+  doc.dispatchEvent(new Event("DOMContentLoaded"));
+  await new Promise((r) => setTimeout(r, 30));
+
+  const st = mockIdb.stats();
+  if (st.getAllCalls !== 1) {{
+    throw new Error("Expected store.getAll() to be called exactly once on startup, got " + st.getAllCalls);
+  }}
+  if (st.indexLookupCalls !== 1 || st.keyCursorCalls !== 1) {{
+    throw new Error("Expected purgeExpired to use watchedAt index cursor once, got " + JSON.stringify(st));
+  }}
+  if (!st.lastRange || st.lastRange.upper !== cutoff7d || st.lastRange.upperOpen !== true) {{
+    throw new Error("Expected IDBKeyRange.upperBound(cutoff, true), got " + JSON.stringify(st.lastRange));
+  }}
+  if (st.size !== 900 || !mockIdb.hasKey("BV1xx411c100:0") || mockIdb.hasKey("BV1xx411c099:0")) {{
+    throw new Error("Expected 100 expired records deleted and exact cutoff boundary retained, size=" + st.size);
+  }}
+
+  const grid = elements["history-grid"];
+  const tabCount = elements["history-tab-count"];
+  const pagination = elements["history-pagination"];
+  const loadMoreBtn = elements["history-load-more-btn"];
+  if (tabCount.textContent !== "900") {{
+    throw new Error("Expected history-tab-count to be 900, got " + tabCount.textContent);
+  }}
+  if (grid.children.length !== 40) {{
+    throw new Error("Expected initial render to create 40 cards, got " + grid.children.length);
+  }}
+  if (pagination.classList.contains("hidden") || loadMoreBtn.hidden) {{
+    throw new Error("Expected pagination controls visible when more entries remain");
+  }}
+
+  const firstPageCards = grid.children.slice();
+  const clearsBeforePage2 = grid._innerHtmlClears;
+  observerInstances[observerInstances.length - 1].trigger(true);
+  if (grid.children.length !== 80) {{
+    throw new Error("Expected IntersectionObserver to append next 40 cards, got " + grid.children.length);
+  }}
+  if (grid._innerHtmlClears !== clearsBeforePage2) {{
+    throw new Error("Expected pagination append not to clear grid.innerHTML");
+  }}
+  for (let i = 0; i < firstPageCards.length; i++) {{
+    if (grid.children[i] !== firstPageCards[i]) {{
+      throw new Error("Expected earlier card nodes to remain intact on pagination append");
+    }}
+  }}
+
+  loadMoreBtn.click();
+  if (grid.children.length !== 120) {{
+    throw new Error("Expected load-more button click to append next 40 cards, got " + grid.children.length);
+  }}
+
+  let sortCalls = 0;
+  const origSort = Array.prototype.sort;
+  Array.prototype.sort = function (...args) {{
+    sortCalls += 1;
+    return origSort.apply(this, args);
+  }};
+
+  const filterInput = elements["history-filter-input"];
+  const clearsBeforeTyping = grid._innerHtmlClears;
+  const query = "miku vocal";
+  for (let i = 1; i <= query.length; i++) {{
+    filterInput.value = query.slice(0, i);
+    filterInput.dispatchEvent(new Event("input"));
+  }}
+  if (grid._innerHtmlClears !== clearsBeforeTyping) {{
+    throw new Error("Expected debounced filter input not to render synchronously on keystrokes");
+  }}
+  await new Promise((r) => setTimeout(r, 180));
+  if (grid._innerHtmlClears !== clearsBeforeTyping + 1) {{
+    throw new Error("Expected exactly 1 debounced render pass after 10 keystrokes, got " + (grid._innerHtmlClears - clearsBeforeTyping));
+  }}
+  if (sortCalls !== 0) {{
+    throw new Error("Expected 0 sortEntries calls during filter typing, got " + sortCalls);
+  }}
+  if (grid.children.length !== 40) {{
+    throw new Error("Expected first page of 40 matching cards (45 total match), got " + grid.children.length);
+  }}
+  loadMoreBtn.click();
+  if (grid.children.length !== 45) {{
+    throw new Error("Expected second page to append remaining 5 matching cards, got " + grid.children.length);
+  }}
+  if (!pagination.classList.contains("hidden") || !loadMoreBtn.hidden) {{
+    throw new Error("Expected pagination controls hidden once all matching cards are rendered");
+  }}
+
+  const clearsBeforeClear = grid._innerHtmlClears;
+  filterInput.value = "";
+  filterInput.dispatchEvent(new Event("input"));
+  if (grid._innerHtmlClears !== clearsBeforeClear + 1) {{
+    throw new Error("Expected clearing filter input to trigger immediate render");
+  }}
+
+  const clearsBeforeSubmit = grid._innerHtmlClears;
+  filterInput.value = "Concert #120";
+  filterInput.dispatchEvent(new Event("input"));
+  const enterEvt = new Event("keydown");
+  enterEvt.key = "Enter";
+  filterInput.dispatchEvent(enterEvt);
+  if (grid._innerHtmlClears !== clearsBeforeSubmit + 1 || grid.children.length !== 1) {{
+    throw new Error("Expected Enter submission to trigger immediate render with 1 match, got " + grid.children.length);
+  }}
+
+  filterInput.value = "";
+  filterInput.dispatchEvent(new Event("input"));
+
+  sortCalls = 0;
+  elements["history-unfinished-toggle"].click();
+  if (sortCalls !== 0) {{
+    throw new Error("Expected 0 sortEntries calls when toggling unfinished-only, got " + sortCalls);
+  }}
+  if (tabCount.textContent !== "900") {{
+    throw new Error("Expected history-tab-count to remain 900 when filtering unfinished-only");
+  }}
+  elements["history-unfinished-toggle"].click();
+
+  sortCalls = 0;
+  elements["history-sort-select"].value = "oldest";
+  elements["history-sort-select"].dispatchEvent(new Event("change"));
+  if (sortCalls !== 1) {{
+    throw new Error("Expected 1 sortEntries call when sortMode changes, got " + sortCalls);
+  }}
+  if (grid.children[0].dataset.key !== "BV1xx411c100:0") {{
+    throw new Error("Expected oldest entry first after oldest sort, got " + grid.children[0].dataset.key);
+  }}
+
+  sortCalls = 0;
+  const firstCardKey = grid.children[0].dataset.key;
+  const fakeRemoveBtn = new MockEl("button");
+  fakeRemoveBtn.dataset.removeKey = firstCardKey;
+  const removeClick = new Event("click");
+  Object.defineProperty(removeClick, "target", {{ value: fakeRemoveBtn }});
+  removeClick.preventDefault = () => {{}};
+  removeClick.stopPropagation = () => {{}};
+  grid.dispatchEvent(removeClick);
+  await new Promise((r) => setTimeout(r, 20));
+  if (tabCount.textContent !== "899") {{
+    throw new Error("Expected history-tab-count to decrement to 899 after card removal, got " + tabCount.textContent);
+  }}
+  if (sortCalls !== 0) {{
+    throw new Error("Expected 0 sortEntries calls when removing a single card, got " + sortCalls);
+  }}
+
+  const exportedJson = await window.MikuWatchHistory.exportJson();
+  elements["history-clear-confirm"].click();
+  await new Promise((r) => setTimeout(r, 20));
+  if (tabCount.textContent !== "" || !tabCount.classList.contains("hidden") || grid.children.length !== 0) {{
+    throw new Error("Expected clear-all to empty grid and hide history-tab-count");
+  }}
+
+  elements["history-import-input"].files = [{{ text: async () => exportedJson }}];
+  elements["history-import-input"].dispatchEvent(new Event("change"));
+  await new Promise((r) => setTimeout(r, 40));
+  if (tabCount.textContent !== "899" || grid.children.length !== 40) {{
+    throw new Error("Expected import to restore 899 entries and render 40 cards, got count=" + tabCount.textContent + " cards=" + grid.children.length);
+  }}
+
+  Array.prototype.sort = origSort;
+  Date.now = origDateNow;
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
