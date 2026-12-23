@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 14:49+0000\n"
+"POT-Creation-Date: 2026-12-23 15:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -333,7 +333,7 @@ msgstr "源代码"
 msgid "Documentation"
 msgstr "文档"
 
-#: templates/themes/modern/base.html:522 templates/themes/modern/home.html:24
+#: templates/themes/modern/base.html:522 templates/themes/modern/home.html:26
 msgid "Link converter"
 msgstr "链接转换器"
 
@@ -435,7 +435,7 @@ msgid ""
 "consider reporting it via the source code link below."
 msgstr "请检查您的请求。如果您认为这是网站问题，请联系管理员。如果您是管理员，请考虑通过下方源代码链接反馈。"
 
-#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:454
+#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:453
 msgid "Back to home"
 msgstr "返回首页"
 
@@ -497,17 +497,17 @@ msgid "Traditional Chinese conversion"
 msgstr "繁体中文转换"
 
 #: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:158
-#: templates/themes/modern/pref.html:173 templates/themes/modern/pref.html:249
-#: templates/themes/modern/pref.html:265 templates/themes/modern/pref.html:326
-#: templates/themes/modern/pref.html:342
+#: templates/themes/modern/pref.html:173 templates/themes/modern/pref.html:248
+#: templates/themes/modern/pref.html:264 templates/themes/modern/pref.html:325
+#: templates/themes/modern/pref.html:341
 msgid "Loading..."
 msgstr "加载中..."
 
-#: templates/themes/modern/pref.html:255
+#: templates/themes/modern/pref.html:254
 msgid "Auto-convert search to Simplified Chinese"
 msgstr "搜索自动转简体"
 
-#: templates/themes/modern/pref.html:257
+#: templates/themes/modern/pref.html:256
 msgid "Automatically convert keywords to Simplified Chinese when searching"
 msgstr "搜索时自动将关键词转换为简体中文"
 
@@ -1147,15 +1147,15 @@ msgstr "使用视频标题作为文件名"
 msgid "Retry"
 msgstr "重试"
 
-#: templates/themes/modern/pref.html:276
+#: templates/themes/modern/pref.html:275
 msgid "Bilibili content translation"
 msgstr "Bilibili 内容翻译语言"
 
-#: templates/themes/modern/pref.html:269
+#: templates/themes/modern/pref.html:268
 msgid "Off (Original)"
 msgstr "关闭（原文）"
 
-#: templates/themes/modern/pref.html:278
+#: templates/themes/modern/pref.html:277
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "向 Bilibili 请求视频标题、简介与分集翻译"
 
@@ -1171,7 +1171,7 @@ msgstr "移动端导航"
 msgid "Primary navigation"
 msgstr "主导航"
 
-#: templates/themes/modern/home.html:5 templates/themes/modern/home.html:10
+#: templates/themes/modern/home.html:5
 msgid "Home"
 msgstr "首页"
 
@@ -1404,7 +1404,7 @@ msgid "Add keyword..."
 msgstr "添加关键词..."
 
 #: static/themes/modern/js/player_ui.js:3140
-#: templates/themes/modern/pref.html:409
+#: templates/themes/modern/pref.html:408
 msgid "Add"
 msgstr "添加"
 
@@ -1518,7 +1518,7 @@ msgstr "导入"
 
 #: templates/themes/modern/history.html:89
 #: templates/themes/modern/history.html:191
-#: templates/themes/modern/pref.html:395
+#: templates/themes/modern/pref.html:394
 msgid "Clear all"
 msgstr "全部清除"
 
@@ -1569,105 +1569,105 @@ msgstr "清除观看历史？"
 msgid "This removes all locally saved watch history and resume positions from this browser. This action cannot be undone."
 msgstr "这将清除当前浏览器中所有本地保存的观看历史与续播进度，且无法撤销。"
 
-#: templates/themes/modern/pref.html:304
+#: templates/themes/modern/pref.html:303
 msgid "Watch History (Local)"
 msgstr "观看历史（本地）"
 
-#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/pref.html:306
 msgid "View history"
 msgstr "查看历史"
 
-#: templates/themes/modern/pref.html:310
+#: templates/themes/modern/pref.html:309
 msgid "Stored only in your browser. Never sent to the server or saved in cookies."
 msgstr "仅保存在你的浏览器中，绝不会发送到服务器或写入 Cookie。"
 
-#: templates/themes/modern/pref.html:316
+#: templates/themes/modern/pref.html:315
 msgid "Save watch history"
 msgstr "保存观看历史"
 
-#: templates/themes/modern/pref.html:332
+#: templates/themes/modern/pref.html:331
 msgid "Automatic resume"
 msgstr "自动续播"
 
-#: templates/themes/modern/pref.html:334
+#: templates/themes/modern/pref.html:333
 msgid "Resume unfinished videos automatically where you left off (below 90%)"
 msgstr "自动从上次停止的位置继续播放未看完的视频（进度低于 90%）"
 
-#: templates/themes/modern/pref.html:348
+#: templates/themes/modern/pref.html:347
 msgid "Auto-delete watch history"
 msgstr "自动清理观看历史"
 
-#: templates/themes/modern/pref.html:350
+#: templates/themes/modern/pref.html:349
 msgid "Automatically remove local entries older than the selected window"
 msgstr "自动删除早于所选时间范围的本地记录"
 
 #: static/themes/modern/js/history_page.js:17
-#: templates/themes/modern/pref.html:372
+#: templates/themes/modern/pref.html:371
 msgid "Never"
 msgstr "从不"
 
 #: static/themes/modern/js/history_page.js:8
-#: templates/themes/modern/pref.html:363
+#: templates/themes/modern/pref.html:362
 msgid "1 hour"
 msgstr "1 小时"
 
 #: static/themes/modern/js/history_page.js:9
-#: templates/themes/modern/pref.html:364
+#: templates/themes/modern/pref.html:363
 msgid "6 hours"
 msgstr "6 小时"
 
 #: static/themes/modern/js/history_page.js:10
-#: templates/themes/modern/pref.html:365
+#: templates/themes/modern/pref.html:364
 msgid "12 hours"
 msgstr "12 小时"
 
 #: static/themes/modern/js/history_page.js:11
-#: templates/themes/modern/pref.html:366
+#: templates/themes/modern/pref.html:365
 msgid "24 hours"
 msgstr "24 小时"
 
 #: static/themes/modern/js/history_page.js:12
-#: templates/themes/modern/pref.html:367
+#: templates/themes/modern/pref.html:366
 msgid "3 days"
 msgstr "3 天"
 
 #: static/themes/modern/js/history_page.js:13
-#: templates/themes/modern/pref.html:368
+#: templates/themes/modern/pref.html:367
 msgid "7 days"
 msgstr "7 天"
 
 #: static/themes/modern/js/history_page.js:14
-#: templates/themes/modern/pref.html:369
+#: templates/themes/modern/pref.html:368
 msgid "14 days"
 msgstr "14 天"
 
 #: static/themes/modern/js/history_page.js:15
-#: templates/themes/modern/pref.html:370
+#: templates/themes/modern/pref.html:369
 msgid "30 days"
 msgstr "30 天"
 
 #: static/themes/modern/js/history_page.js:16
-#: templates/themes/modern/pref.html:371
+#: templates/themes/modern/pref.html:370
 msgid "2 months"
 msgstr "2 个月"
 
-#: templates/themes/modern/pref.html:386
+#: templates/themes/modern/pref.html:385
 msgid "Danmaku Filters"
 msgstr "弹幕过滤"
 
-#: templates/themes/modern/pref.html:389
+#: templates/themes/modern/pref.html:388
 msgid "Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive)."
 msgstr "在视频和直播中隐藏包含以下任意关键词的弹幕（不区分大小写）。"
 
-#: templates/themes/modern/pref.html:400
+#: templates/themes/modern/pref.html:399
 msgid "Add blocked keyword"
 msgstr "添加屏蔽关键词"
 
-#: templates/themes/modern/pref.html:405
+#: templates/themes/modern/pref.html:404
 msgid "Add blocked keyword..."
 msgstr "添加屏蔽关键词..."
 
-#: templates/themes/modern/pref.html:421
+#: templates/themes/modern/pref.html:420
 msgid "No blocked keywords yet."
 msgstr "暂无屏蔽关键词。"
 
@@ -2326,7 +2326,7 @@ msgstr "下一个 / 上一个"
 msgid "Toggle shortcuts"
 msgstr "切换快捷键面板"
 
-#: templates/themes/modern/home.html:32 templates/themes/modern/home.html:33
+#: templates/themes/modern/home.html:34 templates/themes/modern/home.html:35
 msgid "Dismiss tip"
 msgstr "关闭提示"
 
@@ -2338,7 +2338,7 @@ msgstr "当前没有直播"
 msgid "Check back later or go back to the previous page."
 msgstr "请稍后再试或返回上一页。"
 
-#: templates/themes/modern/home.html:27
+#: templates/themes/modern/home.html:29
 #, python-format
 msgid "Tip: Paste any Bilibili link into the search box, or open the %(link)s."
 msgstr "提示：将任意 Bilibili 链接粘贴到搜索框，或打开%(link)s。"
@@ -2567,31 +2567,31 @@ msgstr "高兼容性 (HLS)"
 msgid "Language & Conversion"
 msgstr "语言与转换"
 
-#: templates/themes/modern/pref.html:241
+#: templates/themes/modern/pref.html:240
 msgid ""
 "Automatically convert Simplified Chinese text on pages to Traditional "
 "Chinese"
 msgstr "自动将页面中的简体中文文本转换为繁体中文"
 
-#: templates/themes/modern/pref.html:318
+#: templates/themes/modern/pref.html:317
 msgid "Save watched videos and playback positions locally in your browser"
 msgstr "在浏览器本地保存已观看的视频和播放进度"
 
-#: templates/themes/modern/pref.html:432
+#: templates/themes/modern/pref.html:431
 msgid "Local Data & Backups"
 msgstr "本地数据与备份"
 
-#: templates/themes/modern/pref.html:435
+#: templates/themes/modern/pref.html:434
 msgid ""
 "Export or import local Watch History and Subscriptions on the unified "
 "History page."
 msgstr "在统一的历史记录页面中导出或导入本地观看历史与订阅。"
 
-#: templates/themes/modern/pref.html:441
+#: templates/themes/modern/pref.html:440
 msgid "Manage Watch History"
 msgstr "管理观看历史"
 
-#: templates/themes/modern/pref.html:445
+#: templates/themes/modern/pref.html:444
 msgid "Manage Subscriptions"
 msgstr "管理订阅"
 
@@ -2730,6 +2730,14 @@ msgstr "已恢复播放队列"
 #: static/themes/modern/js/watch_queue.js:572
 msgid "Playing queue"
 msgstr "正在播放队列"
+
+#: templates/themes/modern/home.html:11
+msgid "Hey, this is MikuInvidious!"
+msgstr "嘿，这里是 MikuInvidious！"
+
+#: templates/themes/modern/home.html:11
+msgid "MikuInvidious is a free Bilibili frontend."
+msgstr "MikuInvidious 是自由的哔哩哔哩前端。"
 
 #~ msgid "Personalization settings"
 #~ msgstr "个性化设置"
@@ -2916,12 +2924,6 @@ msgstr "正在播放队列"
 
 #~ msgid "suffix."
 #~ msgstr "后面。"
-
-#~ msgid "Hey, this is MikuInvidious!"
-#~ msgstr "嘿，这里是 MikuInvidious！"
-
-#~ msgid "MikuInvidious is a free Bilibili frontend."
-#~ msgstr "MikuInvidious 是自由的哔哩哔哩前端。"
 
 #~ msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
 #~ msgstr "此为 MikuInvidious Fork，支持将哔哩哔哩链接直接粘贴到搜索框。"

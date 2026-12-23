@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 14:49+0000\n"
+"POT-Creation-Date: 2026-12-23 15:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: de\n"
@@ -333,7 +333,7 @@ msgstr "Quellcode"
 msgid "Documentation"
 msgstr "Dokumentation"
 
-#: templates/themes/modern/base.html:522 templates/themes/modern/home.html:24
+#: templates/themes/modern/base.html:522 templates/themes/modern/home.html:26
 msgid "Link converter"
 msgstr "Link-Konverter"
 
@@ -435,7 +435,7 @@ msgid ""
 "consider reporting it via the source code link below."
 msgstr "Prüfe deine Anfrage. Wenn du meinst, dass es ein Websiteproblem ist, wende dich an den Administrator. Wenn du der Administrator bist, melde es über den Quellcode-Link unten."
 
-#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:454
+#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:453
 msgid "Back to home"
 msgstr "Zurück zur Startseite"
 
@@ -497,17 +497,17 @@ msgid "Traditional Chinese conversion"
 msgstr "Umwandlung in traditionelles Chinesisch"
 
 #: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:158
-#: templates/themes/modern/pref.html:173 templates/themes/modern/pref.html:249
-#: templates/themes/modern/pref.html:265 templates/themes/modern/pref.html:326
-#: templates/themes/modern/pref.html:342
+#: templates/themes/modern/pref.html:173 templates/themes/modern/pref.html:248
+#: templates/themes/modern/pref.html:264 templates/themes/modern/pref.html:325
+#: templates/themes/modern/pref.html:341
 msgid "Loading..."
 msgstr "Wird geladen …"
 
-#: templates/themes/modern/pref.html:255
+#: templates/themes/modern/pref.html:254
 msgid "Auto-convert search to Simplified Chinese"
 msgstr "Suche automatisch in vereinfachtes Chinesisch umwandeln"
 
-#: templates/themes/modern/pref.html:257
+#: templates/themes/modern/pref.html:256
 msgid "Automatically convert keywords to Simplified Chinese when searching"
 msgstr "Suchbegriffe bei der Suche automatisch in vereinfachtes Chinesisch umwandeln"
 
@@ -1148,15 +1148,15 @@ msgstr "Videotitel als Dateinamen verwenden"
 msgid "Retry"
 msgstr "Erneut versuchen"
 
-#: templates/themes/modern/pref.html:276
+#: templates/themes/modern/pref.html:275
 msgid "Bilibili content translation"
 msgstr "Bilibili-Inhaltsübersetzung"
 
-#: templates/themes/modern/pref.html:269
+#: templates/themes/modern/pref.html:268
 msgid "Off (Original)"
 msgstr "Aus (Original)"
 
-#: templates/themes/modern/pref.html:278
+#: templates/themes/modern/pref.html:277
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "Übersetzte Titel und Beschreibungen von Bilibili anfordern"
 
@@ -1172,7 +1172,7 @@ msgstr "Mobile Navigation"
 msgid "Primary navigation"
 msgstr "Hauptnavigation"
 
-#: templates/themes/modern/home.html:5 templates/themes/modern/home.html:10
+#: templates/themes/modern/home.html:5
 msgid "Home"
 msgstr "Startseite"
 
@@ -1405,7 +1405,7 @@ msgid "Add keyword..."
 msgstr "Schlüsselwort hinzufügen..."
 
 #: static/themes/modern/js/player_ui.js:3140
-#: templates/themes/modern/pref.html:409
+#: templates/themes/modern/pref.html:408
 msgid "Add"
 msgstr "Hinzufügen"
 
@@ -1519,7 +1519,7 @@ msgstr "Importieren"
 
 #: templates/themes/modern/history.html:89
 #: templates/themes/modern/history.html:191
-#: templates/themes/modern/pref.html:395
+#: templates/themes/modern/pref.html:394
 msgid "Clear all"
 msgstr "Alle löschen"
 
@@ -1570,105 +1570,105 @@ msgstr "Wiedergabeverlauf löschen?"
 msgid "This removes all locally saved watch history and resume positions from this browser. This action cannot be undone."
 msgstr "Dadurch werden der gesamte lokal gespeicherte Wiedergabeverlauf und alle Fortsetzungspositionen aus diesem Browser entfernt. Diese Aktion kann nicht rückgängig gemacht werden."
 
-#: templates/themes/modern/pref.html:304
+#: templates/themes/modern/pref.html:303
 msgid "Watch History (Local)"
 msgstr "Wiedergabeverlauf (Lokal)"
 
-#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/pref.html:306
 msgid "View history"
 msgstr "Verlauf anzeigen"
 
-#: templates/themes/modern/pref.html:310
+#: templates/themes/modern/pref.html:309
 msgid "Stored only in your browser. Never sent to the server or saved in cookies."
 msgstr "Wird nur in deinem Browser gespeichert. Niemals an den Server gesendet oder in Cookies gespeichert."
 
-#: templates/themes/modern/pref.html:316
+#: templates/themes/modern/pref.html:315
 msgid "Save watch history"
 msgstr "Wiedergabeverlauf speichern"
 
-#: templates/themes/modern/pref.html:332
+#: templates/themes/modern/pref.html:331
 msgid "Automatic resume"
 msgstr "Automatisches Fortsetzen"
 
-#: templates/themes/modern/pref.html:334
+#: templates/themes/modern/pref.html:333
 msgid "Resume unfinished videos automatically where you left off (below 90%)"
 msgstr "Nicht beendete Videos automatisch an der letzten Stelle fortsetzen (unter 90 %)"
 
-#: templates/themes/modern/pref.html:348
+#: templates/themes/modern/pref.html:347
 msgid "Auto-delete watch history"
 msgstr "Wiedergabeverlauf automatisch löschen"
 
-#: templates/themes/modern/pref.html:350
+#: templates/themes/modern/pref.html:349
 msgid "Automatically remove local entries older than the selected window"
 msgstr "Lokale Einträge automatisch entfernen, die älter als der gewählte Zeitraum sind"
 
 #: static/themes/modern/js/history_page.js:17
-#: templates/themes/modern/pref.html:372
+#: templates/themes/modern/pref.html:371
 msgid "Never"
 msgstr "Nie"
 
 #: static/themes/modern/js/history_page.js:8
-#: templates/themes/modern/pref.html:363
+#: templates/themes/modern/pref.html:362
 msgid "1 hour"
 msgstr "1 Stunde"
 
 #: static/themes/modern/js/history_page.js:9
-#: templates/themes/modern/pref.html:364
+#: templates/themes/modern/pref.html:363
 msgid "6 hours"
 msgstr "6 Stunden"
 
 #: static/themes/modern/js/history_page.js:10
-#: templates/themes/modern/pref.html:365
+#: templates/themes/modern/pref.html:364
 msgid "12 hours"
 msgstr "12 Stunden"
 
 #: static/themes/modern/js/history_page.js:11
-#: templates/themes/modern/pref.html:366
+#: templates/themes/modern/pref.html:365
 msgid "24 hours"
 msgstr "24 Stunden"
 
 #: static/themes/modern/js/history_page.js:12
-#: templates/themes/modern/pref.html:367
+#: templates/themes/modern/pref.html:366
 msgid "3 days"
 msgstr "3 Tage"
 
 #: static/themes/modern/js/history_page.js:13
-#: templates/themes/modern/pref.html:368
+#: templates/themes/modern/pref.html:367
 msgid "7 days"
 msgstr "7 Tage"
 
 #: static/themes/modern/js/history_page.js:14
-#: templates/themes/modern/pref.html:369
+#: templates/themes/modern/pref.html:368
 msgid "14 days"
 msgstr "14 Tage"
 
 #: static/themes/modern/js/history_page.js:15
-#: templates/themes/modern/pref.html:370
+#: templates/themes/modern/pref.html:369
 msgid "30 days"
 msgstr "30 Tage"
 
 #: static/themes/modern/js/history_page.js:16
-#: templates/themes/modern/pref.html:371
+#: templates/themes/modern/pref.html:370
 msgid "2 months"
 msgstr "2 Monate"
 
-#: templates/themes/modern/pref.html:386
+#: templates/themes/modern/pref.html:385
 msgid "Danmaku Filters"
 msgstr "Danmaku-Filter"
 
-#: templates/themes/modern/pref.html:389
+#: templates/themes/modern/pref.html:388
 msgid "Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive)."
 msgstr "Danmaku-Kommentare mit einem dieser Schlüsselwörter in Videos und Livestreams ausblenden (Groß-/Kleinschreibung wird ignoriert)."
 
-#: templates/themes/modern/pref.html:400
+#: templates/themes/modern/pref.html:399
 msgid "Add blocked keyword"
 msgstr "Gesperrtes Schlüsselwort hinzufügen"
 
-#: templates/themes/modern/pref.html:405
+#: templates/themes/modern/pref.html:404
 msgid "Add blocked keyword..."
 msgstr "Gesperrtes Schlüsselwort hinzufügen..."
 
-#: templates/themes/modern/pref.html:421
+#: templates/themes/modern/pref.html:420
 msgid "No blocked keywords yet."
 msgstr "Noch keine gesperrten Schlüsselwörter."
 
@@ -2327,7 +2327,7 @@ msgstr "Weiter / Zurück"
 msgid "Toggle shortcuts"
 msgstr "Tastaturkürzel umschalten"
 
-#: templates/themes/modern/home.html:32 templates/themes/modern/home.html:33
+#: templates/themes/modern/home.html:34 templates/themes/modern/home.html:35
 msgid "Dismiss tip"
 msgstr "Tipp ausblenden"
 
@@ -2339,7 +2339,7 @@ msgstr "Derzeit keine Livestreams"
 msgid "Check back later or go back to the previous page."
 msgstr "Schau später wieder vorbei oder gehe zur vorherigen Seite zurück."
 
-#: templates/themes/modern/home.html:27
+#: templates/themes/modern/home.html:29
 #, python-format
 msgid "Tip: Paste any Bilibili link into the search box, or open the %(link)s."
 msgstr "Tipp: Füge einen beliebigen Bilibili-Link in das Suchfeld ein oder öffne den %(link)s."
@@ -2568,31 +2568,31 @@ msgstr "Hohe Kompatibilität (HLS)"
 msgid "Language & Conversion"
 msgstr "Sprache & Konvertierung"
 
-#: templates/themes/modern/pref.html:241
+#: templates/themes/modern/pref.html:240
 msgid ""
 "Automatically convert Simplified Chinese text on pages to Traditional "
 "Chinese"
 msgstr "Text in vereinfachtem Chinesisch auf Seiten automatisch in traditionelles Chinesisch umwandeln"
 
-#: templates/themes/modern/pref.html:318
+#: templates/themes/modern/pref.html:317
 msgid "Save watched videos and playback positions locally in your browser"
 msgstr "Angesehene Videos und Wiedergabepositionen lokal in deinem Browser speichern"
 
-#: templates/themes/modern/pref.html:432
+#: templates/themes/modern/pref.html:431
 msgid "Local Data & Backups"
 msgstr "Lokale Daten & Backups"
 
-#: templates/themes/modern/pref.html:435
+#: templates/themes/modern/pref.html:434
 msgid ""
 "Export or import local Watch History and Subscriptions on the unified "
 "History page."
 msgstr "Exportiere oder importiere deinen lokalen Wiedergabeverlauf und deine Abonnements auf der gemeinsamen Verlaufsseite."
 
-#: templates/themes/modern/pref.html:441
+#: templates/themes/modern/pref.html:440
 msgid "Manage Watch History"
 msgstr "Wiedergabeverlauf verwalten"
 
-#: templates/themes/modern/pref.html:445
+#: templates/themes/modern/pref.html:444
 msgid "Manage Subscriptions"
 msgstr "Abonnements verwalten"
 
@@ -2732,6 +2732,14 @@ msgstr "Warteschlange wiederhergestellt"
 #: static/themes/modern/js/watch_queue.js:572
 msgid "Playing queue"
 msgstr "Warteschlange wird abgespielt"
+
+#: templates/themes/modern/home.html:11
+msgid "Hey, this is MikuInvidious!"
+msgstr "Hey, das ist MikuInvidious!"
+
+#: templates/themes/modern/home.html:11
+msgid "MikuInvidious is a free Bilibili frontend."
+msgstr "MikuInvidious ist ein freies Bilibili-Frontend."
 
 #~ msgid "No articles yet"
 #~ msgstr "Noch keine Artikel"
@@ -2900,12 +2908,6 @@ msgstr "Warteschlange wird abgespielt"
 
 #~ msgid "suffix."
 #~ msgstr "Suffix ein."
-
-#~ msgid "Hey, this is MikuInvidious!"
-#~ msgstr "Hey, das ist MikuInvidious!"
-
-#~ msgid "MikuInvidious is a free Bilibili frontend."
-#~ msgstr "MikuInvidious ist ein freies Bilibili-Frontend."
 
 #~ msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
 #~ msgstr "Dieser MikuInvidious-Fork unterstützt das direkte Einfügen von Bilibili-Links in das Suchfeld."
