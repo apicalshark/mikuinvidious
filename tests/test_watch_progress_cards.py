@@ -10,11 +10,34 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
 ROOT = Path(__file__).resolve().parent.parent
-BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
-VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
-HISTORY_HTML = ROOT / "templates" / "themes" / "modern" / "history.html"
+MODERN_TEMPLATES = ROOT / "templates" / "themes" / "modern"
+BASE_HTML = MODERN_TEMPLATES / "base.html"
+HOME_HTML = MODERN_TEMPLATES / "home.html"
+SEARCH_HTML = MODERN_TEMPLATES / "search.html"
+SPACE_HTML = MODERN_TEMPLATES / "space.html"
+VIDEO_HTML = MODERN_TEMPLATES / "video.html"
+HISTORY_HTML = MODERN_TEMPLATES / "history.html"
 WATCH_HISTORY_JS = ROOT / "static" / "themes" / "modern" / "js" / "watch_history.js"
 WATCH_PROGRESS_CARDS_JS = ROOT / "static" / "themes" / "modern" / "js" / "watch_progress_cards.js"
+WATCH_SCRIPTS = (
+    "watch_history.min.js",
+    "watch_progress_cards.min.js",
+    "watch_queue.min.js",
+)
+CARD_TEMPLATES = (HOME_HTML, SEARCH_HTML, SPACE_HTML, VIDEO_HTML)
+UNUSED_WATCH_TEMPLATES = (
+    "author.html",
+    "bangumi_index.html",
+    "bangumi_view.html",
+    "convert.html",
+    "error.html",
+    "licenses.html",
+    "pref.html",
+    "privacy.html",
+    "read.html",
+    "search_article.html",
+    "search_user.html",
+)
 
 
 def _find_node() -> str | None:
@@ -49,10 +72,35 @@ class WatchProgressCardTemplateTests(unittest.TestCase):
         live_html = live_tpl.render()
         self.assertNotIn("data-watch-vid", live_html)
 
-    def test_base_html_loads_watch_history_and_progress_cards_globally(self):
-        html = BASE_HTML.read_text(encoding="utf-8")
-        self.assertIn("watch_history.min.js", html)
-        self.assertIn("watch_progress_cards.min.js", html)
+    def test_base_html_omits_watch_scripts_and_card_templates_scope_them(self):
+        base_html = BASE_HTML.read_text(encoding="utf-8")
+        for script in WATCH_SCRIPTS:
+            self.assertNotIn(script, base_html)
+
+        for template_path in CARD_TEMPLATES:
+            html = template_path.read_text(encoding="utf-8")
+            for script in WATCH_SCRIPTS:
+                self.assertIn(script, html, f"Expected {script} in {template_path.name}")
+            self.assertLess(
+                html.index("watch_history.min.js"),
+                html.index("watch_progress_cards.min.js"),
+                f"Expected watch_history.min.js before watch_progress_cards.min.js in {template_path.name}",
+            )
+
+    def test_video_html_loads_watch_history_once_and_queues_outside_owner_guard(self):
+        html = VIDEO_HTML.read_text(encoding="utf-8")
+        self.assertEqual(html.count("watch_history.min.js"), 1)
+        lowerbody = html.split("{% block lowerbody %}", 1)[1]
+        self.assertIn("{% endif %}", lowerbody)
+        after_owner_guard = lowerbody.split("{% endif %}", 1)[1]
+        self.assertIn("watch_progress_cards.min.js", after_owner_guard)
+        self.assertIn("watch_queue.min.js", after_owner_guard)
+
+    def test_unused_modern_templates_omit_watch_scripts(self):
+        for name in UNUSED_WATCH_TEMPLATES:
+            html = (MODERN_TEMPLATES / name).read_text(encoding="utf-8")
+            for script in WATCH_SCRIPTS:
+                self.assertNotIn(script, html, f"Unexpected {script} in {name}")
 
     def test_video_html_emits_data_watch_vid_on_recommended_thumbnails(self):
         html = VIDEO_HTML.read_text(encoding="utf-8")
@@ -63,6 +111,10 @@ class WatchProgressCardTemplateTests(unittest.TestCase):
         html = HISTORY_HTML.read_text(encoding="utf-8")
         self.assertNotIn("data-watch-vid", html)
         self.assertNotIn("<img", html.lower())
+        self.assertIn("watch_history.min.js", html)
+        self.assertLess(html.index("watch_history.min.js"), html.index("history_page.min.js"))
+        self.assertNotIn("watch_progress_cards.min.js", html)
+        self.assertNotIn("watch_queue.min.js", html)
 
 
 class WatchProgressCardBehaviorTests(unittest.TestCase):
