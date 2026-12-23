@@ -245,7 +245,7 @@ class TestProgressiveProxyFlood(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value=None)),
             patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(None, None))),
-            patch.object(proxy, "_try_backup_url", AsyncMock(return_value=(None, None))),
+            patch.object(proxy, "_try_backup_url", AsyncMock(return_value=(None, None, None))),
         ):
             async with app.test_request_context("/proxy/video/BV1xx411c7xx_0_80.mp4", headers={"X-Real-IP": IP_A}):
                 resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")

@@ -13,6 +13,7 @@ import miku.core.dns_cache as dns_cache
 import miku.dash.download_job as download_job
 import miku.dash.stream as dash_stream
 import miku.media.image_cache as image_cache_mod
+import miku.media.proxy as media_proxy
 import miku.state as shared
 from miku.api import exceptions
 from miku.services.network import Network, close_global_client
@@ -212,6 +213,8 @@ class TestUpstreamExceptionHandlers(unittest.IsolatedAsyncioTestCase):
 
 class TestShutdownCleanup(unittest.IsolatedAsyncioTestCase):
     async def test_shutdown_cleanup_runs_all_seven_hooks_even_on_failures(self):
+        close_hls_pool = AsyncMock(side_effect=RuntimeError("hls pool boom"))
+        close_prog_pool = AsyncMock(side_effect=RuntimeError("progressive pool boom"))
         close_global = AsyncMock(side_effect=RuntimeError("global client boom"))
         close_bili = AsyncMock(side_effect=RuntimeError("bili client boom"))
         close_pool = AsyncMock(side_effect=RuntimeError("pool boom"))
@@ -222,6 +225,8 @@ class TestShutdownCleanup(unittest.IsolatedAsyncioTestCase):
         fake_redis.aclose = AsyncMock(side_effect=RuntimeError("redis boom"))
 
         with (
+            patch.object(media_proxy.hls_keepalive_pool, "close_all", close_hls_pool),
+            patch.object(media_proxy.progressive_keepalive_pool, "close_all", close_prog_pool),
             patch.object(miku_app, "close_global_client", close_global),
             patch.object(api_client, "close_bili_client", close_bili),
             patch.object(dash_stream.playback_pool, "close_all", close_pool),
@@ -232,6 +237,8 @@ class TestShutdownCleanup(unittest.IsolatedAsyncioTestCase):
         ):
             await miku_app.shutdown_cleanup()
 
+        close_hls_pool.assert_awaited_once()
+        close_prog_pool.assert_awaited_once()
         close_global.assert_awaited_once()
         close_bili.assert_awaited_once()
         close_pool.assert_awaited_once()
@@ -241,6 +248,8 @@ class TestShutdownCleanup(unittest.IsolatedAsyncioTestCase):
         fake_redis.aclose.assert_awaited_once()
 
     async def test_shutdown_cleanup_handles_none_redis(self):
+        close_hls_pool = AsyncMock()
+        close_prog_pool = AsyncMock()
         close_global = AsyncMock()
         close_bili = AsyncMock()
         close_pool = AsyncMock()
@@ -249,6 +258,8 @@ class TestShutdownCleanup(unittest.IsolatedAsyncioTestCase):
         clear_dns = MagicMock()
 
         with (
+            patch.object(media_proxy.hls_keepalive_pool, "close_all", close_hls_pool),
+            patch.object(media_proxy.progressive_keepalive_pool, "close_all", close_prog_pool),
             patch.object(miku_app, "close_global_client", close_global),
             patch.object(api_client, "close_bili_client", close_bili),
             patch.object(dash_stream.playback_pool, "close_all", close_pool),
@@ -259,6 +270,8 @@ class TestShutdownCleanup(unittest.IsolatedAsyncioTestCase):
         ):
             await miku_app.shutdown_cleanup()
 
+        close_hls_pool.assert_awaited_once()
+        close_prog_pool.assert_awaited_once()
         close_global.assert_awaited_once()
         close_bili.assert_awaited_once()
         close_pool.assert_awaited_once()
