@@ -153,9 +153,6 @@ function initPreferences() {
     helpers.storage.set(STORAGE_KEY_THEME, storedTheme);
   }
   setTheme(storedTheme);
-  if (window.M3Theme) {
-    window.M3Theme.applyTokens(null, storedTheme === THEME_DARK);
-  }
 
   const openccPref =
     (typeof helpers !== "undefined" && helpers.storage.get("opencc")) || getCookie("opencc");
