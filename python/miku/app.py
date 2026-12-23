@@ -494,14 +494,26 @@ async def _render_upstream_error(
     unsafe_desc: str,
     log_context: str,
 ):
-    from miku.ui.errors import render_error_page
+    from miku.ui.errors import json_error_response, render_error_page
 
-    if _is_media_proxy_path(request.path):
+    path = request.path or ""
+    if _is_media_proxy_path(path):
         return Response(
             plain_status,
             status=http_status,
             content_type="text/plain; charset=utf-8",
             headers={"Cache-Control": "no-store"},
+        )
+    if (
+        path == "/api"
+        or (path.startswith("/api/") and not path.startswith("/api/component/"))
+        or request.accept_mimetypes["application/json"] > request.accept_mimetypes["text/html"]
+    ):
+        return json_error_response(
+            template_key,
+            http_status=http_status,
+            detail=raw_msg,
+            log_context=log_context,
         )
     return await render_error_page(
         template_key,
@@ -538,6 +550,21 @@ async def network_exception_view(e):
         raw_msg,
         template_key="upstream_network",
         plain_status=f"Upstream network error ({http_status})",
+        unsafe_desc=f"Upstream network error: {raw_msg}" if raw_msg else "Upstream network request failed.",
+        log_context="Network",
+    )
+
+
+@app.errorhandler(curl_exceptions.DNSError)
+@app.errorhandler(curl_exceptions.ConnectionError)
+@app.errorhandler(httpx.NetworkError)
+async def upstream_network_view(e):
+    raw_msg = str(e or "")
+    return await _render_upstream_error(
+        502,
+        raw_msg,
+        template_key="upstream_network",
+        plain_status="Upstream network error (502)",
         unsafe_desc=f"Upstream network error: {raw_msg}" if raw_msg else "Upstream network request failed.",
         log_context="Network",
     )

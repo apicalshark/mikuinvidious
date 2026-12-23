@@ -7,6 +7,7 @@ import gzip
 import http.server
 import json
 import os
+import socket
 import sys
 import threading
 import unittest
@@ -18,6 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import brotli
 import miku.api as bili_api
+from curl_cffi import CurlOpt
 from curl_cffi.requests import AsyncSession
 from curl_cffi.requests import exceptions as curl_exceptions
 from miku.api import client as bili_client
@@ -1087,6 +1089,266 @@ class TestAdvertisedEncodingsDecode(unittest.IsolatedAsyncioTestCase):
                     resp = await client.get(f"{srv.base_url}/{encoding}", headers={"Accept-Encoding": advertised})
                     self.assertEqual(resp.content, payload)
                     self.assertEqual(resp.json()["data"]["title"], "初音ミク")
+
+
+class TestCurlDnsFallback(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self._prev_proxy = bili_client.request_settings.get_proxy()
+        bili_client.request_settings.set_proxy("")
+        bili_client.recalculate_wbi()
+        bili_client.refresh_bili_ticket()
+
+    async def asyncTearDown(self):
+        bili_client.request_settings.set_proxy(self._prev_proxy)
+        bili_client.recalculate_wbi()
+        bili_client.refresh_bili_ticket()
+        await bili_client.close_bili_client()
+
+    def test_parse_resolve_target_ports_and_ip_literals(self):
+        self.assertEqual(
+            bili_client._parse_resolve_target("https://api.bilibili.com/x/web-interface/nav"),
+            ("api.bilibili.com", 443),
+        )
+        self.assertEqual(
+            bili_client._parse_resolve_target("http://api.bilibili.com/test"),
+            ("api.bilibili.com", 80),
+        )
+        self.assertEqual(
+            bili_client._parse_resolve_target("https://API.BILIBILI.COM.:8443/test"),
+            ("api.bilibili.com", 8443),
+        )
+        self.assertIsNone(bili_client._parse_resolve_target("http://127.0.0.1:8080/test"))
+        self.assertIsNone(bili_client._parse_resolve_target("http://[::1]:8080/test"))
+        self.assertIsNone(bili_client._parse_resolve_target("ftp://api.bilibili.com/file"))
+
+    def test_format_curl_resolve_entry_ipv4_ipv6_dedup_and_scope(self):
+        infos = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.2.3.4", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.2.3.4", 0)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::1", 0, 0, 0)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("fe80::1%eth0", 0, 0, 0)),
+        ]
+        self.assertEqual(
+            bili_client._format_curl_resolve_entry("api.bilibili.com", 443, infos),
+            "api.bilibili.com:443:1.2.3.4,[2001:db8::1],[fe80::1]",
+        )
+        self.assertEqual(
+            bili_client._format_curl_resolve_entry(
+                "api.bilibili.com",
+                80,
+                [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:0db8::0001", 0, 0, 0))],
+            ),
+            "api.bilibili.com:80:[2001:db8::1]",
+        )
+        self.assertIsNone(bili_client._format_curl_resolve_entry("api.bilibili.com", 443, []))
+        self.assertIsNone(
+            bili_client._format_curl_resolve_entry(
+                "api.bilibili.com",
+                443,
+                [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("not-an-ip", 0))],
+            )
+        )
+
+    async def test_api_request_dns_error_falls_back_to_system_dns_loopback(self):
+        seen_hosts: list[str | None] = []
+
+        def handler(method, path, headers, body):
+            seen_hosts.append(next((v for k, v in headers if k.lower() == "host"), None))
+            return 200, [("Content-Type", "application/json")], b'{"code": 0, "data": {"resolved": true}}'
+
+        loopback_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+        resolve_mock = AsyncMock(return_value=loopback_info)
+        with (
+            _LoopbackHttpServer(handler) as srv,
+            patch.object(bili_client.dns_cache, "resolve_host", resolve_mock),
+        ):
+            res = await bili_client.Api(
+                f"http://bili-dns-fallback.invalid:{srv.port}/x/test",
+                "GET",
+                send_cookies=False,
+                retries=0,
+            ).result
+
+        self.assertEqual(res, {"resolved": True})
+        resolve_mock.assert_awaited_once_with("bili-dns-fallback.invalid")
+        self.assertEqual(seen_hosts, [f"bili-dns-fallback.invalid:{srv.port}"])
+
+    async def test_dns_fallback_ipv6_and_default_ports_passed_to_curl_options(self):
+        cases = [
+            (
+                "https://api.bilibili.com/x/test",
+                [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.10", 0))],
+                "api.bilibili.com:443:203.0.113.10",
+            ),
+            (
+                "http://api.bilibili.com/x/test",
+                [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::42", 0, 0, 0))],
+                "api.bilibili.com:80:[2001:db8::42]",
+            ),
+            (
+                "https://api.bilibili.com:8443/x/test",
+                [
+                    (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.10", 0)),
+                    (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::42", 0, 0, 0)),
+                ],
+                "api.bilibili.com:8443:203.0.113.10,[2001:db8::42]",
+            ),
+        ]
+
+        for url, addr_infos, expected_resolve in cases:
+            with self.subTest(url=url):
+                captured_curl_options: list[dict | None] = []
+
+                class _FallbackSession(_FakeAsyncSession):
+                    async def __aenter__(self):
+                        return self
+
+                    async def __aexit__(self, exc_type, exc, tb):
+                        await self.close()
+
+                def build_fallback(
+                    proxy,
+                    loop=None,
+                    *,
+                    curl_options=None,
+                    max_clients=50,
+                    _captured=captured_curl_options,
+                ):
+                    _captured.append(curl_options)
+                    return _FallbackSession(
+                        lambda **kwargs: _FakeResponse(200, json_data={"code": 0, "data": {"ok": True}})
+                    )
+
+                failing_client = _FakeAsyncSession(
+                    lambda **kwargs: (_ for _ in ()).throw(
+                        curl_exceptions.DNSError(
+                            "Failed to perform, curl: (6) Could not resolve host: api.bilibili.com"
+                        )
+                    )
+                )
+                with (
+                    patch.object(bili_client, "get_bili_client", AsyncMock(return_value=failing_client)),
+                    patch.object(bili_client.dns_cache, "resolve_host", AsyncMock(return_value=addr_infos)),
+                    patch.object(bili_client, "_build_bili_session", side_effect=build_fallback),
+                ):
+                    res = await bili_client.Api(url, "GET", send_cookies=False, retries=0).result
+
+                self.assertEqual(res, {"ok": True})
+                self.assertEqual(captured_curl_options, [{CurlOpt.RESOLVE: [expected_resolve]}])
+
+    async def test_dns_fallback_covers_mixin_key_bili_ticket_and_anonymous_cookies(self):
+        captured_urls: list[str] = []
+
+        class _FallbackSession(_FakeAsyncSession):
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                await self.close()
+
+        def fallback_handler(*, url, **kwargs):
+            captured_urls.append(url)
+            if url == bili_client._NAV_URL:
+                return _FakeResponse(
+                    200,
+                    json_data={
+                        "code": 0,
+                        "data": {
+                            "wbi_img": {
+                                "img_url": "https://i0.hdslb.com/bfs/wbi/7cd084481368485c8e428b3d1f3db9ed.png",
+                                "sub_url": "https://i0.hdslb.com/bfs/wbi/411145e16d424f39af363d595240d7e3.png",
+                            }
+                        },
+                    },
+                )
+            if url == bili_client._SPI_URL:
+                return _FakeResponse(200, json_data={"code": 0, "data": {"b_3": "spi_b3", "b_4": "spi_b4"}})
+            if url == bili_client._TICKET_URL:
+                return _FakeResponse(
+                    200,
+                    json_data={"code": 0, "data": {"ticket": "fallback_ticket", "ttl": 3600}},
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        failing_client = _FakeAsyncSession(
+            lambda **kwargs: (_ for _ in ()).throw(
+                curl_exceptions.DNSError("Failed to perform, curl: (6) Could not resolve host: api.bilibili.com")
+            )
+        )
+        addr_infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.20", 0))]
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=failing_client)),
+            patch.object(bili_client.dns_cache, "resolve_host", AsyncMock(return_value=addr_infos)),
+            patch.object(
+                bili_client,
+                "_build_bili_session",
+                side_effect=lambda *a, **kw: _FallbackSession(fallback_handler),
+            ),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+        ):
+            mixin = await bili_client._get_mixin_key(Credential())
+            ticket, _ = await bili_client._get_bili_ticket(Credential())
+            anon_cookies, expires = await bili_client._fetch_anonymous_cookies(1700000000.0)
+
+        self.assertEqual(len(mixin), 32)
+        self.assertEqual(ticket, "fallback_ticket")
+        self.assertEqual(anon_cookies["buvid3"], "spi_b3")
+        self.assertEqual(anon_cookies["buvid4"], "spi_b4")
+        self.assertEqual(expires, 1700000000 + 3600)
+        self.assertEqual(
+            captured_urls,
+            [
+                bili_client._NAV_URL,
+                bili_client._TICKET_URL,
+                bili_client._SPI_URL,
+                bili_client._TICKET_URL,
+            ],
+        )
+
+    async def test_dns_fallback_skipped_when_proxy_configured(self):
+        bili_client.request_settings.set_proxy("http://127.0.0.1:18080")
+        failing_client = _FakeAsyncSession(
+            lambda **kwargs: (_ for _ in ()).throw(
+                curl_exceptions.DNSError("Failed to perform, curl: (6) Could not resolve host: api.bilibili.com")
+            )
+        )
+        resolve_mock = AsyncMock()
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=failing_client)),
+            patch.object(bili_client.dns_cache, "resolve_host", resolve_mock),
+        ):
+            with self.assertRaises(curl_exceptions.DNSError):
+                await bili_client.Api("https://api.bilibili.com/x/test", "GET", send_cookies=False, retries=0).result
+
+        resolve_mock.assert_not_awaited()
+
+    async def test_dns_fallback_propagates_original_dns_error_when_system_dns_fails(self):
+        for label, side_effect in (
+            ("gaierror", socket.gaierror("Name or service not known")),
+            ("empty_result", []),
+        ):
+            with self.subTest(case=label):
+                orig_err = curl_exceptions.DNSError(
+                    "Failed to perform, curl: (6) Could not resolve host: api.bilibili.com"
+                )
+                failing_client = _FakeAsyncSession(lambda _err=orig_err, **kwargs: (_ for _ in ()).throw(_err))
+                resolve_mock = (
+                    AsyncMock(side_effect=side_effect)
+                    if isinstance(side_effect, BaseException)
+                    else AsyncMock(return_value=side_effect)
+                )
+                with (
+                    patch.object(bili_client, "get_bili_client", AsyncMock(return_value=failing_client)),
+                    patch.object(bili_client.dns_cache, "resolve_host", resolve_mock),
+                ):
+                    with self.assertRaises(curl_exceptions.DNSError) as ctx:
+                        await bili_client.Api(
+                            "https://api.bilibili.com/x/test",
+                            "GET",
+                            send_cookies=False,
+                            retries=0,
+                        ).result
+                self.assertIs(ctx.exception, orig_err)
 
 
 if __name__ == "__main__":

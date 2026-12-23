@@ -134,6 +134,20 @@ It is recommended to **disable HTTP/3** in Caddy if you experience `ERR_QUIC_PRO
 }
 ```
 
+### Troubleshooting Docker DNS (`SERVFAIL` / `Could not resolve host`)
+
+In some Docker bridge, VPN, or host stub-resolver setups, Docker's embedded DNS server (`127.0.0.11`) may return `SERVFAIL` to `curl_cffi`'s bundled `c-ares` resolver (for example on `AAAA` lookups). MikuInvidious automatically falls back to the container's system resolver on direct requests, but if DNS inside the container itself is unreliable, configure explicit upstream DNS servers on the `app` service in `compose.yml`:
+
+```yaml
+services:
+  app:
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+```
+
+Alternatively, route outbound requests through an HTTP or SOCKS5 proxy via `HTTP_PROXY`/`HTTPS_PROXY` (or `[proxy]` in `config.toml`), which delegates hostname resolution to the proxy.
+
 ---
 
 ## 4. Manual Installation (Development/Advanced)
