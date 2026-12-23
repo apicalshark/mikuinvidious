@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:15+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ja\n"
@@ -457,7 +457,7 @@ msgid ""
 "consider reporting it via the source code link below."
 msgstr "リクエストを確認してください。サイトの問題だと思われる場合は管理者に連絡してください。管理者の方は下のソースコードリンクから報告を検討してください。"
 
-#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:432
+#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:454
 msgid "Back to home"
 msgstr "ホームに戻る"
 
@@ -517,7 +517,7 @@ msgstr "Bilibiliで見る"
 msgid "Audio mode"
 msgstr "オーディオモード"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -545,42 +545,42 @@ msgstr "スクリプトファイル"
 msgid "License"
 msgstr "ライセンス"
 
-#: templates/themes/modern/pref.html:136
+#: templates/themes/modern/pref.html:239
 msgid "Traditional Chinese conversion"
 msgstr "繁体字変換"
 
-#: templates/themes/modern/pref.html:138
+#: templates/themes/modern/pref.html:241
 msgid "Convert content to Traditional Chinese with OpenCC"
 msgstr "OpenCCで簡体字を繁体字に変換する"
 
-#: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:146
-#: templates/themes/modern/pref.html:162 templates/themes/modern/pref.html:177
-#: templates/themes/modern/pref.html:192 templates/themes/modern/pref.html:299
-#: templates/themes/modern/pref.html:315
+#: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:158
+#: templates/themes/modern/pref.html:173 templates/themes/modern/pref.html:249
+#: templates/themes/modern/pref.html:265 templates/themes/modern/pref.html:326
+#: templates/themes/modern/pref.html:342
 msgid "Loading..."
 msgstr "読み込み中..."
 
-#: templates/themes/modern/pref.html:152
+#: templates/themes/modern/pref.html:255
 msgid "Auto-convert search to Simplified Chinese"
 msgstr "検索を簡体字に自動変換"
 
-#: templates/themes/modern/pref.html:154
+#: templates/themes/modern/pref.html:257
 msgid "Automatically convert keywords to Simplified Chinese when searching"
 msgstr "検索時にキーワードを自動で簡体字に変換する"
 
-#: templates/themes/modern/pref.html:168
+#: templates/themes/modern/pref.html:149
 msgid "Pin best audio quality"
 msgstr "最高音質に固定"
 
-#: templates/themes/modern/pref.html:169
+#: templates/themes/modern/pref.html:150
 msgid "Always play the highest available audio track instead of following video quality"
 msgstr "画質に連動せず、常に最高の音声トラックを再生する"
 
-#: templates/themes/modern/pref.html:183
+#: templates/themes/modern/pref.html:164
 msgid "Lock video resolution"
 msgstr "画質を固定"
 
-#: templates/themes/modern/pref.html:184
+#: templates/themes/modern/pref.html:165
 msgid "Always play the highest available video track instead of auto-switching quality"
 msgstr "画質の自動切り替えを行わず、常に利用可能な最高画質で再生します"
 
@@ -938,7 +938,7 @@ msgstr "再生速度"
 #: static/themes/modern/js/player_ui.js:2371
 #: static/themes/modern/js/player_ui.js:2398
 #: static/themes/modern/js/player_ui.js:6131
-#: static/themes/modern/js/themes.js:233 static/themes/modern/js/themes.js:407
+#: static/themes/modern/js/themes.js:313 static/themes/modern/js/themes.js:495
 msgid "On"
 msgstr "オン"
 
@@ -949,19 +949,19 @@ msgstr "オン"
 #: static/themes/modern/js/player_ui.js:3990
 #: static/themes/modern/js/player_ui.js:4025
 #: static/themes/modern/js/player_ui.js:6131
-#: static/themes/modern/js/themes.js:233 static/themes/modern/js/themes.js:407
+#: static/themes/modern/js/themes.js:313 static/themes/modern/js/themes.js:495
 msgid "Off"
 msgstr "オフ"
 
-#: templates/themes/modern/pref.html:25
+#: templates/themes/modern/pref.html:28
 msgid "Theme Color"
 msgstr "テーマカラー"
 
-#: templates/themes/modern/pref.html:116
+#: templates/themes/modern/pref.html:119
 msgid "Reset theme color"
 msgstr "テーマカラーをリセット"
 
-#: templates/themes/modern/pref.html:119 templates/themes/modern/pref.html:124
+#: templates/themes/modern/pref.html:122 templates/themes/modern/pref.html:127
 msgid "Custom Color"
 msgstr "カスタムカラー"
 
@@ -1171,27 +1171,27 @@ msgstr "映像を再多重化しています。しばらくお待ちください
 msgid "Codec"
 msgstr "コーデック"
 
-#: templates/themes/modern/pref.html:198
+#: templates/themes/modern/pref.html:179
 msgid "Preferred video codec"
 msgstr "優先ビデオコーデック"
 
-#: templates/themes/modern/pref.html:200
+#: templates/themes/modern/pref.html:181
 msgid "Preferred codec for playback and downloads (falls back automatically if unavailable)"
 msgstr "再生およびダウンロード時に優先するコーデック（利用できない場合は自動的にフォールバックします）"
 
-#: templates/themes/modern/pref.html:212
+#: templates/themes/modern/pref.html:193
 msgid "Auto (AV1 → HEVC → AVC)"
 msgstr "自動 (AV1 → HEVC → AVC)"
 
-#: templates/themes/modern/pref.html:223
+#: templates/themes/modern/pref.html:204
 msgid "Live player backend"
 msgstr "ライブプレーヤーバックエンド"
 
-#: templates/themes/modern/pref.html:224
+#: templates/themes/modern/pref.html:205
 msgid "Player engine used for live streams (falls back automatically if unavailable)"
 msgstr "ライブ配信の再生に使用するプレーヤーエンジン（利用できない場合は自動的にフォールバックします）"
 
-#: templates/themes/modern/pref.html:236
+#: templates/themes/modern/pref.html:217
 #, python-format
 msgid "Auto (default: %(backend)s)"
 msgstr "自動（デフォルト: %(backend)s）"
@@ -1207,15 +1207,15 @@ msgstr "動画タイトルをファイル名にする"
 msgid "Retry"
 msgstr "再試行"
 
-#: templates/themes/modern/pref.html:251
+#: templates/themes/modern/pref.html:276
 msgid "Bilibili content translation"
 msgstr "Bilibili コンテンツ翻訳"
 
-#: templates/themes/modern/pref.html:244
+#: templates/themes/modern/pref.html:269
 msgid "Off (Original)"
 msgstr "オフ（原文）"
 
-#: templates/themes/modern/pref.html:253
+#: templates/themes/modern/pref.html:278
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "Bilibili の翻訳されたタイトルと説明をリクエスト"
 
@@ -1463,7 +1463,7 @@ msgid "Add keyword..."
 msgstr "キーワードを追加..."
 
 #: static/themes/modern/js/player_ui.js:3145
-#: templates/themes/modern/pref.html:382
+#: templates/themes/modern/pref.html:409
 msgid "Add"
 msgstr "追加"
 
@@ -1541,7 +1541,6 @@ msgstr "弾幕"
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:57
-#: templates/themes/modern/pref.html:401
 msgid "Subscriptions"
 msgstr "登録チャンネル"
 
@@ -1576,7 +1575,7 @@ msgstr "インポート"
 
 #: templates/themes/modern/history.html:89
 #: templates/themes/modern/history.html:191
-#: templates/themes/modern/pref.html:368
+#: templates/themes/modern/pref.html:395
 msgid "Clear all"
 msgstr "すべて消去"
 
@@ -1627,118 +1626,117 @@ msgstr "視聴履歴を消去しますか？"
 msgid "This removes all locally saved watch history and resume positions from this browser. This action cannot be undone."
 msgstr "このブラウザにローカル保存された視聴履歴と再生位置をすべて削除します。この操作は取り消せません。"
 
-#: templates/themes/modern/pref.html:277
+#: templates/themes/modern/pref.html:304
 msgid "Watch History (Local)"
 msgstr "視聴履歴（ローカル）"
 
-#: templates/themes/modern/pref.html:280
+#: templates/themes/modern/pref.html:307
 msgid "View history"
 msgstr "履歴を表示"
 
-#: templates/themes/modern/pref.html:283
+#: templates/themes/modern/pref.html:310
 msgid "Stored only in your browser. Never sent to the server or saved in cookies."
 msgstr "ブラウザ内にのみ保存されます。サーバーへの送信や Cookie への保存は一切行われません。"
 
-#: templates/themes/modern/pref.html:289
+#: templates/themes/modern/pref.html:316
 msgid "Save watch history"
 msgstr "視聴履歴を保存"
 
-#: templates/themes/modern/pref.html:291
+#: templates/themes/modern/pref.html:318
 msgid "Record watched videos and playback positions locally in IndexedDB"
 msgstr "視聴した動画と再生位置をローカルの IndexedDB に記録"
 
-#: templates/themes/modern/pref.html:305
+#: templates/themes/modern/pref.html:332
 msgid "Automatic resume"
 msgstr "自動レジューム"
 
-#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/pref.html:334
 msgid "Resume unfinished videos automatically where you left off (below 90%)"
 msgstr "未完了の動画（90%未満）を前回の続きから自動再開"
 
-#: templates/themes/modern/pref.html:321
+#: templates/themes/modern/pref.html:348
 msgid "Auto-delete watch history"
 msgstr "視聴履歴の自動削除"
 
-#: templates/themes/modern/pref.html:323
+#: templates/themes/modern/pref.html:350
 msgid "Automatically remove local entries older than the selected window"
 msgstr "選択した期間より古いローカル履歴を自動的に削除"
 
 #: static/themes/modern/js/history_page.js:17
-#: templates/themes/modern/pref.html:345
+#: templates/themes/modern/pref.html:372
 msgid "Never"
 msgstr "しない"
 
 #: static/themes/modern/js/history_page.js:8
-#: templates/themes/modern/pref.html:336
+#: templates/themes/modern/pref.html:363
 msgid "1 hour"
 msgstr "1時間"
 
 #: static/themes/modern/js/history_page.js:9
-#: templates/themes/modern/pref.html:337
+#: templates/themes/modern/pref.html:364
 msgid "6 hours"
 msgstr "6時間"
 
 #: static/themes/modern/js/history_page.js:10
-#: templates/themes/modern/pref.html:338
+#: templates/themes/modern/pref.html:365
 msgid "12 hours"
 msgstr "12時間"
 
 #: static/themes/modern/js/history_page.js:11
-#: templates/themes/modern/pref.html:339
+#: templates/themes/modern/pref.html:366
 msgid "24 hours"
 msgstr "24時間"
 
 #: static/themes/modern/js/history_page.js:12
-#: templates/themes/modern/pref.html:340
+#: templates/themes/modern/pref.html:367
 msgid "3 days"
 msgstr "3日"
 
 #: static/themes/modern/js/history_page.js:13
-#: templates/themes/modern/pref.html:341
+#: templates/themes/modern/pref.html:368
 msgid "7 days"
 msgstr "7日"
 
 #: static/themes/modern/js/history_page.js:14
-#: templates/themes/modern/pref.html:342
+#: templates/themes/modern/pref.html:369
 msgid "14 days"
 msgstr "14日"
 
 #: static/themes/modern/js/history_page.js:15
-#: templates/themes/modern/pref.html:343
+#: templates/themes/modern/pref.html:370
 msgid "30 days"
 msgstr "30日"
 
 #: static/themes/modern/js/history_page.js:16
-#: templates/themes/modern/pref.html:344
+#: templates/themes/modern/pref.html:371
 msgid "2 months"
 msgstr "2か月"
 
-#: templates/themes/modern/pref.html:359
+#: templates/themes/modern/pref.html:386
 msgid "Danmaku Filters"
 msgstr "弾幕フィルター"
 
-#: templates/themes/modern/pref.html:362
+#: templates/themes/modern/pref.html:389
 msgid "Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive)."
 msgstr "動画やライブ配信で、以下のキーワードを含む弾幕を非表示にします（大文字・小文字を区別しません）。"
 
-#: templates/themes/modern/pref.html:373
+#: templates/themes/modern/pref.html:400
 msgid "Add blocked keyword"
 msgstr "NGキーワードを追加"
 
-#: templates/themes/modern/pref.html:378
+#: templates/themes/modern/pref.html:405
 msgid "Add blocked keyword..."
 msgstr "NGキーワードを追加..."
 
-#: templates/themes/modern/pref.html:394
+#: templates/themes/modern/pref.html:421
 msgid "No blocked keywords yet."
 msgstr "NGキーワードはまだありません。"
 
 #: templates/themes/modern/history.html:222
-#: templates/themes/modern/pref.html:422
 msgid "Export JSON"
 msgstr "JSON エクスポート"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1952,16 +1950,16 @@ msgstr "コピーしました"
 msgid "Failed to copy link"
 msgstr "リンクのコピーに失敗しました"
 
-#: static/themes/modern/js/themes.js:632
+#: static/themes/modern/js/themes.js:720
 #, python-format
 msgid "Remove %(keyword)s"
 msgstr "%(keyword)s を削除"
 
-#: static/themes/modern/js/themes.js:657
+#: static/themes/modern/js/themes.js:745
 msgid "Enter a keyword to block."
 msgstr "ブロックするキーワードを入力してください。"
 
-#: static/themes/modern/js/themes.js:663
+#: static/themes/modern/js/themes.js:751
 msgid "That keyword is already blocked."
 msgstr "そのキーワードはすでにブロックされています。"
 
@@ -1993,13 +1991,8 @@ msgid ""
 msgstr "投稿者のチャンネルや動画ページで「登録」をクリックしてブラウザ内でローカルにフォローするか、JSON 登録リストをインポートしてください。"
 
 #: templates/themes/modern/history.html:263
-#: templates/themes/modern/pref.html:412
 msgid "Import JSON"
 msgstr "JSON インポート"
-
-#: templates/themes/modern/pref.html:404
-msgid "Import or export your browser-local creator subscriptions as JSON."
-msgstr "ブラウザにローカル保存された登録チャンネルを JSON 形式でインポート・エクスポートします。"
 
 #: static/themes/modern/js/history_page.js:276
 msgid "Tracking paused"
@@ -2009,76 +2002,76 @@ msgstr "記録を一時停止中"
 msgid "Remove"
 msgstr "削除"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "無効な JSON ファイルです。"
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "JSON ファイルに登録チャンネルが見つかりません。"
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "選択されたファイルは空です。"
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "登録済み"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "エクスポートする登録チャンネルがありません。"
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "JSON 登録リストをエクスポートしました。"
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "インポートファイルが大きすぎます（最大 5 MB）。"
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "ファイル内に有効な Bilibili 投稿者の登録が見つかりません。"
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "%(added)s 件の投稿者を新規インポートしました（合計 %(total)s 件）。"
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "インポートファイルの読み込みに失敗しました。"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "1人の投稿者"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s人の投稿者"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1人の投稿者が Bilibili により一時的にレート制限されています。キャッシュ済みの動画を表示しています (%(names)s)。"
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s人の投稿者が Bilibili により一時的にレート制限されています。キャッシュ済みの動画を表示しています (%(names)s)。"
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "すべての投稿者"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "登録解除"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "選択した投稿者の最近の動画はありません。"
 
@@ -2086,31 +2079,31 @@ msgstr "選択した投稿者の最近の動画はありません。"
 msgid "More options"
 msgstr "その他のオプション"
 
-#: templates/themes/modern/pref.html:38 templates/themes/modern/pref.html:41
+#: templates/themes/modern/pref.html:41 templates/themes/modern/pref.html:44
 msgid "Sakura Pink"
 msgstr "サクラピンク"
 
-#: templates/themes/modern/pref.html:49 templates/themes/modern/pref.html:52
+#: templates/themes/modern/pref.html:52 templates/themes/modern/pref.html:55
 msgid "Bilibili Pink"
 msgstr "Bilibiliピンク"
 
-#: templates/themes/modern/pref.html:60 templates/themes/modern/pref.html:63
+#: templates/themes/modern/pref.html:63 templates/themes/modern/pref.html:66
 msgid "Bilibili Cyan"
 msgstr "Bilibiliシアン"
 
-#: templates/themes/modern/pref.html:71 templates/themes/modern/pref.html:74
+#: templates/themes/modern/pref.html:74 templates/themes/modern/pref.html:77
 msgid "Miku Cyan"
 msgstr "ミクシアン"
 
-#: templates/themes/modern/pref.html:82 templates/themes/modern/pref.html:85
+#: templates/themes/modern/pref.html:85 templates/themes/modern/pref.html:88
 msgid "Orange"
 msgstr "オレンジ"
 
-#: templates/themes/modern/pref.html:93 templates/themes/modern/pref.html:96
+#: templates/themes/modern/pref.html:96 templates/themes/modern/pref.html:99
 msgid "Lavender"
 msgstr "ラベンダー"
 
-#: templates/themes/modern/pref.html:104 templates/themes/modern/pref.html:107
+#: templates/themes/modern/pref.html:107 templates/themes/modern/pref.html:110
 msgid "Ocean Blue"
 msgstr "オーシャンブルー"
 
@@ -2135,6 +2128,7 @@ msgid "Browser storage is unavailable"
 msgstr "ブラウザのストレージが利用できません"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "もっと読み込む"
 
@@ -2285,6 +2279,36 @@ msgstr "キュー内で下に移動しました"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "キューをクリアしました"
+
+#: templates/themes/modern/pref.html:14
+msgid "Customize playback, appearance, and local data"
+msgstr "再生、外観、ローカルデータをカスタマイズ"
+
+#: templates/themes/modern/pref.html:142
+msgid "Playback & Quality"
+msgstr "再生と画質"
+
+#: templates/themes/modern/pref.html:232
+msgid "Language & Conversion"
+msgstr "言語と変換"
+
+#: templates/themes/modern/pref.html:432
+msgid "Local Data & Backups"
+msgstr "ローカルデータとバックアップ"
+
+#: templates/themes/modern/pref.html:435
+msgid ""
+"Export or import local Watch History and Subscriptions on the unified "
+"History page."
+msgstr "統合された履歴ページでローカルの視聴履歴と登録チャンネルをエクスポート・インポートできます。"
+
+#: templates/themes/modern/pref.html:441
+msgid "Manage Watch History"
+msgstr "視聴履歴を管理"
+
+#: templates/themes/modern/pref.html:445
+msgid "Manage Subscriptions"
+msgstr "登録チャンネルを管理"
 
 #~ msgid "Personalization settings"
 #~ msgstr "個人設定"
@@ -2456,3 +2480,6 @@ msgstr "キューをクリアしました"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s日前"
+
+#~ msgid "Import or export your browser-local creator subscriptions as JSON."
+#~ msgstr "ブラウザにローカル保存された登録チャンネルを JSON 形式でインポート・エクスポートします。"

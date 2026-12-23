@@ -280,11 +280,13 @@ class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
 
         pref_html = (TEMPLATES / "pref.html").read_text(encoding="utf-8")
         self.assertNotIn("data-sub-export-opml", pref_html)
-        self.assertIn("data-sub-export-json", pref_html)
-        self.assertIn("data-sub-import-trigger", pref_html)
-        self.assertIn(script_src, pref_html)
+        self.assertNotIn("data-sub-export-json", pref_html)
+        self.assertNotIn("data-sub-import-trigger", pref_html)
+        self.assertNotIn(script_src, pref_html)
+        self.assertIn('href="/history"', pref_html)
+        self.assertIn('href="/history?tab=subscriptions"', pref_html)
 
-        scoped_templates = {"history.html", "pref.html", "space.html", "video.html"}
+        scoped_templates = {"history.html", "space.html", "video.html"}
         for tpl in sorted(TEMPLATES.glob("*.html")):
             if tpl.name not in scoped_templates:
                 self.assertNotIn(

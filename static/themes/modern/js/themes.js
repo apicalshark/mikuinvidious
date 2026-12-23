@@ -62,26 +62,6 @@ document.addEventListener("keydown", function (e) {
   }
 });
 
-function bindCookieToggle(elementId, key) {
-  var el = document.getElementById(elementId);
-  if (!el) return;
-  el.addEventListener("click", function () {
-    const oldVal = helpers.storage.get(key) || getCookie(key);
-    const newVal = oldVal === "1" ? "0" : "1";
-    helpers.storage.set(key, newVal);
-    el.setAttribute("aria-checked", newVal === "1" ? "true" : "false");
-    const secureFlag = location.protocol === "https:" ? "; Secure" : "";
-    document.cookie =
-      key + "=" + newVal + "; path=/; max-age=" + 3600 * 24 * 30 + "; SameSite=Lax" + secureFlag;
-    location.reload();
-  });
-}
-
-bindCookieToggle("toggle_opencc", "opencc");
-bindCookieToggle("toggle_search_opencc", "search_opencc");
-bindCookieToggle("toggle_best_audio", "best_audio");
-bindCookieToggle("toggle_lock_video", "lock_video");
-
 /** @param {THEME_DARK|THEME_LIGHT} theme */
 function setTheme(theme) {
   const isDark = theme === THEME_DARK;
@@ -154,57 +134,110 @@ function initPreferences() {
   }
   setTheme(storedTheme);
 
-  const openccPref =
-    (typeof helpers !== "undefined" && helpers.storage.get("opencc")) || getCookie("opencc");
+  function readCookiePrefEnabled(storageKey, defaultEnabled) {
+    const raw =
+      (typeof helpers !== "undefined" && helpers.storage.get(storageKey)) || getCookie(storageKey);
+    if (raw === "0") return false;
+    if (raw === "1") return true;
+    return defaultEnabled;
+  }
 
-  if (openccPref === "1") {
-    ensureOpenCC()
-      .then(function () {
-        if (!window.OpenCC) return;
-        initOpenccConvert();
-      })
-      .catch(function () {});
+  function writeCookiePref(storageKey, enabled) {
+    const val = enabled ? "1" : "0";
+    if (typeof helpers !== "undefined" && helpers.storage) {
+      helpers.storage.set(storageKey, val);
+    }
+    const secureFlag = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie =
+      storageKey +
+      "=" +
+      val +
+      "; path=/; max-age=" +
+      3600 * 24 * 30 +
+      "; SameSite=Lax" +
+      secureFlag;
+  }
+
+  const openccPref = readCookiePrefEnabled("opencc", false);
+  let openccObserver = null;
+  let openccConverter = null;
+  let openccEnabled = false;
+  const initialHtmlLang = document.documentElement.lang || "";
+
+  function convertNode(node, converter) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (node.nodeValue.trim().length > 0) {
+        if (node.originalString === undefined) node.originalString = node.nodeValue;
+        node.nodeValue = converter(node.originalString);
+      }
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      if (
+        (node.classList && node.classList.contains("ignore-opencc")) ||
+        node.tagName === "SCRIPT" ||
+        node.tagName === "STYLE"
+      )
+        return;
+
+      if (node.tagName === "INPUT" && (node.type === "button" || node.type === "submit")) {
+        if (node.originalValue === undefined) node.originalValue = node.value;
+        node.value = converter(node.originalValue);
+      }
+
+      if (node.placeholder) {
+        if (node.originalPlaceholder === undefined) node.originalPlaceholder = node.placeholder;
+        node.placeholder = converter(node.originalPlaceholder);
+      }
+
+      if (node.title) {
+        if (node.originalTitle === undefined) node.originalTitle = node.title;
+        node.title = converter(node.originalTitle);
+      }
+
+      for (let child of node.childNodes) {
+        convertNode(child, converter);
+      }
+    }
+  }
+
+  function revertNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (node.originalString !== undefined) {
+        node.nodeValue = node.originalString;
+      }
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      if (
+        (node.classList && node.classList.contains("ignore-opencc")) ||
+        node.tagName === "SCRIPT" ||
+        node.tagName === "STYLE"
+      )
+        return;
+
+      if (node.tagName === "INPUT" && (node.type === "button" || node.type === "submit")) {
+        if (node.originalValue !== undefined) {
+          node.value = node.originalValue;
+        }
+      }
+
+      if (node.originalPlaceholder !== undefined) {
+        node.placeholder = node.originalPlaceholder;
+      }
+
+      if (node.originalTitle !== undefined) {
+        node.title = node.originalTitle;
+      }
+
+      for (let child of node.childNodes) {
+        revertNode(child);
+      }
+    }
   }
 
   function initOpenccConvert() {
-    const converter = OpenCC.Converter({ from: "cn", to: "twp" });
-
-    const convertNode = (node) => {
-      if (node.nodeType === Node.TEXT_NODE) {
-        if (node.nodeValue.trim().length > 0) {
-          if (node.originalString === undefined) node.originalString = node.nodeValue;
-          node.nodeValue = converter(node.originalString);
-        }
-      } else if (node.nodeType === Node.ELEMENT_NODE) {
-        if (
-          node.classList.contains("ignore-opencc") ||
-          node.tagName === "SCRIPT" ||
-          node.tagName === "STYLE"
-        )
-          return;
-
-        if (node.tagName === "INPUT" && (node.type === "button" || node.type === "submit")) {
-          if (node.originalValue === undefined) node.originalValue = node.value;
-          node.value = converter(node.originalValue);
-        }
-
-        if (node.placeholder) {
-          if (node.originalPlaceholder === undefined) node.originalPlaceholder = node.placeholder;
-          node.placeholder = converter(node.originalPlaceholder);
-        }
-
-        if (node.title) {
-          if (node.originalTitle === undefined) node.originalTitle = node.title;
-          node.title = converter(node.originalTitle);
-        }
-
-        for (let child of node.childNodes) {
-          convertNode(child);
-        }
-      }
-    };
-
-    convertNode(document.body);
+    if (!openccEnabled || !window.OpenCC || !document.body) return;
+    if (!openccConverter) {
+      openccConverter = window.OpenCC.Converter({ from: "cn", to: "twp" });
+    }
+    convertNode(document.body, openccConverter);
     const currentLang = (
       document.documentElement.lang ||
       (window.I18N && window.I18N.locale) ||
@@ -213,40 +246,95 @@ function initPreferences() {
     if (/^zh(?:-|$)/i.test(currentLang)) {
       document.documentElement.lang = "zh-Hant";
     }
-
-    // Observe dynamic changes
-    const observer = new MutationObserver(function (mutations) {
-      for (let mutation of mutations) {
-        for (let node of mutation.addedNodes) {
-          convertNode(node);
+    if (!openccObserver && typeof MutationObserver === "function") {
+      openccObserver = new MutationObserver(function (mutations) {
+        if (!openccEnabled || !openccConverter) return;
+        for (let mutation of mutations) {
+          for (let node of mutation.addedNodes) {
+            convertNode(node, openccConverter);
+          }
         }
+      });
+      openccObserver.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
+  function enableOpencc() {
+    openccEnabled = true;
+    ensureOpenCC()
+      .then(function () {
+        initOpenccConvert();
+      })
+      .catch(function () {});
+  }
+
+  function disableOpencc() {
+    openccEnabled = false;
+    if (openccObserver) {
+      openccObserver.disconnect();
+      openccObserver = null;
+    }
+    if (document.body) {
+      revertNode(document.body);
+    }
+    if (document.documentElement.lang === "zh-Hant" && initialHtmlLang !== "zh-Hant") {
+      document.documentElement.lang = initialHtmlLang;
+    }
+  }
+
+  if (openccPref) {
+    enableOpencc();
+  }
+
+  let searchOpenccReady = null;
+  let s2sConverter = null;
+
+  function preloadSearchOpenCC() {
+    if (!searchOpenccReady) {
+      searchOpenccReady = ensureOpenCC()
+        .then(function (OC) {
+          if (OC) s2sConverter = OC.Converter({ from: "tw", to: "cn" });
+          return OC;
+        })
+        .catch(function () {
+          searchOpenccReady = null;
+          return null;
+        });
+    }
+    return searchOpenccReady;
+  }
+
+  function initCookieToggle(elementId, storageKey, defaultEnabled, onChange) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    const renderBtn = (enabled) => {
+      el.classList.toggle("is-on", enabled);
+      el.setAttribute("aria-checked", enabled ? "true" : "false");
+      el.innerText = enabled ? I18n.t("On") : I18n.t("Off");
+    };
+    renderBtn(readCookiePrefEnabled(storageKey, defaultEnabled));
+    el.addEventListener("click", () => {
+      const next = !readCookiePrefEnabled(storageKey, defaultEnabled);
+      writeCookiePref(storageKey, next);
+      renderBtn(next);
+      if (typeof onChange === "function") {
+        onChange(next);
       }
     });
-
-    observer.observe(document.body, { childList: true, subtree: true });
   }
 
-  function syncToggleButton(btn, isOn) {
-    if (!btn) return;
-    btn.classList.toggle("is-on", isOn);
-    btn.setAttribute("aria-checked", isOn ? "true" : "false");
-    btn.innerText = isOn ? I18n.t("On") : I18n.t("Off");
-  }
-
-  const btnOpencc = document.getElementById("toggle_opencc");
-  syncToggleButton(btnOpencc, openccPref === "1");
-
-  const searchOpenccPref = helpers.storage.get("search_opencc") || getCookie("search_opencc");
-  const btnSearchOpencc = document.getElementById("toggle_search_opencc");
-  syncToggleButton(btnSearchOpencc, searchOpenccPref === "1");
-
-  const bestAudioPref = helpers.storage.get("best_audio") || getCookie("best_audio");
-  const btnBestAudio = document.getElementById("toggle_best_audio");
-  syncToggleButton(btnBestAudio, bestAudioPref !== "0");
-
-  const lockVideoPref = helpers.storage.get("lock_video") || getCookie("lock_video");
-  const btnLockVideo = document.getElementById("toggle_lock_video");
-  syncToggleButton(btnLockVideo, lockVideoPref === "1");
+  initCookieToggle("toggle_opencc", "opencc", false, function (enabled) {
+    if (enabled) {
+      enableOpencc();
+    } else {
+      disableOpencc();
+    }
+  });
+  initCookieToggle("toggle_search_opencc", "search_opencc", false, function (enabled) {
+    if (enabled) preloadSearchOpenCC();
+  });
+  initCookieToggle("toggle_best_audio", "best_audio", true);
+  initCookieToggle("toggle_lock_video", "lock_video", false);
 
   function initPrefDropdown({
     dropdownId,
@@ -702,51 +790,42 @@ function initPreferences() {
     renderKeywords();
   }
 
-  if (searchOpenccPref === "1") {
-    const searchForm = document.querySelector('form[action="/search"]');
-    if (searchForm) {
-      // Kick off the lazy load immediately, but register the handler NOW so
-      // a submit during the load still converts instead of bypassing.
-      var openccReady = ensureOpenCC().catch(function () {
-        return null;
-      });
-      var s2sConverter = null;
-      openccReady.then(function (OC) {
-        if (OC) s2sConverter = OC.Converter({ from: "tw", to: "cn" });
-      });
-      var resubmitting = false;
-      var submitHeld = false;
-      searchForm.addEventListener("submit", function (e) {
-        if (resubmitting) return; // second pass after deferred conversion
-        if (s2sConverter) {
-          var sb = document.getElementById("searchbox");
-          sb.value = s2sConverter(sb.value);
-          return;
-        }
-        // Library still loading: hold this submit, convert on arrival, then
-        // resubmit once. Extra submits while held are dropped (one navigation).
-        e.preventDefault();
-        if (submitHeld) return;
-        submitHeld = true;
-        openccReady.then(function () {
-          resubmitting = true;
-          try {
-            if (s2sConverter) {
-              var sb2 = document.getElementById("searchbox");
-              sb2.value = s2sConverter(sb2.value);
-            }
-            if (typeof searchForm.requestSubmit === "function") {
-              searchForm.requestSubmit();
-            } else {
-              searchForm.submit();
-            }
-          } finally {
-            resubmitting = false;
-            submitHeld = false;
-          }
-        });
-      });
+  const searchForm = document.querySelector('form[action="/search"]');
+  if (searchForm) {
+    if (readCookiePrefEnabled("search_opencc", false)) {
+      preloadSearchOpenCC();
     }
+    let resubmitting = false;
+    let submitHeld = false;
+    searchForm.addEventListener("submit", function (e) {
+      if (resubmitting) return;
+      if (!readCookiePrefEnabled("search_opencc", false)) return;
+      if (s2sConverter) {
+        const sb = document.getElementById("searchbox");
+        if (sb) sb.value = s2sConverter(sb.value);
+        return;
+      }
+      e.preventDefault();
+      if (submitHeld) return;
+      submitHeld = true;
+      preloadSearchOpenCC().then(function () {
+        resubmitting = true;
+        try {
+          if (readCookiePrefEnabled("search_opencc", false) && s2sConverter) {
+            const sb2 = document.getElementById("searchbox");
+            if (sb2) sb2.value = s2sConverter(sb2.value);
+          }
+          if (typeof searchForm.requestSubmit === "function") {
+            searchForm.requestSubmit();
+          } else {
+            searchForm.submit();
+          }
+        } finally {
+          resubmitting = false;
+          submitHeld = false;
+        }
+      });
+    });
   }
 }
 
