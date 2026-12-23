@@ -18,6 +18,10 @@ from miku.state import Network, app, render_template_with_theme
 
 
 class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        user.reset_risk_cooldowns()
+        self.addCleanup(user.reset_risk_cooldowns)
+
     async def test_video_fetch_empty_states_and_recovery(self):
         primary_empty = {"list": {"vlist": []}}
         cursor_empty = {"item": []}
@@ -39,6 +43,7 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
         ]
         for name, responses, load_failed, degraded, count in cases:
             with self.subTest(name=name):
+                user.reset_risk_cooldowns()
                 fetch = AsyncMock(side_effect=responses)
 
                 class FakeApi:
@@ -794,6 +799,10 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SpaceSearchTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        user.reset_risk_cooldowns()
+        self.addCleanup(user.reset_risk_cooldowns)
+
     async def test_space_search_bypasses_unfiltered_cache_and_forwards_keyword(self):
         captured_params = []
 
@@ -845,7 +854,11 @@ class SpaceSearchTests(unittest.IsolatedAsyncioTestCase):
 class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
     """End-to-end user space tests exercising real curl_cffi AsyncSession over loopback."""
 
+    def setUp(self):
+        user.reset_risk_cooldowns()
+
     async def asyncTearDown(self):
+        user.reset_risk_cooldowns()
         await api_client.close_bili_client()
 
     @staticmethod

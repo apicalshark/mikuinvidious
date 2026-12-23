@@ -577,6 +577,678 @@ if (navigated !== "/video/BV1xx411c7mD:1?ato=1") {{
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_scrubber_raf_coalescing_and_no_forced_reflow(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+        script = f"""
+const fs = require("fs");
+
+class ClassList {{
+  constructor() {{ this.set = new Set(); }}
+  add(...xs) {{ xs.forEach((x) => this.set.add(x)); }}
+  remove(...xs) {{ xs.forEach((x) => this.set.delete(x)); }}
+  toggle(x, force) {{
+    if (force === undefined) {{
+      if (this.set.has(x)) this.set.delete(x); else this.set.add(x);
+    }} else if (force) this.set.add(x); else this.set.delete(x);
+  }}
+  contains(x) {{ return this.set.has(x); }}
+}}
+
+let writesSincePhaseStart = false;
+let readsAfterWrite = 0;
+let rectReadCount = 0;
+let offsetWidthReadCount = 0;
+let previewStyleWriteCount = 0;
+let currentRectWidth = 400;
+let currentTooltipOffsetWidth = 176;
+
+function recordWrite() {{
+  writesSincePhaseStart = true;
+}}
+
+function makeStyleProxy(trackPreview) {{
+  const backing = {{}};
+  return new Proxy(backing, {{
+    set(target, prop, value) {{
+      recordWrite();
+      if (trackPreview) previewStyleWriteCount++;
+      target[prop] = value;
+      return true;
+    }},
+    get(target, prop) {{
+      return target[prop];
+    }},
+  }});
+}}
+
+class MockEl extends EventTarget {{
+  constructor(tag, trackPreview = false) {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.classList = new ClassList();
+    this.style = makeStyleProxy(trackPreview);
+    this.dataset = {{}};
+    this.attrs = new Map();
+    this.children = [];
+    this.parentNode = null;
+    this._textContent = "";
+    this.inert = false;
+    this.hidden = false;
+    this.disabled = false;
+    this.tabIndex = 0;
+  }}
+  get textContent() {{ return this._textContent; }}
+  set textContent(v) {{
+    recordWrite();
+    this._textContent = String(v);
+  }}
+  setAttribute(k, v) {{
+    recordWrite();
+    this.attrs.set(k, String(v));
+    if (k.startsWith("data-")) {{
+      const prop = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      this.dataset[prop] = String(v);
+    }}
+  }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  removeAttribute(k) {{
+    recordWrite();
+    this.attrs.delete(k);
+  }}
+  hasAttribute(k) {{ return this.attrs.has(k); }}
+  appendChild(child) {{
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }}
+  contains(node) {{
+    let cur = node;
+    while (cur) {{
+      if (cur === this) return true;
+      cur = cur.parentNode;
+    }}
+    return false;
+  }}
+  closest() {{ return null; }}
+  getBoundingClientRect() {{
+    rectReadCount++;
+    if (writesSincePhaseStart) readsAfterWrite++;
+    return {{ left: 0, right: currentRectWidth, top: 0, bottom: 20, width: currentRectWidth, height: 20 }};
+  }}
+  querySelectorAll() {{ return []; }}
+  querySelector() {{ return null; }}
+}}
+
+let nextRafId = 1;
+const rafCallbacks = new Map();
+let rafScheduledCount = 0;
+let rafCancelledCount = 0;
+
+globalThis.requestAnimationFrame = (cb) => {{
+  const id = nextRafId++;
+  rafScheduledCount++;
+  rafCallbacks.set(id, cb);
+  return id;
+}};
+globalThis.cancelAnimationFrame = (id) => {{
+  if (rafCallbacks.delete(id)) rafCancelledCount++;
+}};
+
+function flushRaf() {{
+  const entries = Array.from(rafCallbacks.entries());
+  rafCallbacks.clear();
+  for (const [, cb] of entries) {{
+    writesSincePhaseStart = false;
+    cb(16);
+  }}
+}}
+
+let resizeObserverInstance = null;
+let resizeObserverDisconnected = false;
+globalThis.ResizeObserver = class MockResizeObserver {{
+  constructor(cb) {{
+    this.cb = cb;
+    this.observed = [];
+    resizeObserverInstance = this;
+    resizeObserverDisconnected = false;
+  }}
+  observe(el) {{ this.observed.push(el); }}
+  disconnect() {{ resizeObserverDisconnected = true; }}
+  trigger(entries) {{ this.cb(entries); }}
+}};
+
+globalThis.Element = MockEl;
+const store = new Map();
+globalThis.localStorage = {{
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+}};
+
+const doc = new EventTarget();
+doc.activeElement = null;
+doc.fullscreenElement = null;
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => new MockEl("fragment");
+doc.body = new MockEl("body");
+doc.getElementById = () => null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+globalThis.document = doc;
+
+const winTarget = new EventTarget();
+globalThis.window = {{
+  addEventListener: (type, fn, opts) => winTarget.addEventListener(type, fn, opts),
+  removeEventListener: (type, fn, opts) => winTarget.removeEventListener(type, fn, opts),
+  dispatchEvent: (ev) => winTarget.dispatchEvent(ev),
+  matchMedia: () => ({{ matches: false }}),
+  getComputedStyle: () => ({{ paddingTop: "0", paddingBottom: "0" }}),
+}};
+globalThis.performance = {{ now: () => 0 }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+
+function createRig() {{
+  const root = new MockEl("div");
+  const scrubber = new MockEl("div");
+  const scrubberFill = new MockEl("div");
+  const scrubberBuffer = new MockEl("div");
+  const scrubberChapters = new MockEl("div");
+  const scrubberThumb = new MockEl("div");
+  const scrubberTooltip = new MockEl("div");
+  Object.defineProperty(scrubberTooltip, "offsetWidth", {{
+    get() {{
+      offsetWidthReadCount++;
+      if (writesSincePhaseStart) readsAfterWrite++;
+      return currentTooltipOffsetWidth;
+    }},
+  }});
+  const scrubberPreview = new MockEl("div", true);
+  scrubberPreview.classList.add("hidden");
+  const scrubberChapter = new MockEl("div");
+  scrubberChapter.classList.add("hidden");
+  const scrubberTime = new MockEl("div");
+  scrubberTooltip.appendChild(scrubberPreview);
+  scrubberTooltip.appendChild(scrubberChapter);
+  scrubberTooltip.appendChild(scrubberTime);
+  scrubber.appendChild(scrubberTooltip);
+
+  const map = {{
+    "[data-scrubber]": scrubber,
+    "[data-scrubber-fill]": scrubberFill,
+    "[data-scrubber-buffer]": scrubberBuffer,
+    "[data-scrubber-chapters]": scrubberChapters,
+    "[data-scrubber-thumb]": scrubberThumb,
+    "[data-scrubber-tooltip]": scrubberTooltip,
+    "[data-scrubber-preview]": scrubberPreview,
+    "[data-scrubber-chapter]": scrubberChapter,
+    "[data-scrubber-time]": scrubberTime,
+  }};
+  root.querySelector = (sel) => map[sel] || null;
+  root.querySelectorAll = () => [];
+
+  const video = new MockEl("video");
+  video.duration = 200;
+  video.currentTime = 10;
+  video.paused = true;
+  video.ended = false;
+  video.loop = false;
+  video.volume = 1;
+  video.muted = false;
+  video.playbackRate = 1;
+  video.buffered = {{ length: 0 }};
+
+  window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+  window.MikuPlayerUI.setTimelineData({{
+    storyboard: {{
+      images: ["/proxy/pic/s/sig/sheet0.jpg"],
+      index: [0, 20, 40, 60],
+      img_x_len: 10,
+      img_y_len: 10,
+      img_x_size: 160,
+      img_y_size: 90,
+    }},
+    chapters: [
+      {{ from: 0, to: 100, title: "Intro" }},
+      {{ from: 100, to: 200, title: "Finale" }},
+    ],
+  }});
+
+  return {{ root, scrubber, scrubberTooltip, scrubberPreview, scrubberChapter, scrubberTime, video }};
+}}
+
+const rig = createRig();
+writesSincePhaseStart = false;
+readsAfterWrite = 0;
+rectReadCount = 0;
+offsetWidthReadCount = 0;
+
+// 1. pointerenter caches rect and performs zero reads after writes
+const enterEvt = new Event("pointerenter");
+enterEvt.pointerType = "mouse";
+enterEvt.clientX = 40; // 10% -> 20s (frame 1, Intro)
+rig.scrubber.dispatchEvent(enterEvt);
+if (readsAfterWrite !== 0) {{
+  throw new Error("Expected zero layout reads after writes on pointerenter, got: " + readsAfterWrite);
+}}
+if (rectReadCount !== 1) {{
+  throw new Error("Expected 1 getBoundingClientRect call on pointerenter, got: " + rectReadCount);
+}}
+if (rig.scrubberTime.textContent !== "0:20" || rig.scrubberChapter.textContent !== "Intro") {{
+  throw new Error("Unexpected initial tooltip state: " + rig.scrubberTime.textContent);
+}}
+
+// 2. Multiple pointermove events coalesce into a single rAF update with zero rect reads
+rafScheduledCount = 0;
+rectReadCount = 0;
+for (const x of [80, 120, 160, 200, 240]) {{
+  const mv = new Event("pointermove");
+  mv.clientX = x;
+  rig.scrubber.dispatchEvent(mv);
+}}
+if (rafScheduledCount !== 1) {{
+  throw new Error("Expected 5 pointermove events to schedule 1 rAF, got: " + rafScheduledCount);
+}}
+if (rig.scrubberTime.textContent !== "0:20") {{
+  throw new Error("Expected tooltip not to update before rAF flush");
+}}
+flushRaf();
+if (rig.scrubberTime.textContent !== "2:00" || rig.scrubberChapter.textContent !== "Finale") {{
+  throw new Error("Expected coalesced rAF to apply final clientX=240, got: " + rig.scrubberTime.textContent);
+}}
+if (rectReadCount !== 0) {{
+  throw new Error("Expected cached scrubber rect during hover move, got reads: " + rectReadCount);
+}}
+if (readsAfterWrite !== 0) {{
+  throw new Error("Expected zero layout reads after writes during hover move, got: " + readsAfterWrite);
+}}
+
+// 3. Same storyboard frame skips redundant scrubberPreview style writes
+previewStyleWriteCount = 0;
+offsetWidthReadCount = 0;
+const mvSameFrame = new Event("pointermove");
+mvSameFrame.clientX = 248; // 124s, still frame 3 and chapter Finale
+rig.scrubber.dispatchEvent(mvSameFrame);
+flushRaf();
+if (previewStyleWriteCount !== 0) {{
+  throw new Error("Expected 0 scrubberPreview style writes on same frame, got: " + previewStyleWriteCount);
+}}
+if (offsetWidthReadCount !== 0) {{
+  throw new Error("Expected 0 offsetWidth reads when rich mode and chapter unchanged, got: " + offsetWidthReadCount);
+}}
+if (rig.scrubberTooltip.style.left !== "248px") {{
+  throw new Error("Expected tooltip left to still update to 248px, got: " + rig.scrubberTooltip.style.left);
+}}
+
+// Moving to a different frame updates preview styles
+const mvDiffFrame = new Event("pointermove");
+mvDiffFrame.clientX = 40; // 20s, frame 1
+rig.scrubber.dispatchEvent(mvDiffFrame);
+flushRaf();
+if (previewStyleWriteCount === 0 || rig.scrubberPreview.style.backgroundPosition !== "-160px 0px") {{
+  throw new Error("Expected preview styles to update when storyboard frame changes");
+}}
+
+// 4. pointerleave cancels pending hover rAF
+rafCancelledCount = 0;
+const mvBeforeLeave = new Event("pointermove");
+mvBeforeLeave.clientX = 320;
+rig.scrubber.dispatchEvent(mvBeforeLeave);
+rig.scrubber.dispatchEvent(new Event("pointerleave"));
+if (rafCancelledCount !== 1) {{
+  throw new Error("Expected pointerleave to cancel pending rAF, got: " + rafCancelledCount);
+}}
+flushRaf();
+if (rig.scrubberTime.textContent !== "0:20") {{
+  throw new Error("Expected cancelled hover move not to update tooltip");
+}}
+
+// 5. Drag finishScrub flushes pending clientX before committing video.currentTime
+writesSincePhaseStart = false;
+const downEvt = new Event("pointerdown");
+downEvt.pointerId = 1;
+downEvt.clientX = 100; // 50s
+downEvt.stopPropagation = () => {{}};
+rig.scrubber.dispatchEvent(downEvt);
+if (readsAfterWrite !== 0) {{
+  throw new Error("Expected zero reads after writes on pointerdown, got: " + readsAfterWrite);
+}}
+const dragMove = new Event("pointermove");
+dragMove.pointerId = 1;
+dragMove.clientX = 300; // 150s
+rig.scrubber.dispatchEvent(dragMove);
+// Release before rAF fires
+rafCancelledCount = 0;
+writesSincePhaseStart = false;
+const upEvt = new Event("pointerup");
+upEvt.pointerId = 1;
+upEvt.pointerType = "mouse";
+rig.scrubber.dispatchEvent(upEvt);
+if (rafCancelledCount !== 1) {{
+  throw new Error("Expected finishScrub to cancel pending rAF");
+}}
+if (rig.video.currentTime !== 150) {{
+  throw new Error("Expected finishScrub to flush pending drag clientX to 150s, got: " + rig.video.currentTime);
+}}
+if (readsAfterWrite !== 0) {{
+  throw new Error("Expected zero reads after writes on finishScrub, got: " + readsAfterWrite);
+}}
+
+// pointercancel cancels pending rAF without committing
+writesSincePhaseStart = false;
+const down2 = new Event("pointerdown");
+down2.pointerId = 2;
+down2.clientX = 100;
+down2.stopPropagation = () => {{}};
+rig.scrubber.dispatchEvent(down2);
+writesSincePhaseStart = false;
+const dragMove2 = new Event("pointermove");
+dragMove2.pointerId = 2;
+dragMove2.clientX = 360;
+rig.scrubber.dispatchEvent(dragMove2);
+writesSincePhaseStart = false;
+const cancelEvt = new Event("pointercancel");
+cancelEvt.pointerId = 2;
+cancelEvt.pointerType = "mouse";
+rig.scrubber.dispatchEvent(cancelEvt);
+if (rig.video.currentTime !== 150) {{
+  throw new Error("Expected pointercancel not to commit pending drag time, got: " + rig.video.currentTime);
+}}
+if (readsAfterWrite !== 0) {{
+  throw new Error("Expected zero reads after writes on pointercancel, got: " + readsAfterWrite);
+}}
+
+// 6. Geometry invalidation via ResizeObserver, window resize, and fullscreenchange
+currentRectWidth = 500;
+resizeObserverInstance.trigger([
+  {{ target: rig.scrubber, contentRect: {{ width: 500 }} }},
+  {{ target: rig.scrubberTooltip, borderBoxSize: [{{ inlineSize: 200 }}] }},
+]);
+rectReadCount = 0;
+offsetWidthReadCount = 0;
+writesSincePhaseStart = false;
+const mvAfterRO = new Event("pointermove");
+mvAfterRO.clientX = 2;
+rig.scrubber.dispatchEvent(mvAfterRO);
+flushRaf();
+if (rectReadCount !== 1) {{
+  throw new Error("Expected ResizeObserver to invalidate scrubber rect cache, got reads: " + rectReadCount);
+}}
+if (offsetWidthReadCount !== 0) {{
+  throw new Error("Expected ResizeObserver tooltip width to avoid offsetWidth read, got: " + offsetWidthReadCount);
+}}
+if (rig.scrubberTooltip.style.left !== "100px") {{
+  throw new Error("Expected left clamp using ResizeObserver width 200 (half=100px), got: " + rig.scrubberTooltip.style.left);
+}}
+
+// window resize invalidates cache
+window.dispatchEvent(new Event("resize"));
+rectReadCount = 0;
+offsetWidthReadCount = 0;
+writesSincePhaseStart = false;
+const mvAfterResize = new Event("pointermove");
+mvAfterResize.clientX = 250;
+rig.scrubber.dispatchEvent(mvAfterResize);
+flushRaf();
+if (rectReadCount !== 1 || offsetWidthReadCount !== 1 || readsAfterWrite !== 0) {{
+  throw new Error(
+    "Expected window resize to invalidate caches cleanly before writes, got rect=" +
+      rectReadCount +
+      " offsetWidth=" +
+      offsetWidthReadCount +
+      " readsAfterWrite=" +
+      readsAfterWrite
+  );
+}}
+
+// fullscreenchange invalidates cache
+doc.dispatchEvent(new Event("fullscreenchange"));
+rectReadCount = 0;
+offsetWidthReadCount = 0;
+writesSincePhaseStart = false;
+const mvAfterFs = new Event("pointermove");
+mvAfterFs.clientX = 250;
+rig.scrubber.dispatchEvent(mvAfterFs);
+flushRaf();
+if (rectReadCount !== 1 || offsetWidthReadCount !== 1 || readsAfterWrite !== 0) {{
+  throw new Error(
+    "Expected fullscreenchange to invalidate caches cleanly before writes, got rect=" +
+      rectReadCount +
+      " offsetWidth=" +
+      offsetWidthReadCount +
+      " readsAfterWrite=" +
+      readsAfterWrite
+  );
+}}
+
+// 7. pointermove before pointerenter + zero offsetWidth fallback (176 rich / 40 plain) + destroy cleanup
+window.MikuPlayerUI.destroy();
+if (!resizeObserverDisconnected) {{
+  throw new Error("Expected destroy() to disconnect ResizeObserver");
+}}
+currentRectWidth = 400;
+currentTooltipOffsetWidth = 0;
+const rig2 = createRig();
+readsAfterWrite = 0;
+const mvNoEnter = new Event("pointermove");
+mvNoEnter.clientX = 2;
+rig2.scrubber.dispatchEvent(mvNoEnter);
+flushRaf();
+if (rig2.scrubberTooltip.style.left !== "88px") {{
+  throw new Error("Expected rich fallback width 176 (half=88px) when offsetWidth is 0, got: " + rig2.scrubberTooltip.style.left);
+}}
+window.MikuPlayerUI.setTimelineData({{ storyboard: null, chapters: [] }});
+rig2.scrubber.dispatchEvent(mvNoEnter);
+flushRaf();
+if (rig2.scrubberTooltip.style.left !== "20px") {{
+  throw new Error("Expected plain fallback width 40 (half=20px) when offsetWidth is 0, got: " + rig2.scrubberTooltip.style.left);
+}}
+if (readsAfterWrite !== 0) {{
+  throw new Error("Expected zero reads after writes in fallback paths, got: " + readsAfterWrite);
+}}
+
+rafCancelledCount = 0;
+rig2.scrubber.dispatchEvent(mvNoEnter);
+window.MikuPlayerUI.destroy();
+if (rafCancelledCount !== 1 || !resizeObserverDisconnected) {{
+  throw new Error("Expected destroy() to cancel pending rAF and disconnect ResizeObserver");
+}}
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_storyboard_and_chapter_binary_search_boundaries(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+        script = f"""
+const fs = require("fs");
+const {{ performance }} = require("perf_hooks");
+
+class ClassList {{
+  constructor() {{ this.set = new Set(); }}
+  add(...xs) {{ xs.forEach((x) => this.set.add(x)); }}
+  remove(...xs) {{ xs.forEach((x) => this.set.delete(x)); }}
+  contains(x) {{ return this.set.has(x); }}
+}}
+
+class MockEl extends EventTarget {{
+  constructor(tag) {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.classList = new ClassList();
+    this.style = {{}};
+    this.dataset = {{}};
+    this.attrs = new Map();
+    this.children = [];
+    this.textContent = "";
+    this.offsetWidth = 176;
+  }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  removeAttribute(k) {{ this.attrs.delete(k); }}
+  hasAttribute(k) {{ return this.attrs.has(k); }}
+  appendChild(ch) {{ this.children.push(ch); return ch; }}
+  closest() {{ return null; }}
+  getBoundingClientRect() {{ return {{ left: 0, right: 100000, top: 0, bottom: 20, width: 100000, height: 20 }}; }}
+  querySelectorAll() {{ return []; }}
+  querySelector() {{ return null; }}
+}}
+
+globalThis.Element = MockEl;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
+const doc = new EventTarget();
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => new MockEl("fragment");
+doc.body = new MockEl("body");
+doc.getElementById = () => null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+globalThis.document = doc;
+globalThis.window = {{
+  addEventListener: () => {{}},
+  matchMedia: () => ({{ matches: false }}),
+  getComputedStyle: () => ({{ paddingTop: "0", paddingBottom: "0" }}),
+}};
+globalThis.performance = performance;
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+
+const root = new MockEl("div");
+const scrubber = new MockEl("div");
+const scrubberTooltip = new MockEl("div");
+const scrubberPreview = new MockEl("div");
+scrubberPreview.classList.add("hidden");
+const scrubberChapter = new MockEl("div");
+scrubberChapter.classList.add("hidden");
+const scrubberTime = new MockEl("div");
+const map = {{
+  "[data-scrubber]": scrubber,
+  "[data-scrubber-tooltip]": scrubberTooltip,
+  "[data-scrubber-preview]": scrubberPreview,
+  "[data-scrubber-chapter]": scrubberChapter,
+  "[data-scrubber-time]": scrubberTime,
+}};
+root.querySelector = (sel) => map[sel] || null;
+root.querySelectorAll = () => [];
+
+const video = new MockEl("video");
+video.duration = 100000;
+video.currentTime = 0;
+video.paused = true;
+video.ended = false;
+video.loop = false;
+video.volume = 1;
+video.muted = false;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+// 10,000 storyboard frames across 100 sheets (10x10), starting at t=10
+const frameCount = 10000;
+const images = Array.from({{ length: 100 }}, (_, i) => `/proxy/pic/s/sig/sheet${{i}}.jpg`);
+const index = Array.from({{ length: frameCount }}, (_, i) => (i + 1) * 10);
+const chapters = Array.from({{ length: 1000 }}, (_, i) => ({{
+  from: i * 100,
+  to: (i + 1) * 100,
+  title: `Ch${{i}}`,
+}}));
+
+window.MikuPlayerUI.setTimelineData({{
+  storyboard: {{ images, index, img_x_len: 10, img_y_len: 10, img_x_size: 160, img_y_size: 90 }},
+  chapters,
+}});
+
+function hoverAt(sec) {{
+  const ev = new Event("pointermove");
+  ev.clientX = sec; // trackWidth === video.duration === 100000
+  scrubber.dispatchEvent(ev);
+}}
+
+// time < index[0] returns frame 0
+hoverAt(0);
+if (!scrubberPreview.style.backgroundImage.includes("sheet0.jpg") || scrubberPreview.style.backgroundPosition !== "0px 0px") {{
+  throw new Error("Expected time < index[0] to resolve to frame 0");
+}}
+if (scrubberChapter.textContent !== "Ch0") {{
+  throw new Error("Expected Ch0 at t=0, got: " + scrubberChapter.textContent);
+}}
+
+// Exact boundary at frame 5000 (t=50010 -> sheet 50, local 0 -> 0px 0px) and chapter 500
+hoverAt(50010);
+if (!scrubberPreview.style.backgroundImage.includes("sheet50.jpg") || scrubberPreview.style.backgroundPosition !== "0px 0px") {{
+  throw new Error("Expected frame 5000 at sheet50 0px 0px, got: " + scrubberPreview.style.backgroundImage + " " + scrubberPreview.style.backgroundPosition);
+}}
+if (scrubberChapter.textContent !== "Ch500") {{
+  throw new Error("Expected Ch500 at t=50010, got: " + scrubberChapter.textContent);
+}}
+
+// Exact chapter boundary t=50000 belongs to Ch500, not Ch499
+hoverAt(50000);
+if (scrubberChapter.textContent !== "Ch500") {{
+  throw new Error("Expected exact boundary t=50000 to match Ch500, got: " + scrubberChapter.textContent);
+}}
+
+// Last frame (index 9999 -> sheet99, col 9, row 9 -> -1440px -810px) and inclusive end of last chapter
+hoverAt(100000);
+if (!scrubberPreview.style.backgroundImage.includes("sheet99.jpg") || scrubberPreview.style.backgroundPosition !== "-1440px -810px") {{
+  throw new Error("Expected last frame at sheet99 -1440px -810px, got: " + scrubberPreview.style.backgroundImage + " " + scrubberPreview.style.backgroundPosition);
+}}
+if (scrubberChapter.textContent !== "Ch999") {{
+  throw new Error("Expected inclusive end of last chapter Ch999 at t=100000, got: " + scrubberChapter.textContent);
+}}
+
+// Benchmark 2,000 lookups across 10,000 frames and 1,000 chapters
+const t0 = performance.now();
+for (let i = 0; i < 2000; i++) {{
+  hoverAt((i * 47) % 100000);
+}}
+const elapsedMs = performance.now() - t0;
+if (elapsedMs > 500) {{
+  throw new Error("Expected binary search lookups to complete quickly, took " + elapsedMs + "ms");
+}}
+
+// Duplicate timestamps pick the last matching index (matching original linear scan)
+window.MikuPlayerUI.setTimelineData({{
+  storyboard: {{ images: ["/s.jpg"], index: [0, 10, 10, 20], img_x_len: 10, img_y_len: 10, img_x_size: 160, img_y_size: 90 }},
+  chapters: [
+    {{ from: 10, to: 50, title: "First" }},
+    {{ from: 100, to: 200, title: "Second" }},
+  ],
+}});
+hoverAt(10);
+if (scrubberPreview.style.backgroundPosition !== "-320px 0px") {{
+  throw new Error("Expected duplicate timestamp to select index 2 (-320px 0px), got: " + scrubberPreview.style.backgroundPosition);
+}}
+if (scrubberChapter.textContent !== "First") {{
+  throw new Error("Expected First at t=10, got: " + scrubberChapter.textContent);
+}}
+
+// Before first chapter, inside gap, and past last chapter all resolve to no chapter
+for (const gapT of [5, 75, 250]) {{
+  hoverAt(gapT);
+  if (!scrubberChapter.classList.contains("hidden") || scrubberChapter.textContent !== "") {{
+    throw new Error("Expected no chapter at t=" + gapT + ", got: " + scrubberChapter.textContent);
+  }}
+}}
+
+// Empty storyboard index hides preview
+window.MikuPlayerUI.setTimelineData({{
+  storyboard: {{ images: ["/s.jpg"], index: [] }},
+  chapters: [],
+}});
+hoverAt(10);
+if (!scrubberPreview.classList.contains("hidden")) {{
+  throw new Error("Expected empty storyboard index to hide preview");
+}}
+
+window.MikuPlayerUI.destroy();
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

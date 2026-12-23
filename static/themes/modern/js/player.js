@@ -2193,8 +2193,17 @@ async function initMikuPlayer() {
     setupVodQuality(video, qualityList, label);
     setupAutoNext(video);
     if (!window.is_progressive_audio && window.current_vid && typeof fetch === "function") {
-      fetch(`/api/component/timeline/${encodeURIComponent(window.current_vid)}/${window.idx || 0}`)
-        .then((r) => (r.ok ? r.json() : null))
+      const timelineUrl = `/api/component/timeline/${encodeURIComponent(window.current_vid)}/${window.idx || 0}`;
+      const prefetchedTimeline = claimWatchPrefetch(
+        "timeline",
+        window.current_vid,
+        window.idx || 0,
+        timelineUrl
+      );
+      const timelinePromise = prefetchedTimeline
+        ? prefetchedTimeline.promise
+        : fetch(timelineUrl).then((r) => (r.ok ? r.json() : null));
+      timelinePromise
         .then((data) => {
           if (data) window.MikuPlayerUI?.setTimelineData(data);
         })
@@ -2297,6 +2306,18 @@ async function initMikuPlayer() {
       }
     };
   }
+}
+
+function claimWatchPrefetch(kind, vid, idx, url) {
+  if (typeof window === "undefined" || !vid || !url) return null;
+  const map = window._mikuWatchPrefetch?.[kind];
+  if (!(map instanceof Map)) return null;
+  const entryKey = `${String(vid)}:${Number(idx) || 0}:${url}`;
+  const entry = map.get(entryKey);
+  if (!entry) return null;
+  map.delete(entryKey);
+  if (entry.controller?.signal?.aborted) return null;
+  return entry;
 }
 
 let danmakuFetchController = null;
@@ -2553,15 +2574,25 @@ function initDanmaku(video, container, controller) {
     if (!danmakuUrl) {
       startDanmaku([]);
     } else {
-      const fetchAc = new AbortController();
+      const prefetchedDanmaku = claimWatchPrefetch(
+        "danmaku",
+        window.current_vid,
+        window.idx || 0,
+        danmakuUrl
+      );
+      const fetchAc = prefetchedDanmaku
+        ? prefetchedDanmaku.controller || null
+        : new AbortController();
       danmakuFetchController = fetchAc;
-      fetch(danmakuUrl, { signal: fetchAc.signal })
-        .then((r) => {
-          if (!r.ok) throw new Error("Danmaku HTTP " + r.status);
-          return r.json();
-        })
+      const danmakuPromise = prefetchedDanmaku
+        ? prefetchedDanmaku.promise
+        : fetch(danmakuUrl, { signal: fetchAc.signal }).then((r) => {
+            if (!r.ok) throw new Error("Danmaku HTTP " + r.status);
+            return r.json();
+          });
+      danmakuPromise
         .then((ds) => {
-          if (generation !== danmakuGeneration || fetchAc.signal.aborted) return;
+          if (generation !== danmakuGeneration || fetchAc?.signal?.aborted) return;
           if (danmakuFetchController === fetchAc) danmakuFetchController = null;
           startDanmaku(Array.isArray(ds) ? ds : []);
         })
@@ -2570,7 +2601,7 @@ function initDanmaku(video, container, controller) {
           if (
             err?.name === "AbortError" ||
             generation !== danmakuGeneration ||
-            fetchAc.signal.aborted
+            fetchAc?.signal?.aborted
           ) {
             return;
           }

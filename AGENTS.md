@@ -134,7 +134,7 @@ docker run --rm -w /repo -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sh
   - `download_track.py`: Segmented downloading, adaptive pacing, ffmpeg muxing.
   - `download_job.py`: Background job registry, queue concurrency, REST API.
 - `python/miku/media/`: Progressive media & HLS backup proxy (`proxy.py`), live FLV raw-socket buffering & `gotcha` failover (`live_manager.py`, `stream.py`), danmaku (`danmaku.py`), image cache (`image_cache.py`), transformers (`transformers.py`), and resolvers (`b23_resolver.py`, `nyaa.py`, `extra.py`, `res.py`, `refresher.py`).
-- `python/miku/api/`: Local async Bilibili API wrapper (`client.py`, `wbi.py`, `bvid.py`, `video.py`, `user.py`, `live.py`, `bangumi.py`, etc.).
+- `python/miku/api/`: Local async Bilibili API wrapper (`client.py`, `cooldown.py`, `wbi.py`, `bvid.py`, `video.py`, `user.py`, `live.py`, `bangumi.py`, etc.).
 - `python/miku/ui/`: Jinja2 filters (`filters.py`), i18n (`i18n.py`, `i18n_strings.py`), theme renderer (`renderer.py`), and HTML sanitizer (`sanitizer.py`).
 
 ---

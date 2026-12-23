@@ -55,6 +55,7 @@
         window.comment_type = {{ comment_type | default(1) }};
         window.live_format = '{{ live_format if is_live else "" }}';
         window.ep_id = '{{ ep_id if ep_id else "" }}';
+        window.danmaku_url = {{ (((vid ~ ':' ~ idx) | danmaku_url) if (not is_live and not is_audio and vid) else '') | tojson }};
         window.video_meta = {{ {
             "title": vinfo.get("title", ""),
             "author": vinfo.get("owner", {}).get("name", ""),
@@ -375,7 +376,7 @@
                     </div>
                 </div>
                 <script defer
-                        src="/static/themes/modern/js/live_chat.js?v={{ asset_version }}"></script>
+                        src="/static/themes/modern/dist/js/live_chat.min.js?v={{ asset_version }}"></script>
             {% endif %}
 
             {% set has_parts = (vset|length > 1) and not is_live %}
@@ -571,13 +572,15 @@
     {% endif %}
 
     <script defer
-            src="/static/themes/modern/js/watch_history.js?v={{ asset_version }}"></script>
+            src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
     <script defer
-            src="/static/themes/modern/js/player_ui.js?v={{ asset_version }}"></script>
-    <script defer src="/static/themes/modern/js/player.js?v={{ asset_version }}"></script>
+            src="/static/themes/modern/dist/js/player_ui.min.js?v={{ asset_version }}"></script>
     <script defer
-            src="/static/themes/modern/js/download.js?v={{ asset_version }}"></script>
-    <script defer src="/static/themes/modern/js/share.js?v={{ asset_version }}"></script>
+            src="/static/themes/modern/dist/js/player.min.js?v={{ asset_version }}"></script>
     <script defer
-            src="/static/themes/modern/js/comments.js?v={{ asset_version }}"></script>
+            src="/static/themes/modern/dist/js/download.min.js?v={{ asset_version }}"></script>
+    <script defer
+            src="/static/themes/modern/dist/js/share.min.js?v={{ asset_version }}"></script>
+    <script defer
+            src="/static/themes/modern/dist/js/comments.min.js?v={{ asset_version }}"></script>
 {% endblock %}

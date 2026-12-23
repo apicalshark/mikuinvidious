@@ -151,9 +151,10 @@
                 }
             }
         </style>
-        <script src="/static/themes/modern/js/m3_theme.js?v={{ asset_version }}"></script>
         <script defer
-                src="/static/themes/modern/js/_helpers.js?v={{ asset_version }}"></script>
+                src="/static/themes/modern/dist/js/m3_theme.min.js?v={{ asset_version }}"></script>
+        <script defer
+                src="/static/themes/modern/dist/js/_helpers.min.js?v={{ asset_version }}"></script>
         <script nonce="{{ csp_nonce }}">window.I18N={locale:"{{ locale }}",msgs:{{ i18n_catalog | tojson }}};</script>
     </head>
     <body class="min-h-screen bg-background text-on-background font-sans transition-colors duration-200">
@@ -445,9 +446,10 @@
              role="alert"
              aria-live="assertive"
              aria-atomic="true"></div>
-        <script defer src="/static/themes/modern/js/themes.js?v={{ asset_version }}"></script>
         <script defer
-                src="/static/themes/modern/js/subscriptions.js?v={{ asset_version }}"></script>
+                src="/static/themes/modern/dist/js/themes.min.js?v={{ asset_version }}"></script>
+        <script defer
+                src="/static/themes/modern/dist/js/subscriptions.min.js?v={{ asset_version }}"></script>
         {% block lowerbody %}{% endblock %}
     </body>
 </html>

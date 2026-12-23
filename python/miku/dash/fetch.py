@@ -247,18 +247,10 @@ def has_valid_dash_tracks(dash_data: dict | None) -> bool:
 
 async def _fetch_single_durl_pgc(v, base_params: dict, ep_id=None) -> dict | None:
     """Retry a 404'd UGC durl request against the PGC playurl endpoint."""
-    import re as _re
-
     try:
         pgc_params = dict(base_params)
         if ep_id is None:
-            try:
-                info = await v.get_info()
-                m = _re.search(r"ep(\d+)", info.get("redirect_url", "") or "")
-                if m:
-                    ep_id = m.group(1)
-            except Exception:
-                pass
+            ep_id = await _extract_ep_id(v)
         if ep_id:
             pgc_params["ep_id"] = ep_id
         pgc = await _fetch_pgc_playurl(pgc_params, credential=v.credential)

@@ -1010,13 +1010,14 @@ async def _resolve_safe_proxy_ips(
     url: str,
     *,
     proxy_url: object = _UNSET_PROXY,
+    use_dns_cache: bool = False,
 ) -> tuple[bool, str | None, tuple[str, ...] | None]:
     if is_safe_proxy_url is _DEFAULT_IS_SAFE_PROXY_URL:
         effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
         resolved = await resolve_safe_public_ips(
             url,
             _ALLOWED_PROXY_DOMAINS,
-            use_dns_cache=False,
+            use_dns_cache=use_dns_cache,
             resolve_dns=not bool(effective_proxy),
         )
         if resolved is None:
@@ -1507,7 +1508,7 @@ async def _follow_hls_redirects(conn, resp_headers, current_url: str, headers: d
             target_url = urljoin(current_url, location)
         except ValueError:
             return None, None, current_url, Response("Forbidden: Invalid redirect target", status=403)
-        ok, redir_host, redir_ips = await _resolve_safe_proxy_ips(target_url)
+        ok, redir_host, redir_ips = await _resolve_safe_proxy_ips(target_url, use_dns_cache=True)
         if not ok:
             return None, None, current_url, Response("Forbidden: Invalid redirect target", status=403)
         with pinned_dns_context(redir_host, redir_ips):
@@ -1687,7 +1688,7 @@ async def _connect_hls_with_failover(
         if not bak_url or bak_url in tried:
             continue
         tried.add(bak_url)
-        ok, bak_host, bak_ips = await _resolve_safe_proxy_ips(bak_url)
+        ok, bak_host, bak_ips = await _resolve_safe_proxy_ips(bak_url, use_dns_cache=True)
         if not ok:
             continue
         with pinned_dns_context(bak_host, bak_ips):
@@ -1719,7 +1720,7 @@ async def proxy_live_hls():
     target_url = request.args.get("u")
     if not verify_live_hls_url(sig, target_url):
         return Response("Forbidden: Invalid signature", status=403)
-    ok, pinned_host, pinned_ips = await _resolve_safe_proxy_ips(target_url)
+    ok, pinned_host, pinned_ips = await _resolve_safe_proxy_ips(target_url, use_dns_cache=True)
     if not ok:
         return Response("Forbidden: Invalid proxy target", status=403)
 

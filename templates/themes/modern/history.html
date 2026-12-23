@@ -144,6 +144,16 @@
 
             <div id="history-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
 
+            <div id="history-pagination"
+                 class="hidden flex-col items-center justify-center gap-3 mt-6">
+                <div id="history-scroll-sentinel" class="h-px w-full" aria-hidden="true"></div>
+                <button id="history-load-more-btn"
+                        type="button"
+                        class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-surface-container-high text-primary hover:bg-surface-container-highest text-sm font-medium active:scale-95 transition-all duration-200 cursor-pointer">
+                    <span>{{ _("Load more") }}</span>
+                </button>
+            </div>
+
             <div id="history-empty-state"
                  class="hidden flex-col items-center justify-center py-20 text-center">
                 <div class="w-16 h-16 rounded-full bg-surface-container-low flex items-center justify-center mb-4 text-primary">
@@ -272,7 +282,7 @@
 {% endblock %}
 {% block lowerbody %}
     <script defer
-            src="/static/themes/modern/js/watch_history.js?v={{ asset_version }}"></script>
+            src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
     <script defer
-            src="/static/themes/modern/js/history_page.js?v={{ asset_version }}"></script>
+            src="/static/themes/modern/dist/js/history_page.min.js?v={{ asset_version }}"></script>
 {% endblock %}

@@ -50,6 +50,9 @@ jobs:
       - name: Check Tailwind CSS bundle
         run: npm run check:css
 
+      - name: Check minified JS assets
+        run: npm run check:js
+
       - name: Check i18n catalogs
         run: npm run check:i18n
 

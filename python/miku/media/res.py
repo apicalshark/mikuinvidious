@@ -294,6 +294,9 @@ def _vtt_ts(sec: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
 
 
+SUBTITLE_META_CACHE_TTL = 1800
+
+
 def _subtitle_entries(subs: list) -> list:
     """Normalize raw subtitle meta to player-ready entries.
 
@@ -322,9 +325,26 @@ def _subtitle_entries(subs: list) -> list:
     return out
 
 
-async def _read_cached_sublist(key: str) -> list | None:
+def _subtitle_url_map(subs: list) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for s in subs or []:
+        if not isinstance(s, dict):
+            continue
+        lan = s.get("lan") or ""
+        url = s.get("subtitle_url") or ""
+        if not isinstance(lan, str) or not isinstance(url, str) or not lan or not url:
+            continue
+        out.setdefault(lan, url)
+    return out
+
+
+def _normalize_subtitle_url(url: str) -> str:
+    return "https:" + url if url.startswith("//") else url
+
+
+async def _read_cached_sublist(cache_key: str) -> list | None:
     try:
-        cached = await appredis.get(key)
+        cached = await appredis.get(cache_key)
         if cached:
             from miku.state import safe_json_loads
 
@@ -336,14 +356,86 @@ async def _read_cached_sublist(key: str) -> list | None:
     return None
 
 
-async def _read_cached_vtt(key: str):
+async def _read_cached_suburls(cache_key: str) -> dict[str, str] | None:
     try:
-        cached = await appredis.get(key)
+        cached = await appredis.get(cache_key)
+        if cached:
+            from miku.state import safe_json_loads
+
+            data = safe_json_loads(cached)
+            if isinstance(data, dict):
+                return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str) and k and v}
+    except Exception:
+        pass
+    return None
+
+
+async def _read_cached_vtt(cache_key: str):
+    try:
+        cached = await appredis.get(cache_key)
         if cached:
             return cached
     except Exception:
         pass
     return None
+
+
+async def _cache_subtitle_meta(vid: str, idx_int: int, entries: list[dict], url_map: dict[str, str]) -> None:
+    list_key = f"miku_sublist_{vid}_{idx_int}"
+    urls_key = f"miku_suburls_{vid}_{idx_int}"
+    try:
+        await appredis.setex(list_key, SUBTITLE_META_CACHE_TTL, pydantic_core.to_json(entries).decode())
+        await appredis.setex(urls_key, SUBTITLE_META_CACHE_TTL, pydantic_core.to_json(url_map).decode())
+    except Exception:
+        pass
+
+
+async def _load_subtitle_meta(
+    vid: str,
+    idx_int: int,
+    cred,
+    *,
+    video_obj=None,
+    force_refresh: bool = False,
+    persist: bool = True,
+) -> tuple[list[dict], dict[str, str]]:
+    list_key = f"miku_sublist_{vid}_{idx_int}"
+    urls_key = f"miku_suburls_{vid}_{idx_int}"
+    sf_key = f"{vid}:{idx_int}:refresh" if force_refresh else f"{vid}:{idx_int}"
+
+    async def _fetch() -> tuple[list[dict], dict[str, str]]:
+        if not force_refresh:
+            cached_list = await _read_cached_sublist(list_key)
+            cached_urls = await _read_cached_suburls(urls_key)
+            if cached_list is not None and cached_urls is not None:
+                return cached_list, cached_urls
+        v = video_obj if video_obj is not None else make_video(vid, cred)
+        subs = await v.get_subtitle_meta(page_index=idx_int)
+        entries = _subtitle_entries(subs)
+        url_map = _subtitle_url_map(subs)
+        if persist:
+            await _cache_subtitle_meta(vid, idx_int, entries, url_map)
+        return entries, url_map
+
+    return await _subtitle_list_sf.do(sf_key, _fetch)
+
+
+async def _fetch_subtitle_bcc(bcc_url: str):
+    normalized_url = _normalize_subtitle_url(bcc_url)
+    ok, pinned_host, pinned_ips = await _resolve_safe_subtitle_ips(normalized_url)
+    if not ok:
+        return None
+    client = await shared.Network.get_media_async_client()
+    with pinned_dns_context(pinned_host, pinned_ips):
+        return await client.get(
+            normalized_url,
+            headers={
+                "Referer": "https://www.bilibili.com",
+                "User-Agent": FIXED_CHROME_UA,
+            },
+            timeout=15.0,
+            follow_redirects=False,
+        )
 
 
 def _is_html_block_response(resp) -> bool:
@@ -374,29 +466,17 @@ async def get_cached_subtitle_entries(vid: str, idx=0, *, video_obj=None) -> lis
     if idx_int < 0:
         return []
 
-    key = f"miku_sublist_{vid}_{idx_int}"
-    cached = await _read_cached_sublist(key)
+    list_key = f"miku_sublist_{vid}_{idx_int}"
+    cached = await _read_cached_sublist(list_key)
     if cached is not None:
         return cached
 
-    async def _fetch_entries() -> list[dict]:
-        cached_inside = await _read_cached_sublist(key)
-        if cached_inside is not None:
-            return cached_inside
-        try:
-            v = video_obj if video_obj is not None else make_video(vid, cred)
-            subs = await v.get_subtitle_meta(page_index=idx_int)
-            entries = _subtitle_entries(subs)
-            try:
-                await appredis.setex(key, 1800, pydantic_core.to_json(entries).decode())
-            except Exception:
-                pass
-            return entries
-        except Exception as e:
-            print(f"Subtitle list error for {vid}:{idx}: {e}")
-            return []
-
-    return await _subtitle_list_sf.do(f"{vid}:{idx_int}", _fetch_entries)
+    try:
+        entries, _ = await _load_subtitle_meta(vid, idx_int, cred, video_obj=video_obj)
+        return entries
+    except Exception as e:
+        print(f"Subtitle list error for {vid}:{idx}: {e}")
+        return []
 
 
 @rate_limit(**RATE_LIMITS["normal"])
@@ -434,44 +514,48 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
     if _subtitle_neg_cache.get(neg_key) is not None:
         return Response("Not Found", status=404)
 
-    key = f"miku_sub_{vid}_{idx_int}_{lan}"
-    cached = await _read_cached_vtt(key)
+    vtt_key = f"miku_sub_{vid}_{idx_int}_{lan}"
+    cached = await _read_cached_vtt(vtt_key)
     if cached:
         return Response(cached, status=200, content_type="text/vtt; charset=utf-8")
 
     async def _fetch_vtt() -> tuple[int, str | bytes]:
         if _subtitle_neg_cache.get(neg_key) is not None:
             return 404, ""
-        cached_inside = await _read_cached_vtt(key)
+        cached_inside = await _read_cached_vtt(vtt_key)
         if cached_inside:
             return 200, cached_inside
+        pending_meta: tuple[list[dict], dict[str, str]] | None = None
         try:
-            v = make_video(vid, cred)
-            subs = await v.get_subtitle_meta(page_index=idx_int)
-            bcc_url = next(
-                (s.get("subtitle_url") for s in subs if isinstance(s, dict) and s.get("lan") == lan),
-                None,
-            )
+            urls_key = f"miku_suburls_{vid}_{idx_int}"
+            url_map = await _read_cached_suburls(urls_key)
+            from_cache = url_map is not None
+            if url_map is None:
+                entries, url_map = await _load_subtitle_meta(vid, idx_int, cred, persist=False)
+                pending_meta = (entries, url_map)
+            bcc_url = url_map.get(lan)
             if not bcc_url:
                 _subtitle_neg_cache.set(neg_key, 404)
                 return 404, ""
-            if bcc_url.startswith("//"):
-                bcc_url = "https:" + bcc_url
-            ok, pinned_host, pinned_ips = await _resolve_safe_subtitle_ips(bcc_url)
-            if not ok:
+
+            resp = await _fetch_subtitle_bcc(bcc_url)
+            if resp is None:
                 return 404, ""
 
-            client = await shared.Network.get_media_async_client()
-            with pinned_dns_context(pinned_host, pinned_ips):
-                resp = await client.get(
-                    bcc_url,
-                    headers={
-                        "Referer": "https://www.bilibili.com",
-                        "User-Agent": FIXED_CHROME_UA,
-                    },
-                    timeout=15.0,
-                    follow_redirects=False,
+            if from_cache and resp.status_code in (403, 404, 410) and not _is_html_block_response(resp):
+                refreshed_entries, refreshed_map = await _load_subtitle_meta(
+                    vid, idx_int, cred, force_refresh=True, persist=False
                 )
+                pending_meta = (refreshed_entries, refreshed_map)
+                refreshed_url = refreshed_map.get(lan)
+                if not refreshed_url:
+                    _subtitle_neg_cache.set(neg_key, 404)
+                    return 404, ""
+                if _normalize_subtitle_url(refreshed_url) != _normalize_subtitle_url(bcc_url):
+                    resp = await _fetch_subtitle_bcc(refreshed_url)
+                    if resp is None:
+                        return 404, ""
+
             if resp.status_code in (404, 410):
                 if _is_html_block_response(resp):
                     return 502, ""
@@ -480,11 +564,14 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
             if resp.status_code != 200:
                 return 502, ""
             vtt = bcc_to_vtt(pydantic_core.from_json(resp.content))
-            await appredis.setex(key, 86400, vtt)
+            await appredis.setex(vtt_key, 86400, vtt)
             return 200, vtt
         except Exception as e:
             print(f"Subtitle VTT error for {vid}:{idx}:{lan}: {e}")
             return 502, ""
+        finally:
+            if pending_meta is not None:
+                await _cache_subtitle_meta(vid, idx_int, pending_meta[0], pending_meta[1])
 
     status, vtt = await _subtitle_vtt_sf.do(neg_key, _fetch_vtt)
     if status == 200:

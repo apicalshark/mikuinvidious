@@ -1,12 +1,17 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import os
+import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
 M3_THEME_JS = ROOT / "static" / "themes" / "modern" / "js" / "m3_theme.js"
+THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
 
 
 class TestM3Theme(unittest.IsolatedAsyncioTestCase):
@@ -62,17 +67,199 @@ class TestM3Theme(unittest.IsolatedAsyncioTestCase):
         self.assertIn("default_accent", shared.appconf["display"])
         self.assertTrue(shared.appconf["display"]["default_accent"].startswith("#"))
 
-    def test_m3_theme_js_in_head_and_runs_immediately(self):
+    def test_m3_theme_js_deferred_in_head_and_runs_immediately(self):
         html = BASE_HTML.read_text(encoding="utf-8")
         head_section = html[: html.index("</head>")]
-        self.assertIn("m3_theme.js", head_section)
-        # Should not be deferred at bottom
+        self.assertIn("m3_theme.min.js", head_section)
+        m3_tag_match = re.search(
+            r"<script\b[^>]*src=\"[^\"]*m3_theme\.min\.js[^\"]*\"[^>]*>",
+            head_section,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(m3_tag_match, "m3_theme.min.js script tag not found in <head>")
+        self.assertRegex(
+            m3_tag_match.group(0),
+            r"\bdefer\b",
+            "m3_theme.min.js script tag in <head> must include defer",
+        )
+        # Preserve defer execution order: m3_theme.min.js -> _helpers.min.js -> themes.min.js
+        self.assertLess(head_section.index("m3_theme.min.js"), head_section.index("_helpers.min.js"))
+        self.assertLess(html.index("m3_theme.min.js"), html.index("themes.min.js"))
+        # Zero render-blocking external <script src=...> tags in base.html
+        external_scripts = re.findall(r"<script\b[^>]*\bsrc=[^>]*>", html, re.DOTALL)
+        self.assertGreater(len(external_scripts), 0)
+        for tag in external_scripts:
+            self.assertRegex(tag, r"\b(?:defer|async)\b", f"Render-blocking script found: {tag}")
+        # Should not be placed in <body>
         body_section = html[html.index("</head>") :]
-        self.assertNotIn("m3_theme.js", body_section)
+        self.assertNotIn("m3_theme.min.js", body_section)
 
         js = M3_THEME_JS.read_text(encoding="utf-8")
         # Must execute init() directly without waiting for DOMContentLoaded
         self.assertNotIn('document.addEventListener("DOMContentLoaded", init)', js)
+
+    def test_startup_deduplicates_token_application(self):
+        themes_js = THEMES_JS.read_text(encoding="utf-8")
+        init_prefs_match = re.search(
+            r"function initPreferences\(\)\s*\{.*?\n\s*const openccPref",
+            themes_js,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(init_prefs_match)
+        self.assertNotIn("window.M3Theme.applyTokens", init_prefs_match.group(0))
+
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+
+const m3Code = fs.readFileSync({str(M3_THEME_JS)!r}, "utf8");
+const themesCode = fs.readFileSync({str(THEMES_JS)!r}, "utf8");
+
+let setPropCalls = 0;
+const appliedProps = Object.create(null);
+const classSet = new Set();
+const listeners = Object.create(null);
+const store = Object.create(null);
+store.dark_mode = JSON.stringify("light");
+
+const documentElement = {{
+  classList: {{
+    contains: (c) => classSet.has(c),
+    add: (c) => classSet.add(c),
+    remove: (c) => classSet.delete(c),
+  }},
+  style: {{
+    setProperty: (prop, val) => {{
+      setPropCalls += 1;
+      appliedProps[prop] = val;
+    }},
+  }},
+  dataset: {{}},
+  lang: "en",
+}};
+
+const context = {{
+  console,
+  Math,
+  Number,
+  Object,
+  Array,
+  String,
+  Boolean,
+  Set,
+  Promise,
+  RegExp,
+  JSON,
+  encodeURIComponent,
+  decodeURIComponent,
+  parseInt,
+  URL,
+  location: {{ protocol: "http:", href: "http://localhost/" }},
+  localStorage: {{
+    getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+    setItem: (k, v) => {{
+      store[k] = String(v);
+    }},
+    removeItem: (k) => {{
+      delete store[k];
+    }},
+  }},
+  document: {{
+    readyState: "interactive",
+    cookie: "",
+    documentElement,
+    body: {{}},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    addEventListener: () => {{}},
+    createElement: () => ({{}}),
+    head: {{ appendChild: () => {{}} }},
+  }},
+  helpers: {{
+    storage: {{
+      get: (k) => {{
+        const raw = Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null;
+        if (raw === null) return null;
+        try {{
+          return JSON.parse(raw);
+        }} catch {{
+          return raw;
+        }}
+      }},
+      set: (k, v) => {{
+        store[k] = JSON.stringify(v);
+      }},
+    }},
+  }},
+  addEventListener: (event, fn) => {{
+    if (!listeners[event]) listeners[event] = [];
+    listeners[event].push(fn);
+  }},
+  I18n: {{ t: (s) => s }},
+}};
+context.window = context;
+context.globalThis = context;
+vm.createContext(context);
+
+vm.runInContext(m3Code, context);
+const afterInitCalls = setPropCalls;
+if (afterInitCalls !== 27) {{
+  throw new Error("Expected 27 CSS property writes from m3_theme.js init(), got " + afterInitCalls);
+}}
+
+vm.runInContext(themesCode, context);
+if (setPropCalls !== 27) {{
+  throw new Error("Expected startup to compute/write tokens once (27 writes), got " + setPropCalls);
+}}
+
+context.M3Theme.applyTokens(null, false);
+if (setPropCalls !== 27) {{
+  throw new Error("Expected identical applyTokens() call to be cached, got " + setPropCalls);
+}}
+
+context.M3Theme.applyTokens(null, true);
+if (setPropCalls !== 54) {{
+  throw new Error("Expected dark mode switch to apply 27 tokens (54 total), got " + setPropCalls);
+}}
+
+context.M3Theme.applyTokens(null, true);
+if (setPropCalls !== 54) {{
+  throw new Error("Expected repeated dark mode applyTokens() to be cached, got " + setPropCalls);
+}}
+
+context.M3Theme.setSeedColor("#39c5bb");
+if (setPropCalls !== 81) {{
+  throw new Error("Expected seed change to apply 27 tokens (81 total), got " + setPropCalls);
+}}
+
+store.dark_mode = JSON.stringify("dark");
+for (const fn of listeners.storage || []) {{
+  fn({{ key: "dark_mode" }});
+}}
+if (!classSet.has("dark") || setPropCalls !== 108) {{
+  throw new Error("Expected cross-tab storage event to switch to dark and reapply 27 tokens (108 total), got " + setPropCalls);
+}}
+"""
+        result = subprocess.run(
+            [node_bin, "-e", test_script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            result.returncode,
+            0,
+            f"Node M3Theme startup test failed:\nstdout={result.stdout}\nstderr={result.stderr}",
+        )
 
     def test_prepaint_script_sets_primary_css_variables(self):
         html = BASE_HTML.read_text(encoding="utf-8")

@@ -347,15 +347,70 @@
     const maxAgeMs = getRetentionMs();
     if (maxAgeMs === null) return 0;
     const cutoff = (typeof nowMs === "number" ? nowMs : Date.now()) - maxAgeMs;
-    const entries = await listEntries();
-    const expiredKeys = entries
-      .filter((entry) => !Number.isFinite(entry.watchedAt) || entry.watchedAt < cutoff)
-      .map((entry) => entry.key);
-    if (!expiredKeys.length) return 0;
-    await runTx("readwrite", (store) => {
-      expiredKeys.forEach((k) => store.delete(k));
+    const db = await openDb();
+    if (!db) return 0;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        let deleted = 0;
+        let usedIndex = false;
+
+        if (
+          typeof store.index === "function" &&
+          typeof IDBKeyRange !== "undefined" &&
+          IDBKeyRange &&
+          typeof IDBKeyRange.upperBound === "function"
+        ) {
+          try {
+            const idx = store.index("watchedAt");
+            const openCursorFn =
+              idx && typeof idx.openKeyCursor === "function"
+                ? idx.openKeyCursor.bind(idx)
+                : idx && typeof idx.openCursor === "function"
+                  ? idx.openCursor.bind(idx)
+                  : null;
+            if (openCursorFn) {
+              usedIndex = true;
+              const range = IDBKeyRange.upperBound(cutoff, true);
+              const cursorReq = openCursorFn(range);
+              cursorReq.onsuccess = (event) => {
+                const cursor = (event && event.target && event.target.result) || cursorReq.result;
+                if (!cursor) return;
+                deleted += 1;
+                store.delete(cursor.primaryKey);
+                cursor.continue();
+              };
+            }
+          } catch {
+            usedIndex = false;
+          }
+        }
+
+        if (!usedIndex) {
+          const req = store.getAll();
+          req.onsuccess = () => {
+            const rows = Array.isArray(req.result) ? req.result : [];
+            for (const entry of rows) {
+              if (!entry || typeof entry !== "object") continue;
+              const watchedAt = Number(entry.watchedAt);
+              if (!Number.isFinite(watchedAt) || watchedAt < cutoff) {
+                if (entry.key != null) {
+                  store.delete(entry.key);
+                  deleted += 1;
+                }
+              }
+            }
+          };
+        }
+
+        tx.oncomplete = () => resolve(deleted);
+        tx.onerror = () => resolve(0);
+        tx.onabort = () => resolve(0);
+      } catch {
+        resolve(0);
+      }
     });
-    return expiredKeys.length;
   }
 
   async function exportJson() {

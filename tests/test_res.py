@@ -506,6 +506,281 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await r_bad_up.get_json(), [])
             setex_mock.assert_not_awaited()
 
+    async def test_subtitle_vtt_reuses_cached_urls_across_language_switches(self):
+        res._subtitle_neg_cache.clear()
+        vid = "BV1xx411c7mD"
+        redis_store: dict[str, str] = {}
+        redis_ttls: dict[str, int] = {}
+
+        async def fake_get(cache_name):
+            return redis_store.get(cache_name)
+
+        async def fake_setex(cache_name, ttl, val):
+            redis_store[cache_name] = val
+            redis_ttls[cache_name] = ttl
+            return True
+
+        fake_cred = MagicMock()
+        fake_cred.sessdata = "s123"
+        raw_subs = [
+            {"lan": "zh-CN", "lan_doc": "Chinese", "subtitle_url": "//aisubtitle.hdslb.com/zh.json"},
+            {"lan": "en-US", "lan_doc": "English", "subtitle_url": "//aisubtitle.hdslb.com/en.json"},
+            {"lan": "ai-ja", "lan_doc": "Japanese", "ai_status": 2, "subtitle_url": "//aisubtitle.hdslb.com/ja.json"},
+        ]
+        bcc_by_url = {
+            "https://aisubtitle.hdslb.com/zh.json": b'{"body":[{"from":0,"to":1,"content":"ni hao"}]}',
+            "https://aisubtitle.hdslb.com/en.json": b'{"body":[{"from":0,"to":1,"content":"hello"}]}',
+            "https://aisubtitle.hdslb.com/ja.json": b'{"body":[{"from":0,"to":1,"content":"konnichiwa"}]}',
+        }
+        fake_video = MagicMock()
+        fake_video.get_subtitle_meta = AsyncMock(return_value=raw_subs)
+        make_video_mock = MagicMock(return_value=fake_video)
+
+        async def fake_http_get(url, **kwargs):
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {"content-type": "application/json"}
+            resp.content = bcc_by_url[url]
+            return resp
+
+        fake_client = MagicMock()
+        fake_client.get = AsyncMock(side_effect=fake_http_get)
+        test_client = app.test_client()
+
+        with (
+            patch.object(res.shared, "appcred", fake_cred),
+            patch.object(res.appredis, "get", AsyncMock(side_effect=fake_get)),
+            patch.object(res.appredis, "setex", AsyncMock(side_effect=fake_setex)),
+            patch.object(res, "make_video", make_video_mock),
+            patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
+            patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
+        ):
+            warmed = await res.get_cached_subtitle_entries(vid, 0)
+            self.assertEqual(len(warmed), 3)
+            for entry in warmed:
+                self.assertEqual(set(entry.keys()), {"lan", "srclang", "label", "auto_generated"})
+                self.assertNotIn("subtitle_url", entry)
+
+            list_resp = await test_client.get(sign_subtitle_list_url(vid, 0))
+            self.assertEqual(list_resp.status_code, 200)
+            list_json = await list_resp.get_json()
+            self.assertEqual(list_json, warmed)
+            for entry in list_json:
+                self.assertNotIn("subtitle_url", entry)
+
+            self.assertEqual(fake_video.get_subtitle_meta.await_count, 1)
+            self.assertEqual(redis_ttls.get(f"miku_sublist_{vid}_0"), 1800)
+            self.assertEqual(redis_ttls.get(f"miku_suburls_{vid}_0"), 1800)
+
+            for lan, expected_text in (("zh-CN", "ni hao"), ("en-US", "hello"), ("ai-ja", "konnichiwa")):
+                vtt_resp = await test_client.get(sign_subtitle_vtt_url(vid, 0, lan))
+                self.assertEqual(vtt_resp.status_code, 200)
+                body = (await vtt_resp.get_data()).decode()
+                self.assertTrue(body.startswith("WEBVTT"))
+                self.assertIn(expected_text, body)
+
+            miss_resp = await test_client.get(sign_subtitle_vtt_url(vid, 0, "de-DE"))
+            self.assertEqual(miss_resp.status_code, 404)
+            self.assertEqual(res._subtitle_neg_cache.get(f"{vid}:0:de-DE"), 404)
+
+        self.assertEqual(fake_video.get_subtitle_meta.await_count, 1)
+        self.assertEqual(make_video_mock.call_count, 1)
+        self.assertEqual(fake_client.get.await_count, 3)
+
+    async def test_subtitle_vtt_cold_cache_and_legacy_sublist_populate_url_cache(self):
+        res._subtitle_neg_cache.clear()
+        vid = "BV1xx411c7mD"
+        redis_store: dict[str, str] = {}
+        redis_ttls: dict[str, int] = {}
+
+        async def fake_get(cache_name):
+            return redis_store.get(cache_name)
+
+        async def fake_setex(cache_name, ttl, val):
+            redis_store[cache_name] = val
+            redis_ttls[cache_name] = ttl
+            return True
+
+        fake_cred = MagicMock()
+        fake_cred.sessdata = "s123"
+        raw_subs = [
+            {"lan": "zh-CN", "lan_doc": "Chinese", "subtitle_url": "//aisubtitle.hdslb.com/p0_zh.json"},
+            {"lan": "en-US", "lan_doc": "English", "subtitle_url": "//aisubtitle.hdslb.com/p0_en.json"},
+        ]
+        fake_video = MagicMock()
+        fake_video.get_subtitle_meta = AsyncMock(return_value=raw_subs)
+
+        async def fake_http_get(url, **kwargs):
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {"content-type": "application/json"}
+            resp.content = b'{"body":[{"from":0,"to":1,"content":"line"}]}'
+            return resp
+
+        fake_client = MagicMock()
+        fake_client.get = AsyncMock(side_effect=fake_http_get)
+        test_client = app.test_client()
+
+        with (
+            patch.object(res.shared, "appcred", fake_cred),
+            patch.object(res.appredis, "get", AsyncMock(side_effect=fake_get)),
+            patch.object(res.appredis, "setex", AsyncMock(side_effect=fake_setex)),
+            patch.object(res, "make_video", return_value=fake_video),
+            patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
+            patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
+        ):
+            r_zh = await test_client.get(sign_subtitle_vtt_url(vid, 0, "zh-CN"))
+            self.assertEqual(r_zh.status_code, 200)
+            self.assertIn(f"miku_sublist_{vid}_0", redis_store)
+            self.assertIn(f"miku_suburls_{vid}_0", redis_store)
+            self.assertEqual(redis_ttls[f"miku_sublist_{vid}_0"], 1800)
+            self.assertEqual(redis_ttls[f"miku_suburls_{vid}_0"], 1800)
+            self.assertEqual(redis_ttls[f"miku_sub_{vid}_0_zh-CN"], 86400)
+
+            r_en = await test_client.get(sign_subtitle_vtt_url(vid, 0, "en-US"))
+            self.assertEqual(r_en.status_code, 200)
+            r_list = await test_client.get(sign_subtitle_list_url(vid, 0))
+            self.assertEqual(r_list.status_code, 200)
+            self.assertEqual(len(await r_list.get_json()), 2)
+            self.assertEqual(fake_video.get_subtitle_meta.await_count, 1)
+
+            redis_store[f"miku_sublist_{vid}_1"] = (
+                '[{"lan":"zh-CN","srclang":"zh-CN","label":"Chinese","auto_generated":false}]'
+            )
+            r_legacy_1 = await test_client.get(sign_subtitle_vtt_url(vid, 1, "zh-CN"))
+            self.assertEqual(r_legacy_1.status_code, 200)
+            self.assertIn(f"miku_suburls_{vid}_1", redis_store)
+            self.assertEqual(fake_video.get_subtitle_meta.await_count, 2)
+
+            r_legacy_2 = await test_client.get(sign_subtitle_vtt_url(vid, 1, "en-US"))
+            self.assertEqual(r_legacy_2.status_code, 200)
+            self.assertEqual(fake_video.get_subtitle_meta.await_count, 2)
+
+    async def test_subtitle_vtt_refreshes_stale_cached_url_on_403_and_404(self):
+        res._subtitle_neg_cache.clear()
+        vid = "BV1xx411c7mD"
+        redis_store: dict[str, str] = {
+            f"miku_suburls_{vid}_0": (
+                '{"zh-CN":"//aisubtitle.hdslb.com/old_zh.json",'
+                '"en-US":"//aisubtitle.hdslb.com/old_en.json",'
+                '"ja-JP":"//aisubtitle.hdslb.com/old_ja.json",'
+                '"ko-KR":"//aisubtitle.hdslb.com/old_ko.json"}'
+            )
+        }
+
+        async def fake_get(cache_name):
+            return redis_store.get(cache_name)
+
+        async def fake_setex(cache_name, ttl, val):
+            redis_store[cache_name] = val
+            return True
+
+        fake_cred = MagicMock()
+        fake_cred.sessdata = "s123"
+        refreshed_subs = [
+            {"lan": "zh-CN", "lan_doc": "Chinese", "subtitle_url": "//aisubtitle.hdslb.com/new_zh.json"},
+            {"lan": "en-US", "lan_doc": "English", "subtitle_url": "//aisubtitle.hdslb.com/new_en.json"},
+            {"lan": "ja-JP", "lan_doc": "Japanese", "subtitle_url": "//aisubtitle.hdslb.com/old_ja.json"},
+        ]
+        fake_video = MagicMock()
+        fake_video.get_subtitle_meta = AsyncMock(return_value=refreshed_subs)
+
+        responses_by_url = {
+            "https://aisubtitle.hdslb.com/old_zh.json": (403, {"content-type": "application/json"}, b'{"code":-403}'),
+            "https://aisubtitle.hdslb.com/new_zh.json": (
+                200,
+                {"content-type": "application/json"},
+                b'{"body":[{"from":0,"to":1,"content":"fresh zh"}]}',
+            ),
+            "https://aisubtitle.hdslb.com/old_en.json": (404, {"content-type": "application/json"}, b'{"code":-404}'),
+            "https://aisubtitle.hdslb.com/new_en.json": (
+                200,
+                {"content-type": "application/json"},
+                b'{"body":[{"from":0,"to":1,"content":"fresh en"}]}',
+            ),
+            "https://aisubtitle.hdslb.com/old_ja.json": (
+                403,
+                {"content-type": "text/html; charset=utf-8"},
+                b"<html><body>waf</body></html>",
+            ),
+            "https://aisubtitle.hdslb.com/old_ko.json": (404, {"content-type": "application/json"}, b'{"code":-404}'),
+        }
+
+        async def fake_http_get(url, **kwargs):
+            status_code, headers, content = responses_by_url[url]
+            resp = MagicMock()
+            resp.status_code = status_code
+            resp.headers = headers
+            resp.content = content
+            return resp
+
+        fake_client = MagicMock()
+        fake_client.get = AsyncMock(side_effect=fake_http_get)
+        test_client = app.test_client()
+
+        with (
+            patch.object(res.shared, "appcred", fake_cred),
+            patch.object(res.appredis, "get", AsyncMock(side_effect=fake_get)),
+            patch.object(res.appredis, "setex", AsyncMock(side_effect=fake_setex)),
+            patch.object(res, "make_video", return_value=fake_video),
+            patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
+            patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
+        ):
+            r_ja = await test_client.get(sign_subtitle_vtt_url(vid, 0, "ja-JP"))
+            self.assertEqual(r_ja.status_code, 502)
+            self.assertIsNone(res._subtitle_neg_cache.get(f"{vid}:0:ja-JP"))
+            self.assertEqual(fake_video.get_subtitle_meta.await_count, 0)
+
+            r_zh = await test_client.get(sign_subtitle_vtt_url(vid, 0, "zh-CN"))
+            self.assertEqual(r_zh.status_code, 200)
+            self.assertIn("fresh zh", (await r_zh.get_data()).decode())
+            self.assertEqual(fake_video.get_subtitle_meta.await_count, 1)
+
+            redis_store[f"miku_suburls_{vid}_0"] = (
+                '{"en-US":"//aisubtitle.hdslb.com/old_en.json","ko-KR":"//aisubtitle.hdslb.com/old_ko.json"}'
+            )
+            r_en = await test_client.get(sign_subtitle_vtt_url(vid, 0, "en-US"))
+            self.assertEqual(r_en.status_code, 200)
+            self.assertIn("fresh en", (await r_en.get_data()).decode())
+            self.assertEqual(fake_video.get_subtitle_meta.await_count, 2)
+
+            redis_store[f"miku_suburls_{vid}_0"] = '{"ko-KR":"//aisubtitle.hdslb.com/old_ko.json"}'
+            r_ko = await test_client.get(sign_subtitle_vtt_url(vid, 0, "ko-KR"))
+            self.assertEqual(r_ko.status_code, 404)
+            self.assertEqual(res._subtitle_neg_cache.get(f"{vid}:0:ko-KR"), 404)
+            self.assertEqual(fake_video.get_subtitle_meta.await_count, 3)
+
+    async def test_subtitle_gaia_352_does_not_cache_urls_or_neg_cache(self):
+        from types import SimpleNamespace
+
+        from miku.api import video as video_api
+
+        res._subtitle_neg_cache.clear()
+        vid = "BV1xx411c7mD"
+        fake_cred = SimpleNamespace(sessdata="fake-sessdata")
+        test_client = app.test_client()
+        setex_mock = AsyncMock()
+
+        async def gaia_playurl(self, api, params, label):
+            return {"v_voucher": "voucher_456"}
+
+        with (
+            patch.object(res.shared, "appcred", fake_cred),
+            patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "setex", setex_mock),
+            patch.object(video_api.Video, "_get_cid_by_index", AsyncMock(return_value=12345)),
+            patch.object(video_api.Video, "_request_playurl", gaia_playurl),
+        ):
+            r_list = await test_client.get(sign_subtitle_list_url(vid, 2))
+            self.assertEqual(r_list.status_code, 200)
+            self.assertEqual(await r_list.get_json(), [])
+
+            r_vtt = await test_client.get(sign_subtitle_vtt_url(vid, 2, "zh-CN"))
+            self.assertEqual(r_vtt.status_code, 502)
+
+        setex_mock.assert_not_awaited()
+        self.assertIsNone(res._subtitle_neg_cache.get(f"{vid}:2:zh-CN"))
+
 
 if __name__ == "__main__":
     unittest.main()
