@@ -12,10 +12,12 @@ from typing import Any
 
 from quart import current_app, render_template, request
 
-from miku.core.config import compute_commit_url, downloads_allowed, load_privacy_paragraphs
+from miku.core.config import compute_commit_url, downloads_allowed, is_privacy_enabled_async
 
 _THEME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 _HEX_ACCENT_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+_DEFAULT_THEMES_DIR = str(Path(__file__).resolve().parent.parent.parent.parent / "templates" / "themes")
+_INSTALLED_THEMES_CACHE: dict[str, frozenset[str]] = {}
 
 PRESET_ACCENT_MAP = {
     "sakura": "#a85383",
@@ -26,6 +28,31 @@ PRESET_ACCENT_MAP = {
     "lavender": "#795290",
     "ocean": "#2563eb",
 }
+
+
+def clear_theme_cache() -> None:
+    _INSTALLED_THEMES_CACHE.clear()
+
+
+def _get_installed_themes(themes_dir: str) -> frozenset[str]:
+    cached = _INSTALLED_THEMES_CACHE.get(themes_dir)
+    if cached is not None:
+        return cached
+    themes: set[str] = set()
+    try:
+        with os.scandir(themes_dir) as entries:
+            for entry in entries:
+                if _THEME_RE.match(entry.name) and entry.is_dir():
+                    themes.add(entry.name)
+    except OSError:
+        pass
+    frozen = frozenset(themes)
+    _INSTALLED_THEMES_CACHE[themes_dir] = frozen
+    return frozen
+
+
+def _template_renders_footer(fp: str) -> bool:
+    return not fp.lstrip("/").startswith("components/")
 
 
 def detect_theme(
@@ -50,14 +77,13 @@ def detect_theme(
         return "modern"
 
     if root_path is not None:
-        theme_path = os.path.join(root_path, "../templates/themes", raw_theme)
+        themes_dir = os.path.normpath(os.path.join(root_path, "../templates/themes"))
     elif current_app and current_app.template_folder:
-        theme_path = os.path.join(current_app.template_folder, "themes", raw_theme)
+        themes_dir = os.path.normpath(os.path.join(current_app.template_folder, "themes"))
     else:
-        repo_root = Path(__file__).resolve().parent.parent.parent.parent
-        theme_path = str(repo_root / "templates" / "themes" / raw_theme)
+        themes_dir = _DEFAULT_THEMES_DIR
 
-    if not os.path.isdir(theme_path):
+    if raw_theme not in _get_installed_themes(themes_dir):
         return "modern"
     return raw_theme
 
@@ -117,10 +143,17 @@ async def render_template_with_theme(fp: str, **kwargs: Any) -> str:
         site_default_accent = "#a85383"
     render_fn = getattr(shared, "render_template", render_template)
 
+    if "privacy_enabled" in kwargs:
+        privacy_enabled = bool(kwargs["privacy_enabled"])
+    elif _template_renders_footer(fp):
+        privacy_enabled = await is_privacy_enabled_async(shared.appconf)
+    else:
+        privacy_enabled = False
+
     site_ctx = {
         **shared.appconf.get("site", {}),
         "site_allow_download": downloads_allowed(shared.appconf),
-        "privacy_enabled": bool(load_privacy_paragraphs(shared.appconf)),
+        "privacy_enabled": privacy_enabled,
         **kwargs,
     }
     return await render_fn(
