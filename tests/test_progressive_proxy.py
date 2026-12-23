@@ -48,10 +48,10 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
                 ),
             )
 
-        async def fake_redis_get(key):
-            if key == "mikuinv_BV1xx411c7xx_0_80":
-                return video_url.encode()
-            return None
+        redis_map = {"mikuinv_BV1xx411c7xx_0_80": video_url.encode()}
+
+        async def fake_redis_get(cache_key):
+            return redis_map.get(cache_key)
 
         with (
             patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai,
@@ -104,10 +104,10 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
             next_responses=[(rh2, [b"56789"])],
         )
 
-        async def fake_redis_get(key):
-            if key == "mikuinv_BV1xx411c7xx_0_80":
-                return video_url.encode()
-            return None
+        redis_map = {"mikuinv_BV1xx411c7xx_0_80": video_url.encode()}
+
+        async def fake_redis_get(cache_key):
+            return redis_map.get(cache_key)
 
         with (
             patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai,
@@ -153,10 +153,10 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
             {"content-type": "video/mp4", "content-length": "10", "content-range": "bytes 0-9/100"},
         )
 
-        async def fake_redis_get(key):
-            if key == "mikuinv_BV1xx411c7xx_0_80":
-                return video_url.encode()
-            return None
+        redis_map = {"mikuinv_BV1xx411c7xx_0_80": video_url.encode()}
+
+        async def fake_redis_get(cache_key):
+            return redis_map.get(cache_key)
 
         cases = [
             ("cancelled", [b"12345", asyncio.CancelledError()]),
@@ -205,10 +205,10 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
             {"content-type": "video/mp4", "content-length": "4", "content-range": "bytes 0-3/10"},
         )
 
-        async def fake_redis_get(key):
-            if key == "mikuinv_BV1xx411c7xx_0_80":
-                return video_url.encode()
-            return None
+        redis_map = {"mikuinv_BV1xx411c7xx_0_80": video_url.encode()}
+
+        async def fake_redis_get(cache_key):
+            return redis_map.get(cache_key)
 
         for label, stale_behavior in [
             ("raises", ConnectionResetError("stale EOF")),
@@ -343,10 +343,10 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         )
         playlist_conn = FakeCdnConnection(url=playlist_url, connected=True, chunks=[playlist_bytes])
 
-        async def fake_redis_get(key):
-            if key == "miku_live_hls_525756_10000":
-                return playlist_url.encode()
-            return None
+        redis_map = {"miku_live_hls_525756_10000": playlist_url.encode()}
+
+        async def fake_redis_get(cache_key):
+            return redis_map.get(cache_key)
 
         with (
             patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai,
@@ -376,10 +376,10 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         warm_hls._next_response = stream_rh
         await proxy.hls_keepalive_pool.give(stream_url, None, warm_hls)
 
-        async def fake_stream_redis_get(key):
-            if key == "miku_live_hls_525756_10000":
-                return stream_url.encode()
-            return None
+        stream_redis_map = {"miku_live_hls_525756_10000": stream_url.encode()}
+
+        async def fake_stream_redis_get(cache_key):
+            return stream_redis_map.get(cache_key)
 
         with (
             patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai2,
