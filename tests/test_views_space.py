@@ -694,15 +694,415 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
             ],
             "has_more": False,
         }
-        cache_mock = AsyncMock()
-        with patch.object(views_space, "cache_set", cache_mock):
-            await views_space._enrich_author_articles_with_opus(MagicMock(), uarts, 1, opus_feed, 300)
+        cache_mset_mock = AsyncMock()
+        cache_set_mock = AsyncMock()
+        with (
+            patch.object(views_space, "cache_mset", cache_mset_mock),
+            patch.object(views_space, "cache_set", cache_set_mock),
+        ):
+            await views_space._enrich_author_articles_with_opus(uarts, opus_feed, 300)
 
         self.assertNotIn("opus_id", uarts["articles"][0])
         self.assertNotIn("opus_id", uarts["articles"][1])
         self.assertNotIn("opus_id", uarts["articles"][2])
         self.assertEqual(uarts["articles"][3].get("opus_id"), "9004")
-        cache_mock.assert_awaited_once_with("cv:opus:104", {"opus_id": "9004"}, 300)
+        cache_set_mock.assert_not_awaited()
+        cache_mset_mock.assert_awaited_once_with({"cv:opus:104": {"opus_id": "9004"}}, 300)
+
+    async def test_enrich_author_articles_batches_20_articles_in_single_cache_mset(self):
+        uarts = {"articles": [{"id": 1000 + i, "title": f"Article {i}"} for i in range(20)]}
+        opus_items = [{"opus_id": str(50000 + i), "content": f"Article {i}"} for i in range(20)]
+        cache_mset_mock = AsyncMock()
+        cache_set_mock = AsyncMock()
+        with (
+            patch.object(views_space, "cache_mset", cache_mset_mock),
+            patch.object(views_space, "cache_set", cache_set_mock),
+        ):
+            await views_space._enrich_author_articles_with_opus(uarts, opus_items, 1800)
+
+        cache_set_mock.assert_not_awaited()
+        cache_mset_mock.assert_awaited_once()
+        written_entries, written_ttl = cache_mset_mock.await_args.args
+        self.assertEqual(written_ttl, 1800)
+        self.assertEqual(len(written_entries), 20)
+        self.assertEqual(written_entries["cv:opus:1000"], {"opus_id": "50000"})
+        self.assertEqual(written_entries["cv:opus:1019"], {"opus_id": "50019"})
+
+    async def test_author_view_sequential_pages_resumes_opus_cursor_and_strips_raw_fields(self):
+        import json
+
+        import miku.state as miku_state
+        import miku.ui.filters as filters  # noqa: F401
+        from miku.services.cache import versioned_key
+
+        store: dict[str, str] = {}
+        pipeline_executions = 0
+
+        class FakePipeline:
+            def __init__(self) -> None:
+                self.ops: list[tuple[str, str]] = []
+
+            def set(self, cache_name: str, value: str, ex: int | None = None):
+                self.ops.append((cache_name, value))
+                return self
+
+            async def execute(self):
+                nonlocal pipeline_executions
+                pipeline_executions += 1
+                for cache_name, value in self.ops:
+                    store[cache_name] = value
+                return [True] * len(self.ops)
+
+        class FakeRedis:
+            async def get(self, cache_name: str):
+                return store.get(cache_name)
+
+            async def set(self, cache_name: str, value: str, ex: int | None = None):
+                store[cache_name] = value
+
+            def pipeline(self, *, transaction: bool = True):
+                return FakePipeline()
+
+        uinfo = {"mid": 519487206, "name": "Tester", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
+        opus_pages = {
+            "": {
+                "items": [{"opus_id": "90001", "content": "Page 1 Art", "extra_blob": "drop-me"}],
+                "offset": "off1",
+                "has_more": True,
+            },
+            "off1": {
+                "items": [{"opus_id": "90002", "content": "Page 2 Art", "cover": {"url": "x"}}],
+                "offset": "off2",
+                "has_more": True,
+            },
+            "off2": {
+                "items": [{"opus_id": "90003", "content": "Page 3 Art"}],
+                "offset": "off3",
+                "has_more": True,
+            },
+            "off3": {
+                "items": [{"opus_id": "90004", "content": "Page 4 Art"}],
+                "offset": "off4",
+                "has_more": True,
+            },
+            "off4": {
+                "items": [{"opus_id": "90005", "content": "Page 5 Art"}],
+                "offset": "off5",
+                "has_more": True,
+            },
+        }
+        seen_offsets: list[str] = []
+
+        async def fake_get_opus(self, offset="", feed_type="article"):
+            seen_offsets.append(offset)
+            return opus_pages[offset]
+
+        async def fake_get_articles(self, pn=1, ps=20):
+            return {
+                "articles": [
+                    {
+                        "id": 7000 + pn,
+                        "title": f"Page {pn} Art",
+                        "image_urls": [],
+                        "publish_time": 1600000000,
+                        "stats": {"view": 10},
+                        "author": {"mid": 519487206, "name": "Tester"},
+                    }
+                ],
+                "count": 120,
+                "pn": pn,
+                "ps": ps,
+            }
+
+        with (
+            patch.object(miku_state, "appredis", FakeRedis()),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user.User, "get_articles", fake_get_articles),
+            patch.object(user.User, "get_opus_articles", fake_get_opus),
+            patch.object(views_space, "cache_minutes", return_value=30),
+        ):
+            for pn in range(1, 6):
+                async with app.test_request_context(f"/author/519487206?i={pn}"):
+                    resp = await views_space.author_view("519487206")
+                self.assertEqual(resp.status_code, 200)
+                body = (await resp.get_data()).decode("utf-8")
+                self.assertIn(f"/opus/9000{pn}", body)
+
+            async with app.test_request_context("/author/519487206?i=6"):
+                resp6 = await views_space.author_view("519487206")
+            self.assertEqual(resp6.status_code, 200)
+
+        self.assertEqual(seen_offsets, ["", "off1", "off2", "off3", "off4"])
+        self.assertEqual(pipeline_executions, 5)
+        opus_cursor_raw = store.get(versioned_key("author:opus:v1:519487206"))
+        self.assertIsNotNone(opus_cursor_raw)
+        assert opus_cursor_raw is not None
+        opus_cursor = json.loads(opus_cursor_raw)
+        self.assertEqual(opus_cursor["pages_fetched"], 5)
+        self.assertEqual(opus_cursor["offset"], "off5")
+        self.assertTrue(opus_cursor["has_more"])
+        self.assertEqual(
+            opus_cursor["items"],
+            [{"opus_id": f"9000{i}", "content": f"Page {i} Art"} for i in range(1, 6)],
+        )
+
+    async def test_author_view_deep_to_shallow_reuses_opus_cache_without_upstream_calls(self):
+        import miku.state as miku_state
+        import miku.ui.filters as filters  # noqa: F401
+
+        store: dict[str, str] = {}
+
+        class FakePipeline:
+            def __init__(self) -> None:
+                self.ops: list[tuple[str, str]] = []
+
+            def set(self, cache_name: str, value: str, ex: int | None = None):
+                self.ops.append((cache_name, value))
+                return self
+
+            async def execute(self):
+                for cache_name, value in self.ops:
+                    store[cache_name] = value
+                return [True] * len(self.ops)
+
+        class FakeRedis:
+            async def get(self, cache_name: str):
+                return store.get(cache_name)
+
+            async def set(self, cache_name: str, value: str, ex: int | None = None):
+                store[cache_name] = value
+
+            def pipeline(self, *, transaction: bool = True):
+                return FakePipeline()
+
+        uinfo = {"mid": 519487206, "name": "Tester", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
+        opus_pages = {
+            "": {"items": [{"opus_id": "81001", "content": "Deep 1"}], "offset": "d1", "has_more": True},
+            "d1": {"items": [{"opus_id": "81002", "content": "Deep 2"}], "offset": "d2", "has_more": True},
+            "d2": {"items": [{"opus_id": "81003", "content": "Deep 3"}], "offset": "d3", "has_more": True},
+            "d3": {"items": [{"opus_id": "81004", "content": "Deep 4"}], "offset": "d4", "has_more": True},
+        }
+        opus_calls = 0
+
+        async def fake_get_opus(self, offset="", feed_type="article"):
+            nonlocal opus_calls
+            opus_calls += 1
+            return opus_pages[offset]
+
+        async def fake_get_articles(self, pn=1, ps=20):
+            return {
+                "articles": [
+                    {
+                        "id": 8000 + pn,
+                        "title": f"Deep {pn}",
+                        "image_urls": [],
+                        "publish_time": 1600000000,
+                        "stats": {"view": 10},
+                        "author": {"mid": 519487206, "name": "Tester"},
+                    }
+                ],
+                "count": 80,
+                "pn": pn,
+                "ps": ps,
+            }
+
+        with (
+            patch.object(miku_state, "appredis", FakeRedis()),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user.User, "get_articles", fake_get_articles),
+            patch.object(user.User, "get_opus_articles", fake_get_opus),
+            patch.object(views_space, "cache_minutes", return_value=30),
+        ):
+            async with app.test_request_context("/author/519487206?i=4"):
+                resp4 = await views_space.author_view("519487206")
+            self.assertEqual(resp4.status_code, 200)
+            self.assertIn("/opus/81004", (await resp4.get_data()).decode("utf-8"))
+            self.assertEqual(opus_calls, 4)
+
+            async with app.test_request_context("/author/519487206?i=2"):
+                resp2 = await views_space.author_view("519487206")
+            self.assertEqual(resp2.status_code, 200)
+            self.assertIn("/opus/81002", (await resp2.get_data()).decode("utf-8"))
+            self.assertEqual(opus_calls, 4)
+
+    async def test_author_view_concurrent_pages_coalesce_opus_walk_and_exclude_cross_page_ambiguity(self):
+        import asyncio
+
+        import miku.state as miku_state
+        import miku.ui.filters as filters  # noqa: F401
+        from miku.services.cache import versioned_key
+
+        store: dict[str, str] = {}
+
+        class FakePipeline:
+            def __init__(self) -> None:
+                self.ops: list[tuple[str, str]] = []
+
+            def set(self, cache_name: str, value: str, ex: int | None = None):
+                self.ops.append((cache_name, value))
+                return self
+
+            async def execute(self):
+                for cache_name, value in self.ops:
+                    store[cache_name] = value
+                return [True] * len(self.ops)
+
+        class FakeRedis:
+            async def get(self, cache_name: str):
+                return store.get(cache_name)
+
+            async def set(self, cache_name: str, value: str, ex: int | None = None):
+                store[cache_name] = value
+
+            def pipeline(self, *, transaction: bool = True):
+                return FakePipeline()
+
+        uinfo = {"mid": 519487206, "name": "Tester", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
+        first_started = asyncio.Event()
+        release_first = asyncio.Event()
+        seen_offsets: list[str] = []
+
+        opus_pages = {
+            "": {
+                "items": [{"opus_id": "71001", "content": "Shared Title"}],
+                "offset": "c1",
+                "has_more": True,
+            },
+            "c1": {
+                "items": [
+                    {"opus_id": "71002", "content": "Shared Title"},
+                    {"opus_id": "71003", "content": "Page 2 Unique"},
+                ],
+                "offset": "c2",
+                "has_more": True,
+            },
+            "c2": {
+                "items": [{"opus_id": "71004", "content": "Page 3 Unique"}],
+                "offset": "c3",
+                "has_more": False,
+            },
+        }
+
+        async def fake_get_opus(self, offset="", feed_type="article"):
+            seen_offsets.append(offset)
+            if offset == "":
+                first_started.set()
+                await release_first.wait()
+            return opus_pages[offset]
+
+        async def fake_get_articles(self, pn=1, ps=20):
+            if pn == 2:
+                arts = [
+                    {
+                        "id": 9201,
+                        "title": "Shared Title",
+                        "image_urls": [],
+                        "publish_time": 1600000000,
+                        "stats": {"view": 10},
+                        "author": {"mid": 519487206, "name": "Tester"},
+                    },
+                    {
+                        "id": 9202,
+                        "title": "Page 2 Unique",
+                        "image_urls": [],
+                        "publish_time": 1600000000,
+                        "stats": {"view": 10},
+                        "author": {"mid": 519487206, "name": "Tester"},
+                    },
+                ]
+            else:
+                arts = [
+                    {
+                        "id": 9301,
+                        "title": "Page 3 Unique",
+                        "image_urls": [],
+                        "publish_time": 1600000000,
+                        "stats": {"view": 10},
+                        "author": {"mid": 519487206, "name": "Tester"},
+                    }
+                ]
+            return {"articles": arts, "count": 60, "pn": pn, "ps": ps}
+
+        with (
+            patch.object(miku_state, "appredis", FakeRedis()),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user.User, "get_articles", fake_get_articles),
+            patch.object(user.User, "get_opus_articles", fake_get_opus),
+            patch.object(views_space, "cache_minutes", return_value=30),
+        ):
+
+            async def req_page(pn: int):
+                async with app.test_request_context(f"/author/519487206?i={pn}"):
+                    return await views_space.author_view("519487206")
+
+            t2 = asyncio.create_task(req_page(2))
+            await first_started.wait()
+            t3 = asyncio.create_task(req_page(3))
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            release_first.set()
+            resp2, resp3 = await asyncio.gather(t2, t3)
+
+        self.assertEqual(seen_offsets, ["", "c1", "c2"])
+        body2 = (await resp2.get_data()).decode("utf-8")
+        body3 = (await resp3.get_data()).decode("utf-8")
+        self.assertIn("/read/cv9201", body2)
+        self.assertNotIn("/opus/71001", body2)
+        self.assertNotIn("/opus/71002", body2)
+        self.assertIn("/opus/71003", body2)
+        self.assertIn("/opus/71004", body3)
+        self.assertNotIn(versioned_key("cv:opus:9201"), store)
+        self.assertIn(versioned_key("cv:opus:9202"), store)
+        self.assertIn(versioned_key("cv:opus:9301"), store)
+
+    async def test_author_view_redis_failure_falls_back_to_live_200(self):
+        import miku.state as miku_state
+        import miku.ui.filters as filters  # noqa: F401
+
+        class FailingRedis:
+            async def get(self, cache_name: str):
+                raise TimeoutError("redis pool timeout")
+
+            async def set(self, cache_name: str, value: str, ex: int | None = None):
+                raise TimeoutError("redis pool timeout")
+
+            def pipeline(self, *, transaction: bool = True):
+                raise TimeoutError("redis pool timeout")
+
+        uinfo = {"mid": 519487206, "name": "Tester", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
+        uarts = {
+            "articles": [
+                {
+                    "id": 7376731,
+                    "title": "Resilient Article",
+                    "image_urls": [],
+                    "publish_time": 1600000000,
+                    "stats": {"view": 100},
+                    "author": {"mid": 519487206, "name": "Tester"},
+                }
+            ],
+            "count": 1,
+            "pn": 1,
+            "ps": 20,
+        }
+        opus_feed = {
+            "items": [{"opus_id": "428546721494533554", "content": "Resilient Article"}],
+            "offset": "",
+            "has_more": False,
+        }
+        with (
+            patch.object(miku_state, "appredis", FailingRedis()),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user.User, "get_articles", AsyncMock(return_value=uarts)),
+            patch.object(user.User, "get_opus_articles", AsyncMock(return_value=opus_feed)),
+            patch.object(views_space, "cache_minutes", return_value=30),
+        ):
+            async with app.test_request_context("/author/519487206"):
+                resp = await views_space.author_view("519487206")
+
+        self.assertEqual(resp.status_code, 200)
+        body = (await resp.get_data()).decode("utf-8")
+        self.assertIn("/opus/428546721494533554", body)
 
     async def test_resolve_cv_opus_id_skips_ambiguous_title_fallback(self):
         mock_resp = AsyncMock()

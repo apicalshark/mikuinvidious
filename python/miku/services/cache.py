@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pydantic_core
@@ -138,5 +138,39 @@ async def cache_set(redis_client, key: str, payload: dict[str, Any], ttl_seconds
             raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),
             ex=ttl_seconds + CACHE_STALE_GRACE_SECONDS,
         )
+    except Exception:
+        pass
+
+
+async def cache_mset(
+    redis_client,
+    items: Mapping[str, dict[str, Any]],
+    ttl_seconds: int,
+) -> None:
+    """Store multiple payload dicts in one non-transactional Redis pipeline; failures are silent."""
+    if ttl_seconds <= 0 or not isinstance(items, Mapping) or not items:
+        return
+    try:
+        now = time.time()
+        expiry = ttl_seconds + CACHE_STALE_GRACE_SECONDS
+        encoded: list[tuple[str, str]] = []
+        for entry_key, payload in items.items():
+            if not isinstance(payload, dict):
+                continue
+            stamped = dict(payload)
+            stamped["fetched_at"] = now
+            raw = pydantic_core.to_json(stamped, inf_nan_mode="null")
+            encoded.append(
+                (
+                    versioned_key(entry_key),
+                    raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),
+                )
+            )
+        if not encoded:
+            return
+        pipe = redis_client.pipeline(transaction=False)
+        for vkey, value in encoded:
+            pipe.set(vkey, value, ex=expiry)
+        await pipe.execute()
     except Exception:
         pass
