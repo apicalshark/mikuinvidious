@@ -348,9 +348,24 @@
                                 {{ _("Pause") }}
                             </button>
                             <span id="live-chat-indicator"
-                                  class="w-2 h-2 rounded-full bg-red-500 animate-ping motion-reduce:animate-none"
+                                  class="w-2 h-2 rounded-full shrink-0 bg-on-surface-variant/50 motion-reduce:animate-none"
                                   aria-hidden="true"></span>
                         </div>
+                    </div>
+                    <div id="live-chat-status"
+                         role="status"
+                         class="hidden shrink-0 bg-surface-container-high border-b border-outline-variant px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface">
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                            <i class="icon ion-ios-warning text-amber-700 dark:text-amber-400 shrink-0 text-sm"
+                               aria-hidden="true"></i>
+                            <span id="live-chat-status-text"
+                                  class="min-w-0 flex-1 leading-snug break-words text-on-surface"></span>
+                        </div>
+                        <button type="button"
+                                id="live-chat-reconnect"
+                                class="px-3 py-1 rounded-full bg-primary/15 hover:bg-primary/25 border border-primary/40 text-on-surface dark:text-primary font-medium text-xs shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                            {{ _("Reconnect") }}
+                        </button>
                     </div>
                     <!-- Messages Area: break-words break-all added -->
                     <div id="live-chat-container"
@@ -362,7 +377,8 @@
                          data-vid="{{ vid }}"
                          class="grow overflow-y-auto p-2 text-[13px] leading-relaxed custom-scrollbar bg-black/5 wrap-break-word break-all focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
                         <!-- Messages append here -->
-                        <p class="text-on-surface-variant text-center py-4 italic">{{ _("Connecting to chat...") }}</p>
+                        <p id="live-chat-placeholder"
+                           class="text-on-surface-variant text-center py-4 italic">{{ _("Connecting to chat...") }}</p>
                     </div>
                 </div>
                 <script defer
