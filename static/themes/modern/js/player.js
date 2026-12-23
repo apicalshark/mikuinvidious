@@ -1810,18 +1810,6 @@ class VodBufferController {
     }
   }
 
-  getBufferAhead() {
-    const time = this.video.currentTime;
-    for (let i = 0; i < this.video.buffered.length; i++) {
-      const start = this.video.buffered.start(i);
-      const end = this.video.buffered.end(i);
-      if (time >= start && time <= end) {
-        return end - time;
-      }
-    }
-    return 0;
-  }
-
   checkBuffer() {
     if (this.video.readyState < 2) {
       this.stuckDuration = 0;
@@ -1836,13 +1824,7 @@ class VodBufferController {
 
     const currentTime = this.video.currentTime;
 
-    // 1. Show loading spinner if buffer is low
-    // Removed: dispatching "waiting" event was causing danmaku to pause while video continues
-    // if (bufferAhead < this.minBuffer) {
-    //   this.video.dispatchEvent(new Event("waiting"));
-    // }
-
-    // 2. Detect if playhead is stuck (not advancing)
+    // Detect if playhead is stuck (not advancing)
     if (Math.abs(currentTime - this.lastTime) < 0.01) {
       this.stuckDuration += this.CHECK_INTERVAL_MS;
 
