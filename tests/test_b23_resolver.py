@@ -335,3 +335,149 @@ class TestResolveB23Target(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["id"], "BV1xx411c7xx")
         self.assertEqual(res["local_path"], "/video/BV1xx411c7xx")
         self.assertEqual(mock_client.get.await_count, 2)
+
+
+class TestB23CachingAndSingleflight(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from miku.media.b23_resolver import clear_b23_caches
+
+        clear_b23_caches()
+
+    def tearDown(self):
+        from miku.media.b23_resolver import clear_b23_caches
+
+        clear_b23_caches()
+
+    async def test_redis_cache_hit_skips_upstream_and_preserves_caller_original(self):
+        from unittest.mock import patch
+
+        import miku.state as shared
+
+        cached = {
+            "status": "ok",
+            "target_url": "https://www.bilibili.com/video/BV1xx411c7xx",
+            "clean_url": "https://www.bilibili.com/video/BV1xx411c7xx",
+            "type": "video",
+            "id": "BV1xx411c7xx",
+            "local_path": "/video/BV1xx411c7xx",
+            "error": None,
+            "error_code": None,
+            "upstream_status": None,
+        }
+        cache_get = AsyncMock(return_value=cached)
+        with (
+            patch.object(shared, "cache_get", cache_get),
+            patch("httpx.AsyncClient", side_effect=AssertionError("must not call upstream")),
+        ):
+            res = await resolve_b23_target("【Share】https://b23.tv/cached123")
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["original"], "【Share】https://b23.tv/cached123")
+        self.assertEqual(res["local_path"], "/video/BV1xx411c7xx")
+        cache_get.assert_awaited_once()
+        self.assertEqual(cache_get.await_args.args[0], "b23:resolve:v1:cached123")
+
+    async def test_concurrent_misses_coalesce_via_singleflight_with_single_upstream_call(self):
+        import asyncio
+        from unittest.mock import patch
+
+        import miku.state as shared
+
+        gate = asyncio.Event()
+        store: dict = {}
+
+        async def slow_get(url, **kwargs):
+            await gate.wait()
+            resp = MagicMock()
+            resp.status_code = 302
+            resp.headers = {"Location": "https://www.bilibili.com/video/BV1xx411c7xx?spm_id_from=333"}
+            return resp
+
+        fake_client = MagicMock()
+        fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+        fake_client.__aexit__ = AsyncMock(return_value=None)
+        fake_client.get = AsyncMock(side_effect=slow_get)
+
+        async def fake_cache_get(cache_name, ttl):
+            return store.get(cache_name)
+
+        async def fake_cache_set(cache_name, data, ttl):
+            store[cache_name] = data
+
+        with (
+            patch.object(shared, "cache_get", side_effect=fake_cache_get) as cg,
+            patch.object(shared, "cache_set", side_effect=fake_cache_set) as cs,
+            patch("httpx.AsyncClient", return_value=fake_client),
+        ):
+            t1 = asyncio.create_task(resolve_b23_target("caller1 https://b23.tv/sf1234"))
+            t2 = asyncio.create_task(resolve_b23_target("caller2 https://b23.tv/sf1234"))
+            t3 = asyncio.create_task(resolve_b23_target("caller3 https://b23.tv/sf1234"))
+            await asyncio.sleep(0.05)
+            gate.set()
+            r1, r2, r3 = await asyncio.gather(t1, t2, t3)
+
+        self.assertEqual(fake_client.get.await_count, 1)
+        self.assertEqual(cg.await_count, 3)
+        cs.assert_awaited_once()
+        self.assertIn("b23:resolve:v1:sf1234", store)
+        self.assertEqual(store["b23:resolve:v1:sf1234"]["original"], "")
+        self.assertEqual(r1["original"], "caller1 https://b23.tv/sf1234")
+        self.assertEqual(r2["original"], "caller2 https://b23.tv/sf1234")
+        self.assertEqual(r3["original"], "caller3 https://b23.tv/sf1234")
+        self.assertEqual(r1["local_path"], "/video/BV1xx411c7xx")
+
+    async def test_negative_cache_caches_not_found_and_not_transient_errors(self):
+        from unittest.mock import patch
+
+        import miku.state as shared
+
+        resp_404 = MagicMock(status_code=404, headers={})
+        resp_503 = MagicMock(status_code=503, headers={})
+
+        fake_client = MagicMock()
+        fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+        fake_client.__aexit__ = AsyncMock(return_value=None)
+        fake_client.get = AsyncMock(return_value=resp_404)
+
+        cache_set = AsyncMock()
+        with (
+            patch.object(shared, "cache_get", AsyncMock(return_value=None)),
+            patch.object(shared, "cache_set", cache_set),
+            patch("httpx.AsyncClient", return_value=fake_client),
+        ):
+            r1 = await resolve_b23_target("https://b23.tv/gone404")
+            r2 = await resolve_b23_target("https://b23.tv/gone404")
+            self.assertEqual(r1["error_code"], "not_found")
+            self.assertEqual(r2["error_code"], "not_found")
+            self.assertEqual(fake_client.get.await_count, 1)
+            cache_set.assert_not_awaited()
+
+            fake_client.get = AsyncMock(return_value=resp_503)
+            e1 = await resolve_b23_target("https://b23.tv/err503")
+            e2 = await resolve_b23_target("https://b23.tv/err503")
+            self.assertEqual(e1["error_code"], "upstream_error")
+            self.assertEqual(e2["error_code"], "upstream_error")
+            self.assertEqual(fake_client.get.await_count, 2)
+
+    async def test_zero_ttl_disables_redis_caching(self):
+        from unittest.mock import patch
+
+        import miku.state as shared
+
+        resp_302 = MagicMock(status_code=302, headers={"Location": "https://www.bilibili.com/video/BV1xx411c7xx"})
+        fake_client = MagicMock()
+        fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+        fake_client.__aexit__ = AsyncMock(return_value=None)
+        fake_client.get = AsyncMock(return_value=resp_302)
+
+        cache_get = AsyncMock(return_value=None)
+        cache_set = AsyncMock()
+        with (
+            patch.dict(shared.appconf["cache"], {"b23_minutes": 0}),
+            patch.object(shared, "cache_get", cache_get),
+            patch.object(shared, "cache_set", cache_set),
+            patch("httpx.AsyncClient", return_value=fake_client),
+        ):
+            res = await resolve_b23_target("https://b23.tv/nocache1")
+        self.assertEqual(res["status"], "ok")
+        cache_get.assert_not_awaited()
+        cache_set.assert_not_awaited()

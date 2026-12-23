@@ -516,11 +516,13 @@ def _extract_live_candidates(play_data, *, cdn_route: str | None = None) -> tupl
 _live_room_sf: SingleflightGroup[dict] = SingleflightGroup(cancel_on_empty=False)
 
 
-async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: bool | None = None) -> dict:
+async def _build_live_room_data(
+    room_id: int, cache_key: str, *, prefer_hls: bool | None = None, check_cache: bool = True
+) -> dict:
     """Fetch and assemble live room metadata and stream URLs (singleflight)."""
     use_hls = bool(appconf["live"]["prefer_hls"]) if prefer_hls is None else bool(prefer_hls)
     cdn_route = _get_live_cdn_route()
-    if LIVE_ROOM_CACHE_TTL > 0:
+    if check_cache and LIVE_ROOM_CACHE_TTL > 0:
         cached = await cache_get(cache_key, LIVE_ROOM_CACHE_TTL)
         if (
             isinstance(cached, dict)
@@ -755,7 +757,7 @@ async def live_room_view(room_id):
         inflight_key = (room_id, prefer_hls)
         room_data = await _live_room_sf.do(
             inflight_key,
-            lambda: _build_live_room_data(room_id, cache_key, prefer_hls=prefer_hls),
+            lambda: _build_live_room_data(room_id, cache_key, prefer_hls=prefer_hls, check_cache=False),
         )
 
         return await render_template_with_theme(

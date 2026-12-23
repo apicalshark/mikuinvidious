@@ -962,6 +962,7 @@ window.helpers = window.helpers || {
     var scrollSentinel = cfg.scrollSentinel || null;
     var loadMoreBtn = cfg.loadMoreBtn || null;
     var renderItem = typeof cfg.renderItem === "function" ? cfg.renderItem : null;
+    var getKey = typeof cfg.getKey === "function" ? cfg.getKey : null;
     var pageSize =
       typeof cfg.pageSize === "number" && cfg.pageSize > 0 ? Math.floor(cfg.pageSize) : 40;
     var rootMargin =
@@ -969,6 +970,8 @@ window.helpers = window.helpers || {
 
     var items = [];
     var renderedCount = 0;
+    var renderedKeys = [];
+    var nodeByKey = new Map();
     var observer = null;
 
     function disconnect() {
@@ -1004,7 +1007,13 @@ window.helpers = window.helpers || {
           ? document.createDocumentFragment()
           : grid;
       for (var i = renderedCount; i < nextEnd; i += 1) {
-        container.appendChild(renderItem(items[i], i));
+        var node = renderItem(items[i], i);
+        if (getKey) {
+          var key = getKey(items[i], i);
+          renderedKeys.push(key);
+          nodeByKey.set(key, node);
+        }
+        container.appendChild(node);
       }
       if (container !== grid) {
         grid.appendChild(container);
@@ -1037,6 +1046,8 @@ window.helpers = window.helpers || {
     function reset(nextItems, initialCount) {
       items = Array.isArray(nextItems) ? nextItems : [];
       renderedCount = 0;
+      renderedKeys = [];
+      nodeByKey.clear();
       disconnect();
       if (grid) {
         grid.innerHTML = "";
@@ -1051,6 +1062,91 @@ window.helpers = window.helpers || {
       return appended;
     }
 
+    function update(nextItems, preserveCount) {
+      if (!getKey || !grid || !renderItem) {
+        return reset(nextItems, preserveCount);
+      }
+      items = Array.isArray(nextItems) ? nextItems : [];
+      if (!items.length) {
+        if (renderedKeys.length > 0 || (grid.children && grid.children.length > 0)) {
+          grid.innerHTML = "";
+        }
+        renderedKeys = [];
+        nodeByKey.clear();
+        renderedCount = 0;
+        disconnect();
+        updateControls();
+        return 0;
+      }
+      var desiredCount = preserveCount && preserveCount > pageSize ? preserveCount : pageSize;
+      var targetCount = Math.min(items.length, desiredCount);
+      var nextKeys = new Array(targetCount);
+      for (var i = 0; i < targetCount; i += 1) {
+        nextKeys[i] = getKey(items[i], i);
+      }
+
+      var unchanged = nextKeys.length === renderedKeys.length;
+      if (unchanged) {
+        for (var j = 0; j < nextKeys.length; j += 1) {
+          if (nextKeys[j] !== renderedKeys[j]) {
+            unchanged = false;
+            break;
+          }
+        }
+      }
+      if (unchanged) {
+        renderedCount = targetCount;
+        updateControls();
+        if (renderedCount < items.length && !observer) {
+          setupObserver();
+        }
+        return renderedCount;
+      }
+
+      var nextKeySet = new Set(nextKeys);
+      nodeByKey.forEach(function (node, key) {
+        if (!nextKeySet.has(key)) {
+          if (node && node.parentNode === grid && typeof grid.removeChild === "function") {
+            grid.removeChild(node);
+          }
+          nodeByKey.delete(key);
+        }
+      });
+
+      var keptNodes = new Set(nodeByKey.values());
+      if (grid.children && typeof grid.removeChild === "function") {
+        for (var c = grid.children.length - 1; c >= 0; c -= 1) {
+          var child = grid.children[c];
+          if (!keptNodes.has(child)) {
+            grid.removeChild(child);
+          }
+        }
+      }
+
+      for (var idx = 0; idx < targetCount; idx += 1) {
+        var itemKey = nextKeys[idx];
+        var itemNode = nodeByKey.get(itemKey);
+        if (!itemNode) {
+          itemNode = renderItem(items[idx], idx);
+          nodeByKey.set(itemKey, itemNode);
+        }
+        var refNode = grid.children ? grid.children[idx] || null : null;
+        if (refNode !== itemNode) {
+          if (typeof grid.insertBefore === "function") {
+            grid.insertBefore(itemNode, refNode);
+          } else {
+            grid.appendChild(itemNode);
+          }
+        }
+      }
+
+      renderedKeys = nextKeys;
+      renderedCount = targetCount;
+      updateControls();
+      setupObserver();
+      return renderedCount;
+    }
+
     if (loadMoreBtn && typeof loadMoreBtn.addEventListener === "function") {
       loadMoreBtn.addEventListener("click", function () {
         appendNextPage();
@@ -1059,6 +1155,7 @@ window.helpers = window.helpers || {
 
     return {
       reset: reset,
+      update: update,
       appendNextPage: appendNextPage,
       disconnect: disconnect,
       updateControls: updateControls,

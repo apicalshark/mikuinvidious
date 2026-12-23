@@ -349,6 +349,7 @@ def get_default_config() -> dict[str, Any]:
             "home_minutes": _int_env("HOME_CACHE_MINUTES", 30),
             "search_minutes": _int_env("SEARCH_CACHE_MINUTES", 5),
             "live_list_minutes": _int_env("LIVE_LIST_CACHE_MINUTES", 2),
+            "b23_minutes": _int_env("B23_CACHE_MINUTES", 1440),
         },
         "privacy": {
             "custom_file": os.environ.get("PRIVACY_CUSTOM_FILE", "").strip(),

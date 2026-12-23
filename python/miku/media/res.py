@@ -234,11 +234,6 @@ async def _danmaku_res_impl(vid, idx=0):
         return _danmaku_json_response(cached_json)
 
     async def _fetch_danmaku() -> bytes | str:
-        if _danmaku_neg_cache.get(sf_key) is not None:
-            return b"[]"
-        cached_inside = await _read_cached_danmaku_json(default_cache_key)
-        if cached_inside is not None:
-            return cached_inside
         try:
             v = make_video(vid, shared.appcred)
             xml = await v.get_danmaku_xml(idx)
@@ -533,11 +528,6 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
         return Response(cached, status=200, content_type="text/vtt; charset=utf-8")
 
     async def _fetch_vtt() -> tuple[int, str | bytes]:
-        if _subtitle_neg_cache.get(neg_key) is not None:
-            return 404, ""
-        cached_inside = await _read_cached_vtt(vtt_key)
-        if cached_inside:
-            return 200, cached_inside
         pending_meta: tuple[list[dict], dict[str, str]] | None = None
         try:
             urls_key = f"miku_suburls_{vid}_{idx_int}"

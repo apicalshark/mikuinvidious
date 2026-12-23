@@ -9,6 +9,9 @@
   const listeners = new Set();
   const UNDO_SNACKBAR_MS = 6000;
   let clearedSnapshot = null;
+  let cachedItems = null;
+  let cachedIds = null;
+  let globalPopoverOpen = false;
 
   function t(msgid, vars) {
     if (window.I18n && typeof window.I18n.t === "function") {
@@ -99,15 +102,33 @@
     return out;
   }
 
-  function load() {
+  function setCache(items) {
+    cachedItems = items;
+    cachedIds = new Set(items.map((item) => item.bvid));
+  }
+
+  function invalidateCache() {
+    cachedItems = null;
+    cachedIds = null;
+  }
+
+  function readCache() {
+    if (cachedItems !== null) return cachedItems;
+    let items = [];
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return dedupeItems(parsed);
-      if (parsed && Array.isArray(parsed.items)) return dedupeItems(parsed.items);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) items = dedupeItems(parsed);
+        else if (parsed && Array.isArray(parsed.items)) items = dedupeItems(parsed.items);
+      }
     } catch {}
-    return [];
+    setCache(items);
+    return cachedItems;
+  }
+
+  function load() {
+    return readCache().slice();
   }
 
   function notify(items) {
@@ -120,6 +141,7 @@
 
   function save(items) {
     const clean = dedupeItems(items);
+    setCache(clean);
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
@@ -132,36 +154,34 @@
     syncButtons(clean);
     renderSidebar(clean);
     notify(clean);
-    return clean;
+    return clean.slice();
   }
 
   function has(bvid) {
     const id = normalizeBvid(bvid);
     if (!id) return false;
-    return load().some(function (item) {
-      return item.bvid === id;
-    });
+    readCache();
+    return cachedIds.has(id);
   }
 
   function add(raw) {
     const item = normalizeItem(raw);
-    if (!item) return { added: false, reason: "invalid", items: load() };
-    const list = load();
-    if (list.some((x) => x.bvid === item.bvid)) {
-      return { added: false, reason: "duplicate", items: list };
+    const list = readCache();
+    if (!item) return { added: false, reason: "invalid", items: list.slice() };
+    if (cachedIds.has(item.bvid)) {
+      return { added: false, reason: "duplicate", items: list.slice() };
     }
     if (list.length >= MAX_ITEMS) {
-      return { added: false, reason: "full", items: list };
+      return { added: false, reason: "full", items: list.slice() };
     }
-    list.push(item);
     clearedSnapshot = null;
-    return { added: true, reason: "ok", items: save(list) };
+    return { added: true, reason: "ok", items: save(list.concat([item])) };
   }
 
   function remove(bvid) {
     const id = normalizeBvid(bvid);
     if (!id) return load();
-    const list = load().filter(function (item) {
+    const list = readCache().filter(function (item) {
       return item.bvid !== id;
     });
     return save(list);
@@ -170,14 +190,15 @@
   function move(bvid, delta) {
     const id = normalizeBvid(bvid);
     if (!id || !Number.isInteger(delta) || delta === 0) return load();
-    const list = load();
+    const list = readCache();
     const idx = list.findIndex((item) => item.bvid === id);
-    if (idx < 0) return list;
+    if (idx < 0) return list.slice();
     const nextIdx = idx + delta;
-    if (nextIdx < 0 || nextIdx >= list.length) return list;
-    const moved = list.splice(idx, 1)[0];
-    list.splice(nextIdx, 0, moved);
-    return save(list);
+    if (nextIdx < 0 || nextIdx >= list.length) return list.slice();
+    const next = list.slice();
+    const moved = next.splice(idx, 1)[0];
+    next.splice(nextIdx, 0, moved);
+    return save(next);
   }
 
   function clear() {
@@ -186,7 +207,7 @@
 
   function peekNext(excludeBvid) {
     const exclude = normalizeBvid(excludeBvid);
-    const list = load();
+    const list = readCache();
     for (let i = 0; i < list.length; i++) {
       if (!exclude || list[i].bvid !== exclude) return list[i];
     }
@@ -392,6 +413,22 @@
     }
   }
 
+  function isGlobalPopoverOpen() {
+    if (globalPopoverOpen) return true;
+    const popover =
+      typeof document !== "undefined" && typeof document.getElementById === "function"
+        ? document.getElementById("global-queue-popover")
+        : null;
+    if (popover && typeof popover.matches === "function") {
+      try {
+        return popover.matches(":popover-open");
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
   function renderSidebar(items) {
     if (typeof document === "undefined") return;
     const list = Array.isArray(items) ? items : load();
@@ -442,7 +479,7 @@
       if (globalPlayBtn.classList) globalPlayBtn.classList.toggle("hidden", !hasItems);
       globalPlayBtn.disabled = !hasItems;
     }
-    if (globalListEl) {
+    if (globalListEl && isGlobalPopoverOpen()) {
       renderQueueList(globalListEl, list, "py-6");
     }
   }
@@ -588,7 +625,9 @@
     const popover = document.getElementById("global-queue-popover");
     if (popover && typeof popover.addEventListener === "function") {
       popover.addEventListener("toggle", function (e) {
-        if (e && e.newState === "open") {
+        const isOpen = Boolean(e && e.newState === "open");
+        globalPopoverOpen = isOpen;
+        if (isOpen) {
           const latest = load();
           renderSidebar(latest);
           if (latest.length > 0) {
@@ -637,6 +676,7 @@
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("storage", function (e) {
       if (!e || e.key === STORAGE_KEY) {
+        invalidateCache();
         const items = load();
         syncButtons(items);
         renderSidebar(items);

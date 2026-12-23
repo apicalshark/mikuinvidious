@@ -135,8 +135,12 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         rh2 = SimpleNamespace(status_code=200, headers={"content-type": "application/vnd.apple.mpegurl"})
 
         client = app.test_client()
+
+        async def fake_mget(keys):
+            return [initial_url if k == "miku_live_hls_12345" else None for k in keys]
+
         with (
-            patch("miku.media.proxy.appredis.get", new=AsyncMock(return_value=initial_url)),
+            patch("miku.media.proxy.appredis.mget", side_effect=fake_mget),
             patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
             patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
             patch("miku.media.proxy._establish_cdn_connection", new=AsyncMock(return_value=(conn1, rh1))),
@@ -167,14 +171,12 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
                 headers={"content-type": "application/vnd.apple.mpegurl"},
             )
 
-        async def fake_redis_get(cache_name):
-            if cache_name == "miku_live_hls_12345":
-                return cdn_url
-            return None
+        async def fake_redis_mget(keys):
+            return [cdn_url if cache_name == "miku_live_hls_12345" else None for cache_name in keys]
 
         client = app.test_client()
         with (
-            patch("miku.media.proxy.appredis.get", side_effect=fake_redis_get),
+            patch("miku.media.proxy.appredis.mget", side_effect=fake_redis_mget),
             patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
             patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
             patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_establish),
@@ -1031,17 +1033,15 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
             return Response("#EXTM3U\n", status=200, content_type="application/vnd.apple.mpegurl")
 
-        async def fake_redis_get(cache_name):
-            if cache_name == "miku_live_hls_525756_10000":
-                return hls_url.encode()
-            return None
+        async def fake_redis_mget(keys):
+            return [hls_url.encode() if cache_name == "miku_live_hls_525756_10000" else None for cache_name in keys]
 
         try:
             with (
                 patch.object(proxy.Network, "get_media_proxy", return_value="socks5h://127.0.0.1:1080"),
                 patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
                 patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
-                patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+                patch.object(proxy.appredis, "mget", side_effect=fake_redis_mget),
                 patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(conn, rh))),
                 patch.object(proxy, "_build_hls_playlist_response", side_effect=fake_build_hls),
             ):

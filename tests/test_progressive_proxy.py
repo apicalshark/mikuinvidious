@@ -345,14 +345,14 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
 
         redis_map = {"miku_live_hls_525756_10000": playlist_url.encode()}
 
-        async def fake_redis_get(cache_key):
-            return redis_map.get(cache_key)
+        async def fake_redis_mget(keys):
+            return [redis_map.get(cache_key) for cache_key in keys]
 
         with (
             patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai,
             patch.object(proxy.Network, "get_media_proxy", return_value=None),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
-            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "mget", side_effect=fake_redis_mget),
             patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(playlist_conn, playlist_rh))),
         ):
             async with app.test_request_context(
@@ -378,14 +378,14 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
 
         stream_redis_map = {"miku_live_hls_525756_10000": stream_url.encode()}
 
-        async def fake_stream_redis_get(cache_key):
-            return stream_redis_map.get(cache_key)
+        async def fake_stream_redis_mget(keys):
+            return [stream_redis_map.get(cache_key) for cache_key in keys]
 
         with (
             patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info) as mock_gai2,
             patch.object(proxy.Network, "get_media_proxy", return_value=None),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
-            patch.object(proxy.appredis, "get", side_effect=fake_stream_redis_get),
+            patch.object(proxy.appredis, "mget", side_effect=fake_stream_redis_mget),
             patch.object(
                 proxy,
                 "_establish_cdn_connection",
@@ -478,35 +478,44 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 503)
         self.assertEqual(video_get.await_count, 1)
 
-        live_get = AsyncMock(side_effect=redis_err)
-        with patch.object(proxy.appredis, "get", live_get):
+        live_mget = AsyncMock(side_effect=redis_err)
+        with patch.object(proxy.appredis, "mget", live_mget):
             async with app.test_request_context("/proxy/live/12345", headers={"X-Real-IP": "10.2.0.10"}):
                 resp = await proxy.proxy_main("live/12345")
         self.assertEqual(resp.status_code, 503)
-        self.assertEqual(live_get.await_count, 1)
+        self.assertEqual(live_mget.await_count, 1)
 
-        live_fmt_get = AsyncMock(side_effect=redis_err)
-        with patch.object(proxy.appredis, "get", live_fmt_get):
+        live_fmt_mget = AsyncMock(side_effect=redis_err)
+        with patch.object(proxy.appredis, "mget", live_fmt_mget):
             async with app.test_request_context("/proxy/live/12345?format=flv", headers={"X-Real-IP": "10.2.0.10"}):
                 resp = await proxy.proxy_main("live/12345")
         self.assertEqual(resp.status_code, 503)
-        self.assertEqual(live_fmt_get.await_count, 1)
+        self.assertEqual(live_fmt_mget.await_count, 1)
 
     async def test_first_live_quality_url_returns_error_sentinel_on_redis_failure(self):
         import redis.exceptions
 
         redis_err = redis.exceptions.ConnectionError("Redis connection refused")
 
-        with patch.object(proxy.appredis, "scan", AsyncMock(side_effect=redis_err)):
+        with patch.object(proxy.appredis, "mget", AsyncMock(side_effect=redis_err)):
             res = await proxy._first_live_quality_url("12345", "flv")
         self.assertIs(res, proxy._REDIS_GET_ERROR)
 
         with (
-            patch.object(proxy.appredis, "scan", AsyncMock(return_value=(0, [b"miku_live_flv_12345_10000"]))),
-            patch.object(proxy.appredis, "get", AsyncMock(side_effect=redis_err)),
+            patch.object(
+                proxy.appredis, "mget", AsyncMock(side_effect=[[None] * (2 * len(proxy.ScreenResolution)), redis_err])
+            ),
+            patch.object(proxy.appredis, "scan", AsyncMock(return_value=(0, [b"miku_live_flv_12345_custom"]))),
         ):
             res2 = await proxy._first_live_quality_url("12345", "flv")
         self.assertIs(res2, proxy._REDIS_GET_ERROR)
+
+        with (
+            patch.object(proxy.appredis, "mget", AsyncMock(return_value=[None] * (2 * len(proxy.ScreenResolution)))),
+            patch.object(proxy.appredis, "scan", AsyncMock(side_effect=redis_err)),
+        ):
+            res3 = await proxy._first_live_quality_url("12345", "flv")
+        self.assertIs(res3, proxy._REDIS_GET_ERROR)
 
     async def test_progressive_failover_reaches_synthesized_mirrors_when_redis_fails(self):
         import redis.exceptions

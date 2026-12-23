@@ -200,10 +200,6 @@ async def space_view(mid):
         else:
 
             async def _load_space_page():
-                if use_cache:
-                    cached_uinfo, cached_uvids = await _read_space_data(mid, cache_ttl, pn, bili_locale=bili_locale)
-                    if cached_uinfo is not None:
-                        return cached_uinfo, cached_uvids, True, False, False, False
                 u = user.User(mid, credential=appcred)
                 local_degraded = False
                 local_load_failed = False
@@ -508,15 +504,17 @@ async def _load_author_opus_items(u, mid, target_pages: int, author_ttl: int) ->
         if state is not None and (state["pages_fetched"] >= depth or not state["has_more"] or not state["offset"]):
             return state["items"]
 
+    first_iter = True
     while True:
         if state is not None and (state["pages_fetched"] >= depth or not state["has_more"] or not state["offset"]):
             return state["items"]
         prev_pages = state["pages_fetched"] if state is not None else 0
         seed_state = state
+        check_cache = not first_iter
 
-        async def _fetch_delta(seed=seed_state) -> tuple[dict | None, bool]:
+        async def _fetch_delta(seed=seed_state, recheck=check_cache) -> tuple[dict | None, bool]:
             base = seed
-            if author_ttl > 0:
+            if recheck and author_ttl > 0:
                 fresh = _parse_opus_cursor_state(await cache_get(opus_cache_key, author_ttl))
                 if fresh is not None and (base is None or fresh["pages_fetched"] > base["pages_fetched"]):
                     base = fresh
@@ -559,6 +557,7 @@ async def _load_author_opus_items(u, mid, target_pages: int, author_ttl: int) ->
             return new_state, failed
 
         state, failed = await _author_opus_sf.do(str(mid), _fetch_delta)
+        first_iter = False
         if failed or state is None or state["pages_fetched"] <= prev_pages:
             return state["items"] if state is not None else []
 
@@ -633,12 +632,6 @@ async def author_view(mid):
     if not cache_hit:
 
         async def _load_author():
-            if use_cache:
-                cached = await cache_get(cache_key, cache_ttl)
-                if isinstance(cached, dict):
-                    cuinfo, cuarticles = cached.get("uinfo"), cached.get("uarticles")
-                    if isinstance(cuinfo, dict) and bool(cuinfo) and isinstance(cuarticles, dict):
-                        return cuinfo, cuarticles, True
             u = user.User(mid, credential=appcred)
             opus_coro = (
                 _load_author_opus_items(u, mid, pn, cache_ttl)

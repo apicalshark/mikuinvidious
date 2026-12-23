@@ -197,6 +197,83 @@ win.MikuDownload.attach(form);
 """
         assert_node_script(self, script)
 
+    def test_lazy_download_script_loader_in_comments_js(self):
+        comments_js = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const head = new MockEl("head");
+const nonceMeta = new MockEl("meta", {{ attrs: {{ name: "csp-nonce", content: "nonce-xyz" }} }});
+const dlForm = new MockEl("form", {{
+  id: "download-form",
+  dataset: {{ downloadScript: "/static/themes/modern/dist/js/download.min.js?v=42" }},
+}});
+const doc = Object.assign(new globalThis.EventTarget(), {{
+  head,
+  documentElement: head,
+  createElement: (tag) => new MockEl(tag),
+  getElementById: (id) => (id === "download-form" ? dlForm : null),
+  querySelector: (sel) => (sel === 'meta[name="csp-nonce"]' ? nonceMeta : null),
+  querySelectorAll: () => [],
+}});
+
+const win = Object.assign(new globalThis.EventTarget(), {{
+  is_live: false,
+  is_progressive_audio: true,
+  download_options: {{ videos: [{{ id: 80 }}] }},
+  I18n: {{ t: (k) => k, n: (s, p, c) => (c === 1 ? s : p) }},
+}});
+globalThis.document = doc;
+globalThis.window = win;
+globalThis.I18n = win.I18n;
+
+eval(fs.readFileSync({str(comments_js)!r}, "utf8"));
+doc.dispatchEvent(new globalThis.Event("DOMContentLoaded"));
+
+(async () => {{
+  assert.strictEqual(head.children.length, 0, "Download script must not load eagerly");
+
+  // First submit triggers lazy load; second concurrent submit deduplicates in-flight Promise
+  dlForm.dispatchEvent(new globalThis.Event("submit", {{ cancelable: true }}));
+  dlForm.dispatchEvent(new globalThis.Event("submit", {{ cancelable: true }}));
+  assert.strictEqual(head.children.length, 1, "Concurrent submits must deduplicate script injection");
+  const scriptEl1 = head.children[0];
+  assert.strictEqual(scriptEl1.src, "/static/themes/modern/dist/js/download.min.js?v=42");
+  assert.strictEqual(scriptEl1.nonce, "nonce-xyz");
+
+  // Failure clears cached promise so retry works
+  scriptEl1.dispatchEvent(new globalThis.Event("error"));
+  await new Promise((r) => setTimeout(r, 10));
+
+  dlForm.dispatchEvent(new globalThis.Event("submit", {{ cancelable: true }}));
+  assert.strictEqual(head.children.length, 2, "Failed load must allow retry");
+  const scriptEl2 = head.children[1];
+
+  let setOptionsArg = null;
+  let attachedForm = null;
+  let replayedSubmits = 0;
+  win.MikuDownload = {{
+    setOptions: (opts) => {{ setOptionsArg = opts; }},
+    attach: (form) => {{
+      attachedForm = form;
+      form.addEventListener("submit", () => {{ replayedSubmits += 1; }});
+    }},
+  }};
+  scriptEl2.dispatchEvent(new globalThis.Event("load"));
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.deepStrictEqual(setOptionsArg, {{ videos: [{{ id: 80 }}] }});
+  assert.strictEqual(attachedForm, dlForm);
+  assert.strictEqual(replayedSubmits, 1, "Submit event must be replayed after attach");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

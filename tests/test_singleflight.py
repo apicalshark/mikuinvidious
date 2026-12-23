@@ -217,5 +217,77 @@ class TestBoundedNegativeCache(unittest.TestCase):
             self.assertIsNone(ttl_cache.get("exp"))
 
 
+class TestSingleflightNoDoubleRedisGet(unittest.IsolatedAsyncioTestCase):
+    async def test_cached_singleflight_load_performs_single_cache_get_on_miss(self):
+        from unittest.mock import AsyncMock
+
+        from miku.views.cache_helpers import cached_singleflight_load
+
+        sf = SingleflightGroup()
+        cache_get = AsyncMock(return_value=None)
+        cache_set = AsyncMock()
+        loader = AsyncMock(return_value={"ok": 1})
+
+        result, cache_hit = await cached_singleflight_load(
+            sf,
+            "k:miss",
+            60,
+            loader,
+            is_valid_cached=lambda d: isinstance(d, dict),
+            cache_get_fn=cache_get,
+            cache_set_fn=cache_set,
+        )
+        self.assertEqual(result, {"ok": 1})
+        self.assertFalse(cache_hit)
+        self.assertEqual(cache_get.await_count, 1)
+        loader.assert_awaited_once()
+        cache_set.assert_awaited_once_with("k:miss", {"payload": {"ok": 1}}, 60)
+
+    async def test_comments_singleflight_performs_single_redis_get_on_miss(self):
+        from unittest.mock import AsyncMock
+
+        from miku.services import comments as comments_svc
+
+        comments_svc.clear_comment_singleflight()
+        cache_get_stale = AsyncMock(return_value=(None, False))
+        cache_set = AsyncMock()
+        upstream = AsyncMock(return_value={"replies": [{"rpid": 1}], "cursor": {"is_end": True}})
+
+        with (
+            patch.object(comments_svc, "cache_get_stale", cache_get_stale),
+            patch.object(comments_svc, "cache_set", cache_set),
+            patch.object(comments_svc.comment, "get_comments", upstream),
+        ):
+            res = await comments_svc.get_comments_cached(12345, type_=1)
+        self.assertEqual(res.data["replies"][0]["rpid"], 1)
+        self.assertEqual(cache_get_stale.await_count, 1)
+        upstream.assert_awaited_once()
+
+    async def test_pgc_episode_meta_performs_single_cache_get_on_miss(self):
+        from unittest.mock import AsyncMock
+
+        from miku.services import pgc as pgc_svc
+
+        pgc_svc.clear_pgc_singleflight()
+        cache_get_stale = AsyncMock(return_value=(None, False))
+        cache_set = AsyncMock()
+        raw_season = {
+            "season_id": 99,
+            "title": "Season",
+            "cover": "https://i0.hdslb.com/cover.jpg",
+            "episodes": [{"id": 555, "title": "1", "long_title": "Ep1", "cid": 777, "bvid": "BV1xx411c7xx"}],
+        }
+
+        with (
+            patch.object(pgc_svc.shared, "cache_get_stale", cache_get_stale),
+            patch.object(pgc_svc.shared, "cache_set", cache_set),
+            patch.object(pgc_svc, "_fetch_season_upstream", AsyncMock(return_value=raw_season)),
+        ):
+            meta = await pgc_svc.get_pgc_episode_meta(555)
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta["cid"], 777)
+        self.assertEqual(cache_get_stale.await_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

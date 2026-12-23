@@ -103,6 +103,8 @@ function matchSingleSelector(el, rawSelector) {
   for (const pseudo of pseudoMatches) {
     if (pseudo === "disabled") {
       if (!el.disabled && !el.hasAttribute("disabled")) return false;
+    } else if (pseudo === "popover-open") {
+      if (!el._popoverOpen) return false;
     }
   }
 

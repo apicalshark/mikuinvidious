@@ -4,6 +4,40 @@
 import re
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
+from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
+
+_B23_NEG_CACHE_TTL_SECONDS = 300.0
+_B23_NEG_CACHE_MAX_ENTRIES = 1024
+_B23_CACHEABLE_ERROR_CODES = frozenset({"not_found", "invalid_redirect"})
+_b23_sf: SingleflightGroup[dict] = SingleflightGroup()
+_b23_neg_cache: BoundedNegativeCache[dict] = BoundedNegativeCache(
+    max_entries=_B23_NEG_CACHE_MAX_ENTRIES,
+    ttl_seconds=_B23_NEG_CACHE_TTL_SECONDS,
+)
+
+
+def clear_b23_caches() -> None:
+    """Clear in-process singleflight and negative cache state for b23 resolution."""
+    _b23_sf.clear()
+    _b23_neg_cache.clear()
+
+
+def _is_valid_cached_b23_ok(data) -> bool:
+    if not isinstance(data, dict) or data.get("status") != "ok":
+        return False
+    target_url = data.get("target_url")
+    if not isinstance(target_url, str) or not target_url:
+        return False
+    target_host = (urlparse(target_url).hostname or "").lower()
+    if not _is_valid_domain(target_host, "bilibili.com"):
+        return False
+    return all(isinstance(data.get(field), str) for field in ("clean_url", "local_path", "type", "id"))
+
+
+def _with_original(result: dict, original: str) -> dict:
+    return {**result, "original": original or ""}
+
+
 # Regex to find candidate URLs in text
 _URL_CANDIDATE_REGEX = re.compile(
     r"(?:https?://[^\s\u4e00-\u9fa5<>\"']+|(?<![/a-zA-Z0-9@.-])(?:[a-zA-Z0-9-]+\.)*b23\.tv/[a-zA-Z0-9]+)",
@@ -255,82 +289,124 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
     if not _is_valid_domain(hostname, "b23.tv"):
         return error_ret(f"Invalid domain: {hostname}", error_code="invalid_input")
 
-    try:
-        if client is None:
-            import miku.state as shared
+    short_id = parsed.path.strip("/")
+    use_shared_cache = client is None and bool(short_id)
 
-            client = await shared.Network.get_async_client()
+    async def _resolve_upstream(active_client) -> dict:
+        try:
+            current_url = extracted
+            location = ""
+            resp = None
+            max_hops = 5
 
-        current_url = extracted
-        location = ""
-        resp = None
-        max_hops = 5
-
-        for _ in range(max_hops):
-            resp = await client.get(current_url, follow_redirects=False, timeout=10.0)
-            if resp.status_code not in (301, 302, 303, 307, 308):
-                code = "not_found" if resp.status_code in (200, 404) else "upstream_error"
-                return error_ret(
-                    f"Failed to resolve shortlink: HTTP {resp.status_code}",
-                    error_code=code,
-                    upstream_status=resp.status_code,
-                )
-
-            location = resp.headers.get("Location") or ""
-            if not location:
-                return error_ret(
-                    "Redirect response missing Location header",
-                    error_code="invalid_redirect",
-                    upstream_status=resp.status_code,
-                )
-
-            loc_parsed = urlparse(location)
-            loc_host = (loc_parsed.hostname or "").lower()
-
-            if loc_host:
-                if not (_is_valid_domain(loc_host, "bilibili.com") or _is_valid_domain(loc_host, "b23.tv")):
+            for _ in range(max_hops):
+                resp = await active_client.get(current_url, follow_redirects=False, timeout=10.0)
+                if resp.status_code not in (301, 302, 303, 307, 308):
+                    code = "not_found" if resp.status_code in (200, 404) else "upstream_error"
                     return error_ret(
-                        f"Invalid or unsafe redirect destination: {loc_host}",
+                        f"Failed to resolve shortlink: HTTP {resp.status_code}",
+                        error_code=code,
+                        upstream_status=resp.status_code,
+                    )
+
+                location = resp.headers.get("Location") or ""
+                if not location:
+                    return error_ret(
+                        "Redirect response missing Location header",
                         error_code="invalid_redirect",
                         upstream_status=resp.status_code,
                     )
-            elif not location.startswith("/"):
+
+                loc_parsed = urlparse(location)
+                loc_host = (loc_parsed.hostname or "").lower()
+
+                if loc_host:
+                    if not (_is_valid_domain(loc_host, "bilibili.com") or _is_valid_domain(loc_host, "b23.tv")):
+                        return error_ret(
+                            f"Invalid or unsafe redirect destination: {loc_host}",
+                            error_code="invalid_redirect",
+                            upstream_status=resp.status_code,
+                        )
+                elif not location.startswith("/"):
+                    return error_ret(
+                        f"Invalid redirect destination: {location}",
+                        error_code="invalid_redirect",
+                        upstream_status=resp.status_code,
+                    )
+
+                if location.startswith("//"):
+                    location = f"https:{location}"
+                elif not loc_host and location.startswith("/"):
+                    location = f"https://www.bilibili.com{location}"
+
+                resolved_host = (urlparse(location).hostname or "").lower()
+                if _is_valid_domain(resolved_host, "b23.tv"):
+                    current_url = location
+                    continue
+                break
+            else:
                 return error_ret(
-                    f"Invalid redirect destination: {location}",
+                    "Too many redirects resolving b23.tv shortlink",
                     error_code="invalid_redirect",
-                    upstream_status=resp.status_code,
+                    upstream_status=resp.status_code if resp else None,
                 )
 
-            if location.startswith("//"):
-                location = f"https:{location}"
-            elif not loc_host and location.startswith("/"):
-                location = f"https://www.bilibili.com{location}"
+            cleaned = clean_bilibili_url(location)
+            return {
+                "status": "ok",
+                "original": input_text,
+                "target_url": location,
+                "clean_url": cleaned["clean_url"],
+                "local_path": cleaned["local_path"],
+                "type": cleaned["type"],
+                "id": cleaned["id"],
+                "error": None,
+                "error_code": None,
+                "upstream_status": None,
+            }
+        except Exception as e:
+            print(f"[B23] Failed to resolve {extracted}: {type(e).__name__}: {e}")
+            return error_ret("Failed to reach b23.tv. Please try again later.", error_code="network_error")
 
-            resolved_host = (urlparse(location).hostname or "").lower()
-            if _is_valid_domain(resolved_host, "b23.tv"):
-                current_url = location
-                continue
-            break
-        else:
-            return error_ret(
-                "Too many redirects resolving b23.tv shortlink",
-                error_code="invalid_redirect",
-                upstream_status=resp.status_code if resp else None,
-            )
+    if not use_shared_cache:
+        if client is None:
+            import miku.state as shared
 
-        cleaned = clean_bilibili_url(location)
-        return {
-            "status": "ok",
-            "original": input_text,
-            "target_url": location,
-            "clean_url": cleaned["clean_url"],
-            "local_path": cleaned["local_path"],
-            "type": cleaned["type"],
-            "id": cleaned["id"],
-            "error": None,
-            "error_code": None,
-            "upstream_status": None,
-        }
-    except Exception as e:
-        print(f"[B23] Failed to resolve {extracted}: {type(e).__name__}: {e}")
-        return error_ret("Failed to reach b23.tv. Please try again later.", error_code="network_error")
+            try:
+                client = await shared.Network.get_async_client()
+            except Exception as e:
+                print(f"[B23] Failed to resolve {extracted}: {type(e).__name__}: {e}")
+                return error_ret("Failed to reach b23.tv. Please try again later.", error_code="network_error")
+        return await _resolve_upstream(client)
+
+    import miku.state as shared
+
+    ttl_seconds = max(0, shared.cache_minutes("b23_minutes", 1440)) * 60
+    cache_key = f"b23:resolve:v1:{short_id}"
+
+    neg = _b23_neg_cache.get(short_id)
+    if neg is not None:
+        return _with_original(neg, input_text)
+
+    if ttl_seconds > 0:
+        cached = await shared.cache_get(cache_key, ttl_seconds)
+        if _is_valid_cached_b23_ok(cached):
+            return _with_original(cached, input_text)
+
+    async def _load() -> dict:
+        try:
+            active_client = await shared.Network.get_async_client()
+        except Exception as e:
+            print(f"[B23] Failed to resolve {extracted}: {type(e).__name__}: {e}")
+            return error_ret("Failed to reach b23.tv. Please try again later.", error_code="network_error")
+        res = await _resolve_upstream(active_client)
+        if res.get("status") == "ok":
+            if ttl_seconds > 0:
+                to_cache = {**res, "original": ""}
+                await shared.cache_set(cache_key, to_cache, ttl_seconds)
+        elif res.get("error_code") in _B23_CACHEABLE_ERROR_CODES:
+            _b23_neg_cache.set(short_id, {**res, "original": ""})
+        return res
+
+    res = await _b23_sf.do(short_id, _load)
+    return _with_original(res, input_text)

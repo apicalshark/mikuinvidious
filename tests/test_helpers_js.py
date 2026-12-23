@@ -534,6 +534,43 @@ assertEq(grid.children.length, 5, "button click appends final item");
 assertEq(pagination.classList.contains("hidden"), true, "pagination hidden at end");
 assertEq(loadMoreBtn.hidden, true, "loadMore hidden at end");
 assertEq(observers[0].disconnected, true, "observer disconnected at end");
+
+// Keyed update() skips DOM mutations when visible keys are unchanged and reuses nodes on diff
+const keyedGrid = new MockEl("div");
+let renderCalls = 0;
+const keyedPaginator = H.createScrollPaginator({{
+  grid: keyedGrid,
+  renderItem: (item) => {{
+    renderCalls += 1;
+    const card = new MockEl("article");
+    card.dataset.key = item.id;
+    return card;
+  }},
+  getKey: (item) => item.id,
+  pageSize: 3,
+}});
+
+keyedPaginator.update([{{ id: "a" }}, {{ id: "b" }}, {{ id: "c" }}, {{ id: "d" }}]);
+assertEq(renderCalls, 3, "initial keyed update renders first page");
+const nodeA = keyedGrid.children[0];
+const nodeB = keyedGrid.children[1];
+const nodeC = keyedGrid.children[2];
+
+// Unchanged visible slice [a, b, c] with tail change [e] -> 0 renders, 0 clears
+keyedPaginator.update([{{ id: "a" }}, {{ id: "b" }}, {{ id: "c" }}, {{ id: "e" }}]);
+assertEq(renderCalls, 3, "unchanged visible keys skip renderItem");
+assertEq(keyedGrid._innerHtmlClears, 0, "unchanged visible keys never clear innerHTML");
+assertEq(keyedGrid.children[0], nodeA, "node A preserved");
+assertEq(keyedGrid.children[1], nodeB, "node B preserved");
+assertEq(keyedGrid.children[2], nodeC, "node C preserved");
+
+// Insert new item x at front -> evicts c, reuses a and b
+keyedPaginator.update([{{ id: "x" }}, {{ id: "a" }}, {{ id: "b" }}, {{ id: "c" }}]);
+assertEq(renderCalls, 4, "only new item x rendered");
+assertEq(keyedGrid._innerHtmlClears, 0, "keyed diff avoids innerHTML clear");
+assertEq(keyedGrid.children.map((n) => n.dataset.key).join(","), "x,a,b", "reconciled order");
+assertEq(keyedGrid.children[1], nodeA, "node A reused after prepend");
+assertEq(keyedGrid.children[2], nodeB, "node B reused after prepend");
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)

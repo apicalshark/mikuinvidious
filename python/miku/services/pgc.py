@@ -206,28 +206,24 @@ async def get_pgc_season_by_ep(
     ep_id: int,
     *,
     credential: Any = None,
+    _skip_cache_read: bool = False,
 ) -> PgcSeasonResult:
     """Fetch normalized PGC season data for an episode with Redis caching, stale fallback, and singleflight."""
     ttl_seconds = _pgc_cache_ttl_seconds()
-    fresh, stale_result = await _lookup_cached_season(ep_id, ttl_seconds)
-    if fresh is not None:
-        return fresh
+    stale_result: PgcSeasonResult | None = None
+    if not _skip_cache_read:
+        fresh, stale_result = await _lookup_cached_season(ep_id, ttl_seconds)
+        if fresh is not None:
+            return fresh
 
     cred = shared.appcred if credential is None else credential
 
     async def _load() -> PgcSeasonResult:
-        inner_stale = stale_result
-        inner_fresh, inner_stale_check = await _lookup_cached_season(ep_id, ttl_seconds)
-        if inner_fresh is not None:
-            return inner_fresh
-        if inner_stale_check is not None:
-            inner_stale = inner_stale_check
-
         try:
             raw_season = await _fetch_season_upstream(ep_id, cred)
         except Exception:
-            if inner_stale is not None:
-                return inner_stale
+            if stale_result is not None:
+                return stale_result
             raise
 
         season = _normalize_season(raw_season)
@@ -259,7 +255,7 @@ async def get_pgc_episode_meta(
             stale_ep = parsed
 
     try:
-        result = await get_pgc_season_by_ep(ep_id, credential=credential)
+        result = await get_pgc_season_by_ep(ep_id, credential=credential, _skip_cache_read=True)
     except Exception:
         if stale_ep is not None:
             return stale_ep

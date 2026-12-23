@@ -354,6 +354,9 @@ class TestProgressiveProxyFlood(unittest.IsolatedAsyncioTestCase):
         async def fake_redis_get(key):
             return redis_map.get(key)
 
+        async def fake_redis_mget(keys):
+            return [redis_map.get(k) for k in keys]
+
         async def fake_is_safe(url):
             checked_urls.append(url)
             return url.startswith("https://upos-sz-mirrorcos.bilivideo.com/")
@@ -364,6 +367,7 @@ class TestProgressiveProxyFlood(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "mget", side_effect=fake_redis_mget),
             patch.object(proxy.appredis, "delete", AsyncMock(return_value=1)),
             patch.object(proxy, "is_safe_proxy_url", side_effect=fake_is_safe),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value=None)),
@@ -478,11 +482,16 @@ class TestLiveProxyFlood(unittest.IsolatedAsyncioTestCase):
             return 0, [f"{prefix}_10000".encode()]
 
         keys_mock = AsyncMock(return_value=[])
-        get_mock = AsyncMock(return_value=None)
+        mget_calls = []
+
+        async def fake_mget(keys):
+            mget_calls.append(list(keys))
+            return [None] * len(keys)
+
         with (
             patch.dict(proxy.appconf["live"], {"prefer_hls": False}),
             patch.object(proxy.appredis, "keys", keys_mock),
-            patch.object(proxy.appredis, "get", get_mock),
+            patch.object(proxy.appredis, "mget", side_effect=fake_mget),
             patch.object(proxy.appredis, "scan", fake_scan),
         ):
             async with app.test_request_context("/proxy/live/12345", headers={"X-Real-IP": IP_A}):
@@ -492,16 +501,16 @@ class TestLiveProxyFlood(unittest.IsolatedAsyncioTestCase):
             scan_matches,
             ["miku_live_flv_12345_*", "miku_live_hls_12345_*", "miku_live_12345_*"],
         )
-        self.assertEqual(
-            [c.args[0] for c in get_mock.await_args_list],
+        self.assertIn(
             [
                 "miku_live_flv_12345",
-                b"miku_live_flv_12345_10000",
+                "miku_live_flv_12345_bak",
                 "miku_live_hls_12345",
-                b"miku_live_hls_12345_10000",
+                "miku_live_hls_12345_bak",
                 "miku_live_12345",
-                b"miku_live_12345_10000",
+                "miku_live_12345_bak",
             ],
+            mget_calls,
         )
         self.assertEqual(resp.status_code, 404)
 
@@ -527,7 +536,13 @@ class TestLiveProxyFlood(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(
-                proxy.appredis, "get", AsyncMock(return_value=b"https://d1--cn-gotcha.bilivideo.com/live.flv")
+                proxy.appredis,
+                "mget",
+                AsyncMock(
+                    side_effect=lambda keys: (
+                        [b"https://d1--cn-gotcha.bilivideo.com/live.flv"] + [None] * (len(keys) - 1)
+                    )
+                ),
             ),
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value=None)),
@@ -561,7 +576,13 @@ class TestLiveProxyFlood(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(
-                proxy.appredis, "get", AsyncMock(return_value=b"https://d1--cn-gotcha.bilivideo.com/live.flv")
+                proxy.appredis,
+                "mget",
+                AsyncMock(
+                    side_effect=lambda keys: (
+                        [b"https://d1--cn-gotcha.bilivideo.com/live.flv"] + [None] * (len(keys) - 1)
+                    )
+                ),
             ),
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value=None)),
@@ -586,7 +607,13 @@ class TestLiveProxyFlood(unittest.IsolatedAsyncioTestCase):
         async with app.test_request_context("/proxy/live/1_10000", headers={"X-Real-IP": IP_A}):
             with (
                 patch.object(
-                    proxy.appredis, "get", AsyncMock(return_value=b"https://d1--cn-gotcha.bilivideo.com/live.flv")
+                    proxy.appredis,
+                    "mget",
+                    AsyncMock(
+                        side_effect=lambda keys: (
+                            [b"https://d1--cn-gotcha.bilivideo.com/live.flv"] + [None] * (len(keys) - 1)
+                        )
+                    ),
                 ),
                 patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
                 patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value=None)),
@@ -612,7 +639,13 @@ class TestLiveProxyFlood(unittest.IsolatedAsyncioTestCase):
         async with app.test_request_context("/proxy/live/1_10000", headers={"X-Real-IP": IP_A}):
             with (
                 patch.object(
-                    proxy.appredis, "get", AsyncMock(return_value=b"https://d1--cn-gotcha.bilivideo.com/live.flv")
+                    proxy.appredis,
+                    "mget",
+                    AsyncMock(
+                        side_effect=lambda keys: (
+                            [b"https://d1--cn-gotcha.bilivideo.com/live.flv"] + [None] * (len(keys) - 1)
+                        )
+                    ),
                 ),
                 patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
                 patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value=None)),
@@ -706,11 +739,19 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
         import miku.views.bangumi as views_bangumi
         from miku.app import app
 
-        cached = {"sidebar_html": "<p>x</p>", "ep_torrents": {"1": []}}
+        cached = {
+            "collection_torrents": [
+                {"title": "[CHS] Anime", "seeders": 5, "leechers": 1, "size": "1G", "magnet_url": "magnet:?xt=1"}
+            ],
+            "ep_torrents": {"1": []},
+            "search_query": "Anime",
+            "is_fallback": False,
+        }
         search = AsyncMock(return_value=[])
         with (
             patch.dict(views_bangumi.shared.appconf["site"], {"nyaa_bangumi": True}),
             patch.object(views_bangumi.shared, "cache_get", AsyncMock(return_value=cached)),
+            patch.object(views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<p>x</p>")),
             patch.object(views_bangumi, "search_nyaa", search),
             patch.object(views_bangumi.bangumi, "Bangumi", MagicMock()) as bg,
         ):
@@ -718,6 +759,7 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
                 resp = await views_bangumi.bangumi_nyaa_api(1)
                 body = await resp.get_json()
         self.assertEqual(body["sidebar_html"], "<p>x</p>")
+        self.assertEqual(body["ep_torrents"], {"1": []})
         search.assert_not_awaited()
         bg.assert_not_called()
 
@@ -757,7 +799,7 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(r["sidebar_html"] == "<p/>" for r in results))
         cache_set.assert_not_awaited()
 
-    async def test_cache_and_singleflight_are_scoped_to_theme_and_locale(self):
+    async def test_cache_and_singleflight_are_shared_across_theme_and_locale(self):
         import miku.views.bangumi as views_bangumi
         from miku.app import app
         from quart import request
@@ -799,14 +841,45 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.05)
             gate.set()
             results = await asyncio.gather(*tasks)
-            self.assertEqual(bg_inst.get_meta.await_count, 3)
+            self.assertEqual(bg_inst.get_meta.await_count, 1)
             self.assertEqual(
                 [result["sidebar_html"] for result in results], [f"{theme}:{lang}" for theme, lang in variants]
             )
-            self.assertEqual(set(store), {f"nyaa:v2:7:{theme}:{lang}" for theme, lang in variants})
+            self.assertEqual(set(store), {"nyaa:data:v1:7"})
             for theme, lang in variants:
                 self.assertEqual((await call(theme, lang))["sidebar_html"], f"{theme}:{lang}")
-            self.assertEqual(bg_inst.get_meta.await_count, 3)
+            self.assertEqual(bg_inst.get_meta.await_count, 1)
+
+    async def test_nyaa_reuses_cached_bangumi_meta_title(self):
+        import miku.views.bangumi as views_bangumi
+        from miku.app import app
+
+        store = {"bangumi:data:11": {"meta": {"title": "Cached Title"}}}
+        torrent = MagicMock(title="[CHS] Cached Title", magnet_url="magnet", seeders=3, leechers=0, size="2G")
+        search = AsyncMock(return_value=[torrent])
+        bg_cls = MagicMock()
+
+        async def cache_get(key, ttl):
+            return store.get(key)
+
+        async def cache_set(key, payload, ttl):
+            store[key] = payload
+
+        with (
+            patch.dict(views_bangumi.shared.appconf["site"], {"nyaa_bangumi": True}),
+            patch.object(views_bangumi.shared, "cache_get", side_effect=cache_get),
+            patch.object(views_bangumi.shared, "cache_set", side_effect=cache_set),
+            patch.object(views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<aside/>")),
+            patch.object(views_bangumi, "search_nyaa", search),
+            patch.object(views_bangumi.bangumi, "Bangumi", bg_cls),
+        ):
+            async with app.test_request_context("/bangumi/api/nyaa/11", headers={"X-Real-IP": IP_A}):
+                resp = await views_bangumi.bangumi_nyaa_api(11)
+                body = await resp.get_json()
+        bg_cls.assert_not_called()
+        search.assert_awaited_once()
+        self.assertEqual(body["sidebar_html"], "<aside/>")
+        self.assertIn("nyaa:data:v1:11", store)
 
     async def test_upstream_timeout_returns_empty_not_500(self):
         import miku.views.bangumi as views_bangumi

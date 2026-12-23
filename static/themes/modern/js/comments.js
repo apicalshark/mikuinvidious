@@ -111,9 +111,77 @@
       });
     }
 
+    let downloadScriptPromise = null;
+    let downloadScriptAttached = false;
+
+    function loadDownloadScript(src) {
+      if (window.MikuDownload) return Promise.resolve(window.MikuDownload);
+      if (downloadScriptPromise) return downloadScriptPromise;
+      downloadScriptPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = src;
+        const nonce =
+          document.querySelector('meta[name="csp-nonce"]')?.getAttribute("content") || "";
+        if (nonce) script.nonce = nonce;
+        script.addEventListener(
+          "load",
+          () => {
+            if (window.MikuDownload) {
+              resolve(window.MikuDownload);
+            } else {
+              downloadScriptPromise = null;
+              reject(new Error("MikuDownload unavailable after script load"));
+            }
+          },
+          { once: true }
+        );
+        script.addEventListener(
+          "error",
+          () => {
+            downloadScriptPromise = null;
+            reject(new Error("Failed to load download script"));
+          },
+          { once: true }
+        );
+        (document.head || document.documentElement).appendChild(script);
+      });
+      return downloadScriptPromise;
+    }
+
     const dlForm = document.getElementById("download-form");
-    if (dlForm && window.MikuDownload) {
-      window.MikuDownload.attach(dlForm);
+    if (dlForm) {
+      if (window.MikuDownload) {
+        window.MikuDownload.attach(dlForm);
+        downloadScriptAttached = true;
+      } else if (dlForm.dataset && dlForm.dataset.downloadScript) {
+        dlForm.addEventListener("submit", function onLazyDownloadSubmit(e) {
+          if (downloadScriptAttached) return;
+          e.preventDefault();
+          const src = dlForm.dataset.downloadScript;
+          if (!src) return;
+          loadDownloadScript(src)
+            .then((dl) => {
+              if (!downloadScriptAttached) {
+                if (typeof dl.setOptions === "function") {
+                  dl.setOptions(window.download_options || null);
+                }
+                if (typeof dl.attach === "function") {
+                  dl.attach(dlForm);
+                }
+                downloadScriptAttached = true;
+                dlForm.removeEventListener("submit", onLazyDownloadSubmit);
+              }
+              if (typeof dlForm.requestSubmit === "function") {
+                dlForm.requestSubmit();
+              } else {
+                dlForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+              }
+            })
+            .catch((err) => {
+              console.error("[download] failed to load script:", err);
+            });
+        });
+      }
     }
 
     if (window.is_live) return;
