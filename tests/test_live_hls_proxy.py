@@ -1418,3 +1418,150 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
 
             bad_resp = await client.get(sign_live_hls_url("https://evil.example.com/seg.m4s"))
             self.assertEqual(bad_resp.status_code, 403)
+
+    async def test_proxy_live_hls_ttl_expiry_and_swr_rebind_to_private_ip_returns_403(self):
+        import miku.media.proxy as proxy
+
+        swr_host = "d7--ov-gotcha207.bilivideo.com"
+        expired_host = "d8--ov-gotcha207.bilivideo.com"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        private_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+        clock = [1000.0]
+        host_calls: dict[str, int] = {}
+
+        def rebinding_gai(target_host, *args, **kwargs):
+            count = host_calls.get(target_host, 0) + 1
+            host_calls[target_host] = count
+            return public_info if count == 1 else private_info
+
+        async def fake_establish(url, headers, proxy_url):
+            return _FakeCdnConn([b"segdata"]), SimpleNamespace(
+                status_code=200,
+                http_version="HTTP/1.1",
+                headers={"content-type": "video/mp4", "content-length": "7", "connection": "close"},
+            )
+
+        client = app.test_client()
+        with (
+            patch.object(dns_cache.time, "monotonic", side_effect=lambda: clock[0]),
+            patch.object(dns_cache.socket, "getaddrinfo", side_effect=rebinding_gai),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", side_effect=fake_establish),
+        ):
+            r1 = await client.get(sign_live_hls_url(f"https://{swr_host}/live-bvc/1/seg1.m4s"))
+            self.assertEqual(r1.status_code, 200)
+            await r1.get_data()
+
+            clock[0] += dns_cache.DNS_CACHE_TTL + 1.0
+            r2 = await client.get(sign_live_hls_url(f"https://{swr_host}/live-bvc/1/seg2.m4s"))
+            self.assertEqual(r2.status_code, 200)
+            await r2.get_data()
+
+            refresh_task = dns_cache._refreshing.get(swr_host)
+            if refresh_task is not None:
+                await refresh_task
+
+            with patch.object(proxy.direct_stream_slots, "try_acquire") as mock_slot:
+                r3 = await client.get(sign_live_hls_url(f"https://{swr_host}/live-bvc/1/seg3.m4s"))
+                self.assertEqual(r3.status_code, 403)
+                mock_slot.assert_not_called()
+
+            e1 = await client.get(sign_live_hls_url(f"https://{expired_host}/live-bvc/1/seg1.m4s"))
+            self.assertEqual(e1.status_code, 200)
+            await e1.get_data()
+
+            clock[0] += dns_cache.DNS_CACHE_TTL + dns_cache.DNS_STALE_GRACE + 1.0
+            with patch.object(proxy.direct_stream_slots, "try_acquire") as mock_slot:
+                e2 = await client.get(sign_live_hls_url(f"https://{expired_host}/live-bvc/1/seg2.m4s"))
+                self.assertEqual(e2.status_code, 403)
+                mock_slot.assert_not_called()
+
+        self.assertEqual(host_calls[swr_host], 2)
+        self.assertEqual(host_calls[expired_host], 2)
+
+    async def test_proxy_live_hls_honors_patched_is_safe_proxy_url_and_recovers_from_gaierror(self):
+        import miku.media.proxy as proxy
+
+        host = "d9--ov-gotcha207.bilivideo.com"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        client = app.test_client()
+
+        with (
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=False)) as mock_safe,
+            patch.object(dns_cache.socket, "getaddrinfo", side_effect=AssertionError("should not resolve")),
+        ):
+            resp = await client.get(sign_live_hls_url(f"https://{host}/live-bvc/1/seg.m4s"))
+            self.assertEqual(resp.status_code, 403)
+            mock_safe.assert_awaited_once()
+
+        calls = 0
+
+        def flaky_gai(target_host, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise socket.gaierror("temporary failure in name resolution")
+            return public_info
+
+        async def fake_establish(url, headers, proxy_url):
+            return _FakeCdnConn([b"ok"]), SimpleNamespace(
+                status_code=200,
+                http_version="HTTP/1.1",
+                headers={"content-type": "video/mp4", "content-length": "2", "connection": "close"},
+            )
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", side_effect=flaky_gai),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", side_effect=fake_establish),
+        ):
+            r_fail = await client.get(sign_live_hls_url(f"https://{host}/live-bvc/1/seg1.m4s"))
+            self.assertEqual(r_fail.status_code, 403)
+
+            r_ok1 = await client.get(sign_live_hls_url(f"https://{host}/live-bvc/1/seg2.m4s"))
+            self.assertEqual(r_ok1.status_code, 200)
+            await r_ok1.get_data()
+
+            r_ok2 = await client.get(sign_live_hls_url(f"https://{host}/live-bvc/1/seg3.m4s"))
+            self.assertEqual(r_ok2.status_code, 200)
+            await r_ok2.get_data()
+
+        self.assertEqual(calls, 2)
+
+    async def test_connect_hls_with_failover_returns_403_on_unsafe_backup_redirect(self):
+        import miku.media.proxy as proxy
+
+        primary_url = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/525756/seg.m4s"
+        redir_bak = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg.m4s"
+        later_bak = "https://d2--ov-gotcha207.bilivideo.com/live-bvc/525756/seg.m4s"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        attempted: list[str] = []
+
+        async def fake_handshake(url, headers, proxy_url, label=""):
+            attempted.append(url)
+            return _FakeCdnConn([]), SimpleNamespace(
+                status_code=302,
+                headers={"location": "https://evil.example.com/seg.m4s"},
+            )
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(None, None))),
+            patch.object(proxy, "_cdn_handshake", side_effect=fake_handshake),
+        ):
+            conn, rh, _, err = await proxy._connect_hls_with_failover(
+                primary_url,
+                [redir_bak, later_bak],
+                {},
+                None,
+                use_pool=False,
+            )
+
+        self.assertIsNone(conn)
+        self.assertIsNone(rh)
+        self.assertIsNotNone(err)
+        self.assertEqual(err.status_code, 403)
+        self.assertEqual(attempted, [redir_bak])
