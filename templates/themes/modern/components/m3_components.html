@@ -89,14 +89,17 @@
 {% endmacro %}
 
 {# --- M3 Elevated Media Card Macro --- #}
-{% macro m3_card(title, url, pic, duration='', author='', author_id='', views='', published='', is_live=False, room_id='', bvid='', cls='') %}
+{% macro m3_card(title, url, pic, duration='', author='', author_id='', views='', published='', is_live=False, room_id='', bvid='', cls='', loading='lazy', fetchpriority='') %}
     {% set target_url = ('/live/' ~ room_id) if is_live else (('/video/' ~ bvid) if bvid else url) %}
     <div class="group bg-surface-container-low dark:bg-surface-container-low rounded-2xl overflow-hidden hover:bg-surface-container hover:shadow-lg dark:hover:shadow-[0_4px_20px_rgba(0,0,0,0.4)] hover:-translate-y-1 flex flex-col transition-all duration-300 {{ cls }}">
         <!-- Thumbnail -->
         <a href="{{ target_url }}"
            aria-label="{{ title }}"
+           {% if bvid and not is_live %}data-watch-vid="{{ bvid }}"{% endif %}
            class="relative block aspect-video overflow-hidden bg-black/10">
-            <img loading="lazy"
+            <img {% if loading %}loading="{{ loading }}"{% endif %}
+                 {% if fetchpriority %}fetchpriority="{{ fetchpriority }}"{% endif %}
+                 decoding="async"
                  class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                  src="{{ (pic ~ '@320w_180h.webp' if is_live else pic ~ '@320w')|pic }}"
                  alt="" />
@@ -145,6 +148,47 @@
                                     <i class="icon ion-logo-youtube text-sm" aria-hidden="true"></i>
                                 </a>
                                 {% if not is_live %}
+                                    <button type="button"
+                                            data-queue-add
+                                            data-bvid="{{ bvid }}"
+                                            data-title="{{ title }}"
+                                            data-author="{{ author }}"
+                                            data-duration="{{ duration }}"
+                                            data-pic="{{ (pic ~ '@320w')|pic }}"
+                                            title="{{ _('Add to queue') }}"
+                                            aria-label="{{ _('Add to queue') }}"
+                                            aria-pressed="false"
+                                            class="md3-icon-button-small w-7 h-7 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors">
+                                        <svg data-queue-icon-add
+                                             class="size-4"
+                                             viewBox="0 0 24 24"
+                                             fill="none"
+                                             stroke="currentColor"
+                                             stroke-width="2"
+                                             stroke-linecap="round"
+                                             stroke-linejoin="round"
+                                             aria-hidden="true">
+                                            <path d="M11 12H3" />
+                                            <path d="M16 6H3" />
+                                            <path d="M16 18H3" />
+                                            <path d="M18 9v6" />
+                                            <path d="M21 12h-6" />
+                                        </svg>
+                                        <svg data-queue-icon-added
+                                             class="hidden size-4"
+                                             viewBox="0 0 24 24"
+                                             fill="none"
+                                             stroke="currentColor"
+                                             stroke-width="2"
+                                             stroke-linecap="round"
+                                             stroke-linejoin="round"
+                                             aria-hidden="true">
+                                            <path d="M11 12H3" />
+                                            <path d="M16 6H3" />
+                                            <path d="M12 18H3" />
+                                            <path d="M15 16l2 2 4-4" />
+                                        </svg>
+                                    </button>
                                     <a title="{{ _('Audio mode') }}"
                                        aria-label="{{ _('Audio mode') }}"
                                        href="/video/{{ bvid }}?listen=1"

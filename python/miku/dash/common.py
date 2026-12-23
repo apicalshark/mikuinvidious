@@ -13,6 +13,7 @@ from miku import state as shared
 from miku.core.config import parse_bool
 from miku.core.dns_cache import (
     BILIBILI_AKAMAI_HOSTS,
+    UNSET_PROXY,
     is_allowed_url_host,
     is_safe_public_url,
     resolve_safe_public_ips,
@@ -356,11 +357,8 @@ def _host_lock_key(url: str) -> str:
         return ""
 
 
-def _is_host_locked_url(url: str) -> bool:
-    if not url or not _host_locked_os:
-        return False
-    key = _host_lock_key(url)
-    if not key:
+def _is_host_lock_key_active(key: str) -> bool:
+    if not key or not _host_locked_os:
         return False
     exp = _host_locked_os.get(key)
     if exp is None:
@@ -369,6 +367,12 @@ def _is_host_locked_url(url: str) -> bool:
         _host_locked_os.pop(key, None)
         return False
     return True
+
+
+def _is_host_locked_url(url: str) -> bool:
+    if not url or not _host_locked_os:
+        return False
+    return _is_host_lock_key_active(_host_lock_key(url))
 
 
 def _note_host_locked(url: str):
@@ -425,6 +429,23 @@ def _get_dash_conf() -> dict:
 
 def _get_dash_cdn_region() -> str:
     return _normalize_cdn_region(_get_dash_conf().get("cdn_region"))
+
+
+def _get_dash_cdn_config_snapshot() -> tuple[str, tuple[str, ...]]:
+    dash_conf = _get_dash_conf()
+    region = _normalize_cdn_region(dash_conf.get("cdn_region"))
+    if region == "none":
+        return region, ()
+    raw = dash_conf.get("custom_cdn_mirrors")
+    if not raw:
+        return region, ()
+    if isinstance(raw, str):
+        return region, (raw,)
+    if isinstance(raw, (list, tuple)):
+        return region, tuple(item for item in raw if isinstance(item, str))
+    if isinstance(raw, set):
+        return region, tuple(sorted(item for item in raw if isinstance(item, str)))
+    return region, ()
 
 
 def _get_dash_hedge_delay() -> float:
@@ -588,10 +609,7 @@ def _is_safe_dash_url(url: str) -> bool:
     return is_allowed_url_host(url, _ALLOWED_DASH_DOMAINS) is not None
 
 
-_UNSET_PROXY = object()
-
-
-async def _is_safe_dash_url_async(url: str, *, proxy_url: object = _UNSET_PROXY) -> bool:
+async def _is_safe_dash_url_async(url: str, *, proxy_url: object = UNSET_PROXY) -> bool:
     """Full DASH URL check: domain allowlist + private-IP DNS reject.
 
     Mirrors ``proxy.is_safe_proxy_url`` so the DASH track proxy, muxed
@@ -602,7 +620,7 @@ async def _is_safe_dash_url_async(url: str, *, proxy_url: object = _UNSET_PROXY)
     """
     from miku.services.network import Network
 
-    effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
+    effective_proxy = Network.get_media_proxy() if proxy_url is UNSET_PROXY else proxy_url
     return await is_safe_public_url(
         url,
         _ALLOWED_DASH_DOMAINS,
@@ -614,11 +632,11 @@ async def _is_safe_dash_url_async(url: str, *, proxy_url: object = _UNSET_PROXY)
 async def _resolve_safe_dash_ips(
     url: str,
     *,
-    proxy_url: object = _UNSET_PROXY,
+    proxy_url: object = UNSET_PROXY,
 ) -> tuple[str, tuple[str, ...]] | None:
     from miku.services.network import Network
 
-    effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
+    effective_proxy = Network.get_media_proxy() if proxy_url is UNSET_PROXY else proxy_url
     return await resolve_safe_public_ips(
         url,
         _ALLOWED_DASH_DOMAINS,
@@ -1090,20 +1108,24 @@ def _is_fresh_calibrated(host: str, now: float) -> bool:
 
 def _order_urls_by_health(urls: list) -> list:
     """Healthy mirrors first (demoting slow/high-latency edges), sick mirrors last (earliest expiry first)."""
+    if not urls:
+        return []
+    is_pairs = isinstance(urls[0], tuple)
+    pairs = urls if is_pairs else [(u, urlparse(u).hostname or "") for u in urls]
     healthy, sick = [], []
-    for u in urls:
-        (sick if _mirror_is_sick(urlparse(u).hostname or "") else healthy).append(u)
-    sick.sort(key=lambda u: _mirror_cooldown_until(urlparse(u).hostname or ""))
+    for item in pairs:
+        (sick if _mirror_is_sick(item[1]) else healthy).append(item)
+    sick.sort(key=lambda item: _mirror_cooldown_until(item[1]))
     if len(healthy) > 1:
         now = time.monotonic()
         scores = []
         measured_ms = []
         has_unknown = False
-        for u in healthy:
-            h = urlparse(u).hostname or ""
+        for item in healthy:
+            h = item[1]
             measured = h in _mirror_health or h in _mirror_latency or _is_fresh_calibrated(h, now)
             ms = _mirror_expected_ms(h, now=now) if measured else None
-            scores.append((u, h, ms))
+            scores.append((item, h, ms))
             if ms is not None:
                 measured_ms.append(ms)
             else:
@@ -1114,17 +1136,18 @@ def _order_urls_by_health(urls: list) -> list:
                 best_ms = min(best_ms, _MIRROR_UNKNOWN_EXPECTED_MS)
             threshold = best_ms * _MIRROR_SLOW_EXPECTED_RATIO
             calibrated_fast, fast_or_unknown, slow_healthy = [], [], []
-            for u, h, ms in scores:
+            for item, h, ms in scores:
                 if ms is not None and ms > threshold:
-                    slow_healthy.append((ms, u))
+                    slow_healthy.append((ms, item))
                 elif ms is not None and _is_fresh_calibrated(h, now):
-                    calibrated_fast.append(u)
+                    calibrated_fast.append(item)
                 else:
-                    fast_or_unknown.append(u)
+                    fast_or_unknown.append(item)
             if calibrated_fast or slow_healthy:
                 slow_healthy.sort(key=lambda pair: pair[0])
-                healthy = calibrated_fast + fast_or_unknown + [u for _, u in slow_healthy]
-    return healthy + sick
+                healthy = calibrated_fast + fast_or_unknown + [item for _, item in slow_healthy]
+    ordered = healthy + sick
+    return ordered if is_pairs else [u for u, _ in ordered]
 
 
 # Range-shy mirror memory: a 416 whose offset is NOT past EOF means the edge

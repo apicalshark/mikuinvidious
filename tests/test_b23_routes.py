@@ -273,7 +273,9 @@ class TestB23Redirect(unittest.IsolatedAsyncioTestCase):
         with (
             patch("miku.views.home.search.search_by_type", AsyncMock(return_value=sinfo)),
             patch("miku.views.home.cache_minutes", return_value=10),
-            patch("miku.views.home.cache_get", AsyncMock(return_value={"opus_id": "428546721494533554"})),
+            patch("miku.views.home.cache_get", AsyncMock(return_value=None)),
+            patch("miku.views.home.cache_set", AsyncMock()),
+            patch("miku.views.home.cache_mget", AsyncMock(return_value=[{"opus_id": "428546721494533554"}])),
         ):
             resp = await self.client.get("/search", query_string={"q": "Sample", "t": "article"})
 

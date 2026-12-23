@@ -3,9 +3,9 @@
 (function () {
   "use strict";
 
-  const t = (msg, params) =>
-    typeof I18n !== "undefined" && I18n && typeof I18n.t === "function" ? I18n.t(msg, params) : msg;
-
+  if (typeof window !== "undefined" && window.MikuWatchHistory) {
+    return;
+  }
   const DB_NAME = "miku_watch_history";
   const DB_VERSION = 1;
   const STORE_NAME = "history";
@@ -323,6 +323,44 @@
     return entry ? normalizeRecord(entry) : null;
   }
 
+  async function getEntriesByVids(vids) {
+    const result = new Map();
+    if (!Array.isArray(vids) || vids.length === 0) return result;
+    const uniqueVids = [];
+    const seen = new Set();
+    for (const raw of vids) {
+      const vid = typeof raw === "string" ? raw.trim() : "";
+      if (!vid || seen.has(vid) || !VALID_VID_RE.test(vid)) continue;
+      seen.add(vid);
+      uniqueVids.push(vid);
+    }
+    if (uniqueVids.length === 0) return result;
+    const db = await openDb();
+    if (!db) return result;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const store = tx.objectStore(STORE_NAME);
+        for (const vid of uniqueVids) {
+          const req = store.get(makeKey(vid, 0));
+          req.onsuccess = () => {
+            if (req.result) {
+              const normalized = normalizeRecord(req.result);
+              if (normalized) {
+                result.set(vid, normalized);
+              }
+            }
+          };
+        }
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => resolve(result);
+        tx.onabort = () => resolve(result);
+      } catch {
+        resolve(result);
+      }
+    });
+  }
+
   async function listEntries() {
     const all = await runTx("readonly", (store) => store.getAll());
     if (!Array.isArray(all)) return [];
@@ -428,13 +466,13 @@
 
   function validateImportPayload(rawText) {
     if (typeof rawText !== "string" || !rawText.trim()) {
-      return { ok: false, error: t("Empty file") };
+      return { ok: false, error: I18n.t("Empty file") };
     }
     let parsed;
     try {
       parsed = JSON.parse(rawText);
     } catch {
-      return { ok: false, error: t("Invalid JSON syntax") };
+      return { ok: false, error: I18n.t("Invalid JSON syntax") };
     }
     let items;
     if (Array.isArray(parsed)) {
@@ -442,7 +480,7 @@
     } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.entries)) {
       items = parsed.entries;
     } else {
-      return { ok: false, error: t("Missing entries array") };
+      return { ok: false, error: I18n.t("Missing entries array") };
     }
     const valid = [];
     let skipped = 0;
@@ -471,7 +509,7 @@
       valid.push(normalized);
     }
     if (items.length > 0 && valid.length === 0) {
-      return { ok: false, error: t("No valid watch history entries found") };
+      return { ok: false, error: I18n.t("No valid watch history entries found") };
     }
     return { ok: true, entries: valid, skipped };
   }
@@ -483,7 +521,7 @@
     }
     const db = await openDb();
     if (!db) {
-      return { ok: false, error: t("Browser storage is unavailable") };
+      return { ok: false, error: I18n.t("Browser storage is unavailable") };
     }
     await runTx("readwrite", (store) => {
       validation.entries.forEach((entry) => store.put(entry));
@@ -493,20 +531,6 @@
       imported: validation.entries.length,
       skipped: validation.skipped,
     };
-  }
-
-  function formatDuration(seconds) {
-    if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-    const total = Math.floor(seconds);
-    const hrs = Math.floor(total / 3600);
-    const mins = Math.floor((total % 3600) / 60);
-    const secs = total % 60;
-    const paddedSecs = secs < 10 ? "0" + secs : String(secs);
-    if (hrs > 0) {
-      const paddedMins = mins < 10 ? "0" + mins : String(mins);
-      return `${hrs}:${paddedMins}:${paddedSecs}`;
-    }
-    return `${mins}:${paddedSecs}`;
   }
 
   function _resetForTests() {
@@ -538,6 +562,7 @@
     openDb,
     saveProgress,
     getEntry,
+    getEntriesByVids,
     listEntries,
     removeEntry,
     clearAll,
@@ -545,7 +570,7 @@
     exportJson,
     validateImportPayload,
     importJson,
-    formatDuration,
+    formatDuration: (seconds) => window.helpers.formatDuration(seconds),
     _resetForTests,
   };
 })();

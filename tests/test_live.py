@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import brotli
+from fake_cdn import FakeCdnConnection
 from miku.api.live import LiveDanmaku
 
 
@@ -895,13 +896,6 @@ class TestLiveHlsProxy(unittest.IsolatedAsyncioTestCase):
         manifest = f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n{cdn_playlist_url}\n".encode()
         expected = f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n{sign_live_hls_url(cdn_playlist_url)}\n".encode()
 
-        class _FakeConn:
-            async def iter_chunks(self):
-                yield manifest
-
-            async def close(self):
-                pass
-
         resp_headers = CdnResponse()
         resp_headers.status_code = 200
         resp_headers.headers = {
@@ -920,7 +914,7 @@ class TestLiveHlsProxy(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 media_proxy,
                 "_establish_cdn_connection",
-                new=AsyncMock(return_value=(_FakeConn(), resp_headers)),
+                new=AsyncMock(return_value=(FakeCdnConnection(chunks=[manifest]), resp_headers)),
             ),
         ):
             resp = await self.client.get("/proxy/live/22747736_10000")
@@ -939,13 +933,6 @@ class TestLiveHlsProxy(unittest.IsolatedAsyncioTestCase):
 
         master_url = "https://api.live.bilibili.com/xlive/play-interface/v1/index/getMasterUrl?cid=22747736"
 
-        class _FakePlaylistConn:
-            def __init__(self):
-                self.close = AsyncMock()
-
-            async def iter_chunks(self):
-                yield b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"
-
         cases = [
             ("https://d1.bilivideo.com/index.m3u8", True, 200),
             ("/index.m3u8", True, 200),
@@ -962,7 +949,7 @@ class TestLiveHlsProxy(unittest.IsolatedAsyncioTestCase):
                     upstream.status_code = status
                     upstream.headers = {"location": location} if location is not None else {}
 
-                    final_conn = _FakePlaylistConn()
+                    final_conn = FakeCdnConnection(chunks=[b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"])
                     final_headers = CdnResponse()
                     final_headers.status_code = 200
                     final_headers.headers = {"content-type": "application/vnd.apple.mpegurl"}
@@ -994,7 +981,7 @@ class TestLiveHlsProxy(unittest.IsolatedAsyncioTestCase):
                         )
                         self.assertIn(target, [call.args[0] for call in guard.await_args_list])
                         self.assertIn("/proxy/live_hls?sig=", body)
-                        final_conn.close.assert_awaited_once()
+                        self.assertEqual(final_conn.close_calls, 1)
                     conn.close.assert_awaited_once()
                     subscribe.assert_not_awaited()
 

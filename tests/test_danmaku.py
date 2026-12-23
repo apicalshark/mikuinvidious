@@ -89,6 +89,13 @@ class TestDanmakuParser(unittest.TestCase):
         self.assertEqual(items[0]["text"], "求\n你\n了")
         self.assertEqual(items[0]["mode"], "rtl")
 
+    def test_parse_danmaku_reuses_style_dict_for_repeated_size_and_color(self):
+        xml = '<i><d p="1.0,1,25,16777215">First</d><d p="2.0,5,25,16777215">Second</d><d p="3.0,4,18,0">Third</d></i>'
+        items = parse_danmaku(xml)
+        self.assertEqual(len(items), 3)
+        self.assertIs(items[0]["style"], items[1]["style"])
+        self.assertIsNot(items[0]["style"], items[2]["style"])
+
 
 class TestDanmakuEndpointCaching(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -279,6 +286,88 @@ class TestDanmakuEndpointCaching(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await r_neg.get_json(), [])
             mock_get.assert_not_awaited()
             mock_video_cls.assert_not_called()
+
+    async def test_danmaku_xml_cold_miss_parses_off_event_loop(self):
+        import threading
+        from unittest.mock import AsyncMock, patch
+
+        import miku.media.res as res
+        from miku.core.url_signing import sign_danmaku_url
+
+        loop_tid = threading.get_ident()
+        parse_tids: list[int] = []
+        json_tids: list[int] = []
+        orig_parse = res.parse_danmaku
+        orig_to_json = res.pydantic_core.to_json
+
+        def record_parse(xml_text):
+            parse_tids.append(threading.get_ident())
+            return orig_parse(xml_text)
+
+        def record_to_json(obj):
+            json_tids.append(threading.get_ident())
+            return orig_to_json(obj)
+
+        xml_payload = '<i><d p="1.5,1,25,16777215,1600000000">Off Loop XML</d></i>'
+        res._danmaku_neg_cache.clear()
+        with (
+            patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "setex", AsyncMock()),
+            patch("miku.api.video.Video.get_danmaku_xml", AsyncMock(return_value=xml_payload)),
+            patch.object(res, "parse_danmaku", side_effect=record_parse),
+            patch.object(res.pydantic_core, "to_json", side_effect=record_to_json),
+        ):
+            r = await self.client.get(sign_danmaku_url("BV1xx411c7mD", 0))
+
+        self.assertEqual(r.status_code, 200)
+        data = await r.get_json()
+        self.assertEqual(data[0]["text"], "Off Loop XML")
+        self.assertEqual(len(parse_tids), 1)
+        self.assertEqual(len(json_tids), 1)
+        self.assertNotEqual(parse_tids[0], loop_tid)
+        self.assertEqual(json_tids[0], parse_tids[0])
+
+    async def test_danmaku_cold_misses_respect_parse_concurrency_bound(self):
+        import asyncio
+        import threading
+        import time
+        from unittest.mock import AsyncMock, patch
+
+        import miku.media.res as res
+        from miku.core.url_signing import sign_danmaku_url
+
+        orig_parse = res.parse_danmaku
+        lock = threading.Lock()
+        in_flight = 0
+        max_in_flight = 0
+
+        def slow_parse(xml_text):
+            nonlocal in_flight, max_in_flight
+            with lock:
+                in_flight += 1
+                max_in_flight = max(max_in_flight, in_flight)
+            try:
+                time.sleep(0.03)
+                return orig_parse(xml_text)
+            finally:
+                with lock:
+                    in_flight -= 1
+
+        xml_payload = '<i><d p="1.5,1,25,16777215,1600000000">Bounded</d></i>'
+        vids = [f"BV1xx411c7m{c}" for c in "ABCDEF"]
+        res._danmaku_neg_cache.clear()
+        with (
+            patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "setex", AsyncMock()),
+            patch("miku.api.video.Video.get_danmaku_xml", AsyncMock(return_value=xml_payload)),
+            patch.object(res, "parse_danmaku", side_effect=slow_parse),
+        ):
+            responses = await asyncio.gather(*(self.client.get(sign_danmaku_url(vid, 0)) for vid in vids))
+
+        for resp in responses:
+            self.assertEqual(resp.status_code, 200)
+        self.assertGreaterEqual(max_in_flight, 1)
+        self.assertLessEqual(max_in_flight, res._DANMAKU_PARSE_CONCURRENCY)
 
 
 if __name__ == "__main__":
