@@ -51,19 +51,19 @@
                     <div class="flex flex-wrap items-center gap-4">
                         <div class="flex flex-wrap gap-4 text-on-surface-variant text-sm font-medium">
                             <div class="flex items-center gap-1.5">
-                                <i class="icon ion-ios-eye text-lg"></i> {{ arinfo['stats']['view']|intsep }}
+                                <i class="icon ion-ios-eye text-lg" aria-hidden="true"></i><span class="sr-only">{{ _("Views") }}: </span>{{ arinfo['stats']['view']|intsep }}
                             </div>
                             <div class="flex items-center gap-1.5">
-                                <i class="icon ion-ios-thumbs-up text-lg"></i> {{ arinfo['stats']['like']|intsep }}
+                                <i class="icon ion-ios-thumbs-up text-lg" aria-hidden="true"></i><span class="sr-only">{{ _("Likes") }}: </span>{{ arinfo['stats']['like']|intsep }}
                             </div>
                             <div class="flex items-center gap-1.5">
-                                <i class="icon ion-logo-bitcoin text-lg"></i> {{ arinfo['stats']['coin']|intsep }}
+                                <i class="icon ion-logo-bitcoin text-lg" aria-hidden="true"></i><span class="sr-only">{{ _("Coins") }}: </span>{{ arinfo['stats']['coin']|intsep }}
                             </div>
                             <div class="flex items-center gap-1.5">
-                                <i class="icon ion-ios-bookmark text-lg"></i> {{ arinfo['stats']['favorite']|intsep }}
+                                <i class="icon ion-ios-bookmark text-lg" aria-hidden="true"></i><span class="sr-only">{{ _("Favorites") }}: </span>{{ arinfo['stats']['favorite']|intsep }}
                             </div>
                             <div class="flex items-center gap-1.5">
-                                <i class="icon ion-md-share text-lg"></i> {{ arinfo['stats']['share']|intsep }}
+                                <i class="icon ion-md-share text-lg" aria-hidden="true"></i><span class="sr-only">{{ _("Share") }}: </span>{{ arinfo['stats']['share']|intsep }}
                             </div>
                         </div>
                         {% set bili_opus_id = opus_id if (opus_id is defined and opus_id) else (arinfo.get('opus_id') or (cid if is_opus else '')) %}

@@ -35,6 +35,20 @@
     const MSG_LOAD_FAILED = I18n.t("Load failed");
     const MSG_LOAD_MORE_COMMENTS = I18n.t("Load more comments");
 
+    function announce(message, politeness) {
+      if (window.helpers && typeof window.helpers.announce === "function") {
+        window.helpers.announce(message, politeness);
+      }
+    }
+
+    function focusTarget(el) {
+      if (!el) return;
+      if (!el.hasAttribute("tabindex") && !el.matches("a[href], button, input, select, textarea")) {
+        el.setAttribute("tabindex", "-1");
+      }
+      el.focus();
+    }
+
     function applyCommentClamping(root) {
       if (!root) return;
       root.querySelectorAll(".comment-text:not([data-clamp-init])").forEach((el) => {
@@ -44,8 +58,9 @@
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className =
-            "comment-expand-btn text-xs font-medium text-primary hover:underline cursor-pointer mt-0.5";
+            "comment-expand-btn inline-flex items-center min-h-6 py-1 text-xs font-medium text-primary hover:underline cursor-pointer mt-0.5";
           btn.dataset.expanded = "0";
+          btn.setAttribute("aria-expanded", "false");
           btn.textContent = MSG_SHOW_MORE;
           el.insertAdjacentElement("afterend", btn);
         } else {
@@ -66,6 +81,7 @@
 
     function paintSubToggle(btn, slot, expanded) {
       btn.dataset.expanded = expanded ? "1" : "0";
+      btn.setAttribute("aria-expanded", expanded ? "true" : "false");
       const label = btn.querySelector("span");
       if (!label) return;
       if (expanded) {
@@ -89,24 +105,93 @@
 
     const playerWrapper = document.getElementById("player-placeholder-wrapper");
     if (playerWrapper && window.current_vid && !window.is_progressive_audio) {
+      const initialPlaceholderHtml = playerWrapper.innerHTML;
       const ep = encodeURIComponent(window.ep_id || "");
       const audioParam = window.is_audio ? "&audio_only=1" : "";
-      fetch(`/api/component/player/${window.current_vid}/${window.idx}?ep_id=${ep}${audioParam}`, {
-        headers,
-      })
-        .then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.text();
-        })
-        .then((html) => {
-          playerWrapper.innerHTML = "";
-          const range = document.createRange();
-          playerWrapper.appendChild(range.createContextualFragment(html));
-          setTimeout(updateDownloadDropdown, 100);
-        })
-        .catch((err) => {
-          console.error("[player] refresh failed:", err);
+      const atoParam = window.ato ? "&ato=1" : "";
+      const playerUrl = `/api/component/player/${window.current_vid}/${window.idx}?ep_id=${ep}${audioParam}${atoParam}`;
+
+      function renderPlayerLoadError() {
+        playerWrapper.innerHTML = "";
+        const frame = document.createElement("div");
+        frame.id = "player-wrapper";
+        frame.className =
+          "relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video";
+        frame.style.maxHeight = "85vh";
+
+        const overlay = document.createElement("div");
+        overlay.dataset.playerLoadError = "1";
+        overlay.className =
+          "absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/90 px-6 text-center";
+
+        const iconWrap = document.createElement("div");
+        iconWrap.className =
+          "w-14 h-14 rounded-full bg-red-900/30 text-red-400 flex items-center justify-center";
+        const warnIcon = document.createElement("i");
+        warnIcon.className = "icon ion-ios-warning text-2xl";
+        warnIcon.setAttribute("aria-hidden", "true");
+        iconWrap.appendChild(warnIcon);
+
+        const title = document.createElement("p");
+        title.className = "text-base font-semibold text-white";
+        title.textContent = MSG_LOAD_FAILED;
+
+        const actions = document.createElement("div");
+        actions.className = "flex flex-wrap items-center justify-center gap-3";
+
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.className = "md3-button md3-button-filled";
+        const retryIcon = document.createElement("i");
+        retryIcon.className = "icon ion-md-refresh";
+        retryIcon.setAttribute("aria-hidden", "true");
+        const retryLabel = document.createElement("span");
+        retryLabel.textContent = I18n.t("Retry");
+        retryBtn.append(retryIcon, retryLabel);
+        retryBtn.addEventListener("click", () => {
+          playerWrapper.innerHTML = initialPlaceholderHtml;
+          loadPlayer();
         });
+
+        const originLink = document.createElement("a");
+        originLink.href = `https://www.bilibili.com/video/${encodeURIComponent(window.current_vid)}`;
+        originLink.target = "_blank";
+        originLink.rel = "noopener noreferrer";
+        originLink.className = "md3-button md3-button-tonal";
+        const originIcon = document.createElement("i");
+        originIcon.className = "icon ion-md-open";
+        originIcon.setAttribute("aria-hidden", "true");
+        const originLabel = document.createElement("span");
+        originLabel.textContent = I18n.t("Watch on Bilibili");
+        originLink.append(originIcon, originLabel);
+
+        actions.append(retryBtn, originLink);
+        overlay.append(iconWrap, title, actions);
+        frame.appendChild(overlay);
+        playerWrapper.appendChild(frame);
+      }
+
+      function loadPlayer() {
+        fetch(playerUrl, {
+          headers,
+        })
+          .then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.text();
+          })
+          .then((html) => {
+            playerWrapper.innerHTML = "";
+            const range = document.createRange();
+            playerWrapper.appendChild(range.createContextualFragment(html));
+            setTimeout(updateDownloadDropdown, 100);
+          })
+          .catch((err) => {
+            console.error("[player] refresh failed:", err);
+            renderPlayerLoadError();
+          });
+      }
+
+      loadPlayer();
     }
 
     const commentsContainer = document.getElementById("comments-loader-container");
@@ -126,9 +211,10 @@
           const commentsFailed = I18n.t("Failed to load comments, please try again later");
           commentsContainer.innerHTML =
             '<div class="bg-surface dark:bg-background rounded-2xl p-4 md:p-6 shadow-xs">' +
-            `<h3 class="text-lg font-bold mb-4 text-on-surface flex items-center gap-2"><i class="icon ion-ios-chatbubbles"></i> ${commentsTitle}</h3>` +
-            `<p class="text-center text-on-surface-variant py-8">${commentsFailed}</p>` +
+            `<h2 class="text-lg font-bold mb-4 text-on-surface flex items-center gap-2"><i class="icon ion-ios-chatbubbles"></i> ${commentsTitle}</h2>` +
+            `<p role="alert" aria-live="off" class="text-center text-on-surface-variant py-8">${commentsFailed}</p>` +
             "</div>";
+          announce(commentsFailed, "assertive");
         });
     }
 
@@ -157,9 +243,16 @@
       const existing = new Set(
         Array.from(slot.querySelectorAll("[data-rpid]"), (el) => el.dataset.rpid)
       );
+      let firstNewEl = null;
+      let addedCount = 0;
       pageEl.querySelectorAll("[data-rpid]").forEach((el) => {
-        if (existing.has(el.dataset.rpid)) el.remove();
-        else existing.add(el.dataset.rpid);
+        if (existing.has(el.dataset.rpid)) {
+          el.remove();
+        } else {
+          existing.add(el.dataset.rpid);
+          if (!firstNewEl) firstNewEl = el;
+          addedCount += 1;
+        }
       });
       const more = slot.querySelector(".sub-more-btn");
       slot.insertBefore(pageEl, more || null);
@@ -169,6 +262,8 @@
       return {
         isEnd: pageEl.dataset.isEnd === "true",
         page: Number(pageEl.dataset.page),
+        firstNewEl,
+        addedCount,
       };
     }
 
@@ -177,7 +272,7 @@
       const more = document.createElement("button");
       more.type = "button";
       more.className =
-        "sub-more-btn mt-2 flex items-center gap-1 text-xs text-on-surface-variant/70 hover:text-primary transition-colors cursor-pointer";
+        "sub-more-btn mt-2 flex items-center gap-1 min-h-6 py-1 text-xs text-on-surface-variant/70 hover:text-primary transition-colors cursor-pointer";
       more.dataset.next = "2";
       const label = document.createElement("span");
       label.textContent = MSG_MORE_REPLIES;
@@ -190,16 +285,25 @@
           .then((pageEl) => {
             const st = appendSubPage(slot, pageEl);
             more.dataset.next = String(st.page + 1);
+            if (st.addedCount > 0) {
+              announce(I18n.t("Loaded %(count)s more replies", { count: st.addedCount }), "polite");
+            }
             if (st.isEnd) {
+              const hadFocus =
+                document.activeElement === more || more.contains(document.activeElement);
               slot.dataset.loaded = "1";
               more.remove();
               slot.dataset.foldLabel = repliesLabel(btn);
+              if (hadFocus) {
+                focusTarget(st.firstNewEl || btn);
+              }
             } else {
               label.textContent = MSG_MORE_REPLIES;
             }
           })
           .catch(() => {
             label.textContent = MSG_LOAD_FAILED;
+            announce(MSG_LOAD_FAILED, "assertive");
           })
           .finally(() => {
             delete more.dataset.loading;
@@ -239,6 +343,8 @@
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const html = await r.text();
         const list = document.getElementById("comments-list");
+        let firstNewEl = null;
+        let addedCount = 0;
         if (list && cursorEl) {
           const tmp = document.createElement("div");
           tmp.innerHTML = html;
@@ -250,6 +356,8 @@
           items.forEach((el) => {
             if (!existing.has(el.dataset.rpid)) {
               existing.add(el.dataset.rpid);
+              if (!firstNewEl) firstNewEl = el;
+              addedCount += 1;
               list.appendChild(el);
             }
           });
@@ -260,6 +368,9 @@
           }
           applyCommentClamping(list);
         }
+        if (addedCount > 0) {
+          announce(I18n.t("Loaded %(count)s more comments", { count: addedCount }), "polite");
+        }
         const cursorRepeated = cursorEl && cursorEl.dataset.nextOffset === previousNext;
         const isEnd =
           !cursorEl ||
@@ -267,7 +378,13 @@
           !cursorEl.dataset.nextOffset ||
           cursorRepeated;
         if (isEnd) {
+          const hadFocus =
+            moreContainer &&
+            (document.activeElement === moreBtn || moreContainer.contains(document.activeElement));
           if (moreContainer) moreContainer.classList.add("hidden");
+          if (hadFocus) {
+            focusTarget(firstNewEl || (list && list.lastElementChild) || list);
+          }
         } else {
           if (label) label.textContent = MSG_LOAD_MORE_COMMENTS;
           if (moreBtn) moreBtn.disabled = false;
@@ -276,6 +393,7 @@
         console.error("[comments] load more failed:", err);
         if (label) label.textContent = MSG_LOAD_FAILED;
         if (moreBtn) moreBtn.disabled = false;
+        announce(MSG_LOAD_FAILED, "assertive");
       } finally {
         commentsLoading = false;
       }
@@ -284,6 +402,7 @@
     function paintSortButtons(activeMode) {
       document.querySelectorAll(".comment-sort-btn").forEach((btn) => {
         const isActive = String(btn.dataset.sort) === String(activeMode);
+        btn.setAttribute("aria-pressed", isActive ? "true" : "false");
         btn.classList.toggle("text-primary", isActive);
         btn.classList.toggle("font-bold", isActive);
         btn.classList.toggle("text-on-surface-variant", !isActive);
@@ -331,6 +450,8 @@
       img.className = "max-h-[90vh] max-w-[92vw] rounded-lg object-contain shadow-2xl select-none";
 
       const counter = document.createElement("div");
+      counter.setAttribute("aria-live", "polite");
+      counter.setAttribute("aria-atomic", "true");
       counter.className =
         "hidden absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-white select-none";
 
@@ -342,20 +463,49 @@
         lightboxIndex = (idx + lightboxItems.length) % lightboxItems.length;
         img.src = lightboxItems[lightboxIndex];
         const multi = lightboxItems.length > 1;
+        img.alt = multi
+          ? I18n.t("Comment image %(current)s of %(total)s", {
+              current: lightboxIndex + 1,
+              total: lightboxItems.length,
+            })
+          : I18n.t("Comment image");
         prevBtn.classList.toggle("hidden", !multi);
         nextBtn.classList.toggle("hidden", !multi);
         counter.classList.toggle("hidden", !multi);
         if (multi) {
           counter.textContent = `${lightboxIndex + 1} / ${lightboxItems.length}`;
+          announce(
+            I18n.t("Image %(current)s of %(total)s", {
+              current: lightboxIndex + 1,
+              total: lightboxItems.length,
+            }),
+            "polite"
+          );
         }
       }
 
       let previousFocus = null;
+      let inertElements = [];
 
       function open(items, idx, trigger) {
         previousFocus = document.activeElement;
         if (previousFocus === document.body) previousFocus = trigger;
         lightboxItems = items;
+        inertElements = [];
+        Array.from(document.body.children).forEach((el) => {
+          if (
+            el === overlay ||
+            el.tagName === "SCRIPT" ||
+            el.tagName === "STYLE" ||
+            el.id === "live-announcer-polite" ||
+            el.id === "live-announcer-assertive" ||
+            el.inert
+          ) {
+            return;
+          }
+          el.inert = true;
+          inertElements.push(el);
+        });
         overlay.classList.remove("hidden");
         overlay.classList.add("flex");
         showIndex(idx);
@@ -367,6 +517,10 @@
         overlay.classList.remove("flex");
         img.removeAttribute("src");
         lightboxItems = [];
+        inertElements.forEach((el) => {
+          el.inert = false;
+        });
+        inertElements = [];
         previousFocus?.focus();
         previousFocus = null;
       }
@@ -428,8 +582,10 @@
         const p = expandBtn.previousElementSibling;
         if (p && p.classList.contains("comment-text")) {
           const expanded = expandBtn.dataset.expanded === "1";
+          const nextExpanded = !expanded;
           p.classList.toggle("line-clamp-5", expanded);
-          expandBtn.dataset.expanded = expanded ? "0" : "1";
+          expandBtn.dataset.expanded = nextExpanded ? "1" : "0";
+          expandBtn.setAttribute("aria-expanded", nextExpanded ? "true" : "false");
           expandBtn.textContent = expanded ? MSG_SHOW_MORE : MSG_FOLD;
         }
         return;
@@ -496,6 +652,7 @@
           .catch((err) => {
             console.error("[comments] sort switch failed:", err);
             paintSortButtons(prevMode);
+            announce(MSG_LOAD_FAILED, "assertive");
           })
           .finally(() => {
             commentsLoading = false;
@@ -536,6 +693,7 @@
         })
         .catch(() => {
           if (span) span.textContent = MSG_LOAD_FAILED;
+          announce(MSG_LOAD_FAILED, "assertive");
         })
         .finally(() => {
           delete slot.dataset.loading;

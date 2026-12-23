@@ -23,6 +23,7 @@ from miku.state import TicketManager, appconf
 dash_proxy_bp = Blueprint("dash_proxy", __name__)
 
 DASH_CACHE_TTL = 1800
+DASH_PGC_CTX_TTL = 21600
 DASH_FETCH_TIMEOUT = 8.0
 
 # Per-attempt deadline for reaching a DASH CDN URL (connect + request +
@@ -167,7 +168,6 @@ _HK_TW_DASH_CDNS = (
 )
 
 _OVERSEAS_DIRECT_DASH_CDNS = (
-    "upos-sz-mirroraliov.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
     "upos-sz-mirror08h.bilivideo.com",
 )
@@ -177,16 +177,13 @@ _OVERSEAS_GLOBAL_DASH_CDNS = _OVERSEAS_DIRECT_DASH_CDNS
 _MAINLAND_DASH_CDNS = (
     "upos-sz-mirrorali.bilivideo.com",
     "upos-sz-mirrorcos.bilivideo.com",
-    "upos-sz-mirrorhw.bilivideo.com",
     "upos-sz-mirrorbos.bilivideo.com",
     "upos-sz-estgcos.bilivideo.com",
     "upos-sz-mirrorhwb.bilivideo.com",
-    "upos-sz-302kodo.bilivideo.com",
     "upos-tf-all-tx.bilivideo.com",
     "upos-tf-all-hw.bilivideo.com",
     "cn-sdjn-fx-01-01.bilivideo.com",
     "cn-hbwh-fx-01-01.bilivideo.com",
-    "cn-zjhz-cm-01-01.bilivideo.com",
     "cn-bj-fx-01-04.bilivideo.com",
     "cn-sccd-fx-01-01.bilivideo.com",
     "cn-fjfz-fx-01-01.bilivideo.com",
@@ -195,14 +192,12 @@ _MAINLAND_DASH_CDNS = (
     "cn-hbwh-cm-01-01.bilivideo.com",
     "cn-hncs-fx-01-01.bilivideo.com",
     "cn-sxxa-ct-03-02.bilivideo.com",
-    "cn-jxnc-cmcc-bcache-06.bilivideo.com",
     "upos-sz-mirrorcoso1.bilivideo.com",
     "upos-sz-mirror08ct.bilivideo.com",
     "upos-sz-mirrorbd.bilivideo.com",
 )
 
 _TIER1_DASH_CDNS = (
-    "upos-sz-mirroraliov.bilivideo.com",
     "cn-hk-eq-01-03.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
     "upos-sz-mirror08h.bilivideo.com",
@@ -219,13 +214,11 @@ _AUTO_TIER1_DASH_CDNS = (
     "upos-tf-all-tx.bilivideo.com",
     "cn-sdjn-fx-01-01.bilivideo.com",
     "cn-hbwh-fx-01-01.bilivideo.com",
-    "cn-zjhz-cm-01-01.bilivideo.com",
     "cn-bj-fx-01-04.bilivideo.com",
 )
 
 _AUTO_TIER1_SET = frozenset(_AUTO_TIER1_DASH_CDNS)
 _TIER2_DASH_CDNS = _MAINLAND_DASH_CDNS
-_TIER2_DASH_CDN_SET = frozenset(_TIER2_DASH_CDNS)
 
 _DASH_HOST_POOLS: dict[str, str] = {
     "upos-sz-mirroraliov.bilivideo.com": "ali-ov",
@@ -309,7 +302,6 @@ _DASH_CDN_PRESETS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "hk_tw": (
         (
             *_HK_TW_DASH_CDNS,
-            "upos-sz-mirroraliov.bilivideo.com",
             "upos-sz-mirrorcosov.bilivideo.com",
             "upos-sz-mirror08h.bilivideo.com",
         ),
@@ -554,6 +546,25 @@ def _is_direct_cdn_url(url: str) -> bool:
     )
 
 
+def _is_akamai_cdn_url(url: str) -> bool:
+    """Detect upstream Akamai CDN URLs (e.g. *.akamaized.net)."""
+    if not url or _is_mcdn_url(url):
+        return False
+    try:
+        h = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return h.endswith(".akamaized.net")
+
+
+def _is_tier1_direct_dash_url(url: str, *, region: str | None = None) -> bool:
+    """Detect URLs eligible for Tier 1 direct candidate ranking."""
+    if _is_direct_cdn_url(url):
+        return True
+    active_region = _get_dash_cdn_region() if region is None else region
+    return active_region != "mainland" and _is_akamai_cdn_url(url)
+
+
 def _pick_stable_dash_url(primary: str | None, backups) -> str | None:
     """Prefer a direct high-speed CDN URL, then non-M-CDN (PipePipe ``pickStableStreamUrl``).
 
@@ -576,7 +587,10 @@ def _is_safe_dash_url(url: str) -> bool:
     return is_allowed_url_host(url, _ALLOWED_DASH_DOMAINS) is not None
 
 
-async def _is_safe_dash_url_async(url: str) -> bool:
+_UNSET_PROXY = object()
+
+
+async def _is_safe_dash_url_async(url: str, *, proxy_url: object = _UNSET_PROXY) -> bool:
     """Full DASH URL check: domain allowlist + private-IP DNS reject.
 
     Mirrors ``proxy.is_safe_proxy_url`` so the DASH track proxy, muxed
@@ -585,11 +599,31 @@ async def _is_safe_dash_url_async(url: str) -> bool:
     :func:`_is_safe_dash_url` above stays as a fast pre-filter for
     candidate lists; call this before connecting/fetching.
     """
-    return await is_safe_public_url(url, _ALLOWED_DASH_DOMAINS, use_dns_cache=True)
+    from miku.services.network import Network
+
+    effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
+    return await is_safe_public_url(
+        url,
+        _ALLOWED_DASH_DOMAINS,
+        use_dns_cache=True,
+        resolve_dns=not bool(effective_proxy),
+    )
 
 
-async def _resolve_safe_dash_ips(url: str) -> tuple[str, tuple[str, ...]] | None:
-    return await resolve_safe_public_ips(url, _ALLOWED_DASH_DOMAINS, use_dns_cache=True)
+async def _resolve_safe_dash_ips(
+    url: str,
+    *,
+    proxy_url: object = _UNSET_PROXY,
+) -> tuple[str, tuple[str, ...]] | None:
+    from miku.services.network import Network
+
+    effective_proxy = Network.get_media_proxy() if proxy_url is _UNSET_PROXY else proxy_url
+    return await resolve_safe_public_ips(
+        url,
+        _ALLOWED_DASH_DOMAINS,
+        use_dns_cache=True,
+        resolve_dns=not bool(effective_proxy),
+    )
 
 
 # Bilibili video IDs for Content-Disposition filenames (M2). Quart route
@@ -665,7 +699,6 @@ async def _extract_ep_id(vi) -> str | None:
 
 
 _FREE_DOWNLOAD_MAX_QN = 80
-_DOWNLOAD_TOO_LARGE = -2
 
 # Fallback per-track download size cap (MB) when the hoster did not configure one.
 _DEFAULT_MAX_DOWNLOAD_MB = 1024
@@ -682,21 +715,6 @@ def _max_download_size_mb() -> int:
 def _max_download_track_bytes() -> int:
     """Hoster-configured per-track download cap in bytes."""
     return _max_download_size_mb() * 1024 * 1024
-
-
-def _download_size_status(headers: dict) -> int:
-    content_length = headers.get("content-length")
-    if content_length is None:
-        return 0
-    try:
-        parsed_content_length = int(content_length)
-    except ValueError:
-        return -1
-    if parsed_content_length < 0:
-        return -1
-    if parsed_content_length > _max_download_track_bytes():
-        return _DOWNLOAD_TOO_LARGE
-    return 0
 
 
 # Sentinel returned by _download_track_to_file when a job cancel was observed.
@@ -871,6 +889,7 @@ def _parse_416_total(cr: str | None) -> int | None:
 # Single worker, so a plain dict is fine.
 _MIRROR_COOLDOWNS = (30.0, 120.0, 300.0)
 _MIRROR_SICK_COOLDOWN = _MIRROR_COOLDOWNS[-1]
+_MIRROR_403_COOLDOWN = 1800.0
 _MIRROR_EWMA_ALPHA = 0.35
 _MIRROR_EWMA_MIN_BYTES = 64 * 1024
 _MIRROR_HEALTH_MAX = 1024
@@ -1006,11 +1025,6 @@ def _note_mirror_bad(host: str | None, *, cooldown: float | None = None):
                 _mirror_throughput_ts.pop(h, None)
 
 
-def _mirror_last_fail(host: str) -> float:
-    entry = _mirror_health.get(host)
-    return entry[2] if entry is not None else 0.0
-
-
 def _mirror_cooldown_until(host: str) -> float:
     entry = _mirror_health.get(host)
     return entry[1] if entry is not None else 0.0
@@ -1035,11 +1049,6 @@ def _mirror_is_sick(host: str | None) -> bool:
     if entry is None or entry[0] <= 0:
         return False
     return time.monotonic() < entry[1]
-
-
-def _mirror_ewma_bps(host: str) -> float:
-    entry = _mirror_health.get(host)
-    return float(entry[3]) if entry is not None else 0.0
 
 
 def _mirror_expected_ms(host: str, *, now: float | None = None) -> float:

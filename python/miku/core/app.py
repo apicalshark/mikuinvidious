@@ -45,6 +45,21 @@ class PydanticCoreJSONProvider(JSONProvider):
         return pydantic_core.from_json(s)
 
 
+def _sanitize_forwarded_prefix(raw: str) -> str | None:
+    if not raw or not raw.startswith("/") or raw.startswith("//"):
+        return None
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw):
+        return None
+    if any(ch in raw for ch in ("?", "#", "\\")):
+        return None
+    normalized = raw.rstrip("/")
+    if not normalized:
+        return None
+    if ".." in normalized.split("/"):
+        return None
+    return normalized
+
+
 class _TrustedProxySchemeMiddleware:
     def __init__(self, asgi_app) -> None:
         self._asgi_app = asgi_app
@@ -60,14 +75,32 @@ class _TrustedProxySchemeMiddleware:
 
             if _peer_is_trusted_proxy(peer_ip):
                 proto: str | None = None
+                prefix_raw: str | None = None
                 for name, value in scope.get("headers", ()):
-                    if name.lower() == b"x-forwarded-proto":
+                    lname = name.lower()
+                    if lname == b"x-forwarded-proto":
                         for token in value.decode("latin-1").split(","):
                             candidate = token.strip().lower()
                             if candidate:
                                 proto = candidate
+                    elif lname == b"x-forwarded-prefix":
+                        for token in value.decode("latin-1").split(","):
+                            candidate = token.strip()
+                            if candidate:
+                                prefix_raw = candidate
+                updates: dict[str, Any] = {}
                 if proto in ("http", "https"):
-                    scope = {**scope, "scheme": proto}
+                    updates["scheme"] = proto
+                prefix = _sanitize_forwarded_prefix(prefix_raw) if prefix_raw is not None else None
+                if prefix:
+                    updates["root_path"] = prefix
+                    path = scope.get("path", "/")
+                    if path == prefix:
+                        updates["path"] = f"{prefix}/"
+                    elif not path.startswith(f"{prefix}/"):
+                        updates["path"] = f"{prefix}{path}" if path.startswith("/") else f"{prefix}/{path}"
+                if updates:
+                    scope = {**scope, **updates}
 
         return await self._asgi_app(scope, receive, send)
 

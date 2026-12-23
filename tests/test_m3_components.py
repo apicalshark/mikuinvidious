@@ -35,15 +35,6 @@ class TestM3Components(unittest.TestCase):
         self.assertIn("Test Author", rendered)
         self.assertIn("bg-surface-container-low", rendered)
 
-    def test_m3_popover_renders_native_popover_attribute(self):
-        template = self.env.from_string("""
-            {% from 'themes/modern/components/m3_components.html' import m3_popover %}
-            {% call m3_popover('menu_id') %}<div>Menu Content</div>{% endcall %}
-        """)
-        rendered = template.render()
-        self.assertIn('popover="auto"', rendered)
-        self.assertIn('id="menu_id"', rendered)
-
     def test_m3_chip_macro_renders_with_title(self):
         template = self.env.from_string("""
             {% from 'themes/modern/components/m3_components.html' import m3_chip %}

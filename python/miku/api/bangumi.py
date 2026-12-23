@@ -8,13 +8,11 @@ Minimal drop-in for ``bilibili_api.bangumi`` covering the ``API`` dict,
 MikuInvidious. Also mirrors ``bangumi_index_params.json`` via ``data/``.
 """
 
-from pathlib import Path
-
 from .client import Api
 from .credential import Credential
 from .exceptions import ArgsException
 
-__all__ = ["Bangumi", "API", "get_self_media_list"]
+__all__ = ["Bangumi", "API"]
 
 
 API = {
@@ -110,9 +108,6 @@ class Bangumi:
         if self.ssid is None and resp.get("season_id"):
             self.ssid = resp["season_id"]
 
-    def get_season_id(self) -> int:
-        return self.ssid
-
     async def get_media_id(self) -> int:
         if self.media_id is None:
             await self._resolve()
@@ -129,11 +124,3 @@ class Bangumi:
         api = API["info"]["episodes_list"]
         params = {"season_id": self.ssid}
         return await Api(**api, credential=self.credential).update_params(**params).result
-
-
-_data_dir = Path(__file__).parent / "data"
-
-
-async def get_self_media_list(pn=1, ps=24, credential=None):
-    """Return the user's bangumi follow list (not fully implemented in this module, placeholder)."""
-    return {"list": [], "pn": pn, "ps": ps}

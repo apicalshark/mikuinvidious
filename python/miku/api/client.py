@@ -38,7 +38,7 @@ from miku.core.fingerprints import (
 from miku.core.fingerprints import (
     get_cdn_headers as build_cdn_headers,
 )
-from miku.services.concurrency import Singleflight
+from miku.core.singleflight import Singleflight
 
 from .credential import Credential
 from .exceptions import NetworkException, ResponseCodeException
@@ -47,7 +47,6 @@ __all__ = [
     "Api",
     "close_bili_client",
     "get_bili_client",
-    "get_curl_client",
     "request_settings",
     "get_bili_ticket",
     "refresh_bili_ticket",
@@ -304,11 +303,6 @@ async def close_bili_client(loop: asyncio.AbstractEventLoop | None = None) -> No
         await entry.client.close()
 
 
-async def get_curl_client() -> AsyncSession:
-    """Alias: the impersonating client is now the only client (see above)."""
-    return await get_bili_client()
-
-
 # ---------------------------------------------------------------------------
 # Wbi signing
 # ---------------------------------------------------------------------------
@@ -382,18 +376,32 @@ def recalculate_wbi():
 # ---------------------------------------------------------------------------
 
 
+_DEFAULT_BILI_TICKET_TTL = 259200
+
+
 def _hmac_sha256(key: str, message: str) -> str:
     return hmac.new(key.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-async def _get_bili_ticket(credential: Credential = None) -> str:
+def _parse_positive_ttl(val: Any, default: int = _DEFAULT_BILI_TICKET_TTL) -> int:
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        ttl = int(val)
+    except TypeError, ValueError, OverflowError:
+        return default
+    return ttl if ttl > 0 else default
+
+
+async def _get_bili_ticket(credential: Credential = None) -> tuple[str, int]:
     credential = credential or Credential()
     client = await get_bili_client()
-    o = _hmac_sha256("XgwSnGZ1p", f"ts{int(time.time())}")
+    ts = int(time.time())
+    o = _hmac_sha256("XgwSnGZ1p", f"ts{ts}")
     params = {
         "key_id": "ec02",
         "hexsign": o,
-        "context[ts]": str(int(time.time())),
+        "context[ts]": str(ts),
         "csrf": "",
     }
     headers = dict(HEADERS)
@@ -407,15 +415,33 @@ async def _get_bili_ticket(credential: Credential = None) -> str:
     )
     if resp.status_code != 200:
         raise NetworkException(resp.status_code, resp.text)
-    return resp.json()["data"]["ticket"]
+    try:
+        payload = resp.json()
+    except Exception as exc:
+        raise NetworkException(resp.status_code, "JSON parsing failed") from exc
+    if not isinstance(payload, dict):
+        raise ResponseCodeException(-1, "API response is not a JSON object", payload)
+    code = payload.get("code")
+    if isinstance(code, bool) or not isinstance(code, int):
+        raise ResponseCodeException(-1, "API response missing code field", payload)
+    if code != 0:
+        msg = payload.get("msg") or payload.get("message") or "API returned no error message"
+        raise ResponseCodeException(code, msg, payload)
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise ResponseCodeException(-1, "API response missing data object", payload)
+    ticket = data.get("ticket")
+    if not isinstance(ticket, str) or not ticket:
+        raise ResponseCodeException(-1, "API response missing ticket", payload)
+    ttl = _parse_positive_ttl(data.get("ttl"))
+    return ticket, ts + ttl
 
 
-async def get_bili_ticket(credential: Credential = None):
+async def get_bili_ticket(credential: Credential = None) -> tuple[str, int]:
     """Return (ticket, expiry_ts). Clears and regenerates when expired."""
     global __bili_ticket, __bili_ticket_expires
     if __bili_ticket == "" or time.time() > int(__bili_ticket_expires):
-        __bili_ticket = await _get_bili_ticket(credential)
-        __bili_ticket_expires = str(int(time.time()) + 3 * 86400)
+        __bili_ticket, __bili_ticket_expires = await _get_bili_ticket(credential)
     return __bili_ticket, __bili_ticket_expires
 
 
@@ -424,18 +450,6 @@ def refresh_bili_ticket():
     global __bili_ticket, __bili_ticket_expires
     __bili_ticket = ""
     __bili_ticket_expires = 0
-
-
-# ---------------------------------------------------------------------------
-# Auto buvid
-# ---------------------------------------------------------------------------
-
-
-async def _get_buvid():
-    client = await get_bili_client()
-    resp = await client.get(_SPI_URL, headers=HEADERS)
-    data = resp.json().get("data") or {}
-    return data.get("b_3", ""), data.get("b_4", "")
 
 
 # ---------------------------------------------------------------------------
@@ -615,7 +629,7 @@ class Api:
         self.headers = dict(headers or {})
         self.credential = credential if credential is not None else Credential()
         # curl=True routes through the shared Chrome-impersonating client
-        # (see get_curl_client). Callers then own their full ordered header
+        # (see get_bili_client). Callers then own their full ordered header
         # set, so the player-parity header injection below is skipped.
         self.curl = curl
         self.send_cookies = send_cookies
@@ -628,10 +642,6 @@ class Api:
 
     def update_params(self, **kwargs) -> Api:
         self.params = kwargs
-        return self
-
-    def update_headers(self, **kwargs) -> Api:
-        self.headers = kwargs
         return self
 
     def _prepare_params(self):
@@ -697,7 +707,7 @@ class Api:
             if cookie_str:
                 headers["Cookie"] = cookie_str
 
-            if not self.curl and (self.wbi or "/x/player/" in self.url):
+            if not self.curl and (self.wbi or "/x/player/" in self.url or "/pgc/player/" in self.url):
                 # Player parity: web clients attach device metadata to unified
                 # requests (player_core.*.js `r0` middleware).
                 headers.setdefault("x-bili-device-req-json", _DEVICE_REQ_JSON)
@@ -706,7 +716,7 @@ class Api:
                 json_content = request_data
                 request_data = None
 
-            client = await get_curl_client() if self.curl else await get_bili_client()
+            client = await get_bili_client()
             request_kwargs: dict[str, Any] = {
                 "method": self.method,
                 "url": request_url,
@@ -714,6 +724,7 @@ class Api:
                 "data": request_data or None,
                 "json": json_content,
                 "headers": headers,
+                "allow_redirects": False,
             }
             if self.wbi:
                 request_kwargs["quote"] = False

@@ -8,8 +8,6 @@ import tempfile
 import time
 import uuid
 
-import aiofiles
-
 
 class ImageCache:
     """High-performance local disk cache for proxied images.
@@ -23,6 +21,7 @@ class ImageCache:
         cache_dir: str | None = None,
         max_size_bytes: int | None = None,
         ttl_seconds: int | None = None,
+        atime_update_interval: int = 3600,
     ):
         if cache_dir is None:
             cache_dir = os.environ.get("IMAGE_CACHE_DIR", os.path.join("data", "img_cache"))
@@ -37,6 +36,7 @@ class ImageCache:
             ttl_days = int(os.environ.get("IMAGE_CACHE_TTL_DAYS", 7))
             ttl_seconds = ttl_days * 86400
         self.ttl_seconds = ttl_seconds
+        self.atime_update_interval = atime_update_interval
 
         self._op_counter = 0
         self._prune_lock = asyncio.Lock()
@@ -65,6 +65,63 @@ class ImageCache:
     def _get_path(self, key: str) -> str:
         return os.path.join(self.cache_dir, f"{key}.cache")
 
+    def _get_sync(self, path: str) -> tuple[bytes, str] | None:
+        try:
+            with open(path, "rb") as f:
+                st = os.fstat(f.fileno())
+                raw = f.read()
+        except FileNotFoundError:
+            return None
+        except Exception:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return None
+
+        try:
+            parts = raw.split(b"\n\n", 1)
+            if len(parts) != 2:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                return None
+
+            header, body = parts
+            header_lines = header.split(b"\n")
+            if len(header_lines) < 2:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                return None
+
+            content_type = header_lines[0].decode("utf-8", errors="replace")
+            created_at = int(header_lines[1].decode("ascii", errors="replace"))
+
+            now = time.time()
+            if now - created_at > self.ttl_seconds:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                return None
+
+            if now - st.st_atime >= self.atime_update_interval:
+                try:
+                    os.utime(path, (now, now))
+                except OSError:
+                    pass
+
+            return body, content_type
+        except Exception:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return None
+
     async def get(self, url: str) -> tuple[bytes, str] | None:
         """Retrieve cached image content and content-type.
 
@@ -72,53 +129,19 @@ class ImageCache:
         """
         key = self._url_to_key(url)
         path = self._get_path(key)
+        return await asyncio.to_thread(self._get_sync, path)
 
-        if not await asyncio.to_thread(os.path.exists, path):
-            return None
-
+    def _set_sync(self, tmp_path: str, target_path: str, payload: bytes) -> None:
         try:
-            async with aiofiles.open(path, "rb") as f:
-                raw = await f.read()
-
-            parts = raw.split(b"\n\n", 1)
-            if len(parts) != 2:
-                # Corrupted file
-                await asyncio.to_thread(os.remove, path)
-                return None
-
-            header, body = parts
-            header_lines = header.split(b"\n")
-            if len(header_lines) < 2:
-                await asyncio.to_thread(os.remove, path)
-                return None
-
-            content_type = header_lines[0].decode("utf-8", errors="replace")
-            created_at = int(header_lines[1].decode("ascii", errors="replace"))
-
-            # Check expiration
-            if time.time() - created_at > self.ttl_seconds:
-                try:
-                    await asyncio.to_thread(os.remove, path)
-                except OSError:
-                    pass
-                return None
-
-            # Touch atime for LRU tracking
-            try:
-                now = time.time()
-                await asyncio.to_thread(os.utime, path, (now, now))
-            except OSError:
-                pass
-
-            return body, content_type
+            with open(tmp_path, "wb") as f:
+                f.write(payload)
+            os.replace(tmp_path, target_path)
         except Exception:
-            # On any I/O or decode failure, treat as cache miss and try removing broken file
             try:
-                if await asyncio.to_thread(os.path.exists, path):
-                    await asyncio.to_thread(os.remove, path)
+                os.remove(tmp_path)
             except OSError:
                 pass
-            return None
+            raise
 
     async def set(self, url: str, content: bytes, content_type: str) -> None:
         """Atomically cache an image with its content-type and creation timestamp."""
@@ -130,10 +153,7 @@ class ImageCache:
         payload = header + content
 
         try:
-            async with aiofiles.open(tmp_path, "wb") as f:
-                await f.write(payload)
-
-            await asyncio.to_thread(os.replace, tmp_path, target_path)
+            await asyncio.to_thread(self._set_sync, tmp_path, target_path, payload)
 
             self._op_counter += 1
             if self._op_counter >= 100:
@@ -143,13 +163,7 @@ class ImageCache:
                     self._prune_tasks.add(task)
                     task.add_done_callback(self._prune_tasks.discard)
         except Exception as e:
-            # Cache failure must never crash request handling (fail-open)
             print(f"[ImageCache] Failed to write cache for {url}: {e}")
-            try:
-                if await asyncio.to_thread(os.path.exists, tmp_path):
-                    await asyncio.to_thread(os.remove, tmp_path)
-            except OSError:
-                pass
 
     async def close(self) -> None:
         """Cancel and drain any pending background prune tasks."""

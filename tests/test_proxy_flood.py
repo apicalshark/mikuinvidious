@@ -700,7 +700,7 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         import miku.views.bangumi as views_bangumi
 
-        views_bangumi._nyaa_inflight.clear()
+        views_bangumi._nyaa_sf.clear()
 
     async def test_cache_hit_skips_upstream(self):
         import miku.views.bangumi as views_bangumi

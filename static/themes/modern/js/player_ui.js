@@ -4,22 +4,98 @@
   const IDLE_MS = 2500;
   const STALL_DELAY_MS = 400;
   const HUD_DURATION_MS = 650;
+  const RESUME_TOAST_DURATION_MS = 6000;
+  const PROGRESS_SAVE_INTERVAL_MS = 5000;
   const RAPID_SEEK_WINDOW_MS = 1000;
   const MOUSE_CLICK_DELAY_MS = 220;
   const TOUCH_DOUBLE_TAP_MS = 280;
+  const LONG_PRESS_DELAY_MS = 350;
+  const TOUCH_MOVE_THRESHOLD_PX = 10;
+  const SWIPE_LOCK_THRESHOLD_PX = 12;
+  const SHEET_DISMISS_THRESHOLD_PX = 60;
+  const MIN_BRIGHTNESS = 0.2;
+  const MAX_BRIGHTNESS = 1.0;
   const VOLUME_STORAGE_KEY = "miku_player_volume";
   const MUTED_STORAGE_KEY = "miku_player_muted";
+  const SPEED_STORAGE_KEY = "miku_player_speed";
   const THEATER_STORAGE_KEY = "miku_player_theater";
+  const THEATER_MEDIA_QUERY = "(min-width: 1024px)";
   const TIME_REMAINING_STORAGE_KEY = "miku_player_time_remaining";
   const DANMAKU_SIZE_STORAGE_KEY = "miku_danmaku_size";
+  const CAPTION_LANG_STORAGE_KEY = "miku_player_caption_lang";
+  const DANMAKU_STORAGE_KEY = "miku_player_danmaku";
+  const DANMAKU_SETTINGS_STORAGE_KEY = "miku_danmaku_settings";
+  const DANMAKU_PREFS_STORAGE_KEY = "miku_danmaku_prefs";
+  const LOOP_STORAGE_KEY = "miku_player_loop";
+
+  const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+  const FRAME_STEP_SEC = 1 / 30;
+
+  const CAPTIONS_ENABLED_STORAGE_KEY = "miku_player_captions_enabled";
+  const CAPTIONS_LANG_STORAGE_KEY = "miku_player_captions_lang";
+  const CAPTIONS_STYLE_STORAGE_KEY = "miku_player_captions_style";
+
+  const CAPTION_FONT_SIZES = ["75%", "100%", "125%", "150%"];
+  const CAPTION_BG_OPACITIES = [
+    { key: "0%", bg: "rgb(0 0 0 / 0)" },
+    { key: "50%", bg: "rgb(0 0 0 / 0.5)" },
+    { key: "75%", bg: "rgb(0 0 0 / 0.75)" },
+    { key: "100%", bg: "rgb(0 0 0 / 1)" },
+  ];
+  const CAPTION_POSITIONS = [
+    { key: "default", offset: "0rem" },
+    { key: "raised", offset: "-2.5rem" },
+    { key: "high", offset: "-5rem" },
+  ];
+  const DEFAULT_CAPTION_STYLE = {
+    fontSize: "100%",
+    bgOpacity: "75%",
+    position: "default",
+  };
+
+  function getCaptionPositionLabel(key) {
+    if (key === "raised") return t("Raised");
+    if (key === "high") return t("High");
+    return t("Default");
+  }
+
+  function loadCaptionStyle() {
+    const raw = storageGet(CAPTIONS_STYLE_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_CAPTION_STYLE };
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return { ...DEFAULT_CAPTION_STYLE };
+      return {
+        fontSize: CAPTION_FONT_SIZES.includes(parsed.fontSize)
+          ? parsed.fontSize
+          : DEFAULT_CAPTION_STYLE.fontSize,
+        bgOpacity: CAPTION_BG_OPACITIES.some((item) => item.key === parsed.bgOpacity)
+          ? parsed.bgOpacity
+          : DEFAULT_CAPTION_STYLE.bgOpacity,
+        position: CAPTION_POSITIONS.some((item) => item.key === parsed.position)
+          ? parsed.position
+          : DEFAULT_CAPTION_STYLE.position,
+      };
+    } catch {
+      return { ...DEFAULT_CAPTION_STYLE };
+    }
+  }
 
   const DANMAKU_SIZES = [
     { key: "0.8", scale: 0.8 },
     { key: "1", scale: 1 },
     { key: "1.25", scale: 1.25 },
   ];
+  const DANMAKU_AREAS = [25, 50, 75, 100];
+  const DANMAKU_SPEEDS = {
+    slow: 96,
+    normal: 144,
+    fast: 216,
+  };
   const DEFAULT_DANMAKU_SIZE_KEY = "0.8";
   const danmakuFontBaselines = new WeakMap();
+  const danmakuListeners = new Set();
+  let cachedDanmakuSettings = null;
 
   function getDanmakuSizeLabel(key) {
     if (key === "0.8") return t("Small");
@@ -43,6 +119,21 @@
       '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>',
     danmaku:
       '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>',
+    speed:
+      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
+    repeat:
+      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+    loop: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+    brightness:
+      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+    lock: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+    unlock:
+      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>',
+  };
+
+  const PART_NAV_ICONS = {
+    prev: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="5" x2="5" y2="19"/></svg>',
+    next: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
   };
 
   const MENU_ICONS = {
@@ -54,6 +145,9 @@
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
     danmaku:
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>',
+    captionsSettings:
+      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    loop: '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
     chevronRight:
       '<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
     chevronLeft:
@@ -101,10 +195,203 @@
     } catch {}
   }
 
-  function getStoredDanmakuSizeEntry() {
-    const raw = storageGet(DANMAKU_SIZE_STORAGE_KEY);
+  function normalizeDanmakuKeywords(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      if (typeof list[i] !== "string") continue;
+      const trimmed = list[i].trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      out.push(trimmed);
+    }
+    return out;
+  }
+
+  function normalizeDanmakuSettings(raw, legacySize) {
+    const obj = raw && typeof raw === "object" ? raw : {};
+    const rawSize = typeof obj.size === "string" ? obj.size : legacySize;
+    const validSize = DANMAKU_SIZES.some((entry) => entry.key === rawSize)
+      ? rawSize
+      : DEFAULT_DANMAKU_SIZE_KEY;
+    const rawOpacity = Number(obj.opacity);
+    const opacity = Number.isFinite(rawOpacity) ? clamp(Math.round(rawOpacity), 10, 100) : 100;
+    const rawArea = Number(obj.area);
+    const area = DANMAKU_AREAS.includes(rawArea) ? rawArea : 100;
+    const speed = Object.prototype.hasOwnProperty.call(DANMAKU_SPEEDS, obj.speed)
+      ? obj.speed
+      : "normal";
+    const rawTypes = obj.types && typeof obj.types === "object" ? obj.types : {};
+    const scrollEnabled =
+      rawTypes.scrolling !== undefined ? rawTypes.scrolling !== false : rawTypes.scroll !== false;
+    const normalizedKeywords = normalizeDanmakuKeywords(
+      Array.isArray(obj.keywords)
+        ? obj.keywords
+        : Array.isArray(obj.blockedKeywords)
+          ? obj.blockedKeywords
+          : []
+    );
+    return {
+      version: 1,
+      enabled: obj.enabled !== false,
+      opacity,
+      area,
+      speed,
+      size: validSize,
+      types: {
+        scrolling: scrollEnabled,
+        scroll: scrollEnabled,
+        top: rawTypes.top !== false,
+        bottom: rawTypes.bottom !== false,
+        colored: rawTypes.colored !== false,
+      },
+      keywords: normalizedKeywords,
+      blockedKeywords: normalizedKeywords.slice(),
+    };
+  }
+
+  function loadDanmakuSettings() {
+    const rawStr =
+      storageGet(DANMAKU_SETTINGS_STORAGE_KEY) || storageGet(DANMAKU_PREFS_STORAGE_KEY);
+    const legacySize = storageGet(DANMAKU_SIZE_STORAGE_KEY);
+    let parsed = null;
+    if (rawStr) {
+      try {
+        parsed = JSON.parse(rawStr);
+      } catch {
+        parsed = null;
+      }
+    }
+    const normalized = normalizeDanmakuSettings(parsed, legacySize);
+    if (!parsed && legacySize && DANMAKU_SIZES.some((entry) => entry.key === legacySize)) {
+      const serialized = JSON.stringify(normalized);
+      storageSet(DANMAKU_SETTINGS_STORAGE_KEY, serialized);
+      storageSet(DANMAKU_PREFS_STORAGE_KEY, serialized);
+    }
+    cachedDanmakuSettings = normalized;
+    return normalized;
+  }
+
+  function getDanmakuSettings() {
+    if (!cachedDanmakuSettings) return loadDanmakuSettings();
+    return cachedDanmakuSettings;
+  }
+
+  function getDanmakuPrefs() {
+    return getDanmakuSettings();
+  }
+
+  function persistDanmakuSettings(next) {
+    cachedDanmakuSettings = next;
+    const sizeEntry =
+      DANMAKU_SIZES.find((entry) => entry.key === next.size) ||
+      DANMAKU_SIZES.find((entry) => entry.key === DEFAULT_DANMAKU_SIZE_KEY) ||
+      DANMAKU_SIZES[0];
+    window.dm_scale = sizeEntry.scale;
+    const serialized = JSON.stringify(next);
+    storageSet(DANMAKU_SETTINGS_STORAGE_KEY, serialized);
+    storageSet(DANMAKU_PREFS_STORAGE_KEY, serialized);
+  }
+
+  function notifyDanmakuListeners(reason) {
+    const current = getDanmakuSettings();
+    danmakuListeners.forEach((fn) => {
+      try {
+        fn(current, reason);
+      } catch {}
+    });
+  }
+
+  function applyDanmakuContainerStyle(cfg, containerEl) {
+    const el = containerEl || document.getElementById("danmaku-container");
+    if (!el || !el.style) return;
+    el.style.opacity = String(cfg.opacity / 100);
+    el.style.height = cfg.area + "%";
+  }
+
+  function updateDanmakuSettings(patch, reason) {
+    const cur = getDanmakuSettings();
+    const nextPatch = patch && typeof patch === "object" ? { ...patch } : {};
+    if (Array.isArray(nextPatch.blockedKeywords) && !Array.isArray(nextPatch.keywords)) {
+      nextPatch.keywords = nextPatch.blockedKeywords;
+    }
+    const patchTypes =
+      nextPatch.types && typeof nextPatch.types === "object" ? { ...nextPatch.types } : {};
+    if (patchTypes.scroll !== undefined && patchTypes.scrolling === undefined) {
+      patchTypes.scrolling = patchTypes.scroll;
+    } else if (patchTypes.scrolling !== undefined && patchTypes.scroll === undefined) {
+      patchTypes.scroll = patchTypes.scrolling;
+    }
+    const merged = {
+      ...cur,
+      ...nextPatch,
+      types: {
+        ...cur.types,
+        ...patchTypes,
+      },
+    };
+    const normalized = normalizeDanmakuSettings(merged, cur.size);
+    persistDanmakuSettings(normalized);
+    applyDanmakuContainerStyle(normalized);
+    if (window.dm) {
+      applyDanmakuPreferencesToInstance(window.dm, normalized, reason || "update");
+    }
+    if (activeInstance) {
+      activeInstance.syncDanmakuControls?.();
+    }
+    notifyDanmakuListeners(reason || "update");
+    return normalized;
+  }
+
+  function getDanmakuSpeedPx(speedKey) {
+    const key = speedKey || getDanmakuSettings().speed;
+    return DANMAKU_SPEEDS[key] || DANMAKU_SPEEDS.normal;
+  }
+
+  function isWhiteDanmakuColor(color) {
+    if (!color || typeof color !== "string") return true;
+    const normalized = color.trim().toLowerCase().replace(/\s+/g, "");
     return (
-      DANMAKU_SIZES.find((entry) => entry.key === raw) ||
+      normalized === "" ||
+      normalized === "#fff" ||
+      normalized === "#ffffff" ||
+      normalized === "white" ||
+      normalized === "rgb(255,255,255)"
+    );
+  }
+
+  function shouldShowDanmakuComment(comment, settings) {
+    if (!comment || typeof comment !== "object") return false;
+    const cfg = settings || getDanmakuSettings();
+    const types = cfg.types || {};
+    const rawMode = typeof comment.mode === "string" ? comment.mode : "rtl";
+    const mode = /^(ltr|top|bottom)$/i.test(rawMode) ? rawMode.toLowerCase() : "rtl";
+    if ((mode === "rtl" || mode === "ltr") && types.scrolling === false) return false;
+    if (mode === "top" && types.top === false) return false;
+    if (mode === "bottom" && types.bottom === false) return false;
+    if (types.colored === false) {
+      const style = comment.style && typeof comment.style === "object" ? comment.style : null;
+      const color = (style && (style.color || style.fillStyle)) || "#ffffff";
+      if (!isWhiteDanmakuColor(color)) return false;
+    }
+    const keywords = Array.isArray(cfg.keywords) ? cfg.keywords : [];
+    if (keywords.length > 0) {
+      const textLower = String(comment.text || "").toLowerCase();
+      for (let i = 0; i < keywords.length; i++) {
+        const kw = keywords[i];
+        if (kw && textLower.includes(kw.toLowerCase())) return false;
+      }
+    }
+    return true;
+  }
+
+  function getStoredDanmakuSizeEntry() {
+    const sizeKey = getDanmakuSettings().size;
+    return (
+      DANMAKU_SIZES.find((entry) => entry.key === sizeKey) ||
       DANMAKU_SIZES.find((entry) => entry.key === DEFAULT_DANMAKU_SIZE_KEY) ||
       DANMAKU_SIZES[0]
     );
@@ -183,6 +470,9 @@
       const origEmit = target.emit;
       target.emit = function (obj) {
         if (obj && typeof obj === "object") {
+          if (!shouldShowDanmakuComment(obj, getDanmakuSettings())) {
+            return this;
+          }
           scaleDanmakuComment(obj, getDanmakuScale(), false);
         }
         return origEmit.call(this, obj);
@@ -192,19 +482,85 @@
     return scale;
   }
 
-  function blocksPlayerShortcut(event, root) {
+  function applyDanmakuPreferencesToInstance(dm, settings, reason) {
+    const target = dm || window.dm;
+    const cfg = settings || getDanmakuSettings();
+    applyDanmakuContainerStyle(cfg, target && target._ && target._.container);
+    if (!target) return cfg;
+
+    if (typeof target.speed === "number" || target._) {
+      target.speed = getDanmakuSpeedPx(cfg.speed);
+    }
+
+    const shouldRefilter =
+      !reason || reason === "filter" || reason === "reset" || reason === "storage";
+    if (shouldRefilter && Array.isArray(target.comments)) {
+      if (!Array.isArray(target._mikuAllComments)) {
+        target._mikuAllComments = target.comments.slice();
+      }
+      const filtered = target._mikuAllComments.filter((c) => shouldShowDanmakuComment(c, cfg));
+      target.comments.length = 0;
+      for (let i = 0; i < filtered.length; i++) {
+        target.comments.push(filtered[i]);
+      }
+      const media = target.media || (target._ && target._.media);
+      if (target._ && media && typeof media.currentTime === "number") {
+        const now = media.currentTime;
+        let lo = 0;
+        let hi = target.comments.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          const tVal =
+            typeof target.comments[mid]?.time === "number" ? target.comments[mid].time : 0;
+          if (tVal < now) lo = mid + 1;
+          else hi = mid;
+        }
+        target._.position = lo;
+      }
+    }
+
+    if (target._ && Array.isArray(target._.runningList)) {
+      for (let i = target._.runningList.length - 1; i >= 0; i--) {
+        const c = target._.runningList[i];
+        if (!shouldShowDanmakuComment(c, cfg)) {
+          if (c.node && c.node.parentNode) {
+            c.node.parentNode.removeChild(c.node);
+          }
+          target._.runningList.splice(i, 1);
+        }
+      }
+    }
+
+    applyDanmakuScaleToInstance(target);
+    if (typeof target.resize === "function") {
+      try {
+        target.resize();
+      } catch {}
+    }
+    return cfg;
+  }
+
+  function blocksPlayerShortcut(event) {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return true;
     const target = event.target;
-    if (!(target instanceof Element) || !root.contains(target)) return true;
-    if (target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) {
-      return true;
-    }
-    if (target.closest("[role='menu'], [role='menuitem'], [data-volume-slider]")) {
-      return true;
-    }
-    const interactive = target.closest("a, button, [role='button'], [role='slider'], summary");
-    if (interactive && (event.key === " " || event.key === "Enter")) {
-      return true;
+    if (target instanceof Element) {
+      if (
+        target.isContentEditable ||
+        target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")
+      ) {
+        return true;
+      }
+      if (
+        target.closest(
+          "[role='menu'], [role='menuitem'], [role='dialog'], [data-volume-slider], [data-player-drawer]"
+        )
+      ) {
+        return true;
+      }
+      const interactive = target.closest("a, button, [role='button'], [role='slider'], summary");
+      if (interactive && (event.key === " " || event.key === "Enter")) {
+        return true;
+      }
     }
     return false;
   }
@@ -213,7 +569,11 @@
 
   function createController(root, video, opts) {
     const isLive = Boolean(opts && opts.isLive);
-    const isAudio = Boolean(opts && opts.isAudio);
+    const isAudio = Boolean(
+      (opts && opts.isAudio) ||
+      (typeof root.closest === "function" &&
+        root.closest("[data-audio-mode='true'], .miku-audio-card"))
+    );
     const ac = new AbortController();
     const signal = ac.signal;
 
@@ -223,6 +583,7 @@
     const hudIcon = root.querySelector("[data-player-hud-icon]");
     const hudText = root.querySelector("[data-player-hud-text]");
     const bottomBar = root.querySelector("[data-skin-bottom]");
+    const transportPill = root.querySelector("[data-transport-pill]");
     const playBtn = root.querySelector("[data-play-btn]");
     const iconPlay = root.querySelector("[data-icon-play]");
     const iconPause = root.querySelector("[data-icon-pause]");
@@ -244,20 +605,60 @@
     const scrubber = root.querySelector("[data-scrubber]");
     const scrubberBuffer = root.querySelector("[data-scrubber-buffer]");
     const scrubberFill = root.querySelector("[data-scrubber-fill]");
+    const scrubberChapters = root.querySelector("[data-scrubber-chapters]");
     const scrubberThumb = root.querySelector("[data-scrubber-thumb]");
     const scrubberTooltip = root.querySelector("[data-scrubber-tooltip]");
+    const scrubberPreview = root.querySelector("[data-scrubber-preview]");
+    const scrubberChapter = root.querySelector("[data-scrubber-chapter]");
+    const scrubberTime = root.querySelector("[data-scrubber-time]");
+    const loopBtn = root.querySelector("[data-loop-btn]");
     const danmakuBtn = root.querySelector("#danmaku-toggle");
+    const captionsBtn = root.querySelector("#captions-btn");
+    const captionsMenu = root.querySelector("#captions-menu");
+    const captionsList = root.querySelector("#captions-list");
+    const repeatBtn = root.querySelector("[data-repeat-btn]");
+    const speedBtn = root.querySelector("[data-speed-btn]");
+    const danmakuContainer =
+      root.querySelector("#danmaku-container") || document.getElementById("danmaku-container");
     const captionsSelect = root.querySelector("[data-captions-select]");
-    const renderedSubtitles =
-      captionsSelect && typeof video.querySelectorAll === "function"
+    const subtitleEntries =
+      (captionsBtn || captionsSelect) && typeof video.querySelectorAll === "function"
         ? Array.from(
             video.querySelectorAll("track[kind='subtitles'], track[kind='captions']"),
-            (el) => el.track
+            (el) => {
+              const track = el.track;
+              if (!track) return null;
+              const srclang =
+                el.srclang ||
+                (typeof el.getAttribute === "function" ? el.getAttribute("srclang") : "") ||
+                track.language ||
+                "";
+              const label =
+                el.label ||
+                (typeof el.getAttribute === "function" ? el.getAttribute("label") : "") ||
+                track.label ||
+                srclang;
+              return { el, track, srclang, label };
+            }
+          ).filter(Boolean)
+        : [];
+    const renderedSubtitles = subtitleEntries.length
+      ? subtitleEntries.map((entry) => entry.track)
+      : captionsSelect
+        ? Array.from(video.textTracks || []).filter(
+            (track) => track && (track.kind === "subtitles" || track.kind === "captions")
           )
         : [];
     const settingsBtn = root.querySelector("#quality-btn");
     const settingsMenu = root.querySelector("#quality-menu");
     const settingsList = root.querySelector("#quality-list");
+    const shortcutsModal = root.querySelector("[data-shortcuts-modal]");
+    const shortcutsPanel = root.querySelector("[data-shortcuts-panel]");
+    const shortcutsCloseBtn = root.querySelector("[data-shortcuts-close]");
+    const drawerToggleBtn = root.querySelector("[data-drawer-toggle]");
+    const drawer = root.querySelector("[data-player-drawer]");
+    const drawerCloseBtn = root.querySelector("[data-drawer-close]");
+    const drawerBody = root.querySelector("[data-player-drawer-body]");
     const pipBtn = root.querySelector("[data-pip-btn]");
     const theaterBtn = root.querySelector("[data-theater-btn]");
     const iconTheaterEnter = root.querySelector("[data-icon-theater-enter]");
@@ -265,26 +666,131 @@
     const fullscreenBtn = root.querySelector("[data-fullscreen-btn]");
     const iconFsEnter = root.querySelector("[data-icon-fs-enter]");
     const iconFsExit = root.querySelector("[data-icon-fs-exit]");
+    const lockBtn = root.querySelector("[data-lock-btn]");
+    const iconLocked = root.querySelector("[data-icon-locked]");
+    const iconUnlocked = root.querySelector("[data-icon-unlocked]");
+    const mobileSheet = root.querySelector("[data-mobile-sheet]");
+    const mobileSheetBackdrop = root.querySelector("[data-mobile-sheet-backdrop]");
+    const mobileSheetPanel = root.querySelector("[data-mobile-sheet-panel]");
+    const mobileSheetHandle = root.querySelector("[data-mobile-sheet-handle]");
+    const mobileSheetClose = root.querySelector("[data-mobile-sheet-close]");
+    const mobileMuteBtn = root.querySelector("[data-mobile-mute-btn]");
+    const mobileIconVolHigh = root.querySelector("[data-mobile-icon-vol-high]");
+    const mobileIconVolMuted = root.querySelector("[data-mobile-icon-vol-muted]");
+    const mobileVolumeSlider = root.querySelector("[data-mobile-volume-slider]");
+    const mobileVolumeFill = root.querySelector("[data-mobile-volume-fill]");
+    const mobileVolumeThumb = root.querySelector("[data-mobile-volume-thumb]");
+    const mobileVolumeReadout = root.querySelector("[data-mobile-volume-readout]");
+    const mobileSpeedPills = root.querySelectorAll("[data-mobile-speed-rate]");
+    const mobileQualityRow = root.querySelector("[data-mobile-quality-row]");
+    const mobileQualityValue = root.querySelector("[data-mobile-quality-value]");
+    const mobileQualityChevron = root.querySelector("[data-mobile-quality-chevron]");
+    const mobileQualityOptions = root.querySelector("[data-mobile-quality-options]");
+    const mobileDanmakuSwitch = root.querySelector("[data-mobile-danmaku-switch]");
+    const mobileDanmakuKnob = root.querySelector("[data-mobile-danmaku-knob]");
+    const mobileDanmakuCheck = root.querySelector("[data-mobile-danmaku-check]");
+    const mobileLoopSwitch = root.querySelector("[data-mobile-loop-switch]");
+    const mobileLoopKnob = root.querySelector("[data-mobile-loop-knob]");
+    const mobileLoopCheck = root.querySelector("[data-mobile-loop-check]");
+    const mobileDanmakuSettingsRow = root.querySelector("[data-mobile-danmaku-settings-row]");
+    const mobileDanmakuSettingsChevron = root.querySelector(
+      "[data-mobile-danmaku-settings-chevron]"
+    );
+    const mobileDanmakuSettingsPanel = root.querySelector("[data-mobile-danmaku-settings-panel]");
 
     let idleTimer = null;
     let stallTimer = null;
     let hudTimer = null;
+    let resumeToastTimer = null;
+    let resumeToastEl = null;
+    let lastProgressSaveAt = 0;
     let clickTimer = null;
+    let lockHideTimer = null;
     let lastTapAt = 0;
     let lastTapRegion = null;
     let pointerInBar = false;
     let scrubPointerId = null;
     let pendingSeekTime = null;
     let volumePointerId = null;
+    let mobileVolumePointerId = null;
     let hasPlayedOnce = false;
     let settingsOpen = false;
+    let drawerOpen = false;
+    let reparentedEl = null;
+    let reparentHomeEl = null;
+    let timelineData = { storyboard: null, chapters: [] };
+    let mobileSheetOpen = false;
     let menuInvoker = null;
+    let helpDialog = null;
+    let shortcutsOpen = false;
+    let shortcutsInvoker = null;
+    let captionsOpen = false;
+    let captionsMenuInvoker = null;
+    let lastActiveTrack = null;
+    let userChangedCaptions = false;
+    let captionStyle = loadCaptionStyle();
     let lastSeekAt = 0;
     let seekAccum = 0;
     let savedVolume = 1;
     let showRemainingTime = storageGet(TIME_REMAINING_STORAGE_KEY) === "1";
+    let loopEnabled = !isLive && storageGet(LOOP_STORAGE_KEY) === "1";
+    let cssFullscreen = false;
+    let screenLocked = false;
+    let brightness = 1;
+    let touchPointerId = null;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchMoved = false;
+    let longPressTimer = null;
+    let longPressActive = false;
+    let preLongPressRate = 1;
+    let swipeMode = null;
+    let swipeStartTime = 0;
+    let swipeStartVol = 1;
+    let swipeStartBrightness = 1;
+    let pendingSwipeSeekTime = null;
+    let sheetDragPointerId = null;
+    let sheetDragStartY = 0;
+    let sheetDragDeltaY = 0;
 
     getDanmakuScale();
+    if (!isLive) {
+      video.loop = loopEnabled;
+    }
+
+    function hydratePartNav() {
+      if (isLive || !transportPill || !window.player_nav) return;
+      const nav = window.player_nav;
+      const linkClass = isAudio
+        ? "miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white"
+        : "relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white";
+      if (nav.prevUrl && !root.querySelector("[data-prev-part]")) {
+        const a = document.createElement("a");
+        a.href = nav.prevUrl;
+        a.setAttribute("data-prev-part", "");
+        a.setAttribute("aria-label", t("Previous part"));
+        a.setAttribute("title", t("Previous part"));
+        a.className = linkClass;
+        a.innerHTML = PART_NAV_ICONS.prev;
+        if (playBtn && playBtn.parentNode === transportPill) {
+          transportPill.insertBefore(a, playBtn);
+        } else {
+          transportPill.appendChild(a);
+        }
+      }
+      if (nav.nextUrl && !root.querySelector("[data-next-part]")) {
+        const a = document.createElement("a");
+        a.href = nav.nextUrl;
+        a.setAttribute("data-next-part", "");
+        a.setAttribute("aria-label", t("Next part"));
+        a.setAttribute("title", t("Next part"));
+        a.className = linkClass;
+        a.innerHTML = PART_NAV_ICONS.next;
+        transportPill.appendChild(a);
+      }
+    }
+
+    hydratePartNav();
 
     const storedVol = parseFloat(storageGet(VOLUME_STORAGE_KEY));
     if (Number.isFinite(storedVol) && storedVol >= 0 && storedVol <= 1) {
@@ -294,6 +800,25 @@
     const storedMuted = storageGet(MUTED_STORAGE_KEY);
     if (storedMuted === "1") {
       video.muted = true;
+    }
+    if (!isLive) {
+      const storedSpeed = parseFloat(storageGet(SPEED_STORAGE_KEY));
+      video.playbackRate = PLAYBACK_SPEEDS.includes(storedSpeed) ? storedSpeed : 1;
+    }
+
+    function isMobileViewport() {
+      return Boolean(
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(max-width: 767.98px)").matches
+      );
+    }
+
+    function isFullscreen() {
+      return Boolean(
+        document.fullscreenElement === root ||
+        document.webkitFullscreenElement === root ||
+        cssFullscreen
+      );
     }
 
     function setBtnLabel(btn, text) {
@@ -305,6 +830,7 @@
     function showHud(iconName, text) {
       if (!hudPill || !hudIcon || !hudText) return;
       if (hudTimer) clearTimeout(hudTimer);
+      hudPill.removeAttribute("data-hud-persistent");
       hudIcon.innerHTML = HUD_ICONS[iconName] || "";
       hudIcon.classList.toggle("hidden", !HUD_ICONS[iconName]);
       hudText.textContent = text || "";
@@ -316,6 +842,96 @@
         hudPill.removeAttribute("data-hud-active");
         hudTimer = null;
       }, HUD_DURATION_MS);
+    }
+
+    function showPersistentHud(iconName, text) {
+      if (!hudPill || !hudIcon || !hudText) return;
+      if (hudTimer) {
+        clearTimeout(hudTimer);
+        hudTimer = null;
+      }
+      hudPill.removeAttribute("data-hud-active");
+      hudIcon.innerHTML = HUD_ICONS[iconName] || "";
+      hudIcon.classList.toggle("hidden", !HUD_ICONS[iconName]);
+      hudText.textContent = text || "";
+      hudText.classList.toggle("hidden", !text);
+      hudPill.setAttribute("data-hud-persistent", "");
+    }
+
+    function hidePersistentHud() {
+      if (!hudPill) return;
+      hudPill.removeAttribute("data-hud-persistent");
+    }
+
+    function setBrightness(next) {
+      brightness = clamp(next, MIN_BRIGHTNESS, MAX_BRIGHTNESS);
+      const pct = Math.round(brightness * 100);
+      if (root.style && typeof root.style.setProperty === "function") {
+        if (pct === 100) {
+          root.style.removeProperty?.("--player-brightness");
+        } else {
+          root.style.setProperty("--player-brightness", brightness.toFixed(2));
+        }
+      }
+      if (pct === 100) {
+        root.removeAttribute?.("data-brightness-active");
+      } else {
+        root.setAttribute?.("data-brightness-active", "true");
+      }
+      if (root.dataset) {
+        root.dataset.brightness = String(pct);
+      }
+      return pct;
+    }
+
+    function syncLockBtnVisibility(visible) {
+      if (!lockBtn) return;
+      const show = isFullscreen() && visible;
+      lockBtn.classList.toggle("hidden", !show);
+      lockBtn.classList.toggle("inline-flex", show);
+    }
+
+    function showLockButtonBriefly() {
+      if (!lockBtn || !isFullscreen()) return;
+      syncLockBtnVisibility(true);
+      if (lockHideTimer) clearTimeout(lockHideTimer);
+      lockHideTimer = setTimeout(() => {
+        lockHideTimer = null;
+        if (screenLocked) syncLockBtnVisibility(false);
+      }, IDLE_MS);
+    }
+
+    function syncLockState() {
+      if (screenLocked) {
+        root.setAttribute("data-screen-locked", "true");
+      } else {
+        root.removeAttribute("data-screen-locked");
+      }
+      if (lockBtn) {
+        lockBtn.setAttribute("aria-pressed", screenLocked ? "true" : "false");
+        setBtnLabel(lockBtn, screenLocked ? t("Unlock screen") : t("Lock screen"));
+      }
+      if (iconLocked) iconLocked.classList.toggle("hidden", !screenLocked);
+      if (iconUnlocked) iconUnlocked.classList.toggle("hidden", screenLocked);
+    }
+
+    function toggleScreenLock() {
+      if (!isFullscreen()) return;
+      screenLocked = !screenLocked;
+      syncLockState();
+      if (screenLocked) {
+        closeSettings();
+        if (bottomBar) bottomBar.removeAttribute("data-visible");
+        showLockButtonBriefly();
+        showHud("lock", t("Screen locked"));
+      } else {
+        if (lockHideTimer) {
+          clearTimeout(lockHideTimer);
+          lockHideTimer = null;
+        }
+        showControls(true);
+        showHud("unlock", t("Screen unlocked"));
+      }
     }
 
     function setSpinnerVisible(visible) {
@@ -333,13 +949,22 @@
 
     function showControls(resetTimer) {
       if (!bottomBar) return;
+      if (screenLocked) {
+        showLockButtonBriefly();
+        return;
+      }
       bottomBar.setAttribute("data-visible", "");
       root.removeAttribute("data-idle");
-      if (resetTimer !== false) scheduleIdle();
+      syncLockBtnVisibility(true);
+      if (!isAudio && resetTimer !== false) scheduleIdle();
     }
 
     function hideControls() {
-      if (!bottomBar) return;
+      if (!bottomBar || isAudio) return;
+      if (screenLocked) {
+        bottomBar.removeAttribute("data-visible");
+        return;
+      }
       if (typeof root.matches === "function" && root.matches(":focus-visible")) {
         showControls(false);
         return;
@@ -348,13 +973,20 @@
         video.paused ||
         video.ended ||
         settingsOpen ||
+        shortcutsOpen ||
+        captionsOpen ||
+        drawerOpen ||
+        mobileSheetOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
+        mobileVolumePointerId !== null ||
+        swipeMode !== null ||
         pointerInBar
       ) {
         return;
       }
       bottomBar.removeAttribute("data-visible");
+      syncLockBtnVisibility(false);
       root.setAttribute("data-idle", "");
     }
 
@@ -364,11 +996,19 @@
         idleTimer = null;
       }
       if (
+        isAudio ||
+        screenLocked ||
         video.paused ||
         video.ended ||
         settingsOpen ||
+        shortcutsOpen ||
+        captionsOpen ||
+        drawerOpen ||
+        mobileSheetOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
+        mobileVolumePointerId !== null ||
+        swipeMode !== null ||
         pointerInBar
       ) {
         return;
@@ -418,6 +1058,16 @@
       if (volumeSlider) {
         volumeSlider.setAttribute("aria-valuenow", String(pct));
         volumeSlider.setAttribute("aria-valuetext", pct + "%");
+      }
+      if (mobileIconVolMuted) mobileIconVolMuted.classList.toggle("hidden", effective > 0);
+      if (mobileIconVolHigh) mobileIconVolHigh.classList.toggle("hidden", effective === 0);
+      setBtnLabel(mobileMuteBtn, effective === 0 ? t("Unmute") : t("Mute"));
+      if (mobileVolumeFill) mobileVolumeFill.style.width = pct + "%";
+      if (mobileVolumeThumb) mobileVolumeThumb.style.left = pct + "%";
+      if (mobileVolumeReadout) mobileVolumeReadout.textContent = pct + "%";
+      if (mobileVolumeSlider) {
+        mobileVolumeSlider.setAttribute("aria-valuenow", String(pct));
+        mobileVolumeSlider.setAttribute("aria-valuetext", pct + "%");
       }
     }
 
@@ -514,12 +1164,119 @@
       return clamp((clientX - rect.left) / rect.width, 0, 1);
     }
 
+    function findChapterAt(time) {
+      const chapters = timelineData.chapters;
+      if (!Array.isArray(chapters) || !chapters.length) return null;
+      for (let i = 0; i < chapters.length; i++) {
+        const ch = chapters[i];
+        if (time >= ch.from && (time < ch.to || (i === chapters.length - 1 && time <= ch.to))) {
+          return ch;
+        }
+      }
+      return null;
+    }
+
+    function findStoryboardFrame(time) {
+      const sb = timelineData.storyboard;
+      if (!sb || !Array.isArray(sb.images) || !sb.images.length) return null;
+      const index = Array.isArray(sb.index) ? sb.index : [];
+      if (!index.length) return null;
+      let frameIdx = 0;
+      for (let i = 0; i < index.length; i++) {
+        if (index[i] <= time) frameIdx = i;
+        else break;
+      }
+      const xLen = Number(sb.img_x_len) > 0 ? Number(sb.img_x_len) : 10;
+      const yLen = Number(sb.img_y_len) > 0 ? Number(sb.img_y_len) : 10;
+      const perSheet = xLen * yLen;
+      const sheetIdx = Math.floor(frameIdx / perSheet);
+      if (sheetIdx < 0 || sheetIdx >= sb.images.length) return null;
+      const localIdx = frameIdx % perSheet;
+      const col = localIdx % xLen;
+      const row = Math.floor(localIdx / xLen);
+      const rawW = Number(sb.img_x_size) > 0 ? Number(sb.img_x_size) : 160;
+      const rawH = Number(sb.img_y_size) > 0 ? Number(sb.img_y_size) : 90;
+      const displayW = 160;
+      const displayH = Math.max(45, Math.round((displayW * rawH) / rawW));
+      return {
+        url: sb.images[sheetIdx],
+        col,
+        row,
+        xLen,
+        yLen,
+        displayW,
+        displayH,
+      };
+    }
+
+    function renderChapterMarkers() {
+      if (!scrubberChapters) return;
+      scrubberChapters.innerHTML = "";
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      const chapters = timelineData.chapters;
+      if (!dur || !Array.isArray(chapters) || !chapters.length) return;
+      for (let i = 0; i < chapters.length; i++) {
+        const start = Number(chapters[i].from);
+        if (!Number.isFinite(start) || start <= 0 || start >= dur) continue;
+        const marker = document.createElement("div");
+        marker.className = "miku-chapter-divider";
+        marker.style.left = (start / dur) * 100 + "%";
+        scrubberChapters.appendChild(marker);
+      }
+    }
+
+    function setTimelineData(data) {
+      timelineData = {
+        storyboard: data && typeof data.storyboard === "object" ? data.storyboard : null,
+        chapters: Array.isArray(data?.chapters) ? data.chapters : [],
+      };
+      renderChapterMarkers();
+    }
+
     function updateScrubberTooltip(ratio) {
       if (!scrubberTooltip || !scrubber) return;
       const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-      scrubberTooltip.textContent = formatTime(ratio * dur);
+      const targetTime = ratio * dur;
+      const formatted = formatTime(targetTime);
+      if (scrubberTime) {
+        scrubberTime.textContent = formatted;
+      } else {
+        scrubberTooltip.textContent = formatted;
+      }
+      const frame = findStoryboardFrame(targetTime);
+      const chapter = findChapterAt(targetTime);
+      if (scrubberPreview) {
+        if (frame) {
+          scrubberPreview.classList.remove("hidden");
+          scrubberPreview.style.width = frame.displayW + "px";
+          scrubberPreview.style.height = frame.displayH + "px";
+          scrubberPreview.style.backgroundImage =
+            'url("' + String(frame.url).replace(/[\\"]/g, "\\$&") + '")';
+          scrubberPreview.style.backgroundSize =
+            frame.xLen * frame.displayW + "px " + frame.yLen * frame.displayH + "px";
+          scrubberPreview.style.backgroundPosition =
+            -frame.col * frame.displayW + "px " + -frame.row * frame.displayH + "px";
+          scrubberPreview.style.backgroundRepeat = "no-repeat";
+        } else {
+          scrubberPreview.classList.add("hidden");
+        }
+      }
+      if (scrubberChapter) {
+        if (chapter) {
+          scrubberChapter.textContent = chapter.title;
+          scrubberChapter.classList.remove("hidden");
+        } else {
+          scrubberChapter.textContent = "";
+          scrubberChapter.classList.add("hidden");
+        }
+      }
+      if (frame || chapter) {
+        scrubberTooltip.setAttribute("data-rich", "1");
+      } else {
+        scrubberTooltip.removeAttribute("data-rich");
+      }
       const trackWidth = scrubber.getBoundingClientRect().width;
-      const tipWidth = scrubberTooltip.offsetWidth || 40;
+      const tipWidth = scrubberTooltip.offsetWidth || (frame ? 176 : 40);
       const half = tipWidth / 2;
       const px = clamp(ratio * trackWidth, half, Math.max(half, trackWidth - half));
       scrubberTooltip.style.left = px + "px";
@@ -547,6 +1304,206 @@
       }
     }
 
+    function stepPlaybackSpeed(delta) {
+      if (isLive) return false;
+      const cur =
+        Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1;
+      let nextRate = cur;
+      if (delta > 0) {
+        nextRate =
+          PLAYBACK_SPEEDS.find((r) => r > cur) ?? PLAYBACK_SPEEDS[PLAYBACK_SPEEDS.length - 1];
+      } else {
+        for (let i = PLAYBACK_SPEEDS.length - 1; i >= 0; i--) {
+          if (PLAYBACK_SPEEDS[i] < cur) {
+            nextRate = PLAYBACK_SPEEDS[i];
+            break;
+          }
+          if (i === 0) nextRate = PLAYBACK_SPEEDS[0];
+        }
+      }
+      setPlaybackRate(nextRate, true);
+      return true;
+    }
+
+    function stepFrame(delta) {
+      if (isLive || !canSeek() || !video.paused) return false;
+      const target = clamp(video.currentTime + delta * FRAME_STEP_SEC, 0, video.duration);
+      video.currentTime = target;
+      updateScrubberVisual(target, video.duration);
+      showHud(delta < 0 ? "seekBack" : "seekForward", delta < 0 ? "-1f" : "+1f");
+      showControls(true);
+      return true;
+    }
+
+    function navigatePlaylist(delta) {
+      if (isLive || typeof document.querySelectorAll !== "function") return false;
+      const panels = Array.from(document.querySelectorAll("[data-playlist-panel]"));
+      const activePanel = panels.find(
+        (panel) => !panel.hidden && !panel.classList?.contains("hidden")
+      );
+      if (!activePanel || typeof activePanel.querySelectorAll !== "function") return false;
+      let items = Array.from(activePanel.querySelectorAll("[data-playlist-item]"));
+      if (!items.length) {
+        items = Array.from(activePanel.querySelectorAll("a"));
+      }
+      const currentIdx = items.findIndex(
+        (el) =>
+          el.getAttribute("aria-current") === "page" ||
+          el.getAttribute("aria-current") === "true" ||
+          el.classList?.contains("bg-primary/10")
+      );
+      if (currentIdx === -1) return false;
+      const targetItem = items[currentIdx + delta];
+      if (!targetItem) return false;
+      const href = targetItem.getAttribute("href") || targetItem.href;
+      if (!href) return false;
+      const panelType =
+        activePanel.dataset?.playlistPanel || activePanel.getAttribute?.("data-playlist-panel");
+      const autoCb =
+        panelType === "collection"
+          ? document.getElementById("collection-continue")
+          : document.getElementById("continue");
+      let dest = href;
+      if (autoCb?.checked) {
+        try {
+          const origin =
+            window.location?.origin && window.location.origin !== "null"
+              ? window.location.origin
+              : "http://localhost";
+          const url = new URL(href, origin);
+          url.searchParams.set("ato", "1");
+          dest = url.pathname + url.search + url.hash;
+        } catch {
+          dest = href + (href.includes("?") ? "&ato=1" : "?ato=1");
+        }
+      }
+      if (window.location && typeof window.location.assign === "function") {
+        window.location.assign(dest);
+      } else if (window.location) {
+        window.location.href = dest;
+      }
+      return true;
+    }
+
+    function applyCaptionStyle(style) {
+      const bgEntry =
+        CAPTION_BG_OPACITIES.find((item) => item.key === style.bgOpacity) ||
+        CAPTION_BG_OPACITIES[2];
+      const posEntry =
+        CAPTION_POSITIONS.find((item) => item.key === style.position) || CAPTION_POSITIONS[0];
+      if (root.style && typeof root.style.setProperty === "function") {
+        root.style.setProperty("--miku-cue-font-size", style.fontSize);
+        root.style.setProperty("--miku-cue-bg", bgEntry.bg);
+        root.style.setProperty("--miku-cue-offset", posEntry.offset);
+      } else if (root.style) {
+        root.style["--miku-cue-font-size"] = style.fontSize;
+        root.style["--miku-cue-bg"] = bgEntry.bg;
+        root.style["--miku-cue-offset"] = posEntry.offset;
+      }
+    }
+
+    function syncCaptionStyleUI() {
+      if (!captionsList) return;
+      captionsList.querySelectorAll("button[data-caption-font-size]").forEach((btn) => {
+        const active = btn.dataset.captionFontSize === captionStyle.fontSize;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-checked", active ? "true" : "false");
+      });
+      captionsList.querySelectorAll("button[data-caption-bg-opacity]").forEach((btn) => {
+        const active = btn.dataset.captionBgOpacity === captionStyle.bgOpacity;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-checked", active ? "true" : "false");
+      });
+      captionsList.querySelectorAll("button[data-caption-position]").forEach((btn) => {
+        const active = btn.dataset.captionPosition === captionStyle.position;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-checked", active ? "true" : "false");
+      });
+    }
+
+    function updateCaptionStyle(patch) {
+      captionStyle = { ...captionStyle, ...patch };
+      applyCaptionStyle(captionStyle);
+      storageSet(CAPTIONS_STYLE_STORAGE_KEY, JSON.stringify(captionStyle));
+      syncCaptionStyleUI();
+    }
+
+    function resetCaptionStyle() {
+      captionStyle = { ...DEFAULT_CAPTION_STYLE };
+      applyCaptionStyle(captionStyle);
+      storageSet(CAPTIONS_STYLE_STORAGE_KEY, JSON.stringify(captionStyle));
+      syncCaptionStyleUI();
+    }
+
+    function findTrackByLang(lang) {
+      if (!lang) return null;
+      const target = String(lang).toLowerCase();
+      const entry = subtitleEntries.find(
+        (item) => String(item.srclang || "").toLowerCase() === target
+      );
+      if (entry) return entry.track;
+      return (
+        renderedSubtitles.find(
+          (track) => track && String(track.language || "").toLowerCase() === target
+        ) || null
+      );
+    }
+
+    function getTrackLang(track) {
+      if (!track) return "";
+      const entry = subtitleEntries.find((item) => item.track === track);
+      return entry ? entry.srclang : track.language || "";
+    }
+
+    function selectSubtitleTrack(track, persist) {
+      if (track) lastActiveTrack = track;
+      if (persist) {
+        userChangedCaptions = true;
+        storageSet(CAPTIONS_ENABLED_STORAGE_KEY, track ? "1" : "0");
+        const lang = getTrackLang(track);
+        if (track && lang) {
+          storageSet(CAPTIONS_LANG_STORAGE_KEY, lang);
+          storageSet(CAPTION_LANG_STORAGE_KEY, lang);
+        } else if (!track) {
+          storageSet(CAPTION_LANG_STORAGE_KEY, "off");
+        }
+      }
+      enforceSingleSubtitle(track);
+    }
+
+    function restoreSavedCaptions() {
+      if (userChangedCaptions || renderedSubtitles.length === 0) return false;
+      const enabled = storageGet(CAPTIONS_ENABLED_STORAGE_KEY);
+      if (enabled === "1") {
+        const savedTrack = findTrackByLang(
+          storageGet(CAPTIONS_LANG_STORAGE_KEY) || storageGet(CAPTION_LANG_STORAGE_KEY)
+        );
+        if (savedTrack) {
+          lastActiveTrack = savedTrack;
+          enforceSingleSubtitle(savedTrack);
+          return true;
+        }
+      } else if (enabled === "0") {
+        enforceSingleSubtitle(null);
+        return true;
+      } else {
+        const legacyLang = storageGet(CAPTION_LANG_STORAGE_KEY);
+        if (legacyLang === "off") {
+          enforceSingleSubtitle(null);
+          return true;
+        }
+        if (legacyLang) {
+          const savedTrack = findTrackByLang(legacyLang);
+          if (savedTrack) {
+            lastActiveTrack = savedTrack;
+            enforceSingleSubtitle(savedTrack);
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
     function enforceSingleSubtitle(preferredTrack) {
       const tracks = Array.from(video.textTracks || []).filter(
         (track) => track.kind === "subtitles" || track.kind === "captions"
@@ -565,9 +1522,23 @@
     }
 
     function syncCaptionsState() {
-      if (!captionsSelect) return;
-      captionsSelect.selectedIndex =
-        renderedSubtitles.findIndex((track) => track.mode === "showing") + 1;
+      const activeIndex = renderedSubtitles.findIndex((track) => track.mode === "showing");
+      const activeTrack = activeIndex >= 0 ? renderedSubtitles[activeIndex] : null;
+      if (activeTrack) lastActiveTrack = activeTrack;
+      if (captionsBtn) {
+        captionsBtn.setAttribute("aria-pressed", activeTrack ? "true" : "false");
+      }
+      if (captionsSelect) {
+        captionsSelect.selectedIndex = activeIndex >= 0 ? activeIndex + 1 : 0;
+      }
+      if (captionsList) {
+        captionsList.querySelectorAll("button[data-caption-track]").forEach((btn) => {
+          const isOff = btn.dataset.captionTrack === "off";
+          const active = isOff ? !activeTrack : Number(btn.dataset.captionTrack) === activeIndex;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-checked", active ? "true" : "false");
+        });
+      }
     }
 
     function toggleCaptions() {
@@ -576,13 +1547,25 @@
         (track) =>
           (track.kind === "subtitles" || track.kind === "captions") && track.mode === "showing"
       );
-      const preferredTrack = showing ? null : renderedSubtitles[0];
-      enforceSingleSubtitle(preferredTrack);
-      showHud("captions", preferredTrack ? preferredTrack.label || t("On") : t("Off"));
+      let preferredTrack = null;
+      if (!showing) {
+        preferredTrack =
+          (lastActiveTrack && renderedSubtitles.includes(lastActiveTrack) && lastActiveTrack) ||
+          findTrackByLang(
+            storageGet(CAPTIONS_LANG_STORAGE_KEY) || storageGet(CAPTION_LANG_STORAGE_KEY)
+          ) ||
+          renderedSubtitles[0];
+      }
+      selectSubtitleTrack(preferredTrack, true);
+      const entry = subtitleEntries.find((item) => item.track === preferredTrack);
+      showHud(
+        "captions",
+        preferredTrack ? entry?.label || preferredTrack.label || t("On") : t("Off")
+      );
     }
 
-    function visibleMenuItems() {
-      const view = settingsList?.querySelector("[data-menu-view]:not([hidden])");
+    function visibleMenuItemsIn(listEl) {
+      const view = listEl?.querySelector("[data-menu-view]:not([hidden])");
       return view
         ? Array.from(view.querySelectorAll("button:not(:disabled)")).filter(
             (b) => !b.closest(".hidden")
@@ -590,22 +1573,23 @@
         : [];
     }
 
-    function switchMenuView(name, dir) {
-      if (!settingsList) return;
+    function switchMenuViewIn(listEl, name, dir, isOpen, getInvoker, clearInvoker) {
+      if (!listEl) return;
       const reduce =
         window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const prevW = settingsList.offsetWidth;
-      const prevH = settingsList.offsetHeight;
-      settingsList.querySelectorAll("[data-menu-view]").forEach((v) => {
+      const prevW = listEl.offsetWidth;
+      const prevH = listEl.offsetHeight;
+      listEl.querySelectorAll("[data-menu-view]").forEach((v) => {
         const on = v.dataset.menuView === name;
         v.hidden = !on;
         if (on) v.dataset.menuDir = dir || "forward";
       });
-      if (!reduce && typeof settingsList.animate === "function") {
-        const nextW = settingsList.offsetWidth;
-        const nextH = settingsList.offsetHeight;
+      listEl.scrollTop = 0;
+      if (!reduce && typeof listEl.animate === "function") {
+        const nextW = listEl.offsetWidth;
+        const nextH = listEl.offsetHeight;
         if ((prevW > 0 || prevH > 0) && (nextW !== prevW || nextH !== prevH)) {
-          settingsList.animate(
+          listEl.animate(
             [
               { width: prevW + "px", height: prevH + "px" },
               { width: nextW + "px", height: nextH + "px" },
@@ -614,18 +1598,102 @@
           );
         }
       }
-      if (settingsOpen) {
-        const items = visibleMenuItems();
-        const next = dir === "back" && items.includes(menuInvoker) ? menuInvoker : items[0];
-        if (dir === "back") menuInvoker = null;
-        next?.focus();
+      if (isOpen) {
+        const items = visibleMenuItemsIn(listEl);
+        const invoker = getInvoker();
+        const next = dir === "back" && items.includes(invoker) ? invoker : items[0];
+        if (dir === "back") clearInvoker();
+        try {
+          next?.focus({ preventScroll: true });
+        } catch {
+          next?.focus();
+        }
       }
+    }
+
+    function visibleMenuItems() {
+      return visibleMenuItemsIn(settingsList);
+    }
+
+    function positionSettingsMenu(viewName) {
+      if (!settingsMenu || !settingsBtn) return;
+      const isDanmakuView = viewName === "danmaku-settings";
+      const brect = settingsBtn.getBoundingClientRect();
+      const crect = root.getBoundingClientRect();
+      const cs = window.getComputedStyle(settingsMenu);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const activeView = settingsList?.querySelector("[data-menu-view]:not([hidden])");
+      const minWidth = isDanmakuView ? 288 : 224;
+      const menuWidth = Math.max(
+        settingsMenu.offsetWidth || 0,
+        (activeView?.scrollWidth || 0) + padX,
+        minWidth
+      );
+      const containerWidth = crect.width || crect.right || 0;
+      const maxRight = Math.max(8, containerWidth - menuWidth - 8);
+      settingsMenu.style.right = clamp(crect.right - brect.right, 8, maxRight) + "px";
+      if (isAudio) {
+        settingsMenu.style.bottom = "auto";
+        settingsMenu.style.top = Math.max(48, brect.bottom - crect.top + 8) + "px";
+        if (settingsList) {
+          settingsList.style.maxHeight = "320px";
+        }
+        return;
+      }
+      settingsMenu.style.top = "";
+      const bottom = Math.max(48, crect.bottom - brect.top + 10);
+      settingsMenu.style.bottom = bottom + "px";
+      if (settingsList && crect.height > 0) {
+        const maxCap = isDanmakuView ? 420 : 320;
+        const available =
+          crect.height -
+          bottom -
+          (parseFloat(cs.paddingTop) || 0) -
+          (parseFloat(cs.paddingBottom) || 0) -
+          8;
+        settingsList.style.maxHeight = Math.max(0, Math.min(available, maxCap)) + "px";
+      }
+    }
+
+    function switchMenuView(name, dir) {
+      if (settingsMenu) {
+        const isDanmakuView = name === "danmaku-settings";
+        settingsMenu.classList.toggle("w-72", isDanmakuView);
+        if (settingsList && !isAudio) {
+          positionSettingsMenu(name);
+        }
+      }
+      switchMenuViewIn(
+        settingsList,
+        name,
+        dir,
+        settingsOpen,
+        () => menuInvoker,
+        () => {
+          menuInvoker = null;
+        }
+      );
+    }
+
+    function switchCaptionsView(name, dir) {
+      switchMenuViewIn(
+        captionsList,
+        name,
+        dir,
+        captionsOpen,
+        () => captionsMenuInvoker,
+        () => {
+          captionsMenuInvoker = null;
+        }
+      );
+      positionCaptionsMenu();
     }
 
     function makeMenuNavRow(iconKey, labelText, valueAttr, targetView, onBeforeOpen) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.setAttribute("role", "menuitem");
+      btn.setAttribute("aria-haspopup", "menu");
       btn.className =
         "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
       const left = document.createElement("span");
@@ -664,7 +1732,10 @@
       const frag = document.createDocumentFragment();
       const btn = document.createElement("button");
       btn.type = "button";
+      btn.dataset.menuBack = "1";
       btn.setAttribute("role", "menuitem");
+      const backLabel = t("Back");
+      btn.setAttribute("aria-label", `${backLabel}: ${titleText}`);
       btn.className =
         "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
       const chev = document.createElement("span");
@@ -680,6 +1751,7 @@
       });
       frag.appendChild(btn);
       const sep = document.createElement("div");
+      sep.setAttribute("role", "separator");
       sep.className = "my-1 h-px bg-white/10";
       frag.appendChild(sep);
       return frag;
@@ -711,16 +1783,130 @@
       return btn;
     }
 
-    function syncSpeedMenu() {
-      if (!settingsList) return;
-      const cur = video.playbackRate || 1;
-      settingsList.querySelectorAll("button[data-speed-rate]").forEach((b) => {
-        const active = Number(b.dataset.speedRate) === cur;
-        b.classList.toggle("active", active);
-        b.setAttribute("aria-checked", active ? "true" : "false");
+    function makeMenuToggleRow(iconKey, labelText, toggleAttr, valueAttr, onClick) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("role", "menuitemcheckbox");
+      btn.setAttribute("aria-checked", "false");
+      if (toggleAttr) btn.setAttribute(toggleAttr, "1");
+      btn.className =
+        "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+      const left = document.createElement("span");
+      left.className = "flex items-center gap-2.5";
+      const iconWrap = document.createElement("span");
+      iconWrap.className = "inline-flex items-center justify-center";
+      iconWrap.innerHTML = MENU_ICONS[iconKey] || "";
+      left.appendChild(iconWrap);
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = labelText;
+      left.appendChild(labelSpan);
+      btn.appendChild(left);
+
+      const right = document.createElement("span");
+      right.className = "ml-auto flex items-center gap-1 text-white/55";
+      const valSpan = document.createElement("span");
+      valSpan.className = "max-w-28 truncate";
+      valSpan.setAttribute(valueAttr, "1");
+      right.appendChild(valSpan);
+      btn.appendChild(right);
+
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onClick(btn);
       });
-      const sv = settingsList.querySelector("[data-speed-value]");
-      if (sv) sv.textContent = cur + "x";
+      return btn;
+    }
+
+    function syncLoopState() {
+      const active = !isLive && Boolean(video.loop);
+      loopEnabled = active;
+      if (loopBtn) {
+        loopBtn.setAttribute("aria-pressed", active ? "true" : "false");
+        setBtnLabel(loopBtn, active ? t("Loop: On") : t("Loop"));
+      }
+      if (repeatBtn && repeatBtn !== loopBtn) {
+        repeatBtn.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+      if (settingsList) {
+        const row =
+          settingsList.querySelector("[data-loop-menu-row]") ||
+          settingsList.querySelector("[data-loop-toggle]");
+        if (row) {
+          row.setAttribute("aria-checked", active ? "true" : "false");
+          row.classList.toggle("active", active);
+        }
+        const lv = settingsList.querySelector("[data-loop-value]");
+        if (lv) {
+          lv.textContent = active ? t("On") : t("Off");
+          lv.style.color = active ? "var(--player-primary, var(--theme-primary, #ff97b5))" : "";
+        }
+      }
+      if (mobileLoopSwitch) {
+        mobileLoopSwitch.setAttribute("aria-checked", active ? "true" : "false");
+        mobileLoopSwitch.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
+        mobileLoopSwitch.classList.toggle("justify-end", active);
+        mobileLoopSwitch.classList.toggle("bg-white/20", !active);
+        mobileLoopSwitch.classList.toggle("justify-start", !active);
+      }
+      if (mobileLoopKnob) {
+        mobileLoopKnob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
+        mobileLoopKnob.classList.toggle("bg-white/70", !active);
+      }
+      if (mobileLoopCheck) {
+        mobileLoopCheck.classList.toggle("hidden", !active);
+      }
+    }
+
+    function setLoop(enabled, withHud) {
+      if (isLive) return;
+      loopEnabled = Boolean(enabled);
+      video.loop = loopEnabled;
+      storageSet(LOOP_STORAGE_KEY, loopEnabled ? "1" : "0");
+      syncLoopState();
+      if (withHud) {
+        showHud("loop", loopEnabled ? t("On") : t("Off"));
+      }
+    }
+
+    function toggleLoop(withHud) {
+      setLoop(!video.loop, withHud);
+    }
+    function syncSpeedMenu() {
+      const cur = video.playbackRate || 1;
+      if (speedBtn) {
+        speedBtn.textContent = (Number.isInteger(cur) ? cur.toFixed(1) : cur) + "x";
+      }
+      if (settingsList) {
+        settingsList.querySelectorAll("button[data-speed-rate]").forEach((b) => {
+          const active = Number(b.dataset.speedRate) === cur;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-checked", active ? "true" : "false");
+        });
+        const sv = settingsList.querySelector("[data-speed-value]");
+        if (sv) sv.textContent = cur + "x";
+      }
+      if (mobileSpeedPills && mobileSpeedPills.length) {
+        mobileSpeedPills.forEach((pill) => {
+          const active = Number(pill.dataset.mobileSpeedRate) === cur;
+          pill.setAttribute("aria-pressed", active ? "true" : "false");
+          pill.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
+          pill.classList.toggle("text-[var(--player-on-primary,#000)]", active);
+          pill.classList.toggle("font-semibold", active);
+          pill.classList.toggle("shadow-xs", active);
+          pill.classList.toggle("bg-transparent", !active);
+          pill.classList.toggle("text-white/80", !active);
+        });
+      }
+    }
+
+    function setPlaybackRate(rate, withHud) {
+      const nextRate = PLAYBACK_SPEEDS.includes(rate) ? rate : 1;
+      video.playbackRate = nextRate;
+      storageSet(SPEED_STORAGE_KEY, String(nextRate));
+      syncSpeedMenu();
+      if (withHud) {
+        showHud("speed", nextRate + "x");
+      }
     }
 
     function buildSpeedSubView() {
@@ -729,10 +1915,9 @@
       view.className = "flex flex-col gap-0.5";
       view.hidden = true;
       view.appendChild(makeSubmenuHeader(t("Playback speed"), "main"));
-      for (const rate of [2, 1.5, 1.25, 1, 0.75, 0.5]) {
+      for (const rate of [...PLAYBACK_SPEEDS].reverse()) {
         const btn = makeOptionButton(rate + "x", { speedRate: rate }, () => {
-          video.playbackRate = rate;
-          syncSpeedMenu();
+          setPlaybackRate(rate, false);
           closeSettings();
         });
         view.appendChild(btn);
@@ -754,35 +1939,451 @@
       if (dv) dv.textContent = getDanmakuSizeLabel(key);
     }
 
+    function getDanmakuSettingsPanels() {
+      const panels = [];
+      if (settingsList) {
+        const p = settingsList.querySelector("[data-danmaku-settings-body]");
+        if (p) panels.push(p);
+      }
+      if (mobileDanmakuSettingsPanel) {
+        const p = mobileDanmakuSettingsPanel.querySelector("[data-danmaku-settings-body]");
+        if (p) panels.push(p);
+      }
+      return panels;
+    }
+
+    function queryDanmakuButtons(panel, attrA, attrB) {
+      if (!panel) return [];
+      const seen = new Set();
+      const out = [];
+      [attrA, attrB].forEach((sel) => {
+        if (!sel) return;
+        panel.querySelectorAll(sel).forEach((el) => {
+          if (!seen.has(el)) {
+            seen.add(el);
+            out.push(el);
+          }
+        });
+      });
+      return out;
+    }
+
+    function renderDanmakuKeywordChips(container, cfg) {
+      if (!container) return;
+      container.innerHTML = "";
+      const list = Array.isArray(cfg.keywords) ? cfg.keywords : [];
+      const removeLabel = t("Remove");
+      list.forEach((kw) => {
+        const chip = document.createElement("span");
+        chip.className =
+          "inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] text-white/90";
+        const label = document.createElement("span");
+        label.textContent = kw;
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.setAttribute("data-danmaku-keyword-remove", kw);
+        removeBtn.setAttribute("aria-label", `${removeLabel} ${kw}`);
+        removeBtn.className =
+          "inline-flex items-center justify-center rounded-full px-1 text-white/70 hover:text-white";
+        removeBtn.textContent = "×";
+        removeBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const cur = getDanmakuSettings();
+          const nextKeywords = cur.keywords.filter(
+            (item) => item.toLowerCase() !== kw.toLowerCase()
+          );
+          updateDanmakuSettings({ keywords: nextKeywords }, "filter");
+        });
+        chip.appendChild(label);
+        chip.appendChild(removeBtn);
+        container.appendChild(chip);
+      });
+    }
+
+    function syncDanmakuSettingsPanels() {
+      const cfg = getDanmakuSettings();
+      applyDanmakuContainerStyle(cfg, danmakuContainer);
+      const summaryVal = settingsList?.querySelector("[data-danmaku-settings-value]");
+      if (summaryVal) {
+        summaryVal.textContent = cfg.enabled === false ? t("Off") : cfg.opacity + "%";
+      }
+      getDanmakuSettingsPanels().forEach((panel) => {
+        const enabledSwitch = panel.querySelector("[data-danmaku-enabled-switch]");
+        if (enabledSwitch) {
+          enabledSwitch.setAttribute("aria-checked", cfg.enabled !== false ? "true" : "false");
+        }
+        const opacitySlider = panel.querySelector("[data-danmaku-opacity-slider]");
+        if (opacitySlider) opacitySlider.value = String(cfg.opacity);
+        const opacityValue = panel.querySelector("[data-danmaku-opacity-value]");
+        if (opacityValue) opacityValue.textContent = cfg.opacity + "%";
+        queryDanmakuButtons(panel, "button[data-dm-area]", "button[data-danmaku-area]").forEach(
+          (btn) => {
+            const val = Number(btn.dataset.dmArea ?? btn.dataset.danmakuArea);
+            btn.setAttribute("aria-pressed", val === cfg.area ? "true" : "false");
+          }
+        );
+        queryDanmakuButtons(panel, "button[data-dm-speed]", "button[data-danmaku-speed]").forEach(
+          (btn) => {
+            const val = btn.dataset.dmSpeed ?? btn.dataset.danmakuSpeed;
+            btn.setAttribute("aria-pressed", val === cfg.speed ? "true" : "false");
+          }
+        );
+        queryDanmakuButtons(panel, "button[data-dm-size]", "button[data-danmaku-size]").forEach(
+          (btn) => {
+            const val = btn.dataset.dmSize ?? btn.dataset.danmakuSize;
+            btn.setAttribute("aria-pressed", val === cfg.size ? "true" : "false");
+          }
+        );
+        queryDanmakuButtons(panel, "button[data-dm-type]", "button[data-danmaku-type]").forEach(
+          (btn) => {
+            const rawKey = btn.dataset.dmType ?? btn.dataset.danmakuType;
+            const key = rawKey === "scroll" ? "scrolling" : rawKey;
+            const active = Boolean(cfg.types && cfg.types[key] !== false);
+            btn.setAttribute("aria-pressed", active ? "true" : "false");
+          }
+        );
+        const chipsEl = panel.querySelector("[data-danmaku-keyword-chips]");
+        renderDanmakuKeywordChips(chipsEl, cfg);
+      });
+    }
+
+    function setDanmakuEnabled(enabled, applyToEngine) {
+      const next = Boolean(enabled);
+      window.dm_status = next;
+      storageSet(DANMAKU_STORAGE_KEY, next ? "1" : "0");
+      updateDanmakuSettings({ enabled: next }, "enabled");
+      if (applyToEngine !== false && window.dm) {
+        if (next) window.dm.show?.();
+        else window.dm.hide?.();
+      }
+      setDanmakuActive(next);
+    }
+
+    function syncDanmakuControls() {
+      syncDanmakuSizeMenu();
+      syncDanmakuSettingsPanels();
+    }
+
     function setDanmakuSizeByKey(sizeKey) {
       const entry =
         DANMAKU_SIZES.find((item) => item.key === sizeKey) ||
         DANMAKU_SIZES.find((item) => item.key === DEFAULT_DANMAKU_SIZE_KEY) ||
         DANMAKU_SIZES[0];
-      storageSet(DANMAKU_SIZE_STORAGE_KEY, entry.key);
-      window.dm_scale = entry.scale;
+      updateDanmakuSettings({ size: entry.key }, "size");
       applyDanmakuScaleToInstance(window.dm);
-      syncDanmakuSizeMenu();
+      syncDanmakuControls();
     }
 
-    function buildDanmakuSizeSubView() {
-      const view = document.createElement("div");
-      view.dataset.menuView = "danmaku-size";
-      view.className = "flex flex-col gap-0.5";
-      view.hidden = true;
-      view.appendChild(makeSubmenuHeader(t("Danmaku size"), "main"));
-      for (const entry of DANMAKU_SIZES) {
-        const btn = makeOptionButton(
-          getDanmakuSizeLabel(entry.key),
-          { danmakuSize: entry.key },
-          () => {
-            setDanmakuSizeByKey(entry.key);
-            closeSettings();
-          }
-        );
-        view.appendChild(btn);
+    function buildDanmakuSettingsBody(idPrefix) {
+      const body = document.createElement("div");
+      body.dataset.danmakuSettingsBody = "1";
+      const isPrimary = !idPrefix;
+      const isMobile = idPrefix === "mobile";
+      body.className = isMobile
+        ? "flex min-w-0 flex-col gap-2 px-3 pt-1 pb-2.5 text-xs text-white"
+        : "flex min-w-0 flex-col gap-3 px-2 py-1.5 text-xs text-white";
+      const opacityId = isPrimary ? "danmaku-opacity-slider" : `${idPrefix}-danmaku-opacity-slider`;
+      const opacityValId = isPrimary
+        ? "danmaku-opacity-value"
+        : `${idPrefix}-danmaku-opacity-value`;
+      const kwInputId = isPrimary
+        ? "danmaku-settings-keyword-input"
+        : `${idPrefix}-danmaku-keyword-input`;
+
+      if (isPrimary) {
+        const enableRow = document.createElement("div");
+        enableRow.className = "flex items-center justify-between gap-3 py-0.5";
+        const enableMeta = document.createElement("div");
+        enableMeta.className = "flex flex-col";
+        const enableLabel = document.createElement("span");
+        enableLabel.className = "text-xs font-medium text-white";
+        enableLabel.textContent = t("Show danmaku");
+        const enableHint = document.createElement("span");
+        enableHint.className = "text-[11px] text-white/55";
+        enableHint.textContent = t("Preference saved");
+        enableMeta.appendChild(enableLabel);
+        enableMeta.appendChild(enableHint);
+        const enableSwitch = document.createElement("button");
+        enableSwitch.type = "button";
+        enableSwitch.setAttribute("role", "switch");
+        enableSwitch.setAttribute("aria-checked", "true");
+        enableSwitch.setAttribute("aria-label", t("Show danmaku"));
+        enableSwitch.setAttribute("data-danmaku-enabled-switch", "");
+        enableSwitch.className =
+          "miku-dm-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+        const knob = document.createElement("span");
+        knob.className =
+          "miku-dm-switch-knob inline-block size-4 translate-x-1 rounded-full bg-white transition-transform";
+        enableSwitch.appendChild(knob);
+        enableSwitch.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const next = getDanmakuSettings().enabled === false;
+          setDanmakuEnabled(next, true);
+        });
+        enableRow.appendChild(enableMeta);
+        enableRow.appendChild(enableSwitch);
+        body.appendChild(enableRow);
       }
+
+      const opacityWrap = document.createElement("div");
+      opacityWrap.className = "flex flex-col gap-1.5";
+      const opacityHeader = document.createElement("div");
+      opacityHeader.className = "flex items-center justify-between text-xs";
+      const opacityLabel = document.createElement("label");
+      opacityLabel.setAttribute("for", opacityId);
+      opacityLabel.className = "font-medium text-white/75";
+      opacityLabel.textContent = t("Opacity");
+      const opacityVal = document.createElement("span");
+      opacityVal.id = opacityValId;
+      opacityVal.setAttribute("data-danmaku-opacity-value", "");
+      opacityVal.className = "font-medium text-white tabular-nums";
+      opacityVal.textContent = "100%";
+      opacityHeader.appendChild(opacityLabel);
+      opacityHeader.appendChild(opacityVal);
+      const opacitySlider = document.createElement("input");
+      opacitySlider.id = opacityId;
+      opacitySlider.setAttribute("data-danmaku-opacity-slider", "");
+      opacitySlider.type = "range";
+      opacitySlider.min = "10";
+      opacitySlider.max = "100";
+      opacitySlider.step = "1";
+      opacitySlider.value = "100";
+      opacitySlider.setAttribute("aria-label", t("Opacity"));
+      opacitySlider.className =
+        "danmaku-range miku-dm-slider w-full outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+      opacitySlider.addEventListener("input", (e) => {
+        const val = clamp(Math.round(Number(e.target.value)), 10, 100);
+        opacityVal.textContent = val + "%";
+        updateDanmakuSettings({ opacity: val }, "opacity");
+      });
+      opacityWrap.appendChild(opacityHeader);
+      opacityWrap.appendChild(opacitySlider);
+      body.appendChild(opacityWrap);
+
+      const makeSegGroup = (labelText, colsClass, items, onPick) => {
+        const wrap = document.createElement("div");
+        wrap.className = "flex min-w-0 flex-col gap-1.5";
+        const heading = document.createElement("span");
+        heading.className = "text-xs font-medium text-white/75";
+        heading.textContent = labelText;
+        const grid = document.createElement("div");
+        grid.className = `grid ${colsClass} min-w-0 gap-1 rounded-full bg-black/45 dark:bg-white/[0.06] p-1 ring-1 ring-white/10`;
+        grid.setAttribute("role", "group");
+        grid.setAttribute("aria-label", labelText);
+        items.forEach((item) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          Object.entries(item.attrs).forEach(([k, v]) => btn.setAttribute(k, v));
+          btn.setAttribute("aria-pressed", "false");
+          btn.className =
+            "danmaku-seg-btn miku-dm-seg min-w-0 truncate cursor-pointer rounded-full px-1.5 py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+          btn.textContent = item.label;
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            onPick(item.value);
+          });
+          grid.appendChild(btn);
+        });
+        wrap.appendChild(heading);
+        wrap.appendChild(grid);
+        return wrap;
+      };
+
+      body.appendChild(
+        makeSegGroup(
+          t("Display area"),
+          "grid-cols-4",
+          [25, 50, 75, 100].map((v) => ({
+            label: `${v}%`,
+            value: v,
+            attrs: { "data-dm-area": String(v), "data-danmaku-area": String(v) },
+          })),
+          (val) => updateDanmakuSettings({ area: val }, "area")
+        )
+      );
+
+      body.appendChild(
+        makeSegGroup(
+          t("Font size"),
+          "grid-cols-3",
+          [
+            { label: t("Small"), value: "0.8" },
+            { label: t("Medium"), value: "1" },
+            { label: t("Large"), value: "1.25" },
+          ].map((item) => ({
+            label: item.label,
+            value: item.value,
+            attrs: { "data-dm-size": item.value, "data-danmaku-size": item.value },
+          })),
+          (val) => setDanmakuSizeByKey(val)
+        )
+      );
+
+      body.appendChild(
+        makeSegGroup(
+          t("Scroll speed"),
+          "grid-cols-3",
+          [
+            { label: t("Slow"), value: "slow" },
+            { label: t("Normal"), value: "normal" },
+            { label: t("Fast"), value: "fast" },
+          ].map((item) => ({
+            label: item.label,
+            value: item.value,
+            attrs: { "data-dm-speed": item.value, "data-danmaku-speed": item.value },
+          })),
+          (val) => updateDanmakuSettings({ speed: val }, "speed")
+        )
+      );
+
+      const sep = document.createElement("div");
+      sep.className = "border-t border-white/10";
+      body.appendChild(sep);
+
+      const typesWrap = document.createElement("div");
+      typesWrap.className = "flex flex-col gap-1.5";
+      const typesHeading = document.createElement("span");
+      typesHeading.className = "text-xs font-medium text-white/75";
+      typesHeading.textContent = t("Filter types");
+      const typesGroup = document.createElement("div");
+      typesGroup.className = "flex flex-wrap items-center gap-1.5";
+      typesGroup.setAttribute("role", "group");
+      typesGroup.setAttribute("aria-label", t("Filter types"));
+      [
+        { key: "scrolling", legacy: "scroll", label: t("Scrolling") },
+        { key: "top", legacy: "top", label: t("Top") },
+        { key: "bottom", legacy: "bottom", label: t("Bottom") },
+        { key: "colored", legacy: "colored", label: t("Colored") },
+      ].forEach((item) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.setAttribute("data-dm-type", item.key);
+        btn.setAttribute("data-danmaku-type", item.legacy);
+        btn.setAttribute("aria-pressed", "true");
+        btn.className =
+          "danmaku-chip-btn miku-dm-pill cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+        btn.textContent = item.label;
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const cur = getDanmakuSettings();
+          const nextVal = !(cur.types && cur.types[item.key] !== false);
+          updateDanmakuSettings({ types: { [item.key]: nextVal } }, "filter");
+        });
+        typesGroup.appendChild(btn);
+      });
+      typesWrap.appendChild(typesHeading);
+      typesWrap.appendChild(typesGroup);
+      body.appendChild(typesWrap);
+
+      const kwWrap = document.createElement("div");
+      kwWrap.className = "flex min-w-0 flex-col gap-2 pt-2 border-t border-white/10";
+      const kwHeader = document.createElement("div");
+      kwHeader.className = "flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1";
+      const kwLabel = document.createElement("label");
+      kwLabel.setAttribute("for", kwInputId);
+      kwLabel.className = "min-w-0 text-xs font-medium text-white/75";
+      kwLabel.textContent = t("Keyword blocklist");
+      const kwLink = document.createElement("a");
+      kwLink.href = "/preferences#danmaku-blocklist";
+      kwLink.className =
+        "danmaku-pref-link shrink-0 text-[11px] font-medium hover:underline outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded";
+      kwLink.textContent = t("Manage on Preferences →");
+      kwHeader.appendChild(kwLabel);
+      kwHeader.appendChild(kwLink);
+
+      const kwInputRow = document.createElement("div");
+      kwInputRow.className = "flex min-w-0 items-center gap-1.5";
+      const kwInput = document.createElement("input");
+      kwInput.id = kwInputId;
+      kwInput.setAttribute("data-danmaku-keyword-input", "");
+      kwInput.type = "text";
+      kwInput.autocomplete = "off";
+      kwInput.placeholder = t("Add keyword...");
+      kwInput.className =
+        "min-w-0 flex-1 rounded-lg border border-white/15 bg-black/45 dark:bg-white/[0.06] px-2.5 py-1.5 text-xs text-white placeholder:text-white/45 outline-none focus:border-white/45 focus:ring-1 focus:ring-white/45";
+      const kwAddBtn = document.createElement("button");
+      kwAddBtn.type = "button";
+      kwAddBtn.setAttribute("data-danmaku-keyword-add", "");
+      kwAddBtn.className =
+        "shrink-0 cursor-pointer rounded-lg border border-white/15 bg-white/12 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+      kwAddBtn.textContent = t("Add");
+      const addKeyword = () => {
+        const val = String(kwInput.value || "").trim();
+        if (!val) return;
+        const cur = getDanmakuSettings();
+        const nextKeywords = normalizeDanmakuKeywords([...cur.keywords, val]);
+        kwInput.value = "";
+        updateDanmakuSettings({ keywords: nextKeywords }, "filter");
+      };
+      kwAddBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        addKeyword();
+      });
+      kwInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          addKeyword();
+        }
+      });
+      kwInputRow.appendChild(kwInput);
+      kwInputRow.appendChild(kwAddBtn);
+
+      const kwChips = document.createElement("div");
+      kwChips.setAttribute("data-danmaku-keyword-chips", "");
+      kwChips.className = "flex flex-wrap items-center gap-1.5";
+
+      kwWrap.appendChild(kwHeader);
+      kwWrap.appendChild(kwInputRow);
+      kwWrap.appendChild(kwChips);
+      body.appendChild(kwWrap);
+
+      const resetRow = document.createElement("div");
+      resetRow.className = "flex justify-end pt-1 border-t border-white/10";
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.setAttribute("data-danmaku-reset", "");
+      resetBtn.className =
+        "cursor-pointer rounded px-2 py-1 text-xs font-medium text-white/65 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+      resetBtn.textContent = t("Reset defaults");
+      resetBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const defaults = normalizeDanmakuSettings({}, DEFAULT_DANMAKU_SIZE_KEY);
+        updateDanmakuSettings(defaults, "reset");
+        setDanmakuEnabled(true, true);
+      });
+      resetRow.appendChild(resetBtn);
+      body.appendChild(resetRow);
+
+      return body;
+    }
+
+    function buildDanmakuSettingsSubView() {
+      const view = document.createElement("div");
+      view.dataset.menuView = "danmaku-settings";
+      view.className = "flex flex-col gap-1";
+      view.hidden = true;
+      view.appendChild(makeSubmenuHeader(t("Danmaku settings"), "main"));
+      view.appendChild(buildDanmakuSettingsBody(""));
       return view;
+    }
+
+    function ensureDefaultSettingsMenu() {
+      if (!settingsList || isAudio || settingsList.children.length > 0) return;
+      const main = document.createElement("div");
+      main.dataset.menuView = "main";
+      main.className = "flex flex-col gap-0.5";
+      main.appendChild(
+        makeMenuNavRow(
+          "danmaku",
+          t("Danmaku settings"),
+          "data-danmaku-settings-value",
+          "danmaku-settings",
+          syncDanmakuSettingsPanels
+        )
+      );
+      settingsList.appendChild(main);
+      settingsList.appendChild(buildDanmakuSettingsSubView());
     }
 
     function setupVodMenu(options) {
@@ -818,13 +2419,24 @@
         main.appendChild(
           makeMenuNavRow(
             "danmaku",
-            t("Danmaku size"),
-            "data-danmaku-size-value",
-            "danmaku-size",
-            syncDanmakuSizeMenu
+            t("Danmaku settings"),
+            "data-danmaku-settings-value",
+            "danmaku-settings",
+            syncDanmakuSettingsPanels
           )
         );
       }
+      const loopRow = makeMenuToggleRow(
+        "loop",
+        t("Loop"),
+        "data-loop-toggle",
+        "data-loop-value",
+        () => {
+          toggleLoop(false);
+        }
+      );
+      loopRow.setAttribute("data-loop-menu-row", "1");
+      main.appendChild(loopRow);
       settingsList.appendChild(main);
 
       if (!audioOnly) {
@@ -840,22 +2452,16 @@
           makeMenuNavRow("resolution", t("Codec"), "data-codec-value", "video-codec")
         );
         const codecSep = document.createElement("div");
+        codecSep.setAttribute("role", "separator");
         codecSep.className = "my-1 h-px bg-white/10";
         codecRowWrap.appendChild(codecSep);
         videoView.appendChild(codecRowWrap);
         const videoOpts = document.createElement("div");
         videoOpts.dataset.videoOptions = "1";
         videoOpts.className = "flex flex-col gap-0.5";
-        const cleanQualityLabel = (text) =>
-          String(text || "")
-            .replace(
-              /\s*(?:超高清|超清|高清|清晰|流畅|流暢|标清|標清|极速|極速|高码率|高碼率|高帧率|高幀率)/g,
-              ""
-            )
-            .replace(/(\d+)P\b/g, "$1p")
-            .trim();
         sorted.forEach((src, idx) => {
-          const cleanLabel = cleanQualityLabel(src.new_description) || src.new_description;
+          const cleanLabel =
+            window.helpers?.cleanQualityLabel?.(src.new_description) || src.new_description;
           const btn = makeOptionButton(
             cleanLabel,
             { videoQn: src.quality, qn: src.quality },
@@ -913,10 +2519,11 @@
 
       settingsList.appendChild(buildSpeedSubView());
       if (!audioOnly) {
-        settingsList.appendChild(buildDanmakuSizeSubView());
-        syncDanmakuSizeMenu();
+        settingsList.appendChild(buildDanmakuSettingsSubView());
+        syncDanmakuSettingsPanels();
       }
       syncSpeedMenu();
+      syncLoopState();
 
       if (!audioOnly) {
         const activeVideoBtn =
@@ -930,6 +2537,7 @@
           if (rv && span) rv.textContent = span.textContent;
         }
       }
+      syncMobileQualityOptions();
     }
 
     function setAudioTracks(tracks, currentId, onSelectAudio) {
@@ -1044,12 +2652,20 @@
         const text = labelText || btn?.querySelector("span")?.textContent || "";
         if (text) rv.textContent = text;
       }
+      syncMobileQualityOptions();
     }
 
     function setupLiveMenu(options) {
       if (!settingsList) return;
       const items = Array.isArray(options?.items) ? options.items : [];
       const onSelect = options?.onSelect;
+
+      if (items.length === 0 && isAudio) {
+        settingsList.innerHTML = "";
+        if (settingsBtn) settingsBtn.classList.add("hidden");
+        return;
+      }
+      if (settingsBtn) settingsBtn.classList.remove("hidden");
 
       settingsList.innerHTML = "";
       const main = document.createElement("div");
@@ -1060,15 +2676,17 @@
           makeMenuNavRow("resolution", t("Resolution"), "data-resolution-value", "video")
         );
       }
-      main.appendChild(
-        makeMenuNavRow(
-          "danmaku",
-          t("Danmaku size"),
-          "data-danmaku-size-value",
-          "danmaku-size",
-          syncDanmakuSizeMenu
-        )
-      );
+      if (!isAudio) {
+        main.appendChild(
+          makeMenuNavRow(
+            "danmaku",
+            t("Danmaku settings"),
+            "data-danmaku-settings-value",
+            "danmaku-settings",
+            syncDanmakuSettingsPanels
+          )
+        );
+      }
       settingsList.appendChild(main);
 
       if (items.length > 0) {
@@ -1099,8 +2717,10 @@
         });
         settingsList.appendChild(videoView);
       }
-      settingsList.appendChild(buildDanmakuSizeSubView());
-      syncDanmakuSizeMenu();
+      if (!isAudio) {
+        settingsList.appendChild(buildDanmakuSettingsSubView());
+        syncDanmakuSettingsPanels();
+      }
 
       const activeBtn =
         settingsList.querySelector("button[data-live-qn].active") ||
@@ -1112,31 +2732,416 @@
         const span = activeBtn.querySelector("span");
         if (rv && span) rv.textContent = span.textContent;
       }
+      syncMobileQualityOptions();
     }
 
     function syncLiveQuality(labelText) {
       if (!settingsList || !labelText) return;
       const rv = settingsList.querySelector("[data-resolution-value]");
       if (rv) rv.textContent = labelText;
+      syncMobileQualityOptions();
+    }
+
+    function syncMobileQualityOptions() {
+      if (!mobileQualityRow || !mobileQualityOptions) return;
+      const rv = settingsList?.querySelector("[data-resolution-value]");
+      if (mobileQualityValue && rv && rv.textContent) {
+        mobileQualityValue.textContent = rv.textContent;
+      }
+      const sourceButtons = settingsList
+        ? Array.from(settingsList.querySelectorAll("button[data-video-qn], button[data-live-qn]"))
+        : [];
+      mobileQualityRow.classList.toggle("hidden", sourceButtons.length === 0);
+      if (mobileQualityRow.parentElement?.hasAttribute?.("data-mobile-quality-section")) {
+        mobileQualityRow.parentElement.classList.toggle("hidden", sourceButtons.length === 0);
+      }
+      if (sourceButtons.length === 0) {
+        mobileQualityOptions.classList.add("hidden");
+        mobileQualityOptions.classList.remove("flex");
+        return;
+      }
+      mobileQualityOptions.innerHTML = "";
+      sourceButtons.forEach((srcBtn) => {
+        const label = srcBtn.querySelector("span")?.textContent || srcBtn.textContent || "";
+        const active = srcBtn.classList.contains("active");
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.setAttribute("aria-pressed", active ? "true" : "false");
+        pill.className = active
+          ? "h-7 rounded-full bg-[var(--player-primary,#ff97b5)] px-2.5 text-xs font-semibold text-[var(--player-on-primary,#000)] transition-colors"
+          : "h-7 rounded-full bg-white/10 px-2.5 text-xs font-medium text-white/85 hover:bg-white/20 transition-colors";
+        pill.textContent = label;
+        pill.addEventListener("click", (e) => {
+          e.stopPropagation();
+          srcBtn.click?.();
+          syncMobileQualityOptions();
+          closeMobileSheet();
+        });
+        mobileQualityOptions.appendChild(pill);
+      });
+    }
+
+    function clearMobileSheetHeight() {
+      if (!mobileSheetPanel || !mobileSheetPanel.style) return;
+      mobileSheetPanel.style.height = "";
+      mobileSheetPanel.style.maxHeight = "";
+    }
+
+    function syncMobileSheetHeight() {
+      if (!mobileSheetPanel || !mobileSheetPanel.style) return;
+      const vh = typeof window !== "undefined" ? Number(window.innerHeight) : 0;
+      if (isFullscreen() || isAudio || !Number.isFinite(vh) || vh <= 0) {
+        clearMobileSheetHeight();
+        return;
+      }
+      const detailsCol =
+        typeof document.getElementById === "function"
+          ? document.getElementById("video-details-col")
+          : null;
+      const playerWrapper =
+        typeof document.getElementById === "function"
+          ? document.getElementById("player-wrapper")
+          : null;
+      let anchorTop = null;
+      if (detailsCol && typeof detailsCol.getBoundingClientRect === "function") {
+        const rect = detailsCol.getBoundingClientRect();
+        if (rect && Number.isFinite(rect.top)) {
+          anchorTop = rect.top;
+        }
+      } else if (playerWrapper && typeof playerWrapper.getBoundingClientRect === "function") {
+        const rect = playerWrapper.getBoundingClientRect();
+        if (rect && Number.isFinite(rect.bottom)) {
+          anchorTop = rect.bottom;
+        }
+      }
+      if (anchorTop === null) {
+        clearMobileSheetHeight();
+        return;
+      }
+      if (anchorTop > 0 && anchorTop < vh) {
+        const targetHeight = Math.round(vh - anchorTop);
+        const clampedHeight = Math.min(Math.round(vh * 0.92), Math.max(240, targetHeight));
+        mobileSheetPanel.style.height = `${clampedHeight}px`;
+        mobileSheetPanel.style.maxHeight = `${clampedHeight}px`;
+      } else if (anchorTop <= 0) {
+        mobileSheetPanel.style.height = "85dvh";
+        mobileSheetPanel.style.maxHeight = "85dvh";
+      } else {
+        clearMobileSheetHeight();
+      }
+    }
+
+    function openMobileSheet() {
+      if (!mobileSheet) return;
+      if (shortcutsOpen) closeShortcuts(false);
+      if (captionsOpen) closeCaptions();
+      showControls(false);
+      syncVolumeState();
+      syncSpeedMenu();
+      syncLoopState();
+      syncMobileQualityOptions();
+      syncDanmakuSettingsPanels();
+      setDanmakuActive(window.dm_status !== false);
+      if (mobileSheetPanel) mobileSheetPanel.style.transform = "";
+      syncMobileSheetHeight();
+      mobileSheet.classList.remove("hidden");
+      mobileSheet.classList.add("flex");
+      mobileSheet.inert = false;
+      mobileSheetOpen = true;
+      settingsOpen = true;
+      if (settingsBtn) settingsBtn.setAttribute("aria-expanded", "true");
+    }
+
+    function closeMobileSheet() {
+      if (!mobileSheet) return;
+      if (mobileSheetPanel) mobileSheetPanel.style.transform = "";
+      clearMobileSheetHeight();
+      mobileSheet.classList.add("hidden");
+      mobileSheet.classList.remove("flex");
+      mobileSheet.inert = true;
+      mobileSheetOpen = false;
+      settingsOpen = false;
+      if (mobileQualityRow) mobileQualityRow.setAttribute("aria-expanded", "false");
+      if (mobileQualityOptions) {
+        mobileQualityOptions.classList.add("hidden");
+        mobileQualityOptions.classList.remove("flex");
+      }
+      if (mobileQualityChevron) mobileQualityChevron.classList.remove("rotate-90");
+      if (mobileDanmakuSettingsRow) {
+        mobileDanmakuSettingsRow.setAttribute("aria-expanded", "false");
+      }
+      if (mobileDanmakuSettingsPanel) {
+        mobileDanmakuSettingsPanel.classList.add("hidden");
+        mobileDanmakuSettingsPanel.classList.remove("flex");
+      }
+      if (mobileDanmakuSettingsChevron) {
+        mobileDanmakuSettingsChevron.classList.remove("rotate-90");
+      }
+      if (settingsBtn) settingsBtn.setAttribute("aria-expanded", "false");
+      scheduleIdle();
+    }
+
+    function buildCaptionsMenu() {
+      if (!captionsList || subtitleEntries.length === 0) return;
+      captionsList.innerHTML = "";
+
+      const main = document.createElement("div");
+      main.dataset.menuView = "main";
+      main.className = "flex flex-col gap-0.5";
+
+      const offBtn = makeOptionButton(t("Off"), { captionTrack: "off" }, () => {
+        selectSubtitleTrack(null, true);
+        closeCaptions();
+      });
+      main.appendChild(offBtn);
+
+      subtitleEntries.forEach((entry, idx) => {
+        const trackBtn = makeOptionButton(
+          entry.label || entry.srclang,
+          { captionTrack: idx, captionLang: entry.srclang },
+          () => {
+            selectSubtitleTrack(entry.track, true);
+            closeCaptions();
+          }
+        );
+        main.appendChild(trackBtn);
+      });
+
+      const sep = document.createElement("div");
+      sep.className = "my-1 h-px bg-white/10";
+      main.appendChild(sep);
+
+      const settingsNav = document.createElement("button");
+      settingsNav.type = "button";
+      settingsNav.setAttribute("role", "menuitem");
+      settingsNav.dataset.captionSettingsNav = "1";
+      settingsNav.className =
+        "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
+      const navLeft = document.createElement("span");
+      navLeft.className = "flex items-center gap-2.5";
+      const navIcon = document.createElement("span");
+      navIcon.className = "inline-flex items-center justify-center";
+      navIcon.innerHTML = MENU_ICONS.captionsSettings;
+      navLeft.appendChild(navIcon);
+      const navLabel = document.createElement("span");
+      navLabel.textContent = t("Caption settings");
+      navLeft.appendChild(navLabel);
+      settingsNav.appendChild(navLeft);
+      const navChev = document.createElement("span");
+      navChev.className = "ml-auto inline-flex items-center justify-center text-white/55";
+      navChev.innerHTML = MENU_ICONS.chevronRight;
+      settingsNav.appendChild(navChev);
+      settingsNav.addEventListener("click", (e) => {
+        e.stopPropagation();
+        syncCaptionStyleUI();
+        captionsMenuInvoker = settingsNav;
+        switchCaptionsView("settings", "forward");
+      });
+      main.appendChild(settingsNav);
+      captionsList.appendChild(main);
+
+      const settingsView = document.createElement("div");
+      settingsView.dataset.menuView = "settings";
+      settingsView.className = "flex flex-col gap-0.5 w-64";
+      settingsView.hidden = true;
+
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.setAttribute("role", "menuitem");
+      backBtn.className =
+        "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
+      const backChev = document.createElement("span");
+      backChev.className = "inline-flex items-center justify-center";
+      backChev.innerHTML = MENU_ICONS.chevronLeft;
+      backBtn.appendChild(backChev);
+      const backTxt = document.createElement("span");
+      backTxt.textContent = t("Caption settings");
+      backBtn.appendChild(backTxt);
+      backBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        switchCaptionsView("main", "back");
+      });
+      settingsView.appendChild(backBtn);
+
+      const headerSep = document.createElement("div");
+      headerSep.className = "my-1 h-px bg-white/10";
+      settingsView.appendChild(headerSep);
+
+      const body = document.createElement("div");
+      body.className = "px-2.5 py-2 space-y-3";
+
+      function makeStyleSection(titleText, groupName, gridCls, optionsList, onPick) {
+        const section = document.createElement("div");
+        const heading = document.createElement("div");
+        heading.className = "text-[11px] font-medium text-white/65 mb-1.5";
+        heading.textContent = titleText;
+        section.appendChild(heading);
+
+        const group = document.createElement("div");
+        group.dataset.captionStyleGroup = groupName;
+        group.className = gridCls;
+        optionsList.forEach(({ label, dataset }) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.setAttribute("role", "menuitemradio");
+          btn.className =
+            "text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
+          Object.keys(dataset).forEach((k) => {
+            btn.dataset[k] = String(dataset[k]);
+          });
+          btn.textContent = label;
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            onPick(btn);
+          });
+          group.appendChild(btn);
+        });
+        section.appendChild(group);
+        return section;
+      }
+
+      body.appendChild(
+        makeStyleSection(
+          t("Font size"),
+          "font-size",
+          "grid grid-cols-4 gap-1.5",
+          CAPTION_FONT_SIZES.map((size) => ({
+            label: size,
+            dataset: { captionFontSize: size },
+          })),
+          (btn) => updateCaptionStyle({ fontSize: btn.dataset.captionFontSize })
+        )
+      );
+
+      body.appendChild(
+        makeStyleSection(
+          t("Background opacity"),
+          "bg-opacity",
+          "grid grid-cols-4 gap-1.5",
+          CAPTION_BG_OPACITIES.map((item) => ({
+            label: item.key,
+            dataset: { captionBgOpacity: item.key },
+          })),
+          (btn) => updateCaptionStyle({ bgOpacity: btn.dataset.captionBgOpacity })
+        )
+      );
+
+      body.appendChild(
+        makeStyleSection(
+          t("Position"),
+          "position",
+          "grid grid-cols-3 gap-1.5",
+          CAPTION_POSITIONS.map((item) => ({
+            label: getCaptionPositionLabel(item.key),
+            dataset: { captionPosition: item.key },
+          })),
+          (btn) => updateCaptionStyle({ position: btn.dataset.captionPosition })
+        )
+      );
+
+      settingsView.appendChild(body);
+
+      const footerSep = document.createElement("div");
+      footerSep.className = "my-1 h-px bg-white/10";
+      settingsView.appendChild(footerSep);
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.setAttribute("role", "menuitem");
+      resetBtn.dataset.captionReset = "1";
+      resetBtn.className =
+        "w-full rounded-xl px-3 py-2 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
+      resetBtn.textContent = t("Reset to defaults");
+      resetBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        resetCaptionStyle();
+      });
+      settingsView.appendChild(resetBtn);
+
+      captionsList.appendChild(settingsView);
+      syncCaptionStyleUI();
+    }
+
+    function positionCaptionsMenu() {
+      if (!captionsMenu || !captionsBtn) return;
+      const brect = captionsBtn.getBoundingClientRect();
+      const crect = root.getBoundingClientRect();
+      const { paddingLeft, paddingRight, paddingTop, paddingBottom } =
+        window.getComputedStyle(captionsMenu);
+      const padX = (parseFloat(paddingLeft) || 0) + (parseFloat(paddingRight) || 0);
+      const activeView = captionsList?.querySelector("[data-menu-view]:not([hidden])");
+      const menuWidth = Math.max(
+        captionsMenu.offsetWidth || 0,
+        (activeView?.scrollWidth || 0) + padX,
+        224
+      );
+      const containerWidth = crect.width || crect.right || 0;
+      const maxRight = Math.max(8, containerWidth - menuWidth - 8);
+      captionsMenu.style.right = clamp(crect.right - brect.right, 8, maxRight) + "px";
+      const bottom = Math.max(48, crect.bottom - brect.top + 10);
+      captionsMenu.style.bottom = bottom + "px";
+      if (captionsList) {
+        const available =
+          crect.height -
+          bottom -
+          (parseFloat(paddingTop) || 0) -
+          (parseFloat(paddingBottom) || 0) -
+          8;
+        captionsList.style.maxHeight = Math.max(0, Math.min(available, 320)) + "px";
+      }
+    }
+
+    function openCaptions() {
+      if (!captionsMenu || !captionsBtn) return;
+      if (settingsOpen) closeSettings();
+      captionsMenuInvoker = null;
+      showControls(false);
+      syncCaptionsState();
+      syncCaptionStyleUI();
+      captionsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
+      captionsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
+      captionsMenu.inert = false;
+      captionsBtn.setAttribute("aria-expanded", "true");
+      captionsOpen = true;
+      switchCaptionsView("main");
+    }
+
+    function closeCaptions() {
+      if (!captionsMenu || !captionsBtn) return;
+      captionsMenu.classList.add("opacity-0", "pointer-events-none", "scale-95");
+      captionsMenu.classList.remove("opacity-100", "scale-100", "pointer-events-auto");
+      if (
+        typeof captionsMenu.contains === "function" &&
+        captionsMenu.contains(document.activeElement)
+      ) {
+        captionsBtn.focus?.();
+      }
+      captionsMenu.inert = true;
+      captionsBtn.setAttribute("aria-expanded", "false");
+      captionsOpen = false;
+      scheduleIdle();
+    }
+
+    function toggleCaptionsMenu() {
+      if (captionsOpen) closeCaptions();
+      else openCaptions();
     }
 
     function openSettings() {
+      if (isMobileViewport() && mobileSheet) {
+        openMobileSheet();
+        return;
+      }
       if (!settingsMenu || !settingsBtn) return;
+      if (shortcutsOpen) closeShortcuts(false);
+      if (captionsOpen) closeCaptions();
+      ensureDefaultSettingsMenu();
       menuInvoker = null;
       showControls(false);
       syncSpeedMenu();
-      syncDanmakuSizeMenu();
-      const brect = settingsBtn.getBoundingClientRect();
-      const crect = root.getBoundingClientRect();
-      settingsMenu.style.right = Math.max(8, crect.right - brect.right) + "px";
-      const bottom = Math.max(48, crect.bottom - brect.top + 10);
-      settingsMenu.style.bottom = bottom + "px";
-      if (settingsList) {
-        const { paddingTop, paddingBottom } = window.getComputedStyle(settingsMenu);
-        const available =
-          crect.height - bottom - parseFloat(paddingTop) - parseFloat(paddingBottom);
-        settingsList.style.maxHeight = clamp(available, 0, 320) + "px";
-      }
+      syncDanmakuControls();
+      syncLoopState();
+      positionSettingsMenu("main");
       settingsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
       settingsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
       settingsMenu.inert = false;
@@ -1146,6 +3151,9 @@
     }
 
     function closeSettings() {
+      if (mobileSheetOpen) {
+        closeMobileSheet();
+      }
       if (!settingsMenu || !settingsBtn) return;
       settingsMenu.classList.add("opacity-0", "pointer-events-none", "scale-95");
       settingsMenu.classList.remove("opacity-100", "scale-100", "pointer-events-auto");
@@ -1162,29 +3170,218 @@
     }
 
     function toggleSettings() {
-      if (settingsOpen) closeSettings();
+      if (settingsOpen || mobileSheetOpen) closeSettings();
       else openSettings();
     }
 
+    function openShortcuts() {
+      if (shortcutsOpen) return;
+      shortcutsOpen = true;
+      if (settingsOpen) closeSettings();
+      shortcutsInvoker = document.activeElement instanceof Element ? document.activeElement : null;
+      showControls(false);
+      scheduleIdle();
+      if (shortcutsModal) {
+        shortcutsModal.classList.remove("hidden", "opacity-0", "pointer-events-none");
+        shortcutsModal.classList.add("flex", "opacity-100", "pointer-events-auto");
+        shortcutsPanel?.classList.add("backdrop-blur-md");
+        shortcutsModal.inert = false;
+        shortcutsCloseBtn?.focus?.();
+      } else {
+        if (!helpDialog) {
+          helpDialog = createHelpDialog();
+          root.appendChild(helpDialog);
+        }
+        helpDialog.hidden = false;
+        helpDialog.classList.remove("hidden");
+      }
+    }
+
+    function closeShortcuts(restoreFocus = true) {
+      if (!shortcutsOpen) return;
+      if (shortcutsModal) {
+        shortcutsModal.classList.add("hidden", "opacity-0", "pointer-events-none");
+        shortcutsModal.classList.remove("flex", "opacity-100", "pointer-events-auto");
+        shortcutsPanel?.classList.remove("backdrop-blur-md");
+        shortcutsModal.inert = true;
+      } else if (helpDialog) {
+        helpDialog.hidden = true;
+        helpDialog.classList.add("hidden");
+      }
+      shortcutsOpen = false;
+      const invoker = shortcutsInvoker;
+      shortcutsInvoker = null;
+      if (restoreFocus && shortcutsModal) {
+        if (invoker && typeof invoker.focus === "function" && invoker !== shortcutsModal) {
+          invoker.focus();
+        } else {
+          root.focus?.();
+        }
+      }
+      scheduleIdle();
+    }
+
+    function toggleShortcuts() {
+      if (shortcutsOpen) closeShortcuts(true);
+      else openShortcuts();
+    }
+
     function setDanmakuActive(enabled) {
-      if (!danmakuBtn) return;
-      danmakuBtn.setAttribute("aria-pressed", enabled ? "true" : "false");
-      danmakuBtn.style.opacity = enabled ? "1" : "0.5";
+      if (danmakuBtn) {
+        danmakuBtn.setAttribute("aria-pressed", enabled ? "true" : "false");
+        danmakuBtn.style.opacity = enabled ? "1" : "0.5";
+      }
+      if (mobileDanmakuSwitch) {
+        mobileDanmakuSwitch.setAttribute("aria-checked", enabled ? "true" : "false");
+        mobileDanmakuSwitch.classList.toggle("bg-[var(--player-primary,#ff97b5)]", enabled);
+        mobileDanmakuSwitch.classList.toggle("justify-end", enabled);
+        mobileDanmakuSwitch.classList.toggle("bg-white/20", !enabled);
+        mobileDanmakuSwitch.classList.toggle("justify-start", !enabled);
+      }
+      if (mobileDanmakuKnob) {
+        mobileDanmakuKnob.classList.toggle("bg-[var(--player-on-primary,#000)]", enabled);
+        mobileDanmakuKnob.classList.toggle("bg-white/70", !enabled);
+      }
+      if (mobileDanmakuCheck) {
+        mobileDanmakuCheck.classList.toggle("hidden", !enabled);
+      }
+    }
+
+    function enterCssFullscreen() {
+      cssFullscreen = true;
+      root.setAttribute("data-css-fullscreen", "true");
+      if (document.documentElement) {
+        document.documentElement.setAttribute("data-miku-css-fullscreen", "true");
+      }
+      syncFullscreenState();
+    }
+
+    function exitCssFullscreen() {
+      cssFullscreen = false;
+      root.removeAttribute("data-css-fullscreen");
+      if (document.documentElement) {
+        document.documentElement.removeAttribute("data-miku-css-fullscreen");
+      }
+      syncFullscreenState();
+    }
+
+    function findDrawerSource() {
+      if (typeof document.querySelector !== "function") return null;
+      if (isLive) {
+        const el =
+          typeof document.getElementById === "function"
+            ? document.getElementById("live-chat-container")
+            : null;
+        const home = document.querySelector("[data-live-chat-home]");
+        return el && home ? { el, home } : null;
+      }
+      const el = document.querySelector("[data-playlist-content]");
+      const home = document.querySelector("[data-playlist-home]");
+      return el && home ? { el, home } : null;
+    }
+
+    function mountDrawerContent() {
+      if (!drawerBody || reparentedEl) return;
+      const src = findDrawerSource();
+      if (!src) return;
+      reparentedEl = src.el;
+      reparentHomeEl = src.home;
+      reparentedEl.setAttribute("data-in-drawer", "1");
+      drawerBody.appendChild(reparentedEl);
+      if (isLive) {
+        reparentedEl.scrollTop = reparentedEl.scrollHeight;
+      }
+    }
+
+    function restoreDrawerContent() {
+      if (!reparentedEl || !reparentHomeEl) return;
+      reparentedEl.removeAttribute("data-in-drawer");
+      reparentHomeEl.appendChild(reparentedEl);
+      reparentedEl = null;
+      reparentHomeEl = null;
+    }
+
+    function getDrawerFocusables() {
+      if (!drawer) return [];
+      return Array.from(
+        drawer.querySelectorAll(
+          'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => !el.hidden && !el.closest(".hidden"));
+    }
+
+    function openDrawer() {
+      if (!drawer || !drawerToggleBtn) return;
+      if (settingsOpen) closeSettings();
+      mountDrawerContent();
+      drawer.classList.remove("hidden");
+      drawer.classList.add("flex");
+      drawer.inert = false;
+      drawer.setAttribute("aria-hidden", "false");
+      drawerToggleBtn.setAttribute("aria-expanded", "true");
+      drawerToggleBtn.setAttribute("aria-pressed", "true");
+      drawerOpen = true;
+      showControls(false);
+      if (isLive && reparentedEl) {
+        reparentedEl.scrollTop = reparentedEl.scrollHeight;
+      }
+      const focusables = getDrawerFocusables();
+      const target = drawerCloseBtn || focusables[0];
+      target?.focus?.();
+    }
+
+    function closeDrawer(restoreFocus) {
+      if (!drawer) return;
+      drawer.classList.add("hidden");
+      drawer.classList.remove("flex");
+      drawer.inert = true;
+      drawer.setAttribute("aria-hidden", "true");
+      if (drawerToggleBtn) {
+        drawerToggleBtn.setAttribute("aria-expanded", "false");
+        drawerToggleBtn.setAttribute("aria-pressed", "false");
+      }
+      drawerOpen = false;
+      if (restoreFocus && drawerToggleBtn) {
+        drawerToggleBtn.focus?.();
+      }
+      scheduleIdle();
+    }
+
+    function toggleDrawer() {
+      if (drawerOpen) closeDrawer(true);
+      else openDrawer();
     }
 
     function syncFullscreenState() {
-      const isFs = Boolean(
-        document.fullscreenElement === root || document.webkitFullscreenElement === root
-      );
+      const isFs = isFullscreen();
+      if (!isFs && screenLocked) {
+        screenLocked = false;
+        syncLockState();
+      }
       if (iconFsEnter) iconFsEnter.classList.toggle("hidden", isFs);
       if (iconFsExit) iconFsExit.classList.toggle("hidden", !isFs);
       setBtnLabel(fullscreenBtn, isFs ? t("Exit fullscreen") : t("Fullscreen"));
+      const hasDrawerContent = Boolean(reparentedEl || findDrawerSource());
+      if (drawerToggleBtn) {
+        drawerToggleBtn.classList.toggle("hidden", !(isFs && hasDrawerContent));
+      }
+      if (isFs && hasDrawerContent) {
+        mountDrawerContent();
+      } else if (!isFs) {
+        if (drawerOpen) closeDrawer(false);
+        restoreDrawerContent();
+      }
+      syncLockBtnVisibility(isFs && Boolean(bottomBar && bottomBar.hasAttribute("data-visible")));
       if (window.dm && typeof window.dm.resize === "function") {
         setTimeout(() => window.dm && window.dm.resize(), 120);
       }
     }
 
     function toggleFullscreen() {
+      if (cssFullscreen) {
+        exitCssFullscreen();
+        return;
+      }
       if (document.fullscreenElement === root || document.webkitFullscreenElement === root) {
         const exit = document.exitFullscreen || document.webkitExitFullscreen;
         if (exit) Promise.resolve(exit.call(document)).catch(() => {});
@@ -1192,14 +3389,12 @@
       }
       if (typeof root.requestFullscreen === "function") {
         root.requestFullscreen().catch(() => {
-          if (typeof video.webkitEnterFullscreen === "function") {
-            video.webkitEnterFullscreen();
-          }
+          enterCssFullscreen();
         });
       } else if (typeof root.webkitRequestFullscreen === "function") {
         root.webkitRequestFullscreen();
-      } else if (typeof video.webkitEnterFullscreen === "function") {
-        video.webkitEnterFullscreen();
+      } else {
+        enterCssFullscreen();
       }
     }
 
@@ -1208,7 +3403,7 @@
       const supported = Boolean(document.pictureInPictureEnabled && !video.disablePictureInPicture);
       pipBtn.classList.toggle("hidden", !supported);
       const active = document.pictureInPictureElement === video;
-      setBtnLabel(pipBtn, active ? t("Exit Picture-in-Picture") : t("Picture-in-Picture"));
+      setBtnLabel(pipBtn, t("Picture-in-Picture"));
       pipBtn.setAttribute("aria-pressed", active ? "true" : "false");
     }
 
@@ -1221,37 +3416,71 @@
       }
     }
 
+    const theaterMql =
+      typeof window.matchMedia === "function" ? window.matchMedia(THEATER_MEDIA_QUERY) : null;
+    let desiredTheater = !isAudio && storageGet(THEATER_STORAGE_KEY) === "1";
+
+    function isTheaterViewport() {
+      if (theaterMql) return theaterMql.matches;
+      return typeof window.innerWidth === "number" ? window.innerWidth >= 1024 : true;
+    }
+
     function setTheater(enabled, persist) {
       const layout = document.getElementById("video-layout");
-      if (!layout) return;
-      if (enabled && document.pictureInPictureElement === video) {
+      if (!layout || isAudio) return;
+      const allowed = isTheaterViewport();
+      if (persist && !allowed) return;
+      const active = Boolean(enabled && allowed);
+      const prevActive = layout.getAttribute("data-theater") === "true";
+      if (active && document.pictureInPictureElement === video) {
         document.exitPictureInPicture().catch(() => {});
       }
-      if (enabled) {
+      if (active) {
         layout.setAttribute("data-theater", "true");
       } else {
         layout.removeAttribute("data-theater");
       }
       if (theaterBtn) {
-        theaterBtn.setAttribute("aria-pressed", enabled ? "true" : "false");
-        setBtnLabel(theaterBtn, enabled ? t("Exit theater mode") : t("Theater mode"));
+        theaterBtn.setAttribute("aria-pressed", active ? "true" : "false");
+        setBtnLabel(theaterBtn, active ? t("Exit theater mode") : t("Theater mode"));
       }
-      if (iconTheaterEnter) iconTheaterEnter.classList.toggle("hidden", enabled);
-      if (iconTheaterExit) iconTheaterExit.classList.toggle("hidden", !enabled);
-      if (persist) storageSet(THEATER_STORAGE_KEY, enabled ? "1" : "0");
-      if (window.dm && typeof window.dm.resize === "function") {
+      if (iconTheaterEnter) iconTheaterEnter.classList.toggle("hidden", active);
+      if (iconTheaterExit) iconTheaterExit.classList.toggle("hidden", !active);
+      if (persist) {
+        desiredTheater = active;
+        storageSet(THEATER_STORAGE_KEY, active ? "1" : "0");
+      }
+      if (prevActive !== active && window.dm && typeof window.dm.resize === "function") {
         setTimeout(() => window.dm && window.dm.resize(), 120);
       }
     }
 
     function toggleTheater() {
+      if (isAudio || !isTheaterViewport()) return;
       const layout = document.getElementById("video-layout");
-      const current = Boolean(layout && layout.getAttribute("data-theater") === "true");
+      if (!layout) return;
+      const current = layout.getAttribute("data-theater") === "true";
       setTheater(!current, true);
     }
 
-    if (!isAudio && storageGet(THEATER_STORAGE_KEY) === "1") {
-      setTheater(true, false);
+    function syncTheaterViewport() {
+      if (isAudio) return;
+      const stored = storageGet(THEATER_STORAGE_KEY);
+      if (stored === "1") desiredTheater = true;
+      else if (stored === "0") desiredTheater = false;
+      setTheater(desiredTheater && isTheaterViewport(), false);
+    }
+
+    syncTheaterViewport();
+    if (theaterMql) {
+      if (typeof theaterMql.addEventListener === "function") {
+        theaterMql.addEventListener("change", syncTheaterViewport, { signal });
+      } else if (typeof theaterMql.addListener === "function") {
+        theaterMql.addListener(syncTheaterViewport);
+        signal.addEventListener("abort", () => theaterMql.removeListener(syncTheaterViewport), {
+          once: true,
+        });
+      }
     }
 
     if (playBtn) {
@@ -1270,10 +3499,268 @@
         "click",
         (e) => {
           e.stopPropagation();
-          toggleMute(false);
+          if (isMobileViewport() && mobileSheet) {
+            openMobileSheet();
+          } else {
+            toggleMute(false);
+          }
         },
         { signal }
       );
+    }
+
+    if (lockBtn) {
+      lockBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          toggleScreenLock();
+        },
+        { signal }
+      );
+    }
+
+    if (mobileSheet) {
+      if (mobileSheetBackdrop) {
+        mobileSheetBackdrop.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            closeMobileSheet();
+          },
+          { signal }
+        );
+      }
+      if (mobileSheetClose) {
+        mobileSheetClose.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            closeMobileSheet();
+          },
+          { signal }
+        );
+      }
+      if (mobileMuteBtn) {
+        mobileMuteBtn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            toggleMute(false);
+          },
+          { signal }
+        );
+      }
+      if (mobileVolumeSlider) {
+        const applyMobileVolPointer = (e) => {
+          setVolume(ratioFromPointer(mobileVolumeSlider, e.clientX), false);
+        };
+        mobileVolumeSlider.addEventListener(
+          "pointerdown",
+          (e) => {
+            e.stopPropagation();
+            if (mobileVolumePointerId !== null) return;
+            mobileVolumePointerId = e.pointerId;
+            if (typeof mobileVolumeSlider.setPointerCapture === "function") {
+              mobileVolumeSlider.setPointerCapture(e.pointerId);
+            }
+            applyMobileVolPointer(e);
+          },
+          { signal }
+        );
+        mobileVolumeSlider.addEventListener(
+          "pointermove",
+          (e) => {
+            if (mobileVolumePointerId !== e.pointerId) return;
+            applyMobileVolPointer(e);
+          },
+          { signal }
+        );
+        const endMobileVolDrag = (e) => {
+          if (mobileVolumePointerId !== e.pointerId) return;
+          mobileVolumePointerId = null;
+          if (
+            typeof mobileVolumeSlider.releasePointerCapture === "function" &&
+            mobileVolumeSlider.hasPointerCapture?.(e.pointerId)
+          ) {
+            mobileVolumeSlider.releasePointerCapture(e.pointerId);
+          }
+        };
+        mobileVolumeSlider.addEventListener("pointerup", endMobileVolDrag, { signal });
+        mobileVolumeSlider.addEventListener("pointercancel", endMobileVolDrag, { signal });
+        mobileVolumeSlider.addEventListener(
+          "keydown",
+          (e) => {
+            if (e.key === "ArrowUp" || e.key === "ArrowRight") {
+              e.preventDefault();
+              setVolume((video.muted ? 0 : video.volume) + 0.05, false);
+            } else if (e.key === "ArrowDown" || e.key === "ArrowLeft") {
+              e.preventDefault();
+              setVolume((video.muted ? 0 : video.volume) - 0.05, false);
+            }
+          },
+          { signal }
+        );
+      }
+      if (mobileSpeedPills && mobileSpeedPills.length) {
+        mobileSpeedPills.forEach((pill) => {
+          pill.addEventListener(
+            "click",
+            (e) => {
+              e.stopPropagation();
+              const rate = Number(pill.dataset.mobileSpeedRate);
+              if (Number.isFinite(rate) && rate > 0) {
+                video.playbackRate = rate;
+                syncSpeedMenu();
+              }
+            },
+            { signal }
+          );
+        });
+      }
+      if (mobileQualityRow && mobileQualityOptions) {
+        mobileQualityRow.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            const expanded = mobileQualityRow.getAttribute("aria-expanded") === "true";
+            const next = !expanded;
+            mobileQualityRow.setAttribute("aria-expanded", next ? "true" : "false");
+            mobileQualityOptions.classList.toggle("hidden", !next);
+            mobileQualityOptions.classList.toggle("flex", next);
+            if (mobileQualityChevron) mobileQualityChevron.classList.toggle("rotate-90", next);
+          },
+          { signal }
+        );
+      }
+      if (mobileLoopSwitch) {
+        mobileLoopSwitch.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            toggleLoop(false);
+          },
+          { signal }
+        );
+      }
+      if (mobileDanmakuSwitch) {
+        mobileDanmakuSwitch.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            if (typeof window.toggleDanmaku === "function" && window.dm) {
+              window.toggleDanmaku();
+            } else {
+              const next = mobileDanmakuSwitch.getAttribute("aria-checked") !== "true";
+              setDanmakuEnabled(next, true);
+            }
+          },
+          { signal }
+        );
+      }
+      if (mobileDanmakuSettingsRow && mobileDanmakuSettingsPanel) {
+        mobileDanmakuSettingsPanel.innerHTML = "";
+        mobileDanmakuSettingsPanel.appendChild(buildDanmakuSettingsBody("mobile"));
+        mobileDanmakuSettingsRow.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            const expanded = mobileDanmakuSettingsRow.getAttribute("aria-expanded") === "true";
+            const next = !expanded;
+            mobileDanmakuSettingsRow.setAttribute("aria-expanded", next ? "true" : "false");
+            mobileDanmakuSettingsPanel.classList.toggle("hidden", !next);
+            mobileDanmakuSettingsPanel.classList.toggle("flex", next);
+            if (mobileDanmakuSettingsChevron) {
+              mobileDanmakuSettingsChevron.classList.toggle("rotate-90", next);
+            }
+            if (next) syncDanmakuSettingsPanels();
+          },
+          { signal }
+        );
+      }
+      if (mobileSheetPanel) {
+        let sheetDragOnHandle = false;
+        const startSheetDrag = (e) => {
+          if (
+            e.target &&
+            e.target.closest &&
+            e.target.closest(
+              'input, select, textarea, [role="slider"], [data-mobile-volume-slider]'
+            )
+          ) {
+            return;
+          }
+          const onHandle = Boolean(
+            mobileSheetHandle &&
+            (e.target === mobileSheetHandle || mobileSheetHandle.contains?.(e.target))
+          );
+          if (!onHandle && mobileSheetPanel.scrollTop > 0) return;
+          sheetDragOnHandle = onHandle;
+          sheetDragPointerId = e.pointerId;
+          sheetDragStartY = e.clientY;
+          sheetDragDeltaY = 0;
+        };
+        const moveSheetDrag = (e) => {
+          if (sheetDragPointerId !== e.pointerId) return;
+          if (!sheetDragOnHandle && mobileSheetPanel.scrollTop > 0) {
+            sheetDragPointerId = null;
+            sheetDragDeltaY = 0;
+            mobileSheetPanel.style.transform = "";
+            return;
+          }
+          const dy = e.clientY - sheetDragStartY;
+          if (dy > 0) {
+            sheetDragDeltaY = dy;
+            mobileSheetPanel.style.transform = `translateY(${dy}px)`;
+          } else if (!sheetDragOnHandle && dy < -8) {
+            sheetDragPointerId = null;
+            sheetDragDeltaY = 0;
+            mobileSheetPanel.style.transform = "";
+          }
+        };
+        const endSheetDrag = (e) => {
+          if (sheetDragPointerId !== e.pointerId) return;
+          sheetDragPointerId = null;
+          sheetDragOnHandle = false;
+          if (sheetDragDeltaY >= SHEET_DISMISS_THRESHOLD_PX) {
+            closeMobileSheet();
+          } else {
+            mobileSheetPanel.style.transform = "";
+          }
+          sheetDragDeltaY = 0;
+        };
+        mobileSheetPanel.addEventListener("pointerdown", startSheetDrag, { signal });
+        mobileSheetPanel.addEventListener("pointermove", moveSheetDrag, { signal });
+        mobileSheetPanel.addEventListener("pointerup", endSheetDrag, { signal });
+        mobileSheetPanel.addEventListener("pointercancel", endSheetDrag, { signal });
+      }
+    }
+
+    const handleViewportResize = () => {
+      if (settingsOpen && !mobileSheetOpen) {
+        const activeView = settingsList?.querySelector("[data-menu-view]:not([hidden])");
+        positionSettingsMenu(activeView?.dataset?.menuView || "main");
+      }
+      if (mobileSheetOpen) {
+        if (!isMobileViewport()) {
+          closeMobileSheet();
+        } else {
+          syncMobileSheetHeight();
+        }
+      }
+      if (captionsOpen) {
+        positionCaptionsMenu();
+      }
+    };
+    const handleViewportScroll = () => {
+      if (mobileSheetOpen) {
+        syncMobileSheetHeight();
+      }
+    };
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("resize", handleViewportResize, { signal });
+      window.addEventListener("orientationchange", handleViewportResize, { signal });
+      window.addEventListener("scroll", handleViewportScroll, { passive: true, signal });
     }
 
     if (timeToggleBtns && timeToggleBtns.length > 0 && !isLive) {
@@ -1474,10 +3961,94 @@
       );
     }
 
+    if (repeatBtn && repeatBtn !== loopBtn && !isLive) {
+      repeatBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          toggleLoop(false);
+        },
+        { signal }
+      );
+    }
+
+    if (speedBtn && !isLive) {
+      const SPEED_CYCLE = [1, 1.25, 1.5, 2, 0.5, 0.75];
+      speedBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          const cur = video.playbackRate || 1;
+          const idx = SPEED_CYCLE.indexOf(cur);
+          const next = SPEED_CYCLE[(idx + 1) % SPEED_CYCLE.length];
+          video.playbackRate = next;
+          syncSpeedMenu();
+        },
+        { signal }
+      );
+    }
+
     if (captionsSelect) {
       captionsSelect.addEventListener(
         "change",
-        () => enforceSingleSubtitle(renderedSubtitles[captionsSelect.selectedIndex - 1] || null),
+        () => {
+          const selected = renderedSubtitles[captionsSelect.selectedIndex - 1] || null;
+          selectSubtitleTrack(selected, true);
+        },
+        { signal }
+      );
+    }
+
+    if (captionsBtn && captionsMenu) {
+      captionsBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          toggleCaptionsMenu();
+        },
+        { signal }
+      );
+      captionsMenu.addEventListener(
+        "keydown",
+        (e) => {
+          if (!captionsOpen || e.altKey || e.ctrlKey || e.metaKey) return;
+          const items = visibleMenuItemsIn(captionsList);
+          if (!items.length) return;
+          const index = items.indexOf(document.activeElement);
+          let next;
+          if (e.key === "ArrowDown") next = (index + 1) % items.length;
+          else if (e.key === "ArrowUp") next = (index <= 0 ? items.length : index) - 1;
+          else if (e.key === "Home") next = 0;
+          else if (e.key === "End") next = items.length - 1;
+          else return;
+          e.preventDefault();
+          items[next].focus();
+        },
+        { signal }
+      );
+      document.addEventListener(
+        "click",
+        (e) => {
+          if (!captionsOpen) return;
+          if (!captionsBtn.contains(e.target) && !captionsMenu.contains(e.target)) {
+            closeCaptions();
+          }
+        },
+        { signal }
+      );
+    }
+
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener(
+        "storage",
+        (e) => {
+          if (e.key === DANMAKU_SETTINGS_STORAGE_KEY || e.key === DANMAKU_PREFS_STORAGE_KEY) {
+            loadDanmakuSettings();
+            syncDanmakuControls();
+            if (window.dm) applyDanmakuPreferencesToInstance(window.dm);
+            notifyDanmakuListeners("storage");
+          }
+        },
         { signal }
       );
     }
@@ -1495,6 +4066,25 @@
         "keydown",
         (e) => {
           if (!settingsOpen || e.altKey || e.ctrlKey || e.metaKey) return;
+          const activeView = settingsList?.querySelector("[data-menu-view]:not([hidden])");
+          const isDanmakuView = activeView?.dataset?.menuView === "danmaku-settings";
+          if (e.key === "Tab") {
+            if (!isDanmakuView) closeSettings();
+            return;
+          }
+          const targetTag = e.target?.tagName;
+          const activeTag = document.activeElement?.tagName;
+          if (
+            isDanmakuView ||
+            targetTag === "INPUT" ||
+            targetTag === "TEXTAREA" ||
+            targetTag === "SELECT" ||
+            activeTag === "INPUT" ||
+            activeTag === "TEXTAREA" ||
+            activeTag === "SELECT"
+          ) {
+            return;
+          }
           const items = visibleMenuItems();
           if (!items.length) return;
           const index = items.indexOf(document.activeElement);
@@ -1512,10 +4102,51 @@
       document.addEventListener(
         "click",
         (e) => {
-          if (!settingsOpen) return;
-          if (!settingsBtn.contains(e.target) && !settingsMenu.contains(e.target)) {
+          if (!settingsOpen || mobileSheetOpen) return;
+          if (
+            !settingsBtn.contains(e.target) &&
+            !settingsMenu.contains(e.target) &&
+            !(
+              mobileSheet &&
+              typeof mobileSheet.contains === "function" &&
+              mobileSheet.contains(e.target)
+            )
+          ) {
             closeSettings();
           }
+        },
+        { signal }
+      );
+    }
+
+    if (loopBtn && !isLive) {
+      loopBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          toggleLoop(false);
+        },
+        { signal }
+      );
+    }
+
+    if (drawerToggleBtn && drawer) {
+      drawerToggleBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          toggleDrawer();
+        },
+        { signal }
+      );
+    }
+
+    if (drawerCloseBtn && drawer) {
+      drawerCloseBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          closeDrawer(true);
         },
         { signal }
       );
@@ -1611,15 +4242,217 @@
       { signal }
     );
 
+    if (shortcutsModal) {
+      shortcutsModal.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          if (e.target === shortcutsModal) {
+            closeShortcuts(true);
+          }
+        },
+        { signal }
+      );
+    }
+
+    if (shortcutsCloseBtn) {
+      shortcutsCloseBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          closeShortcuts(true);
+        },
+        { signal }
+      );
+    }
+
     if (gestureLayer) {
+      const clearLongPress = () => {
+        if (longPressTimer) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+      };
+
+      const endLongPress = () => {
+        clearLongPress();
+        if (longPressActive) {
+          longPressActive = false;
+          video.playbackRate = preLongPressRate || 1;
+          syncSpeedMenu();
+          hidePersistentHud();
+        }
+      };
+
+      const resetTouchGesture = (commitSeek) => {
+        clearLongPress();
+        if (longPressActive) {
+          endLongPress();
+        }
+        if (swipeMode === "seek") {
+          if (
+            commitSeek &&
+            pendingSwipeSeekTime !== null &&
+            Number.isFinite(pendingSwipeSeekTime)
+          ) {
+            video.currentTime = pendingSwipeSeekTime;
+            updateScrubberVisual(pendingSwipeSeekTime, video.duration);
+          } else {
+            updateScrubberVisual(video.currentTime, video.duration);
+          }
+          pendingSwipeSeekTime = null;
+          hidePersistentHud();
+        } else if (swipeMode === "brightness" || swipeMode === "volume") {
+          hidePersistentHud();
+        }
+        swipeMode = null;
+        touchPointerId = null;
+        touchMoved = false;
+      };
+
+      gestureLayer.addEventListener(
+        "contextmenu",
+        (e) => {
+          if (touchPointerId !== null || longPressActive) {
+            e.preventDefault();
+          }
+        },
+        { signal }
+      );
+
+      gestureLayer.addEventListener(
+        "pointerdown",
+        (e) => {
+          if (e.pointerType !== "touch") return;
+          if (touchPointerId !== null) return;
+          touchPointerId = e.pointerId;
+          touchStartX = e.clientX;
+          touchStartY = e.clientY;
+          touchMoved = false;
+          swipeMode = null;
+          pendingSwipeSeekTime = null;
+
+          if (screenLocked || settingsOpen || mobileSheetOpen) return;
+
+          if (!isLive) {
+            clearLongPress();
+            longPressTimer = setTimeout(() => {
+              longPressTimer = null;
+              if (touchPointerId === null || touchMoved || swipeMode !== null || screenLocked) {
+                return;
+              }
+              preLongPressRate = video.playbackRate || 1;
+              longPressActive = true;
+              video.playbackRate = 2;
+              syncSpeedMenu();
+              showPersistentHud("speed", "2x");
+            }, LONG_PRESS_DELAY_MS);
+          }
+        },
+        { signal }
+      );
+
+      gestureLayer.addEventListener(
+        "pointermove",
+        (e) => {
+          if (e.pointerType !== "touch" || touchPointerId !== e.pointerId) return;
+          const dx = e.clientX - touchStartX;
+          const dy = e.clientY - touchStartY;
+          const dist = Math.hypot(dx, dy);
+
+          if (dist > TOUCH_MOVE_THRESHOLD_PX) {
+            touchMoved = true;
+            clearLongPress();
+          }
+
+          if (screenLocked || longPressActive || !isFullscreen()) return;
+
+          const rect = gestureLayer.getBoundingClientRect();
+          if (!swipeMode && dist >= SWIPE_LOCK_THRESHOLD_PX) {
+            if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+              if (canSeek()) {
+                swipeMode = "seek";
+                swipeStartTime = video.currentTime || 0;
+                pendingSwipeSeekTime = swipeStartTime;
+              }
+            } else {
+              const relX = rect.width ? (touchStartX - rect.left) / rect.width : 0.5;
+              if (relX < 0.5) {
+                swipeMode = "brightness";
+                swipeStartBrightness = brightness;
+              } else {
+                swipeMode = "volume";
+                swipeStartVol = video.muted ? 0 : clamp(video.volume, 0, 1);
+              }
+            }
+          }
+
+          if (swipeMode === "seek" && canSeek()) {
+            const dur = video.duration;
+            const span = Math.min(180, Math.max(30, dur * 0.5));
+            const deltaSec = rect.width ? (dx / rect.width) * span : 0;
+            pendingSwipeSeekTime = clamp(swipeStartTime + deltaSec, 0, dur);
+            updateScrubberVisual(pendingSwipeSeekTime, dur);
+            const diff = Math.round(pendingSwipeSeekTime - swipeStartTime);
+            const sign = diff >= 0 ? "+" : "";
+            showPersistentHud(
+              diff < 0 ? "seekBack" : "seekForward",
+              `${formatTime(pendingSwipeSeekTime)} / ${formatTime(dur)} (${sign}${diff}s)`
+            );
+          } else if (swipeMode === "brightness") {
+            const height = rect.height || 300;
+            const delta = (-dy / (height * 0.65)) * (MAX_BRIGHTNESS - MIN_BRIGHTNESS);
+            const pct = setBrightness(swipeStartBrightness + delta);
+            showPersistentHud("brightness", pct + "%");
+          } else if (swipeMode === "volume") {
+            const height = rect.height || 300;
+            const delta = -dy / (height * 0.65);
+            const nextVol = clamp(swipeStartVol + delta, 0, 1);
+            setVolume(nextVol, false);
+            const pct = Math.round((video.muted ? 0 : nextVol) * 100);
+            showPersistentHud(pct === 0 ? "muted" : "volume", pct + "%");
+          }
+        },
+        { signal }
+      );
+
+      gestureLayer.addEventListener(
+        "pointercancel",
+        (e) => {
+          if (e.pointerType !== "touch" || touchPointerId !== e.pointerId) return;
+          resetTouchGesture(false);
+        },
+        { signal }
+      );
+
       gestureLayer.addEventListener(
         "pointerup",
         (e) => {
-          if (settingsOpen) {
+          if (shortcutsOpen) {
+            closeShortcuts(true);
+            return;
+          }
+          if (settingsOpen || mobileSheetOpen) {
+            if (e.pointerType === "touch") resetTouchGesture(false);
             closeSettings();
             return;
           }
+          if (captionsOpen) {
+            closeCaptions();
+            return;
+          }
           if (e.pointerType === "touch") {
+            const wasLongPress = longPressActive;
+            const wasSwipe = swipeMode !== null;
+            const hadMoved = touchMoved;
+            resetTouchGesture(true);
+            if (wasLongPress || wasSwipe || hadMoved) {
+              return;
+            }
+            if (screenLocked) {
+              showLockButtonBriefly();
+              return;
+            }
             const rect = gestureLayer.getBoundingClientRect();
             const relX = rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
             const region = relX < 0.3 ? "left" : relX > 0.7 ? "right" : "center";
@@ -1655,6 +4488,10 @@
             return;
           }
           if (e.button !== 0) return;
+          if (screenLocked) {
+            showLockButtonBriefly();
+            return;
+          }
           if (clickTimer) {
             clearTimeout(clickTimer);
             clickTimer = null;
@@ -1671,20 +4508,195 @@
       );
     }
 
+    function createHelpDialog() {
+      const overlay = document.createElement("div");
+      overlay.setAttribute("data-shortcuts-dialog", "");
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-modal", "true");
+      overlay.setAttribute("aria-label", "Keyboard shortcuts");
+      overlay.className = "absolute inset-0 z-40 flex items-center justify-center p-4";
+      overlay.style.background = "rgba(0, 0, 0, 0.65)";
+
+      const card = document.createElement("div");
+      card.className =
+        "w-full max-w-lg max-h-full overflow-y-auto rounded-2xl p-4 text-xs text-white shadow-2xl custom-scrollbar";
+      card.style.background = "rgba(24, 24, 24, 0.96)";
+      card.style.border = "1px solid rgba(255, 255, 255, 0.14)";
+
+      const header = document.createElement("div");
+      header.className = "flex items-center justify-between gap-2 pb-3 mb-3";
+      header.style.borderBottom = "1px solid rgba(255, 255, 255, 0.12)";
+      const title = document.createElement("span");
+      title.className = "text-sm font-semibold text-white";
+      title.textContent = "Keyboard shortcuts";
+      header.appendChild(title);
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.setAttribute("data-shortcuts-close", "");
+      closeBtn.setAttribute("aria-label", "Close");
+      closeBtn.className =
+        "inline-flex size-7 items-center justify-center rounded-lg text-white/75 hover:bg-white/12 hover:text-white transition-colors";
+      closeBtn.textContent = "×";
+      closeBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          closeShortcuts(true);
+        },
+        { signal }
+      );
+      header.appendChild(closeBtn);
+      card.appendChild(header);
+
+      const shortcuts = [
+        ["Space / K", "Play / Pause"],
+        ["← / →", "Seek ±5s"],
+        ["J / L", "Seek ±10s"],
+        ["Shift+L", "Loop"],
+        [", / .", "Frame step (paused)"],
+        ["Home / End", "Start / End"],
+        ["0 – 9", "Jump to 0% – 90%"],
+        ["< / >", "Playback speed"],
+        ["↑ / ↓", "Volume (focused)"],
+        ["M", "Mute / Unmute"],
+        ["F / T / I", "Fullscreen / Theater / PiP"],
+        ["C / D", "Captions / Danmaku"],
+        ["Shift+N / P", "Next / Previous"],
+        ["?", "Toggle shortcuts"],
+      ];
+
+      const list = document.createElement("div");
+      list.className = "grid grid-cols-1 sm:grid-cols-2";
+      list.style.columnGap = "1.5rem";
+      list.style.rowGap = "0.5rem";
+      for (const [keys, label] of shortcuts) {
+        const row = document.createElement("div");
+        row.className = "flex items-center justify-between gap-3";
+        const desc = document.createElement("span");
+        desc.className = "text-white/75 truncate";
+        desc.textContent = label;
+        const kbd = document.createElement("kbd");
+        kbd.className =
+          "shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-medium text-white";
+        kbd.style.background = "rgba(255, 255, 255, 0.14)";
+        kbd.textContent = keys;
+        row.appendChild(desc);
+        row.appendChild(kbd);
+        list.appendChild(row);
+      }
+      card.appendChild(list);
+      overlay.appendChild(card);
+
+      overlay.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          if (e.target === overlay) closeShortcuts(true);
+        },
+        { signal }
+      );
+      overlay.addEventListener(
+        "pointerup",
+        (e) => {
+          e.stopPropagation();
+        },
+        { signal }
+      );
+
+      return overlay;
+    }
+
     document.addEventListener(
       "keydown",
       (e) => {
-        if (e.key === "Escape" && settingsOpen && root.contains(e.target)) {
+        if (shortcutsOpen) {
+          if (e.key === "Escape" || (e.key === "?" && !e.altKey && !e.ctrlKey && !e.metaKey)) {
+            e.preventDefault();
+            closeShortcuts(true);
+          }
+          return;
+        }
+        if (drawerOpen) {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            closeDrawer(true);
+            return;
+          }
+          if (e.key === "Tab") {
+            const focusables = getDrawerFocusables();
+            if (focusables.length > 0) {
+              const first = focusables[0];
+              const last = focusables[focusables.length - 1];
+              const active = document.activeElement;
+              if (e.shiftKey) {
+                if (active === first || !drawer.contains(active)) {
+                  e.preventDefault();
+                  last.focus();
+                }
+              } else if (active === last || !drawer.contains(active)) {
+                e.preventDefault();
+                first.focus();
+              }
+            }
+            return;
+          }
+        }
+        if (e.key === "Escape" && (settingsOpen || mobileSheetOpen) && root.contains(e.target)) {
           e.preventDefault();
           closeSettings();
           return;
         }
+        if (e.key === "Escape" && captionsOpen && root.contains(e.target)) {
+          e.preventDefault();
+          closeCaptions();
+          return;
+        }
+        if (e.key === "Escape" && cssFullscreen) {
+          e.preventDefault();
+          exitCssFullscreen();
+          return;
+        }
+        if (
+          e.key === "?" &&
+          !e.defaultPrevented &&
+          !e.altKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !(
+            e.target instanceof Element &&
+            e.target.closest(
+              "input, textarea, select, [contenteditable=''], [contenteditable='true']"
+            )
+          )
+        ) {
+          e.preventDefault();
+          toggleShortcuts();
+          return;
+        }
         if (e.key === "Tab" && e.target === root) showControls(false);
-        if (blocksPlayerShortcut(e, root)) return;
+        if (blocksPlayerShortcut(e)) return;
         const key = e.key;
+        const inPlayerOrFullscreen =
+          (e.target instanceof Element && root.contains(e.target)) ||
+          document.fullscreenElement === root ||
+          document.webkitFullscreenElement === root;
         if (key === " " || key === "k" || key === "K") {
           e.preventDefault();
           togglePlay(true);
+        } else if (key === "<" || (e.shiftKey && key === ",")) {
+          if (stepPlaybackSpeed(-1)) e.preventDefault();
+        } else if (key === ">" || (e.shiftKey && key === ".")) {
+          if (stepPlaybackSpeed(1)) e.preventDefault();
+        } else if (key === "," && !e.shiftKey) {
+          if (stepFrame(-1)) e.preventDefault();
+        } else if (key === "." && !e.shiftKey) {
+          if (stepFrame(1)) e.preventDefault();
+        } else if (key === "[" || (e.shiftKey && (key === "P" || key === "p"))) {
+          if (navigatePlaylist(-1)) e.preventDefault();
+        } else if (key === "]" || (e.shiftKey && (key === "N" || key === "n"))) {
+          if (navigatePlaylist(1)) e.preventDefault();
         } else if (key === "ArrowLeft") {
           if (!canSeek()) return;
           e.preventDefault();
@@ -1697,19 +4709,38 @@
           if (!canSeek()) return;
           e.preventDefault();
           seekBy(-10, true);
+        } else if ((key === "l" || key === "L") && e.shiftKey) {
+          if (isLive) return;
+          e.preventDefault();
+          toggleLoop(true);
         } else if (key === "l" || key === "L") {
           if (!canSeek()) return;
           e.preventDefault();
           seekBy(10, true);
         } else if (key === "ArrowUp") {
+          if (!inPlayerOrFullscreen) return;
           e.preventDefault();
           setVolume((video.muted ? 0 : video.volume) + 0.05, true);
         } else if (key === "ArrowDown") {
+          if (!inPlayerOrFullscreen) return;
           e.preventDefault();
           setVolume((video.muted ? 0 : video.volume) - 0.05, true);
         } else if (key === "m" || key === "M") {
           e.preventDefault();
           toggleMute(true);
+        } else if (key === "Home") {
+          if (!canSeek()) return;
+          e.preventDefault();
+          video.currentTime = 0;
+          updateScrubberVisual(0, video.duration);
+          showControls(true);
+        } else if (key === "End") {
+          if (!canSeek()) return;
+          e.preventDefault();
+          const target = clamp(video.duration, 0, video.duration);
+          video.currentTime = target;
+          updateScrubberVisual(target, video.duration);
+          showControls(true);
         } else if ((key === "f" || key === "F") && !isAudio) {
           const fullscreen =
             document.fullscreenElement === root || document.webkitFullscreenElement === root;
@@ -1726,7 +4757,7 @@
           e.preventDefault();
           toggleFullscreen();
         } else if ((key === "t" || key === "T") && !isAudio) {
-          if (!document.getElementById("video-layout")) return;
+          if (!document.getElementById("video-layout") || !isTheaterViewport()) return;
           e.preventDefault();
           toggleTheater();
         } else if ((key === "i" || key === "I") && !isAudio) {
@@ -1764,6 +4795,59 @@
       { signal }
     );
 
+    function reportProgress(force, completed) {
+      if (isLive || typeof opts?.onSaveProgress !== "function") return;
+      const now = Date.now();
+      if (!force && now - lastProgressSaveAt < PROGRESS_SAVE_INTERVAL_MS) return;
+      lastProgressSaveAt = now;
+      opts.onSaveProgress(Boolean(completed));
+    }
+
+    function hideResumeToast() {
+      if (resumeToastTimer) {
+        clearTimeout(resumeToastTimer);
+        resumeToastTimer = null;
+      }
+      if (resumeToastEl) {
+        resumeToastEl.remove();
+        resumeToastEl = null;
+      }
+    }
+
+    function showResumeToast(positionSeconds, onRestart) {
+      if (isLive || !root || !Number.isFinite(positionSeconds) || positionSeconds <= 0) return;
+      hideResumeToast();
+      const toast = document.createElement("div");
+      toast.setAttribute("data-resume-toast", "1");
+      toast.setAttribute("role", "status");
+      toast.setAttribute("aria-live", "polite");
+      toast.className =
+        "absolute left-3 bottom-16 z-35 inline-flex items-center gap-2.5 rounded-full bg-black/80 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-white shadow-lg border border-white/10";
+      const labelSpan = document.createElement("span");
+      labelSpan.className = "tabular-nums";
+      labelSpan.textContent = t("Resumed at %(time)s", { time: formatTime(positionSeconds) });
+      toast.appendChild(labelSpan);
+
+      if (typeof onRestart === "function") {
+        const restartBtn = document.createElement("button");
+        restartBtn.type = "button";
+        restartBtn.setAttribute("data-resume-restart", "1");
+        restartBtn.className =
+          "text-[var(--player-primary,#ff97b5)] hover:underline font-semibold cursor-pointer";
+        restartBtn.textContent = t("Start over");
+        restartBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          hideResumeToast();
+          onRestart();
+        });
+        toast.appendChild(restartBtn);
+      }
+
+      root.appendChild(toast);
+      resumeToastEl = toast;
+      resumeToastTimer = setTimeout(hideResumeToast, RESUME_TOAST_DURATION_MS);
+    }
+
     video.addEventListener("play", syncPlayState, { signal });
     video.addEventListener(
       "pause",
@@ -1771,10 +4855,18 @@
         clearStallTimer();
         setSpinnerVisible(false);
         syncPlayState();
+        reportProgress(true, false);
       },
       { signal }
     );
-    video.addEventListener("ended", syncPlayState, { signal });
+    video.addEventListener(
+      "ended",
+      () => {
+        syncPlayState();
+        reportProgress(true, true);
+      },
+      { signal }
+    );
     video.addEventListener("volumechange", syncVolumeState, { signal });
     video.addEventListener("ratechange", syncSpeedMenu, { signal });
     video.addEventListener(
@@ -1782,7 +4874,10 @@
       () => {
         updateScrubberVisual(video.currentTime, video.duration);
         syncBufferBar();
-        enforceSingleSubtitle();
+        if (!restoreSavedCaptions()) {
+          enforceSingleSubtitle();
+        }
+        renderChapterMarkers();
       },
       { signal }
     );
@@ -1791,6 +4886,7 @@
       () => {
         if (scrubPointerId === null) updateScrubberVisual(video.currentTime, video.duration);
         syncBufferBar();
+        renderChapterMarkers();
       },
       { signal }
     );
@@ -1801,6 +4897,7 @@
           updateScrubberVisual(video.currentTime, video.duration);
         }
         syncBufferBar();
+        reportProgress(false, false);
       },
       { signal }
     );
@@ -1862,12 +4959,27 @@
     video.addEventListener("enterpictureinpicture", syncPipState, { signal });
     video.addEventListener("leavepictureinpicture", syncPipState, { signal });
 
+    applyCaptionStyle(captionStyle);
+    buildCaptionsMenu();
     syncPlayState();
     syncVolumeState();
+    syncLoopState();
     syncFullscreenState();
     syncPipState();
-    syncCaptionsState();
-    setDanmakuActive(window.dm_status !== false);
+    if (!restoreSavedCaptions()) {
+      syncCaptionsState();
+    }
+    syncSpeedMenu();
+    syncLoopState();
+    ensureDefaultSettingsMenu();
+    syncDanmakuSettingsPanels();
+    setDanmakuActive(
+      typeof window.dm_status === "boolean"
+        ? window.dm_status
+        : storageGet(DANMAKU_STORAGE_KEY) === "0"
+          ? false
+          : getDanmakuSettings().enabled
+    );
     if (!isLive) {
       updateScrubberVisual(video.currentTime, video.duration);
       syncBufferBar();
@@ -1875,21 +4987,63 @@
 
     return {
       destroy() {
+        if (drawerOpen) closeDrawer(false);
+        restoreDrawerContent();
         ac.abort();
         if (idleTimer) clearTimeout(idleTimer);
         if (stallTimer) clearTimeout(stallTimer);
         if (hudTimer) clearTimeout(hudTimer);
         if (clickTimer) clearTimeout(clickTimer);
+        hideResumeToast();
+        if (helpDialog) {
+          if (typeof helpDialog.remove === "function") {
+            helpDialog.remove();
+          } else if (
+            helpDialog.parentNode &&
+            typeof helpDialog.parentNode.removeChild === "function"
+          ) {
+            helpDialog.parentNode.removeChild(helpDialog);
+          }
+          helpDialog = null;
+        }
+        if (shortcutsOpen) closeShortcuts(false);
+        shortcutsOpen = false;
+        if (lockHideTimer) clearTimeout(lockHideTimer);
+        if (longPressTimer) clearTimeout(longPressTimer);
+        if (longPressActive) {
+          longPressActive = false;
+          video.playbackRate = preLongPressRate || 1;
+        }
+        if (cssFullscreen) {
+          exitCssFullscreen();
+        }
         idleTimer = null;
         stallTimer = null;
         hudTimer = null;
         clickTimer = null;
+        lockHideTimer = null;
+        longPressTimer = null;
       },
       openSettings,
       closeSettings,
       toggleSettings,
+      openShortcuts,
+      closeShortcuts,
+      toggleShortcuts,
+      openCaptions,
+      closeCaptions,
+      toggleCaptionsMenu,
+      syncDanmakuControls,
+      openDrawer,
+      closeDrawer,
+      toggleDrawer,
+      setLoop,
+      toggleLoop,
+      setTimelineData,
       setDanmakuActive,
+      setDanmakuEnabled,
       showHud,
+      showResumeToast,
       setupVodMenu,
       setVideoCodecs,
       syncVideoCodec,
@@ -1927,11 +5081,76 @@
     toggleSettings() {
       activeInstance?.toggleSettings();
     },
+    openShortcuts() {
+      activeInstance?.openShortcuts();
+    },
+    closeShortcuts(restoreFocus) {
+      activeInstance?.closeShortcuts(restoreFocus);
+    },
+    toggleShortcuts() {
+      activeInstance?.toggleShortcuts();
+    },
+    openCaptions() {
+      activeInstance?.openCaptions();
+    },
+    closeCaptions() {
+      activeInstance?.closeCaptions();
+    },
+    toggleCaptionsMenu() {
+      activeInstance?.toggleCaptionsMenu();
+    },
+    openDrawer() {
+      activeInstance?.openDrawer();
+    },
+    closeDrawer(restoreFocus) {
+      activeInstance?.closeDrawer(restoreFocus);
+    },
+    toggleDrawer() {
+      activeInstance?.toggleDrawer();
+    },
+    toggleLoop(withHud) {
+      activeInstance?.toggleLoop(withHud);
+    },
+    setTimelineData(data) {
+      activeInstance?.setTimelineData(data);
+    },
+    getDanmakuSettings,
+    getDanmakuPrefs,
+    updateDanmakuSettings,
+    getDanmakuSpeedPx,
+    shouldShowDanmakuComment,
+    shouldShowDanmaku(comment) {
+      return shouldShowDanmakuComment(comment, getDanmakuSettings());
+    },
+    applyDanmakuPreferences(dm) {
+      return applyDanmakuPreferencesToInstance(dm);
+    },
+    onDanmakuSettingsChange(fn) {
+      if (typeof fn !== "function") return () => {};
+      danmakuListeners.add(fn);
+      return () => danmakuListeners.delete(fn);
+    },
     setDanmakuActive(enabled) {
       activeInstance?.setDanmakuActive(enabled);
     },
+    setDanmakuEnabled(enabled, applyToEngine) {
+      if (activeInstance) {
+        activeInstance.setDanmakuEnabled(enabled, applyToEngine);
+      } else {
+        const next = Boolean(enabled);
+        window.dm_status = next;
+        storageSet(DANMAKU_STORAGE_KEY, next ? "1" : "0");
+        updateDanmakuSettings({ enabled: next }, "enabled");
+      }
+    },
+    setLoop(enabled, withHud) {
+      activeInstance?.setLoop(enabled, withHud);
+    },
     showHud(iconName, text) {
       activeInstance?.showHud(iconName, text);
+    },
+    showResumeToast(positionSeconds, onRestart) {
+      activeInstance?.showResumeToast(positionSeconds, onRestart);
     },
     setupVodMenu(options) {
       activeInstance?.setupVodMenu(options);
@@ -1997,6 +5216,77 @@
           next.focus();
           activate(next.dataset.playlistTab);
         });
+      });
+    });
+
+    document.querySelectorAll("[data-description-toggle]").forEach((btn) => {
+      const targetId = btn.getAttribute("aria-controls");
+      const desc = targetId ? document.getElementById(targetId) : null;
+      if (!desc) return;
+
+      const labelEl = btn.querySelector(
+        "[data-description-toggle-label], [data-desc-toggle-label]"
+      );
+      const iconEl = btn.querySelector("[data-description-toggle-icon], [data-desc-chevron]");
+      let expanded = btn.getAttribute("aria-expanded") === "true";
+
+      const syncVisibility = () => {
+        const shouldShow = expanded || desc.scrollHeight > desc.clientHeight + 1;
+        btn.classList.toggle("hidden", !shouldShow);
+        btn.classList.toggle("inline-flex", shouldShow);
+      };
+
+      const applyState = () => {
+        desc.classList.toggle("max-h-40", !expanded);
+        desc.classList.toggle("max-h-36", !expanded);
+        desc.classList.toggle("overflow-hidden", !expanded);
+        desc.classList.toggle("max-h-[50vh]", expanded);
+        desc.classList.toggle("overflow-y-auto", expanded);
+        btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+        if (labelEl) {
+          labelEl.textContent = expanded
+            ? btn.dataset.labelLess || t("Show less")
+            : btn.dataset.labelMore || t("Show more");
+        }
+        if (iconEl) {
+          iconEl.classList.toggle("rotate-180", expanded);
+        }
+        syncVisibility();
+      };
+
+      btn.addEventListener("click", () => {
+        expanded = !expanded;
+        applyState();
+      });
+
+      applyState();
+      window.addEventListener("resize", syncVisibility);
+      window.addEventListener("load", syncVisibility);
+    });
+
+    document.querySelectorAll("[data-desc-toggle]").forEach((btn) => {
+      if (typeof btn.hasAttribute === "function" && btn.hasAttribute("data-description-toggle")) {
+        return;
+      }
+      btn.addEventListener("click", () => {
+        const targetId = btn.getAttribute("aria-controls");
+        const content = targetId ? document.getElementById(targetId) : null;
+        if (!content) return;
+        const expanded = btn.getAttribute("aria-expanded") === "true";
+        const next = !expanded;
+        btn.setAttribute("aria-expanded", next ? "true" : "false");
+        content.classList.toggle("max-h-36", !next);
+        content.classList.toggle("overflow-hidden", !next);
+        content.classList.toggle("max-h-[50vh]", next);
+        content.classList.toggle("overflow-y-auto", next);
+        const labelEl = btn.querySelector("[data-desc-toggle-label]");
+        if (labelEl) {
+          labelEl.textContent = next
+            ? btn.dataset.labelLess || t("Show less")
+            : btn.dataset.labelMore || t("Show more");
+        }
+        const chevron = btn.querySelector("[data-desc-chevron]");
+        if (chevron) chevron.classList.toggle("rotate-180", next);
       });
     });
   });

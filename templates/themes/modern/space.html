@@ -1,5 +1,5 @@
 {% extends "themes/modern/base.html" %}
-{% from 'themes/modern/components/m3_components.html' import m3_card with context %}
+{% from 'themes/modern/components/m3_components.html' import m3_card, m3_pagination with context %}
 {% from 'themes/modern/components/user_meta.html' import avatar_with_pendant, level_badge %}
 
 {% block head %}
@@ -17,6 +17,10 @@
     <meta name="twitter:description" content="{{ uinfo['sign'] }}" />
     <meta name="twitter:image" content="{{ uinfo['face']|pic }}" />
     <link rel="alternate" href="https://space.bilibili.com/{{ uinfo['mid'] }}" />
+    <link rel="alternate"
+          type="application/feed+json"
+          title="{{ uinfo['name'] }} ({{ _('JSON Feed') }})"
+          href="{{ site_url }}/space/{{ uinfo['mid'] }}/json" />
 {% endblock %}
 
 {% block content %}
@@ -56,6 +60,15 @@
                 <div class="text-on-surface-variant text-sm leading-relaxed max-w-3xl whitespace-pre-line">{{ uinfo['sign'] or _("This user has no bio yet.") }}</div>
                 <!-- Actions -->
                 <div class="flex flex-wrap justify-center md:justify-start gap-2.5 pt-1">
+                    <button type="button"
+                            data-subscribe-btn
+                            data-mid="{{ uinfo['mid'] }}"
+                            data-name="{{ uinfo['name'] }}"
+                            aria-pressed="false"
+                            class="px-4 py-2 rounded-full bg-primary text-on-primary hover:opacity-95 transition-all text-sm font-medium flex items-center gap-2 shadow-xs">
+                        <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
+                        <span data-sub-label>{{ _("Subscribe") }}</span>
+                    </button>
                     <a href="https://space.bilibili.com/{{ uinfo['mid'] }}"
                        target="_blank"
                        rel="noopener noreferrer"
@@ -69,9 +82,9 @@
                         <span>{{ _("Articles") }}</span>
                     </a>
                     <a href="/space/{{ uinfo['mid'] }}/json"
-                       class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
-                        <i class="icon ion-logo-rss text-amber-500"></i>
-                        <span>{{ _("RSS Feed") }}</span>
+                       class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
+                        <i class="icon ion-ios-code text-on-surface-variant" aria-hidden="true"></i>
+                        <span>{{ _("JSON Feed") }}</span>
                     </a>
                 </div>
             </div>
@@ -151,18 +164,7 @@
 
     <!-- Pagination -->
     {% set q_suffix = '&q=' ~ (search_query|default('')|urlencode) if search_query|default('') else '' %}
-    <div class="mt-10 flex items-center justify-center gap-4">
-        {% if uvids["page"]["pn"] > 1 %}
-            <a href="/space/{{ uinfo['mid'] }}?i={{ uvids['page']['pn']-1 }}{{ q_suffix }}"
-               class="px-5 py-2.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors flex items-center gap-2 text-sm font-medium">
-                <i class="icon ion-ios-arrow-back"></i> {{ _("Previous page") }}
-            </a>
-        {% endif %}
-        {% if uvids["page"]["pn"] * uvids["page"]["ps"] < uvids["page"]["count"] %}
-            <a href="/space/{{ uinfo['mid'] }}?i={{ uvids['page']['pn']+1 }}{{ q_suffix }}"
-               class="px-5 py-2.5 rounded-full bg-primary text-on-primary hover:bg-primary/90 transition-colors flex items-center gap-2 text-sm font-medium shadow-xs">
-                {{ _("Next page") }} <i class="icon ion-ios-arrow-forward"></i>
-            </a>
-        {% endif %}
-    </div>
+    {% set prev_url = ('/space/' ~ uinfo['mid'] ~ '?i=' ~ (uvids['page']['pn'] - 1) ~ q_suffix) if uvids['page']['pn'] > 1 else '' %}
+    {% set next_url = ('/space/' ~ uinfo['mid'] ~ '?i=' ~ (uvids['page']['pn'] + 1) ~ q_suffix) if uvids['page']['pn'] * uvids['page']['ps'] < uvids['page']['count'] else '' %}
+    {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
 {% endblock %}

@@ -9,14 +9,17 @@ import pydantic_core
 
 from miku import state as shared
 from miku.api import video
-from miku.core.fingerprints import FIXED_CHROME_UA
+from miku.core.singleflight import Singleflight
 from miku.dash.common import (
     DASH_CACHE_TTL,
     DASH_FETCH_TIMEOUT,
+    DASH_PGC_CTX_TTL,
     _extract_ep_id,
 )
-from miku.services.credential import get_web_api_cookies, is_cred_active
-from miku.state import Network, appredis, safe_json_loads
+from miku.services.credential import is_cred_active
+from miku.state import appredis, safe_json_loads
+
+_PGC_PLAYURL_V2_URL = "https://api.bilibili.com/pgc/player/web/v2/playurl"
 
 
 def _make_video(vid: str, cred) -> video.Video:
@@ -48,23 +51,39 @@ def _parse_pgc_playurl(pgc: dict) -> dict | None:
     """Normalize a PGC playurl response to the UGC play-data shape."""
     if not isinstance(pgc, dict) or pgc.get("code") != 0:
         return None
-    result = pgc.get("result") or {}
-    video_info = result.get("video_info") if isinstance(result, dict) else None
-    dash = (video_info or {}).get("dash") if isinstance(video_info, dict) else None
-    if not dash and isinstance(result, dict):
-        dash = result.get("dash")
-    durl = (result.get("durl") or []) if isinstance(result, dict) else []
-    if not durl and isinstance(video_info, dict):
-        durl = video_info.get("durl") or []
-    support_formats = result.get("support_formats", []) if isinstance(result, dict) else []
+    result = pgc.get("result")
+    result_dict = result if isinstance(result, dict) else {}
+    video_info = result_dict.get("video_info")
+    video_info_dict = video_info if isinstance(video_info, dict) else {}
+    dash = video_info_dict.get("dash") or result_dict.get("dash") or {}
+    durl = video_info_dict.get("durl") or result_dict.get("durl") or []
+    support_formats = video_info_dict.get("support_formats") or result_dict.get("support_formats") or []
+    quality = video_info_dict.get("quality") or result_dict.get("quality") or 0
+    accept_quality = video_info_dict.get("accept_quality") or result_dict.get("accept_quality") or []
     return {
         "code": 0,
-        "dash": dash or {},
+        "dash": dash,
         "durl": durl,
         "support_formats": support_formats,
-        "quality": result.get("quality", 0) if isinstance(result, dict) else 0,
-        "accept_quality": result.get("accept_quality", []) if isinstance(result, dict) else [],
+        "quality": quality,
+        "accept_quality": accept_quality,
     }
+
+
+async def _fetch_pgc_playurl(params: dict, credential=None) -> dict:
+    """Fetch canonical PGC v2 playurl through the shared Api client."""
+    from miku.api.client import Api
+
+    active_cred = credential if is_cred_active(credential) else None
+    api = Api(
+        _PGC_PLAYURL_V2_URL,
+        "GET",
+        verify=False,
+        credential=active_cred,
+        params=params,
+    )
+    res = await api.request(raw=True)
+    return res if isinstance(res, dict) else {}
 
 
 # Bilibili paywall codes from the UGC playurl endpoint (player bundle
@@ -91,8 +110,7 @@ def _paywall_short_circuit(exc: Exception, ep_id) -> dict | None:
 # playurl ~immediately after; without coalescing every first view costs two
 # upstream playurl calls (double risk-control exposure). Entries live only
 # for the fetch duration — result caching stays in Redis (miku_dash_*).
-_dash_fetch_inflight: dict[tuple, list] = {}
-_dash_fetch_lock = asyncio.Lock()
+_dash_fetch_sf: Singleflight[dict] = Singleflight()
 
 
 async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
@@ -115,48 +133,10 @@ async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
     get_bvid = getattr(vi, "get_bvid", None)
     bvid = get_bvid() if callable(get_bvid) else vi
     key = (bvid, idx, ep_id, cid)
-
-    fut, owner = await _dash_fetch_join(key)
-    if not owner:
-        return await asyncio.shield(fut)
-
-    try:
-        data = await _video_get_dash_for_qn_uncached(vi, idx, ep_id=ep_id, cid=cid)
-    except asyncio.CancelledError:
-        # wait_for timeouts on the owner must not hang joiners: hand them a
-        # plain error (their own except-Exception paths degrade to the
-        # progressive fallback) and let the cancellation propagate.
-        _dash_fetch_settle(key, ok=False, payload=RuntimeError("dash playurl fetch cancelled"))
-        raise
-    except Exception as e:
-        _dash_fetch_settle(key, ok=False, payload=e)
-        raise
-    _dash_fetch_settle(key, ok=True, payload=data)
-    return data
-
-
-async def _dash_fetch_join(key: tuple):
-    """Register on the in-flight fetch for *key*; returns (future, is_owner)."""
-    async with _dash_fetch_lock:
-        entry = _dash_fetch_inflight.get(key)
-        if entry is None:
-            fut = asyncio.get_running_loop().create_future()
-            _dash_fetch_inflight[key] = [fut, 0]
-            return fut, True
-        entry[1] += 1
-        return entry[0], False
-
-
-def _dash_fetch_settle(key: tuple, ok: bool, payload):
-    """Settle joiners of *key*; no-op when nobody joined (avoids unretrieved-exception noise)."""
-    entry = _dash_fetch_inflight.pop(key, None)
-    if entry is not None:
-        fut, waiters = entry
-        if waiters and not fut.done():
-            if ok:
-                fut.set_result(payload)
-            else:
-                fut.set_exception(payload)
+    return await _dash_fetch_sf.execute(
+        key,
+        lambda: _video_get_dash_for_qn_uncached(vi, idx, ep_id=ep_id, cid=cid),
+    )
 
 
 async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict:
@@ -187,6 +167,10 @@ async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict
                 and isinstance(data, dict)
                 and (data.get("dash") or data.get("durl") or data.get("support_formats"))
             ):
+                if ep_id is not None:
+                    bvid = v.get_bvid() if callable(getattr(v, "get_bvid", None)) else None
+                    if bvid:
+                        await _save_dash_pgc_context(bvid, idx, ep_id=ep_id, cid=cid)
                 return {
                     "code": data.get("code", 0),
                     "dash": data.get("dash") or {},
@@ -205,35 +189,23 @@ async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict
     if ep_id is None and cid is None:
         return {"code": -1, "message": "no playable source (UGC failed, no ep_id/cid for PGC fallback)"}
     try:
-        client = await Network.get_async_client()
-        cookies = get_web_api_cookies(shared.appcred)
         pgc_params = {
             "avid": v.get_aid(),
             "qn": 120,
             "fnval": 4048,
             "fourk": 1,
-            "platform": "html5",
-            "high_quality": 1,
         }
         if cid is not None:
             pgc_params["cid"] = cid
         if ep_id:
             pgc_params["ep_id"] = ep_id
-        pgc_headers = {
-            "Referer": "https://www.bilibili.com",
-            "User-Agent": FIXED_CHROME_UA,
-        }
-        if cookies:
-            pgc_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items() if v)
-        pgc_raw = await client.get(
-            "https://api.bilibili.com/pgc/player/web/playurl",
-            params=pgc_params,
-            headers=pgc_headers,
-            follow_redirects=False,
-        )
-        pgc = pgc_raw.json()
+        pgc = await _fetch_pgc_playurl(pgc_params, credential=cred)
         parsed = _parse_pgc_playurl(pgc)
         if parsed:
+            if ep_id is not None:
+                bvid = v.get_bvid() if callable(getattr(v, "get_bvid", None)) else None
+                if bvid:
+                    await _save_dash_pgc_context(bvid, idx, ep_id=ep_id, cid=cid)
             return parsed
         print(f"[DashProxy] PGC fallback returned code {pgc.get('code') if isinstance(pgc, dict) else '?'}")
         code = pgc.get("code", -1) if isinstance(pgc, dict) else -1
@@ -278,8 +250,6 @@ async def _fetch_single_durl_pgc(v, base_params: dict, ep_id=None) -> dict | Non
     import re as _re
 
     try:
-        client = await Network.get_async_client()
-        cookies = get_web_api_cookies(v.credential)
         pgc_params = dict(base_params)
         if ep_id is None:
             try:
@@ -291,19 +261,7 @@ async def _fetch_single_durl_pgc(v, base_params: dict, ep_id=None) -> dict | Non
                 pass
         if ep_id:
             pgc_params["ep_id"] = ep_id
-        durl_headers = {
-            "Referer": "https://www.bilibili.com",
-            "User-Agent": FIXED_CHROME_UA,
-        }
-        if cookies:
-            durl_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items() if v)
-        raw = await client.get(
-            "https://api.bilibili.com/pgc/player/web/playurl",
-            params=pgc_params,
-            headers=durl_headers,
-            follow_redirects=False,
-        )
-        pgc = raw.json()
+        pgc = await _fetch_pgc_playurl(pgc_params, credential=v.credential)
         if isinstance(pgc, dict) and pgc.get("code") == 0:
             parsed = _parse_pgc_playurl(pgc)
             return parsed if parsed and parsed.get("durl") else None
@@ -595,6 +553,118 @@ _DASH_REDIS_COOLDOWN = 30.0
 _dash_mem: dict[str, tuple[float, dict]] = {}
 _dash_redis_until = 0.0
 
+_DASH_PGC_CTX_MEM_TTL = float(DASH_PGC_CTX_TTL)
+_DASH_PGC_CTX_MEM_MAX = 256
+_dash_pgc_ctx_mem: dict[str, tuple[float, dict[str, int]]] = {}
+
+
+def _dash_cache_key(vid, idx) -> str:
+    return f"miku_dash_{vid}_{idx}"
+
+
+def _dash_pgc_ctx_key(vid, idx) -> str:
+    return f"miku_dash_{vid}_{idx}:pgc"
+
+
+def _normalize_positive_int(value) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)
+    except TypeError, ValueError:
+        return None
+    return parsed if parsed > 0 else None
+
+
+def _is_final_play_data(data) -> bool:
+    """True when play data is renderable (dash/durl) or a terminal paywall marker."""
+    return bool(isinstance(data, dict) and (data.get("paywall") or data.get("dash") or data.get("durl")))
+
+
+def _dash_pgc_ctx_mem_get(ctx_key: str) -> dict[str, int] | None:
+    hit = _dash_pgc_ctx_mem.get(ctx_key)
+    if hit is None:
+        return None
+    if time.monotonic() - hit[0] >= _DASH_PGC_CTX_MEM_TTL:
+        _dash_pgc_ctx_mem.pop(ctx_key, None)
+        return None
+    return hit[1]
+
+
+def _dash_pgc_ctx_mem_put(ctx_key: str, ctx: dict[str, int]) -> None:
+    if not ctx:
+        return
+    _dash_pgc_ctx_mem[ctx_key] = (time.monotonic(), dict(ctx))
+    while len(_dash_pgc_ctx_mem) > _DASH_PGC_CTX_MEM_MAX:
+        oldest = min(_dash_pgc_ctx_mem, key=lambda k: _dash_pgc_ctx_mem[k][0])
+        _dash_pgc_ctx_mem.pop(oldest, None)
+
+
+async def _save_dash_pgc_context(vid, idx, *, ep_id=None, cid=None) -> None:
+    norm_ep = _normalize_positive_int(ep_id)
+    norm_cid = _normalize_positive_int(cid)
+    if norm_ep is None and norm_cid is None:
+        return
+    ctx: dict[str, int] = {}
+    if norm_ep is not None:
+        ctx["ep_id"] = norm_ep
+    if norm_cid is not None:
+        ctx["cid"] = norm_cid
+    ctx_key = _dash_pgc_ctx_key(vid, idx)
+    _dash_pgc_ctx_mem_put(ctx_key, ctx)
+    try:
+        await appredis.setex(ctx_key, DASH_PGC_CTX_TTL, pydantic_core.to_json(ctx))
+    except Exception as exc:
+        print(f"[DashProxy] could not cache PGC context for {vid}:{idx} ({exc.__class__.__name__})")
+
+
+async def _load_dash_pgc_context(vid, idx) -> tuple[int | None, int | None]:
+    ctx_key = _dash_pgc_ctx_key(vid, idx)
+    mem = _dash_pgc_ctx_mem_get(ctx_key)
+    if mem is not None:
+        return _normalize_positive_int(mem.get("ep_id")), _normalize_positive_int(mem.get("cid"))
+    raw = await _dash_redis_get(ctx_key)
+    if raw:
+        parsed = safe_json_loads(raw)
+        if isinstance(parsed, dict):
+            norm_ep = _normalize_positive_int(parsed.get("ep_id"))
+            norm_cid = _normalize_positive_int(parsed.get("cid"))
+            if norm_ep is not None or norm_cid is not None:
+                ctx: dict[str, int] = {}
+                if norm_ep is not None:
+                    ctx["ep_id"] = norm_ep
+                if norm_cid is not None:
+                    ctx["cid"] = norm_cid
+                _dash_pgc_ctx_mem_put(ctx_key, ctx)
+                return norm_ep, norm_cid
+    return None, None
+
+
+async def _resolve_dash_pgc_context(vid, idx, *, ep_id=None, cid=None) -> tuple[int | None, int | None]:
+    norm_ep = _normalize_positive_int(ep_id)
+    norm_cid = _normalize_positive_int(cid)
+    if norm_ep is not None or norm_cid is not None:
+        if norm_ep is None or norm_cid is None:
+            stored_ep, stored_cid = await _load_dash_pgc_context(vid, idx)
+            norm_ep = norm_ep if norm_ep is not None else stored_ep
+            norm_cid = norm_cid if norm_cid is not None else stored_cid
+        await _save_dash_pgc_context(vid, idx, ep_id=norm_ep, cid=norm_cid)
+        return norm_ep, norm_cid
+    return await _load_dash_pgc_context(vid, idx)
+
+
+async def cache_dash_data(vid, idx, data: dict | None) -> bool:
+    """Persist a DASH playurl payload to process memory and Redis."""
+    if not isinstance(data, dict) or not data.get("dash"):
+        return False
+    key = _dash_cache_key(vid, idx)
+    _dash_mem_put(key, data)
+    try:
+        await appredis.setex(key, DASH_CACHE_TTL, pydantic_core.to_json(data))
+    except Exception as exc:
+        print(f"[DashProxy] could not cache dash for {vid}:{idx} ({exc.__class__.__name__})")
+    return True
+
 
 def _dash_mem_get(key: str) -> dict | None:
     """Return the process-memory payload for *key* when still fresh."""
@@ -634,33 +704,35 @@ async def _dash_redis_get(key: str):
     return value
 
 
-async def _fetch_and_cache_dash_data(vid, idx, key):
-    """Fetch dash play info and cache it. Returns the dash dict or None."""
+async def _fetch_and_cache_dash_data(vid, idx, key, *, ep_id=None, cid=None):
+    """Fetch dash play info and cache it. Returns the play data dict or None."""
+    resolved_ep_id, resolved_cid = await _resolve_dash_pgc_context(vid, idx, ep_id=ep_id, cid=cid)
     cred = shared.appcred if is_cred_active(shared.appcred) else None
     v = _make_video(vid, cred)
+    fetch_kwargs = {}
+    if resolved_ep_id is not None:
+        fetch_kwargs["ep_id"] = resolved_ep_id
+    if resolved_cid is not None:
+        fetch_kwargs["cid"] = resolved_cid
     try:
         async with asyncio.timeout(DASH_FETCH_TIMEOUT):
-            data = await video_get_dash_for_qn(v, idx)
+            data = await video_get_dash_for_qn(v, idx, **fetch_kwargs)
     except TimeoutError:
         print(f"[DashProxy] Fetching dash for {vid}:{idx} timed out")
         data = None
-    if not data or not data.get("dash"):
+    if not isinstance(data, dict) or not data.get("dash"):
         try:
             await appredis.setex(f"{key}:miss", _DASH_MISS_TTL, "1")
         except Exception:
             pass
+        if _is_final_play_data(data):
+            return data
         return None
-    _dash_mem_put(key, data)
-    try:
-        await appredis.setex(key, DASH_CACHE_TTL, pydantic_core.to_json(data))
-    except Exception as exc:
-        # The payload is already in process memory; a cold Redis only costs
-        # the next process a refetch.
-        print(f"[DashProxy] could not cache dash for {vid}:{idx} ({exc.__class__.__name__})")
+    await cache_dash_data(vid, idx, data)
     return data
 
 
-async def _load_dash_data(vid, idx) -> dict | None:
+async def _load_dash_data(vid, idx, *, ep_id=None, cid=None, include_non_dash: bool = False) -> dict | None:
     """Read cached dash JSON, or fetch + cache it. Returns the dash dict or None.
 
     Concurrent callers for the same video share one in-flight fetch
@@ -675,10 +747,12 @@ async def _load_dash_data(vid, idx) -> dict | None:
     :func:`_dash_data_urls_stale`, the server-side ``isUrlExpired``) are
     dropped and re-fetched instead of serving known-dead URLs.
     """
-    key = f"miku_dash_{vid}_{idx}"
+    key = _dash_cache_key(vid, idx)
     mem = _dash_mem_get(key)
     if mem is not None:
         if not _dash_data_urls_stale(mem):
+            if ep_id is not None or cid is not None:
+                await _resolve_dash_pgc_context(vid, idx, ep_id=ep_id, cid=cid)
             return mem
         print(f"[DashProxy] in-memory playurl for {vid}:{idx} expired, refetching")
         _dash_mem.pop(key, None)
@@ -686,7 +760,7 @@ async def _load_dash_data(vid, idx) -> dict | None:
     cached = await _dash_redis_get(key)
     if cached:
         data = safe_json_loads(cached)
-        if isinstance(data, dict):
+        if isinstance(data, dict) and data.get("dash"):
             if _dash_data_urls_stale(data):
                 print(f"[DashProxy] cached playurl for {vid}:{idx} expired, refetching")
                 try:
@@ -695,8 +769,10 @@ async def _load_dash_data(vid, idx) -> dict | None:
                     pass
             else:
                 _dash_mem_put(key, data)
+                if ep_id is not None or cid is not None:
+                    await _resolve_dash_pgc_context(vid, idx, ep_id=ep_id, cid=cid)
                 return data
-    if await _dash_redis_get(f"{key}:miss"):
+    if not include_non_dash and await _dash_redis_get(f"{key}:miss"):
         return None
     fut = _dash_inflight.get(key)
     if fut is None:
@@ -704,10 +780,18 @@ async def _load_dash_data(vid, idx) -> dict | None:
     else:
         # Shield: a cancelled joiner must not cancel the shared future for
         # the others (and the owner settles it either way).
-        return await asyncio.shield(fut)
+        shared_result = await asyncio.shield(fut)
+        if not include_non_dash and isinstance(shared_result, dict) and not shared_result.get("dash"):
+            return None
+        return shared_result
     result = None
     try:
-        result = await _fetch_and_cache_dash_data(vid, idx, key)
+        fetch_kwargs = {}
+        if ep_id is not None:
+            fetch_kwargs["ep_id"] = ep_id
+        if cid is not None:
+            fetch_kwargs["cid"] = cid
+        result = await _fetch_and_cache_dash_data(vid, idx, key, **fetch_kwargs)
     except Exception as exc:
         print(f"[DashProxy] dash fetch failed for {vid}:{idx}: {exc}")
         result = None
@@ -719,10 +803,12 @@ async def _load_dash_data(vid, idx) -> dict | None:
         _dash_inflight.pop(key, None)
         if not fut.done():
             fut.set_result(result)
+    if not include_non_dash and isinstance(result, dict) and not result.get("dash"):
+        return None
     return result
 
 
-async def _refresh_dash_data(vid, idx) -> dict | None:
+async def _refresh_dash_data(vid, idx, *, ep_id=None, cid=None) -> dict | None:
     """Drop cached (and negative-cached) dash JSON and re-fetch fresh upstream.
 
     The official player's ``prefetchPlayUrl`` recovery: signed CDN URLs die
@@ -732,7 +818,7 @@ async def _refresh_dash_data(vid, idx) -> dict | None:
     upstream fetch via :func:`_load_dash_data` singleflight. Returns fresh
     dash_data or None.
     """
-    key = f"miku_dash_{vid}_{idx}"
+    key = _dash_cache_key(vid, idx)
     # Recovery must not be answered from the copy it is trying to replace.
     _dash_mem.pop(key, None)
     try:
@@ -740,13 +826,20 @@ async def _refresh_dash_data(vid, idx) -> dict | None:
         await appredis.delete(f"{key}:miss")
     except Exception:
         pass
-    return await _load_dash_data(vid, idx)
+    return await _load_dash_data(vid, idx, ep_id=ep_id, cid=cid)
 
 
 # Signature expiry params, in the official player's isUrlExpired check order
 # (core.*.js): expires | wsTime | txTime | um_deadline | deadline. The spell
-# varies by CDN edge, so all five must be tried.
-_EXPIRY_PARAM_NAMES = ("expires", "wsTime", "txTime", "um_deadline", "deadline")
+# varies by CDN edge, so all five must be tried; Wangsu (wsTime) and Tencent
+# (txTime) encode Unix timestamps in base-16 hex.
+_EXPIRY_PARAM_BASES = (
+    ("expires", 10),
+    ("wsTime", 16),
+    ("txTime", 16),
+    ("um_deadline", 10),
+    ("deadline", 10),
+)
 
 # Refresh playurl this far ahead of actual expiry: segments in flight when the
 # signature dies would 403 mid-body.
@@ -765,10 +858,10 @@ def _playurl_url_expiry(url: str | None) -> int | None:
         params = parse_qs(urlparse(url).query)
     except Exception:
         return None
-    for name in _EXPIRY_PARAM_NAMES:
+    for name, base in _EXPIRY_PARAM_BASES:
         for raw in params.get(name) or []:
             try:
-                ts = int(str(raw).strip())
+                ts = int(str(raw).strip(), base)
             except TypeError, ValueError:
                 continue
             if ts > 0:

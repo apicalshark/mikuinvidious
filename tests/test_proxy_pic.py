@@ -748,6 +748,107 @@ class TestProxyPicSecurityAndNegativeCache(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.aclose()
 
+    async def test_disk_cache_hit_skips_dns_validation(self):
+        import tempfile
+
+        from miku.media.image_cache import ImageCache
+
+        safe_mock = AsyncMock(return_value=True)
+        target = "i0.hdslb.com/bfs/archive/cached_hit.jpg"
+        signed = sign_pic_target(target)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache = ImageCache(cache_dir=tmpdir)
+            try:
+                await cache.set(f"https://{target}", b"\xff\xd8\xff\xe0CACHED", "image/jpeg")
+                with (
+                    patch("miku.media.proxy.image_cache", cache),
+                    patch("miku.media.proxy.is_safe_proxy_url", new=safe_mock),
+                    patch("miku.core.dns_cache.socket.getaddrinfo") as getaddrinfo_mock,
+                ):
+                    resp = await render_proxy_pic(signed)
+            finally:
+                await cache.close()
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("X-Cache"), "HIT")
+        self.assertEqual(resp.headers.get("Cache-Control"), "public, max-age=86400")
+        self.assertEqual(await resp.get_data(), b"\xff\xd8\xff\xe0CACHED")
+        safe_mock.assert_not_awaited()
+        getaddrinfo_mock.assert_not_called()
+
+    async def test_negative_cache_hit_skips_dns_validation(self):
+        import time
+
+        from miku.media import proxy
+
+        for code in (404, 410):
+            with self.subTest(code=code):
+                proxy._negative_cache.clear()
+                target = f"i0.hdslb.com/bfs/archive/neg_cached_{code}.jpg"
+                url = f"https://{target}"
+                proxy._negative_cache.set(
+                    url,
+                    proxy._ImageResult(
+                        status=code,
+                        body=b"Not Found" if code == 404 else b"Gone",
+                        content_type="text/plain; charset=utf-8",
+                        x_cache="MISS",
+                        neg_expires_at=time.monotonic() + 60.0,
+                    ),
+                )
+                safe_mock = AsyncMock(return_value=True)
+                with (
+                    patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+                    patch("miku.media.proxy.is_safe_proxy_url", new=safe_mock),
+                    patch("miku.core.dns_cache.socket.getaddrinfo") as getaddrinfo_mock,
+                ):
+                    resp = await render_proxy_pic(sign_pic_target(target))
+
+                self.assertEqual(resp.status_code, code)
+                self.assertEqual(resp.headers.get("X-Cache"), "NEGATIVE-HIT")
+                safe_mock.assert_not_awaited()
+                getaddrinfo_mock.assert_not_called()
+
+    async def test_disallowed_host_rejected_before_cache_and_dns(self):
+        cache_get_mock = AsyncMock(return_value=(b"\xff\xd8\xff\xe0POISON", "image/jpeg"))
+        safe_mock = AsyncMock(return_value=True)
+        with (
+            patch("miku.media.proxy.image_cache.get", new=cache_get_mock),
+            patch("miku.media.proxy.is_safe_proxy_url", new=safe_mock),
+            patch("miku.core.dns_cache.socket.getaddrinfo") as getaddrinfo_mock,
+        ):
+            resp = await render_proxy_pic(sign_pic_target("evil.com/malicious.jpg"))
+
+        self.assertEqual(resp.status_code, 403)
+        cache_get_mock.assert_not_awaited()
+        safe_mock.assert_not_awaited()
+        getaddrinfo_mock.assert_not_called()
+
+    async def test_cache_miss_private_ip_rejected_without_upstream_or_cache_write(self):
+        import socket
+
+        from miku.media import proxy
+
+        target = "i0.hdslb.com/bfs/archive/private_ip.jpg"
+        url = f"https://{target}"
+        cache_set_mock = AsyncMock()
+        client_mock = AsyncMock()
+        private_addrs = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+
+        with (
+            patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+            patch("miku.media.proxy.image_cache.set", new=cache_set_mock),
+            patch("miku.state.Network.get_image_client", new=client_mock),
+            patch("miku.core.dns_cache.socket.getaddrinfo", return_value=private_addrs) as getaddrinfo_mock,
+        ):
+            resp = await render_proxy_pic(sign_pic_target(target))
+
+        self.assertEqual(resp.status_code, 403)
+        getaddrinfo_mock.assert_called_once()
+        client_mock.assert_not_awaited()
+        cache_set_mock.assert_not_awaited()
+        self.assertIsNone(proxy._negative_cache.get(url))
+
 
 class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

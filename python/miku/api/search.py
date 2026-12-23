@@ -20,10 +20,8 @@ from miku.core.bili_locale import build_bili_locale_params
 
 from .client import (
     Api,
-    _has_usable_cookies,
     build_chrome_headers,
 )
-from .credential import Credential
 from .exceptions import ArgsException
 
 __all__ = [
@@ -32,17 +30,10 @@ __all__ = [
     "OrderLiveRoom",
     "OrderArticle",
     "OrderUser",
-    "OrderCheese",
     "CategoryTypePhoto",
     "CategoryTypeArticle",
     "search",
     "search_by_type",
-    "get_default_search_keyword",
-    "get_hot_search_keywords",
-    "get_suggest_keywords",
-    "search_games",
-    "search_manga",
-    "search_cheese",
 ]
 
 
@@ -131,22 +122,6 @@ class OrderUser(Enum):
 
     FANS = "fans"
     LEVEL = "level"
-
-
-class OrderCheese(Enum):
-    """
-    Course search sort order
-
-    + RECOMMEND: comprehensive
-    + SELL     : best selling
-    + NEW      : newest
-    + CHEEP    : lowest price
-    """
-
-    RECOMMEND = -1
-    SELL = 1
-    NEW = 2
-    CHEEP = 3
 
 
 class CategoryTypePhoto(Enum):
@@ -352,123 +327,3 @@ async def search_by_type(  # noqa: C901 - faithful port of upstream param logic
         params["pubtime_begin_s"] = time_stamp[0]
         params["pubtime_end_s"] = time_stamp[1]
     return await _api_get("https://api.bilibili.com/x/web-interface/wbi/search/type", params, wbi=True)
-
-
-async def get_default_search_keyword() -> dict:
-    """
-    Get the default search keyword
-
-    Returns:
-        dict: raw result returned by the API
-    """
-    return await _api_get("https://api.bilibili.com/x/web-interface/wbi/search/default", {}, wbi=True)
-
-
-async def get_hot_search_keywords() -> dict:
-    """
-    Get hot search keywords
-
-    Returns:
-        dict: raw result returned by the API
-    """
-    return await _api_get("https://s.search.bilibili.com/main/hotword", {})
-
-
-async def get_suggest_keywords(keyword: str) -> list[str]:
-    """
-    Get search suggestions for a partial keyword, like query autocompletion.
-
-    Args:
-        keyword(str): search keyword
-
-    Returns:
-        List[str]: suggested keyword list
-    """
-    keywords = []
-    res = await _api_get("https://s.search.bilibili.com/main/suggest", {"term": keyword})
-    for key in res["tag"]:
-        keywords.append(key["value"])
-    return keywords
-
-
-async def search_games(keyword: str) -> dict:
-    """
-    Dedicated game search
-
-    Args:
-        keyword (str): search keyword
-
-    Returns:
-        dict: raw result returned by the API
-    """
-    return await _api_get("https://line1-h5-pc-api.biligame.com/game/wiki/search", {"keyword": keyword})
-
-
-async def search_manga(keyword: str, page_num: int = 1, page_size: int = 9, credential: Credential = None):
-    """
-    Dedicated manga search
-
-    Args:
-        keyword   (str): search keyword
-
-        page_num  (int): page number. Defaults to 1.
-
-        page_size (int): items per page. Defaults to 9.
-
-        credential (Credential): credential. Defaults to None.
-
-    Returns:
-        dict: raw result returned by the API
-    """
-    data = {"key_word": keyword, "page_num": page_num, "page_size": page_size}
-    headers = build_chrome_headers(
-        origin="https://manga.bilibili.com",
-        referer="https://manga.bilibili.com/",
-    )
-    has_cred = bool(credential and _has_usable_cookies(credential.get_cookies()))
-    return await (
-        Api(
-            url="https://manga.bilibili.com/twirp/comic.v1.Comic/Search?device=pc&platform=web",
-            method="POST",
-            verify=False,
-            no_csrf=True,
-            ignore_code=True,
-            curl=True,
-            send_cookies=has_cred,
-            timeout=10.0,
-            headers=headers,
-            credential=credential,
-        )
-        .update_data(**data)
-        .request(raw=True)
-    )
-
-
-async def search_cheese(
-    keyword: str,
-    page_num: int = 1,
-    page_size: int = 30,
-    order: OrderCheese = OrderCheese.RECOMMEND,
-):
-    """
-    Dedicated course search
-
-    Args:
-        keyword   (str)        : search keyword
-
-        page_num  (int)        : page number. Defaults to 1.
-
-        page_size (int)        : items per page. Defaults to 30.
-
-        order     (OrderCheese): sort order. Defaults to OrderCheese.RECOMMEND
-
-    Returns:
-        dict: raw result returned by the API
-    """
-    params = {
-        "word": keyword,
-        "page": page_num,
-        "page_size": page_size,
-        "sort_type": order.value,
-    }
-    return await _api_get("https://api.bilibili.com/pugv/app/web/seasonSeek?classification_id=-1", params)

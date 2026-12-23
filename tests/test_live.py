@@ -633,7 +633,7 @@ class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
             # Upstream get_room_info was called only once despite 3 concurrent requests
             self.assertEqual(mock_get_room_info.await_count, 1)
             # In-flight map is completely cleared after completion
-            self.assertEqual(views_live._live_room_inflight, {})
+            self.assertEqual(views_live._live_room_sf.in_flight_count, 0)
 
     async def test_concurrent_live_room_cache_misses_cleared_on_failure(self):
         import asyncio
@@ -663,12 +663,10 @@ class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp.status_code, 500)
 
             # In-flight map is cleared even on failure
-            self.assertEqual(views_live._live_room_inflight, {})
+            self.assertEqual(views_live._live_room_sf.in_flight_count, 0)
 
     async def test_video_listen_view_reuses_cached_video_data(self):
         from unittest.mock import AsyncMock, patch
-
-        import miku.views.video as views_video
 
         cached_payload = {
             "vinfo": {"bvid": "BV1xx411c7mD", "title": "Cached Audio Video"},
@@ -681,7 +679,6 @@ class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
             patch("miku.views.video.cache_get", new=AsyncMock(return_value=cached_payload)),
             patch("miku.api.video.Video.get_info", mock_get_info),
             patch("miku.api.comment.get_comments", new=AsyncMock(return_value={"page": {"count": 0}, "replies": []})),
-            patch.object(views_video.appredis, "exists", new=AsyncMock(return_value=1)),
             patch("miku.views.video.render_template_with_theme", new=AsyncMock(return_value="<html>Listen</html>")),
         ):
             resp = await self.client.get("/video_listen/BV1xx411c7mD")
@@ -1175,9 +1172,11 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(cache_writes, [("live:room:4366430:hls", "hls"), ("live:room:4366430:flv", "flv")])
         self.assertEqual(rendered[0][0], "hls")
-        self.assertEqual(rendered[0][1][0]["url"], "https://hls.example.com/live.m3u8")
+        self.assertEqual(rendered[0][1], [{"quality": 10000, "new_description": "Original"}])
+        self.assertNotIn("url", rendered[0][1][0])
         self.assertEqual(rendered[1][0], "flv")
-        self.assertEqual(rendered[1][1][0]["url"], "https://flv.example.com/live.flv")
+        self.assertEqual(rendered[1][1], [{"quality": 10000, "new_description": "Original"}])
+        self.assertNotIn("url", rendered[1][1][0])
         self.assertEqual(mock_play_info.await_count, 2)
 
     async def test_secondary_qualities_stay_in_room_live_format(self):
@@ -1275,9 +1274,11 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(payload["live_format"], "flv")
         self.assertEqual(
-            [(s["quality"], s["url"]) for s in payload["supported_src"]],
-            [(10000, "https://flv.example.com/10000.flv"), (400, "https://flv.example.com/400.flv")],
+            [(s["quality"], s["new_description"]) for s in payload["supported_src"]],
+            [(10000, "Original"), (400, "BlueRay")],
         )
+        for entry in payload["supported_src"]:
+            self.assertNotIn("url", entry)
         self.assertEqual(
             cached_writes,
             [
@@ -1285,6 +1286,44 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
                 (400, "https://flv.example.com/400.flv", "flv"),
             ],
         )
+
+    async def test_live_room_view_strips_url_from_cached_supported_src(self):
+        cached_payload = {
+            "vinfo": {
+                "title": "Cached Room",
+                "desc": "Desc",
+                "pic": "https://i0.hdslb.com/cover.jpg",
+                "owner": {"name": "Streamer", "mid": 1, "face": ""},
+                "stat": {"view": 1, "like": 0, "coin": 0, "favorite": 0, "share": 0},
+                "pubdate": 0,
+                "bvid": "4366430",
+                "tid": 0,
+                "tname": "Game",
+            },
+            "supported_src": [
+                {
+                    "quality": 10000,
+                    "new_description": "Original",
+                    "url": "https://d1--ov-gotcha207.bilivideo.com/secret.flv?token=abc",
+                }
+            ],
+            "live_format": "flv",
+        }
+        rendered_sources = []
+
+        async def fake_render(tpl, **ctx):
+            rendered_sources.append(ctx.get("supported_src"))
+            return "<html>ok</html>"
+
+        with (
+            patch("miku.views.live.cache_get", new=AsyncMock(return_value=cached_payload)),
+            patch("miku.views.live.render_template_with_theme", side_effect=fake_render),
+        ):
+            resp = await self.client.get("/live/4366430")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(rendered_sources, [[{"quality": 10000, "new_description": "Original"}]])
+        self.assertNotIn("url", rendered_sources[0][0])
 
     async def test_room_format_derived_from_first_resolved_quality_when_default_empty(self):
         from types import SimpleNamespace

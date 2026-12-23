@@ -251,7 +251,7 @@ class FragmentReuseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(body2), 100)
         self.assertEqual(self.server.accepted, 1, "second fragment must not open a new TCP connection")
         self.assertEqual(len(self.server.requests), 2)
-        await dash_stream._quiet_close(conn2)
+        await stream.quiet_close_conn(conn2)
 
     async def test_stale_banked_socket_falls_back_to_a_fresh_connect(self):
         pool = dash_stream._PlaybackKeepAlivePool()
@@ -264,7 +264,7 @@ class FragmentReuseTests(unittest.IsolatedAsyncioTestCase):
         body = b"".join([c async for c in conn.iter_chunks()])
         self.assertEqual(len(body), 100)
         self.assertEqual(self.server.accepted, 1)
-        await dash_stream._quiet_close(conn)
+        await stream.quiet_close_conn(conn)
 
     async def test_connection_close_responses_are_not_banked(self):
         server = await _Server(declare_connection_close=True).start()

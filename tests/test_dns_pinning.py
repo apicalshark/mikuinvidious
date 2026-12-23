@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-import ipaddress
 import socket
 import unittest
 from types import SimpleNamespace
@@ -156,46 +155,39 @@ class TestCdnConnectionPinning(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    async def test_http_connect_proxy_uses_pinned_ip_and_brackets_ipv6_preserving_sni(self):
-        for ip, expected_target in (
-            ("93.184.216.34", "93.184.216.34:443"),
-            ("2606:4700:4700::1111", "[2606:4700:4700::1111]:443"),
-        ):
-            with self.subTest(ip=ip):
-                writes = []
-                fake_writer = MagicMock()
-                fake_writer.write = MagicMock(side_effect=writes.append)
-                fake_writer.drain = AsyncMock()
-                fake_writer.start_tls = AsyncMock()
-                fake_reader = MagicMock()
-                fake_reader.readline = AsyncMock(side_effect=[b"HTTP/1.1 200 Connection Established\r\n", b"\r\n"])
+    async def test_http_connect_proxy_sends_hostname_not_pinned_ip_and_preserves_sni(self):
+        writes = []
+        fake_writer = MagicMock()
+        fake_writer.write = MagicMock(side_effect=writes.append)
+        fake_writer.drain = AsyncMock()
+        fake_writer.start_tls = AsyncMock()
+        fake_reader = MagicMock()
+        fake_reader.readline = AsyncMock(side_effect=[b"HTTP/1.1 200 Connection Established\r\n", b"\r\n"])
 
-                conn = CdnConnection(
-                    "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
-                    proxy_url="http://127.0.0.1:8080",
-                    pinned_ips=(ip,),
-                )
-                with patch(
-                    "miku.media.stream.asyncio.open_connection",
-                    AsyncMock(return_value=(fake_reader, fake_writer)),
-                ) as mock_open:
-                    await conn.connect()
+        conn = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            proxy_url="http://127.0.0.1:8080",
+            pinned_ips=("93.184.216.34",),
+        )
+        with patch(
+            "miku.media.stream.asyncio.open_connection",
+            AsyncMock(return_value=(fake_reader, fake_writer)),
+        ) as mock_open:
+            await conn.connect()
 
-                mock_open.assert_awaited_once_with("127.0.0.1", 8080)
-                connect_req = writes[0].decode()
-                self.assertTrue(connect_req.startswith(f"CONNECT {expected_target} HTTP/1.1\r\n"))
-                self.assertIn(f"Host: {expected_target}\r\n", connect_req)
-                fake_writer.start_tls.assert_awaited_once_with(
-                    _TLS_CONTEXT,
-                    server_hostname="upos-sz-mirrorali.bilivideo.com",
-                )
+        mock_open.assert_awaited_once_with("127.0.0.1", 8080)
+        connect_req = writes[0].decode()
+        self.assertTrue(connect_req.startswith("CONNECT upos-sz-mirrorali.bilivideo.com:443 HTTP/1.1\r\n"))
+        self.assertIn("Host: upos-sz-mirrorali.bilivideo.com:443\r\n", connect_req)
+        self.assertNotIn("93.184.216.34", connect_req)
+        fake_writer.start_tls.assert_awaited_once_with(
+            _TLS_CONTEXT,
+            server_hostname="upos-sz-mirrorali.bilivideo.com",
+        )
 
-    async def test_socks5_proxy_uses_pinned_ip_literals_and_preserves_sni(self):
-        for ip, expected_atyp, expected_packed in (
-            ("93.184.216.34", 1, ipaddress.IPv4Address("93.184.216.34").packed),
-            ("2606:4700:4700::1111", 4, ipaddress.IPv6Address("2606:4700:4700::1111").packed),
-        ):
-            with self.subTest(ip=ip):
+    async def test_socks5_proxy_sends_domain_atyp_0x03_not_pinned_ip_and_preserves_sni(self):
+        for proxy_url in ("socks5://127.0.0.1:1080", "socks5h://127.0.0.1:1080"):
+            with self.subTest(proxy_url=proxy_url):
                 writes = []
                 fake_writer = MagicMock()
                 fake_writer.write = MagicMock(side_effect=writes.append)
@@ -208,8 +200,8 @@ class TestCdnConnectionPinning(unittest.IsolatedAsyncioTestCase):
 
                 conn = CdnConnection(
                     "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
-                    proxy_url="socks5://127.0.0.1:1080",
-                    pinned_ips=(ip,),
+                    proxy_url=proxy_url,
+                    pinned_ips=("93.184.216.34",),
                 )
                 with patch(
                     "miku.media.stream.asyncio.open_connection",
@@ -219,13 +211,53 @@ class TestCdnConnectionPinning(unittest.IsolatedAsyncioTestCase):
 
                 mock_open.assert_awaited_once_with("127.0.0.1", 1080)
                 req_packet = writes[1]
-                self.assertEqual(req_packet[:4], bytes([5, 1, 0, expected_atyp]))
-                self.assertEqual(req_packet[4:-2], expected_packed)
+                host_bytes = b"upos-sz-mirrorali.bilivideo.com"
+                self.assertEqual(req_packet[:4], bytes([5, 1, 0, 3]))
+                self.assertEqual(req_packet[4], len(host_bytes))
+                self.assertEqual(req_packet[5:-2], host_bytes)
                 self.assertEqual(req_packet[-2:], (443).to_bytes(2, "big"))
                 fake_writer.start_tls.assert_awaited_once_with(
                     _TLS_CONTEXT,
                     server_hostname="upos-sz-mirrorali.bilivideo.com",
                 )
+
+    async def test_proxied_ssrf_validators_skip_local_dns_and_preserve_allowlist_guards(self):
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", side_effect=AssertionError("local DNS leaked")),
+            patch.object(Network, "get_media_proxy", return_value="socks5h://127.0.0.1:1080"),
+        ):
+            ok, host, ips = await proxy._resolve_safe_proxy_ips("https://upos-sz-mirrorali.bilivideo.com/seg.m4s")
+            self.assertTrue(ok)
+            self.assertEqual(host, "upos-sz-mirrorali.bilivideo.com")
+            self.assertIsNone(ips)
+
+            self.assertEqual(
+                await dash_common._resolve_safe_dash_ips("https://upos-sz-mirrorali.bilivideo.com/seg.m4s"),
+                ("upos-sz-mirrorali.bilivideo.com", ()),
+            )
+            sub_ok, sub_host, sub_ips = await res._resolve_safe_subtitle_ips("https://aisubtitle.hdslb.com/sub.json")
+            self.assertTrue(sub_ok)
+            self.assertEqual(sub_host, "aisubtitle.hdslb.com")
+            self.assertIsNone(sub_ips)
+
+            for bad_url in (
+                "https://127.0.0.1/seg.m4s",
+                "https://localhost/seg.m4s",
+                "https://evil.example.com/seg.m4s",
+                "https://169.254.169.254/latest/meta-data",
+            ):
+                bad_ok, _, _ = await proxy._resolve_safe_proxy_ips(bad_url)
+                self.assertFalse(bad_ok, bad_url)
+                self.assertIsNone(await dash_common._resolve_safe_dash_ips(bad_url), bad_url)
+                bad_sub_ok, _, _ = await res._resolve_safe_subtitle_ips(bad_url)
+                self.assertFalse(bad_sub_ok, bad_url)
+
+            self.assertIsNone(
+                await dns_cache.resolve_safe_public_ips("https://127.0.0.1/x", ("127.0.0.1",), resolve_dns=False)
+            )
+            self.assertIsNone(
+                await dns_cache.resolve_safe_public_ips("https://localhost/x", ("localhost",), resolve_dns=False)
+            )
 
     async def test_empty_pinned_ips_raises_connect_error(self):
         conn = CdnConnection(
@@ -480,7 +512,7 @@ class TestDnsRebindingRegressions(unittest.IsolatedAsyncioTestCase):
                 patch.object(res.shared, "appcred", fake_cred),
                 patch.object(res.appredis, "get", AsyncMock(return_value=None)),
                 patch.object(res, "make_video", return_value=fake_video),
-                patch.object(res.shared.Network, "get_async_client", AsyncMock(return_value=sub_client)),
+                patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=sub_client)),
             ):
                 vtt_path = sign_subtitle_vtt_url("BV1xx411c7mD", 0, "zh-CN")
                 vtt_sig = vtt_path.split("/")[4]

@@ -1,10 +1,20 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
+import gc
 import unittest
 from unittest.mock import AsyncMock, MagicMock
 
-from miku.media.stream import CdnConnection, CdnProtocolError, _http_connect_tunnel
+from miku.media.stream import (
+    CdnConnection,
+    CdnProtocolError,
+    _http_connect_tunnel,
+    discard_close_tasks,
+    finalize_stream_generator,
+    quiet_close_conn,
+    schedule_discarded_conn_close,
+)
 
 
 def _make_connected_conn(url: str, headers: dict | None = None) -> tuple[CdnConnection, MagicMock]:
@@ -71,6 +81,216 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(CdnProtocolError):
                     await _http_connect_tunnel(writer, reader, bad_host, 443, 5.0)
                 writer.write.assert_not_called()
+
+    async def test_parse_proxy_url_credentials_and_default_ports(self):
+        from miku.media.stream import CdnConnectError, _parse_proxy_url
+
+        self.assertEqual(
+            _parse_proxy_url("http://user%40name:p%3Ass@proxy.example:8080"),
+            ("http", "proxy.example", 8080, "user@name", "p:ss"),
+        )
+        self.assertEqual(_parse_proxy_url("https://proxy.example"), ("https", "proxy.example", 443, None, None))
+        self.assertEqual(_parse_proxy_url("socks5h://proxy.example"), ("socks5h", "proxy.example", 1080, None, None))
+        self.assertEqual(
+            _parse_proxy_url("socks4a://uid@proxy.example"), ("socks4a", "proxy.example", 1080, "uid", None)
+        )
+        with self.assertRaises(CdnConnectError):
+            _parse_proxy_url("http://:8080")
+
+    async def test_socks5_username_password_auth_rfc1929(self):
+        from unittest.mock import patch
+
+        from miku.media.stream import _TLS_CONTEXT, CdnConnectError
+
+        writes = []
+        fake_writer = MagicMock()
+        fake_writer.write = MagicMock(side_effect=writes.append)
+        fake_writer.drain = AsyncMock()
+        fake_writer.start_tls = AsyncMock()
+        fake_reader = MagicMock()
+        fake_reader.readexactly = AsyncMock(
+            side_effect=[
+                b"\x05\x02",
+                b"\x01\x00",
+                b"\x05\x00\x00\x01",
+                b"\x00\x00\x00\x00\x00\x00",
+            ]
+        )
+
+        conn = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            proxy_url="socks5h://alice:s%3Aecret@127.0.0.1:1080",
+        )
+        with patch("miku.media.stream.asyncio.open_connection", AsyncMock(return_value=(fake_reader, fake_writer))):
+            await conn.connect()
+
+        self.assertEqual(writes[0], b"\x05\x02\x00\x02")
+        self.assertEqual(writes[1], b"\x01\x05alice\x07s:ecret")
+        self.assertEqual(writes[2][:4], b"\x05\x01\x00\x03")
+        fake_writer.start_tls.assert_awaited_once_with(_TLS_CONTEXT, server_hostname="upos-sz-mirrorali.bilivideo.com")
+
+        bad_reader = MagicMock()
+        bad_reader.readexactly = AsyncMock(side_effect=[b"\x05\x02", b"\x01\x01"])
+        bad_writer = MagicMock()
+        bad_writer.write = MagicMock()
+        bad_writer.drain = AsyncMock()
+        bad_writer.close = MagicMock()
+        bad_writer.wait_closed = AsyncMock()
+        conn_bad = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            proxy_url="socks5h://alice:wrong@127.0.0.1:1080",
+        )
+        with patch("miku.media.stream.asyncio.open_connection", AsyncMock(return_value=(bad_reader, bad_writer))):
+            with self.assertRaises(CdnConnectError):
+                await conn_bad.connect()
+
+    async def test_https_proxy_tls_and_basic_proxy_authorization(self):
+        import base64
+        from unittest.mock import patch
+
+        from miku.media.stream import _TLS_CONTEXT
+
+        writes = []
+        fake_writer = MagicMock()
+        fake_writer.write = MagicMock(side_effect=writes.append)
+        fake_writer.drain = AsyncMock()
+        fake_writer.start_tls = AsyncMock()
+        fake_reader = MagicMock()
+        fake_reader.readline = AsyncMock(side_effect=[b"HTTP/1.1 200 Connection Established\r\n", b"\r\n"])
+
+        conn = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            proxy_url="https://user:p%40ss@proxy.internal:8443",
+        )
+        with patch(
+            "miku.media.stream.asyncio.open_connection",
+            AsyncMock(return_value=(fake_reader, fake_writer)),
+        ) as mock_open:
+            await conn.connect()
+
+        mock_open.assert_awaited_once_with("proxy.internal", 8443, ssl=_TLS_CONTEXT, server_hostname="proxy.internal")
+        expected_token = base64.b64encode(b"user:p@ss").decode("ascii")
+        req_text = writes[0].decode()
+        self.assertIn("CONNECT upos-sz-mirrorali.bilivideo.com:443 HTTP/1.1\r\n", req_text)
+        self.assertIn(f"Proxy-Authorization: Basic {expected_token}\r\n", req_text)
+        fake_writer.start_tls.assert_awaited_once_with(_TLS_CONTEXT, server_hostname="upos-sz-mirrorali.bilivideo.com")
+
+    async def test_socks4_and_socks4a_handshakes(self):
+        import ipaddress
+        import socket
+        from unittest.mock import patch
+
+        writes_4a = []
+        writer_4a = MagicMock()
+        writer_4a.write = MagicMock(side_effect=writes_4a.append)
+        writer_4a.drain = AsyncMock()
+        writer_4a.start_tls = AsyncMock()
+        reader_4a = MagicMock()
+        reader_4a.readexactly = AsyncMock(return_value=b"\x00\x5a\x00\x00\x00\x00\x00\x00")
+
+        conn_4a = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            proxy_url="socks4a://miku@127.0.0.1:1080",
+        )
+        with (
+            patch(
+                "miku.media.stream.socket.getaddrinfo", side_effect=AssertionError("socks4a must not resolve locally")
+            ),
+            patch("miku.media.stream.asyncio.open_connection", AsyncMock(return_value=(reader_4a, writer_4a))),
+        ):
+            await conn_4a.connect()
+
+        expected_4a = (
+            b"\x04\x01"
+            + (443).to_bytes(2, "big")
+            + b"\x00\x00\x00\x01"
+            + b"miku\x00"
+            + b"upos-sz-mirrorali.bilivideo.com\x00"
+        )
+        self.assertEqual(writes_4a[0], expected_4a)
+
+        writes_4 = []
+        writer_4 = MagicMock()
+        writer_4.write = MagicMock(side_effect=writes_4.append)
+        writer_4.drain = AsyncMock()
+        writer_4.start_tls = AsyncMock()
+        reader_4 = MagicMock()
+        reader_4.readexactly = AsyncMock(return_value=b"\x00\x5a\x00\x00\x00\x00\x00\x00")
+
+        conn_4 = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            proxy_url="socks4://127.0.0.1:1080",
+        )
+        public_v4 = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        with (
+            patch("miku.media.stream.socket.getaddrinfo", return_value=public_v4),
+            patch("miku.media.stream.asyncio.open_connection", AsyncMock(return_value=(reader_4, writer_4))),
+        ):
+            await conn_4.connect()
+
+        expected_4 = b"\x04\x01" + (443).to_bytes(2, "big") + ipaddress.IPv4Address("93.184.216.34").packed + b"\x00"
+        self.assertEqual(writes_4[0], expected_4)
+
+
+class TestDiscardedConnCleanup(unittest.IsolatedAsyncioTestCase):
+    async def test_quiet_close_conn_suppresses_errors(self):
+        conn = MagicMock()
+        conn.close = AsyncMock(side_effect=RuntimeError("boom"))
+        await quiet_close_conn(conn)
+        conn.close.assert_awaited_once()
+
+    async def test_schedule_discarded_conn_close_closes_on_running_loop(self):
+        conn = MagicMock()
+        conn.close = AsyncMock()
+        loop = asyncio.get_running_loop()
+        schedule_discarded_conn_close(loop, conn)
+        if discard_close_tasks:
+            await asyncio.gather(*list(discard_close_tasks), return_exceptions=True)
+        conn.close.assert_awaited_once()
+
+    async def test_schedule_discarded_conn_close_closed_loop_closes_writer(self):
+        closed_loop = MagicMock()
+        closed_loop.is_closed.return_value = True
+        writer = MagicMock()
+        conn = MagicMock(writer=writer)
+        schedule_discarded_conn_close(closed_loop, conn)
+        writer.close.assert_called_once()
+
+    async def test_finalize_stream_generator_closes_uniterated_conn_and_releases_slot(self):
+        conn = MagicMock()
+        conn.close = AsyncMock()
+        slot = MagicMock()
+        started = False
+
+        async def _gen():
+            yield b"x"
+
+        gen = _gen()
+        finalize_stream_generator(gen, conn, slot, lambda: started)
+        del gen
+        gc.collect()
+        if discard_close_tasks:
+            await asyncio.gather(*list(discard_close_tasks), return_exceptions=True)
+        slot.release.assert_called_once()
+        conn.close.assert_awaited_once()
+
+    async def test_finalize_stream_generator_skips_close_when_started(self):
+        conn = MagicMock()
+        conn.close = AsyncMock()
+        slot = MagicMock()
+        started = True
+
+        async def _gen():
+            yield b"x"
+
+        gen = _gen()
+        finalize_stream_generator(gen, conn, slot, lambda: started)
+        del gen
+        gc.collect()
+        if discard_close_tasks:
+            await asyncio.gather(*list(discard_close_tasks), return_exceptions=True)
+        slot.release.assert_called_once()
+        conn.close.assert_not_awaited()
 
 
 if __name__ == "__main__":

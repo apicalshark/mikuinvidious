@@ -6,6 +6,7 @@ import asyncio
 import gc
 import os
 import tempfile
+import time
 import unittest
 import warnings
 from types import SimpleNamespace
@@ -17,7 +18,6 @@ import miku.dash.download_track as dash_download_track
 import miku.dash.fetch as dash_fetch
 import miku.dash.mpd as dash_mpd
 import miku.dash.stream as dash_stream
-import miku.views as views
 import miku.views.video as views_video
 from miku.app import app
 from miku.core.url_signing import sign_dash_manifest_url
@@ -348,18 +348,18 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 405)
 
     async def test_cancelled_video_view_leaves_no_unawaited_coroutines(self):
-        async def cancel_gather(*coros, **kwargs):
-            for c in coros:
-                c.close()
-            raise asyncio.CancelledError()
+        fake_video = SimpleNamespace(
+            get_info=AsyncMock(side_effect=asyncio.CancelledError()),
+            get_related=AsyncMock(return_value=[]),
+        )
 
         with (
             patch.object(views_video, "cache_minutes", return_value=0),
-            patch("miku.views.video.asyncio.gather", side_effect=cancel_gather),
+            patch.object(views_video.video, "Video", return_value=fake_video),
             warnings.catch_warnings(record=True) as caught,
         ):
             warnings.simplefilter("always", RuntimeWarning)
-            async with views.app.test_request_context("/video/BV1xx411c7xx"):
+            async with app.test_request_context("/video/BV1xx411c7xx"):
                 with self.assertRaises(asyncio.CancelledError):
                     await views_video.video_view("BV1xx411c7xx", 0)
             gc.collect()
@@ -379,28 +379,23 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
             "desc": "test desc",
         }
 
-        fake_results = [
-            sample_vinfo,
-            asyncio.CancelledError(),
-            asyncio.CancelledError(),
-            [{"page": 1, "part": "BV1xx411c7xx"}],
-        ]
-
-        async def fake_gather(*coros, **kwargs):
-            for c in coros:
-                c.close()
-            return fake_results
+        fake_video = SimpleNamespace(
+            get_info=AsyncMock(return_value=sample_vinfo),
+            get_tags=AsyncMock(side_effect=asyncio.CancelledError()),
+            get_related=AsyncMock(side_effect=asyncio.CancelledError()),
+            get_pages=AsyncMock(return_value=[{"page": 1, "part": "BV1xx411c7xx"}]),
+        )
 
         with (
             patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "_fetch_owner_meta", new=AsyncMock(return_value={})),
-            patch.object(views_video.appredis, "exists", new=AsyncMock(return_value=0)),
-            patch("miku.views.video.asyncio.gather", side_effect=fake_gather),
+            patch("miku.dash.fetch.video_get_dash_for_qn", new=AsyncMock(return_value=None)),
             patch.object(
                 views_video, "render_template_with_theme", new=AsyncMock(return_value="<html>OK</html>")
             ) as mock_render,
         ):
-            async with views.app.test_request_context("/video/BV1xx411c7xx"):
+            async with app.test_request_context("/video/BV1xx411c7xx"):
                 resp = await views_video.video_view("BV1xx411c7xx", 0)
                 self.assertEqual(resp, "<html>OK</html>")
                 _, kwargs = mock_render.call_args
@@ -536,9 +531,82 @@ class DashSingleflightCancellationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await asyncio.wait_for(stayer, 5), payload)
             self.assertEqual(await asyncio.wait_for(owner, 5), payload)
 
+    async def test_video_get_dash_for_qn_joiner_cancel_decrements_waiters_and_avoids_unretrieved_exception(self):
+        import gc
+
+        dash_fetch._dash_fetch_sf.clear()
+        self.addCleanup(dash_fetch._dash_fetch_sf.clear)
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        loop_errors: list[dict] = []
+        old_handler = loop.get_exception_handler()
+        loop.set_exception_handler(lambda _loop, ctx: loop_errors.append(ctx))
+
+        class UpstreamError(Exception):
+            pass
+
+        async def failing_fetch(vi, idx, ep_id=None, cid=None):
+            started.set()
+            await release.wait()
+            raise UpstreamError("upstream playurl failed")
+
+        key = (self.vid, 0, None, None)
+        try:
+            with patch.object(dash_fetch, "_video_get_dash_for_qn_uncached", failing_fetch):
+                owner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
+                await started.wait()
+                joiner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
+                await asyncio.sleep(0)
+
+                entry = dash_fetch._dash_fetch_sf._inflight[key]
+                self.assertEqual(entry[1], 1)
+
+                joiner.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await joiner
+
+                self.assertEqual(entry[1], 0)
+                release.set()
+                with self.assertRaises(UpstreamError):
+                    await owner
+
+            del entry
+            await asyncio.sleep(0)
+            gc.collect()
+            self.assertEqual(loop_errors, [])
+            self.assertFalse(dash_fetch._dash_fetch_sf.is_in_flight(key))
+        finally:
+            loop.set_exception_handler(old_handler)
+
+    async def test_video_get_dash_for_qn_owner_cancel_settles_joiners_with_runtime_error(self):
+        dash_fetch._dash_fetch_sf.clear()
+        self.addCleanup(dash_fetch._dash_fetch_sf.clear)
+
+        started = asyncio.Event()
+
+        async def hanging_fetch(vi, idx, ep_id=None, cid=None):
+            started.set()
+            await asyncio.sleep(3600)
+
+        key = (self.vid, 0, None, None)
+        with patch.object(dash_fetch, "_video_get_dash_for_qn_uncached", hanging_fetch):
+            owner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
+            await started.wait()
+            joiner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
+            await asyncio.sleep(0)
+
+            owner.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await owner
+            with self.assertRaises(RuntimeError):
+                await asyncio.wait_for(joiner, 5)
+            self.assertFalse(dash_fetch._dash_fetch_sf.is_in_flight(key))
+
 
 class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
-    def test_dash_candidate_urls_prioritizes_direct_cdn_over_akamai_and_mcdn(self):
+    def test_dash_candidate_urls_includes_upstream_akamai_in_tier1_for_non_mainland(self):
         from urllib.parse import urlparse
 
         from miku.dash.common import _DEAD_DASH_CDN_SET, _TIER1_DASH_CDNS, _TIER2_DASH_CDNS
@@ -552,18 +620,57 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 "https://upos-sz-mirrorcosov.bilivideo.com/track.m4s",
             ],
         }
-        candidates = _dash_candidate_urls(track)
-        hosts = [urlparse(u).hostname for u in candidates]
-        akam_idx = hosts.index("upos-hz-mirrorakam.akamaized.net")
-        mcdn_idx = hosts.index("d1.mcdn.bilivideo.cn")
-        for h in _TIER1_DASH_CDNS:
-            self.assertIn(h, hosts[:akam_idx])
-        for h in _TIER2_DASH_CDNS:
-            idx = hosts.index(h)
-            self.assertGreater(idx, akam_idx)
-            self.assertLess(idx, mcdn_idx)
-        for h in _DEAD_DASH_CDN_SET:
-            self.assertNotIn(h, hosts)
+        for region in ("overseas_hk_tw", "overseas", "hk_tw", "auto"):
+            with (
+                self.subTest(region=region),
+                patch.dict(dash_common.appconf, {"dash": {"cdn_region": region, "custom_cdn_mirrors": []}}),
+            ):
+                candidates = _dash_candidate_urls(track)
+                hosts = [urlparse(u).hostname for u in candidates]
+                tier1_cfg, tier2_cfg = dash_common._get_dash_cdn_tiers()
+                expected_tier1_count = len(set(tier1_cfg)) + 1
+                akam_idx = hosts.index("upos-hz-mirrorakam.akamaized.net")
+                mcdn_idx = hosts.index("d1.mcdn.bilivideo.cn")
+                self.assertLess(akam_idx, expected_tier1_count)
+                for h in tier1_cfg:
+                    self.assertIn(h, hosts[:expected_tier1_count])
+                for h in tier2_cfg:
+                    idx = hosts.index(h)
+                    self.assertGreaterEqual(idx, expected_tier1_count)
+                    self.assertLess(idx, mcdn_idx)
+                for h in _DEAD_DASH_CDN_SET:
+                    self.assertNotIn(h, hosts)
+
+        with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "overseas_hk_tw", "custom_cdn_mirrors": []}}):
+            hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
+            for h in _TIER1_DASH_CDNS:
+                self.assertIn(h, hosts[: len(_TIER1_DASH_CDNS) + 1])
+            for h in _TIER2_DASH_CDNS:
+                self.assertGreater(hosts.index(h), hosts.index("upos-hz-mirrorakam.akamaized.net"))
+
+    def test_dash_candidate_urls_mainland_keeps_bilivideo_tier1_ahead_of_akamai(self):
+        from urllib.parse import urlparse
+
+        from miku.dash.stream import _dash_candidate_urls
+
+        dash_common._host_locked_os.clear()
+        track = {
+            "base_url": "https://upos-hz-mirrorakam.akamaized.net/track.m4s",
+            "backup_url": [
+                "https://d1.mcdn.bilivideo.cn/track.m4s",
+                "https://upos-sz-mirrorcosov.bilivideo.com/track.m4s",
+            ],
+        }
+        with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "mainland", "custom_cdn_mirrors": []}}):
+            candidates = _dash_candidate_urls(track)
+            hosts = [urlparse(u).hostname for u in candidates]
+            akam_idx = hosts.index("upos-hz-mirrorakam.akamaized.net")
+            mcdn_idx = hosts.index("d1.mcdn.bilivideo.cn")
+            self.assertGreater(akam_idx, 0)
+            for h in hosts[:akam_idx]:
+                self.assertTrue(h.endswith((".bilivideo.com", ".bilivideo.cn")))
+            self.assertLess(akam_idx, hosts.index("upos-sz-mirrorcosov.bilivideo.com"))
+            self.assertLess(akam_idx, mcdn_idx)
 
     def test_is_mcdn_url_parses_host_query_and_path(self):
         self.assertTrue(dash_common._is_mcdn_url("https://node.szbdyd.com/video.m4s"))
@@ -640,7 +747,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
             self.assertNotIn("upos-hz-mirrorakam.akamaized.net", hosts)
             self.assertLess(
-                hosts.index("upos-sz-mirroraliov.bilivideo.com"), hosts.index("upos-sz-mirrorali.bilivideo.com")
+                hosts.index("upos-sz-mirrorcosov.bilivideo.com"), hosts.index("upos-sz-mirrorali.bilivideo.com")
             )
             self.assertLess(hosts.index("cn-hk-eq-01-03.bilivideo.com"), hosts.index("upos-sz-mirrorali.bilivideo.com"))
 
@@ -648,25 +755,38 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
             self.assertNotIn("upos-hz-mirrorakam.akamaized.net", hosts)
             self.assertLess(
-                hosts.index("upos-sz-mirroraliov.bilivideo.com"), hosts.index("cn-hk-eq-01-03.bilivideo.com")
+                hosts.index("upos-sz-mirrorcosov.bilivideo.com"), hosts.index("cn-hk-eq-01-03.bilivideo.com")
             )
 
         with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "mainland", "custom_cdn_mirrors": []}}):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
             self.assertNotIn("upos-hz-mirrorakam.akamaized.net", hosts)
             ali_idx = hosts.index("upos-sz-mirrorali.bilivideo.com")
-            self.assertLess(ali_idx, hosts.index("upos-sz-mirroraliov.bilivideo.com"))
+            self.assertLess(ali_idx, hosts.index("upos-sz-mirrorcosov.bilivideo.com"))
             self.assertLess(ali_idx, hosts.index("cn-hk-eq-01-03.bilivideo.com"))
 
         with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "auto", "custom_cdn_mirrors": []}}):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
             self.assertNotIn("upos-hz-mirrorakam.akamaized.net", hosts)
-            self.assertIn("upos-sz-mirroraliov.bilivideo.com", hosts)
+            self.assertIn("upos-sz-mirrorcosov.bilivideo.com", hosts)
             self.assertIn("cn-hk-eq-01-03.bilivideo.com", hosts)
 
         with patch.dict(dash_common.appconf, {"dash": {"cdn_region": "none", "custom_cdn_mirrors": []}}):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
             self.assertEqual(hosts, ["upos-sz-mirrorali.bilivideo.com"])
+
+    def test_default_dash_presets_exclude_blocked_403_mirrors(self):
+        removed = (
+            "upos-sz-mirroraliov.bilivideo.com",
+            "cn-zjhz-cm-01-01.bilivideo.com",
+            "cn-jxnc-cmcc-bcache-06.bilivideo.com",
+        )
+        for preset_name, (tier1, tier2) in dash_common._DASH_CDN_PRESETS.items():
+            combined = (*tier1, *tier2)
+            for host in removed:
+                with self.subTest(preset=preset_name, host=host):
+                    self.assertNotIn(host, combined)
+        self.assertEqual(dash_common._DASH_HOST_POOLS.get("upos-sz-mirroraliov.bilivideo.com"), "ali-ov")
 
     def test_synthesize_dash_mirrors_never_synthesizes_non_bilivideo_hosts(self):
         from urllib.parse import urlparse
@@ -754,7 +874,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
         ):
             tier1, tier2 = dash_common._get_dash_cdn_tiers()
             self.assertEqual(tier1[:2], ("cn-sh-ct-01-01.bilivideo.com", "upos-sz-mirror08h.bilivideo.com"))
-            self.assertIn("upos-sz-mirroraliov.bilivideo.com", tier1)
+            self.assertIn("upos-sz-mirrorcosov.bilivideo.com", tier1)
             self.assertNotIn("evil.example.com", tier1)
             self.assertNotIn("evil.example.com", tier2)
 
@@ -943,6 +1063,146 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(used_url, cosov)
             self.assertFalse(dash_common._is_host_locked_url(cosov))
             self.assertTrue(dash_common._mirror_is_sick("upos-sz-mirroraliov.bilivideo.com"))
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+
+    async def test_single_synthesized_403_skips_ticket_refresh_and_applies_403_cooldown(self):
+        dash_common._mirror_health.clear()
+        dash_common._host_locked_os.clear()
+        aliov = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        cosov = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            if url == aliov:
+                return AsyncMock(), resp_403
+            return AsyncMock(), resp_206
+
+        refresh_mock = AsyncMock(side_effect=lambda h: h)
+        try:
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream, "_refresh_dash_ticket", refresh_mock),
+            ):
+                before = time.monotonic()
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [aliov, cosov],
+                    {"range": "bytes=0-99"},
+                    "",
+                    "BV1tG4y1R79c:0 audio/30280/0",
+                    upstream_urls=frozenset({cosov}),
+                )
+                await conn.close()
+            self.assertEqual(used_url, cosov)
+            refresh_mock.assert_not_awaited()
+            cooldown_remaining = dash_common._mirror_cooldown_until("upos-sz-mirroraliov.bilivideo.com") - before
+            self.assertGreaterEqual(cooldown_remaining, dash_common._MIRROR_403_COOLDOWN - 5.0)
+        finally:
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+
+    async def test_upstream_or_multipool_403_and_412_still_refresh_ticket(self):
+        dash_common._mirror_health.clear()
+        dash_common._host_locked_os.clear()
+        aliov = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        cn_hk = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        cosov = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?os=cosovbv"
+        resp_403 = SimpleNamespace(status_code=403, headers={})
+        resp_412 = SimpleNamespace(status_code=412, headers={})
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+
+        async def fake_refresh(headers):
+            out = dict(headers)
+            out["x-bili-ticket"] = "fresh"
+            return out
+
+        try:
+            seen_tickets: list[tuple[str, str | None]] = []
+
+            async def fake_upstream_403(url, headers, proxy_url, timeout=None):
+                seen_tickets.append((url, headers.get("x-bili-ticket")))
+                if url == cosov:
+                    return AsyncMock(), resp_403
+                return AsyncMock(), resp_206
+
+            refresh_upstream = AsyncMock(side_effect=fake_refresh)
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_upstream_403),
+                patch.object(dash_stream, "_refresh_dash_ticket", refresh_upstream),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [cosov, cn_hk],
+                    {"range": "bytes=0-99", "x-bili-ticket": "old"},
+                    "",
+                    "BV1tG4y1R79c:0 audio/30280/0",
+                    upstream_urls=frozenset({cosov}),
+                )
+                await conn.close()
+            self.assertEqual(used_url, cn_hk)
+            self.assertEqual(refresh_upstream.await_count, 1)
+            self.assertEqual(seen_tickets, [(cosov, "old"), (cn_hk, "fresh")])
+
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+            seen_tickets.clear()
+
+            async def fake_multipool_403(url, headers, proxy_url, timeout=None):
+                seen_tickets.append((url, headers.get("x-bili-ticket")))
+                if url in (aliov, cn_hk):
+                    return AsyncMock(), resp_403
+                return AsyncMock(), resp_206
+
+            refresh_multipool = AsyncMock(side_effect=fake_refresh)
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_multipool_403),
+                patch.object(dash_stream, "_refresh_dash_ticket", refresh_multipool),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [aliov, cn_hk, cosov],
+                    {"range": "bytes=0-99", "x-bili-ticket": "old"},
+                    "",
+                    "BV1tG4y1R79c:0 audio/30280/0",
+                    upstream_urls=frozenset({cosov}),
+                )
+                await conn.close()
+            self.assertEqual(used_url, cosov)
+            self.assertEqual(refresh_multipool.await_count, 1)
+            self.assertEqual(seen_tickets, [(aliov, "old"), (cn_hk, "old"), (cosov, "fresh")])
+
+            dash_common._mirror_health.clear()
+            dash_common._host_locked_os.clear()
+            seen_tickets.clear()
+
+            async def fake_synth_412(url, headers, proxy_url, timeout=None):
+                seen_tickets.append((url, headers.get("x-bili-ticket")))
+                if url == aliov:
+                    return AsyncMock(), resp_412
+                return AsyncMock(), resp_206
+
+            refresh_412 = AsyncMock(side_effect=fake_refresh)
+            with (
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_synth_412),
+                patch.object(dash_stream, "_refresh_dash_ticket", refresh_412),
+            ):
+                conn, _, used_url, _, _ = await dash_stream._fetch_dash_track(
+                    [aliov, cosov],
+                    {"range": "bytes=0-99", "x-bili-ticket": "old"},
+                    "",
+                    "BV1tG4y1R79c:0 audio/30280/0",
+                    upstream_urls=frozenset({cosov}),
+                )
+                await conn.close()
+            self.assertEqual(used_url, cosov)
+            self.assertEqual(refresh_412.await_count, 1)
+            self.assertEqual(seen_tickets, [(aliov, "old"), (cosov, "fresh")])
         finally:
             dash_common._mirror_health.clear()
             dash_common._host_locked_os.clear()
@@ -1874,17 +2134,115 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             dash_common._host_locked_os.clear()
 
     def test_default_dash_presets_exclude_broken_cf1ov_bstar_and_302kodo(self):
+        import miku.media.proxy as proxy
+
         broken = {
             "upos-sz-mirrorcf1ov.bilivideo.com",
             "upos-sz-mirroralibstar1.bilivideo.com",
             "upos-sz-mirrorcosbstar.bilivideo.com",
+            "upos-sz-mirrorhw.bilivideo.com",
+            "upos-sz-302kodo.bilivideo.com",
         }
-        for region in ("overseas_hk_tw", "overseas", "hk_tw", "auto"):
-            t1, t2 = dash_common._DASH_CDN_PRESETS[region]
+        for region, (t1, t2) in dash_common._DASH_CDN_PRESETS.items():
             for host in broken:
                 self.assertNotIn(host, t1, f"{host} should not be in tier1 for {region}")
                 self.assertNotIn(host, t2, f"{host} should not be in tier2 for {region}")
-        self.assertNotIn("upos-sz-302kodo.bilivideo.com", dash_common._DASH_CDN_PRESETS["auto"][0])
+        for redirect_host in ("upos-sz-mirrorhw.bilivideo.com", "upos-sz-302kodo.bilivideo.com"):
+            self.assertNotIn(redirect_host, dash_common._MAINLAND_DASH_CDNS)
+            self.assertNotIn(redirect_host, proxy._PROGRESSIVE_MIRROR_HOSTS)
+        self.assertEqual(dash_common._dash_host_pool("upos-sz-mirrorhw.bilivideo.com"), "hw-general")
+        self.assertEqual(dash_common._dash_host_pool("upos-sz-302kodo.bilivideo.com"), "qiniu-kodo")
+
+
+class PlayurlExpiryParsing(unittest.TestCase):
+    def test_decimal_expiry_params(self):
+        for param, expected in (
+            ("expires", 1800000100),
+            ("um_deadline", 1800000200),
+            ("deadline", 1800000300),
+        ):
+            url = f"https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?{param}={expected}"
+            self.assertEqual(dash_fetch._playurl_url_expiry(url), expected)
+
+    def test_hex_wstime_and_txtime_variants(self):
+        cases = (
+            ("wsTime", "69a1b2c3", 0x69A1B2C3),
+            ("wsTime", "69A1B2C3", 0x69A1B2C3),
+            ("wsTime", "0x69a1b2c3", 0x69A1B2C3),
+            ("wsTime", "%2069a1b2c3%20", 0x69A1B2C3),
+            ("wsTime", "69999999", 0x69999999),
+            ("txTime", "69f00d12", 0x69F00D12),
+            ("txTime", "69F00D12", 0x69F00D12),
+            ("txTime", "0x69f00d12", 0x69F00D12),
+            ("txTime", "69999999", 0x69999999),
+        )
+        for param, raw, expected in cases:
+            url = f"https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?{param}={raw}"
+            self.assertEqual(dash_fetch._playurl_url_expiry(url), expected, f"{param}={raw}")
+
+    def test_priority_order_and_invalid_fallthrough(self):
+        base = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s"
+        self.assertEqual(
+            dash_fetch._playurl_url_expiry(f"{base}?expires=1800000100&wsTime=69a1b2c3&txTime=69f00d12"),
+            1800000100,
+        )
+        self.assertEqual(
+            dash_fetch._playurl_url_expiry(f"{base}?wsTime=69a1b2c3&txTime=69f00d12&deadline=1800000300"),
+            0x69A1B2C3,
+        )
+        self.assertEqual(
+            dash_fetch._playurl_url_expiry(f"{base}?wsTime=not-hex&deadline=1800000300"),
+            1800000300,
+        )
+        self.assertEqual(
+            dash_fetch._playurl_url_expiry(f"{base}?wsTime=0&txTime=-10&um_deadline=1800000200"),
+            1800000200,
+        )
+
+    def test_malformed_non_positive_and_missing_return_none(self):
+        base = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s"
+        for url in (
+            None,
+            "",
+            base,
+            f"{base}?wsTime=xyz",
+            f"{base}?txTime=0",
+            f"{base}?wsTime=-69a1b2c3",
+            f"{base}?expires=69a1b2c3",
+            f"{base}?deadline=0",
+            f"{base}?um_deadline=-1",
+        ):
+            self.assertIsNone(dash_fetch._playurl_url_expiry(url), f"expected None for {url!r}")
+
+    def test_dash_data_urls_stale_with_hex_and_decimal_timestamps(self):
+        now = 0x69999000
+        fresh_digit_hex = {
+            "dash": {
+                "video": [{"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/v.m4s?wsTime=69999999"}],
+                "audio": [{"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s?txTime=69a1b2c3"}],
+            }
+        }
+        expired_hex = {
+            "dash": {
+                "video": [{"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/v.m4s?wsTime=69998f00"}],
+                "audio": [{"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s?txTime=69a1b2c3"}],
+            }
+        }
+        expired_decimal = {
+            "dash": {
+                "video": [{"base_url": f"https://upos-sz-mirrorcosov.bilivideo.com/v.m4s?expires={now + 30}"}],
+            }
+        }
+        unknown_scheme = {
+            "dash": {
+                "video": [{"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/v.m4s?wsTime=nothex"}],
+            }
+        }
+        with patch.object(dash_fetch.time, "time", return_value=float(now)):
+            self.assertFalse(dash_fetch._dash_data_urls_stale(fresh_digit_hex))
+            self.assertTrue(dash_fetch._dash_data_urls_stale(expired_hex))
+            self.assertTrue(dash_fetch._dash_data_urls_stale(expired_decimal))
+            self.assertFalse(dash_fetch._dash_data_urls_stale(unknown_scheme))
 
 
 if __name__ == "__main__":

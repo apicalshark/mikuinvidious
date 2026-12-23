@@ -4,7 +4,6 @@
 import asyncio
 import json
 import unittest
-import warnings
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import miku.media.extra as extra
@@ -295,51 +294,46 @@ class TestArticleExtra(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out_err_text, "")
         self.assertEqual(out_err_bin, b"")
 
-    async def test_video_get_src_for_qn_pgc_fallback_strips_bili_ticket_and_no_redirects(self):
-        fake_vi = MagicMock()
-        fake_vi.credential = MagicMock()
-        fake_vi.credential.sessdata = "sess_123"
-        fake_vi.credential.get_cookies.return_value = {
-            "SESSDATA": "sess_123",
-            "bili_jct": "jct_123",
-            "bili_ticket": "should_never_be_cookie",
-            "bili_ticket_expires": "123456",
-        }
-        fake_vi.get_cid = AsyncMock(return_value=555)
-        fake_vi.get_aid.return_value = 170001
-        fake_vi.get_info = AsyncMock(return_value={"redirect_url": "https://www.bilibili.com/bangumi/play/ep42"})
+    async def test_article_to_html_and_pandoc_rewrite_all_image_schemes_and_strip_invalid(self):
+        raw_html = (
+            '<div id="read-article-holder">'
+            '<img src="http://i0.hdslb.com/bfs/article/a.jpg" width="600" height="400">'
+            '<img src="https://i0.hdslb.com/bfs/article/b.png">'
+            '<img src="//i0.hdslb.com/bfs/article/c.webp">'
+            '<img data-src="https://i0.hdslb.com/bfs/article/d.jpg" src="https://evil.example/raw.jpg">'
+            '<img data-src="javascript:alert(1)" src="https://i0.hdslb.com/bfs/article/leaked.jpg">'
+            '<img src="ftp://files.example.com/pic.png">'
+            "</div>"
+        )
+        rendered = extra.article_to_html(raw_html)
+        self.assertIn(sign_pic_target("i0.hdslb.com/bfs/article/a.jpg"), rendered)
+        self.assertIn(sign_pic_target("i0.hdslb.com/bfs/article/b.png"), rendered)
+        self.assertIn(sign_pic_target("i0.hdslb.com/bfs/article/c.webp"), rendered)
+        self.assertIn(sign_pic_target("i0.hdslb.com/bfs/article/d.jpg"), rendered)
+        self.assertNotIn("http://i0.hdslb.com", rendered)
+        self.assertNotIn("https://i0.hdslb.com", rendered)
+        self.assertNotIn("//i0.hdslb.com", rendered)
+        self.assertNotIn("evil.example", rendered)
+        self.assertNotIn("leaked.jpg", rendered)
+        self.assertNotIn("ftp://", rendered)
 
-        err_404 = RuntimeError("not found")
-        err_404.code = -404
+        captured_inputs = []
 
-        seen_kwargs = {}
+        async def fake_communicate(input=None):
+            captured_inputs.append(input.decode("utf-8"))
+            return b"# ok", b""
 
-        async def fake_get(url, **kwargs):
-            seen_kwargs.update(kwargs)
-            resp = MagicMock()
-            resp.json.return_value = {"code": 0, "result": {"durl": [{"url": "https://cdn.example/x.mp4"}]}}
-            return resp
+        proc = MagicMock()
+        proc.returncode = 0
+        proc.communicate = AsyncMock(side_effect=fake_communicate)
+        with patch.object(extra.asyncio, "create_subprocess_exec", AsyncMock(return_value=proc)):
+            out = await extra.article_to_any(raw_html, "markdown")
 
-        fake_client = MagicMock()
-        fake_client.get = AsyncMock(side_effect=fake_get)
-
-        mock_api = MagicMock()
-        mock_api.request = AsyncMock(side_effect=err_404)
-
-        with (
-            warnings.catch_warnings(),
-            patch("miku.services.credential.is_cred_active", return_value=True),
-            patch.object(extra, "Api", return_value=mock_api),
-            patch.object(extra.Network, "get_async_client", AsyncMock(return_value=fake_client)),
-        ):
-            warnings.simplefilter("ignore", DeprecationWarning)
-            res = await extra.video_get_src_for_qn(fake_vi, 0, quality=80)
-
-        self.assertIn("durl", res)
-        self.assertFalse(seen_kwargs.get("follow_redirects"))
-        cookie_hdr = (seen_kwargs.get("headers") or {}).get("Cookie", "")
-        self.assertIn("SESSDATA=sess_123", cookie_hdr)
-        self.assertNotIn("bili_ticket", cookie_hdr)
+        self.assertEqual(out, "# ok")
+        self.assertEqual(len(captured_inputs), 1)
+        self.assertNotIn("https://i0.hdslb.com", captured_inputs[0])
+        self.assertNotIn("http://i0.hdslb.com", captured_inputs[0])
+        self.assertIn("/proxy/pic/", captured_inputs[0])
 
 
 if __name__ == "__main__":

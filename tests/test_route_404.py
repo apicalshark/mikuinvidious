@@ -13,7 +13,7 @@ class TestRoute404(unittest.IsolatedAsyncioTestCase):
 
     async def test_nonexistent_root_routes_return_themed_404_without_shortlink_lookup(self):
         with patch("miku.app.resolve_b23_target", new_callable=AsyncMock) as mock_resolve:
-            for path in ("/history", "/abcdefg", "/settings", "/foo", "/admin.php", "/no/such/route"):
+            for path in ("/nonexistent-history", "/abcdefg", "/settings", "/foo", "/admin.php", "/no/such/route"):
                 resp = await self.client.get(path)
                 self.assertEqual(resp.status_code, 404, f"Expected 404 for {path}")
                 self.assertIn("text/html", resp.content_type)

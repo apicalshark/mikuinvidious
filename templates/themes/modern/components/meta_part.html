@@ -3,22 +3,24 @@
     <div class="bg-surface dark:bg-background rounded-2xl p-4 md:p-6 shadow-xs mb-6">
         {% set active_mode = vcomments.get('mode', 3) %}
         <div class="flex items-center justify-between gap-4 mb-4">
-            <h3 class="text-lg font-bold text-on-surface flex items-center gap-2">
+            <h2 class="text-lg font-bold text-on-surface flex items-center gap-2">
                 <i class="icon ion-ios-chatbubbles"></i>
                 {{ _("Comments") }} ({{ vcomments['page']['count'] }})
-            </h3>
+            </h2>
             <div class="flex items-center gap-2 text-xs font-medium"
                  id="comments-sort-bar"
                  data-vid="{{ comment_vid|default(vid) }}"
                  data-idx="{{ idx if idx is defined else 0 }}"
                  data-comment-type="{{ comment_type|default(1) }}">
                 <button type="button"
-                        class="comment-sort-btn transition-colors cursor-pointer {{ 'text-primary font-bold' if active_mode != 2 else 'text-on-surface-variant hover:text-primary' }}"
-                        data-sort="3">{{ _("Hot") }}</button>
-                <span class="text-outline-variant/60 select-none">|</span>
+                        class="comment-sort-btn inline-flex items-center justify-center min-h-6 min-w-6 px-1 py-1 transition-colors cursor-pointer {{ 'text-primary font-bold' if active_mode != 2 else 'text-on-surface-variant hover:text-primary' }}"
+                        data-sort="3"
+                        aria-pressed="{{ 'true' if active_mode != 2 else 'false' }}">{{ _("Hot") }}</button>
+                <span class="text-outline-variant/60 select-none" aria-hidden="true">|</span>
                 <button type="button"
-                        class="comment-sort-btn transition-colors cursor-pointer {{ 'text-primary font-bold' if active_mode == 2 else 'text-on-surface-variant hover:text-primary' }}"
-                        data-sort="2">{{ _("Newest") }}</button>
+                        class="comment-sort-btn inline-flex items-center justify-center min-h-6 min-w-6 px-1 py-1 transition-colors cursor-pointer {{ 'text-primary font-bold' if active_mode == 2 else 'text-on-surface-variant hover:text-primary' }}"
+                        data-sort="2"
+                        aria-pressed="{{ 'true' if active_mode == 2 else 'false' }}">{{ _("Newest") }}</button>
             </div>
         </div>
         <div class="space-y-6" id="comments-list">

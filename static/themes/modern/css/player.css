@@ -20,13 +20,25 @@ video#player {
   accent-color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
+#miku-player[data-brightness-active="true"] video#player {
+  filter: brightness(var(--player-brightness));
+}
+
+video#player::cue {
+  font-size: var(--miku-cue-font-size, 100%);
+  background-color: var(--miku-cue-bg, rgb(0 0 0 / 0.75));
+  color: #fff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.85);
+}
+
 video#player::-webkit-media-text-track-container {
   transition: transform 200ms ease-out;
+  transform: translateY(var(--miku-cue-offset, 0rem));
 }
 
 #miku-player:has([data-skin-bottom][data-visible])
   video#player::-webkit-media-text-track-container {
-  transform: translateY(-4.5rem);
+  transform: translateY(calc(-4.25rem + var(--miku-cue-offset, 0rem)));
 }
 
 audio#player {
@@ -42,9 +54,362 @@ audio#player {
   color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
+.miku-audio-card {
+  background: linear-gradient(
+    135deg,
+    color-mix(
+        in srgb,
+        var(--md-sys-color-primary-container, #ffd8e4) 72%,
+        var(--md-sys-color-surface-container-lowest, #ffffff)
+      )
+      0%,
+    var(--md-sys-color-surface-container-low, #fdf8fa) 52%,
+    color-mix(
+        in srgb,
+        var(--md-sys-color-tertiary-container, #e8ddff) 60%,
+        var(--md-sys-color-surface-container, #f7f1f4)
+      )
+      100%
+  );
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--md-sys-color-primary, #a85383) 18%,
+      var(--md-sys-color-outline-variant, #e5dce0)
+    );
+  box-shadow:
+    0 12px 32px -14px
+      color-mix(in srgb, var(--md-sys-color-primary, #a85383) 20%, rgb(0 0 0 / 0.14)),
+    inset 0 1px 0 rgb(255 255 255 / 0.72);
+}
+
+.dark .miku-audio-card {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 18%, #050507) 0%,
+    #040406 50%,
+    color-mix(in srgb, var(--md-sys-color-tertiary, #8ab4f8) 15%, #000000) 100%
+  );
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow:
+    0 16px 40px -16px rgb(0 0 0 / 0.92),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+.miku-audio-bg-art {
+  opacity: 0.14;
+}
+
+.dark .miku-audio-bg-art {
+  opacity: 0.22;
+}
+
+.miku-audio-scrim {
+  background:
+    radial-gradient(
+      circle at 12% 16%,
+      color-mix(in srgb, var(--md-sys-color-primary, #a85383) 14%, transparent) 0%,
+      transparent 55%
+    ),
+    radial-gradient(
+      circle at 88% 88%,
+      color-mix(in srgb, var(--md-sys-color-tertiary, #7c5295) 12%, transparent) 0%,
+      transparent 55%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--md-sys-color-surface, #ffffff) 48%, transparent) 0%,
+      color-mix(in srgb, var(--md-sys-color-surface-container-low, #fdf8fa) 76%, transparent) 100%
+    );
+}
+
+.dark .miku-audio-scrim {
+  background:
+    radial-gradient(
+      circle at 12% 16%,
+      color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 18%, transparent) 0%,
+      transparent 52%
+    ),
+    radial-gradient(
+      circle at 88% 88%,
+      color-mix(in srgb, var(--md-sys-color-tertiary, #8ab4f8) 14%, transparent) 0%,
+      transparent 52%
+    ),
+    linear-gradient(180deg, rgb(0 0 0 / 0.42) 0%, rgb(0 0 0 / 0.78) 65%, rgb(0 0 0 / 0.92) 100%);
+}
+
+.miku-audio-card #miku-player {
+  background: transparent;
+}
+
+.miku-audio-card video#player {
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.miku-audio-part-badge {
+  background: color-mix(in srgb, var(--md-sys-color-primary-container, #ffd8e4) 78%, transparent);
+  color: var(--md-sys-color-on-primary-container, #3b0724);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary, #a85383) 22%, transparent);
+}
+
+.dark .miku-audio-part-badge {
+  background: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 16%,
+    rgb(255 255 255 / 0.06)
+  );
+  color: rgb(255 255 255 / 0.92);
+  border-color: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 28%,
+    rgb(255 255 255 / 0.12)
+  );
+}
+
+.miku-audio-play-btn {
+  background: linear-gradient(
+    135deg,
+    var(--md-sys-color-primary, #a85383) 0%,
+    color-mix(
+        in srgb,
+        var(--md-sys-color-primary, #a85383) 80%,
+        var(--md-sys-color-tertiary, #7c5295)
+      )
+      100%
+  );
+  color: var(--md-sys-color-on-primary, #ffffff);
+  box-shadow: 0 4px 14px -2px
+    color-mix(in srgb, var(--md-sys-color-primary, #a85383) 42%, transparent);
+}
+
+.dark .miku-audio-play-btn {
+  background: linear-gradient(
+    135deg,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 0%,
+    color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 82%, #ffffff) 100%
+  );
+  color: var(--player-on-primary, #000000);
+  box-shadow: 0 4px 16px -2px
+    color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 38%, transparent);
+}
+
+.miku-audio-play-btn:hover {
+  filter: brightness(1.06);
+}
+
+.miku-audio-ctrl-btn:hover {
+  background-color: color-mix(in srgb, var(--md-sys-color-primary, #a85383) 12%, transparent);
+}
+
+.dark .miku-audio-ctrl-btn:hover {
+  background-color: rgb(255 255 255 / 0.12);
+}
+
+.miku-audio-volume-pill {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 8%, transparent);
+}
+
+.miku-audio-volume-pill:hover {
+  background: color-mix(in srgb, var(--md-sys-color-primary, #a85383) 10%, transparent);
+}
+
+.dark .miku-audio-volume-pill {
+  background: rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.1);
+}
+
+.dark .miku-audio-volume-pill:hover {
+  background: rgb(255 255 255 / 0.11);
+}
+
+.miku-audio-track {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 14%, transparent);
+}
+
+.dark .miku-audio-track {
+  background: rgb(255 255 255 / 0.18);
+}
+
+.miku-audio-buffer {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 24%, transparent);
+}
+
+.dark .miku-audio-buffer {
+  background: rgb(255 255 255 / 0.34);
+}
+
+.miku-audio-fill {
+  background: linear-gradient(
+    90deg,
+    var(--md-sys-color-primary, #a85383) 0%,
+    color-mix(
+        in srgb,
+        var(--md-sys-color-primary, #a85383) 76%,
+        var(--md-sys-color-tertiary, #7c5295)
+      )
+      100%
+  );
+}
+
+.dark .miku-audio-fill {
+  background: linear-gradient(
+    90deg,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 0%,
+    color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 78%, #ffffff) 100%
+  );
+}
+
+.miku-audio-thumb {
+  background: var(--md-sys-color-primary, #a85383);
+  box-shadow:
+    0 0 0 2px var(--md-sys-color-surface, #ffffff),
+    0 2px 6px rgb(0 0 0 / 0.2);
+}
+
+.dark .miku-audio-thumb {
+  background: var(--player-primary, var(--theme-primary, #ff97b5));
+  box-shadow:
+    0 0 0 2px #000000,
+    0 2px 6px rgb(0 0 0 / 0.55);
+}
+
+.miku-audio-vol-track {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 20%, transparent);
+}
+
+.dark .miku-audio-vol-track {
+  background: rgb(255 255 255 / 0.25);
+}
+
+.miku-audio-vol-fill,
+.miku-audio-vol-thumb {
+  background: var(--md-sys-color-primary, #a85383);
+}
+
+.dark .miku-audio-vol-fill,
+.dark .miku-audio-vol-thumb {
+  background: #ffffff;
+}
+
+.miku-audio-card .miku-bar-btn[aria-pressed="true"],
+.miku-audio-card .miku-bar-btn[aria-expanded="true"] {
+  color: var(--md-sys-color-primary, #a85383);
+}
+
+.dark .miku-audio-card .miku-bar-btn[aria-pressed="true"],
+.dark .miku-audio-card .miku-bar-btn[aria-expanded="true"] {
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
+}
+
+.miku-audio-card [data-repeat-btn][aria-pressed="true"] {
+  background-color: color-mix(in srgb, var(--md-sys-color-primary, #a85383) 16%, transparent);
+}
+
+.dark .miku-audio-card [data-repeat-btn][aria-pressed="true"] {
+  background-color: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 22%,
+    transparent
+  );
+}
+
+[data-loop-btn][aria-pressed="true"]::before,
+[data-drawer-toggle][aria-pressed="true"]::before {
+  background: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 18%,
+    transparent
+  );
+}
+
+.miku-chapter-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.85);
+}
+
+[data-scrubber-tooltip][data-rich="1"] {
+  padding: 0.375rem;
+  border-radius: 0.75rem;
+  background: rgb(24 24 28 / 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+[data-scrubber][data-pointing] [data-scrubber-tooltip][data-rich="1"],
+[data-scrubber][data-dragging] [data-scrubber-tooltip][data-rich="1"] {
+  backdrop-filter: blur(12px);
+}
+
+[data-scrubber-preview] {
+  width: 160px;
+  height: 90px;
+}
+
+[data-player-drawer] [data-in-drawer] {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+[data-player-drawer] [data-playlist-content] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0.75rem;
+}
+
+[data-player-drawer] [data-playlist-panel]:not(.hidden) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+}
+
+[data-player-drawer] [data-playlist-panel] > .overflow-y-auto {
+  flex: 1 1 0%;
+  max-height: none;
+}
+
+[data-player-drawer] .text-on-surface {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+[data-player-drawer] .text-on-surface-variant {
+  color: rgba(255, 255, 255, 0.68);
+}
+
+[data-player-drawer] #live-chat-container {
+  background: transparent;
+  padding: 0.5rem 0.75rem;
+}
 [data-player-hud-pill][data-hud-active] {
   display: inline-flex;
   animation: miku-hud-pop 650ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+[data-player-hud-pill][data-hud-persistent] {
+  display: inline-flex;
+  opacity: 1;
+  transform: scale(1);
+}
+
+[data-player-gesture-layer] {
+  touch-action: pan-y;
+}
+
+#miku-player:fullscreen [data-player-gesture-layer],
+#miku-player[data-css-fullscreen="true"] [data-player-gesture-layer] {
+  touch-action: none;
+}
+
+#miku-player[data-screen-locked="true"] [data-skin-bottom] {
+  display: none !important;
 }
 
 @keyframes miku-hud-pop {
@@ -76,11 +441,32 @@ audio#player {
 }
 
 @media (min-width: 1024px) {
-  #video-layout[data-theater="true"] > div:first-child {
-    grid-column: 1 / -1;
+  #video-layout {
+    grid-template-rows: auto 1fr;
   }
-  #video-layout[data-theater="true"] > div:last-child {
+  #video-layout > #video-stage {
+    grid-column: 1 / 4;
+    grid-row: 1;
+  }
+  #video-layout > #video-details-col {
+    grid-column: 1 / 4;
+    grid-row: 2;
+  }
+  #video-layout > #video-sidebar-col {
+    grid-column: 4 / 5;
+    grid-row: 1 / span 2;
+  }
+  #video-layout[data-theater="true"] > #video-stage {
     grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  #video-layout[data-theater="true"] > #video-details-col {
+    grid-column: 1 / 4;
+    grid-row: 2;
+  }
+  #video-layout[data-theater="true"] > #video-sidebar-col {
+    grid-column: 4 / 5;
+    grid-row: 2;
   }
   #video-layout[data-theater="true"] #player-wrapper {
     max-height: 85vh;
@@ -119,9 +505,136 @@ audio#player {
   }
 }
 
-#quality-menu {
+#quality-menu,
+#captions-menu {
   background: rgb(24 24 24 / 0.94);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
+  overflow-x: hidden;
+}
+
+[data-shortcuts-panel] {
+  background: rgb(24 24 24 / 0.94);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
+}
+
+.dark #quality-menu,
+.dark #captions-menu,
+.dark [data-shortcuts-panel] {
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.9);
+}
+
+[data-shortcuts-modal] kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1rem;
+  white-space: nowrap;
+}
+
+.miku-bar-btn[aria-expanded="true"] {
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
+}
+
+.miku-dm-switch[aria-checked="true"] {
+  background: var(--player-primary, var(--theme-primary, #ff97b5));
+}
+
+.miku-dm-switch[aria-checked="true"] .miku-dm-switch-knob {
+  transform: translateX(1.375rem);
+  background: var(--player-on-primary, #000);
+}
+
+.danmaku-range {
+  accent-color: var(--player-primary, var(--theme-primary, #ff97b5));
+}
+
+.miku-dm-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+}
+
+.miku-dm-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--player-primary, var(--theme-primary, #ff97b5));
+  border: 2px solid rgb(16 16 18);
+  transition: transform 0.15s ease;
+}
+
+.miku-dm-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--player-primary, var(--theme-primary, #ff97b5));
+  border: 2px solid rgb(16 16 18);
+  transition: transform 0.15s ease;
+}
+
+.dark .miku-dm-slider::-webkit-slider-thumb {
+  border-color: #000;
+}
+
+.dark .miku-dm-slider::-moz-range-thumb {
+  border-color: #000;
+}
+
+.miku-dm-slider:hover::-webkit-slider-thumb,
+.miku-dm-slider:hover::-moz-range-thumb {
+  transform: scale(1.12);
+}
+
+.danmaku-seg-btn[aria-pressed="true"],
+.miku-dm-seg[aria-pressed="true"] {
+  background-color: var(--player-primary, var(--theme-primary, #ff97b5));
+  color: var(--player-on-primary, #000);
+  font-weight: 600;
+}
+
+.danmaku-chip-btn {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.75);
+  border-color: transparent;
+}
+
+.danmaku-chip-btn:hover {
+  color: #fff;
+}
+
+.danmaku-chip-btn[aria-pressed="true"],
+.miku-dm-pill[aria-pressed="true"] {
+  background-color: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)),
+    transparent 80%
+  );
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
+  border-color: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)),
+    transparent 55%
+  );
+}
+
+.danmaku-pref-link {
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -132,7 +645,13 @@ audio#player {
   border-radius: 10px;
 }
 
-#quality-list button {
+#quality-list [data-menu-view="main"] button,
+#quality-list [data-menu-view="video"] button,
+#quality-list [data-menu-view="video-codec"] button,
+#quality-list [data-menu-view="audio"] button,
+#quality-list [data-menu-view="speed"] button,
+#quality-list [data-menu-view="danmaku-settings"] > button[data-menu-back],
+#captions-list button {
   background: transparent;
   width: 100%;
   text-align: left;
@@ -143,62 +662,51 @@ audio#player {
   cursor: pointer;
 }
 
-#quality-list button:hover {
+#quality-list [data-menu-view="main"] button:hover,
+#quality-list [data-menu-view="video"] button:hover,
+#quality-list [data-menu-view="video-codec"] button:hover,
+#quality-list [data-menu-view="audio"] button:hover,
+#quality-list [data-menu-view="speed"] button:hover,
+#quality-list [data-menu-view="danmaku-settings"] > button[data-menu-back]:hover,
+#captions-list button:hover {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
 }
 
-#quality-list button.active {
+#quality-list button.active,
+#captions-list button.active {
   background: var(--player-primary, var(--theme-primary, #ff97b5)) !important;
   color: var(--player-on-primary, #000) !important;
   font-weight: 600;
 }
 
-.miku-m3-spinner {
-  width: var(--miku-spinner-size, 48px);
-  height: var(--miku-spinner-size, 48px);
-  vertical-align: -0.125em;
-  animation: miku-m3-rotate 1.4s linear infinite;
+#captions-list [data-caption-style-group] button {
+  text-align: center;
+  padding: 0.35rem 0.5rem;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
-.miku-m3-spinner-24 {
-  --miku-spinner-size: 24px;
+
+#captions-list [data-caption-style-group] button:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
 }
-.miku-m3-spinner-32 {
-  --miku-spinner-size: 32px;
+
+#captions-list [data-caption-style-group] button.active {
+  box-shadow: none;
 }
-.miku-m3-spinner circle {
-  fill: none;
-  stroke: var(--player-primary, var(--theme-primary, #ff97b5));
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-dasharray: 80px, 200px;
-  stroke-dashoffset: 0;
-  animation: miku-m3-dash 1.4s ease-in-out infinite;
+
+#captions-list [data-caption-reset] {
+  text-align: center;
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
+  font-weight: 500;
 }
-@keyframes miku-m3-rotate {
-  100% {
-    transform: rotate(360deg);
-  }
-}
-@keyframes miku-m3-dash {
-  0% {
-    stroke-dasharray: 1px, 200px;
-    stroke-dashoffset: 0;
-  }
-  50% {
-    stroke-dasharray: 100px, 200px;
-    stroke-dashoffset: -15px;
-  }
-  100% {
-    stroke-dasharray: 100px, 200px;
-    stroke-dashoffset: -125px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .miku-m3-spinner,
-  .miku-m3-spinner circle {
-    animation: none;
-  }
+
+#captions-list [data-caption-reset]:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
 .sub-comment-toggle .sub-toggle-chevron {
@@ -209,35 +717,61 @@ audio#player {
   transform: rotate(180deg);
 }
 
-#miku-player:fullscreen {
+#miku-player:fullscreen,
+#miku-player[data-css-fullscreen="true"] {
   width: 100%;
   height: 100%;
   border-radius: 0;
 }
 
-#miku-player:fullscreen #danmaku-container {
+#miku-player[data-css-fullscreen="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100vw;
+  height: 100dvh;
+}
+
+html[data-miku-css-fullscreen="true"] {
+  overflow: hidden;
+}
+
+#miku-player:fullscreen #danmaku-container,
+#miku-player[data-css-fullscreen="true"] #danmaku-container {
   z-index: 10;
 }
 
 /* MD3-style transitions for the nested quality menu views.
    Forward drill-in slides from the right, Back slides from the left
    (MD3 emphasize easing). Honours reduced-motion. */
-#quality-list [data-menu-view][hidden] {
+#quality-list [data-menu-view][hidden],
+#captions-list [data-menu-view][hidden] {
   /* Beats Tailwind .flex (author origin wins over the UA [hidden] rule). */
   display: none;
 }
-#quality-list [data-menu-view] {
+#quality-list [data-menu-view],
+#captions-list [data-menu-view] {
+  flex-shrink: 0;
   /* The shell glides through widths narrower than the content mid-flight;
-     never rewrap rows during the transition — clip instead. */
-  overflow: hidden;
+     never rewrap rows during the transition — clip horizontally only so
+     vertical scrolling inside #quality-list / #captions-list still works. */
+  overflow-x: hidden;
+  overflow-y: visible;
 }
-#quality-list [data-menu-view] button {
+[data-mobile-sheet-panel] > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+#quality-list [data-menu-view] button,
+#captions-list [data-menu-view] button {
   white-space: nowrap;
 }
-#quality-list [data-menu-view]:not([hidden]) {
+#quality-list [data-menu-view]:not([hidden]),
+#captions-list [data-menu-view]:not([hidden]) {
   animation: miku-menu-in 160ms cubic-bezier(0.2, 0, 0, 1);
 }
-#quality-list [data-menu-view][data-menu-dir="back"]:not([hidden]) {
+#quality-list [data-menu-view][data-menu-dir="back"]:not([hidden]),
+#captions-list [data-menu-view][data-menu-dir="back"]:not([hidden]) {
   animation-name: miku-menu-in-back;
 }
 @keyframes miku-menu-in {
@@ -261,7 +795,8 @@ audio#player {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #quality-list [data-menu-view]:not([hidden]) {
+  #quality-list [data-menu-view]:not([hidden]),
+  #captions-list [data-menu-view]:not([hidden]) {
     animation: none;
   }
 }

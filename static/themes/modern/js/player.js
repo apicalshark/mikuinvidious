@@ -2,6 +2,46 @@
 
 "use strict";
 
+const DANMAKU_STORAGE_KEY = "miku_player_danmaku";
+const QUALITY_STORAGE_KEY = "miku_player_quality";
+const AUTOPLAY_STORAGE_KEY = "miku_player_autoplay";
+
+function playerStorageGet(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function playerStorageSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* ignore */
+  }
+}
+
+function getSavedQualityQn() {
+  const raw = playerStorageGet(QUALITY_STORAGE_KEY);
+  if (raw == null || raw === "") return null;
+  const qn = parseInt(raw, 10);
+  return Number.isFinite(qn) && qn > 0 ? qn : null;
+}
+
+function selectSavedSource(sources, savedQn) {
+  if (!Array.isArray(sources) || !sources.length || savedQn == null) return null;
+  let best = null;
+  for (const src of sources) {
+    const qn = parseInt(src?.quality, 10);
+    if (!Number.isFinite(qn) || qn > savedQn) continue;
+    if (!best || qn > parseInt(best.quality, 10)) {
+      best = src;
+    }
+  }
+  return best;
+}
+
 class LiveStreamManager {
   constructor(videoElement, streamUrl, qualityList, qualityLabel) {
     this.video = videoElement;
@@ -268,6 +308,8 @@ class LiveStreamManager {
     if (!overlay) {
       overlay = document.createElement("div");
       overlay.id = "stream-ended-overlay";
+      overlay.setAttribute("role", "status");
+      overlay.setAttribute("aria-live", "off");
       overlay.className = "absolute inset-0 flex items-center justify-center bg-black/80 z-10";
       // Texts assigned via textContent below through I18n.t() so translated
       // strings with quotes cannot break this markup.
@@ -288,6 +330,9 @@ class LiveStreamManager {
       }
     }
     overlay.style.display = "flex";
+    if (window.helpers && typeof window.helpers.announce === "function") {
+      window.helpers.announce(I18n.t("Live stream has ended"), "polite");
+    }
   }
 
   destroy() {
@@ -448,9 +493,12 @@ class VodStreamManager {
 }
 
 class DashPlayerManager {
-  constructor(videoElement, mpdUrl) {
+  constructor(videoElement, mpdUrl, initialStartTime = null) {
     this.video = videoElement;
     this.mpdUrl = mpdUrl;
+    this._initialStartTime =
+      Number.isFinite(initialStartTime) && initialStartTime > 0 ? initialStartTime : null;
+    this._initialSeekApplied = false;
     this.player = null;
     this.isReconnecting = false;
     this.reconnectTimer = null;
@@ -472,6 +520,7 @@ class DashPlayerManager {
     this._onVideoPlaying = null;
     this._onVideoSeeking = null;
     this._onVideoTimeUpdate = null;
+    this._onVideoEnded = null;
   }
 
   init() {
@@ -495,7 +544,7 @@ class DashPlayerManager {
         if (!Array.isArray(tracks) || tracks.length <= 1 || tracks[0]?.type !== "video") {
           return tracks;
         }
-        const order = this._codecPriorityOrder(this._preferredCodec());
+        const order = window.helpers.codecPriorityOrder(window.helpers.getPreferredCodec());
         for (const wanted of order) {
           const match = tracks.find((t) => this._trackCodecLabel(t) === wanted);
           if (match) return [match];
@@ -617,9 +666,12 @@ class DashPlayerManager {
       this._buildCodecMenu();
       this._buildVideoMenu();
       this._buildAudioMenu();
+      if (!this._applySavedQuality()) {
+        this._applyLockVideo();
+      }
       this._applyTierAudio();
-      this._applyLockVideo();
       this._syncQualityUI();
+      this._applyInitialSeek();
     });
 
     // Keep the quality menu truthful: highlight whatever is actually
@@ -654,6 +706,14 @@ class DashPlayerManager {
       if (!this._seekPlaybackStarted) {
         return;
       }
+      if (
+        Number.isFinite(this.video.duration) &&
+        this.video.duration > 0 &&
+        this.video.duration - this.video.currentTime <= 1.5
+      ) {
+        this._restoreSeekCaps();
+        return;
+      }
       this._pendingSeekTime = this.video.currentTime;
       const keepLocked = this._lockVideo() || this._manualVideoLock;
       this.player.updateSettings({
@@ -680,24 +740,15 @@ class DashPlayerManager {
       ) {
         return;
       }
-      this._pendingSeekTime = null;
-      this.player.updateSettings({
-        streaming: {
-          buffer: {
-            fastSwitchEnabled: true,
-            bufferToKeep: 3600,
-            bufferPruningInterval: 60,
-            bufferTimeDefault: 18,
-            bufferTimeAtTopQuality: 30,
-            bufferTimeAtTopQualityLongForm: 60,
-          },
-          abr: { maxBitrate: { video: -1 } },
-        },
-      });
+      this._restoreSeekCaps();
+    };
+    this._onVideoEnded = () => {
+      this._restoreSeekCaps();
     };
     this.video.addEventListener("playing", this._onVideoPlaying);
     this.video.addEventListener("seeking", this._onVideoSeeking);
     this.video.addEventListener("timeupdate", this._onVideoTimeUpdate);
+    this.video.addEventListener("ended", this._onVideoEnded);
 
     this.video.play().catch((error) => {
       if (error.name === "NotAllowedError") {
@@ -706,12 +757,69 @@ class DashPlayerManager {
     });
   }
 
+  _restoreSeekCaps() {
+    if (this._pendingSeekTime === null || !this.player) {
+      return;
+    }
+    this._pendingSeekTime = null;
+    this.player.updateSettings({
+      streaming: {
+        buffer: {
+          fastSwitchEnabled: true,
+          bufferToKeep: 3600,
+          bufferPruningInterval: 60,
+          bufferTimeDefault: 18,
+          bufferTimeAtTopQuality: 30,
+          bufferTimeAtTopQualityLongForm: 60,
+        },
+        abr: { maxBitrate: { video: -1 } },
+      },
+    });
+  }
+
+  _applyInitialSeek() {
+    if (this._initialSeekApplied || !this._initialStartTime || !this.video) return;
+    this._initialSeekApplied = true;
+    const rawDur = Number(this.video.duration);
+    const playerDur =
+      this.player && typeof this.player.duration === "function"
+        ? Number(this.player.duration())
+        : NaN;
+    const dur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : playerDur;
+    const target =
+      typeof clampSeekTime === "function"
+        ? clampSeekTime(this._initialStartTime, dur)
+        : this._initialStartTime;
+    if (target == null) return;
+    try {
+      if (this.player && typeof this.player.seek === "function") {
+        this.player.seek(target);
+      } else {
+        this.video.currentTime = target;
+      }
+    } catch (e) {
+      console.warn("[DashManager] Could not apply initial seek:", e);
+    }
+  }
+
   _freshReconnectAllowed() {
     // Cap fresh-manifest recovery (official player maxResumeTimes equivalent):
     // at most one fresh playurl fetch per 10 minutes. Past that, failures are
     // not expiry-shaped — keep ABR-only behavior instead of hammering the
     // playurl endpoint (risk-control exposure).
     return !this._lastFreshMpdAt || Date.now() - this._lastFreshMpdAt > 10 * 60 * 1000;
+  }
+
+  _buildResignUrl() {
+    if (!window.current_vid || window.idx == null || window.idx === "") {
+      return window.location.href;
+    }
+    const vid = encodeURIComponent(window.current_vid);
+    const idx = encodeURIComponent(window.idx);
+    const ep = encodeURIComponent(window.ep_id || "");
+    const audioParam = window.is_audio ? "&audio_only=1" : "";
+    const atoParam = window.ato ? "&ato=1" : "";
+    return `/api/component/player/${vid}/${idx}?ep_id=${ep}${audioParam}${atoParam}`;
   }
 
   _resignMpdUrlAndReconnect(wantFresh = false) {
@@ -732,7 +840,7 @@ class DashPlayerManager {
       }
       this.reconnect();
     };
-    fetch(window.location.href, { credentials: "same-origin" })
+    fetch(this._buildResignUrl(), { credentials: "same-origin" })
       .then((res) => (res.ok ? res.text() : ""))
       .then((html) => {
         if (this.destroyed) return;
@@ -748,6 +856,9 @@ class DashPlayerManager {
           return;
         }
         window.dash_url = freshUrl;
+        if (this.video && typeof this.video.setAttribute === "function") {
+          this.video.setAttribute("data-dash-url", freshUrl);
+        }
         let targetUrl = freshUrl;
         if (wantFresh) {
           try {
@@ -772,6 +883,8 @@ class DashPlayerManager {
     if (!container || container.querySelector("[data-dash-retry-overlay]")) return;
     const overlay = document.createElement("div");
     overlay.dataset.dashRetryOverlay = "1";
+    overlay.setAttribute("role", "alert");
+    overlay.setAttribute("aria-live", "off");
     overlay.className =
       "absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center";
     const msg = document.createElement("p");
@@ -788,6 +901,9 @@ class DashPlayerManager {
     });
     overlay.append(msg, btn);
     container.appendChild(overlay);
+    if (window.helpers && typeof window.helpers.announce === "function") {
+      window.helpers.announce(msg.textContent, "assertive");
+    }
   }
 
   _clearReconnectListeners() {
@@ -900,6 +1016,72 @@ class DashPlayerManager {
       if (best == null || Number(r.bandwidth) > Number(best.bandwidth)) best = r;
     }
     return best;
+  }
+
+  _storageGet(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  _storageSet(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  _savedVideoQn() {
+    const raw = this._storageGet("miku_player_quality");
+    if (raw == null || raw === "") return null;
+    const qn = parseInt(raw, 10);
+    return Number.isFinite(qn) && qn > 0 ? qn : null;
+  }
+
+  _applySavedQuality() {
+    if (!this.player || window.is_audio) return false;
+    const savedQn = this._savedVideoQn();
+    if (savedQn == null) return false;
+    try {
+      const vreps = this.player.getRepresentationsByType("video") || [];
+      if (!vreps.length) return false;
+      let target = null;
+      for (const r of vreps) {
+        const qn = this._repQn(r);
+        if (qn == null || qn > savedQn) continue;
+        if (target == null) {
+          target = r;
+          continue;
+        }
+        const qDiff = qn - Number(this._repQn(target) || 0);
+        if (qDiff !== 0) {
+          if (qDiff > 0) target = r;
+          continue;
+        }
+        const hDiff = Number(r.height || 0) - Number(target.height || 0);
+        if (hDiff !== 0) {
+          if (hDiff > 0) target = r;
+          continue;
+        }
+        if (Number(r.bandwidth || 0) > Number(target.bandwidth || 0)) target = r;
+      }
+      if (!target) return false;
+      this._manualVideoLock = true;
+      this.player.updateSettings({
+        streaming: { abr: { autoSwitchBitrate: { video: false } } },
+      });
+      const cur = this.player.getCurrentRepresentationForType("video");
+      if (!cur || String(cur.id) !== String(target.id)) {
+        this.player.setRepresentationForTypeById("video", target.id, true);
+      }
+      return true;
+    } catch (e) {
+      console.warn("[DashManager] Could not apply saved video quality:", e);
+      return false;
+    }
   }
 
   _lockVideo() {
@@ -1048,27 +1230,6 @@ class DashPlayerManager {
     }
   }
 
-  _preferredCodec() {
-    const m = (document.cookie || "").match(/(?:^|;\s*)preferred_codec=([^;]+)/);
-    const cv = m ? String(m[1]).toLowerCase() : "";
-    if (cv === "av1" || cv === "hevc" || cv === "avc" || cv === "auto") return cv;
-    try {
-      if (typeof helpers !== "undefined" && helpers.storage) {
-        const v = String(helpers.storage.get("preferred_codec") || "").toLowerCase();
-        if (v === "av1" || v === "hevc" || v === "avc" || v === "auto") return v;
-      }
-    } catch (e) {
-      void e;
-    }
-    return "auto";
-  }
-
-  _codecPriorityOrder(pref) {
-    if (pref === "hevc") return ["HEVC", "AVC", "AV1"];
-    if (pref === "avc") return ["AVC", "HEVC", "AV1"];
-    return ["AV1", "HEVC", "AVC"];
-  }
-
   _trackKey(track, fallbackIdx) {
     return String(track?.id ?? track?.index ?? fallbackIdx);
   }
@@ -1130,11 +1291,12 @@ class DashPlayerManager {
       const cur = this.player.getCurrentTrackFor("video");
       if (cur && this._trackKey(cur, Math.max(tracks.indexOf(cur), 0)) === String(trackKey)) return;
       const qn = this._repQn(this.player.getCurrentRepresentationForType("video"));
+      this._restoreSeekCaps();
       this.player.setCurrentTrack(target);
       this._buildVideoMenu();
       this._syncCodecMenu();
       if (qn != null && (this._manualVideoLock || this._lockVideo())) {
-        this.setQuality({ quality: qn });
+        this.setQuality({ quality: qn, persist: false });
       }
       this._syncQualityUI();
     } catch (e) {
@@ -1150,17 +1312,6 @@ class DashPlayerManager {
     if (codecs.includes("hev") || codecs.includes("hvc") || id.endsWith("_12")) return "HEVC";
     if (codecs.includes("avc") || id.endsWith("_7")) return "AVC";
     return "";
-  }
-
-  _cleanQualityLabel(text) {
-    if (!text) return "";
-    return String(text)
-      .replace(
-        /\s*(?:超高清|超清|高清|清晰|流畅|流暢|标清|標清|极速|極速|高码率|高碼率|高帧率|高幀率)/g,
-        ""
-      )
-      .replace(/(\d+)P\b/g, "$1p")
-      .trim();
   }
 
   _parseFrameRate(raw) {
@@ -1182,13 +1333,9 @@ class DashPlayerManager {
     const qnStr = qn != null ? String(qn) : "";
     const src = (window.supported_src || []).find((s) => String(s.quality) === qnStr);
     let base =
-      rep.height >= 4320
-        ? "8K"
-        : rep.height >= 2160
-          ? "4K"
-          : rep.height > 0
-            ? `${rep.height}p`
-            : this._cleanQualityLabel(src?.new_description) || qnStr;
+      window.helpers.formatResolutionTier(rep.height) ||
+      window.helpers.cleanQualityLabel(src?.new_description) ||
+      qnStr;
     const fps = this._parseFrameRate(rep.frameRate);
     if (fps > 30) base += ` ${Math.round(fps)}fps`;
     const codec = this._videoCodecLabel(rep);
@@ -1242,6 +1389,13 @@ class DashPlayerManager {
         return;
       }
       this._manualVideoLock = true;
+      this._restoreSeekCaps();
+      if (source?.persist !== false) {
+        const chosenQn = this._repQn(target) ?? parseInt(source?.quality, 10);
+        if (Number.isFinite(chosenQn) && chosenQn > 0) {
+          this._storageSet("miku_player_quality", String(chosenQn));
+        }
+      }
       this.player.updateSettings({
         streaming: { abr: { autoSwitchBitrate: { video: false } } },
       });
@@ -1333,10 +1487,12 @@ class DashPlayerManager {
       if (this._onVideoSeeking) this.video.removeEventListener("seeking", this._onVideoSeeking);
       if (this._onVideoTimeUpdate)
         this.video.removeEventListener("timeupdate", this._onVideoTimeUpdate);
+      if (this._onVideoEnded) this.video.removeEventListener("ended", this._onVideoEnded);
     }
     this._onVideoPlaying = null;
     this._onVideoSeeking = null;
     this._onVideoTimeUpdate = null;
+    this._onVideoEnded = null;
     this._seekPlaybackStarted = false;
     this._pendingSeekTime = null;
     if (this.player) {
@@ -1382,33 +1538,135 @@ function abortVideoLoad(video) {
   });
 }
 
+function showNativeRetryOverlay(video) {
+  const container = video ? video.closest("#miku-player") : null;
+  if (!container || container.querySelector("[data-native-retry-overlay]")) return;
+  const overlay = document.createElement("div");
+  overlay.dataset.nativeRetryOverlay = "1";
+  overlay.className =
+    "absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black px-6 text-center";
+
+  const iconWrap = document.createElement("div");
+  iconWrap.className =
+    "w-12 h-12 rounded-full bg-red-900/30 text-red-400 flex items-center justify-center";
+  const warnIcon = document.createElement("i");
+  warnIcon.className = "icon ion-ios-warning text-2xl";
+  warnIcon.setAttribute("aria-hidden", "true");
+  iconWrap.appendChild(warnIcon);
+
+  const msg = document.createElement("p");
+  msg.className = "text-sm font-medium text-white/90";
+  msg.textContent = typeof I18n !== "undefined" ? I18n.t("Load failed") : "Load failed";
+
+  const actions = document.createElement("div");
+  actions.className = "flex flex-wrap items-center justify-center gap-3";
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "md3-button md3-button-filled";
+  const retryIcon = document.createElement("i");
+  retryIcon.className = "icon ion-md-refresh";
+  retryIcon.setAttribute("aria-hidden", "true");
+  const retryLabel = document.createElement("span");
+  retryLabel.textContent = typeof I18n !== "undefined" ? I18n.t("Retry") : "Retry";
+  btn.append(retryIcon, retryLabel);
+  btn.addEventListener("click", () => {
+    overlay.remove();
+    window.isNativeRecovering = false;
+    window.lastNativeRecoveryTime = 0;
+    triggerNativeRecovery(video);
+  });
+  actions.appendChild(btn);
+
+  if (window.current_vid && !window.is_live) {
+    const originLink = document.createElement("a");
+    const originPath = window.is_progressive_audio ? "audio" : "video";
+    originLink.href = `https://www.bilibili.com/${originPath}/${encodeURIComponent(window.current_vid)}`;
+    originLink.target = "_blank";
+    originLink.rel = "noopener noreferrer";
+    originLink.className = "md3-button md3-button-tonal";
+    const originIcon = document.createElement("i");
+    originIcon.className = "icon ion-md-open";
+    originIcon.setAttribute("aria-hidden", "true");
+    const originLabel = document.createElement("span");
+    originLabel.textContent =
+      typeof I18n !== "undefined" ? I18n.t("Watch on Bilibili") : "Watch on Bilibili";
+    originLink.append(originIcon, originLabel);
+    actions.appendChild(originLink);
+  }
+
+  overlay.append(iconWrap, msg, actions);
+  container.appendChild(overlay);
+}
+
 async function triggerNativeRecovery(video) {
   if (window.isNativeRecovering) return;
 
   const now = Date.now();
   if (window.lastNativeRecoveryTime && now - window.lastNativeRecoveryTime < 30000) {
     console.warn("[Player] Native recovery cooldown active, skipping to prevent rate limits.");
+    showNativeRetryOverlay(video);
     return;
   }
+
+  const sourceUrl = video.currentSrc || video.src || video.dataset.recoverySrc;
+  if (!sourceUrl) {
+    showNativeRetryOverlay(video);
+    return;
+  }
+
+  const container = video ? video.closest("#miku-player") : null;
+  const existingOverlay = container ? container.querySelector("[data-native-retry-overlay]") : null;
+  if (existingOverlay) existingOverlay.remove();
+
   window.lastNativeRecoveryTime = now;
   window.isNativeRecovering = true;
 
-  const currentTime = video.currentTime;
-  const recoveryUrl = new URL(video.src, window.location.href);
+  const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+  const recoveryUrl = new URL(sourceUrl, window.location.href);
   recoveryUrl.searchParams.set("_r", String(now));
+  video.dataset.recoverySrc = recoveryUrl.href;
 
   console.log("[Player] Triggering native recovery at:", currentTime.toFixed(2));
 
   await abortVideoLoad(video);
-  video.src = recoveryUrl.href;
-  video.load();
+
+  let settled = false;
+  let metadataTimer = null;
+
+  const cleanup = () => {
+    video.removeEventListener("loadedmetadata", onLoaded);
+    video.removeEventListener("error", onError);
+    if (metadataTimer) {
+      clearTimeout(metadataTimer);
+      metadataTimer = null;
+    }
+  };
 
   const finish = (msg) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
     window.isNativeRecovering = false;
     console.log(msg);
   };
 
+  const fail = (msg) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    window.isNativeRecovering = false;
+    console.warn(msg);
+    showNativeRetryOverlay(video);
+  };
+
+  const onError = () => {
+    fail("[Player] Native recovery reload error.");
+  };
+
   const onLoaded = () => {
+    if (settled) return;
+    cleanup();
     const onSeeked = () => {
       video.play().catch(() => {});
       finish("[Player] Native recovery successful.");
@@ -1416,13 +1674,21 @@ async function triggerNativeRecovery(video) {
     video.addEventListener("seeked", onSeeked, { once: true });
     video.currentTime = currentTime;
     setTimeout(() => {
-      if (!window.isNativeRecovering) return;
+      if (settled || !window.isNativeRecovering) return;
       video.removeEventListener("seeked", onSeeked);
       video.play().catch(() => {});
       finish("[Player] Native recovery successful (seek timeout).");
     }, 2000);
   };
+
   video.addEventListener("loadedmetadata", onLoaded, { once: true });
+  video.addEventListener("error", onError, { once: true });
+  metadataTimer = setTimeout(() => {
+    fail("[Player] Native recovery timed out waiting for metadata.");
+  }, 15000);
+
+  video.src = recoveryUrl.href;
+  video.load();
 }
 
 class VodBufferController {
@@ -1513,15 +1779,216 @@ function showAutoplayOverlay(video) {
   const btn = document.getElementById("autoplay-unlock-btn");
   if (!overlay || !btn) return;
 
-  overlay.classList.remove("opacity-0", "pointer-events-none");
-  overlay.classList.add("opacity-100", "pointer-events-auto");
+  overlay.inert = false;
+  overlay.classList.remove("hidden", "opacity-0", "pointer-events-none");
+  overlay.classList.add("flex", "backdrop-blur-xs", "opacity-100", "pointer-events-auto");
 
   btn.onclick = (e) => {
     e.stopPropagation();
-    overlay.classList.add("opacity-0", "pointer-events-none");
-    overlay.classList.remove("opacity-100", "pointer-events-auto");
+    overlay.inert = true;
+    overlay.classList.add("hidden", "opacity-0", "pointer-events-none");
+    overlay.classList.remove("flex", "backdrop-blur-xs", "opacity-100", "pointer-events-auto");
     video.play().catch((err) => console.error("[Player] Manual play failed:", err));
   };
+}
+
+function buildWatchHistoryPayload(video, completedOverride) {
+  if (window.is_live || !window.current_vid || !video) return null;
+  const meta = window.video_meta || {};
+  const vid = String(window.current_vid);
+  const idx = Number.isFinite(Number(window.idx)) ? Math.max(0, Math.floor(Number(window.idx))) : 0;
+  const duration =
+    Number.isFinite(video.duration) && video.duration > 0
+      ? video.duration
+      : Number(meta.duration) || 0;
+  const position =
+    Number.isFinite(video.currentTime) && video.currentTime >= 0 ? video.currentTime : 0;
+  const completed = Boolean(completedOverride) || Boolean(video.ended);
+  if (!completed && position < 1 && duration <= 0) return null;
+  return {
+    vid,
+    idx,
+    title: meta.title || document.title.replace(/\s*-\s*MikuInvidious\s*$/, "") || vid,
+    author: meta.author || "",
+    authorId: meta.authorId || "",
+    partTitle: meta.partTitle || "",
+    duration,
+    position: completed && duration > 0 ? duration : position,
+    completed,
+    isLive: false,
+  };
+}
+
+function saveWatchProgress(video, completedOverride) {
+  const H = window.MikuWatchHistory;
+  if (!H || window.is_live) return;
+  const payload = buildWatchHistoryPayload(video, completedOverride);
+  if (!payload) return;
+  H.saveProgress(payload).catch(() => {});
+}
+
+function setupWatchHistoryAndResume(video) {
+  if (typeof window._mikuHistoryCleanup === "function") {
+    window._mikuHistoryCleanup();
+    window._mikuHistoryCleanup = null;
+  }
+  const H = window.MikuWatchHistory;
+  if (window.is_live || !H || !window.current_vid || !video) return;
+
+  const flushProgress = () => saveWatchProgress(video, false);
+  let onResumeMeta = null;
+  window.addEventListener("pagehide", flushProgress);
+  window.addEventListener("beforeunload", flushProgress);
+  window._mikuHistoryCleanup = () => {
+    window.removeEventListener("pagehide", flushProgress);
+    window.removeEventListener("beforeunload", flushProgress);
+    if (onResumeMeta) {
+      video.removeEventListener("loadedmetadata", onResumeMeta);
+      onResumeMeta = null;
+    }
+  };
+
+  H.purgeExpired().catch(() => {});
+
+  if (!H.isAutoResumeEnabled() || H.hasExplicitTimestamp()) return;
+
+  const vid = String(window.current_vid);
+  const idx = Number.isFinite(Number(window.idx)) ? Math.max(0, Math.floor(Number(window.idx))) : 0;
+
+  H.getEntry(vid, idx)
+    .then((entry) => {
+      const initialDur =
+        Number.isFinite(video.duration) && video.duration > 0
+          ? video.duration
+          : Number(window.video_meta?.duration) || 0;
+      if (!H.shouldResume(entry, initialDur)) return;
+
+      let applied = false;
+      const applyResume = () => {
+        if (applied) return;
+        const actualDur =
+          Number.isFinite(video.duration) && video.duration > 0 ? video.duration : initialDur;
+        if (!H.shouldResume(entry, actualDur)) return;
+        applied = true;
+        try {
+          video.currentTime = entry.position;
+        } catch {
+          return;
+        }
+        window.MikuPlayerUI?.showResumeToast(entry.position, () => {
+          try {
+            video.currentTime = 0;
+          } catch {
+            /* ignore */
+          }
+          const meta = window.video_meta || {};
+          H.saveProgress({
+            vid,
+            idx,
+            title: meta.title || entry.title,
+            author: meta.author || entry.author,
+            authorId: meta.authorId || entry.authorId,
+            partTitle: meta.partTitle || entry.partTitle,
+            duration: actualDur,
+            position: 0,
+            completed: false,
+            isLive: false,
+          }).catch(() => {});
+        });
+      };
+
+      if (video.readyState >= 1) {
+        applyResume();
+      } else {
+        onResumeMeta = () => {
+          video.removeEventListener("loadedmetadata", onResumeMeta);
+          onResumeMeta = null;
+          applyResume();
+        };
+        video.addEventListener("loadedmetadata", onResumeMeta);
+      }
+    })
+    .catch(() => {});
+}
+
+function parseStartTimeValue(raw) {
+  if (raw == null) return null;
+  const str = String(raw).trim();
+  if (!str) return null;
+  if (/^\d+$/.test(str)) {
+    const n = parseInt(str, 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  const unitMatch = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i.exec(str);
+  if (unitMatch && (unitMatch[1] || unitMatch[2] || unitMatch[3])) {
+    const h = unitMatch[1] ? parseInt(unitMatch[1], 10) : 0;
+    const m = unitMatch[2] ? parseInt(unitMatch[2], 10) : 0;
+    const s = unitMatch[3] ? parseInt(unitMatch[3], 10) : 0;
+    const total = h * 3600 + m * 60 + s;
+    return Number.isFinite(total) && total > 0 ? total : null;
+  }
+  return null;
+}
+
+function getInitialStartTime(loc) {
+  if (!loc) return null;
+  try {
+    const params = new URLSearchParams(loc.search || "");
+    for (const key of ["t", "start"]) {
+      if (params.has(key)) {
+        const parsed = parseStartTimeValue(params.get(key));
+        if (parsed !== null) return parsed;
+      }
+    }
+    const rawHash = String(loc.hash || "").replace(/^#/, "");
+    if (rawHash) {
+      for (const part of rawHash.split("&")) {
+        const m = /^t=(.+)$/i.exec(part);
+        if (m) {
+          const parsed = parseStartTimeValue(decodeURIComponent(m[1]));
+          if (parsed !== null) return parsed;
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function clampSeekTime(seconds, duration) {
+  const t = Number(seconds);
+  if (!Number.isFinite(t) || t <= 0) return null;
+  const dur = Number(duration);
+  if (Number.isFinite(dur) && dur > 0) {
+    if (t >= dur) {
+      return dur > 0.5 ? dur - 0.5 : 0;
+    }
+  }
+  return t;
+}
+
+function scheduleInitialSeek(video, targetSeconds) {
+  if (!video || !Number.isFinite(targetSeconds) || targetSeconds <= 0) return;
+  if (video._initialStartSeekScheduled) return;
+  video._initialStartSeekScheduled = true;
+  let applied = false;
+  const applyOnce = () => {
+    if (applied) return;
+    applied = true;
+    const clamped = clampSeekTime(targetSeconds, video.duration);
+    if (clamped == null) return;
+    try {
+      video.currentTime = clamped;
+    } catch (e) {
+      console.warn("[Player] Could not apply initial seek:", e);
+    }
+  };
+  if (video.readyState >= 1) {
+    applyOnce();
+  } else {
+    video.addEventListener("loadedmetadata", applyOnce, { once: true });
+  }
 }
 
 async function initMikuPlayer() {
@@ -1532,6 +1999,8 @@ async function initMikuPlayer() {
   const controller = document.getElementById("miku-player");
 
   if (!video) return;
+
+  destroyDanmaku();
 
   if (!window.is_live && !video._zeroSeekClamped) {
     try {
@@ -1569,9 +2038,31 @@ async function initMikuPlayer() {
     window.MikuPlayerUI.mount(controller, video, {
       isLive: Boolean(window.is_live),
       isAudio: Boolean(window.is_audio),
+      onSaveProgress: (completed) => saveWatchProgress(video, completed),
     });
   }
 
+  if (!window.is_live) {
+    setupWatchHistoryAndResume(video);
+  }
+
+  if (window.is_audio && controller && window.media_meta) {
+    const titleEl = controller.querySelector("[data-audio-title]");
+    if (titleEl && !titleEl.textContent.trim() && window.media_meta.title) {
+      titleEl.textContent = window.media_meta.title;
+    }
+    const artistEl = controller.querySelector("[data-audio-artist]");
+    if (artistEl && !artistEl.textContent.trim() && window.media_meta.artist) {
+      artistEl.textContent = window.media_meta.artist;
+    }
+    const partEl = controller.querySelector("[data-audio-part]");
+    if (partEl && !partEl.textContent.trim() && window.media_meta.album) {
+      partEl.textContent = window.media_meta.album;
+      partEl.classList.remove("hidden");
+    }
+  }
+
+  setupMediaSession(video);
   if (window.vodBufferController) {
     window.vodBufferController.stop();
     window.vodBufferController = null;
@@ -1586,14 +2077,58 @@ async function initMikuPlayer() {
   if (window.is_live) {
     setupLivePlayer(video, qualityList, label);
   } else {
+    let savedProgressiveSrc = null;
+    if (!window.is_dash && !window.is_audio && Array.isArray(window.supported_src)) {
+      const savedQn = getSavedQualityQn();
+      if (savedQn != null) {
+        savedProgressiveSrc = selectSavedSource(window.supported_src, savedQn);
+        if (savedProgressiveSrc) {
+          const ext = savedProgressiveSrc.ext || "";
+          const targetUrl = `/proxy/video/${window.current_vid}_${window.idx}_${savedProgressiveSrc.quality}${ext}`;
+          if (!video.src || !video.src.endsWith(targetUrl)) {
+            video.src = targetUrl;
+          }
+          if (label && savedProgressiveSrc.new_description) {
+            label.innerText = savedProgressiveSrc.new_description;
+          }
+        }
+      }
+    }
+
     setupVodQuality(video, qualityList, label);
     setupAutoNext(video);
+    if (!window.is_progressive_audio && window.current_vid && typeof fetch === "function") {
+      fetch(`/api/component/timeline/${encodeURIComponent(window.current_vid)}/${window.idx || 0}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data) window.MikuPlayerUI?.setTimelineData(data);
+        })
+        .catch(() => {});
+    }
 
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
+    const initialStartTime = getInitialStartTime(window.location);
+
+    if (window.dashManager) {
+      try {
+        window.dashManager.destroy?.();
+      } catch {
+        /* ignore */
+      }
+      window.dashManager = null;
+    }
+    if (window.vodManager) {
+      try {
+        window.vodManager.destroy?.();
+      } catch {
+        /* ignore */
+      }
+      window.vodManager = null;
+    }
 
     if (window.is_dash && window.dash_url) {
-      window.dashManager = new DashPlayerManager(video, window.dash_url);
+      window.dashManager = new DashPlayerManager(video, window.dash_url, initialStartTime);
       window.dashManager.init();
       window.vodManager = null;
     } else if (
@@ -1604,7 +2139,9 @@ async function initMikuPlayer() {
       // Already on FLV
       window.vodManager = new VodStreamManager(video, currentSrc);
       window.vodManager.init();
+      scheduleInitialSeek(video, initialStartTime);
     } else if (
+      !savedProgressiveSrc &&
       flvSrc &&
       typeof mpegts !== "undefined" &&
       mpegts.isSupported() &&
@@ -1618,7 +2155,9 @@ async function initMikuPlayer() {
       video.src = flvUrl;
       window.vodManager = new VodStreamManager(video, flvUrl);
       window.vodManager.init();
+      scheduleInitialSeek(video, initialStartTime);
     } else {
+      scheduleInitialSeek(video, initialStartTime);
       video.play().catch((error) => {
         if (error.name === "NotAllowedError") {
           showAutoplayOverlay(video);
@@ -1660,60 +2199,251 @@ async function initMikuPlayer() {
   }
 }
 
+let danmakuFetchController = null;
+let danmakuListenerController = null;
+let danmakuResizeObserver = null;
+let danmakuFullscreenTimer = null;
+let danmakuSettingsUnsub = null;
+let danmakuGeneration = 0;
+
+function destroyDanmaku() {
+  danmakuGeneration += 1;
+  if (typeof danmakuSettingsUnsub === "function") {
+    danmakuSettingsUnsub();
+    danmakuSettingsUnsub = null;
+  }
+  if (danmakuFetchController) {
+    danmakuFetchController.abort();
+    danmakuFetchController = null;
+  }
+  if (danmakuListenerController) {
+    danmakuListenerController.abort();
+    danmakuListenerController = null;
+  }
+  if (danmakuFullscreenTimer) {
+    clearTimeout(danmakuFullscreenTimer);
+    danmakuFullscreenTimer = null;
+  }
+  if (danmakuResizeObserver) {
+    danmakuResizeObserver.disconnect();
+    danmakuResizeObserver = null;
+  }
+  if (window.dm) {
+    if (typeof window.dm.destroy === "function") {
+      window.dm.destroy();
+    }
+    window.dm = null;
+  }
+}
+
 function initDanmaku(video, container, controller) {
+  destroyDanmaku();
   if (!container || !video || !controller) return;
 
-  const startDanmaku = (ds) => {
+  const generation = danmakuGeneration;
+  let rawDanmakuComments = [];
+  let listenersBound = false;
+
+  const getSettings = () =>
+    window.MikuPlayerUI?.getDanmakuSettings?.() || {
+      enabled: playerStorageGet(DANMAKU_STORAGE_KEY) !== "0",
+      opacity: 100,
+      area: 100,
+      speed: "normal",
+      size: "0.8",
+      types: { scrolling: true, top: true, bottom: true, colored: true },
+      keywords: [],
+    };
+
+  const getSpeedPx = (speedKey) => window.MikuPlayerUI?.getDanmakuSpeedPx?.(speedKey) || 144;
+
+  const shouldShow = (comment, cfg) => {
+    if (typeof window.MikuPlayerUI?.shouldShowDanmakuComment === "function") {
+      return window.MikuPlayerUI.shouldShowDanmakuComment(comment, cfg);
+    }
+    return true;
+  };
+
+  const buildFilteredComments = (rawList, cfg) => {
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const c = rawList[i];
+      if (!shouldShow(c, cfg)) continue;
+      out.push({
+        text: c.text,
+        mode: c.mode,
+        time: c.time,
+        style: c.style && typeof c.style === "object" ? { ...c.style } : undefined,
+      });
+    }
+    return out;
+  };
+
+  const applyOpacity = (cfg) => {
+    container.style.opacity = String(cfg.opacity / 100);
+  };
+
+  const updateSize = () => {
+    if (generation !== danmakuGeneration || !window.dm || !video || !container) return;
+
+    const rect = controller.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
+    const cfg = getSettings();
+    Object.assign(container.style, {
+      width: "100%",
+      height: cfg.area + "%",
+      left: "0",
+      top: "0",
+    });
+
+    window.dm.resize();
+  };
+
+  const pruneLiveRunningComments = (cfg) => {
+    const dm = window.dm;
+    if (!dm || !dm._ || !Array.isArray(dm._.runningList)) return;
+    for (let i = dm._.runningList.length - 1; i >= 0; i--) {
+      const c = dm._.runningList[i];
+      if (!shouldShow(c, cfg)) {
+        if (c.node && c.node.parentNode) {
+          c.node.parentNode.removeChild(c.node);
+        }
+        dm._.runningList.splice(i, 1);
+      }
+    }
+  };
+
+  const mountDanmakuInstance = (cfg) => {
+    if (generation !== danmakuGeneration) return;
+    if (window.dm && typeof window.dm.destroy === "function") {
+      window.dm.destroy();
+      window.dm = null;
+    }
+
+    const filtered = window.is_live ? [] : buildFilteredComments(rawDanmakuComments, cfg);
     window.dm = new Danmaku({
       container: container,
       media: video,
-      comments: ds,
+      comments: filtered,
       engine: "dom",
+      speed: getSpeedPx(cfg.speed),
     });
 
-    window.dm_status = true;
-    window.MikuPlayerUI?.applyDanmakuScale(window.dm);
+    const savedLegacy = playerStorageGet(DANMAKU_STORAGE_KEY);
+    const danmakuEnabled =
+      savedLegacy === "0" ? false : savedLegacy === "1" ? true : cfg.enabled !== false;
+    window.dm_status = danmakuEnabled;
+    applyOpacity(cfg);
+    if (typeof window.MikuPlayerUI?.applyDanmakuPreferences === "function") {
+      window.MikuPlayerUI.applyDanmakuPreferences(window.dm);
+    } else {
+      window.MikuPlayerUI?.applyDanmakuScale?.(window.dm);
+    }
+    window.MikuPlayerUI?.setDanmakuActive?.(window.dm_status);
 
-    // Explicitly start danmaku if media is not paused
-    if (!video.paused) {
+    if (!window.dm_status) {
+      window.dm.hide();
+    } else if (!video.paused) {
       window.dm.show();
     }
 
-    const updateSize = () => {
-      if (!window.dm || !video || !container) return;
-
-      // Get dimensions of the player controller
-      const rect = controller.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-
-      // UNIVERSAL FIX: Always use 100% of the player container.
-      // This allows danmaku to flow over black bars for ANY aspect ratio (4:3, 16:9, 21:9, vertical, etc.)
-      Object.assign(container.style, {
-        width: "100%",
-        height: "100%",
-        left: "0",
-        top: "0",
-      });
-
-      window.dm.resize();
-    };
-
-    const ro = new ResizeObserver(() => requestAnimationFrame(updateSize));
-    ro.observe(controller);
-
-    video.addEventListener("loadedmetadata", updateSize);
-    video.addEventListener("resize", updateSize);
-
-    // Fullscreen and window resize triggers
-    ["fullscreenchange", "webkitfullscreenchange"].forEach((evt) => {
-      document.addEventListener(evt, () => {
-        updateSize();
-        setTimeout(updateSize, 100);
-      });
-    });
-
-    window.addEventListener("resize", updateSize);
     updateSize();
+  };
+
+  const startDanmaku = (ds) => {
+    if (generation !== danmakuGeneration) return;
+    rawDanmakuComments = Array.isArray(ds) ? ds : [];
+    const initialCfg = getSettings();
+    mountDanmakuInstance(initialCfg);
+
+    if (!listenersBound) {
+      listenersBound = true;
+      const listenerAc = new AbortController();
+      danmakuListenerController = listenerAc;
+      const { signal } = listenerAc;
+
+      const ro = new ResizeObserver(() => requestAnimationFrame(updateSize));
+      ro.observe(controller);
+      danmakuResizeObserver = ro;
+
+      video.addEventListener("loadedmetadata", updateSize, { signal });
+      video.addEventListener("resize", updateSize, { signal });
+
+      const onFullscreenChange = () => {
+        updateSize();
+        if (danmakuFullscreenTimer) clearTimeout(danmakuFullscreenTimer);
+        danmakuFullscreenTimer = setTimeout(() => {
+          danmakuFullscreenTimer = null;
+          updateSize();
+        }, 100);
+      };
+
+      ["fullscreenchange", "webkitfullscreenchange"].forEach((evt) => {
+        document.addEventListener(evt, onFullscreenChange, { signal });
+      });
+
+      window.addEventListener("resize", updateSize, { signal });
+
+      if (typeof danmakuSettingsUnsub === "function") {
+        danmakuSettingsUnsub();
+        danmakuSettingsUnsub = null;
+      }
+      danmakuSettingsUnsub =
+        window.MikuPlayerUI?.onDanmakuSettingsChange?.((cfg, reason) => {
+          if (!window.dm) return;
+          if (reason === "opacity") {
+            applyOpacity(cfg);
+            return;
+          }
+          if (reason === "area") {
+            updateSize();
+            return;
+          }
+          if (reason === "speed") {
+            window.dm.speed = getSpeedPx(cfg.speed);
+            return;
+          }
+          if (reason === "size") {
+            return;
+          }
+          if (reason === "filter") {
+            if (window.is_live) {
+              pruneLiveRunningComments(cfg);
+            } else {
+              mountDanmakuInstance(cfg);
+            }
+            return;
+          }
+          if (reason === "storage") {
+            applyOpacity(cfg);
+            window.dm.speed = getSpeedPx(cfg.speed);
+            window.MikuPlayerUI?.applyDanmakuScale(window.dm);
+            if (window.is_live) {
+              pruneLiveRunningComments(cfg);
+              if (cfg.enabled !== window.dm_status) {
+                window.dm_status = cfg.enabled;
+                if (window.dm_status) window.dm.show();
+                else window.dm.hide();
+                window.MikuPlayerUI?.setDanmakuActive(window.dm_status);
+              }
+              updateSize();
+            } else {
+              mountDanmakuInstance(cfg);
+            }
+          }
+        }) || null;
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (typeof danmakuSettingsUnsub === "function") {
+            danmakuSettingsUnsub();
+            danmakuSettingsUnsub = null;
+          }
+        },
+        { once: true }
+      );
+    }
   };
 
   if (window.is_live) {
@@ -1723,15 +2453,27 @@ function initDanmaku(video, container, controller) {
     if (!danmakuUrl) {
       startDanmaku([]);
     } else {
-      fetch(danmakuUrl)
+      const fetchAc = new AbortController();
+      danmakuFetchController = fetchAc;
+      fetch(danmakuUrl, { signal: fetchAc.signal })
         .then((r) => {
           if (!r.ok) throw new Error("Danmaku HTTP " + r.status);
           return r.json();
         })
         .then((ds) => {
+          if (generation !== danmakuGeneration || fetchAc.signal.aborted) return;
+          if (danmakuFetchController === fetchAc) danmakuFetchController = null;
           startDanmaku(Array.isArray(ds) ? ds : []);
         })
         .catch((err) => {
+          if (danmakuFetchController === fetchAc) danmakuFetchController = null;
+          if (
+            err?.name === "AbortError" ||
+            generation !== danmakuGeneration ||
+            fetchAc.signal.aborted
+          ) {
+            return;
+          }
           console.warn("Failed to load danmaku:", err);
           startDanmaku([]);
         });
@@ -1761,12 +2503,6 @@ function setupLivePlayer(video, list, label) {
   if (window.liveManager) {
     window.liveManager.destroy();
     window.liveManager = null;
-  }
-  // Backward compatibility cleanup
-  if (window.flvPlayer) {
-    window.flvPlayer.detachMediaElement();
-    window.flvPlayer.destroy();
-    window.flvPlayer = null;
   }
 
   if (isHls) {
@@ -1951,6 +2687,10 @@ function setupVodQuality(video, list, label) {
         if (label) label.innerText = src.new_description;
         return;
       }
+      const chosenQn = parseInt(src?.quality, 10);
+      if (Number.isFinite(chosenQn) && chosenQn > 0) {
+        playerStorageSet(QUALITY_STORAGE_KEY, String(chosenQn));
+      }
       const time = video.currentTime;
       const paused = video.paused;
       const ext = src.ext || "";
@@ -1975,43 +2715,299 @@ function setupVodQuality(video, list, label) {
   });
 }
 
-function toggleDanmaku() {
-  if (!window.dm) return;
-  if (window.dm_status) {
-    window.dm.hide();
-  } else {
-    window.dm.show();
+function toggleDanmaku(forceEnabled) {
+  const nextEnabled = typeof forceEnabled === "boolean" ? forceEnabled : !window.dm_status;
+  window.dm_status = nextEnabled;
+  if (window.dm) {
+    if (nextEnabled) {
+      window.dm.show();
+    } else {
+      window.dm.hide();
+    }
   }
-  window.dm_status = !window.dm_status;
-  window.MikuPlayerUI?.setDanmakuActive(window.dm_status);
+  playerStorageSet(DANMAKU_STORAGE_KEY, nextEnabled ? "1" : "0");
+  if (typeof window.MikuPlayerUI?.setDanmakuEnabled === "function") {
+    window.MikuPlayerUI.setDanmakuEnabled(nextEnabled, false);
+  } else {
+    window.MikuPlayerUI?.updateDanmakuSettings?.({ enabled: nextEnabled }, "enabled");
+    window.MikuPlayerUI?.setDanmakuActive?.(nextEnabled);
+  }
+}
+
+function getAdjacentTrackUrls() {
+  const vid = String(window.current_vid || "");
+  const isAudio = Boolean(window.is_audio);
+  const continueCb = document.getElementById("continue");
+  const colContinueCb = document.getElementById("collection-continue");
+  const colPanel = document.querySelector('[data-playlist-panel="collection"]');
+
+  const buildQuery = (atoEnabled, includeListen) => {
+    const params = [];
+    if (includeListen && isAudio) params.push("listen=1");
+    if (atoEnabled) params.push("ato=1");
+    return params.length ? `?${params.join("&")}` : "";
+  };
+
+  const totalPages = Number(window.total_pages) || 0;
+  const idx = Number(window.idx) || 0;
+  if (totalPages > 1 && vid) {
+    const atoEnabled = Boolean(continueCb?.checked || window.ato);
+    const buildPartUrl = (targetIdx) => {
+      if (vid.startsWith("am")) {
+        return `/audio_list/${vid}:${targetIdx}${buildQuery(atoEnabled, false)}`;
+      }
+      return `/video/${vid}:${targetIdx}${buildQuery(atoEnabled, true)}`;
+    };
+    return {
+      prevUrl: idx > 0 ? buildPartUrl(idx - 1) : null,
+      nextUrl: idx + 1 < totalPages ? buildPartUrl(idx + 1) : null,
+    };
+  }
+
+  const prevBvid = colPanel?.dataset?.prevBvid || "";
+  const nextBvid = colContinueCb?.dataset?.nextBvid || colPanel?.dataset?.nextBvid || "";
+  if (prevBvid || nextBvid) {
+    const atoEnabled = Boolean(colContinueCb?.checked || window.ato);
+    const qs = buildQuery(atoEnabled, true);
+    return {
+      prevUrl: prevBvid ? `/video/${prevBvid}${qs}` : null,
+      nextUrl: nextBvid ? `/video/${nextBvid}${qs}` : null,
+    };
+  }
+
+  return { prevUrl: null, nextUrl: null };
+}
+
+function setupMediaSession(video) {
+  if (
+    typeof navigator === "undefined" ||
+    !("mediaSession" in navigator) ||
+    !navigator.mediaSession
+  ) {
+    return;
+  }
+  const session = navigator.mediaSession;
+  const isLive = Boolean(window.is_live);
+
+  if (typeof window.MediaMetadata === "function") {
+    const meta = window.media_meta || {};
+    const title = meta.title || document.title || "";
+    const artist = meta.artist || "";
+    const album = meta.album || "";
+    const artwork = [];
+    if (meta.artwork) {
+      try {
+        const resolved = new URL(meta.artwork, window.location.origin).href;
+        artwork.push({ src: resolved });
+      } catch {
+        artwork.push({ src: meta.artwork });
+      }
+    }
+    try {
+      session.metadata = new window.MediaMetadata({
+        title,
+        artist,
+        album,
+        artwork,
+      });
+    } catch {
+      /* ignore unsupported metadata fields */
+    }
+  }
+
+  const updatePositionState = () => {
+    if (window.is_live || typeof session.setPositionState !== "function") return;
+    const duration = video.duration;
+    const position = video.currentTime;
+    if (
+      !Number.isFinite(duration) ||
+      duration <= 0 ||
+      !Number.isFinite(position) ||
+      position < 0 ||
+      position > duration
+    ) {
+      return;
+    }
+    const playbackRate =
+      Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1;
+    try {
+      session.setPositionState({ duration, playbackRate, position });
+    } catch {
+      /* ignore unsupported or out-of-range position state */
+    }
+  };
+
+  const updatePlaybackState = () => {
+    try {
+      session.playbackState = video.paused ? "paused" : "playing";
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const setHandler = (action, handler) => {
+    if (typeof session.setActionHandler !== "function") return;
+    try {
+      session.setActionHandler(action, handler);
+    } catch {
+      /* ignore unsupported action */
+    }
+  };
+
+  setHandler("play", () => {
+    const p = video.play();
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  });
+  setHandler("pause", () => {
+    video.pause();
+  });
+
+  if (!isLive) {
+    const seekByDelta = (delta) => {
+      const duration = video.duration;
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      const target = Math.min(duration, Math.max(0, (video.currentTime || 0) + delta));
+      video.currentTime = target;
+      updatePositionState();
+    };
+    setHandler("seekbackward", (details) => {
+      const offset = Number(details?.seekOffset) || 10;
+      seekByDelta(-offset);
+    });
+    setHandler("seekforward", (details) => {
+      const offset = Number(details?.seekOffset) || 10;
+      seekByDelta(offset);
+    });
+    setHandler("seekto", (details) => {
+      if (!details || !Number.isFinite(details.seekTime)) return;
+      const duration = video.duration;
+      const target =
+        Number.isFinite(duration) && duration > 0
+          ? Math.min(duration, Math.max(0, details.seekTime))
+          : Math.max(0, details.seekTime);
+      if (details.fastSeek && typeof video.fastSeek === "function") {
+        video.fastSeek(target);
+      } else {
+        video.currentTime = target;
+      }
+      updatePositionState();
+    });
+  } else {
+    setHandler("seekbackward", null);
+    setHandler("seekforward", null);
+    setHandler("seekto", null);
+  }
+
+  const adjacent = getAdjacentTrackUrls();
+  setHandler(
+    "previoustrack",
+    adjacent.prevUrl
+      ? () => {
+          const { prevUrl } = getAdjacentTrackUrls();
+          if (prevUrl) window.location.href = prevUrl;
+        }
+      : null
+  );
+  setHandler(
+    "nexttrack",
+    adjacent.nextUrl
+      ? () => {
+          const { nextUrl } = getAdjacentTrackUrls();
+          if (nextUrl) window.location.href = nextUrl;
+        }
+      : null
+  );
+
+  if (!video._mediaSessionBound) {
+    video._mediaSessionBound = true;
+    const syncAll = () => {
+      updatePlaybackState();
+      updatePositionState();
+    };
+    video.addEventListener("play", syncAll);
+    video.addEventListener("pause", syncAll);
+    video.addEventListener("loadedmetadata", updatePositionState);
+    video.addEventListener("ratechange", updatePositionState);
+    video.addEventListener("durationchange", updatePositionState);
+    video.addEventListener("seeked", updatePositionState);
+  }
+
+  updatePlaybackState();
+  updatePositionState();
 }
 
 function setupAutoNext(video) {
   const continueCb = document.getElementById("continue");
   const colContinueCb = document.getElementById("collection-continue");
-  const syncAvSwitch = (checked) => {
-    const avswitch = document.getElementById("avswitch");
-    if (!avswitch) return;
-    try {
-      const u = new URL(avswitch.getAttribute("href"), window.location.origin);
-      if (checked) u.searchParams.set("ato", "1");
-      else u.searchParams.delete("ato");
-      avswitch.setAttribute("href", u.pathname + u.search);
-    } catch {
-      /* ignore */
+  const syncAutoplayLinks = (checked) => {
+    const partLinks =
+      typeof document.querySelectorAll === "function"
+        ? document.querySelectorAll("[data-prev-part], [data-next-part]")
+        : [];
+    const links = [document.getElementById("avswitch"), ...partLinks].filter(Boolean);
+    links.forEach((link) => {
+      try {
+        const u = new URL(link.getAttribute("href"), window.location.origin);
+        if (checked) u.searchParams.set("ato", "1");
+        else u.searchParams.delete("ato");
+        link.setAttribute("href", u.pathname + u.search);
+      } catch {
+        /* ignore */
+      }
+    });
+  };
+  let atoParam;
+  try {
+    atoParam = new URLSearchParams(window.location.search).get("ato");
+  } catch {
+    atoParam = null;
+  }
+  let initialAutoplay;
+  if (atoParam === "1") {
+    initialAutoplay = true;
+  } else if (atoParam === "0") {
+    initialAutoplay = false;
+  } else {
+    const storedAutoplay =
+      typeof playerStorageGet === "function" ? playerStorageGet(AUTOPLAY_STORAGE_KEY) : null;
+    if (storedAutoplay === "1") {
+      initialAutoplay = true;
+    } else if (storedAutoplay === "0") {
+      initialAutoplay = false;
+    } else {
+      initialAutoplay = Boolean(window.ato);
     }
+  }
+  const onAutoplayChange = (checked) => {
+    if (typeof playerStorageSet === "function") {
+      playerStorageSet(AUTOPLAY_STORAGE_KEY, checked ? "1" : "0");
+    }
+    if (continueCb && continueCb.checked !== checked) continueCb.checked = checked;
+    if (colContinueCb && colContinueCb.checked !== checked) colContinueCb.checked = checked;
+    syncAutoplayLinks(checked);
   };
   if (continueCb && !continueCb.dataset.atoInit) {
-    continueCb.checked = Boolean(window.ato);
+    continueCb.checked = initialAutoplay;
     continueCb.dataset.atoInit = "1";
-    continueCb.addEventListener("change", () => syncAvSwitch(continueCb.checked));
+    continueCb.addEventListener("change", () => onAutoplayChange(continueCb.checked));
   }
   if (colContinueCb && !colContinueCb.dataset.atoInit) {
-    colContinueCb.checked = Boolean(window.ato);
+    colContinueCb.checked = initialAutoplay;
     colContinueCb.dataset.atoInit = "1";
-    colContinueCb.addEventListener("change", () => syncAvSwitch(colContinueCb.checked));
+    colContinueCb.addEventListener("change", () => onAutoplayChange(colContinueCb.checked));
   }
+  const effectiveAutoplay =
+    continueCb || colContinueCb
+      ? Boolean(continueCb?.checked || colContinueCb?.checked)
+      : initialAutoplay;
+  syncAutoplayLinks(effectiveAutoplay);
   video.addEventListener("ended", function () {
+    if (video.loop) {
+      video.currentTime = 0;
+      const p = video.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+      return;
+    }
     const vid = String(window.current_vid || "");
     if (continueCb?.checked && window.idx + 1 < window.total_pages) {
       window.idx += 1;
@@ -2031,7 +3027,14 @@ function setupAutoNext(video) {
 }
 
 window.initMikuPlayer = initMikuPlayer;
+window.destroyDanmaku = destroyDanmaku;
 window.toggleDanmaku = toggleDanmaku;
+window.MikuTimestamp = {
+  parseStartTimeValue,
+  getInitialStartTime,
+  clampSeekTime,
+  scheduleInitialSeek,
+};
 document.addEventListener("DOMContentLoaded", initMikuPlayer);
 
 /* @license-end */

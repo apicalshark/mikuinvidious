@@ -11,6 +11,7 @@ import miku.media.transformers as transformers
 from miku.api import live, live_area
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
+from miku.core.singleflight import SingleflightGroup
 from miku.media.live_manager import expand_live_url_candidates, normalize_live_cdn_route
 from miku.state import app, appconf, appcred, appredis, cache_get, cache_set, render_template_with_theme
 
@@ -392,19 +393,6 @@ def _live_fetchable_qualities(qn_list, default_qn):
     return [d for d in qn_list if d.get("qn") == default_qn] or qn_list[:1]
 
 
-def _assemble_flv(codec):
-    """host + base_url + extra, AVC preferred (PipePipe pickLiveFlvUrl)."""
-    try:
-        base = codec.get("base_url") or ""
-        infos = codec.get("url_info") or []
-        if not base or not infos:
-            return ""
-        m = infos[0] or {}
-        return f"{m.get('host', '')}{base}{m.get('extra', '')}"
-    except Exception:
-        return ""
-
-
 def _assemble_codec_urls(codec) -> list[str]:
     urls: list[str] = []
     if not isinstance(codec, dict):
@@ -484,35 +472,7 @@ def _extract_live_candidates(play_data, *, cdn_route: str | None = None) -> tupl
     return flv_cands, hls_cands
 
 
-def _extract_live_urls(play_data):
-    """Return (flv_url, hls_master_url) from a v2 getRoomPlayInfo payload."""
-    flv, flv_hevc, hls_master = None, None, None
-    for s in _extract_streams(play_data):
-        pname = s.get("protocol_name", "")
-        for f in s.get("format", []) or []:
-            fname = f.get("format_name", "")
-            if pname == "http_hls" and fname == "fmp4" and not hls_master:
-                mu = f.get("master_url") or ""
-                if mu:
-                    hls_master = mu
-            if pname == "http_stream" and fname == "flv":
-                for c in f.get("codec", []) or []:
-                    full = c.get("url") or _assemble_flv(c) or c.get("base_url") or ""
-                    if not full:
-                        continue
-                    if c.get("codec_name") == "avc":
-                        flv = full
-                        break
-                    if not flv_hevc:
-                        flv_hevc = full
-                if flv:
-                    break
-        if flv and hls_master:
-            break
-    return flv or flv_hevc, hls_master
-
-
-_live_room_inflight: dict[tuple[int, bool], asyncio.Task] = {}
+_live_room_sf: SingleflightGroup[dict] = SingleflightGroup(cancel_on_empty=False)
 
 
 async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: bool | None = None) -> dict:
@@ -578,6 +538,7 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
     _default_qn = live.ScreenResolution.ORIGINAL.value
     live_format: str | None = None
     supported_src = []
+    default_stream_url: str | None = _default_url
     default_backups: list[str] = []
     if _default_url:
         live_format = "hls" if _default_hls and _default_url == _default_hls else "flv"
@@ -597,10 +558,10 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
         else:
             await _cache_live_quality(room_id, _default_qn, _default_url, _default_url, live_format=live_format)
         _default_desc = next((d.get("desc", "Default") for d in qn_list if d.get("qn") == _default_qn), "Default")
-        supported_src.append({"quality": _default_qn, "new_description": _default_desc, "url": _default_url})
+        supported_src.append({"quality": _default_qn, "new_description": _default_desc})
 
     async def get_and_cache_qn(qn_val, qn_name):
-        nonlocal live_format, default_backups
+        nonlocal live_format, default_backups, default_stream_url
         try:
             wrapped_qn = type("QN", (), {"value": qn_val})()
             try:
@@ -636,8 +597,9 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
                 if live_format is None:
                     live_format = "hls" if hls_master and url == hls_master else "flv"
                 print(f"[Live] Cached room {room_id} QN {qn_val}: {url[:50]}...")
-                default_url = supported_src[0]["url"] if supported_src else url
-                if not supported_src:
+                default_url = default_stream_url or url
+                if default_stream_url is None:
+                    default_stream_url = url
                     default_backups = q_backups
                 if q_backups or default_backups:
                     await _cache_live_quality(
@@ -651,7 +613,7 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
                     )
                 else:
                     await _cache_live_quality(room_id, qn_val, url, default_url, live_format=live_format)
-                return {"quality": qn_val, "new_description": qn_name, "url": url}
+                return {"quality": qn_val, "new_description": qn_name}
         except Exception as e:
             print(f"[Live] Error fetching QN {qn_val} for {room_id}: {e}")
         return None
@@ -672,13 +634,13 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
         if r:
             supported_src.append(r)
 
-    if supported_src:
+    if supported_src and default_stream_url:
         # Default entry is first; keep the default key in sync.
         try:
-            await _cache_live_default(room_id, supported_src[0]["url"], default_backups, live_format=live_format)
+            await _cache_live_default(room_id, default_stream_url, default_backups, live_format=live_format)
         except Exception:
             pass
-    else:
+    elif not supported_src:
         # Final desperate fallback
         try:
             fb_info = await room.get_room_play_url()
@@ -689,7 +651,7 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
                     u = fb_cands[0]
                     live_format = "flv"
                     await _cache_live_default(room_id, u, fb_cands[1:], live_format=live_format)
-                    supported_src = [{"quality": "default", "new_description": "Default", "url": u}]
+                    supported_src = [{"quality": "default", "new_description": "Default"}]
         except Exception:
             pass
 
@@ -714,6 +676,10 @@ async def _build_live_room_data(room_id: int, cache_key: str, *, prefer_hls: boo
     return payload
 
 
+def _sanitize_supported_src(sources: list) -> list[dict]:
+    return [{k: v for k, v in item.items() if k != "url"} if isinstance(item, dict) else item for item in sources]
+
+
 @app.route("/live/<int:room_id>")
 @rate_limit(**RATE_LIMITS["normal"])
 async def live_room_view(room_id):
@@ -735,7 +701,7 @@ async def live_room_view(room_id):
                     vcomments={"page": {"count": 0}, "replies": []},
                     vrelated=[],
                     keywords="",
-                    supported_src=cached["supported_src"],
+                    supported_src=_sanitize_supported_src(cached["supported_src"]),
                     ato=False,
                     idx=0,
                     vset=[],
@@ -745,15 +711,10 @@ async def live_room_view(room_id):
                 return Response(html, status=200, content_type="text/html", headers={"X-Cache": "HIT"})
 
         inflight_key = (room_id, prefer_hls)
-        task = _live_room_inflight.get(inflight_key)
-        if task is None:
-            task = asyncio.create_task(_build_live_room_data(room_id, cache_key, prefer_hls=prefer_hls))
-            _live_room_inflight[inflight_key] = task
-            task.add_done_callback(lambda _t, _key=inflight_key: _live_room_inflight.pop(_key, None))
-        try:
-            room_data = await asyncio.shield(task)
-        except asyncio.CancelledError:
-            raise
+        room_data = await _live_room_sf.do(
+            inflight_key,
+            lambda: _build_live_room_data(room_id, cache_key, prefer_hls=prefer_hls),
+        )
 
         return await render_template_with_theme(
             "video.html",
@@ -762,7 +723,7 @@ async def live_room_view(room_id):
             vcomments={"page": {"count": 0}, "replies": []},
             vrelated=[],
             keywords="",
-            supported_src=room_data["supported_src"],
+            supported_src=_sanitize_supported_src(room_data["supported_src"]),
             ato=False,
             idx=0,
             vset=[],

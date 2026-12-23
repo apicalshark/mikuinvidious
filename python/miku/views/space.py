@@ -318,21 +318,21 @@ async def space_tab_redirect(mid, tab):
     return redirect(url_for("space_view", mid=mid))
 
 
-@app.route("/space/<mid>/json")
-@rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("space_json"))
-async def space_json_feed(mid):
-    if not _is_valid_mid(mid):
-        return Response(
-            pydantic_core.to_json({"error": "Invalid user ID"}),
-            status=404,
-            content_type="application/json",
-        )
+def _iso_utc_from_ts(ts) -> str:
+    try:
+        numeric = float(ts) if ts not in (None, "") else 0.0
+        return datetime.datetime.fromtimestamp(numeric, tz=datetime.UTC).isoformat()
+    except TypeError, ValueError, OverflowError, OSError:
+        return datetime.datetime.fromtimestamp(0.0, tz=datetime.UTC).isoformat()
+
+
+async def _fetch_space_feed_data(mid: str):
     cache_ttl = cache_minutes("space_json_minutes") * 60
     cache_hit = False
+    degraded = False
+    stale = False
     uinfo = uvids = None
     if cache_ttl > 0:
-        # Served from the same unified payload as /space/<mid> (page 1):
-        # whichever route misses first pays for the one upstream fetch.
         uinfo, uvids = await _read_space_data(mid, cache_ttl)
         cache_hit = uinfo is not None
     if not cache_hit:
@@ -344,15 +344,33 @@ async def space_json_feed(mid):
                 if isinstance(res_val, BaseException):
                     raise res_val
             uinfo, uvids = uinfo_res, uvids_res
-        except Exception as e:
-            print(f"[Space] Error fetching space data for {mid}: {e}")
-            return Response(
-                pydantic_core.to_json({"error": str(e)}),
-                status=502,
-                content_type="application/json",
-            )
-    else:
-        degraded = False
+        except Exception:
+            if cache_ttl > 0:
+                suinfo, suvids, is_stale = await _read_space_data_stale(mid, cache_ttl)
+                if is_stale and isinstance(suinfo, dict) and isinstance(suvids, dict):
+                    return suinfo, suvids, cache_ttl, False, True, True
+            raise
+    return uinfo, uvids, cache_ttl, cache_hit, degraded, stale
+
+
+@app.route("/space/<mid>/json")
+@rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("space_json"))
+async def space_json_feed(mid):
+    if not _is_valid_mid(mid):
+        return Response(
+            pydantic_core.to_json({"error": "Invalid user ID"}),
+            status=404,
+            content_type="application/json",
+        )
+    try:
+        uinfo, uvids, cache_ttl, cache_hit, degraded, stale = await _fetch_space_feed_data(mid)
+    except Exception as e:
+        print(f"[Space] Error fetching space data for {mid}: {e}")
+        return Response(
+            pydantic_core.to_json({"error": str(e)}),
+            status=502,
+            content_type="application/json",
+        )
     if not isinstance(uinfo, dict) or not isinstance(uvids, dict):
         return Response(
             pydantic_core.to_json({"error": "Unexpected response format from Bilibili API"}),
@@ -360,10 +378,9 @@ async def space_json_feed(mid):
             content_type="application/json",
         )
 
-    site_url = appconf["site"]["site_url"]
+    site_url = appconf["site"]["site_url"].rstrip("/")
     feed_url = f"{site_url}/space/{mid}/json"
     home_url = f"{site_url}/space/{mid}"
-    face_url = uinfo.get("face", "")
 
     items = []
     for v in uvids.get("list", {}).get("vlist", []):
@@ -376,33 +393,38 @@ async def space_json_feed(mid):
                 "external_url": f"https://www.bilibili.com/video/{bvid}",
                 "title": title,
                 "content_text": title,
-                "date_published": datetime.datetime.fromtimestamp(v.get("created", 0), tz=datetime.UTC).isoformat(),
-                "image": v.get("pic", ""),
+                "date_published": _iso_utc_from_ts(v.get("created", 0)),
+                "_duration": v.get("duration", ""),
+                "_views": v.get("play", 0),
+                "_created": v.get("created", 0),
             }
         )
 
+    is_degraded_response = (degraded and not items) or stale
     feed = {
         "version": "https://jsonfeed.org/version/1.1",
         "title": f"{uinfo.get('name', 'Unknown')}",
         "home_page_url": home_url,
         "feed_url": feed_url,
-        "favicon": face_url,
+        "_mid": str(mid),
         "description": uinfo.get("sign", ""),
         "items": items,
     }
-    if degraded and not items:
-        # Machine-readable sibling of the space.html banner: upstream
-        # rate-limited us, so an empty item list means "throttled", not
-        # "no videos". (Underscore prefix = JSON Feed custom extension.)
+    if is_degraded_response:
         feed["_degraded"] = "risk-control"
 
     raw = pydantic_core.to_json(feed)
-    # Payload caching already happened via _write_space_data above (healthy
-    # payloads only); the feed itself is cheaply rebuilt from cached data.
-    feed_headers = {"X-Degraded": "risk-control"} if degraded and not items else {}
+    feed_headers = {"X-Degraded": "risk-control"} if is_degraded_response else {}
     if cache_ttl > 0:
-        feed_headers["X-Cache"] = "HIT" if cache_hit else "MISS"
+        feed_headers["X-Cache"] = "STALE" if stale else ("HIT" if cache_hit else "MISS")
     return Response(raw, status=200, content_type="application/feed+json", headers=feed_headers)
+
+
+@app.route("/subscriptions")
+@app.route("/subscriptions/")
+@rate_limit(**RATE_LIMITS["normal"])
+async def subscriptions_view():
+    return await render_template_with_theme("history.html", active_tab="subscriptions")
 
 
 def _unique_title_opus_map(items: list) -> dict[str, str]:

@@ -1,5 +1,5 @@
 {% extends "themes/modern/base.html" %}
-{% from 'themes/modern/components/m3_components.html' import m3_card with context %}
+{% from 'themes/modern/components/m3_components.html' import m3_card, m3_pagination with context %}
 
 {% block head %}
     <title>{{ _("Search") }} - MikuInvidious</title>
@@ -7,17 +7,24 @@
 {% endblock %}
 
 {% block content %}
+    <h1 class="text-2xl md:text-3xl font-bold text-on-surface tracking-tight mb-4">
+        {{ _("Search results") }}{% if q %}: {{ q }}{% endif %}
+    </h1>
     <div class="mb-6 space-y-4">
         <!-- Search Type Tabs -->
         <div class="flex flex-wrap gap-2 items-center">
             <span class="px-3 py-1 text-xs font-bold uppercase tracking-wider text-on-surface-variant">{{ _("Search category:") }}</span>
             <a href="/search?q={{ q }}&t=video"
+               {% if request.args.get('t') == 'video' or not request.args.get('t') %}aria-current="page"{% endif %}
                class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'video' or not request.args.get('t') else 'md3-button-tonal' }}">{{ _("Videos") }}</a>
             <a href="/search?q={{ q }}&t=live"
+               {% if request.args.get('t') == 'live' %}aria-current="page"{% endif %}
                class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'live' else 'md3-button-tonal' }}">{{ _("Live") }}</a>
             <a href="/search?q={{ q }}&t=article"
+               {% if request.args.get('t') == 'article' %}aria-current="page"{% endif %}
                class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'article' else 'md3-button-tonal' }}">{{ _("Articles") }}</a>
             <a href="/search?q={{ q }}&t=user"
+               {% if request.args.get('t') == 'user' %}aria-current="page"{% endif %}
                class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'user' else 'md3-button-tonal' }}">{{ _("Creators") }}</a>
         </div>
         <!-- Sort Tabs -->
@@ -26,6 +33,7 @@
             {% set sort_opts = [('rank', _('Comprehensive')), ('click', _('Most clicks')), ('pubdate', _('Newest')), ('dm', _('Most danmaku')), ('stow', _('Most favorites')), ('scores', _('Most comments'))] %}
             {% for key, label in sort_opts %}
                 <a href="/search?q={{ q }}&sort={{ key }}&t={{ request.args.get('t') or 'video' }}"
+                   {% if sort == key or (not sort and key == 'rank') %}aria-current="page"{% endif %}
                    class="md3-button rounded-full! {{ 'md3-button-filled' if sort == key or (not sort and key == 'rank') else 'md3-button-tonal' }}">
                     {{ label }}
                 </a>
@@ -37,7 +45,7 @@
     {% if sinfo["numResults"] == 0 and not rs %}
         <div class="flex flex-col items-center justify-center py-20 bg-surface-container-low rounded-3xl border border-outline-variant/30 text-center px-4">
             <i class="icon ion-ios-search text-6xl text-on-surface-variant/40 mb-3"></i>
-            <h3 class="text-xl font-bold text-on-surface">{{ _("No results found") }}</h3>
+            <h2 class="text-xl font-bold text-on-surface">{{ _("No results found") }}</h2>
             <p class="text-sm text-on-surface-variant/80 mt-1">{{ _("Try another keyword?") }}</p>
         </div>
     {% else %}
@@ -60,19 +68,9 @@
             {% endfor %}
         </div>
         <!-- Pagination -->
-        <div class="mt-10 flex items-center justify-center gap-4">
-            {% if sinfo["page"] > 1 %}
-                <a href="/search?q={{ q }}&i={{ sinfo['page']-1 }}&sort={{ sort }}&t={{ request.args.get('t') }}"
-                   class="md3-button md3-button-tonal rounded-full!">
-                    <i class="icon ion-ios-arrow-back"></i> {{ _("Previous page") }}
-                </a>
-            {% endif %}
-            {% if sinfo["numPages"] > sinfo["page"] %}
-                <a href="/search?q={{ q }}&i={{ sinfo['page']+1 }}&sort={{ sort }}&t={{ request.args.get('t') }}"
-                   class="md3-button md3-button-filled rounded-full!">
-                    {{ _("Next page") }} <i class="icon ion-ios-arrow-forward"></i>
-                </a>
-            {% endif %}
-        </div>
+        {% set search_type = request.args.get('t') or 'video' %}
+        {% set prev_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (sinfo['page'] - 1) ~ '&sort=' ~ ((sort or '')|urlencode) ~ '&t=' ~ (search_type|urlencode)) if sinfo['page'] > 1 else '' %}
+        {% set next_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (sinfo['page'] + 1) ~ '&sort=' ~ ((sort or '')|urlencode) ~ '&t=' ~ (search_type|urlencode)) if sinfo['numPages'] > sinfo['page'] else '' %}
+        {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
     {% endif %}
 {% endblock %}

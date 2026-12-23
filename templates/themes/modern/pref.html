@@ -1,4 +1,5 @@
 {% extends "themes/modern/base.html" %}
+{% from 'macros.html' import m3_dropdown with context %}
 {% block head %}<title>{{ _("Preferences") }} - MikuInvidious</title>{% endblock %}
 {% block content %}
     <div class="min-h-[70vh] flex items-center justify-center px-4 py-8">
@@ -17,8 +18,10 @@
                  class="p-5 rounded-2xl bg-surface-container space-y-4">
                 <div class="flex items-center justify-between">
                     <div>
-                        <div class="font-bold text-on-surface text-base flex items-center gap-2">
-                            <i class="icon ion-md-color-palette text-primary text-lg"></i>
+                        <div id="m3-seed-picker-label"
+                             class="font-bold text-on-surface text-base flex items-center gap-2">
+                            <i class="icon ion-md-color-palette text-primary text-lg"
+                               aria-hidden="true"></i>
                             {{ _("Theme Color") }}
                         </div>
                     </div>
@@ -26,55 +29,96 @@
 
                 <!-- Swatches Grid -->
                 <div class="flex flex-wrap items-center gap-3 pt-1">
+                    <div role="radiogroup"
+                         aria-labelledby="m3-seed-picker-label"
+                         class="flex flex-wrap items-center gap-3">
+                        <button type="button"
+                                role="radio"
+                                aria-checked="false"
+                                aria-label="{{ _('Sakura Pink') }}"
+                                tabindex="0"
+                                data-seed="#a85383"
+                                title="{{ _('Sakura Pink') }}"
+                                class="m3-seed-swatch bg-[#a85383] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                            <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
+                               aria-hidden="true"></i>
+                        </button>
+                        <button type="button"
+                                role="radio"
+                                aria-checked="false"
+                                aria-label="{{ _('Bilibili Pink') }}"
+                                tabindex="-1"
+                                data-seed="#fb7299"
+                                title="{{ _('Bilibili Pink') }}"
+                                class="m3-seed-swatch bg-[#fb7299] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                            <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
+                               aria-hidden="true"></i>
+                        </button>
+                        <button type="button"
+                                role="radio"
+                                aria-checked="false"
+                                aria-label="{{ _('Bilibili Cyan') }}"
+                                tabindex="-1"
+                                data-seed="#00aeec"
+                                title="{{ _('Bilibili Cyan') }}"
+                                class="m3-seed-swatch bg-[#00aeec] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                            <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
+                               aria-hidden="true"></i>
+                        </button>
+                        <button type="button"
+                                role="radio"
+                                aria-checked="false"
+                                aria-label="{{ _('Miku Cyan') }}"
+                                tabindex="-1"
+                                data-seed="#39c5bb"
+                                title="{{ _('Miku Cyan') }}"
+                                class="m3-seed-swatch bg-[#39c5bb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                            <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
+                               aria-hidden="true"></i>
+                        </button>
+                        <button type="button"
+                                role="radio"
+                                aria-checked="false"
+                                aria-label="{{ _('Orange') }}"
+                                tabindex="-1"
+                                data-seed="#ff7a00"
+                                title="{{ _('Orange') }}"
+                                class="m3-seed-swatch bg-[#ff7a00] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                            <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
+                               aria-hidden="true"></i>
+                        </button>
+                        <button type="button"
+                                role="radio"
+                                aria-checked="false"
+                                aria-label="{{ _('Lavender') }}"
+                                tabindex="-1"
+                                data-seed="#795290"
+                                title="{{ _('Lavender') }}"
+                                class="m3-seed-swatch bg-[#795290] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                            <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
+                               aria-hidden="true"></i>
+                        </button>
+                        <button type="button"
+                                role="radio"
+                                aria-checked="false"
+                                aria-label="{{ _('Ocean Blue') }}"
+                                tabindex="-1"
+                                data-seed="#2563eb"
+                                title="{{ _('Ocean Blue') }}"
+                                class="m3-seed-swatch bg-[#2563eb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                            <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
+                               aria-hidden="true"></i>
+                        </button>
+                    </div>
                     <button type="button"
-                            data-seed="#a85383"
-                            title="Sakura Pink"
-                            class="m3-seed-swatch bg-[#a85383] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
-                        <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"></i>
-                    </button>
-                    <button type="button"
-                            data-seed="#fb7299"
-                            title="Bilibili Pink"
-                            class="m3-seed-swatch bg-[#fb7299] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
-                        <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"></i>
-                    </button>
-                    <button type="button"
-                            data-seed="#00aeec"
-                            title="Bilibili Cyan"
-                            class="m3-seed-swatch bg-[#00aeec] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
-                        <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"></i>
-                    </button>
-                    <button type="button"
-                            data-seed="#39c5bb"
-                            title="Miku Cyan"
-                            class="m3-seed-swatch bg-[#39c5bb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
-                        <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"></i>
-                    </button>
-                    <button type="button"
-                            data-seed="#ff7a00"
-                            title="Orange"
-                            class="m3-seed-swatch bg-[#ff7a00] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
-                        <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"></i>
-                    </button>
-                    <button type="button"
-                            data-seed="#795290"
-                            title="Lavender"
-                            class="m3-seed-swatch bg-[#795290] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
-                        <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"></i>
-                    </button>
-                    <button type="button"
-                            data-seed="#2563eb"
-                            title="Ocean Blue"
-                            class="m3-seed-swatch bg-[#2563eb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent">
-                        <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"></i>
-                    </button>
-                    <button type="button"
+                            id="m3-reset-seed"
                             data-seed="{{ default_accent }}"
-                            class="m3-seed-swatch md3-button md3-button-tonal">{{ _("Reset theme color") }}</button>
+                            class="md3-button md3-button-tonal">{{ _("Reset theme color") }}</button>
                     <!-- Custom Hex Color Input -->
-                    <label class="relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-outline-variant/40 cursor-pointer overflow-hidden bg-surface-container-high"
+                    <label class="relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-outline-variant/40 cursor-pointer overflow-hidden bg-surface-container-high focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary"
                            title="{{ _('Custom Color') }}">
-                        <i class="icon ion-md-color-filter text-on-surface-variant text-lg"></i>
+                        <i class="icon ion-md-color-filter text-on-surface-variant text-lg"
+                           aria-hidden="true"></i>
                         <input type="color"
                                id="m3-custom-color"
                                aria-label="{{ _('Custom Color') }}"
@@ -88,192 +132,297 @@
             <div class="space-y-3">
                 <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
                     <div class="text-left pr-3">
-                        <div class="font-bold text-sm text-on-surface">{{ _("Traditional Chinese conversion") }}</div>
-                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Convert content to Traditional Chinese with OpenCC") }}</div>
+                        <div id="label_opencc"
+                             class="font-bold text-sm text-on-surface">{{ _("Traditional Chinese conversion") }}</div>
+                        <div id="desc_opencc"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Convert content to Traditional Chinese with OpenCC") }}</div>
                     </div>
                     <button type="button"
                             id="toggle_opencc"
+                            role="switch"
+                            aria-checked="false"
+                            aria-labelledby="label_opencc"
+                            aria-describedby="desc_opencc"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
                 <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
                     <div class="text-left pr-3">
-                        <div class="font-bold text-sm text-on-surface">{{ _("Auto-convert search to Simplified Chinese") }}</div>
-                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically convert keywords to Simplified Chinese when searching") }}</div>
+                        <div id="label_search_opencc"
+                             class="font-bold text-sm text-on-surface">{{ _("Auto-convert search to Simplified Chinese") }}</div>
+                        <div id="desc_search_opencc"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically convert keywords to Simplified Chinese when searching") }}</div>
                     </div>
                     <button type="button"
                             id="toggle_search_opencc"
+                            role="switch"
+                            aria-checked="false"
+                            aria-labelledby="label_search_opencc"
+                            aria-describedby="desc_search_opencc"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
                 <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
                     <div class="text-left pr-3">
-                        <div class="font-bold text-sm text-on-surface">{{ _("Pin best audio quality") }}</div>
-                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Always play the highest available audio track instead of following video quality") }}</div>
+                        <div id="label_best_audio"
+                             class="font-bold text-sm text-on-surface">{{ _("Pin best audio quality") }}</div>
+                        <div id="desc_best_audio" class="text-xs text-on-surface-variant mt-0.5">{{ _("Always play the highest available audio track instead of following video quality") }}</div>
                     </div>
                     <button type="button"
                             id="toggle_best_audio"
+                            role="switch"
+                            aria-checked="true"
+                            aria-labelledby="label_best_audio"
+                            aria-describedby="desc_best_audio"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
                 <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
                     <div class="text-left pr-3">
-                        <div class="font-bold text-sm text-on-surface">{{ _("Lock video resolution") }}</div>
-                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Always play the highest available video track instead of auto-switching quality") }}</div>
+                        <div id="label_lock_video"
+                             class="font-bold text-sm text-on-surface">{{ _("Lock video resolution") }}</div>
+                        <div id="desc_lock_video" class="text-xs text-on-surface-variant mt-0.5">{{ _("Always play the highest available video track instead of auto-switching quality") }}</div>
                     </div>
                     <button type="button"
                             id="toggle_lock_video"
+                            role="switch"
+                            aria-checked="false"
+                            aria-labelledby="label_lock_video"
+                            aria-describedby="desc_lock_video"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
-                <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
-                    <div class="text-left pr-3">
-                        <div class="font-bold text-sm text-on-surface">{{ _("Preferred video codec") }}</div>
-                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Preferred codec for playback and downloads (falls back automatically if unavailable)") }}</div>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left sm:pr-3">
+                        <div id="label_preferred_codec"
+                             class="font-bold text-sm text-on-surface">{{ _("Preferred video codec") }}</div>
+                        <div id="desc_preferred_codec"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Preferred codec for playback and downloads (falls back automatically if unavailable)") }}</div>
                     </div>
-                    <div id="preferred_codec_dropdown" class="relative shrink-0">
-                        <button type="button"
-                                id="select_preferred_codec_btn"
-                                aria-label="{{ _('Preferred video codec') }}"
-                                aria-haspopup="listbox"
-                                aria-expanded="false"
-                                class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
-                            <span id="select_preferred_codec_label"
-                                  class="truncate">{{ _("Auto (AV1 → HEVC → AVC)") }}</span>
-                            <i id="select_preferred_codec_chevron"
-                               class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"></i>
-                        </button>
-                        <div id="select_preferred_codec_menu"
-                             role="listbox"
-                             class="hidden absolute right-0 top-full mt-2 z-30 min-w-56 rounded-2xl bg-surface-container-high p-1.5 shadow-xl space-y-0.5">
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-codec-value="auto"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("Auto (AV1 → HEVC → AVC)") }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-codec-value="av1"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>AV1</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-codec-value="hevc"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>HEVC (H.265)</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-codec-value="avc"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>AVC (H.264)</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                        </div>
-                    </div>
+                    {{ m3_dropdown(id="preferred_codec_dropdown",
+                        btn_id="select_preferred_codec_btn",
+                        label_id="select_preferred_codec_label",
+                        chevron_id="select_preferred_codec_chevron",
+                        menu_id="select_preferred_codec_menu",
+                        option_attr="data-codec-value",
+                        aria_labelledby="label_preferred_codec",
+                        aria_describedby="desc_preferred_codec",
+                        selected="auto",
+                        options=[
+                            ("auto", _("Auto (AV1 → HEVC → AVC)")),
+                            ("av1", "AV1"),
+                            ("hevc", "HEVC (H.265)"),
+                            ("avc", "AVC (H.264)")
+                        ],
+                        btn_cls="w-full sm:w-auto") }}
                 </div>
 
-                <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
-                    <div class="text-left pr-3">
-                        <div class="font-bold text-sm text-on-surface">{{ _("Live player backend") }}</div>
-                        <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Player engine used for live streams (falls back automatically if unavailable)") }}</div>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left sm:pr-3">
+                        <div id="label_live_backend"
+                             class="font-bold text-sm text-on-surface">{{ _("Live player backend") }}</div>
+                        <div id="desc_live_backend" class="text-xs text-on-surface-variant mt-0.5">{{ _("Player engine used for live streams (falls back automatically if unavailable)") }}</div>
                     </div>
-                    <div id="live_backend_dropdown" class="relative shrink-0">
-                        <button type="button"
-                                id="select_live_backend_btn"
-                                aria-label="{{ _('Live player backend') }}"
-                                aria-haspopup="listbox"
-                                aria-expanded="false"
-                                class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
-                            <span id="select_live_backend_label"
-                                  class="truncate">{{ _("Auto (default: %(backend)s)")|format(backend=default_live_backend) }}</span>
-                            <i id="select_live_backend_chevron"
-                               class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"></i>
-                        </button>
-                        <div id="select_live_backend_menu"
-                             role="listbox"
-                             class="hidden absolute right-0 top-full mt-2 z-30 min-w-56 rounded-2xl bg-surface-container-high p-1.5 shadow-xl space-y-0.5">
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-live-backend-value="auto"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>{{ _("Auto (default: %(backend)s)")|format(backend=default_live_backend) }}</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-live-backend-value="mpegts"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>mpegts.js (FLV)</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                            <button type="button"
-                                    role="option"
-                                    aria-selected="false"
-                                    data-live-backend-value="hls"
-                                    class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                <span>hls.js (HLS)</span>
-                                <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                            </button>
-                        </div>
-                    </div>
+                    {{ m3_dropdown(id="live_backend_dropdown",
+                        btn_id="select_live_backend_btn",
+                        label_id="select_live_backend_label",
+                        chevron_id="select_live_backend_chevron",
+                        menu_id="select_live_backend_menu",
+                        option_attr="data-live-backend-value",
+                        aria_labelledby="label_live_backend",
+                        aria_describedby="desc_live_backend",
+                        selected="auto",
+                        options=[
+                            ("auto", _("Auto (default: %(backend)s)")|format(backend=default_live_backend)),
+                            ("mpegts", "mpegts.js (FLV)"),
+                            ("hls", "hls.js (HLS)")
+                        ],
+                        btn_cls="w-full sm:w-auto") }}
                 </div>
 
                 {% if bili_locale_enabled %}
-                    <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
-                        <div class="text-left pr-3">
-                            <div class="font-bold text-sm text-on-surface">{{ _("Bilibili content translation") }}</div>
-                            <div class="text-xs text-on-surface-variant mt-0.5">{{ _("Request Bilibili's translated titles and descriptions") }}</div>
+                    {% set bili_locale_ns = namespace(options=[("off", _("Off (Original)"))]) %}
+                    {% for code, label, _lang, _script in bili_locales %}
+                        {% set _ = bili_locale_ns.options.append((code|lower, label ~ " (" ~ code ~ ")")) %}
+                    {% endfor %}
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
+                        <div class="text-left sm:pr-3">
+                            <div id="label_bili_locale"
+                                 class="font-bold text-sm text-on-surface">{{ _("Bilibili content translation") }}</div>
+                            <div id="desc_bili_locale"
+                                 class="text-xs text-on-surface-variant mt-0.5">{{ _("Request Bilibili's translated titles and descriptions") }}</div>
                         </div>
-                        <div id="bili_locale_dropdown"
-                             data-default-bili-locale="{{ default_bili_locale|lower if default_bili_locale else 'off' }}"
-                             class="relative shrink-0">
-                            <button type="button"
-                                    id="select_bili_locale_btn"
-                                    aria-label="{{ _('Bilibili content translation') }}"
-                                    aria-haspopup="listbox"
-                                    aria-expanded="false"
-                                    class="inline-flex items-center justify-between gap-2.5 min-w-44 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
-                                <span id="select_bili_locale_label" class="truncate">{{ _("Off (Original)") }}</span>
-                                <i id="select_bili_locale_chevron"
-                                   class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"></i>
-                            </button>
-                            <div id="select_bili_locale_menu"
-                                 role="listbox"
-                                 class="hidden absolute right-0 top-full mt-2 z-30 min-w-56 max-h-64 overflow-y-auto rounded-2xl bg-surface-container-high p-1.5 shadow-xl space-y-0.5">
-                                <button type="button"
-                                        role="option"
-                                        aria-selected="false"
-                                        data-bili-locale-value="off"
-                                        class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                    <span>{{ _("Off (Original)") }}</span>
-                                    <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                                </button>
-                                {% for code, label, _lang, _script in bili_locales %}
-                                    <button type="button"
-                                            role="option"
-                                            aria-selected="false"
-                                            data-bili-locale-value="{{ code|lower }}"
-                                            class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer">
-                                        <span>{{ label }} ({{ code }})</span>
-                                        <i class="icon ion-md-checkmark text-primary hidden shrink-0"></i>
-                                    </button>
-                                {% endfor %}
-                            </div>
-                        </div>
+                        {{ m3_dropdown(id="bili_locale_dropdown",
+                            btn_id="select_bili_locale_btn",
+                            label_id="select_bili_locale_label",
+                            chevron_id="select_bili_locale_chevron",
+                            menu_id="select_bili_locale_menu",
+                            option_attr="data-bili-locale-value",
+                            aria_labelledby="label_bili_locale",
+                            aria_describedby="desc_bili_locale",
+                            selected=(default_bili_locale|lower if default_bili_locale else "off"),
+                            scrollable=True,
+                            data_attrs={"default-bili-locale": (default_bili_locale|lower if default_bili_locale else "off")},
+                            options=bili_locale_ns.options,
+                            btn_cls="w-full sm:w-auto") }}
                     </div>
                 {% endif %}
+            </div>
+
+            <div id="watch-history-settings"
+                 class="space-y-3 pt-2 border-t border-outline-variant/20">
+                <div class="flex items-center justify-between pt-2">
+                    <div class="font-bold text-on-surface text-base flex items-center gap-2">
+                        <i class="icon ion-md-time text-primary text-lg" aria-hidden="true"></i>
+                        {{ _("Watch History (Local)") }}
+                    </div>
+                    <a href="/history"
+                       class="text-xs font-medium text-primary hover:underline">{{ _("View history") }}</a>
+                </div>
+                <p class="text-xs text-on-surface-variant">
+                    {{ _("Stored only in your browser. Never sent to the server or saved in cookies.") }}
+                </p>
+
+                <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left pr-3">
+                        <div id="label_watch_history"
+                             class="font-bold text-sm text-on-surface">{{ _("Save watch history") }}</div>
+                        <div id="desc_watch_history"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Record watched videos and playback positions locally in IndexedDB") }}</div>
+                    </div>
+                    <button type="button"
+                            id="toggle_watch_history"
+                            role="switch"
+                            aria-checked="true"
+                            aria-labelledby="label_watch_history"
+                            aria-describedby="desc_watch_history"
+                            class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
+                </div>
+
+                <div class="flex items-center justify-between p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left pr-3">
+                        <div id="label_auto_resume"
+                             class="font-bold text-sm text-on-surface">{{ _("Automatic resume") }}</div>
+                        <div id="desc_auto_resume"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Resume unfinished videos automatically where you left off (below 90%)") }}</div>
+                    </div>
+                    <button type="button"
+                            id="toggle_auto_resume"
+                            role="switch"
+                            aria-checked="true"
+                            aria-labelledby="label_auto_resume"
+                            aria-describedby="desc_auto_resume"
+                            class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
+                </div>
+
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left sm:pr-3">
+                        <div id="label_history_retention"
+                             class="font-bold text-sm text-on-surface">{{ _("Auto-delete watch history") }}</div>
+                        <div id="desc_history_retention"
+                             class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically remove local entries older than the selected window") }}</div>
+                    </div>
+                    {{ m3_dropdown(id="history_retention_dropdown",
+                        btn_id="select_history_retention_btn",
+                        label_id="select_history_retention_label",
+                        chevron_id="select_history_retention_chevron",
+                        menu_id="select_history_retention_menu",
+                        option_attr="data-history-retention-value",
+                        aria_labelledby="label_history_retention",
+                        aria_describedby="desc_history_retention",
+                        selected="never",
+                        scrollable=True,
+                        options=[
+                            ("1h", _("1 hour")),
+                            ("6h", _("6 hours")),
+                            ("12h", _("12 hours")),
+                            ("24h", _("24 hours")),
+                            ("3d", _("3 days")),
+                            ("7d", _("7 days")),
+                            ("14d", _("14 days")),
+                            ("30d", _("30 days")),
+                            ("60d", _("2 months")),
+                            ("never", _("Never"))
+                        ],
+                        btn_cls="w-full sm:w-auto") }}
+                </div>
+            </div>
+
+            <section id="danmaku-blocklist"
+                     aria-labelledby="danmaku-blocklist-heading"
+                     class="p-5 rounded-2xl bg-surface-container space-y-4">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="text-left">
+                        <h2 id="danmaku-blocklist-heading"
+                            class="font-bold text-on-surface text-base flex items-center gap-2 m-0">
+                            <i class="icon ion-md-funnel text-primary text-lg" aria-hidden="true"></i>
+                            {{ _("Danmaku Filters") }}
+                        </h2>
+                        <p class="text-xs text-on-surface-variant mt-1">
+                            {{ _("Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive).") }}
+                        </p>
+                    </div>
+                    <button type="button"
+                            id="danmaku-keyword-clear"
+                            class="md3-button md3-button-text h-8! px-3! text-xs! shrink-0 hidden">
+                        {{ _("Clear all") }}
+                    </button>
+                </div>
+
+                <form id="danmaku-keyword-form" class="flex items-center gap-2" novalidate>
+                    <label for="danmaku-keyword-input" class="sr-only">{{ _("Add blocked keyword") }}</label>
+                    <input type="text"
+                           id="danmaku-keyword-input"
+                           maxlength="100"
+                           autocomplete="off"
+                           placeholder="{{ _('Add blocked keyword...') }}"
+                           class="min-w-0 flex-1 h-10 rounded-full bg-surface-container-high text-on-surface placeholder:text-on-surface-variant/60 px-4 text-sm border border-outline-variant/40 focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors" />
+                    <button type="submit"
+                            id="danmaku-keyword-add"
+                            class="md3-button md3-button-filled h-10! px-5! text-sm! shrink-0">{{ _("Add") }}</button>
+                </form>
+
+                <p id="danmaku-keyword-error"
+                   role="alert"
+                   class="hidden text-xs font-medium text-red-500 dark:text-red-400 m-0"></p>
+
+                <div id="danmaku-keyword-list"
+                     class="flex flex-wrap gap-2"
+                     aria-live="polite"></div>
+
+                <p id="danmaku-keyword-empty"
+                   class="text-xs text-on-surface-variant/75 m-0">{{ _("No blocked keywords yet.") }}</p>
+            </section>
+
+            <div class="p-5 rounded-2xl bg-surface-container space-y-4">
+                <div>
+                    <div class="font-bold text-on-surface text-base flex items-center gap-2">
+                        <i class="icon ion-ios-albums text-primary text-lg" aria-hidden="true"></i>
+                        {{ _("Subscriptions") }}
+                    </div>
+                    <div class="text-xs text-on-surface-variant mt-1">
+                        {{ _("Import or export your browser-local creator subscriptions as JSON.") }}
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button type="button"
+                            data-sub-import-trigger="pref-subs-import-file"
+                            class="md3-button md3-button-tonal">
+                        <i class="icon ion-ios-cloud-upload text-base" aria-hidden="true"></i>
+                        <span>{{ _("Import JSON") }}</span>
+                    </button>
+                    <input type="file"
+                           id="pref-subs-import-file"
+                           accept=".json,application/json"
+                           class="hidden" />
+                    <button type="button"
+                            data-sub-export-json
+                            class="md3-button md3-button-filled">
+                        <i class="icon ion-ios-code-download text-base" aria-hidden="true"></i>
+                        <span>{{ _("Export JSON") }}</span>
+                    </button>
+                </div>
+                <p data-sub-io-status class="hidden text-xs text-on-surface-variant"></p>
             </div>
 
             <div class="pt-2 text-center">

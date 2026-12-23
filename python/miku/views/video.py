@@ -14,22 +14,21 @@ from miku.api.bvid import av2bv
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
-from miku.core.url_signing import sign_dash_manifest_url
+from miku.core.url_signing import build_signed_pic_url, resign_pic_url, sign_dash_manifest_url
 from miku.dash.common import _is_valid_vid
 from miku.state import (
     app,
     appcred,
-    appredis,
     cache_get,
     cache_get_stale,
     cache_minutes,
     cache_set,
     render_template_with_theme,
-    safe_json_loads,
 )
 
 _background_tasks = set()
 _video_sf = SingleflightGroup()
+_timeline_sf = SingleflightGroup()
 _VIDEO_INFO_TRANSIENT_ERRORS = (TimeoutError, curl_exceptions.Timeout, curl_exceptions.ConnectionError)
 _VIDEO_INFO_RETRY_BACKOFF = 0.15
 
@@ -129,17 +128,12 @@ async def video_listen_view(vid, idx=None):
 # --- ASYNC COMPONENT API ---
 
 
-def _is_final_play_data(data) -> bool:
-    """True when play data is renderable (dash/durl) or a terminal paywall marker."""
-    return bool(isinstance(data, dict) and (data.get("paywall") or data.get("dash") or data.get("durl")))
-
-
 async def _resolve_progressive_sources(v, vid, idx, dash_data, ep_id, paywall, cid=None) -> list:
     """Progressive fallback list; [] for paywalled content (gated on every endpoint)."""
     if paywall:
         return []
     try:
-        from miku.dash import fetch_durl_supported_src
+        from miku.dash.fetch import fetch_durl_supported_src
 
         async with asyncio.timeout(20.0):
             return await fetch_durl_supported_src(v, vid, idx, play_data=dash_data, ep_id=ep_id, cid=cid)
@@ -156,93 +150,116 @@ async def api_component_player(vid, idx):
     passed_nonce = request.headers.get("X-CSP-Nonce")
     if passed_nonce and re.match(r"^[A-Za-z0-9_-]{16,40}$", passed_nonce):
         g.csp_nonce = passed_nonce
-    v = video.Video(bvid=vid, credential=appcred)
+    v = video.make_video(vid, credential=appcred)
     ep_id = request.args.get("ep_id")
     if ep_id and ep_id.isascii() and ep_id.isdigit():
         ep_id = int(ep_id)
     else:
         ep_id = None
 
-    async def get_dash_data():
-        """Fetch canonical play info (DASH, or durl-only for some uploads).
-
-        Returns the raw play-data dict when it carries either a ``dash``
-        node or a ``durl`` node. DASH payloads are cached under
-        ``miku_dash_*``; durl-only payloads are returned uncached here and
-        their per-quality URLs are cached under ``mikuinv_*`` by the
-        progressive fallback below.
-        """
-        try:
-            cached = await appredis.get(f"miku_dash_{vid}_{idx}")
-        except Exception as e:
-            # A sick Redis must degrade to a playurl fetch, not fail the page.
-            print(f"[Player] dash cache read failed for {vid}:{idx}: {e}")
-            cached = None
-        if cached:
-            cached_data = safe_json_loads(cached)
-            if isinstance(cached_data, dict) and cached_data.get("dash"):
-                return cached_data
-        try:
-            from miku.dash import video_get_dash_for_qn
-
-            async with asyncio.timeout(8.0):
-                data = await video_get_dash_for_qn(v, idx, ep_id=ep_id, cid=pgc_cid)
-        except Exception as e:
-            print(f"[Player] playurl fetch failed for {vid}:{idx}: {e}")
-            return None
-        if _is_final_play_data(data):
-            if isinstance(data, dict) and data.get("dash"):
-                try:
-                    await appredis.setex(f"miku_dash_{vid}_{idx}", 1800, pydantic_core.to_json(data))
-                except Exception as e:
-                    print(f"[Player] dash cache write failed for {vid}:{idx}: {e}")
-            return data
-        return None
-
-    # Known PGC cid from the season lookup below (None for plain UGC).
-    # Threaded into playurl resolution so a gated UGC cid lookup can't
-    # veto the PGC path. Defined here because get_dash_data() above
-    # closes over it and runs after this block.
     pgc_cid = None
-    try:
-        if ep_id:
-            from miku.api.client import Api
+    bili_locale = get_request_bili_locale(request.cookies)
+    cache_vid = av2bv(vid[2:]) if vid.startswith("av") else vid
 
-            api = Api(
-                "https://api.bilibili.com/pgc/view/web/season",
-                "GET",
-                verify=(not not (appcred and appcred.sessdata)),
-                credential=appcred,
-            )
-            api.params = {"ep_id": ep_id}
-            pgc_data = await api.request()
-            res = pgc_data.get("result", pgc_data)
-            eps = res.get("episodes", [])
-            current_ep = next((e for e in eps if e["id"] == ep_id), None)
-            if not current_ep:
-                for section in res.get("section", []):
-                    for ep in section.get("episodes", []):
-                        if ep["id"] == ep_id:
-                            current_ep = ep
-                            break
-                    if current_ep:
-                        break
+    def _video_cache_key(target_idx: int) -> str:
+        return (
+            f"video:data:{cache_vid}:{target_idx}:{bili_locale}"
+            if bili_locale
+            else f"video:data:{cache_vid}:{target_idx}"
+        )
 
-            if current_ep:
-                vinfo = {
-                    "pic": current_ep.get("cover") or res.get("cover"),
-                    "title": f"{res.get('title', '')} - {current_ep.get('title', '')}",
-                }
-                pgc_cid = current_ep.get("cid")
-            else:
-                vinfo = await v.get_info()
+    async def _get_ugc_vinfo() -> dict:
+        video_ttl = cache_minutes("video_minutes") * 60
+        if video_ttl > 0:
+            for target_idx in (idx, 0) if idx > 0 else (idx,):
+                try:
+                    cached = await cache_get(_video_cache_key(target_idx), video_ttl)
+                except Exception:
+                    cached = None
+                if (
+                    isinstance(cached, dict)
+                    and isinstance(cached.get("vinfo"), dict)
+                    and (cached["vinfo"].get("bvid") or cached["vinfo"].get("title"))
+                ):
+                    return cached["vinfo"]
+        try:
+            return await v.get_info()
+        except Exception:
+            return {"pic": ""}
+
+    from miku.dash.download_track import extract_download_options
+    from miku.dash.fetch import _load_dash_data, has_valid_dash_tracks
+
+    if ep_id:
+        pgc_ttl = cache_minutes("bangumi_minutes", 60) * 60
+        cached_ep = None
+        if pgc_ttl > 0:
+            try:
+                cached_ep = await cache_get(f"pgc:ep:{ep_id}", pgc_ttl)
+            except Exception:
+                cached_ep = None
+        if isinstance(cached_ep, dict) and (
+            cached_ep.get("pic") or cached_ep.get("title") or cached_ep.get("cid") is not None
+        ):
+            vinfo = {
+                "pic": cached_ep.get("pic") or "",
+                "title": cached_ep.get("title") or "",
+            }
+            pgc_cid = cached_ep.get("cid")
         else:
-            vinfo = await v.get_info()
-    except Exception:
-        vinfo = {"pic": ""}
+            try:
+                from miku.api.client import Api
 
-    dash_data = await get_dash_data()
-    from miku.dash import extract_download_options, has_valid_dash_tracks
+                api = Api(
+                    "https://api.bilibili.com/pgc/view/web/season",
+                    "GET",
+                    verify=(not not (appcred and appcred.sessdata)),
+                    credential=appcred,
+                )
+                api.params = {"ep_id": ep_id}
+                pgc_data = await api.request()
+                res = pgc_data.get("result", pgc_data)
+                eps = res.get("episodes", [])
+                current_ep = next((e for e in eps if e["id"] == ep_id), None)
+                if not current_ep:
+                    for section in res.get("section", []):
+                        for ep in section.get("episodes", []):
+                            if ep["id"] == ep_id:
+                                current_ep = ep
+                                break
+                        if current_ep:
+                            break
+
+                if current_ep:
+                    vinfo = {
+                        "pic": current_ep.get("cover") or res.get("cover"),
+                        "title": f"{res.get('title', '')} - {current_ep.get('title', '')}",
+                    }
+                    pgc_cid = current_ep.get("cid")
+                    if pgc_ttl > 0:
+                        try:
+                            await cache_set(
+                                f"pgc:ep:{ep_id}",
+                                {"pic": vinfo["pic"], "title": vinfo["title"], "cid": pgc_cid},
+                                pgc_ttl,
+                            )
+                        except Exception:
+                            pass
+                else:
+                    vinfo = await _get_ugc_vinfo()
+            except Exception:
+                vinfo = {"pic": ""}
+
+        dash_data, subtitles = await asyncio.gather(
+            _load_dash_data(vid, idx, ep_id=ep_id, cid=pgc_cid, include_non_dash=True),
+            _get_subtitles(v, idx, vid=vid),
+        )
+    else:
+        vinfo, dash_data, subtitles = await asyncio.gather(
+            _get_ugc_vinfo(),
+            _load_dash_data(vid, idx, ep_id=ep_id, cid=pgc_cid, include_non_dash=True),
+            _get_subtitles(v, idx, vid=vid),
+        )
 
     audio_only = request.args.get("audio_only") == "1"
     paywall = bool((dash_data or {}).get("paywall"))
@@ -280,6 +297,7 @@ async def api_component_player(vid, idx):
         supported_src = await _resolve_progressive_sources(v, vid, idx, dash_data, ep_id, paywall, cid=pgc_cid)
         download_options = {"videos": [], "audios": [], "progressive": supported_src}
 
+    ato = request.args.get("ato") == "1"
     return await render_template_with_theme(
         "components/player_part.html",
         vid=vid,
@@ -289,14 +307,15 @@ async def api_component_player(vid, idx):
         is_live=False,
         is_dash=is_dash,
         dash_url=dash_url,
-        subtitles=await _get_subtitles(v, idx),
+        subtitles=subtitles,
         paywall=paywall,
         is_audio=audio_only,
         download_options=download_options,
+        ato=ato,
     )
 
 
-async def _get_subtitles(v, idx) -> list:
+async def _get_subtitles(v, idx, vid: str | None = None) -> list:
     """Best-effort subtitle list for the player (never delays rendering).
 
     Login-gated like PipePipe's ``ai_subtitle`` cookie function: anonymous
@@ -307,14 +326,163 @@ async def _get_subtitles(v, idx) -> list:
 
         if not (_cred and _cred.sessdata):
             return []
-        async with asyncio.timeout(6.0):
-            subs = await v.get_subtitle_meta(page_index=idx)
-        from miku.media.res import _subtitle_entries
+        resolved_vid = vid
+        if not resolved_vid:
+            get_bvid = getattr(v, "get_bvid", None)
+            candidate = get_bvid() if callable(get_bvid) else None
+            if isinstance(candidate, str) and candidate:
+                resolved_vid = candidate
+            else:
+                for attr in ("_bvid", "bvid"):
+                    val = getattr(v, attr, None)
+                    if isinstance(val, str) and val:
+                        resolved_vid = val
+                        break
+        from miku.media.res import get_cached_subtitle_entries
 
-        return _subtitle_entries(subs)
+        async with asyncio.timeout(6.0):
+            return await get_cached_subtitle_entries(resolved_vid or "", idx, video_obj=v)
     except Exception as e:
         print(f"[Player] subtitle list failed: {e}")
         return []
+
+
+def _normalize_storyboard(raw) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    raw_images = raw.get("image")
+    if not isinstance(raw_images, list) or not raw_images:
+        return None
+    images = [build_signed_pic_url(u) for u in raw_images if isinstance(u, str) and u.strip()]
+    images = [u for u in images if u]
+    if not images:
+        return None
+    raw_index = raw.get("index")
+    index = (
+        [int(t) for t in raw_index if isinstance(t, (int, float)) and not isinstance(t, bool) and t >= 0]
+        if isinstance(raw_index, list)
+        else []
+    )
+    img_x_len = raw.get("img_x_len")
+    img_y_len = raw.get("img_y_len")
+    img_x_size = raw.get("img_x_size")
+    img_y_size = raw.get("img_y_size")
+    x_len = int(img_x_len) if isinstance(img_x_len, int) and not isinstance(img_x_len, bool) and img_x_len > 0 else 10
+    y_len = int(img_y_len) if isinstance(img_y_len, int) and not isinstance(img_y_len, bool) and img_y_len > 0 else 10
+    x_size = (
+        int(img_x_size) if isinstance(img_x_size, int) and not isinstance(img_x_size, bool) and img_x_size > 0 else 160
+    )
+    y_size = (
+        int(img_y_size) if isinstance(img_y_size, int) and not isinstance(img_y_size, bool) and img_y_size > 0 else 90
+    )
+    return {
+        "images": images,
+        "index": index,
+        "img_x_len": x_len,
+        "img_y_len": y_len,
+        "img_x_size": x_size,
+        "img_y_size": y_size,
+    }
+
+
+def _normalize_chapters(raw_points) -> list[dict]:
+    if not isinstance(raw_points, list):
+        return []
+    chapters = []
+    for vp in raw_points:
+        if not isinstance(vp, dict):
+            continue
+        start = vp.get("from")
+        end = vp.get("to")
+        title = vp.get("content")
+        if (
+            not isinstance(start, (int, float))
+            or isinstance(start, bool)
+            or not isinstance(end, (int, float))
+            or isinstance(end, bool)
+            or end <= start
+            or start < 0
+            or not isinstance(title, str)
+            or not title.strip()
+        ):
+            continue
+        chapters.append({"from": float(start), "to": float(end), "title": title.strip()})
+    chapters.sort(key=lambda c: c["from"])
+    return chapters
+
+
+def _resign_timeline_payload(payload: dict) -> dict:
+    storyboard = payload.get("storyboard")
+    if isinstance(storyboard, dict) and isinstance(storyboard.get("images"), list):
+        storyboard = dict(storyboard)
+        storyboard["images"] = [resign_pic_url(u) for u in storyboard["images"] if isinstance(u, str) and u]
+        return {"storyboard": storyboard, "chapters": payload.get("chapters") or []}
+    return {"storyboard": None, "chapters": payload.get("chapters") or []}
+
+
+@app.route("/api/component/timeline/<vid>/<int:idx>")
+@rate_limit(**RATE_LIMITS["loose"], key_func=_component_ip_key)
+async def api_component_timeline(vid, idx):
+    if not _is_valid_vid(vid):
+        return _bad_vid_response()
+    canonical_vid = av2bv(int(vid[2:])) if vid.lower().startswith("av") and vid[2:].isdigit() else vid
+    cache_key = f"video:timeline:{canonical_vid}:{idx}"
+    ttl = max(cache_minutes("video_minutes"), 30) * 60
+    cached = await cache_get(cache_key, ttl)
+    if isinstance(cached, dict) and "chapters" in cached:
+        body = pydantic_core.to_json(_resign_timeline_payload(cached))
+        return Response(
+            body,
+            status=200,
+            content_type="application/json",
+            headers={"Cache-Control": "private, max-age=300", "X-Cache": "HIT"},
+        )
+
+    async def _fetch_timeline():
+        v = video.make_video(vid, credential=appcred)
+        cid = None
+        try:
+            async with asyncio.timeout(4.0):
+                cid = await v.get_cid(page_index=idx)
+        except Exception:
+            cid = None
+
+        if not cid:
+            return {"storyboard": None, "chapters": []}, False
+
+        async def _safe_fetch(coro):
+            try:
+                async with asyncio.timeout(4.0):
+                    return await coro
+            except Exception:
+                return None
+
+        raw_shot, raw_points = await asyncio.gather(
+            _safe_fetch(v.get_videoshot(cid=cid)),
+            _safe_fetch(v.get_view_points(cid=cid)),
+        )
+        payload = {
+            "storyboard": _normalize_storyboard(raw_shot),
+            "chapters": _normalize_chapters(raw_points),
+        }
+        if payload["storyboard"] is not None or payload["chapters"]:
+            await cache_set(cache_key, payload, ttl)
+        return payload, True
+
+    payload, has_cid = await _timeline_sf.do(cache_key, _fetch_timeline)
+    if not has_cid:
+        return Response(
+            pydantic_core.to_json(payload),
+            status=200,
+            content_type="application/json",
+            headers={"Cache-Control": "private, max-age=60"},
+        )
+    return Response(
+        pydantic_core.to_json(payload),
+        status=200,
+        content_type="application/json",
+        headers={"Cache-Control": "private, max-age=300", "X-Cache": "MISS"},
+    )
 
 
 @app.route("/api/component/meta/<vid>/<int:idx>")
@@ -515,20 +683,34 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             except Exception:
                 return None
 
-        tasks = [
-            fetch_info_timeout(timeout=4.0),
-            safe_api(v.get_tags, idx, timeout=2.0),
-            safe_api(fetch_related, timeout=5.0),
-            safe_api(v.get_pages, timeout=4.0),
-        ]
+        async def cancel_task(t: asyncio.Task) -> None:
+            t.cancel()
+            try:
+                await t
+            except BaseException:
+                pass
 
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        related_task = asyncio.create_task(safe_api(fetch_related, timeout=5.0))
+        info_error: BaseException | None = None
+        loaded_vinfo = None
+        try:
+            loaded_vinfo = await fetch_info_timeout(timeout=4.0)
+        except asyncio.CancelledError:
+            await cancel_task(related_task)
+            raise
+        except BaseException as exc:
+            info_error = exc
 
-        if isinstance(results[0], BaseException) or not isinstance(results[0], dict):
+        if info_error is not None or not isinstance(loaded_vinfo, dict):
+            await cancel_task(related_task)
             err_msg = (
-                (str(results[0]) or type(results[0]).__name__)
-                if results[0]
-                else "Bilibili returned empty data (possibly region-restricted)"
+                (str(info_error) or type(info_error).__name__)
+                if info_error is not None
+                else (
+                    (str(loaded_vinfo) or type(loaded_vinfo).__name__)
+                    if loaded_vinfo
+                    else "Bilibili returned empty data (possibly region-restricted)"
+                )
             )
             print(f"[Video] Error fetching info for {vid}: {err_msg}")
             if cache_ttl > 0:
@@ -544,15 +726,38 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                     }
             return {"error": err_msg}
 
-        loaded_vinfo = results[0]
         if bili_locale and loaded_vinfo.get("translated_title"):
             loaded_vinfo = dict(loaded_vinfo)
             loaded_vinfo["title"] = loaded_vinfo["translated_title"]
-        tags_ok = isinstance(results[1], list)
-        related_ok = isinstance(results[2], list)
-        pages_ok = isinstance(results[3], list) and bool(results[3])
-        loaded_vtags = results[1] if tags_ok else []
-        loaded_vrelated = results[2] if related_ok else []
+
+        raw_info_pages = loaded_vinfo.get("pages")
+        info_pages = raw_info_pages if isinstance(raw_info_pages, list) and bool(raw_info_pages) else None
+        tags_idx = (idx if 0 <= idx < len(info_pages) else 0) if info_pages is not None else idx
+
+        if info_pages is not None:
+            tags_res, related_res, owner_res = await asyncio.gather(
+                safe_api(v.get_tags, tags_idx, timeout=2.0),
+                related_task,
+                _fetch_owner_meta(loaded_vinfo),
+                return_exceptions=True,
+            )
+            pages_res = info_pages
+        else:
+            tags_res, related_res, owner_res, pages_res = await asyncio.gather(
+                safe_api(v.get_tags, tags_idx, timeout=2.0),
+                related_task,
+                _fetch_owner_meta(loaded_vinfo),
+                safe_api(v.get_pages, timeout=4.0),
+                return_exceptions=True,
+            )
+
+        owner_info = owner_res if isinstance(owner_res, dict) else {}
+
+        tags_ok = isinstance(tags_res, list)
+        related_ok = isinstance(related_res, list)
+        pages_ok = isinstance(pages_res, list) and bool(pages_res)
+        loaded_vtags = tags_res if tags_ok else []
+        loaded_vrelated = related_res if related_ok else []
         if bili_locale and loaded_vrelated:
             loaded_vrelated = [
                 {**item, "title": item["translated_title"]}
@@ -560,7 +765,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                 else item
                 for item in loaded_vrelated
             ]
-        loaded_vset = results[3] if pages_ok else [{"page": 1, "part": vid}]
+        loaded_vset = pages_res if pages_ok else [{"page": 1, "part": vid}]
         if bili_locale and isinstance(loaded_vinfo.get("pages"), list):
             translated_parts = {
                 p.get("page"): p["translated_part"]
@@ -575,7 +780,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                     for item in loaded_vset
                 ]
         effective_idx = idx if 0 <= idx < len(loaded_vset) else 0
-        if effective_idx != idx and not tags_ok:
+        if effective_idx != tags_idx and not tags_ok:
             retry_tags = await safe_api(v.get_tags, effective_idx, timeout=2.0)
             if isinstance(retry_tags, list):
                 loaded_vtags = retry_tags
@@ -597,7 +802,8 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
 
         async def precache_dash():
             try:
-                from miku.dash import (
+                from miku.dash.fetch import (
+                    cache_dash_data,
                     fetch_durl_supported_src,
                     has_valid_dash_tracks,
                     video_get_dash_for_qn,
@@ -606,7 +812,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                 async with asyncio.timeout(8.0):
                     data = await video_get_dash_for_qn(v, effective_idx)
                 if has_valid_dash_tracks(data):
-                    await appredis.setex(f"miku_dash_{vid}_{effective_idx}", 1800, pydantic_core.to_json(data))
+                    await cache_dash_data(vid, effective_idx, data)
                 elif data and data.get("durl"):
                     try:
                         async with asyncio.timeout(25.0):
@@ -625,6 +831,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
             "vtags": loaded_vtags,
             "vrelated": loaded_vrelated,
             "vset": loaded_vset,
+            "owner_info": owner_info,
             "cache_hit": False,
             "stale": False,
         }
@@ -656,7 +863,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         idx = 0
     vcomments = {"page": {"count": 0}, "replies": []}
     supported_src = []
-    owner_info = await _fetch_owner_meta(vinfo)
+    owner_info = outcome["owner_info"] if "owner_info" in outcome else await _fetch_owner_meta(vinfo)
     html = await render_template_with_theme(
         "video.html",
         vid=vid,

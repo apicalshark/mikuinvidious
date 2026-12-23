@@ -87,67 +87,17 @@
     }
   }
 
-  function preferredCodec() {
-    var m = (document.cookie || "").match(/(?:^|;\s*)preferred_codec=([^;]+)/);
-    var cv = m ? String(m[1]).toLowerCase() : "";
-    if (cv === "av1" || cv === "hevc" || cv === "avc" || cv === "auto") return cv;
-    try {
-      if (typeof helpers !== "undefined" && helpers.storage) {
-        var v = String(helpers.storage.get("preferred_codec") || "").toLowerCase();
-        if (v === "av1" || v === "hevc" || v === "avc" || v === "auto") return v;
-      }
-    } catch (e) {
-      void e;
-    }
-    return "auto";
-  }
-
-  function videoCodecRank(codecLabel, pref) {
-    var c = String(codecLabel || "").toUpperCase();
-    if (pref === "hevc") {
-      if (c === "HEVC") return 3;
-      if (c === "AVC") return 2;
-      if (c === "AV1") return 1;
-      return 0;
-    }
-    if (pref === "avc") {
-      if (c === "AVC") return 3;
-      if (c === "HEVC") return 2;
-      if (c === "AV1") return 1;
-      return 0;
-    }
-    if (c === "AV1") return 3;
-    if (c === "HEVC") return 2;
-    if (c === "AVC") return 1;
-    return 0;
-  }
-
-  function cleanQualityLabel(text) {
-    if (!text) return "";
-    return String(text)
-      .replace(
-        /\s*(?:超高清|超清|高清|清晰|流畅|流暢|标清|標清|极速|極速|高码率|高碼率|高帧率|高幀率)/g,
-        ""
-      )
-      .replace(/(\d+)P\b/g, "$1p")
-      .trim();
-  }
-
   function buildNormalizedOptions(data) {
     var videosRaw = (data && Array.isArray(data.videos) ? data.videos : []).slice();
     var audiosRaw = (data && Array.isArray(data.audios) ? data.audios : []).slice();
     var progRaw = (data && Array.isArray(data.progressive) ? data.progressive : []).slice();
-    var prefCodec = preferredCodec();
+    var prefCodec = window.helpers.getPreferredCodec();
 
     var videos = videosRaw.map(function (v, idx) {
       var resLabel =
-        v.height >= 4320
-          ? "8K"
-          : v.height >= 2160
-            ? "4K"
-            : v.height > 0
-              ? v.height + "p"
-              : cleanQualityLabel(v.description) || I18n.t("Video");
+        window.helpers.formatResolutionTier(v.height) ||
+        window.helpers.cleanQualityLabel(v.description) ||
+        I18n.t("Video");
       var fpsLabel = v.fps > 30 ? " " + v.fps + "fps" : "";
       var kbps = v.bandwidth > 0 ? Math.round(v.bandwidth / 1000) + " kbps" : "";
       var codecLabel = v.codec_label || "VIDEO";
@@ -172,7 +122,9 @@
       if (b.height !== a.height) return b.height - a.height;
       if (b.qual !== a.qual) return b.qual - a.qual;
       if (b.fps !== a.fps) return b.fps - a.fps;
-      var rDiff = videoCodecRank(b.codecLabel, prefCodec) - videoCodecRank(a.codecLabel, prefCodec);
+      var rDiff =
+        window.helpers.videoCodecRank(b.codecLabel, prefCodec) -
+        window.helpers.videoCodecRank(a.codecLabel, prefCodec);
       if (rDiff !== 0) return rDiff;
       return b.bandwidth - a.bandwidth;
     });
@@ -230,7 +182,7 @@
         id: "prog-" + p.quality + "-" + idx,
         qual: p.quality,
         container: ext,
-        label: cleanQualityLabel(p.new_description) || I18n.t("Video"),
+        label: window.helpers.cleanQualityLabel(p.new_description) || I18n.t("Video"),
         detail: ext.toUpperCase(),
         sizeBytes: 0,
         sizeText: I18n.t("Unknown size"),
@@ -314,13 +266,17 @@
       wrap.className = "relative space-y-1.5";
       wrap.dataset.dlDropdown = "1";
 
+      var labelId = id + "-label";
+      var menuId = id + "-menu";
+
       var head = document.createElement("div");
       head.className = "flex items-center justify-between gap-2 px-1";
-      var label = document.createElement("label");
-      label.setAttribute("for", id);
+      var label = document.createElement("div");
+      label.id = labelId;
       label.className = "flex items-center gap-1.5 text-xs font-semibold text-on-surface";
       var headIcon = document.createElement("i");
       headIcon.className = "icon " + iconClass + " text-primary";
+      headIcon.setAttribute("aria-hidden", "true");
       var headLabel = document.createElement("span");
       headLabel.textContent = labelText;
       label.append(headIcon, headLabel);
@@ -334,6 +290,8 @@
       trigger.id = id;
       trigger.setAttribute("aria-haspopup", "listbox");
       trigger.setAttribute("aria-expanded", "false");
+      trigger.setAttribute("aria-controls", menuId);
+      trigger.setAttribute("aria-labelledby", labelId);
       trigger.className =
         "w-full flex items-center justify-between gap-3 rounded-2xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer";
 
@@ -346,17 +304,22 @@
       textCol.append(primaryText, subText);
 
       var chevron = document.createElement("i");
+      chevron.setAttribute("aria-hidden", "true");
       chevron.className =
         "icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0";
       trigger.append(textCol, chevron);
 
       var menu = document.createElement("div");
+      menu.id = menuId;
       menu.setAttribute("role", "listbox");
+      menu.setAttribute("tabindex", "-1");
+      menu.setAttribute("aria-labelledby", labelId);
       menu.className =
-        "hidden absolute left-0 right-0 top-full mt-2 z-30 rounded-2xl bg-surface-container-high p-1.5 shadow-xl max-h-60 overflow-y-auto custom-scrollbar space-y-0.5";
+        "hidden absolute left-0 right-0 top-full mt-2 z-30 max-w-[calc(100vw-2rem)] rounded-2xl bg-surface-container-high p-1.5 shadow-xl border border-outline-variant/20 max-h-60 overflow-y-auto custom-scrollbar space-y-0.5";
 
       wrap.append(head, trigger, menu);
       return {
+        id: id,
         wrap: wrap,
         headLabel: headLabel,
         count: countBadge,
@@ -365,6 +328,7 @@
         subText: subText,
         chevron: chevron,
         menu: menu,
+        activeIndex: 0,
       };
     }
 
@@ -427,6 +391,8 @@
     var statusRow = document.createElement("div");
     statusRow.className = "flex items-center justify-between gap-3";
     var statusEl = document.createElement("p");
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "off");
     statusEl.className = "text-sm font-medium text-on-surface";
     var percentEl = document.createElement("span");
     percentEl.className = "text-sm font-bold text-primary tabular-nums hidden";
@@ -435,6 +401,10 @@
     var barTrack = document.createElement("div");
     barTrack.className = "h-2.5 rounded-full bg-surface-container-highest overflow-hidden";
     var barEl = document.createElement("div");
+    barEl.setAttribute("role", "progressbar");
+    barEl.setAttribute("aria-valuemin", "0");
+    barEl.setAttribute("aria-valuemax", "100");
+    barEl.setAttribute("aria-label", I18n.t("Download progress"));
     barEl.className = "h-full w-0 rounded-full bg-primary transition-[width] duration-300";
     barTrack.appendChild(barEl);
 
@@ -523,6 +493,10 @@
       cancel: cancelBtn,
       ok: okBtn,
       previousFocus: null,
+      lastAnnouncedState: null,
+      lastAnnouncedLabel: "",
+      lastAnnouncedBucket: 0,
+      keydownHandler: null,
     };
 
     closeBtn.addEventListener("click", onCloseButton);
@@ -534,14 +508,67 @@
     startBtn.addEventListener("click", function () {
       startSelectedDownload();
     });
-    videoField.trigger.addEventListener("click", function (ev) {
-      ev.stopPropagation();
-      toggleDropdownField(videoField);
-    });
-    audioField.trigger.addEventListener("click", function (ev) {
-      ev.stopPropagation();
-      toggleDropdownField(audioField);
-    });
+    function bindDropdownEvents(field) {
+      field.trigger.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        toggleDropdownField(field);
+      });
+      field.trigger.addEventListener("keydown", function (ev) {
+        var options = getDropdownOptions(field);
+        if (!options.length) return;
+        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+          ev.preventDefault();
+          openDropdownField(field, getSelectedDropdownIndex(options));
+        } else if (ev.key === "Home") {
+          ev.preventDefault();
+          openDropdownField(field, 0);
+        } else if (ev.key === "End") {
+          ev.preventDefault();
+          openDropdownField(field, options.length - 1);
+        } else if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          if (field.menu.classList.contains("hidden")) {
+            openDropdownField(field, getSelectedDropdownIndex(options));
+          } else {
+            setDropdownOpen(field, false, true);
+          }
+        } else if (ev.key === "Escape" && !field.menu.classList.contains("hidden")) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          setDropdownOpen(field, false, true);
+        }
+      });
+      field.menu.addEventListener("keydown", function (ev) {
+        var options = getDropdownOptions(field);
+        if (!options.length) return;
+        var focusedIdx = options.indexOf(document.activeElement);
+        if (focusedIdx < 0) focusedIdx = field.activeIndex || 0;
+        if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          focusDropdownOption(field, Math.min(focusedIdx + 1, options.length - 1));
+        } else if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          focusDropdownOption(field, Math.max(focusedIdx - 1, 0));
+        } else if (ev.key === "Home") {
+          ev.preventDefault();
+          focusDropdownOption(field, 0);
+        } else if (ev.key === "End") {
+          ev.preventDefault();
+          focusDropdownOption(field, options.length - 1);
+        } else if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          if (options[focusedIdx]) options[focusedIdx].click();
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          setDropdownOpen(field, false, true);
+        } else if (ev.key === "Tab") {
+          setDropdownOpen(field, false, false);
+        }
+      });
+    }
+    bindDropdownEvents(videoField);
+    bindDropdownEvents(audioField);
     dialog.addEventListener("click", function (ev) {
       if (!ev.target.closest("[data-dl-dropdown]")) {
         closeAllDropdowns();
@@ -553,11 +580,13 @@
         onCloseButton();
       }
     });
-    backdrop.addEventListener("keydown", function (event) {
+    refs.keydownHandler = function (event) {
+      if (refs.backdrop.classList.contains("hidden")) return;
       if (event.key === "Escape") {
-        if (hasOpenDropdown()) {
+        var openField = getOpenDropdownField();
+        if (openField) {
           event.preventDefault();
-          closeAllDropdowns();
+          setDropdownOpen(openField, false, true);
           return;
         }
         event.preventDefault();
@@ -572,7 +601,11 @@
             'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         ),
         function (control) {
-          return !control.closest(".hidden") && control.offsetParent !== null;
+          return (
+            !control.closest(".hidden") &&
+            control.getAttribute("role") !== "option" &&
+            control.offsetParent !== null
+          );
         }
       );
       if (!controls.length) {
@@ -582,14 +615,17 @@
       }
       var first = controls[0];
       var last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (!refs.dialog.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
         event.preventDefault();
         first.focus();
       }
-    });
+    };
 
     return refs;
   }
@@ -599,33 +635,89 @@
     return sheet;
   }
 
-  function setDropdownOpen(field, open) {
+  function getDropdownOptions(field) {
+    return Array.from(field.menu.querySelectorAll('[role="option"]'));
+  }
+
+  function getSelectedDropdownIndex(options) {
+    for (var i = 0; i < options.length; i++) {
+      if (options[i].getAttribute("aria-selected") === "true") return i;
+    }
+    return 0;
+  }
+
+  function focusDropdownOption(field, idx) {
+    var options = getDropdownOptions(field);
+    if (!options.length) return;
+    field.activeIndex = Math.max(0, Math.min(idx, options.length - 1));
+    var target = options[field.activeIndex];
+    if (target && target.id) {
+      field.menu.setAttribute("aria-activedescendant", target.id);
+    }
+    if (target && typeof target.focus === "function") {
+      try {
+        target.focus({ preventScroll: true });
+      } catch {
+        target.focus();
+      }
+    }
+    if (target && typeof target.scrollIntoView === "function") {
+      try {
+        target.scrollIntoView({ block: "nearest" });
+      } catch {}
+    }
+  }
+
+  function setDropdownOpen(field, open, returnFocus) {
     field.menu.classList.toggle("hidden", !open);
     field.trigger.setAttribute("aria-expanded", open ? "true" : "false");
     field.chevron.classList.toggle("rotate-180", open);
+    if (open) {
+      if (window.helpers && typeof window.helpers.positionM3DropdownMenu === "function") {
+        window.helpers.positionM3DropdownMenu(field.trigger, field.menu);
+      }
+    } else {
+      field.menu.removeAttribute("aria-activedescendant");
+      if (window.helpers && typeof window.helpers.resetM3DropdownMenuPosition === "function") {
+        window.helpers.resetM3DropdownMenuPosition(field.menu);
+      }
+      if (returnFocus && typeof field.trigger.focus === "function") {
+        field.trigger.focus();
+      }
+    }
   }
 
   function closeAllDropdowns(exceptField) {
     if (!sheet) return;
     [sheet.videoField, sheet.audioField].forEach(function (field) {
       if (field && field !== exceptField) {
-        setDropdownOpen(field, false);
+        setDropdownOpen(field, false, false);
       }
     });
   }
 
-  function hasOpenDropdown() {
-    if (!sheet) return false;
-    return (
-      !sheet.videoField.menu.classList.contains("hidden") ||
-      !sheet.audioField.menu.classList.contains("hidden")
-    );
+  function getOpenDropdownField() {
+    if (!sheet) return null;
+    if (!sheet.videoField.menu.classList.contains("hidden")) return sheet.videoField;
+    if (!sheet.audioField.menu.classList.contains("hidden")) return sheet.audioField;
+    return null;
+  }
+
+  function openDropdownField(field, focusIdx) {
+    closeAllDropdowns(field);
+    setDropdownOpen(field, true, false);
+    var options = getDropdownOptions(field);
+    var idx = typeof focusIdx === "number" ? focusIdx : getSelectedDropdownIndex(options);
+    focusDropdownOption(field, idx);
   }
 
   function toggleDropdownField(field) {
     var opening = field.menu.classList.contains("hidden");
-    closeAllDropdowns(field);
-    setDropdownOpen(field, opening);
+    if (opening) {
+      openDropdownField(field);
+    } else {
+      setDropdownOpen(field, false, false);
+    }
   }
 
   function updateSummary() {
@@ -722,14 +814,16 @@
     }
 
     field.menu.innerHTML = "";
-    items.forEach(function (item) {
-      var activeItem = selectedItem && item.value === selectedItem.value;
+    items.forEach(function (item, idx) {
+      var activeItem = Boolean(selectedItem && item.value === selectedItem.value);
       var btn = document.createElement("button");
       btn.type = "button";
+      btn.id = field.id + "-opt-" + idx;
       btn.setAttribute("role", "option");
+      btn.setAttribute("tabindex", "-1");
       btn.setAttribute("aria-selected", activeItem ? "true" : "false");
       btn.className =
-        "w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer " +
+        "w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary " +
         (activeItem
           ? "bg-primary/15 text-primary"
           : "text-on-surface hover:bg-surface-container-highest");
@@ -764,13 +858,14 @@
       btn.appendChild(left);
       if (activeItem) {
         var check = document.createElement("i");
+        check.setAttribute("aria-hidden", "true");
         check.className = "icon ion-md-checkmark text-primary shrink-0";
         btn.appendChild(check);
       }
 
       btn.addEventListener("click", function (ev) {
         ev.stopPropagation();
-        closeAllDropdowns();
+        setDropdownOpen(field, false, true);
         onSelect(item.value);
       });
       field.menu.appendChild(btn);
@@ -779,7 +874,6 @@
 
   function renderPicker() {
     var d = ensureSheet();
-    closeAllDropdowns();
     var hasVideos = state.videos.length > 0;
     var hasAudios = state.audios.length > 0;
     var hasDash = hasVideos || hasAudios;
@@ -914,15 +1008,28 @@
 
   function showPickerPane() {
     var d = ensureSheet();
+    var wasInProgress =
+      !d.progressPane.classList.contains("hidden") &&
+      (d.progressPane.contains(document.activeElement) || document.activeElement === document.body);
     d.titleText.textContent = I18n.t("Download");
     d.pickerPane.classList.remove("hidden");
     d.progressPane.classList.add("hidden");
     renderPicker();
+    if (wasInProgress && !d.backdrop.classList.contains("hidden")) {
+      if (!d.startBtn.disabled && !d.startBtn.closest(".hidden")) {
+        d.startBtn.focus();
+      } else {
+        d.close.focus();
+      }
+    }
   }
 
   function showProgressPane(mode, selectedLabel) {
     var d = ensureSheet();
     closeAllDropdowns();
+    d.lastAnnouncedState = null;
+    d.lastAnnouncedLabel = "";
+    d.lastAnnouncedBucket = 0;
     d.titleText.textContent =
       mode === "audio" ? I18n.t("Download audio") : I18n.t("Download video");
     d.pickerPane.classList.add("hidden");
@@ -935,6 +1042,13 @@
     d.transfer.classList.add("hidden");
     d.percent.classList.add("hidden");
     d.stepsGrid.classList.remove("hidden");
+    if (!d.backdrop.classList.contains("hidden")) {
+      if (!d.cancel.classList.contains("hidden") && !d.cancel.disabled) {
+        d.cancel.focus();
+      } else {
+        d.dialog.focus();
+      }
+    }
   }
 
   function applyOptionsData(sourceData, defaultAudioOnly) {
@@ -966,13 +1080,17 @@
 
     d.backdrop.classList.remove("hidden");
     d.backdrop.classList.add("flex");
+    document.removeEventListener("keydown", d.keydownHandler);
+    document.addEventListener("keydown", d.keydownHandler);
     d.close.focus();
   }
 
   function hideDialog() {
     if (!sheet) return;
+    closeAllDropdowns();
     var previousFocus = sheet.previousFocus;
     sheet.previousFocus = null;
+    document.removeEventListener("keydown", sheet.keydownHandler);
     sheet.backdrop.classList.add("hidden");
     sheet.backdrop.classList.remove("flex");
     if (previousFocus && previousFocus.isConnected && previousFocus.focus) {
@@ -984,10 +1102,16 @@
     var d = ensureSheet();
     if (percent === null || percent === undefined) {
       d.bar.style.width = "100%";
-      d.bar.classList.add("animate-pulse");
+      d.bar.classList.add("animate-pulse", "motion-reduce:animate-none");
+      d.bar.removeAttribute("aria-valuenow");
+      d.bar.setAttribute("aria-valuetext", I18n.t("In progress"));
     } else {
-      d.bar.classList.remove("animate-pulse");
-      d.bar.style.width = Math.max(0, Math.min(100, percent)) + "%";
+      var clamped = Math.max(0, Math.min(100, percent));
+      var rounded = Math.round(clamped);
+      d.bar.classList.remove("animate-pulse", "motion-reduce:animate-none");
+      d.bar.style.width = clamped + "%";
+      d.bar.setAttribute("aria-valuenow", String(rounded));
+      d.bar.setAttribute("aria-valuetext", rounded + "%");
     }
   }
 
@@ -1001,6 +1125,11 @@
       item.row.className =
         "flex items-center gap-2 text-xs " +
         (activeStep ? "text-on-surface font-medium" : "text-on-surface-variant");
+      if (i === idx) {
+        item.row.setAttribute("aria-current", "step");
+      } else {
+        item.row.removeAttribute("aria-current");
+      }
     });
   }
 
@@ -1086,6 +1215,28 @@
     d.status.textContent = label;
     setStepIndex(stepIdx);
 
+    if (window.helpers && typeof window.helpers.announce === "function" && label) {
+      if (st.state === "error") {
+        if (d.lastAnnouncedState !== "error" || d.lastAnnouncedLabel !== label) {
+          window.helpers.announce(label, "assertive");
+        }
+      } else if (st.state !== d.lastAnnouncedState) {
+        if (st.state === "downloading") d.lastAnnouncedBucket = 0;
+        window.helpers.announce(label, "polite");
+      } else if (st.state === "downloading" && st.percent !== null && st.percent !== undefined) {
+        var bucket = Math.floor(Math.round(Math.max(0, Math.min(100, st.percent))) / 25) * 25;
+        if (bucket >= 25 && bucket > d.lastAnnouncedBucket) {
+          d.lastAnnouncedBucket = bucket;
+          window.helpers.announce(
+            I18n.t("Downloading %(percent)s%", { percent: bucket }),
+            "polite"
+          );
+        }
+      }
+      d.lastAnnouncedState = st.state;
+      d.lastAnnouncedLabel = label;
+    }
+
     var showPct = st.state === "downloading" && st.percent !== null && st.percent !== undefined;
     d.percent.classList.toggle("hidden", !showPct);
     if (showPct) {
@@ -1112,10 +1263,28 @@
     }
 
     var terminal = st.state === "ready" || st.state === "error" || st.state === "cancelled";
+    var cancelHadFocus =
+      document.activeElement === d.cancel || d.cancel.contains(document.activeElement);
     d.stepsGrid.classList.toggle("hidden", st.state === "error" || st.state === "cancelled");
     d.cancel.classList.toggle("hidden", terminal);
     d.ok.classList.toggle("hidden", !terminal);
     d.back.classList.toggle("hidden", !terminal);
+
+    if (
+      terminal &&
+      !d.backdrop.classList.contains("hidden") &&
+      (cancelHadFocus ||
+        document.activeElement === document.body ||
+        !d.dialog.contains(document.activeElement))
+    ) {
+      if (!d.ok.classList.contains("hidden")) {
+        d.ok.focus();
+      } else if (!d.back.classList.contains("hidden")) {
+        d.back.focus();
+      } else {
+        d.dialog.focus();
+      }
+    }
 
     if (st.state === "ready" && active) {
       d.retry.href = active.fileUrl;
@@ -1329,6 +1498,9 @@
     showProgressPane(choice.mode, selectedBadge);
     var d = ensureSheet();
     d.status.textContent = I18n.t("Creating download task...");
+    if (window.helpers && typeof window.helpers.announce === "function") {
+      window.helpers.announce(d.status.textContent, "polite");
+    }
     setBar(null);
     setStepIndex(0);
 

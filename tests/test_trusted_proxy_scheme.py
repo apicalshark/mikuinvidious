@@ -182,6 +182,69 @@ class TestTrustedProxySchemeMiddleware(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(seen), 1)
         self.assertIs(seen[0], lifespan_scope)
 
+    async def test_trusted_peer_applies_sanitized_x_forwarded_prefix(self):
+        from quart import url_for
+
+        app = create_app(get_default_config())
+
+        @app.route("/probe")
+        async def probe():
+            return jsonify({"root_path": request.root_path, "path": request.path, "url": url_for("probe")})
+
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": "10.0.0.1/32"}):
+            status, _, body = await _call_asgi(
+                app.asgi_app,
+                "GET",
+                "/probe",
+                client=("10.0.0.1", 50000),
+                headers=[(b"x-forwarded-prefix", b"/old, /miku/")],
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(
+                app.json.loads(body),
+                {"root_path": "/miku", "path": "/probe", "url": "/miku/probe"},
+            )
+
+            status_unstripped, _, body_unstripped = await _call_asgi(
+                app.asgi_app,
+                "GET",
+                "/miku/probe",
+                client=("10.0.0.1", 50000),
+                headers=[(b"x-forwarded-prefix", b"/miku")],
+            )
+            self.assertEqual(status_unstripped, 200)
+            self.assertEqual(
+                app.json.loads(body_unstripped),
+                {"root_path": "/miku", "path": "/probe", "url": "/miku/probe"},
+            )
+
+            for ignored_prefix in (b"/", b"//evil.com", b"/a/../b", b"/bad?q=1", b"no-leading-slash"):
+                status_ign, _, body_ign = await _call_asgi(
+                    app.asgi_app,
+                    "GET",
+                    "/probe",
+                    client=("10.0.0.1", 50000),
+                    headers=[(b"x-forwarded-prefix", ignored_prefix)],
+                )
+                self.assertEqual(status_ign, 200)
+                self.assertEqual(
+                    app.json.loads(body_ign),
+                    {"root_path": "", "path": "/probe", "url": "/probe"},
+                )
+
+            status_untrusted, _, body_untrusted = await _call_asgi(
+                app.asgi_app,
+                "GET",
+                "/probe",
+                client=("198.51.100.25", 50000),
+                headers=[(b"x-forwarded-prefix", b"/spoofed")],
+            )
+            self.assertEqual(status_untrusted, 200)
+            self.assertEqual(
+                app.json.loads(body_untrusted),
+                {"root_path": "", "path": "/probe", "url": "/probe"},
+            )
+
 
 class TestAppSchemeSecurityHeadersAndCookies(unittest.IsolatedAsyncioTestCase):
     async def _fetch_csrf_and_session(

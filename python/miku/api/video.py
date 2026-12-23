@@ -8,20 +8,23 @@ by MikuInvidious: get_info, get_tags, get_related, get_pages, get_cid,
 get_aid, get_danmaku_xml, get_subtitle_meta and playurl resolution helpers.
 """
 
+import asyncio
 import base64
 import json as _json
 import math
 import random
 import re
 
-from miku.api.bvid import _av2bv_py, _bv2av_py, av2bv, bv2av
+from miku.api.bvid import av2bv, bv2av
 from miku.core.bili_locale import build_bili_locale_params
 
 from .client import HEADERS, Api, _build_cookie_header, _get_anonymous_cookies, get_bili_client
 from .credential import Credential
 from .exceptions import ApiException, ArgsException, ResponseCodeException
 
-__all__ = ["Video", "make_video", "_av2bv_py", "_bv2av_py", "av2bv", "bv2av"]
+__all__ = ["Video", "make_video", "av2bv", "bv2av"]
+
+_DANMAKU_PB_CONCURRENCY = 5
 
 
 # WebGL fingerprint data for dm_img parameters (anti-bot requirement)
@@ -100,6 +103,8 @@ class Video:
             raise ArgsException("Provide at least one of bvid and aid.")
         self.credential = credential if credential is not None else Credential()
         self._info = None
+        self._info_task: asyncio.Task | None = None
+        self._info_waiters: dict[asyncio.Task, int] = {}
 
     def set_bvid(self, bvid: str) -> None:
         if not isinstance(bvid, str) or not re.fullmatch(r"BV[a-zA-Z0-9]{10}", bvid):
@@ -130,25 +135,52 @@ class Video:
     def get_aid(self) -> int:
         return self._aid
 
+    async def _fetch_info(self, *, bili_locale: str | None = None) -> dict:
+        try:
+            api = {
+                "url": "https://api.bilibili.com/x/web-interface/wbi/view",
+                "method": "GET",
+                "verify": False,
+                "wbi": True,
+            }
+            params = {"bvid": self._bvid}
+            locale_params = build_bili_locale_params(bili_locale)
+            if locale_params:
+                params.update(locale_params)
+            resp = await Api(**api, credential=self.credential).update_params(**params).result
+            self._info = resp
+            return resp
+        finally:
+            if self._info_task is asyncio.current_task():
+                self._info_task = None
+
     async def get_info(self, *, bili_locale: str | None = None) -> dict:
-        api = {
-            "url": "https://api.bilibili.com/x/web-interface/wbi/view",
-            "method": "GET",
-            "verify": False,
-            "wbi": True,
-        }
-        params = {"bvid": self._bvid}
-        locale_params = build_bili_locale_params(bili_locale)
-        if locale_params:
-            params.update(locale_params)
-        resp = await Api(**api, credential=self.credential).update_params(**params).result
-        self._info = resp
-        return resp
+        task = self._info_task
+        if task is None or task.done():
+            task = asyncio.create_task(self._fetch_info(bili_locale=bili_locale))
+            self._info_task = task
+            self._info_waiters[task] = 0
+            task.add_done_callback(
+                lambda t: (self._info_waiters.pop(t, None), None if t.cancelled() else t.exception())
+            )
+        self._info_waiters[task] = self._info_waiters.get(task, 0) + 1
+        try:
+            return await asyncio.shield(task)
+        finally:
+            remaining = self._info_waiters.get(task, 0) - 1
+            if remaining <= 0:
+                self._info_waiters.pop(task, None)
+                if not task.done():
+                    if self._info_task is task:
+                        self._info_task = None
+                    task.cancel()
+            else:
+                self._info_waiters[task] = remaining
 
     async def _get_info_cached(self) -> dict:
-        if self._info is None:
-            return await self.get_info()
-        return self._info
+        if self._info is not None:
+            return self._info
+        return await self.get_info()
 
     async def get_tags(self, page_index=0, cid=None) -> list:
         if cid is None:
@@ -303,15 +335,7 @@ class Video:
         }
         return await self._request_playurl(api, params, "get_dash_playurl")
 
-    async def get_subtitle_meta(self, page_index=None, cid=None) -> list:
-        """Fetch subtitle metadata (PipePipe ``GET_SUBTITLE_META_URL``).
-
-        Wbi-signed ``/x/player/wbi/v2`` returns ``data.subtitle.subtitles``:
-        ``[{lan, lan_doc, subtitle_url (BCC JSON), ai_status, ...}]``.
-        Like PipePipe's ``ai_subtitle`` cookie gate, callers should only
-        invoke this when logged in (``credential.sessdata`` set) — anonymous
-        requests get an empty list. Returns [] when none exist.
-        """
+    async def get_player_v2(self, page_index=None, cid=None) -> dict:
         if cid is None:
             if page_index is None:
                 raise ArgsException("Provide at least one of page_index and cid.")
@@ -329,12 +353,48 @@ class Video:
             "verify": False,
             "wbi": True,
         }
-        data = await self._request_playurl(api, params, "get_subtitle_meta")
+        data = await self._request_playurl(api, params, "get_player_v2")
         if is_gaia_risk_response(data):
-            raise ResponseCodeException(-352, "Gaia risk control blocked subtitle lookup")
+            raise ResponseCodeException(-352, "Gaia risk control blocked player v2 lookup")
         if not isinstance(data, dict):
-            raise ApiException("Empty or invalid subtitle metadata response")
+            raise ApiException("Empty or invalid player v2 response")
+        return data
+
+    async def get_subtitle_meta(self, page_index=None, cid=None) -> list:
+        """Fetch subtitle metadata (PipePipe ``GET_SUBTITLE_META_URL``).
+
+        Wbi-signed ``/x/player/wbi/v2`` returns ``data.subtitle.subtitles``:
+        ``[{lan, lan_doc, subtitle_url (BCC JSON), ai_status, ...}]``.
+        Like PipePipe's ``ai_subtitle`` cookie gate, callers should only
+        invoke this when logged in (``credential.sessdata`` set) — anonymous
+        requests get an empty list. Returns [] when none exist.
+        """
+        data = await self.get_player_v2(page_index=page_index, cid=cid)
         return (data.get("subtitle") or {}).get("subtitles") or []
+
+    async def get_view_points(self, page_index=None, cid=None) -> list:
+        data = await self.get_player_v2(page_index=page_index, cid=cid)
+        view_points = data.get("view_points")
+        return view_points if isinstance(view_points, list) else []
+
+    async def get_videoshot(self, page_index=None, cid=None) -> dict:
+        if cid is None:
+            if page_index is None:
+                raise ArgsException("Provide at least one of page_index and cid.")
+            cid = await self._get_cid_by_index(page_index)
+        api = {
+            "url": "https://api.bilibili.com/x/player/videoshot",
+            "method": "GET",
+            "verify": False,
+        }
+        params = {
+            "bvid": self._bvid,
+            "aid": self._aid,
+            "cid": cid,
+            "index": 1,
+        }
+        data = await Api(**api, credential=self.credential).update_params(**params).result
+        return data if isinstance(data, dict) else {}
 
     async def get_danmaku_xml(self, page_index=None, cid=None) -> str:
         """Fetch raw danmaku XML (deflate-compressed, decoded to str).
@@ -381,7 +441,13 @@ class Video:
         return text
 
     async def get_danmaku_pb(
-        self, page_index=None, cid=None, *, bili_locale: str | None = None, max_segments: int = 20
+        self,
+        page_index=None,
+        cid=None,
+        *,
+        bili_locale: str | None = None,
+        max_segments: int = 20,
+        concurrency: int = _DANMAKU_PB_CONCURRENCY,
     ) -> list[bytes]:
         self._danmaku_pb_incomplete = False
         self._danmaku_pb_exceeded_limit = False
@@ -416,23 +482,48 @@ class Video:
             headers["Cookie"] = cookie_str
         mixin = await get_wbi_mixin_key(self.credential)
         locale_params = build_bili_locale_params(bili_locale)
+        sem = asyncio.Semaphore(max(1, concurrency))
+        aborted = False
+
+        async def _fetch_segment(seg_idx: int):
+            nonlocal aborted
+            async with sem:
+                if aborted:
+                    return None
+                params = {
+                    "type": 1,
+                    "oid": cid,
+                    "pid": self._aid,
+                    "segment_index": seg_idx,
+                }
+                if locale_params:
+                    params.update(locale_params)
+                signed_params = enc_wbi(params, mixin)
+                try:
+                    resp = await client.get(
+                        "https://api.bilibili.com/x/v2/dm/wbi/web/seg.so",
+                        params=signed_params,
+                        headers=headers,
+                    )
+                except Exception:
+                    aborted = True
+                    raise
+                if resp.status_code != 200 or resp.headers.get("content-type", "").lower().startswith(
+                    ("text/html", "application/json")
+                ):
+                    aborted = True
+                return resp
+
+        results = await asyncio.gather(
+            *(_fetch_segment(seg_idx) for seg_idx in range(1, required_segments + 1)),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
         segments: list[bytes] = []
-        for seg_idx in range(1, required_segments + 1):
-            params = {
-                "type": 1,
-                "oid": cid,
-                "pid": self._aid,
-                "segment_index": seg_idx,
-            }
-            if locale_params:
-                params.update(locale_params)
-            signed_params = enc_wbi(params, mixin)
-            resp = await client.get(
-                "https://api.bilibili.com/x/v2/dm/wbi/web/seg.so",
-                params=signed_params,
-                headers=headers,
-            )
-            if resp.status_code != 200:
+        for resp in results:
+            if resp is None or resp.status_code != 200:
                 self._danmaku_pb_incomplete = True
                 break
             if resp.headers.get("content-type", "").lower().startswith(("text/html", "application/json")):

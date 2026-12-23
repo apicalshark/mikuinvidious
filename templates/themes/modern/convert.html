@@ -25,8 +25,9 @@
                               name="url"
                               rows="3"
                               required
+                              {% if error %}aria-invalid="true" aria-describedby="error_text"{% endif %}
                               placeholder="{{ _('Paste a b23.tv shortlink, bilibili.com URL, or app share text...') }}"
-                              class="w-full px-4 py-3 rounded-2xl bg-surface-container border border-outline-variant/40 focus:border-primary text-on-surface placeholder:text-on-surface-variant/50 resize-y transition-colors outline-hidden focus:ring-2 focus:ring-primary/40">{{ url or '' }}</textarea>
+                              class="w-full px-4 py-3 rounded-2xl bg-surface-container border border-outline-variant/40 focus:border-primary text-on-surface placeholder:text-on-surface-variant resize-y transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{{ url or '' }}</textarea>
                 </div>
 
                 <div class="flex gap-3">
@@ -38,7 +39,7 @@
                             <span>{{ _("Convert") }}</span>
                         </span>
                         <span id="btn_loading" class="hidden items-center gap-2">
-                            <i class="icon ion-md-refresh animate-spin"></i>
+                            <i class="icon ion-md-refresh animate-spin motion-reduce:animate-none"></i>
                             <span>{{ _("Converting...") }}</span>
                         </span>
                     </button>
@@ -47,6 +48,7 @@
 
             <!-- Error alert -->
             <div id="error_container"
+                 role="alert"
                  class="{% if not error %}hidden {% endif %}p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-sm flex items-start gap-3">
                 <i class="icon ion-ios-warning text-xl shrink-0 mt-0.5"></i>
                 <span id="error_text">{{ error or '' }}</span>
@@ -64,18 +66,22 @@
 
                     <!-- Clean Bilibili URL -->
                     <div class="space-y-1.5">
-                        <div class="text-xs font-medium text-on-surface-variant">{{ _("Clean Bilibili URL (no tracking)") }}</div>
+                        <label for="clean_url_input"
+                               class="block text-xs font-medium text-on-surface-variant">
+                            {{ _("Clean Bilibili URL (no tracking)") }}
+                        </label>
                         <div class="flex items-center gap-2">
                             <input type="text"
                                    readonly
                                    id="clean_url_input"
                                    value="{{ result.clean_url if result else '' }}"
-                                   class="grow px-3 py-2 text-xs md:text-sm font-mono rounded-xl bg-surface-container-high border border-outline-variant/30 text-on-surface select-all overflow-ellipsis outline-hidden focus:ring-2 focus:ring-primary/40" />
+                                   class="grow px-3 py-2 text-xs md:text-sm font-mono rounded-xl bg-surface-container-high border border-outline-variant/30 text-on-surface select-all overflow-ellipsis focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
                             <button type="button"
                                     id="copy_clean_btn"
                                     class="md3-button md3-button-tonal shrink-0 text-xs px-3 py-2 flex items-center gap-1.5"
-                                    title="{{ _('Copy clean URL') }}">
-                                <i class="icon ion-md-copy"></i>
+                                    title="{{ _('Copy clean URL') }}"
+                                    aria-label="{{ _('Copy clean URL') }}">
+                                <i class="icon ion-md-copy" aria-hidden="true"></i>
                                 <span class="btn-label">{{ _("Copy") }}</span>
                             </button>
                         </div>
@@ -83,18 +89,20 @@
 
                     <!-- MikuInvidious Link -->
                     <div class="space-y-1.5">
-                        <div class="text-xs font-medium text-on-surface-variant">{{ _("MikuInvidious Link") }}</div>
+                        <label for="local_url_input"
+                               class="block text-xs font-medium text-on-surface-variant">{{ _("MikuInvidious Link") }}</label>
                         <div class="flex items-center gap-2">
                             <input type="text"
                                    readonly
                                    id="local_url_input"
                                    value="{{ result.local_path if result else '' }}"
-                                   class="grow px-3 py-2 text-xs md:text-sm font-mono rounded-xl bg-surface-container-high border border-outline-variant/30 text-on-surface select-all overflow-ellipsis outline-hidden focus:ring-2 focus:ring-primary/40" />
+                                   class="grow px-3 py-2 text-xs md:text-sm font-mono rounded-xl bg-surface-container-high border border-outline-variant/30 text-on-surface select-all overflow-ellipsis focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
                             <button type="button"
                                     id="copy_local_btn"
                                     class="md3-button md3-button-tonal shrink-0 text-xs px-3 py-2 flex items-center gap-1.5"
-                                    title="{{ _('Copy MikuInvidious link') }}">
-                                <i class="icon ion-md-copy"></i>
+                                    title="{{ _('Copy MikuInvidious link') }}"
+                                    aria-label="{{ _('Copy MikuInvidious link') }}">
+                                <i class="icon ion-md-copy" aria-hidden="true"></i>
                                 <span class="btn-label">{{ _("Copy") }}</span>
                             </button>
                             <a id="open_local_btn"

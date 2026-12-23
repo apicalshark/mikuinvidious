@@ -40,12 +40,14 @@ class _DashCase(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_redis_until = 0.0
         self.redis_gets = 0
         self.fetches = 0
 
     async def asyncTearDown(self):
         dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_redis_until = 0.0
 
     def _redis(self, value=None, error=None):
@@ -123,7 +125,7 @@ class DashMemoryCacheTests(_DashCase):
 
             dash_fetch._dash_redis_until = 0.0
             await dash_fetch._load_dash_data("BV1TxxC6vEo5", 0)
-        self.assertEqual(self.redis_gets, 2, "a live Redis is used again")
+        self.assertEqual(self.redis_gets, 3, "a live Redis is used again")
 
     async def test_refresh_drops_the_memory_copy(self):
         old = _payload()
@@ -627,7 +629,7 @@ class DnsStaleWhileRevalidateTests(unittest.IsolatedAsyncioTestCase):
                 await owner
             with self.assertRaises(RuntimeError):
                 await asyncio.wait_for(joiner, 1)
-            self.assertNotIn(self.HOST, dns_cache._inflight)
+            self.assertFalse(dns_cache._dns_sf.is_in_flight(self.HOST))
             thread_release.set()
 
     async def test_clear_cache_settles_pending_inflight_waiters(self):
@@ -651,7 +653,7 @@ class DnsStaleWhileRevalidateTests(unittest.IsolatedAsyncioTestCase):
             dns_cache.clear_cache()
             with self.assertRaises(RuntimeError):
                 await asyncio.wait_for(joiner, 1)
-            self.assertEqual(dns_cache._inflight, {})
+            self.assertEqual(dns_cache._dns_sf.in_flight_count, 0)
             thread_release.set()
             await owner
 

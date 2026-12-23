@@ -1,12 +1,18 @@
+
 msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
 "POT-Creation-Date: 2026-10-26 21:13+0800\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
+"Language-Team: en <LL@li.org>\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: python/i18n_strings.py:30
 msgid "Article does not exist or parse error"
@@ -45,13 +51,13 @@ msgid "Failed to fetch this user's profile. Please try again later."
 msgstr ""
 
 #: python/i18n_strings.py:39
-msgid ""
-"Failed to load bangumi info. Please check your network or try again later."
+msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr ""
 
 #: python/i18n_strings.py:40
 msgid ""
-"Failed to load the live room. Please check your network or try again later."
+"Failed to load the live room. Please check your network or try again "
+"later."
 msgstr ""
 
 #: python/i18n_strings.py:41
@@ -60,13 +66,14 @@ msgstr ""
 
 #: python/i18n_strings.py:42
 msgid ""
-"Failed to resolve the short link. Please check your network connection or "
-"proxy settings."
+"Failed to resolve the short link. Please check your network connection or"
+" proxy settings."
 msgstr ""
 
 #: python/i18n_strings.py:43
 msgid ""
-"Internal server error. Please try again later or contact the administrator."
+"Internal server error. Please try again later or contact the "
+"administrator."
 msgstr ""
 
 #: python/i18n_strings.py:44
@@ -157,8 +164,8 @@ msgstr ""
 
 #: python/i18n_strings.py:66
 msgid ""
-"This content is usually unavailable in your region or has been removed by "
-"Bilibili. Please try again later."
+"This content is usually unavailable in your region or has been removed by"
+" Bilibili. Please try again later."
 msgstr ""
 
 #: python/i18n_strings.py:69
@@ -167,7 +174,8 @@ msgstr ""
 
 #: python/i18n_strings.py:70
 msgid ""
-"This video may have been deleted, is under review, or is region-restricted."
+"This video may have been deleted, is under review, or is region-"
+"restricted."
 msgstr ""
 
 #: python/i18n_strings.py:71
@@ -399,8 +407,8 @@ msgstr ""
 
 #: templates/themes/modern/convert.html:12
 msgid ""
-"Convert b23.tv shortlinks and Bilibili URLs into clean, tracking-free links "
-"and MikuInvidious pages."
+"Convert b23.tv shortlinks and Bilibili URLs into clean, tracking-free "
+"links and MikuInvidious pages."
 msgstr ""
 
 #: templates/themes/modern/convert.html:21
@@ -467,8 +475,8 @@ msgstr ""
 #: templates/themes/modern/error.html:14
 msgid ""
 "Check your request. If you believe this is a site issue, contact the "
-"administrator. If you are the administrator, consider reporting it via the "
-"source code link below."
+"administrator. If you are the administrator, consider reporting it via "
+"the source code link below."
 msgstr ""
 
 #: templates/themes/modern/error.html:20 templates/themes/modern/pref.html:62
@@ -491,8 +499,8 @@ msgstr ""
 
 #: templates/themes/modern/home.html:13
 msgid ""
-"This is a MikuInvidious fork that supports pasting Bilibili links directly "
-"into the search box."
+"This is a MikuInvidious fork that supports pasting Bilibili links "
+"directly into the search box."
 msgstr ""
 
 #: templates/themes/modern/home.html:15
@@ -546,8 +554,8 @@ msgstr ""
 
 #: templates/themes/modern/licenses.html:7
 msgid ""
-"License information for the free JavaScript software used on this site is "
-"listed below."
+"License information for the free JavaScript software used on this site is"
+" listed below."
 msgstr ""
 
 #: templates/themes/modern/licenses.html:12
@@ -706,14 +714,14 @@ msgstr ""
 
 #: templates/themes/modern/space.html:65
 msgid ""
-"Video list temporarily unavailable — Bilibili rate-limited this instance. "
-"Profile shown; videos should return in a few minutes."
+"Video list temporarily unavailable — Bilibili rate-limited this instance."
+" Profile shown; videos should return in a few minutes."
 msgstr ""
 
 #: templates/themes/modern/space.html:69
 msgid ""
-"Video list could not be loaded due to a network error. Profile shown; please "
-"retry shortly."
+"Video list could not be loaded due to a network error. Profile shown; "
+"please retry shortly."
 msgstr ""
 
 #: templates/themes/modern/space.html:130
@@ -861,29 +869,8 @@ msgstr ""
 msgid "Comments are closed by the uploader."
 msgstr ""
 
-#: templates/themes/modern/components/nyaa_part.html:6
-msgid "Nyaa resources"
-msgstr ""
-
-#: templates/themes/modern/components/nyaa_part.html:8
-msgid "Expanded search scope"
-msgstr ""
-
-#: templates/themes/modern/components/nyaa_part.html:17
 #: templates/themes/modern/components/nyaa_sidebar.html:4
 msgid "Collection resources"
-msgstr ""
-
-#: templates/themes/modern/components/nyaa_part.html:48
-msgid "Resources for episode "
-msgstr ""
-
-#: templates/themes/modern/components/nyaa_part.html:50
-msgid "resources"
-msgstr ""
-
-#: templates/themes/modern/components/nyaa_part.html:77
-msgid "No related resources found on Nyaa"
 msgstr ""
 
 #: templates/themes/modern/components/nyaa_sidebar.html:8
@@ -1042,3 +1029,4 @@ msgstr ""
 #: static/themes/modern/js/themes.js:249 static/themes/modern/js/themes.js:265
 msgid "Off"
 msgstr ""
+

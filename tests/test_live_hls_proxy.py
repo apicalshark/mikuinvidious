@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlparse
 from miku.app import app
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url
 from miku.media.proxy import _rewrite_hls_playlist
+from miku.media.stream import CdnProtocolError
 
 
 class _FakeCdnConn:
@@ -71,6 +72,63 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(lines[7].startswith("/proxy/live_hls?sig="))
         self.assertEqual(lines[9], "http://127.0.0.1/evil.m4s")
 
+    async def test_rewrite_hls_playlist_preserves_content_steering_reserved_and_rewrites_real_uris(self):
+        base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/master/url?token=abc"
+        playlist = (
+            "#EXTM3U\n"
+            "#EXT-X-VERSION:7\n"
+            '#EXT-X-CONTENT-STEERING:SERVER-URI="reserved",PATHWAY-ID="0"\n'
+            '#EXT-X-CONTENT-STEERING:SERVER-URI="https://d1--ov-gotcha207.bilivideo.com/steering.json",PATHWAY-ID="1"\n'
+            '#EXT-X-MAP:URI="init.m4s"\n'
+            "#EXTINF:2.000,\n"
+            "seg001.m4s\n"
+        )
+
+        rewritten = await _rewrite_hls_playlist(playlist, base)
+        lines = rewritten.splitlines()
+        self.assertEqual(lines[2], '#EXT-X-CONTENT-STEERING:SERVER-URI="reserved",PATHWAY-ID="0"')
+        self.assertIn('SERVER-URI="/proxy/live_hls?sig=', lines[3])
+        self.assertIn("steering.json", lines[3])
+        self.assertIn("/proxy/live_hls?sig=", lines[4])
+        self.assertTrue(lines[6].startswith("/proxy/live_hls?sig="))
+
+    async def test_rewrite_hls_playlist_never_leaks_allowlisted_upstream_urls_on_transient_dns_failure(self):
+        base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/master.m3u8"
+        hosts = [f"d{i}--ov-gotcha207.bilivideo.com" for i in range(1, 7)]
+        playlist = "\n".join(
+            [
+                "#EXTM3U",
+                "",
+                *(f"https://{h}/live-bvc/variant_{i}.m3u8" for i, h in enumerate(hosts)),
+                f"https://{hosts[0]}/live-bvc/variant_dup.m3u8",
+                "http://127.0.0.1/private.m3u8",
+                "https://evil.example.com/blocked.m3u8",
+                f"https://user:pass@{hosts[1]}/creds.m3u8",
+                f"ftp://{hosts[2]}/badscheme.m3u8",
+                '#EXT-X-MEDIA:TYPE=AUDIO,URI="https://evil.example.com/a.m3u8",URI="https://d2--ov-gotcha207.bilivideo.com/b.m3u8"',
+            ]
+        )
+
+        # Even if is_safe_proxy_url would transiently fail, allowlisted variant hosts
+        # must still be rewritten through /proxy/live_hls (which runs _resolve_safe_proxy_ips
+        # before dialing) instead of leaking raw upstream URLs to the browser.
+        with patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=False)):
+            rewritten = await _rewrite_hls_playlist(playlist, base)
+
+        self.assertTrue(rewritten.endswith("\n"))
+
+        out_lines = rewritten.splitlines()
+        self.assertEqual(out_lines[0], "#EXTM3U")
+        self.assertEqual(out_lines[1], "")
+        for idx in range(2, 9):
+            self.assertTrue(out_lines[idx].startswith("/proxy/live_hls?sig="))
+        self.assertEqual(out_lines[9], "http://127.0.0.1/private.m3u8")
+        self.assertEqual(out_lines[10], "https://evil.example.com/blocked.m3u8")
+        self.assertEqual(out_lines[11], f"https://user:pass@{hosts[1]}/creds.m3u8")
+        self.assertEqual(out_lines[12], f"ftp://{hosts[2]}/badscheme.m3u8")
+        self.assertIn('URI="https://evil.example.com/a.m3u8"', out_lines[13])
+        self.assertIn('URI="/proxy/live_hls?sig=', out_lines[13])
+
 
 class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
     async def test_proxy_live_hls_follows_redirect_and_rewrites_playlist(self):
@@ -104,6 +162,159 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         for line in data.splitlines():
             if line and not line.startswith("#"):
                 self.assertTrue(line.startswith("/proxy/live_hls?sig="))
+
+    async def test_proxy_live_default_quality_suffix_succeeds_and_strips_range_headers(self):
+        cdn_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8?expires=1795091193"
+        playlist_body = b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"
+        captured_headers: dict[str, str] = {}
+
+        async def fake_establish(url, headers, proxy_url):
+            captured_headers.update(headers)
+            return _FakeCdnConn([playlist_body]), SimpleNamespace(
+                status_code=200,
+                headers={"content-type": "application/vnd.apple.mpegurl"},
+            )
+
+        async def fake_redis_get(cache_name):
+            if cache_name == "miku_live_hls_12345":
+                return cdn_url
+            return None
+
+        client = app.test_client()
+        with (
+            patch("miku.media.proxy.appredis.get", side_effect=fake_redis_get),
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_establish),
+        ):
+            resp = await client.get(
+                "/proxy/live/12345_default?format=hls",
+                headers={
+                    "Range": "bytes=0-100",
+                    "If-Range": '"etag-1"',
+                    "X-Playback-Session-Id": "sess-1",
+                },
+            )
+            data = await resp.get_data(as_text=True)
+
+            bad_resp = await client.get("/proxy/live/12345_invalid?format=hls")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("/proxy/live_hls?sig=", data)
+        self.assertNotIn("range", captured_headers)
+        self.assertNotIn("if-range", captured_headers)
+        self.assertEqual(captured_headers.get("x-playback-session-id"), "sess-1")
+        self.assertEqual(bad_resp.status_code, 400)
+
+    async def test_proxy_live_hls_upstream_400_rotates_backup_and_returns_502_if_all_400(self):
+        seg_url = "https://d1--cn-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s?t=1"
+        ov_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.m4s?t=1"
+        signed = sign_live_hls_url(seg_url)
+        bad_conn = _FakeCdnConn([b"bad request"])
+        good_conn = _FakeCdnConn([b"\x00\x00\x00\x18ftyp"])
+        attempted: list[str] = []
+
+        async def fake_400_then_200(url, headers, proxy_url, label=""):
+            attempted.append(url)
+            if url == ov_url:
+                return good_conn, SimpleNamespace(
+                    status_code=200,
+                    headers={"content-type": "video/mp4", "content-length": "8"},
+                )
+            return bad_conn, SimpleNamespace(status_code=400, headers={})
+
+        client = app.test_client()
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_400_then_200),
+            patch("miku.media.proxy._cdn_handshake", side_effect=fake_400_then_200),
+        ):
+            resp = await client.get(signed)
+            body = await resp.get_data()
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(body, b"\x00\x00\x00\x18ftyp")
+        self.assertEqual(attempted[0], seg_url)
+        self.assertIn(ov_url, attempted)
+        self.assertTrue(bad_conn.closed)
+        self.assertTrue(good_conn.closed)
+
+        # If every candidate returns HTTP 400, return 502 instead of leaking 400.
+        all_400_conns: list[_FakeCdnConn] = []
+
+        async def fake_all_400(url, headers, proxy_url, label=""):
+            c = _FakeCdnConn([b"bad request"])
+            all_400_conns.append(c)
+            return c, SimpleNamespace(status_code=400, headers={})
+
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_all_400),
+            patch("miku.media.proxy._cdn_handshake", side_effect=fake_all_400),
+        ):
+            resp_502 = await client.get(signed)
+
+        self.assertEqual(resp_502.status_code, 502)
+        self.assertGreater(len(all_400_conns), 1)
+        self.assertTrue(all(c.closed for c in all_400_conns))
+
+    async def test_proxy_live_hls_strips_range_for_playlists_but_forwards_for_segments(self):
+        playlist_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+        seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/hls/525756/seg1.m4s"
+        client = app.test_client()
+
+        playlist_headers: dict[str, str] = {}
+
+        async def fake_playlist_connect(url, headers, proxy_url):
+            playlist_headers.update(headers)
+            return _FakeCdnConn([b"#EXTM3U\n#EXTINF:1.0,\nseg1.m4s\n"]), SimpleNamespace(
+                status_code=200,
+                headers={"content-type": "application/vnd.apple.mpegurl"},
+            )
+
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_playlist_connect),
+        ):
+            resp_pl = await client.get(
+                sign_live_hls_url(playlist_url),
+                headers={"Range": "bytes=0-128", "If-Range": '"v1"', "X-Playback-Session-Id": "p1"},
+            )
+            pl_text = await resp_pl.get_data(as_text=True)
+
+        self.assertEqual(resp_pl.status_code, 200)
+        self.assertIn("/proxy/live_hls?sig=", pl_text)
+        self.assertNotIn("range", playlist_headers)
+        self.assertNotIn("if-range", playlist_headers)
+        self.assertEqual(playlist_headers.get("x-playback-session-id"), "p1")
+
+        seg_headers: dict[str, str] = {}
+
+        async def fake_seg_connect(url, headers, proxy_url):
+            seg_headers.update(headers)
+            return _FakeCdnConn([b"partial"]), SimpleNamespace(
+                status_code=206,
+                headers={"content-type": "video/mp4", "content-length": "7"},
+            )
+
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_seg_connect),
+        ):
+            resp_seg = await client.get(
+                sign_live_hls_url(seg_url),
+                headers={"Range": "bytes=0-6", "If-Range": '"v2"', "X-Playback-Session-Id": "p2"},
+            )
+            await resp_seg.get_data()
+
+        self.assertEqual(resp_seg.status_code, 206)
+        self.assertEqual(seg_headers.get("range"), "bytes=0-6")
+        self.assertEqual(seg_headers.get("if-range"), '"v2"')
+        self.assertEqual(seg_headers.get("x-playback-session-id"), "p2")
 
     async def test_proxy_live_hls_endpoint_rejects_bad_sig_and_unsafe_url(self):
         client = app.test_client()
@@ -174,6 +385,61 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempted[0], seg_url)
         self.assertIn(ov_url, attempted)
         self.assertTrue(good_conn.closed)
+
+    async def test_proxy_live_hls_endpoint_ts_fallback_and_mid_body_cut_with_content_length(self):
+        seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg1.ts"
+        signed = sign_live_hls_url(seg_url)
+
+        class _TruncatingConn:
+            def __init__(self):
+                self.closed = False
+
+            async def iter_chunks(self):
+                yield b"part1"
+                raise CdnProtocolError("truncated")
+
+            async def close(self):
+                self.closed = True
+
+        conn = _TruncatingConn()
+        rh = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "application/octet-stream", "content-length": "100"},
+        )
+
+        client = app.test_client()
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", new=AsyncMock(return_value=(conn, rh))),
+        ):
+            resp = await client.get(signed)
+            body = await resp.get_data()
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("Content-Type"), "video/mp2t")
+        self.assertEqual(body, b"part1")
+        self.assertTrue(conn.closed)
+
+    async def test_proxy_live_hls_endpoint_oversized_playlist_returns_502(self):
+        playlist_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+        signed = sign_live_hls_url(playlist_url)
+        conn = _FakeCdnConn([b"x" * (2 * 1024 * 1024 + 1)])
+        rh = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "application/vnd.apple.mpegurl"},
+        )
+
+        client = app.test_client()
+        with (
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", new=AsyncMock(return_value=(conn, rh))),
+        ):
+            resp = await client.get(signed)
+
+        self.assertEqual(resp.status_code, 502)
+        self.assertTrue(conn.closed)
 
     async def test_proxy_live_hls_blocks_non_media_content_types(self):
         seg_url = "https://tenant.akamaized.net/live-bvc/525756/seg1.m4s"
@@ -394,3 +660,512 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp.headers.get("Content-Type"), expected_ct)
                 self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
                 self.assertTrue(conn.closed)
+
+    async def test_proxy_live_hls_reuses_keepalive_connection_across_requests(self):
+        from miku.media.proxy import hls_keepalive_pool
+
+        await hls_keepalive_pool.close_all()
+        playlist_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8?t=1"
+        seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg001.m4s?t=1"
+
+        class _KeepAliveFakeConn:
+            def __init__(self, responses):
+                self._responses = list(responses)
+                self._current_chunks: list[bytes] = []
+                self._connected = True
+                self.closed = False
+                self.next_paths: list[str | None] = []
+
+            def start_first(self):
+                rh, chunks = self._responses.pop(0)
+                self._current_chunks = chunks
+                return rh
+
+            async def next_request(self, headers, *, path=None):
+                self.next_paths.append(path)
+                rh, chunks = self._responses.pop(0)
+                self._current_chunks = chunks
+                return rh
+
+            async def iter_chunks(self):
+                for c in self._current_chunks:
+                    yield c
+
+            async def close(self):
+                self._connected = False
+                self.closed = True
+
+        pl_body = b"#EXTM3U\n#EXTINF:1.0,\nseg001.m4s?t=1\n"
+        seg_body = b"\x00\x00\x00\x18ftypmp42"
+        ka_conn = _KeepAliveFakeConn(
+            [
+                (
+                    SimpleNamespace(
+                        status_code=200,
+                        http_version="HTTP/1.1",
+                        headers={
+                            "content-type": "application/vnd.apple.mpegurl",
+                            "content-length": str(len(pl_body)),
+                        },
+                    ),
+                    [pl_body],
+                ),
+                (
+                    SimpleNamespace(
+                        status_code=200,
+                        http_version="HTTP/1.1",
+                        headers={
+                            "content-type": "video/mp4",
+                            "content-length": str(len(seg_body)),
+                        },
+                    ),
+                    [seg_body],
+                ),
+            ]
+        )
+
+        establish_calls: list[str] = []
+
+        async def fake_establish(url, headers, proxy_url):
+            establish_calls.append(url)
+            return ka_conn, ka_conn.start_first()
+
+        client = app.test_client()
+        try:
+            with (
+                patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+                patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_establish),
+            ):
+                resp1 = await client.get(sign_live_hls_url(playlist_url))
+                pl_text = await resp1.get_data(as_text=True)
+
+                resp2 = await client.get(sign_live_hls_url(seg_url))
+                seg_bytes = await resp2.get_data()
+
+            self.assertEqual(resp1.status_code, 200)
+            self.assertIn("/proxy/live_hls?sig=", pl_text)
+            self.assertEqual(resp2.status_code, 200)
+            self.assertEqual(seg_bytes, seg_body)
+            self.assertEqual(len(establish_calls), 1)
+            self.assertEqual(ka_conn.next_paths, ["/live-bvc/525756/seg001.m4s?t=1"])
+            self.assertFalse(ka_conn.closed)
+        finally:
+            await hls_keepalive_pool.close_all()
+        self.assertTrue(ka_conn.closed)
+
+    async def test_proxy_live_hls_stale_pooled_connection_falls_back_to_fresh_and_isolates_origins(self):
+        from miku.media.proxy import hls_keepalive_pool
+
+        await hls_keepalive_pool.close_all()
+        host_a_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg2.m4s"
+        host_b_url = "https://d2--ov-gotcha207.bilivideo.com/live-bvc/525756/seg2.m4s"
+
+        class _StalePooledConn:
+            def __init__(self):
+                self._connected = True
+                self.closed = False
+
+            async def next_request(self, headers, *, path=None):
+                raise CdnProtocolError("peer closed idle socket")
+
+            async def close(self):
+                self._connected = False
+                self.closed = True
+
+        stale_conn = _StalePooledConn()
+        fresh_conn = _FakeCdnConn([b"fresh-seg"])
+        other_host_conn = _FakeCdnConn([b"other-host"])
+
+        await hls_keepalive_pool.give(host_a_url, None, stale_conn)
+
+        establish_urls: list[str] = []
+
+        async def fake_establish(url, headers, proxy_url):
+            establish_urls.append(url)
+            if url == host_b_url:
+                return other_host_conn, SimpleNamespace(
+                    status_code=200,
+                    http_version="HTTP/1.1",
+                    headers={"content-type": "video/mp4", "content-length": "10", "connection": "close"},
+                )
+            return fresh_conn, SimpleNamespace(
+                status_code=200,
+                http_version="HTTP/1.1",
+                headers={"content-type": "video/mp4", "content-length": "9", "connection": "close"},
+            )
+
+        client = app.test_client()
+        try:
+            with (
+                patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+                patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_establish),
+            ):
+                # Request to host B must NOT touch host A's pooled socket
+                resp_b = await client.get(sign_live_hls_url(host_b_url))
+                body_b = await resp_b.get_data()
+                self.assertEqual(resp_b.status_code, 200)
+                self.assertEqual(body_b, b"other-host")
+                self.assertFalse(stale_conn.closed)
+
+                # Request to host A tries stale_conn, closes it on error, and transparently dials fresh_conn
+                resp_a = await client.get(sign_live_hls_url(host_a_url))
+                body_a = await resp_a.get_data()
+                self.assertEqual(resp_a.status_code, 200)
+                self.assertEqual(body_a, b"fresh-seg")
+                self.assertTrue(stale_conn.closed)
+                self.assertTrue(fresh_conn.closed)
+                self.assertEqual(establish_urls, [host_b_url, host_a_url])
+        finally:
+            await hls_keepalive_pool.close_all()
+
+    async def test_hls_conn_is_live_rejects_eof_reader_and_never_banks_in_pool(self):
+        import asyncio
+
+        from miku.media.proxy import (
+            _build_streaming_proxy_response,
+            _hls_conn_is_live,
+            hls_keepalive_pool,
+        )
+
+        await hls_keepalive_pool.close_all()
+        seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-eof.m4s"
+
+        class _MockWriter:
+            def __init__(self, closing: bool = False):
+                self._closing = closing
+
+            def is_closing(self) -> bool:
+                return self._closing
+
+        class _MockReader:
+            def __init__(self, eof: bool = False):
+                self._eof = eof
+
+            def at_eof(self) -> bool:
+                return self._eof
+
+        class _EofCheckConn:
+            def __init__(self, *, eof: bool):
+                self._connected = True
+                self._writer = _MockWriter(closing=False)
+                self._reader = _MockReader(eof=eof)
+                self.closed = False
+
+            async def close(self):
+                self._connected = False
+                self.closed = True
+
+        eof_conn = _EofCheckConn(eof=True)
+        live_conn = _EofCheckConn(eof=False)
+
+        self.assertFalse(_hls_conn_is_live(eof_conn))
+        self.assertTrue(_hls_conn_is_live(live_conn))
+
+        try:
+            # Half-closed (at_eof() == True) socket must be closed and never banked
+            await hls_keepalive_pool.give(seg_url, None, eof_conn)
+            self.assertTrue(eof_conn.closed)
+            self.assertIsNone(await hls_keepalive_pool.take(seg_url, None))
+
+            # A socket that transitions to EOF while idle in the pool must be rejected and closed on take()
+            await hls_keepalive_pool.give(seg_url, None, live_conn)
+            self.assertFalse(live_conn.closed)
+            live_conn._reader._eof = True
+            self.assertFalse(_hls_conn_is_live(live_conn))
+            self.assertIsNone(await hls_keepalive_pool.take(seg_url, None))
+            self.assertTrue(live_conn.closed)
+        finally:
+            await hls_keepalive_pool.close_all()
+
+        # _build_streaming_proxy_response must still release its slot if CancelledError fires in give()
+        released = False
+
+        class _Slot:
+            def release(self):
+                nonlocal released
+                released = True
+
+        class _CancellingPool:
+            async def give(self, url, proxy_url, conn):
+                raise asyncio.CancelledError
+
+        class _KeepAliveChunkConn:
+            def __init__(self):
+                self._connected = True
+                self._writer = _MockWriter(closing=False)
+                self._reader = _MockReader(eof=False)
+
+            async def iter_chunks(self):
+                yield b"chunk"
+
+            async def next_request(self, headers, *, path=None):
+                return None
+
+            async def close(self):
+                self._connected = False
+
+        resp_headers = SimpleNamespace(
+            status_code=200,
+            http_version="HTTP/1.1",
+            headers={"content-type": "video/mp4", "content-length": "5"},
+        )
+        proxy_resp = _build_streaming_proxy_response(
+            _KeepAliveChunkConn(),
+            resp_headers,
+            _Slot(),
+            allowed_headers=frozenset({"content-length"}),
+            reuse_pool=_CancellingPool(),
+            reuse_url=seg_url,
+            reuse_proxy_url=None,
+        )
+        with self.assertRaises(asyncio.CancelledError):
+            async for _ in proxy_resp.response:
+                pass
+        self.assertTrue(released)
+
+    async def test_cdn_connection_iter_chunks_bodiless_statuses_return_immediately(self):
+        import asyncio
+
+        from miku.media.stream import CdnConnection, CdnResponse
+
+        for status_code in (100, 103, 204, 304):
+            with self.subTest(status_code=status_code):
+                conn = CdnConnection("https://example.bilivideo.com/v.mp4", read_timeout=30.0)
+                conn._reader = asyncio.StreamReader()  # Never fed EOF -> would hang 30s if read
+                resp = CdnResponse()
+                resp.status_code = status_code
+                resp.http_version = "HTTP/1.1"
+                resp.headers = {}
+                conn._response = resp
+                chunks = []
+                async with asyncio.timeout(0.5):
+                    async for chunk in conn.iter_chunks():
+                        chunks.append(chunk)
+                self.assertEqual(chunks, [])
+
+    async def test_cdn_connection_chunked_trailer_premature_eof_raises_protocol_error(self):
+        import asyncio
+
+        from miku.media.stream import CdnConnection, CdnProtocolError, CdnResponse
+
+        conn = CdnConnection("https://example.bilivideo.com/v.ts", read_timeout=2.0)
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"5\r\nhello\r\n0\r\n")
+        reader.feed_eof()  # EOF before terminating CRLF of trailers
+        conn._reader = reader
+        resp = CdnResponse()
+        resp.status_code = 200
+        resp.http_version = "HTTP/1.1"
+        resp.headers = {"transfer-encoding": "chunked"}
+        conn._response = resp
+        seen = []
+        with self.assertRaises(CdnProtocolError):
+            async for chunk in conn.iter_chunks():
+                seen.append(chunk)
+        self.assertEqual(seen, [b"hello"])
+
+    def test_schedule_discarded_conn_close_closes_private_writer_on_closed_loop(self):
+        from unittest.mock import MagicMock
+
+        from miku.media.stream import schedule_discarded_conn_close
+
+        closed_loop = MagicMock()
+        closed_loop.is_closed.return_value = True
+        writer = MagicMock()
+        conn = SimpleNamespace(_writer=writer)
+        schedule_discarded_conn_close(closed_loop, conn)
+        writer.close.assert_called_once()
+
+    async def test_hls_conn_is_live_rejects_buffered_bytes_and_pooled_408_retries_fresh(self):
+        import asyncio
+
+        from miku.media.proxy import _connect_hls_with_failover, _hls_conn_is_live, hls_keepalive_pool
+
+        await hls_keepalive_pool.close_all()
+        reader_with_bytes = asyncio.StreamReader()
+        reader_with_bytes.feed_data(b"HTTP/1.1 408 Request Timeout\r\n\r\n")
+        dirty_conn = SimpleNamespace(_connected=True, _writer=None, _reader=reader_with_bytes)
+        self.assertFalse(_hls_conn_is_live(dirty_conn))
+
+        primary_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-408.m4s"
+        backup_url = "https://d1--ov-gotcha208.bilivideo.com/live-bvc/525756/seg-408.m4s"
+
+        class _Pooled408Conn:
+            def __init__(self):
+                self._connected = True
+                self._writer = None
+                self._reader = asyncio.StreamReader()
+                self.closed = False
+
+            async def next_request(self, headers, *, path=None):
+                return SimpleNamespace(status_code=408, http_version="HTTP/1.1", headers={})
+
+            async def close(self):
+                self._connected = False
+                self.closed = True
+
+        fresh_conn = SimpleNamespace(closed=False)
+        fresh_rh = SimpleNamespace(status_code=200, http_version="HTTP/1.1", headers={"content-length": "4"})
+        establish_urls = []
+
+        async def fake_establish(url, headers, proxy_url):
+            establish_urls.append(url)
+            return fresh_conn, fresh_rh
+
+        pooled_408 = _Pooled408Conn()
+        try:
+            await hls_keepalive_pool.give(primary_url, None, pooled_408)
+            with patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_establish):
+                conn, rh, final_url, err = await _connect_hls_with_failover(
+                    primary_url, [backup_url], {}, None, use_pool=True
+                )
+            self.assertIsNone(err)
+            self.assertIs(conn, fresh_conn)
+            self.assertEqual(rh.status_code, 200)
+            self.assertEqual(final_url, primary_url)
+            self.assertTrue(pooled_408.closed)
+            self.assertEqual(establish_urls, [primary_url])
+        finally:
+            await hls_keepalive_pool.close_all()
+
+    async def test_hls_keepalive_pool_closes_remaining_sockets_on_cancellation(self):
+        import asyncio
+
+        from miku.media.proxy import _HlsKeepAlivePool
+
+        pool = _HlsKeepAlivePool(max_per_origin=4, max_total=8, ttl=0.05)
+        url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-cancel.m4s"
+        first_close_started = asyncio.Event()
+        release_first_close = asyncio.Event()
+
+        class _SlowCloseConn:
+            def __init__(self, *, slow: bool = False):
+                self._connected = True
+                self._writer = None
+                self._reader = None
+                self.slow = slow
+                self.close_calls = 0
+
+            async def close(self):
+                self.close_calls += 1
+                if self.slow and self.close_calls == 1:
+                    first_close_started.set()
+                    await release_first_close.wait()
+                self._connected = False
+
+        c1 = _SlowCloseConn(slow=True)
+        c2 = _SlowCloseConn(slow=False)
+        c3 = _SlowCloseConn(slow=False)
+
+        await pool.give(url, None, c1)
+        await pool.give(url, None, c2)
+        await pool.give(url, None, c3)
+        # Mark c1 and c2 dead so take() puts them into stale while choosing c3
+        c1._connected = False
+        c2._connected = False
+        # Reorder bucket so take() pops c1 (dead), c2 (dead), then c3 (live)
+        lp = pool._get_loop_pool(create=False)
+        origin = next(iter(lp.entries))
+        lp.entries[origin] = [(0.0, c3), (0.0, c2), (0.0, c1)]
+
+        take_task = asyncio.create_task(pool.take(url, None))
+        await first_close_started.wait()
+        take_task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await take_task
+        release_first_close.set()
+        await asyncio.sleep(0.05)
+
+        self.assertGreaterEqual(c1.close_calls, 1)
+        self.assertGreaterEqual(c2.close_calls, 1)
+        self.assertGreaterEqual(c3.close_calls, 1)
+        await pool.close_all()
+
+    async def test_hls_playlist_rewrite_exception_does_not_close_already_pooled_socket(self):
+        from miku.media.proxy import _build_hls_playlist_response, hls_keepalive_pool
+
+        await hls_keepalive_pool.close_all()
+        target_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+
+        class _PlaylistConn:
+            def __init__(self):
+                self._connected = True
+                self._writer = None
+                self._reader = None
+                self.closed = False
+
+            async def iter_chunks(self):
+                yield b"#EXTM3U\n#EXTINF:2.0,\nseg1.m4s\n"
+
+            async def next_request(self, headers, *, path=None):
+                return None
+
+            async def close(self):
+                self._connected = False
+                self.closed = True
+
+        conn = _PlaylistConn()
+        resp_headers = SimpleNamespace(
+            status_code=200,
+            http_version="HTTP/1.1",
+            headers={"content-type": "application/vnd.apple.mpegurl", "content-length": "30"},
+        )
+        try:
+            with patch("miku.media.proxy._rewrite_hls_playlist", side_effect=RuntimeError("boom")):
+                with self.assertRaises(RuntimeError):
+                    await _build_hls_playlist_response(
+                        conn,
+                        target_url,
+                        resp_headers=resp_headers,
+                        proxy_url=None,
+                        reuse_pool=hls_keepalive_pool,
+                    )
+            # Socket was pooled cleanly after reading, and NOT closed afterwards
+            self.assertFalse(conn.closed)
+            taken = await hls_keepalive_pool.take(target_url, None)
+            self.assertIs(taken, conn)
+        finally:
+            await hls_keepalive_pool.close_all()
+
+    async def test_proxy_main_forwards_proxy_url_to_build_hls_playlist_response(self):
+        import miku.media.proxy as proxy
+
+        hls_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+        conn = _FakeCdnConn([b"#EXTM3U\n#EXTINF:2.0,\nseg1.m4s\n"])
+        rh = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "application/vnd.apple.mpegurl"},
+        )
+        captured_kwargs = {}
+
+        async def fake_build_hls(c, u, **kwargs):
+            captured_kwargs.update(kwargs)
+            await c.close()
+            from quart import Response
+
+            return Response("#EXTM3U\n", status=200, content_type="application/vnd.apple.mpegurl")
+
+        async def fake_redis_get(cache_name):
+            if cache_name == "miku_live_hls_525756_10000":
+                return hls_url.encode()
+            return None
+
+        try:
+            with (
+                patch.object(proxy.Network, "get_media_proxy", return_value="socks5h://127.0.0.1:1080"),
+                patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+                patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+                patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+                patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(conn, rh))),
+                patch.object(proxy, "_build_hls_playlist_response", side_effect=fake_build_hls),
+            ):
+                async with app.test_request_context(
+                    "/proxy/live/525756_10000?format=hls", headers={"X-Real-IP": "10.9.9.2"}
+                ):
+                    resp = await proxy.proxy_main("live/525756_10000")
+                    self.assertEqual(resp.status_code, 200)
+            self.assertEqual(captured_kwargs.get("proxy_url"), "socks5h://127.0.0.1:1080")
+        finally:
+            proxy.direct_stream_slots.reset()

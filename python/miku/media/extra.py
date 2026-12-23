@@ -11,18 +11,8 @@ from urllib.parse import urlparse
 import pydantic_core
 from bs4 import BeautifulSoup
 
-from miku.api.bvid import av2bv, bv2av  # noqa: F401
-from miku.api.client import Api
-from miku.core.fingerprints import FIXED_CHROME_UA
 from miku.core.url_signing import sign_pic_target
-from miku.services.credential import get_web_api_cookies
-from miku.state import Network
-from miku.ui.sanitizer import (
-    ALLOWED_ATTRIBUTES,  # noqa: F401
-    ALLOWED_STYLES,  # noqa: F401
-    ALLOWED_TAGS,  # noqa: F401
-    sanitize_html,
-)
+from miku.ui.sanitizer import sanitize_html
 
 _SAFE_COLOR_RE = re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,24})$")
 _CSS_VAR_FALLBACK_RE = re.compile(r"^var\(\s*--[a-zA-Z0-9_-]+\s*,\s*([^)]+?)\s*\)$")
@@ -392,23 +382,23 @@ def article_to_html(article_text):
 
         # Handle images
         if child.name == "img":
-            if child.has_attr("data-src"):
-                proxied = _proxied_pic_url(child["data-src"])
-                if proxied:
-                    child["src"] = proxied
-            elif child.has_attr("src") and child["src"].startswith("//"):
-                proxied = _proxied_pic_url(child["src"])
-                if proxied:
-                    child["src"] = proxied
+            raw_src = child.get("data-src") if child.has_attr("data-src") else child.get("src", "")
+            raw_src_str = raw_src.strip() if isinstance(raw_src, str) else ""
+            if raw_src_str.startswith("/proxy/pic/"):
+                src = raw_src_str
+            else:
+                src = _proxied_pic_url(raw_src_str) or ""
 
-            src = child.get("src", "")
             w = _to_int(child.get("width"))
             h = _to_int(child.get("height"))
             img_class = "mx-auto" if _is_divider_pic(w, h) else "mx-auto rounded-xl"
-            child.attrs = {"src": src, "class": img_class}
+            new_img_attrs = {"class": img_class}
+            if src:
+                new_img_attrs["src"] = src
             if w > 0 and h > 0:
-                child["width"] = str(w)
-                child["height"] = str(h)
+                new_img_attrs["width"] = str(w)
+                new_img_attrs["height"] = str(h)
+            child.attrs = new_img_attrs
             continue
 
         # Handle links
@@ -563,97 +553,3 @@ async def article_to_any(article_text, dest_fmt):
                     await p.wait()
             except Exception:
                 pass
-
-
-async def video_get_src_for_qn(vi, idx, quality=16, ep_id=None):
-    """Get a specific available source for video.
-
-    .. deprecated::
-       Bilibili removed the ``durl`` (progressive MP4/FLV) node from ``playurl``.
-       Use :func:`~dash_proxy.video_get_dash_for_qn` (or
-       :meth:`api.video.Video.get_dash_playurl`) for DASH instead. Kept only for
-       legacy audio/listen and B23 download paths.
-    """
-    import warnings
-
-    warnings.warn(
-        "video_get_src_for_qn / durl playurl is deprecated: Bilibili no longer "
-        "returns a durl node. Use the DASH stack (dash_proxy.video_get_dash_for_qn).",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    cid = await vi.get_cid(idx)
-    api = Api(
-        "https://api.bilibili.com/x/player/playurl",
-        "GET",
-        verify=(not not vi.credential.sessdata),
-        credential=vi.credential,
-    )
-    api.params = {"avid": vi.get_aid(), "cid": cid, "qn": quality, "platform": "html5", "high_quality": 1}
-
-    # Try standard UGC API first
-    res = {}
-    try:
-        res = await api.request()
-    except Exception as e:
-        # Check if it's a -404 error (ResponseCodeException usually has .code)
-        if hasattr(e, "code") and e.code == -404:
-            print("[Extra] PGC Fallback for SRC (caught exception)")
-            try:
-                client = await Network.get_async_client()
-                cookies = get_web_api_cookies(vi.credential)
-
-                pgc_params = api.params.copy()
-
-                # [Fix] Extract ep_id from redirect_url for PGC, unless provided
-                if not ep_id:
-                    try:
-                        info = await vi.get_info()
-                        redirect_url = info.get("redirect_url", "")
-                        if redirect_url:
-                            ep_match = re.search(r"ep(\d+)", redirect_url)
-                            if ep_match:
-                                ep_id = ep_match.group(1)
-                    except Exception:
-                        pass
-
-                if ep_id:
-                    pgc_params["ep_id"] = ep_id
-                pgc_headers = {
-                    "Referer": "https://www.bilibili.com",
-                    "User-Agent": FIXED_CHROME_UA,
-                }
-                if cookies:
-                    pgc_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items() if v)
-                pgc_res_raw = await client.get(
-                    "https://api.bilibili.com/pgc/player/web/playurl",
-                    params=pgc_params,
-                    headers=pgc_headers,
-                    follow_redirects=False,
-                )
-                pgc_res = pgc_res_raw.json()
-                if pgc_res and pgc_res.get("code") == 0:
-                    res_node = pgc_res.get("result")
-                    if isinstance(res_node, dict):
-                        return res_node
-                    return pgc_res
-            except Exception as pgc_e:
-                print(f"[Extra] PGC Fallback SRC failed: {pgc_e}")
-        # Re-raise original exception if fallback not taken or failed
-        # If we successfully handled it, we would have returned.
-        # But wait, providing a way to return raw error in 'res' variable for existing logic is harder with exception.
-        # Existing logic expected 'res' dict. 'video_get_src_for_qn' usually returns dict.
-        # If we re-raise, the caller views.py might handle it.
-        # BUT, looking at original code: 'return res' at the end.
-        pass
-
-    # Fallback to PGC if UGC -404 (in case it didn't raise but returned error dict, though likely it raised)
-    if res.get("code") == -404:
-        # ... logic for non-raising client ...
-        pass  # Already handled in except block ideally, but kept for safety if api client changes behavior
-
-    # Clean standard UGC return
-    if "data" in res:
-        return res["data"]
-    # If no data and no PGC fallback success, simply return res (it's likely the error dict or empty)
-    return res

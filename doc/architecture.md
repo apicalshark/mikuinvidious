@@ -170,7 +170,7 @@ graph TD
 - **`miku.core.config`**: Decoupled TOML configuration loader supporting environment variable overrides, version extraction, and dynamic config paths.
 - **`miku.services.redis`**: Fast-fail Redis connection pool factory enforcing a strict 1.0s socket timeout and 0 automatic retries to prevent event loop exhaustion.
 - **`miku.services.cache`**: Unified cache get/set/stale operations and singleflight-protected caching decorators.
-- **`miku.services.network`**: Global HTTPX client pools with API vs. media proxy separation: `get_proxy()` / `get_async_client()` / `get_sync_client()` for upstream Bilibili APIs, and `get_media_proxy()` / `get_media_async_client()` / `get_image_client()` (`MEDIA_PROXY_URL` / `MEDIA_DIRECT`) for media streaming and image proxying.
+- **`miku.services.network`**: Global HTTPX client pools with API vs. media proxy separation: `get_proxy()` / `get_async_client()` for upstream Bilibili APIs, and `get_media_proxy()` / `get_media_async_client()` / `get_image_client()` (`MEDIA_PROXY_URL` / `MEDIA_DIRECT`) for media streaming and image proxying.
 - **`miku.services.ticket`**: Thread-safe, singleflight-coalesced Bilibili ticket lifecycle, isolation (CDN headers only, never cookies), and storage.
 - **`miku.services.credential`**: Sensitive credential decryption at rest using libsodium SecretBox (XSalsa20-Poly1305).
 - **`miku.ui.renderer`**: Theme resolution, theme cookie parsing, and fallback template rendering context.
@@ -185,7 +185,6 @@ graph TD
 - **`miku/state.py`**: Shared singleton runtime state (`appredis`, HTTPX client, template renderer).
 - **`miku/core/config.py` & `miku/core/app.py`**: Configuration loading, Quart defaults/timeouts, and app factory helpers.
 - **`miku/core/bili_locale.py`**: Canonical Bilibili overseas locale registry and `x-bili-locale-json` API parameter builders.
-- **`miku/services/concurrency.py`**: Cancellation-safe generic `Singleflight[T]` preventing duplicate in-flight requests and thundering herds.
 - **`miku/api/bvid.py`**: Canonical BVID/AVID converter supporting both integer and string IDs.
 - **`miku/core/csrf.py`**: Token generation, validation, and session binding for mutating requests.
 - **`miku/core/rate_limit.py`**: Sliding-window Redis rate limiter with IP validation and CIDR proxy header inspection.
@@ -193,7 +192,6 @@ graph TD
 
 ### Views & Presentation Layer
 
-- **`miku.views`**: Non-wildcard re-export facade with PEP 562 dynamic attribute resolution.
 - **`miku/views/home.py`**: Index feed, overseas locale redirects, search endpoints, `/licenses`, `/privacy`, and `/convert` B23 resolution.
 - **`miku/views/video.py`**: Video metadata rendering, multi-part page lists, related content, and inline player components.
 - **`miku/views/space.py`**: User space profiles, video archives, JSON feeds (`/space/<mid>/json`), and article views.
@@ -206,7 +204,6 @@ graph TD
 
 ### Media Streaming & DASH Pipeline
 
-- **`miku.dash`**: Explicit, non-polluting re-export facade for DASH VOD and downloads.
 - **`miku/dash/common.py`**: Core data structures, pool-diverse CDN mirror presets (never synthesizing `akamaized.net`), playback mirror health tracking, and range-shy cache.
 - **`miku/dash/fetch.py`**: Fetches playurls, caches normalized tracks in Redis, and manages dual-layer in-memory fallback.
 - **`miku/dash/mpd.py`**: Generates dynamic ISO/IEC 23009-1 DASH manifests (`manifest.mpd`).
@@ -215,7 +212,7 @@ graph TD
 - **`miku/dash/download_track.py`**: Segmented background track downloader with adaptive pacing ladders and ffmpeg muxing.
 - **`miku/dash/download_job.py`**: Download queue concurrency controller (`Network.get_media_proxy()`) and status polling REST endpoints.
 - **`miku/media/proxy.py`**: Progressive media streaming (`/proxy/video/` with `.bilivideo.{com,cn}` mirror synthesis), live HLS backup/gotcha failover (`/proxy/live/`, `/proxy/live_hls`) via `Network.get_media_proxy()`, and HMAC-verified image proxying (`/proxy/pic/s/<sig>/...`) with bounded 404 negative caching, singleflight coalescing, and wave-grouped mirror retries over single-flight HTTP/2 connections.
-- **`miku/core/singleflight.py`**: Shared loop-scoped cancellation-safe `SingleflightGroup` and `BoundedNegativeCache` used across media proxies and view cold-cache paths.
+- **`miku/core/singleflight.py`**: Shared cancellation-safe `Singleflight[T]`, loop-scoped `SingleflightGroup[T]`, and `BoundedNegativeCache[T]` used across core, services, API, DASH, media proxies, and view cold-cache paths.
 - **`miku/core/url_signing.py`**: Stateless HMAC-SHA256 URL signing and verification derived from `app.secret_key` for `/proxy/pic/`, `/res/danmaku/`, `/res/subtitle/`, `/video/dash/.../manifest.mpd`, and `/proxy/dash/`.
 - **`miku/media/image_cache.py`**: High-performance disk-based LRU image cache with automatic capacity pruning.
 - **`miku/media/stream.py`**: Raw TCP socket helpers with persistent `_TLS_CONTEXT` for low-latency streaming.

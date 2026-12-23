@@ -340,24 +340,12 @@ def _close_async_client_soon(client: httpx.AsyncClient | None, label: str) -> No
     task.add_done_callback(_closing_tasks.discard)
 
 
-def _close_sync_client(client: httpx.Client | None) -> None:
-    if client is None:
-        return
-    try:
-        if not client.is_closed:
-            client.close()
-            print("[Shutdown] Global sync client closed.")
-    except Exception as e:
-        print(f"[Shutdown] Error closing global sync client: {e}")
-
-
 class Network:
     """Connection pool manager for outbound HTTP requests."""
 
     _async_client: httpx.AsyncClient | None = None
     _media_async_client: httpx.AsyncClient | None = None
     _image_client: httpx.AsyncClient | None = None
-    _sync_client: httpx.Client | None = None
     _async_lock = asyncio.Lock()
     _media_async_lock = asyncio.Lock()
     _image_lock = asyncio.Lock()
@@ -378,12 +366,10 @@ class Network:
         """Set the active proxy URL for client instances."""
         cls._proxy_url = proxy_url
         async_client = cls._async_client
-        sync_client = cls._sync_client
         cls._async_client = None
-        cls._sync_client = None
         _close_async_client_soon(async_client, "Global async client")
-        _close_sync_client(sync_client)
         cls._reset_media_clients()
+        configure_bilibili_api_proxy(cls.get_proxy())
 
     @classmethod
     def get_proxy(cls) -> str | None:
@@ -473,36 +459,19 @@ class Network:
                     _install_pinned_network_backend(cls._image_client)
         return cls._image_client
 
-    @classmethod
-    def get_sync_client(cls) -> httpx.Client:
-        """Return the shared synchronous HTTPX client."""
-        if cls._sync_client is None or cls._sync_client.is_closed:
-            cls._sync_client = httpx.Client(
-                proxy=cls.get_proxy(),
-                trust_env=False,
-                http2=False,
-                timeout=10.0,
-                limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
-                follow_redirects=False,
-            )
-        return cls._sync_client
-
 
 async def close_global_client() -> None:
     """Cleanup global HTTP resources on application shutdown."""
     async_client = Network._async_client
     media_async_client = Network._media_async_client
     image_client = Network._image_client
-    sync_client = Network._sync_client
     Network._async_client = None
     Network._media_async_client = None
     Network._image_client = None
-    Network._sync_client = None
 
     await _close_async_client(async_client, "Global async client")
     await _close_async_client(media_async_client, "Global media async client")
     await _close_async_client(image_client, "Global image async client")
-    _close_sync_client(sync_client)
     if _closing_tasks:
         await asyncio.gather(*list(_closing_tasks), return_exceptions=True)
 
@@ -520,4 +489,5 @@ def configure_bilibili_api_proxy(proxy_url: str | None) -> None:
         print(f"[Init] Setting global proxy for bilibili_api: {scheme}{host_port}")
         request_settings.set_proxy(proxy_url)
     else:
+        request_settings.set_proxy("")
         print("[Init] No proxy URL found in config.toml or env vars, using direct connection.")

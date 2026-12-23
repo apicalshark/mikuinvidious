@@ -114,7 +114,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>video</html>")),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
         ):
 
             async def hit():
@@ -138,7 +138,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video.video, "Video", return_value=seq_video),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>video</html>")),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
         ):
             async with app.test_request_context("/video/BV1xx411c7xx"):
                 first = await views_video.video_view("BV1xx411c7xx")
@@ -165,7 +165,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video.video, "Video", return_value=timeout_video),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>ok</html>")),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
         ):
             async with app.test_request_context("/video/BV1xx411c7mD"):
                 resp = await views_video.video_view("BV1xx411c7mD")
@@ -219,7 +219,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>ok</html>")),
             patch.object(views_video.asyncio, "sleep", sleep_mock),
-            patch("miku.dash.video_get_dash_for_qn", AsyncMock(return_value=None)),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
         ):
             async with app.test_request_context("/video/BV1JLUEzREP1"):
                 resp = await views_video.video_view("BV1JLUEzREP1")
@@ -894,3 +894,104 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             "https://example.com/song200.mp3",
             "200",
         )
+
+    async def test_video_view_cold_load_dedupes_info_skips_pagelist_and_overlaps_owner_meta(self):
+        counts = {"wbi/view": 0, "tag": 0, "related": 0, "pagelist": 0, "owner": 0}
+        owner_started = asyncio.Event()
+        related_overlapped_owner = False
+
+        class FakeApi:
+            def __init__(self, url, *args, **kwargs):
+                self.url = url
+                self.params = {}
+
+            def update_params(self, **kwargs):
+                self.params.update(kwargs)
+                return self
+
+            @property
+            def result(self):
+                async def run():
+                    nonlocal related_overlapped_owner
+                    if "wbi/view" in self.url:
+                        counts["wbi/view"] += 1
+                        return {
+                            "bvid": "BV17x411w7KC",
+                            "title": "Test Video",
+                            "pic": "https://i0.hdslb.com/bfs/archive/a.jpg",
+                            "desc": "desc",
+                            "owner": {"name": "Up", "mid": 123},
+                            "stat": {"view": 1, "like": 1, "coin": 1, "favorite": 1, "share": 1, "danmaku": 1},
+                            "pubdate": 1700000000,
+                            "pages": [{"page": 1, "part": "P1", "cid": 1001}],
+                        }
+                    if "detail/tag" in self.url:
+                        counts["tag"] += 1
+                        return [{"tag_name": "miku"}]
+                    if "archive/related" in self.url:
+                        counts["related"] += 1
+                        await asyncio.wait_for(owner_started.wait(), timeout=2.0)
+                        related_overlapped_owner = True
+                        return [{"bvid": "BV1xx411c7mD", "title": "Related"}]
+                    if "pagelist" in self.url:
+                        counts["pagelist"] += 1
+                        return [{"page": 1, "part": "P1", "cid": 1001}]
+                    raise AssertionError(f"Unexpected URL: {self.url}")
+
+                return run()
+
+        async def fake_owner_meta(vinfo):
+            counts["owner"] += 1
+            owner_started.set()
+            return {"level": 6}
+
+        render_mock = AsyncMock(return_value="<html>video</html>")
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video.video, "Api", FakeApi),
+            patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video, "_fetch_owner_meta", side_effect=fake_owner_meta),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
+        ):
+            async with app.test_request_context("/video/BV17x411w7KC"):
+                await views_video.video_view("BV17x411w7KC")
+
+        self.assertEqual(counts["wbi/view"], 1)
+        self.assertEqual(counts["tag"], 1)
+        self.assertEqual(counts["related"], 1)
+        self.assertEqual(counts["pagelist"], 0)
+        self.assertEqual(counts["owner"], 1)
+        self.assertTrue(related_overlapped_owner)
+        self.assertEqual(render_mock.await_args.kwargs["owner_info"], {"level": 6})
+        self.assertEqual(render_mock.await_args.kwargs["vset"], [{"page": 1, "part": "P1", "cid": 1001}])
+
+        related_started = asyncio.Event()
+        related_cancelled = asyncio.Event()
+
+        async def slow_related():
+            related_started.set()
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                related_cancelled.set()
+                raise
+
+        async def fail_info():
+            await asyncio.wait_for(related_started.wait(), timeout=2.0)
+            raise RuntimeError("upstream failure")
+
+        failing_video = MagicMock()
+        failing_video.get_info = AsyncMock(side_effect=fail_info)
+        failing_video.get_related = AsyncMock(side_effect=slow_related)
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video.video, "Video", return_value=failing_video),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>err</html>")),
+        ):
+            async with app.test_request_context("/video/BV17x411w7KC"):
+                err_resp = await views_video.video_view("BV17x411w7KC")
+
+        self.assertEqual(err_resp[1], 500)
+        self.assertTrue(related_cancelled.is_set())

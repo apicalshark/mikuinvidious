@@ -129,40 +129,6 @@ def transform_video_card(data):
         return None
 
 
-def transform_user_info(uinfo):
-    """Standardizes user profile data."""
-    return {
-        "mid": uinfo.get("mid"),
-        "name": uinfo.get("name"),
-        "face": uinfo.get("face"),
-        "sign": uinfo.get("sign"),
-        "level": uinfo.get("level"),
-        "fans": uinfo.get("follower") or 0,
-        "following": uinfo.get("following") or 0,
-    }
-
-
-def transform_video_detail(vinfo):
-    """Standardizes detailed video metadata."""
-    stat = vinfo.get("stat", {})
-    return {
-        "bvid": vinfo.get("bvid"),
-        "title": vinfo.get("title"),
-        "desc": vinfo.get("desc"),
-        "pic": vinfo.get("pic"),
-        "pubdate": vinfo.get("pubdate"),
-        "author": vinfo.get("owner", {}).get("name"),
-        "author_id": vinfo.get("owner", {}).get("mid"),
-        "author_face": vinfo.get("owner", {}).get("face"),
-        "views": stat.get("view", 0),
-        "likes": stat.get("like", 0),
-        "coins": stat.get("coin", 0),
-        "favorites": stat.get("favorite", 0),
-        "shares": stat.get("share", 0),
-        "danmaku_count": stat.get("danmaku", 0),
-    }
-
-
 def transform_live_card(data):
     """Standardizes live room cards."""
     try:
@@ -504,9 +470,12 @@ def extract_ugc_season(vinfo):
         return None
 
     current_bvid = vinfo.get("bvid")
+    prev_bvid = None
     next_bvid = None
     if isinstance(current_bvid, str) and current_bvid in flat_bvids:
         idx = flat_bvids.index(current_bvid)
+        if idx > 0:
+            prev_bvid = flat_bvids[idx - 1]
         if idx + 1 < len(flat_bvids):
             next_bvid = flat_bvids[idx + 1]
 
@@ -514,5 +483,6 @@ def extract_ugc_season(vinfo):
         "title": season.get("title") or "",
         "ep_count": len(flat_bvids),
         "sections": sections,
+        "prev_bvid": prev_bvid,
         "next_bvid": next_bvid,
     }

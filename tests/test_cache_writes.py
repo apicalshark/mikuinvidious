@@ -212,7 +212,7 @@ class CacheWrites(unittest.IsolatedAsyncioTestCase):
             await client.get(dm_url)
             cache_write.assert_not_awaited()
             await client.get(dm_url)
-            cache_write.assert_awaited_once_with("miku_danmaku_xml_BV1xx411c7mD_0", res.DANMAKU_CACHE_TTL, "  <i></i>")
+            cache_write.assert_awaited_once_with("miku_danmaku_json_BV1xx411c7mD_0", res.DANMAKU_CACHE_TTL, b"[]")
 
     async def test_nyaa_caches_only_present_results(self):
         import miku.views.bangumi as b
@@ -252,7 +252,6 @@ class CacheWrites(unittest.IsolatedAsyncioTestCase):
             patch.object(v, "cache_minutes", return_value=15),
             patch.object(v, "cache_get", AsyncMock(return_value=None)),
             patch.object(v, "cache_set", cache),
-            patch.object(v.appredis, "exists", AsyncMock(return_value=True)),
             patch.object(v.comment, "get_comments", AsyncMock(return_value={})),
             patch.object(v, "render_template_with_theme", AsyncMock(return_value="ok")),
         ):
@@ -278,7 +277,6 @@ class CacheWrites(unittest.IsolatedAsyncioTestCase):
             patch.object(v, "cache_minutes", return_value=15),
             patch.object(v, "cache_get", AsyncMock(return_value=None)),
             patch.object(v, "cache_set", cache),
-            patch.object(v.appredis, "exists", AsyncMock(return_value=True)),
             patch.object(v.comment, "get_comments", AsyncMock(return_value={})),
             patch.object(v, "render_template_with_theme", AsyncMock(return_value="ok")),
         ):

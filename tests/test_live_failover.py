@@ -87,10 +87,6 @@ class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
                 {"host": "https://d1--ov-gotcha208.bilivideo.com", "extra": "?t=backup"},
             ],
         }
-        self.assertEqual(
-            views_live._assemble_flv(codec),
-            "https://d1--cn-gotcha207.bilivideo.com/live-bvc/1234/live_100.flv?t=primary",
-        )
 
         play_data = {
             "play_url": {
@@ -129,7 +125,8 @@ class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
             payload = await views_live._build_live_room_data(7788, "live:room:7788:flv", prefer_hls=False)
 
         expected_primary = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1234/live_100.flv?t=primary"
-        self.assertEqual(payload["supported_src"][0]["url"], expected_primary)
+        self.assertEqual(payload["supported_src"], [{"quality": 10000, "new_description": "Original"}])
+        self.assertNotIn("url", payload["supported_src"][0])
 
         self.assertEqual(pipeline.call_count, 2)
         self.assertEqual(pipe.execute.await_count, 2)
@@ -182,7 +179,8 @@ class TestLiveViewBackupExtraction(unittest.IsolatedAsyncioTestCase):
         ):
             payload = await views_live._build_live_room_data(7789, "live:room:7789:flv", prefer_hls=False)
 
-        self.assertEqual(payload["supported_src"][0]["url"], durl_url)
+        self.assertEqual(payload["supported_src"], [{"quality": "default", "new_description": "Default"}])
+        self.assertNotIn("url", payload["supported_src"][0])
         pipeline.assert_called_once_with(transaction=True)
         self.assertEqual(
             [call.args for call in pipe.setex.call_args_list],
@@ -579,7 +577,9 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         mirrors = _synthesize_progressive_mirrors("https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1")
         self.assertTrue(len(mirrors) > 0)
-        self.assertIn("https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
+        self.assertIn("https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
+        self.assertIn("https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
+        self.assertNotIn("https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
         self.assertNotIn("https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1", mirrors)
         self.assertTrue(all("akamaized" not in m for m in mirrors))
 
@@ -602,8 +602,8 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         primary_80 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
         bak_80 = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4?e=1"
         primary_64 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/64.mp4?e=1"
-        missing_mirror_80 = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/80.mp4?e=1"
-        mirror_80 = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/80.mp4?e=1"
+        missing_mirror_80 = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/80.mp4?e=1"
+        mirror_80 = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/80.mp4?e=1"
 
         redis_map = {
             "mikuinv_BV1xx411c7xx_0_80": primary_80.encode(),
@@ -703,6 +703,276 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data2, b"MP4!")
         self.assertLess(tried_urls.index(bak_80), tried_urls.index(missing_mirror_80))
         self.assertLess(tried_urls.index(missing_mirror_80), tried_urls.index(mirror_80))
+
+    def test_is_acceptable_progressive_status(self):
+        from miku.media.proxy import _is_acceptable_progressive_status
+
+        for ok_status in (200, 206):
+            self.assertTrue(_is_acceptable_progressive_status(ok_status, None))
+            self.assertTrue(_is_acceptable_progressive_status(ok_status, {}))
+
+        for bad_status in (301, 302, 303, 307, 308, 403, 404, 412, 500, 514):
+            self.assertFalse(_is_acceptable_progressive_status(bad_status, {}))
+            self.assertFalse(_is_acceptable_progressive_status(bad_status, {"If-None-Match": '"v1"'}))
+
+        self.assertFalse(_is_acceptable_progressive_status(304, None))
+        self.assertFalse(_is_acceptable_progressive_status(304, {}))
+        self.assertFalse(_is_acceptable_progressive_status(304, {"if-none-match": ""}))
+        self.assertTrue(_is_acceptable_progressive_status(304, {"if-modified-since": "Wed, 21 Oct 2015 07:28:00 GMT"}))
+        self.assertTrue(_is_acceptable_progressive_status(304, {"If-Modified-Since": "Wed, 21 Oct 2015 07:28:00 GMT"}))
+        self.assertTrue(_is_acceptable_progressive_status(304, {"if-none-match": '"etag1"'}))
+        self.assertTrue(_is_acceptable_progressive_status(304, {"IF-NONE-MATCH": '"etag1"'}))
+
+    async def test_progressive_vod_302_failover_skips_redirects_to_working_mirror_and_handles_all_302(self):
+        import miku.media.proxy as proxy
+        from miku.app import app
+        from miku.media.stream import CdnResponse
+
+        primary_80 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
+        bak_80 = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4?e=1"
+        primary_64 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/64.mp4?e=1"
+        redir_mirror_80 = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/80.mp4?e=1"
+        good_mirror_80 = "https://cn-hk-eq-01-05.bilivideo.com/upgcxcode/80.mp4?e=1"
+
+        redis_map = {
+            "mikuinv_BV1xx411c7xx_0_80": primary_80.encode(),
+            "mikuinv_BV1xx411c7xx_0_80_bak": bak_80.encode(),
+            "mikuinv_BV1xx411c7xx_0_64": primary_64.encode(),
+        }
+
+        async def fake_redis_get(key):
+            return redis_map.get(key)
+
+        tried_urls = []
+        created_conns = []
+        all_redirect = False
+
+        class _RedirectingVodConn:
+            def __init__(self, url, headers=None, proxy_url=None, read_timeout=30.0):
+                self.url = url
+                self.headers = headers or {}
+                self.closed = False
+                tried_urls.append(url)
+                created_conns.append(self)
+
+            async def connect(self):
+                pass
+
+            async def send_request(self):
+                pass
+
+            async def read_response_headers(self):
+                rh = CdnResponse()
+                if not all_redirect and self.url == good_mirror_80:
+                    rh.status_code = 206
+                    rh.headers = {
+                        "content-type": "video/mp4",
+                        "content-length": "4",
+                        "content-range": "bytes 0-3/100",
+                    }
+                else:
+                    rh.status_code = 302
+                    rh.headers = {"location": "https://third-party.example.com/file.mp4"}
+                return rh
+
+            async def iter_chunks(self):
+                yield b"PART"
+
+            async def close(self):
+                self.closed = True
+
+        # Case 1: Primary 302 -> backup 302 -> first mirror 302 -> second mirror 206 succeeds without ticket refresh
+        primary_conn = _RedirectingVodConn(primary_80)
+        tried_urls.clear()
+        created_conns.clear()
+        rh_302 = CdnResponse()
+        rh_302.status_code = 302
+        rh_302.headers = {"location": "https://third-party.example.com/primary.mp4"}
+
+        get_ticket = AsyncMock(return_value="tkt")
+        with (
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "delete", AsyncMock(return_value=1)),
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(proxy.TicketManager, "get_ticket", get_ticket),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn, rh_302))),
+            patch.object(proxy, "CdnConnection", _RedirectingVodConn),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                headers={"X-Real-IP": "10.1.1.4", "Range": "bytes=0-3"},
+            ):
+                resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                async with resp.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+
+        self.assertEqual(resp.status_code, 206)
+        self.assertEqual(data, b"PART")
+        self.assertTrue(primary_conn.closed)
+        get_ticket.assert_awaited_once_with()
+        self.assertEqual(tried_urls, [bak_80, redir_mirror_80, good_mirror_80])
+        self.assertNotIn(primary_64, tried_urls)
+        self.assertTrue(created_conns[0].closed)
+        self.assertTrue(created_conns[1].closed)
+
+        # Case 2: Primary connect fail -> _try_backup_url skips 302 backup and 302 mirror -> 206 mirror succeeds
+        tried_urls.clear()
+        created_conns.clear()
+
+        async def establish_primary_none_bak_302(url, headers, proxy_url):
+            tried_urls.append(url)
+            if url == primary_80:
+                return None, None
+            c = _RedirectingVodConn(url, headers=headers)
+            tried_urls.pop()
+            return c, rh_302
+
+        with (
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", side_effect=establish_primary_none_bak_302),
+            patch.object(proxy, "CdnConnection", _RedirectingVodConn),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                headers={"X-Real-IP": "10.1.1.4", "Range": "bytes=0-3"},
+            ):
+                resp2 = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                async with resp2.response as body2:
+                    data2 = b"".join([c async for c in aiter(body2)])
+
+        self.assertEqual(resp2.status_code, 206)
+        self.assertEqual(data2, b"PART")
+        self.assertEqual(tried_urls, [primary_80, bak_80, redir_mirror_80, good_mirror_80])
+
+        # Case 3: All candidates return 302 -> 502 Bad Gateway
+        all_redirect = True
+        tried_urls.clear()
+        created_conns.clear()
+        primary_conn3 = _RedirectingVodConn(primary_80)
+        tried_urls.clear()
+        created_conns.clear()
+        with (
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "delete", AsyncMock(return_value=1)),
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn3, rh_302))),
+            patch.object(proxy, "CdnConnection", _RedirectingVodConn),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4", headers={"X-Real-IP": "10.1.1.4"}
+            ):
+                resp3 = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+
+        self.assertEqual(resp3.status_code, 502)
+        self.assertTrue(primary_conn3.closed)
+        self.assertIn(bak_80, tried_urls)
+        self.assertIn(primary_64, tried_urls)
+        self.assertTrue(all(c.closed for c in created_conns))
+
+    async def test_progressive_vod_conditional_304_allowed_and_unconditional_304_rejected_on_failover(self):
+        import miku.media.proxy as proxy
+        from miku.app import app
+        from miku.media.stream import CdnResponse
+
+        primary_80 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
+        bak_80 = "https://upos-sz-mirrorbos.bilivideo.com/upgcxcode/80.mp4?e=1"
+        good_mirror_80 = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/80.mp4?e=1"
+
+        redis_map = {
+            "mikuinv_BV1xx411c7xx_0_80": primary_80.encode(),
+            "mikuinv_BV1xx411c7xx_0_80_bak": bak_80.encode(),
+        }
+
+        async def fake_redis_get(key):
+            return redis_map.get(key)
+
+        tried_urls = []
+
+        class _ConditionalConn:
+            def __init__(self, url, headers=None, proxy_url=None, read_timeout=30.0):
+                self.url = url
+                self.headers = headers or {}
+                self.closed = False
+                tried_urls.append(url)
+
+            async def connect(self):
+                pass
+
+            async def send_request(self):
+                pass
+
+            async def read_response_headers(self):
+                rh = CdnResponse()
+                if self.url == bak_80:
+                    rh.status_code = 304
+                    rh.headers = {"etag": '"v1"'}
+                elif self.url == good_mirror_80:
+                    rh.status_code = 200
+                    rh.headers = {"content-type": "video/mp4", "content-length": "2"}
+                else:
+                    rh.status_code = 302
+                    rh.headers = {}
+                return rh
+
+            async def iter_chunks(self):
+                if self.url == good_mirror_80:
+                    yield b"OK"
+
+            async def close(self):
+                self.closed = True
+
+        rh_302 = CdnResponse()
+        rh_302.status_code = 302
+        rh_302.headers = {"location": "https://third-party.example.com/primary.mp4"}
+
+        # Conditional request (If-None-Match): failover accepts 304 from backup
+        primary_conn = _ConditionalConn(primary_80)
+        tried_urls.clear()
+        with (
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "delete", AsyncMock(return_value=1)),
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn, rh_302))),
+            patch.object(proxy, "CdnConnection", _ConditionalConn),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                headers={"X-Real-IP": "10.1.1.5", "If-None-Match": '"v1"'},
+            ):
+                resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                async with resp.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+
+        self.assertEqual(resp.status_code, 304)
+        self.assertEqual(data, b"")
+        self.assertEqual(tried_urls, [bak_80])
+
+        # Unconditional request: failover rejects unexpected 304 from backup and continues to 200 mirror
+        primary_conn2 = _ConditionalConn(primary_80)
+        tried_urls.clear()
+        with (
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "delete", AsyncMock(return_value=1)),
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn2, rh_302))),
+            patch.object(proxy, "CdnConnection", _ConditionalConn),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                headers={"X-Real-IP": "10.1.1.5"},
+            ):
+                resp2 = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                async with resp2.response as body2:
+                    data2 = b"".join([c async for c in aiter(body2)])
+
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(data2, b"OK")
+        self.assertEqual(tried_urls, [bak_80, good_mirror_80])
 
 
 if __name__ == "__main__":

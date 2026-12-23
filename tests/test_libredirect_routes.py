@@ -86,7 +86,7 @@ class VideoPageQueryTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video, "cache_set", mock_cache_set),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
             patch.object(views_video, "render_template_with_theme", fake_render),
-            patch("miku.dash.video_get_dash_for_qn", mock_precache_dash),
+            patch("miku.dash.fetch.video_get_dash_for_qn", mock_precache_dash),
         ):
             resp = await client.get("/video/BV17x411w7KC?p=909090")
 

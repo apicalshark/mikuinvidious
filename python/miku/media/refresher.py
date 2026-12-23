@@ -129,11 +129,29 @@ def write_cookies(cred: Credential, config_path: str | Path = "config.toml") -> 
         raise
 
 
-if __name__ == "__main__":
-    print("Trying to refresh the cookies...")
-    appcred = load_credential("config.toml")
+def configure_proxy_from_config(config_path: str | Path = "config.toml") -> str | None:
+    """Load proxy settings from *config_path* / environment and configure bilibili_api."""
+    from miku.core.config import load_config
+    from miku.services.network import configure_bilibili_api_proxy
 
-    if renew_cookies(appcred, config_path="config.toml"):
+    conf = load_config(config_path)
+    proxy_conf = conf.get("proxy")
+    proxy_url = proxy_conf.get("proxy_url") if isinstance(proxy_conf, dict) else None
+    configure_bilibili_api_proxy(proxy_url)
+    return proxy_url
+
+
+def main(config_path: str | Path = "config.toml") -> bool:
+    print("Trying to refresh the cookies...")
+    configure_proxy_from_config(config_path)
+    appcred = load_credential(config_path)
+
+    if renew_cookies(appcred, config_path=config_path):
         print("Successfully refreshed the cookies.")
-    else:
-        print("Cookies are already up-to-date.")
+        return True
+    print("Cookies are already up-to-date.")
+    return False
+
+
+if __name__ == "__main__":
+    main("config.toml")
