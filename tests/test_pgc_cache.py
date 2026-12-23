@@ -332,7 +332,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
 
             clock.advance(CACHE_STALE_GRACE_SECONDS + 10)
             resp_expired = await client.get("/bangumi/play/ep1002")
-            self.assertEqual(resp_expired.status_code, 200)
+            self.assertEqual(resp_expired.status_code, 500)
             self.assertEqual(render_bangumi.await_args.args[0], "error.html")
 
     async def test_zero_ttl_bypasses_redis_reads_and_writes(self):

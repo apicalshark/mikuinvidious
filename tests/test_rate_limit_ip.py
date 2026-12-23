@@ -89,6 +89,58 @@ class TestMappedTrustedNetworks(unittest.TestCase):
             tuple(map(str, nets)), ("10.0.0.5/32", "192.168.1.0/24", "0.0.0.0/0", "::/80", "::1/128", "127.0.0.0/8")
         )
 
+    def test_trusted_proxies_accepts_sequences_and_ignores_invalid_values(self):
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": ["127.0.0.1/8", "::1/128"]}):
+            req = _req("127.0.0.1", {"X-Forwarded-For": "203.0.113.10"})
+            self.assertEqual(rate_limit.get_client_ip(req), "203.0.113.10")
+
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": ("10.0.0.0/8", 123, None)}):
+            req = _req("10.1.2.3", {"X-Forwarded-For": "198.51.100.7"})
+            self.assertEqual(rate_limit.get_client_ip(req), "198.51.100.7")
+
+        with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": {"10.0.0.0/8", "127.0.0.1/8"}}):
+            req = _req("10.1.2.3", {"X-Forwarded-For": "198.51.100.8"})
+            self.assertEqual(rate_limit.get_client_ip(req), "198.51.100.8")
+
+        for unsupported in ([], 42, True, {"unexpected": "dict"}):
+            with self.subTest(unsupported=unsupported):
+                with patch.dict(rate_limit.appconf["rate_limit"], {"trusted_proxies": unsupported}):
+                    self.assertEqual(rate_limit._trusted_networks(), ())
+
+
+class TestRateLimitsFailOpenKeyLookup(unittest.IsolatedAsyncioTestCase):
+    async def test_rate_limits_fails_open_when_client_ip_or_key_func_raises(self):
+        from quart import Quart, g
+
+        test_app = Quart(__name__)
+
+        @test_app.route("/failopen-ip")
+        @rate_limit.rate_limits({"limit": 10, "window": 30})
+        async def failopen_ip():
+            return {"ok": True, "limit": g.rate_limit_info["limit"]}
+
+        async def bad_key(_req):
+            raise RuntimeError("key_func boom")
+
+        @test_app.route("/failopen-key")
+        @rate_limit.rate_limits({"limit": 15, "window": 45, "key_func": bad_key})
+        async def failopen_key():
+            return {"ok": True, "limit": g.rate_limit_info["limit"]}
+
+        client = test_app.test_client()
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": True}),
+            patch.object(rate_limit, "get_client_ip", side_effect=TypeError("unhashable")),
+        ):
+            r1 = await client.get("/failopen-ip")
+            self.assertEqual(r1.status_code, 200)
+            self.assertEqual(await r1.get_json(), {"ok": True, "limit": 10})
+
+        with patch.dict(rate_limit.appconf["rate_limit"], {"enabled": True}):
+            r2 = await client.get("/failopen-key")
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(await r2.get_json(), {"ok": True, "limit": 15})
+
 
 if __name__ == "__main__":
     unittest.main()

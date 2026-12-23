@@ -357,6 +357,14 @@ async def live_list_view():
         page = 1
     cache_key = f"live:list:9:{page}"
     cache_ttl = cache_minutes("live_list_minutes", 2) * 60
+
+    def _normalize_live_list(loaded):
+        if not isinstance(loaded, dict):
+            return {"list": [], "has_more": 0}
+        if not isinstance(loaded.get("list"), list):
+            return {**loaded, "list": []}
+        return loaded
+
     try:
         data, cache_hit = await cached_singleflight_load(
             _live_list_sf,
@@ -364,13 +372,16 @@ async def live_list_view():
             cache_ttl,
             lambda: live_area.get_list_by_area(area_id=9, page=page),
             is_valid_cached=is_nonempty_list_payload,
+            normalize_loaded=_normalize_live_list,
             cache_get_fn=cache_get,
             cache_get_stale_fn=cache_get_stale,
             cache_set_fn=cache_set,
         )
 
         rooms = []
-        raw_list = data.get("list", []) if isinstance(data, dict) else []
+        raw_list = data.get("list") if isinstance(data, dict) else None
+        if not isinstance(raw_list, list):
+            raw_list = []
         for item in raw_list:
             card = transformers.transform_live_card(item)
             if card:

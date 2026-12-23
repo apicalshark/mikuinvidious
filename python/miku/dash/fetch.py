@@ -338,6 +338,29 @@ def _durl_quality_list(play_data: dict | None, max_qualities: int) -> list[tuple
     return qualities
 
 
+_DURL_MEM_TTL = 1800.0
+_DURL_MEM_MAX = 256
+_durl_mem: dict[str, tuple[float, str]] = {}
+
+
+def _durl_mem_get(cache_key: str) -> str | None:
+    entry = _durl_mem.get(cache_key)
+    if entry is None:
+        return None
+    stored_at, url = entry
+    if time.monotonic() - stored_at >= _DURL_MEM_TTL:
+        _durl_mem.pop(cache_key, None)
+        return None
+    return url
+
+
+def _durl_mem_put(cache_key: str, url: str) -> None:
+    _durl_mem[cache_key] = (time.monotonic(), url)
+    while len(_durl_mem) > _DURL_MEM_MAX:
+        oldest = min(_durl_mem, key=lambda k: _durl_mem[k][0])
+        _durl_mem.pop(oldest, None)
+
+
 async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict | None) -> dict | None:
     """Cache one quality's durl URLs; return its ``supported_src`` entry."""
     if not isinstance(node, dict):
@@ -352,10 +375,18 @@ async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict |
         actual_qn = int(actual_qn)
     except TypeError, ValueError:
         actual_qn = qn
-    await appredis.setex(f"mikuinv_{vid}_{idx}_{actual_qn}", 1800, url)
+    durl_key = f"mikuinv_{vid}_{idx}_{actual_qn}"
+    _durl_mem_put(durl_key, url)
+    try:
+        await appredis.setex(durl_key, 1800, url)
+    except Exception as exc:
+        print(f"[DashProxy] could not cache durl for {vid}:{idx}:qn={actual_qn} ({exc.__class__.__name__})")
     backups = durl[0].get("backup_url", []) or []
     if backups and backups[0] != url:
-        await appredis.setex(f"mikuinv_{vid}_{idx}_{actual_qn}_bak", 1800, backups[0])
+        try:
+            await appredis.setex(f"{durl_key}_bak", 1800, backups[0])
+        except Exception as exc:
+            print(f"[DashProxy] could not cache durl backup for {vid}:{idx}:qn={actual_qn} ({exc.__class__.__name__})")
     return {"quality": actual_qn, "new_description": desc, "ext": ext}
 
 
@@ -419,7 +450,7 @@ async def fetch_durl_supported_src(
     re-resolved (used to recover from the stale-list race below).
     """
     if not force:
-        cached = await appredis.get(f"mikuinv_{vid}_{idx}")
+        cached = await _dash_redis_get(f"mikuinv_{vid}_{idx}")
         if cached:
             data = safe_json_loads(cached)
             if isinstance(data, list) and data:
@@ -457,7 +488,10 @@ async def fetch_durl_supported_src(
         reverse=True,
     )
     if supported:
-        await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
+        try:
+            await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
+        except Exception as exc:
+            print(f"[DashProxy] could not cache durl list for {vid}:{idx} ({exc.__class__.__name__})")
     return supported
 
 
@@ -513,7 +547,10 @@ async def _resolve_durl_download(v, vid: str, idx: int, qual: int, play_data: di
                 raise _DurlResolveError("no progressive sources", status=404)
             continue
         qn, ext = _choose_durl_entry(supported, qual)
-        url = await appredis.get(f"mikuinv_{vid}_{idx}_{qn}")
+        durl_key = f"mikuinv_{vid}_{idx}_{qn}"
+        url = await _dash_redis_get(durl_key)
+        if not url and (force or time.monotonic() < _dash_redis_until):
+            url = _durl_mem_get(durl_key)
         if url:
             if isinstance(url, bytes):
                 url = url.decode()

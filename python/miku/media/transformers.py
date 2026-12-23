@@ -188,9 +188,9 @@ def transform_live_room(data):
         start_time = None
     pic = room_info.get("cover") or room_info.get("cover_from_user") or data.get("cover") or ""
     if isinstance(pic, str) and pic.startswith("http:"):
-        pic = "https:" + pic[4:]
+        pic = "https:" + pic[5:]
     if isinstance(face, str) and face.startswith("http:"):
-        face = "https:" + face[4:]
+        face = "https:" + face[5:]
 
     return {
         "room_id": room_info.get("room_id"),

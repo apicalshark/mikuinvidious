@@ -25,12 +25,15 @@ async def get_csrf_token() -> str:
 
 async def validate_csrf_token(token: str) -> bool:
     """Validate CSRF token from form/header against session."""
-    if not token:
+    if not isinstance(token, str) or not token:
         return False
     session_token = session.get(CSRF_TOKEN_KEY)
-    if not session_token:
+    if not isinstance(session_token, str) or not session_token:
         return False
-    return hmac.compare_digest(session_token, token)
+    try:
+        return hmac.compare_digest(session_token.encode("utf-8"), token.encode("utf-8"))
+    except UnicodeEncodeError:
+        return False
 
 
 def csrf_protect():

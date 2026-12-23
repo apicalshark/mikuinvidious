@@ -823,6 +823,153 @@ class CommentInlineStatesTests(unittest.TestCase):
         self.assertIn("data-comments-inline-retry", failed_html)
         self.assertNotIn("No comments yet", failed_html)
 
+    def test_modern_templates_handle_null_nested_fields_and_preserve_level_zero(self):
+        from template_test_helpers import create_template_env
+
+        env = create_template_env(
+            globals={
+                "ngettext": lambda s, p, n: s if n == 1 else p,
+                "csrf_token": "",
+                "csp_nonce": "test-nonce",
+                "asset_version": "1",
+                "locale": "en",
+                "i18n_catalog": {},
+            },
+            filters={
+                "reply_content": lambda v, **_kw: str(v.get("message", "") if isinstance(v, dict) else v),
+                "pic": lambda s: str(s or ""),
+                "date": lambda s: str(s or ""),
+                "intsep": lambda s: str(s or 0),
+                "danmaku_url": lambda s: f"/res/danmaku/{s}",
+                "subtitle_url": lambda s: f"/res/sub/{s}",
+                **app.jinja_env.filters,
+            },
+        )
+
+        comment_tpl = env.from_string(
+            '{% from "themes/modern/components/comment_card.html" import comment_card with context %}'
+            "{{ comment_card(rep, show_replies=true) }}"
+        )
+        comment_html = comment_tpl.render(
+            vid="BV1xx411c7xx",
+            rep={
+                "rpid": 1,
+                "member": {
+                    "mid": 42,
+                    "uname": "Tester",
+                    "avatar": "https://i0.hdslb.com/a.jpg",
+                    "level_info": None,
+                },
+                "content": {"message": "hello"},
+                "reply_control": None,
+                "rcount": None,
+                "like": 5,
+            },
+        )
+        self.assertIn("Tester", comment_html)
+        self.assertNotIn("sub-comment-toggle", comment_html)
+
+        profile_tpl = env.from_string(
+            '{% from "themes/modern/components/creator_profile.html" import creator_profile_header with context %}'
+            "{{ creator_profile_header(uinfo) }}"
+        )
+        profile_null = profile_tpl.render(
+            uinfo={"mid": 1, "name": "NullLvl", "face": "", "sign": "", "level": None, "level_info": None}
+        )
+        self.assertIn("NullLvl", profile_null)
+        profile_zero = profile_tpl.render(
+            uinfo={"mid": 2, "name": "ZeroLvl", "face": "", "sign": "", "level": 0, "level_info": None}
+        )
+        self.assertIn("LV0", profile_zero)
+
+        read_tpl = env.get_template("themes/modern/read.html")
+        read_html = read_tpl.render(
+            cvid="cv123",
+            arinfo={
+                "title": "Null Author Article",
+                "author": {"mid": 10, "name": "Writer", "face": "", "level": None, "level_info": None},
+                "publish_time": 1700000000,
+                "stats": {"view": 1, "like": 2, "coin": 3, "favorite": 4, "share": 5, "reply": 0},
+            },
+            content="<p>Body</p>",
+            acomments={"page": {"count": 0}, "replies": []},
+            comments_closed=False,
+        )
+        self.assertIn("Null Author Article", read_html)
+
+        read_none_author = read_tpl.render(
+            cvid="cv124",
+            arinfo={
+                "title": "Missing Author Article",
+                "author": None,
+                "publish_time": 1700000000,
+                "stats": {"view": 1, "like": 2, "coin": 3, "favorite": 4, "share": 5, "reply": 0},
+            },
+            content="<p>Body</p>",
+            acomments={"page": {"count": 0}, "replies": []},
+            comments_closed=False,
+        )
+        self.assertIn("Missing Author Article", read_none_author)
+
+        video_tpl = env.get_template("themes/modern/video.html")
+        video_html = video_tpl.render(
+            vid="BV1xx411c7xx",
+            idx=0,
+            vinfo={
+                "title": "Null Owner Video",
+                "desc": "Desc",
+                "pic": "",
+                "owner": None,
+                "stat": {"view": 10, "like": 1, "coin": 0, "favorite": 0, "share": 0, "danmaku": 0},
+                "pubdate": 1700000000,
+                "duration": 60,
+            },
+            vset=[{"page": 1, "part": "P1"}],
+            vtags=[],
+            vrelated=[],
+            vcomments={"page": {"count": 0}, "replies": []},
+            owner_info={"level": None, "level_info": None},
+            ato=False,
+            is_live=False,
+            is_audio=False,
+            is_progressive_audio=False,
+            is_dash=False,
+            dash_url="",
+            supported_src=[],
+            allow_download=False,
+            ssid=1,
+            bangumi_season={"ssid": 1, "title": "Season", "cover": "", "ep_count": 1, "sections": []},
+        )
+        self.assertIn("Null Owner Video", video_html)
+
+        video_null_owner_info = video_tpl.render(
+            vid="BV1xx411c7xx",
+            idx=0,
+            vinfo={
+                "title": "Null OwnerInfo Video",
+                "desc": "Desc",
+                "pic": "",
+                "owner": {"mid": 9, "name": "Uploader", "face": ""},
+                "stat": {"view": 10, "like": 1, "coin": 0, "favorite": 0, "share": 0, "danmaku": 0},
+                "pubdate": 1700000000,
+                "duration": 60,
+            },
+            vset=[{"page": 1, "part": "P1"}],
+            vtags=[],
+            vrelated=[],
+            vcomments={"page": {"count": 0}, "replies": []},
+            owner_info=None,
+            ato=False,
+            is_live=False,
+            is_audio=False,
+            is_progressive_audio=False,
+            is_dash=False,
+            dash_url="",
+            supported_src=[],
+            allow_download=False,
+        )
+        self.assertIn("Null OwnerInfo Video", video_null_owner_info)
+
     def test_sort_loading_error_banner_and_pagination_retry_in_node(self):
         import shutil
         import subprocess

@@ -800,5 +800,97 @@ class TestProxyLiveDisconnectRedisOutage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(redis_get.await_count, 1)
 
 
+class ProgressiveDurlRedisOutageTests(_DashCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        dash_fetch._durl_mem.clear()
+
+    async def asyncTearDown(self):
+        dash_fetch._durl_mem.clear()
+        await super().asyncTearDown()
+
+    async def test_durl_cache_and_resolve_survive_redis_outage(self):
+        import redis.exceptions
+
+        redis_err = redis.exceptions.ConnectionError("Redis down")
+        down_redis = AsyncMock()
+        down_redis.get = AsyncMock(side_effect=redis_err)
+        down_redis.setex = AsyncMock(side_effect=redis_err)
+
+        play_data = {
+            "quality": 64,
+            "support_formats": [{"quality": 64, "new_description": "720P"}],
+            "durl": [
+                {"url": "https://upos-sz-mirrorcos.bilivideo.com/v64.mp4?e=1", "backup_url": ["https://bak/v64.mp4"]}
+            ],
+        }
+
+        async def fake_fetch_single(_v, _idx, qn, **_kw):
+            return {
+                "quality": qn,
+                "durl": [{"url": f"https://upos-sz-mirrorcos.bilivideo.com/v{qn}.mp4?e=1", "backup_url": []}],
+            }
+
+        with (
+            patch.object(dash_fetch, "appredis", down_redis),
+            patch.object(dash_fetch, "_fetch_single_durl", side_effect=fake_fetch_single),
+        ):
+            entry = await dash_fetch._cache_durl_entry("BV1durlTest1", 0, 64, "720P", play_data)
+            self.assertEqual(entry, {"quality": 64, "new_description": "720P", "ext": ".mp4"})
+
+            supported = await dash_fetch.fetch_durl_supported_src(object(), "BV1durlTest1", 0, play_data=play_data)
+            self.assertEqual(len(supported), 1)
+            self.assertEqual(supported[0]["quality"], 64)
+
+            url, qn, ext = await dash_fetch._resolve_durl_download(object(), "BV1durlTest1", 0, 64, play_data=play_data)
+            self.assertEqual(url, "https://upos-sz-mirrorcos.bilivideo.com/v64.mp4?e=1")
+            self.assertEqual(qn, 64)
+            self.assertEqual(ext, ".mp4")
+
+    async def test_resolve_durl_download_refreshes_stale_key_when_redis_is_healthy(self):
+        import json
+
+        stale_url = "https://upos-sz-mirrorcos.bilivideo.com/stale64.mp4?e=1"
+        fresh_url = "https://upos-sz-mirrorcos.bilivideo.com/fresh64.mp4?e=2"
+        store: dict[str, bytes] = {
+            "mikuinv_BV1durlTest2_0": json.dumps([{"quality": 64, "new_description": "720P", "ext": ".mp4"}]).encode(),
+        }
+        dash_fetch._durl_mem_put("mikuinv_BV1durlTest2_0_64", stale_url)
+
+        async def fake_get(cache_key):
+            return store.get(cache_key)
+
+        async def fake_setex(cache_key, _ttl, value):
+            store[cache_key] = value.encode() if isinstance(value, str) else value
+
+        healthy_redis = AsyncMock()
+        healthy_redis.get = AsyncMock(side_effect=fake_get)
+        healthy_redis.setex = AsyncMock(side_effect=fake_setex)
+
+        fetch_calls = 0
+
+        async def fake_fetch_single(_v, _idx, qn, **_kw):
+            nonlocal fetch_calls
+            fetch_calls += 1
+            return {"quality": qn, "durl": [{"url": fresh_url, "backup_url": []}]}
+
+        play_data = {
+            "quality": 64,
+            "support_formats": [{"quality": 64, "new_description": "720P"}],
+            "durl": [{"url": stale_url, "backup_url": []}],
+        }
+
+        with (
+            patch.object(dash_fetch, "appredis", healthy_redis),
+            patch.object(dash_fetch, "_fetch_single_durl", side_effect=fake_fetch_single),
+        ):
+            url, qn, ext = await dash_fetch._resolve_durl_download(object(), "BV1durlTest2", 0, 64, play_data=play_data)
+
+        self.assertEqual(url, fresh_url)
+        self.assertEqual(qn, 64)
+        self.assertEqual(ext, ".mp4")
+        self.assertEqual(fetch_calls, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

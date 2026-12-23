@@ -464,6 +464,94 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(unhanded_conn.closed)
         self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
 
+    async def test_proxy_main_returns_503_on_redis_outage_for_video_and_live(self):
+        import redis.exceptions
+
+        redis_err = redis.exceptions.ConnectionError("Redis connection refused")
+
+        video_get = AsyncMock(side_effect=redis_err)
+        with patch.object(proxy.appredis, "get", video_get):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4", headers={"X-Real-IP": "10.2.0.10"}
+            ):
+                resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(video_get.await_count, 1)
+
+        live_get = AsyncMock(side_effect=redis_err)
+        with patch.object(proxy.appredis, "get", live_get):
+            async with app.test_request_context("/proxy/live/12345", headers={"X-Real-IP": "10.2.0.10"}):
+                resp = await proxy.proxy_main("live/12345")
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(live_get.await_count, 1)
+
+        live_fmt_get = AsyncMock(side_effect=redis_err)
+        with patch.object(proxy.appredis, "get", live_fmt_get):
+            async with app.test_request_context("/proxy/live/12345?format=flv", headers={"X-Real-IP": "10.2.0.10"}):
+                resp = await proxy.proxy_main("live/12345")
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(live_fmt_get.await_count, 1)
+
+    async def test_first_live_quality_url_returns_error_sentinel_on_redis_failure(self):
+        import redis.exceptions
+
+        redis_err = redis.exceptions.ConnectionError("Redis connection refused")
+
+        with patch.object(proxy.appredis, "scan", AsyncMock(side_effect=redis_err)):
+            res = await proxy._first_live_quality_url("12345", "flv")
+        self.assertIs(res, proxy._REDIS_GET_ERROR)
+
+        with (
+            patch.object(proxy.appredis, "scan", AsyncMock(return_value=(0, [b"miku_live_flv_12345_10000"]))),
+            patch.object(proxy.appredis, "get", AsyncMock(side_effect=redis_err)),
+        ):
+            res2 = await proxy._first_live_quality_url("12345", "flv")
+        self.assertIs(res2, proxy._REDIS_GET_ERROR)
+
+    async def test_progressive_failover_reaches_synthesized_mirrors_when_redis_fails(self):
+        import redis.exceptions
+
+        primary_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
+        winning_mirror = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/80.mp4?e=1"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        redis_err = redis.exceptions.ConnectionError("Redis down during failover")
+
+        async def fake_redis_get(cache_key):
+            if cache_key == "mikuinv_BV1xx411c7xx_0_80":
+                return primary_url.encode()
+            raise redis_err
+
+        def on_headers(conn):
+            if conn.url == winning_mirror:
+                return make_cdn_response(
+                    206,
+                    {"content-type": "video/mp4", "content-length": "4", "content-range": "bytes 0-3/10"},
+                )
+            return make_cdn_response(403)
+
+        mirror_cls = FakeCdnConnection.factory(chunks=[b"OKAY"], on_read_response_headers=on_headers)
+        primary_403 = FakeCdnConnection(url=primary_url, connected=True, debug_body=b"403")
+        rh_403 = make_cdn_response(403)
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "delete", AsyncMock(side_effect=redis_err)),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_403, rh_403))),
+            patch.object(proxy, "CdnConnection", mirror_cls),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                headers={"X-Real-IP": "10.2.0.11", "Range": "bytes=0-3"},
+            ):
+                resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                self.assertEqual(resp.status_code, 206)
+                async with resp.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+                self.assertEqual(data, b"OKAY")
+
 
 if __name__ == "__main__":
     unittest.main()

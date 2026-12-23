@@ -231,6 +231,65 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
         expected_4 = b"\x04\x01" + (443).to_bytes(2, "big") + ipaddress.IPv4Address("93.184.216.34").packed + b"\x00"
         self.assertEqual(writes_4[0], expected_4)
 
+    async def test_read_response_headers_rejects_non_ascii_http_version_and_is_retryable_in_dash(self):
+        from unittest.mock import patch
+
+        import miku.dash.stream as dash_stream
+
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"\xff\xfe/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        reader.feed_eof()
+
+        conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        conn._reader = reader
+        with self.assertRaises(CdnProtocolError):
+            await conn.read_response_headers()
+
+        async def bad_attempt(*_args, **_kwargs):
+            r = asyncio.StreamReader()
+            r.feed_data(b"\xff\xfe/1.1 200 OK\r\n\r\n")
+            r.feed_eof()
+            c, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+            c._reader = r
+            return c, await c.read_response_headers()
+
+        with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=bad_attempt):
+            _url, out_conn, out_rh, err, _elapsed = await dash_stream._run_dash_attempt_outcome(
+                "https://upos-sz-mirrorcos.bilivideo.com/seg.m4s", {}, None, 5.0
+            )
+        self.assertIsNone(out_conn)
+        self.assertIsNone(out_rh)
+        self.assertIsInstance(err, CdnProtocolError)
+
+    async def test_iter_chunks_rejects_negative_and_signed_chunk_sizes_and_preserves_valid_chunks(self):
+        from miku.media.stream import CdnResponse
+
+        for bad_chunk in (b"-1\r\n", b"+4\r\nabcd\r\n0\r\n\r\n", b"-a;ext=1\r\n"):
+            with self.subTest(bad_chunk=bad_chunk):
+                reader = asyncio.StreamReader()
+                reader.feed_data(bad_chunk)
+                reader.feed_eof()
+                conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+                conn._reader = reader
+                resp = CdnResponse()
+                resp.status_code = 200
+                resp.headers = {"transfer-encoding": "chunked"}
+                conn._response = resp
+                with self.assertRaises(CdnProtocolError):
+                    _ = [c async for c in conn.iter_chunks()]
+
+        valid_reader = asyncio.StreamReader()
+        valid_reader.feed_data(b"4;ext=1\r\nabcd\r\n0\r\nX-Trailer: ok\r\n\r\n")
+        valid_reader.feed_eof()
+        valid_conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        valid_conn._reader = valid_reader
+        valid_resp = CdnResponse()
+        valid_resp.status_code = 200
+        valid_resp.headers = {"transfer-encoding": "chunked"}
+        valid_conn._response = valid_resp
+        chunks = [c async for c in valid_conn.iter_chunks()]
+        self.assertEqual(b"".join(chunks), b"abcd")
+
 
 class TestDiscardedConnCleanup(unittest.IsolatedAsyncioTestCase):
     async def test_quiet_close_conn_suppresses_errors(self):

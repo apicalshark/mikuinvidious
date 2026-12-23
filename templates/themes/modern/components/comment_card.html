@@ -13,21 +13,22 @@
             <div class="flex items-center gap-1.5 flex-wrap">
                 <a href="/space/{{ rep['member']['mid'] }}"
                    class="{{ uname_class }} {{ 'bili-vip-name' if is_vip else 'text-on-surface' }} hover:text-primary transition-colors">{{ rep['member']['uname'] }}</a>
-                {{ level_badge(rep['member'].get('level_info', {}).get('current_level'), rep['member'].get('is_senior_member')) }}
+                {{ level_badge((rep['member'].get('level_info') or {}).get('current_level'), rep['member'].get('is_senior_member')) }}
                 {% if show_pinned %}{{ pinned_badge(rep) }}{% endif %}
             </div>
             <p class="comment-text text-sm text-on-surface leading-relaxed wrap-break-word whitespace-pre-line">{{ rep['content']|reply_content(linkify_timestamps=(comment_type|default(1) == 1)) }}</p>
             {{ reply_pictures(rep['content']) }}
             <div class="flex items-center flex-wrap gap-y-1 text-xs {{ meta_class }}">
                 {% set cdate = rep.get('ctime')|date %}
-                {% set tdesc = rep.get('reply_control', {}).get('time_desc') %}
+                {% set rctrl = rep.get('reply_control') or {} %}
+                {% set tdesc = rctrl.get('time_desc') %}
                 {% if cdate or tdesc %}<span>{{ cdate or tdesc }}</span>{% endif %}
-                {% if rep.get("reply_control", {}).get("location") %}
-                    <span>{{ rep['reply_control']['location'] }}</span>
+                {% if rctrl.get("location") %}
+                    <span>{{ rctrl['location'] }}</span>
                 {% endif %}
                 <span class="flex items-center gap-1 hover:text-primary transition-colors cursor-default"><i class="icon ion-ios-thumbs-up" aria-hidden="true"></i><span class="sr-only">{{ _("Likes") }}: </span>{{ rep['like']|intsep }}</span>
                 {% if show_replies %}
-                    {% set rcount = rep.get('rcount', 0) %}
+                    {% set rcount = rep.get('rcount') or 0 %}
                     {% if rcount > 0 %}
                         <button type="button"
                                 class="sub-comment-toggle flex items-center gap-1 min-h-6 py-1 hover:text-primary transition-colors cursor-pointer"

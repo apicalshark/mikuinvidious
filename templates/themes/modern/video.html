@@ -86,8 +86,8 @@
         window.danmaku_url = {{ (((vid ~ ':' ~ idx) | danmaku_url) if (not is_live and not is_audio and vid) else '') | tojson }};
         window.video_meta = {{ {
             "title": vinfo.get("title", ""),
-            "author": vinfo.get("owner", {}).get("name", ""),
-            "authorId": vinfo.get("owner", {}).get("mid", ""),
+            "author": (vinfo.get("owner") or {}).get("name", ""),
+            "authorId": (vinfo.get("owner") or {}).get("mid", ""),
             "duration": vinfo.get("duration", 0),
             "partTitle": ("P" ~ vset[idx]["page"] ~ ": " ~ vset[idx]["part"]) if (vset|length > 1 and not is_live and idx < vset|length) else "",
         } | tojson }};
@@ -227,17 +227,18 @@
                             </a>
                         {% else %}
                             {% from "themes/modern/components/user_meta.html" import avatar_with_pendant, level_badge %}
-                            {% set ometa = owner_info|default({}) %}
+                            {% set ometa = (owner_info|default({})) or {} %}
                             {% set ovip = ometa.get("vip") %}
                             {% set is_ovip = ovip is mapping and (ovip.get("status") == 1 or ovip.get("vipStatus") == 1) and ovip.get("nickname_color") %}
-                            {% set olevel = ometa.get("level") if ometa.get("level") is not none else ometa.get("level_info", {}).get("current_level") %}
+                            {% set olevel = ometa.get("level") if ometa.get("level") is not none else (ometa.get("level_info") or {}).get("current_level") %}
                             {% set oloc = vinfo.get("pub_location") or ometa.get("ip_location") %}
-                            <a href="/space/{{ vinfo['owner']['mid'] }}"
+                            {% set vowner = vinfo.get("owner") or {} %}
+                            <a href="/space/{{ vowner.get('mid', '') }}"
                                class="flex items-center gap-4 group w-full md:w-auto">
-                                {{ avatar_with_pendant(vinfo['owner']['face'], ometa.get('pendant'), vip=ovip, size_class="w-11 h-11", pendant_size_class="w-16 h-16", img_suffix="@48w_48h.webp", alt=vinfo['owner']['name']) }}
+                                {{ avatar_with_pendant(vowner.get('face', ''), ometa.get('pendant'), vip=ovip, size_class="w-11 h-11", pendant_size_class="w-16 h-16", img_suffix="@48w_48h.webp", alt=vowner.get('name', '')) }}
                                 <div class="flex flex-col">
                                     <div class="flex items-center gap-1.5 flex-wrap">
-                                        <span class="font-bold {{ 'bili-vip-name' if is_ovip else 'text-on-surface' }} group-hover:text-primary transition-colors">{{ vinfo['owner']['name'] }}</span>
+                                        <span class="font-bold {{ 'bili-vip-name' if is_ovip else 'text-on-surface' }} group-hover:text-primary transition-colors">{{ vowner.get('name', '') }}</span>
                                         {{ level_badge(olevel, ometa.get('is_senior_member')) }}
                                     </div>
                                     <div class="flex items-center gap-2 flex-wrap text-xs text-on-surface-variant/80">
