@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:16+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko\n"
@@ -41,131 +41,131 @@ msgstr "방구미를 불러오지 못했습니다"
 msgid "Bilibili returned empty result (-404)"
 msgstr "Bilibili에서 빈 결과를 반환했습니다 (-404)"
 
-#: python/miku/ui/i18n_strings.py:25
+#: python/miku/ui/i18n_strings.py:26
 msgid "Failed to fetch the live list. Please try again later."
 msgstr "생방송 목록을 가져오지 못했습니다. 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:26
+#: python/miku/ui/i18n_strings.py:27
 msgid "Failed to fetch this user's profile. Please try again later."
 msgstr "이 사용자의 프로필을 가져오지 못했습니다. 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:27
+#: python/miku/ui/i18n_strings.py:28
 msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr "방구미 정보를 불러오지 못했습니다. 네트워크를 확인하거나 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:28
+#: python/miku/ui/i18n_strings.py:29
 msgid "Failed to load the live room. Please check your network or try again later."
 msgstr "생방송 방을 불러오지 못했습니다. 네트워크를 확인하거나 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:29
+#: python/miku/ui/i18n_strings.py:31
 msgid "Failed to resolve the redirect target."
 msgstr "리디렉션 대상을 해석하지 못했습니다."
 
-#: python/miku/ui/i18n_strings.py:30
+#: python/miku/ui/i18n_strings.py:33
 msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
 msgstr "단축 링크를 해석하지 못했습니다. 네트워크 연결 또는 프록시 설정을 확인해 주세요."
 
-#: python/miku/ui/i18n_strings.py:31
+#: python/miku/ui/i18n_strings.py:35
 msgid "Internal server error. Please try again later or contact the administrator."
 msgstr "내부 서버 오류가 발생했습니다. 나중에 다시 시도하거나 관리자에게 문의해 주세요."
 
-#: python/miku/ui/i18n_strings.py:32
+#: python/miku/ui/i18n_strings.py:39
 msgid "Invalid request parameters. Please check and try again."
 msgstr "요청 매개변수가 잘못되었습니다. 확인 후 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:33
+#: python/miku/ui/i18n_strings.py:41
 msgid "Live list load failed"
 msgstr "생방송 목록을 불러오지 못했습니다"
 
-#: python/miku/ui/i18n_strings.py:34
+#: python/miku/ui/i18n_strings.py:42
 msgid "Live load failed"
 msgstr "생방송을 불러오지 못했습니다"
 
-#: python/miku/ui/i18n_strings.py:35
+#: python/miku/ui/i18n_strings.py:44
 msgid "Network error"
 msgstr "네트워크 오류"
 
-#: python/miku/ui/i18n_strings.py:36
+#: python/miku/ui/i18n_strings.py:45
 msgid "No search keyword provided."
 msgstr "검색 키워드가 입력되지 않았습니다."
 
-#: python/miku/ui/i18n_strings.py:37
+#: python/miku/ui/i18n_strings.py:46
 msgid "No songs found"
 msgstr "노래를 찾을 수 없습니다"
 
-#: python/miku/ui/i18n_strings.py:38
+#: python/miku/ui/i18n_strings.py:49
 msgid "Page not found (404)"
 msgstr "페이지를 찾을 수 없습니다 (404)"
 
-#: python/miku/ui/i18n_strings.py:39
+#: python/miku/ui/i18n_strings.py:50
 msgid "Parse error"
 msgstr "파싱 오류"
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:51
 msgid "Playlist empty"
 msgstr "재생 목록이 비어 있습니다"
 
-#: python/miku/ui/i18n_strings.py:41
+#: python/miku/ui/i18n_strings.py:52
 msgid "Please check the URL."
 msgstr "URL을 확인해 주세요."
 
-#: python/miku/ui/i18n_strings.py:42
+#: python/miku/ui/i18n_strings.py:57
 msgid "Please check your network connection or proxy settings."
 msgstr "네트워크 연결 또는 프록시 설정을 확인해 주세요."
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:58
 msgid "Please check your network or try again later."
 msgstr "네트워크를 확인하거나 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:44
+#: python/miku/ui/i18n_strings.py:59
 msgid "Please check your request and try again."
 msgstr "요청을 확인하고 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:60
 msgid "Please enter a search keyword and try again."
 msgstr "검색 키워드를 입력하고 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:46
+#: python/miku/ui/i18n_strings.py:62
 msgid "Please try refreshing the page, or check the server network connection."
 msgstr "페이지를 새로고침하거나 서버 네트워크 연결을 확인해 주세요."
 
-#: python/miku/ui/i18n_strings.py:47
+#: python/miku/ui/i18n_strings.py:65
 msgid "Search failed"
 msgstr "검색 실패"
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:66
 msgid "Server error"
 msgstr "서버 오류"
 
-#: python/miku/ui/i18n_strings.py:49
+#: python/miku/ui/i18n_strings.py:67
 msgid "Space load failed"
 msgstr "스페이스를 불러오지 못했습니다"
 
-#: python/miku/ui/i18n_strings.py:50
+#: python/miku/ui/i18n_strings.py:68
 msgid "The article you requested most likely does not exist. Please check your request."
 msgstr "요청하신 기사가 존재하지 않을 가능성이 높습니다. 요청을 확인해 주세요."
 
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:70
 msgid "The requested page does not exist."
 msgstr "요청하신 페이지가 존재하지 않습니다."
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:71
 msgid "The requested resource does not exist."
 msgstr "요청하신 리소스가 존재하지 않습니다."
 
-#: python/miku/ui/i18n_strings.py:54
+#: python/miku/ui/i18n_strings.py:78
 msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
 msgstr "이 콘텐츠는 해당 지역에서 이용할 수 없거나 Bilibili에서 삭제되었을 수 있습니다. 나중에 다시 시도해 주세요."
 
-#: python/miku/ui/i18n_strings.py:57
+#: python/miku/ui/i18n_strings.py:81
 msgid "This content may be region-restricted or removed."
 msgstr "이 콘텐츠는 지역 제한되거나 삭제되었을 수 있습니다."
 
-#: python/miku/ui/i18n_strings.py:58
+#: python/miku/ui/i18n_strings.py:82
 msgid "This video may have been deleted, is under review, or is region-restricted."
 msgstr "이 영상은 삭제되었거나 심사 중이거나 지역 제한되었을 수 있습니다."
 
-#: python/miku/ui/i18n_strings.py:59
+#: python/miku/ui/i18n_strings.py:89
 msgid "Video load failed"
 msgstr "영상을 불러오지 못했습니다"
 
@@ -195,6 +195,8 @@ msgid "Volume"
 msgstr "음량"
 
 #: templates/macros.html:452 templates/macros.html:456
+#: templates/themes/modern/components/m3_components.html:110
+#: templates/themes/modern/video.html:162
 msgid "LIVE"
 msgstr "생방송"
 
@@ -439,7 +441,7 @@ msgstr "열기"
 msgid "Copied!"
 msgstr "복사되었습니다!"
 
-#: static/themes/modern/js/convert.js:117
+#: python/miku/ui/i18n_strings.py:34 static/themes/modern/js/convert.js:117
 msgid "Failed to resolve URL"
 msgstr "URL 해석 실패"
 
@@ -481,26 +483,6 @@ msgstr "MikuInvidious는 자유로운 Bilibili 프론트엔드입니다."
 msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
 msgstr "이 MikuInvidious 포크는 검색창에 Bilibili 링크를 직접 붙여넣을 수 있습니다."
 
-#: templates/themes/modern/home.html:19
-msgid "To convert a Bilibili link to MikuInvidious, replace"
-msgstr "Bilibili 링크를 MikuInvidious로 변환하려면 다음을 바꾸세요"
-
-#: templates/themes/modern/home.html:19
-msgid "with this MikuInvidious instance’s domain."
-msgstr "를 이 MikuInvidious 인스턴스의 도메인으로 바꾸세요."
-
-#: templates/themes/modern/home.html:22
-msgid "For user spaces, paste the number after"
-msgstr "사용자 스페이스의 경우 다음 뒤의 숫자를 붙여넣으세요"
-
-#: templates/themes/modern/home.html:22
-msgid "after the instance domain +"
-msgstr "인스턴스 도메인 뒤에 +"
-
-#: templates/themes/modern/home.html:22
-msgid "suffix."
-msgstr "접미사를 붙이세요."
-
 #: static/themes/modern/js/comments.js:184
 #: static/themes/modern/js/player.js:1937 templates/macros.html:30
 #: templates/themes/modern/components/m3_components.html:142
@@ -517,7 +499,7 @@ msgstr "Bilibili에서 보기"
 msgid "Audio mode"
 msgstr "오디오 모드"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -851,10 +833,12 @@ msgstr "영상 다운로드"
 #: static/themes/modern/js/comments.js:668
 #: static/themes/modern/js/download.js:251
 #: static/themes/modern/js/download.js:254
-#: static/themes/modern/js/download.js:464 static/themes/modern/js/share.js:128
-#: templates/macros.html:725 templates/macros.html:776
-#: templates/macros.html:1035 templates/macros.html:1036
-#: templates/macros.html:1074 templates/themes/modern/space.html:35
+#: static/themes/modern/js/download.js:464
+#: static/themes/modern/js/player_ui.js:5866
+#: static/themes/modern/js/share.js:128 templates/macros.html:725
+#: templates/macros.html:776 templates/macros.html:1035
+#: templates/macros.html:1036 templates/macros.html:1074
+#: templates/themes/modern/space.html:35
 msgid "Close"
 msgstr "닫기"
 
@@ -928,7 +912,8 @@ msgid "Audio"
 msgstr "오디오"
 
 #: static/themes/modern/js/player_ui.js:2755
-#: static/themes/modern/js/player_ui.js:3256 templates/macros.html:539
+#: static/themes/modern/js/player_ui.js:3256
+#: static/themes/modern/js/player_ui.js:5889 templates/macros.html:539
 #: templates/macros.html:540 templates/macros.html:889
 #: templates/macros.html:1146
 msgid "Playback speed"
@@ -1373,7 +1358,8 @@ msgid "Next part"
 msgstr "다음 파트"
 
 #: static/themes/modern/js/player_ui.js:2356
-#: static/themes/modern/js/player_ui.js:3275 templates/macros.html:496
+#: static/themes/modern/js/player_ui.js:3275
+#: static/themes/modern/js/player_ui.js:5885 templates/macros.html:496
 #: templates/macros.html:497 templates/macros.html:930
 #: templates/macros.html:1296 templates/macros.html:1302
 msgid "Loop"
@@ -1467,7 +1453,9 @@ msgstr "키워드 추가..."
 msgid "Add"
 msgstr "추가"
 
-#: templates/macros.html:854 templates/macros.html:978
+#: static/themes/modern/js/player_ui.js:5845
+#: static/themes/modern/js/player_ui.js:5860 templates/macros.html:854
+#: templates/macros.html:978
 msgid "Keyboard shortcuts"
 msgstr "키보드 단축키"
 
@@ -1483,7 +1471,7 @@ msgstr "키보드 단축키 닫기"
 msgid "Playback"
 msgstr "재생"
 
-#: templates/macros.html:882
+#: static/themes/modern/js/player_ui.js:5882 templates/macros.html:882
 msgid "Play / Pause"
 msgstr "재생 / 일시정지"
 
@@ -1738,7 +1726,7 @@ msgstr "아직 차단된 키워드가 없습니다."
 msgid "Export JSON"
 msgstr "JSON 내보내기"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -2009,76 +1997,76 @@ msgstr "기록 일시정지됨"
 msgid "Remove"
 msgstr "삭제"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "잘못된 JSON 파일입니다."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "JSON 파일에서 구독 항목을 찾을 수 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "선택한 파일이 비어 있습니다."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "구독 중"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "내보낼 구독 항목이 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "JSON 구독 목록을 내보냈습니다."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "가져오기 파일이 너무 큽니다(최대 5 MB)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "파일에서 유효한 Bilibili 크리에이터 구독을 찾을 수 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "새 크리에이터 %(added)s명을 가져왔습니다(총 %(total)s명)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "가져오기 파일을 읽지 못했습니다."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "크리에이터 1명"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "크리에이터 %(count)s명"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "크리에이터 1명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "크리에이터 %(count)s명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "모든 크리에이터"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "구독 취소"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "선택한 크리에이터의 최근 업로드가 없습니다."
 
@@ -2135,6 +2123,7 @@ msgid "Browser storage is unavailable"
 msgstr "브라우저 저장소를 사용할 수 없습니다"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "더 보기"
 
@@ -2285,6 +2274,179 @@ msgstr "대기열에서 아래로 이동됨"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "대기열을 비웠습니다"
+
+#: python/miku/app.py:543
+#, python-format
+msgid "Upstream error (%(status)s)"
+msgstr "상위 서버 오류 (%(status)s)"
+
+#: python/miku/app.py:558
+#, python-format
+msgid "Upstream network error (%(status)s)"
+msgstr "상위 네트워크 오류 (%(status)s)"
+
+#: python/miku/ui/i18n_strings.py:25
+msgid "Failed to export article"
+msgstr "기사를 내보내지 못했습니다"
+
+#: python/miku/ui/i18n_strings.py:30
+msgid "Failed to reach b23.tv. Please try again later."
+msgstr "b23.tv에 연결하지 못했습니다. 나중에 다시 시도해 주세요."
+
+#: python/miku/ui/i18n_strings.py:32
+msgid "Failed to resolve the short link."
+msgstr "단축 링크를 확인하지 못했습니다."
+
+#: python/miku/ui/i18n_strings.py:36
+msgid "Invalid article ID"
+msgstr "잘못된 기사 ID입니다"
+
+#: python/miku/ui/i18n_strings.py:37
+msgid "Invalid format"
+msgstr "잘못된 형식입니다"
+
+#: python/miku/ui/i18n_strings.py:38
+msgid "Invalid opus ID"
+msgstr "잘못된 Opus ID입니다"
+
+#: python/miku/ui/i18n_strings.py:40
+msgid "Invalid user ID."
+msgstr "잘못된 사용자 ID입니다."
+
+#: python/miku/ui/i18n_strings.py:43
+msgid "Missing or invalid 'url' parameter"
+msgstr "'url' 매개변수가 없거나 잘못되었습니다"
+
+#: python/miku/ui/i18n_strings.py:47
+msgid "No valid b23.tv or Bilibili URL found in input"
+msgstr "입력에서 유효한 b23.tv 또는 Bilibili URL을 찾을 수 없습니다"
+
+#: python/miku/ui/i18n_strings.py:48
+msgid "Not found"
+msgstr "찾을 수 없음"
+
+#: python/miku/ui/i18n_strings.py:53
+msgid "Please check the article URL and try again."
+msgstr "기사 URL을 확인한 후 다시 시도해 주세요."
+
+#: python/miku/ui/i18n_strings.py:54
+msgid "Please check the author URL and try again."
+msgstr "작성자 URL을 확인한 후 다시 시도해 주세요."
+
+#: python/miku/ui/i18n_strings.py:55
+msgid "Please check the opus URL and try again."
+msgstr "Opus URL을 확인한 후 다시 시도해 주세요."
+
+#: python/miku/ui/i18n_strings.py:56
+msgid "Please check the space URL and try again."
+msgstr "스페이스 URL을 확인한 후 다시 시도해 주세요."
+
+#: python/miku/ui/i18n_strings.py:61
+msgid "Please provide a Bilibili or b23.tv link"
+msgstr "Bilibili 또는 b23.tv 링크를 입력해 주세요"
+
+#: python/miku/ui/i18n_strings.py:63
+msgid "Redirect response missing Location header"
+msgstr "리디렉션 응답에 Location 헤더가 없습니다"
+
+#: python/miku/ui/i18n_strings.py:64
+msgid "Resolution error"
+msgstr "링크 확인 오류"
+
+#: python/miku/ui/i18n_strings.py:69
+msgid "The requested page could not be found."
+msgstr "요청하신 페이지를 찾을 수 없습니다."
+
+#: python/miku/ui/i18n_strings.py:73
+msgid ""
+"The video/article you requested most likely does not exist. Please check "
+"your request. If you believe this is a site issue, please contact the "
+"administrator."
+msgstr "요청하신 동영상이나 기사가 존재하지 않을 가능성이 높습니다. 요청을 확인해 주세요. 사이트 문제라고 생각되시면 관리자에게 문의해 주세요."
+
+#: python/miku/ui/i18n_strings.py:83
+msgid "Too many redirects resolving b23.tv shortlink"
+msgstr "b23.tv 단축 링크를 확인하는 중 리디렉션이 너무 많습니다"
+
+#: python/miku/ui/i18n_strings.py:84
+msgid "Unsupported export format"
+msgstr "지원하지 않는 내보내기 형식입니다"
+
+#: python/miku/ui/i18n_strings.py:85
+msgid "Upstream server rejected or failed the request."
+msgstr "상위 서버가 요청을 거부했거나 처리에 실패했습니다."
+
+#: python/miku/ui/i18n_strings.py:86
+msgid ""
+"Upstream server timed out while processing the request. Please try again "
+"shortly."
+msgstr "요청을 처리하는 동안 상위 서버 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요."
+
+#: python/miku/ui/i18n_strings.py:87
+msgid "Upstream timeout (504)"
+msgstr "상위 서버 시간 초과 (504)"
+
+#: python/miku/ui/i18n_strings.py:88
+msgid "User not found"
+msgstr "사용자를 찾을 수 없습니다"
+
+#: templates/themes/modern/home.html:28
+#, python-format
+msgid ""
+"To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
+" MikuInvidious instance’s domain."
+msgstr "Bilibili 링크를 MikuInvidious로 변환하려면 %(domain)s 부분을 이 MikuInvidious 인스턴스의 도메인으로 바꾸세요."
+
+#: templates/themes/modern/home.html:31
+#, python-format
+msgid ""
+"For user spaces, paste the number after %(space_domain)s after the "
+"instance domain + %(suffix)s suffix."
+msgstr "사용자 스페이스의 경우 %(space_domain)s 뒤에 있는 숫자를 인스턴스 도메인 + %(suffix)s 뒤에 붙여 넣으세요."
+
+#: static/themes/modern/js/player_ui.js:5883
+msgid "Seek ±5s"
+msgstr "±5초 이동"
+
+#: static/themes/modern/js/player_ui.js:5884
+msgid "Seek ±10s"
+msgstr "±10초 이동"
+
+#: static/themes/modern/js/player_ui.js:5886
+msgid "Frame step (paused)"
+msgstr "프레임 이동 (일시정지 시)"
+
+#: static/themes/modern/js/player_ui.js:5887
+msgid "Start / End"
+msgstr "처음 / 끝"
+
+#: static/themes/modern/js/player_ui.js:5888
+msgid "Jump to 0% – 90%"
+msgstr "0% – 90% 위치로 이동"
+
+#: static/themes/modern/js/player_ui.js:5890
+msgid "Volume (focused)"
+msgstr "볼륨 (포커스 시)"
+
+#: static/themes/modern/js/player_ui.js:5891
+msgid "Mute / Unmute"
+msgstr "음소거 / 음소거 해제"
+
+#: static/themes/modern/js/player_ui.js:5892
+msgid "Fullscreen / Theater / PiP"
+msgstr "전체 화면 / 영화관 / PIP"
+
+#: static/themes/modern/js/player_ui.js:5893
+msgid "Captions / Danmaku"
+msgstr "자막 / 단막"
+
+#: static/themes/modern/js/player_ui.js:5894
+msgid "Next / Previous"
+msgstr "다음 / 이전"
+
+#: static/themes/modern/js/player_ui.js:5895
+msgid "Toggle shortcuts"
+msgstr "단축키 표시 전환"
 
 #~ msgid "No articles yet"
 #~ msgstr "아직 기사가 없습니다"
@@ -2438,3 +2600,18 @@ msgstr "대기열을 비웠습니다"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s일 전"
+
+#~ msgid "To convert a Bilibili link to MikuInvidious, replace"
+#~ msgstr "Bilibili 링크를 MikuInvidious로 변환하려면 다음을 바꾸세요"
+
+#~ msgid "with this MikuInvidious instance’s domain."
+#~ msgstr "를 이 MikuInvidious 인스턴스의 도메인으로 바꾸세요."
+
+#~ msgid "For user spaces, paste the number after"
+#~ msgstr "사용자 스페이스의 경우 다음 뒤의 숫자를 붙여넣으세요"
+
+#~ msgid "after the instance domain +"
+#~ msgstr "인스턴스 도메인 뒤에 +"
+
+#~ msgid "suffix."
+#~ msgstr "접미사를 붙이세요."
