@@ -8,6 +8,8 @@
   const BVID_RE = /^(?:BV[0-9A-Za-z]{10}|av\d+|ep\d+|ss\d+|am\d+)$/i;
   const SVG_NS = "http://www.w3.org/2000/svg";
   const listeners = new Set();
+  const UNDO_SNACKBAR_MS = 6000;
+  let clearedSnapshot = null;
 
   function t(msgid, vars) {
     if (window.I18n && typeof window.I18n.t === "function") {
@@ -26,10 +28,33 @@
     return out;
   }
 
-  function announce(msg) {
+  function announce(msg, politeness) {
     if (window.helpers && typeof window.helpers.announce === "function") {
-      window.helpers.announce(msg, "polite");
+      window.helpers.announce(msg, politeness || "polite");
     }
+  }
+
+  function showSnackbar(msg, opts) {
+    if (window.helpers && typeof window.helpers.showSnackbar === "function") {
+      return window.helpers.showSnackbar(msg, opts);
+    }
+    const level = opts && opts.tone === "error" ? "assertive" : "polite";
+    announce(msg, level);
+    return null;
+  }
+
+  function formatClearedMessage(count) {
+    if (window.I18n && typeof window.I18n.n === "function") {
+      return window.I18n.n(
+        "Cleared %(count)s video from queue",
+        "Cleared %(count)s videos from queue",
+        count,
+        { count: count }
+      );
+    }
+    return count === 1
+      ? t("Cleared %(count)s video from queue", { count: count })
+      : t("Cleared %(count)s videos from queue", { count: count });
   }
 
   function sanitizeText(value, maxLen) {
@@ -131,6 +156,7 @@
       return { added: false, reason: "full", items: list };
     }
     list.push(item);
+    clearedSnapshot = null;
     return { added: true, reason: "ok", items: save(list) };
   }
 
@@ -381,6 +407,8 @@
     if (typeof document === "undefined") return;
     const list = Array.isArray(items) ? items : load();
     const hasItems = list.length > 0;
+    const isFull = list.length >= MAX_ITEMS;
+    const countText = isFull ? list.length + " / " + MAX_ITEMS : String(list.length);
 
     syncBadges(list);
 
@@ -392,7 +420,12 @@
     if (cardEl && cardEl.classList) {
       cardEl.classList.toggle("hidden", !hasItems);
     }
-    if (countEl) countEl.textContent = String(list.length);
+    if (countEl) {
+      countEl.textContent = countText;
+      if (countEl.classList && typeof countEl.classList.toggle === "function") {
+        countEl.classList.toggle("text-error", isFull);
+      }
+    }
     if (clearBtn) {
       if (clearBtn.classList) clearBtn.classList.toggle("hidden", !hasItems);
       clearBtn.disabled = !hasItems;
@@ -406,7 +439,12 @@
     const globalClearBtn = document.getElementById("global-queue-clear");
     const globalPlayBtn = document.getElementById("global-queue-play");
 
-    if (globalCountEl) globalCountEl.textContent = String(list.length);
+    if (globalCountEl) {
+      globalCountEl.textContent = countText;
+      if (globalCountEl.classList && typeof globalCountEl.classList.toggle === "function") {
+        globalCountEl.classList.toggle("text-error", isFull);
+      }
+    }
     if (globalClearBtn) {
       if (globalClearBtn.classList) globalClearBtn.classList.toggle("hidden", !hasItems);
       globalClearBtn.disabled = !hasItems;
@@ -459,7 +497,8 @@
         if (res.added) {
           announce(t("Added to queue"));
         } else if (res.reason === "full") {
-          announce(t("Watch queue is full"));
+          const fullMsg = t("Watch queue is full (%(max)s/%(max)s)", { max: MAX_ITEMS });
+          showSnackbar(fullMsg, { tone: "error", duration: 4000 });
         }
       }
       return;
@@ -498,8 +537,27 @@
     const clearBtn = target.closest("#watch-queue-clear, #global-queue-clear");
     if (clearBtn) {
       e.preventDefault();
+      const previousItems = load();
+      if (!previousItems.length) return;
+      clearedSnapshot = previousItems.slice();
       clear();
-      announce(t("Queue cleared"));
+      const clearedMsg = formatClearedMessage(previousItems.length);
+      const undoLabel = t("Undo");
+      const restoredMsg = t("Queue restored");
+      showSnackbar(clearedMsg, {
+        duration: UNDO_SNACKBAR_MS,
+        actionLabel: undoLabel,
+        onAction: function () {
+          if (!clearedSnapshot || !clearedSnapshot.length) return;
+          const itemsToRestore = clearedSnapshot.slice();
+          clearedSnapshot = null;
+          save(itemsToRestore);
+          announce(restoredMsg);
+        },
+        onExpire: function () {
+          clearedSnapshot = null;
+        },
+      });
       return;
     }
 

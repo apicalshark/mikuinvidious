@@ -551,7 +551,9 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
                 "User",
                 return_value=MagicMock(get_user_info=AsyncMock(return_value={})),
             ),
-            patch.object(views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "7376731", 12, False))),
+            patch.object(
+                views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "7376731", 12, False, False))
+            ),
             patch.object(views_space, "render_template_with_theme", render),
         ):
             async with app.test_request_context("/opus/428546721494533554"):
@@ -589,7 +591,7 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "article_to_html", return_value="<p>ok</p>"),
             patch.object(views_space, "get_article_info", return_value={"title": "T", "stats": {"view": 1}}),
             patch.object(views_space.opus, "Opus", return_value=MagicMock(get_info=AsyncMock(return_value={}))),
-            patch.object(views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "", 12, False))),
+            patch.object(views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "", 12, False, False))),
             patch.object(views_space, "render_template_with_theme", render),
         ):
             async with app.test_request_context("/opus/99887766"):

@@ -656,6 +656,149 @@ if (sidebarCard.classList.contains("hidden") || globalCount.textContent !== "1" 
 """
         self._run_node(script)
 
+    def test_clear_undo_snackbar_and_full_queue_feedback(self):
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+function createDomEnv() {{
+  const doc = new globalThis.EventTarget();
+  doc.readyState = "complete";
+  doc.body = new MockEl("body");
+  doc.documentElement = new MockEl("html");
+  doc.createElement = (tag) => createMockElement(tag);
+  doc.createElementNS = (_ns, tag) => createMockElement(tag);
+  doc.createDocumentFragment = () => createMockFragment();
+  doc.getElementById = (id) => doc.body.querySelector("#" + id);
+  doc.querySelector = (sel) => doc.body.querySelector(sel);
+  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+  const win = new globalThis.EventTarget();
+  return {{ document: doc, window: win }};
+}}
+
+function assertEq(actual, expected, label) {{
+  if (actual !== expected) {{
+    throw new Error(label + ": expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
+  }}
+}}
+
+const dom = createDomEnv();
+const store = new Map();
+const localStorageMock = {{
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => {{ store.set(k, String(v)); }},
+  removeItem: (k) => {{ store.delete(k); }},
+}};
+
+const timers = [];
+let nextTimerId = 1;
+const fakeSetTimeout = (fn, ms) => {{
+  const id = nextTimerId++;
+  timers.push({{ id, fn, ms, cleared: false }});
+  return id;
+}};
+const fakeClearTimeout = (id) => {{
+  const t = timers.find((x) => x.id === id);
+  if (t) t.cleared = true;
+}};
+
+const listEl = new MockEl("div", {{ id: "watch-queue-list" }});
+const countEl = new MockEl("span", {{ id: "watch-queue-count", textContent: "0" }});
+const clearBtn = new MockEl("button", {{ id: "watch-queue-clear", classes: ["hidden"] }});
+const addOverflowBtn = new MockEl("button");
+addOverflowBtn.setAttribute("data-queue-add", "");
+addOverflowBtn.setAttribute("data-bvid", "BV9999999999");
+addOverflowBtn.setAttribute("data-title", "Overflow Video");
+dom.document.body.append(listEl, countEl, clearBtn, addOverflowBtn);
+
+const ctx = {{
+  console,
+  Date,
+  Math,
+  Number,
+  String,
+  Array,
+  Object,
+  Intl,
+  URL,
+  encodeURIComponent,
+  Event: globalThis.Event,
+  setTimeout: fakeSetTimeout,
+  clearTimeout: fakeClearTimeout,
+  document: dom.document,
+  window: dom.window,
+  localStorage: localStorageMock,
+}};
+ctx.window.localStorage = localStorageMock;
+ctx.window.I18N = {{ locale: "en", msgs: {{}} }};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
+
+const Q = ctx.window.MikuWatchQueue;
+Q.add({{ bvid: "BV1000000001", title: "Alpha" }});
+Q.add({{ bvid: "BV1000000002", title: "Beta" }});
+Q.add({{ bvid: "BV1000000003", title: "Gamma" }});
+assertEq(countEl.textContent, "3", "count before clear");
+
+const clearEv = new globalThis.Event("click");
+Object.defineProperty(clearEv, "target", {{ value: clearBtn }});
+dom.document.dispatchEvent(clearEv);
+
+assertEq(Q.load().length, 0, "queue cleared immediately");
+assertEq(countEl.textContent, "0", "count after clear");
+const snackbar = dom.document.getElementById("m3-snackbar");
+if (!snackbar || snackbar.classList.contains("hidden")) {{
+  throw new Error("Expected undo snackbar to be visible");
+}}
+assertEq(
+  snackbar.querySelector("[data-snackbar-message]").textContent,
+  "Cleared 3 videos from queue",
+  "cleared message"
+);
+const undoBtn = snackbar.querySelector("[data-snackbar-action]");
+assertEq(undoBtn.textContent, "Undo", "undo button label");
+const clearTimer = timers.find((t) => t.ms === 6000 && !t.cleared);
+if (!clearTimer) throw new Error("Expected 6-second snackbar timer");
+
+undoBtn.dispatchEvent(new globalThis.Event("click"));
+const restored = Q.load();
+assertEq(restored.length, 3, "restored count");
+assertEq(restored.map((x) => x.bvid).join(","), "BV1000000001,BV1000000002,BV1000000003", "original order");
+
+// Snapshot cleared when a new video is added after clear
+dom.document.dispatchEvent(clearEv);
+assertEq(Q.load().length, 0, "cleared again");
+Q.add({{ bvid: "BV2000000001", title: "Fresh" }});
+const staleUndo = dom.document.getElementById("m3-snackbar").querySelector("[data-snackbar-action]");
+if (staleUndo) staleUndo.dispatchEvent(new globalThis.Event("click"));
+assertEq(Q.load().map((x) => x.bvid).join(","), "BV2000000001", "snapshot cleared after add()");
+
+// Fill queue to 50 and verify 50 / 50 header and error snackbar on 51st add
+Q.clear();
+for (let i = 0; i < 50; i++) {{
+  Q.add({{ bvid: "BV" + String(i).padStart(10, "0"), title: "Item " + i }});
+}}
+assertEq(countEl.textContent, "50 / 50", "full queue header count");
+assertEq(countEl.classList.contains("text-error"), true, "full queue error highlight");
+
+const addEv = new globalThis.Event("click");
+Object.defineProperty(addEv, "target", {{ value: addOverflowBtn }});
+dom.document.dispatchEvent(addEv);
+
+assertEq(snackbar.getAttribute("data-tone"), "error", "full queue snackbar tone");
+assertEq(
+  snackbar.querySelector("[data-snackbar-message]").textContent,
+  "Watch queue is full (50/50)",
+  "full queue snackbar message"
+);
+assertEq(Q.load().length, 50, "queue intact at 50");
+"""
+        self._run_node(script)
+
     def test_all_new_translations_present_in_six_locales(self):
         required_keys = [
             "Up Next",
@@ -677,17 +820,29 @@ if (sidebarCard.classList.contains("hidden") || globalCount.textContent !== "1" 
             "Move down",
             "Removed from queue",
             "Added to queue",
-            "Watch queue is full",
+            "Watch queue is full (%(max)s/%(max)s)",
             "Moved up in queue",
             "Moved down in queue",
-            "Queue cleared",
+            "Cleared %(count)s video from queue",
+            "Cleared %(count)s videos from queue",
+            "Undo",
+            "Queue restored",
+            "Failed to load comments",
+            "No comments yet",
+            "Load failed. Tap to retry",
+            "Couldn't switch to Newest comments",
+            "Couldn't switch to Hot comments",
         ]
         for loc in ("de", "ja", "ko", "uk", "zh_CN", "zh_TW"):
             catalog_path = ROOT / "locales" / loc / "LC_MESSAGES" / "messages.json"
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             for key in required_keys:
                 self.assertIn(key, catalog, f"Missing {key!r} in {loc}")
-                self.assertTrue(str(catalog[key]).strip(), f"Empty translation for {key!r} in {loc}")
+                val = catalog[key]
+                if isinstance(val, list):
+                    self.assertTrue(all(str(x).strip() for x in val), f"Empty plural translation for {key!r} in {loc}")
+                else:
+                    self.assertTrue(str(val).strip(), f"Empty translation for {key!r} in {loc}")
 
 
 if __name__ == "__main__":

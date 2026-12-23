@@ -668,13 +668,14 @@ async def author_view(mid):
 
 async def _fetch_article_comments(
     arinfo: dict, cvid: str, is_opus: bool, *, bili_locale: str | None = None
-) -> tuple[dict, str, int, bool]:
+) -> tuple[dict, str, int, bool, bool]:
     comment_oid = str(arinfo.get("comment_id") or cvid)
     default_type = (
         comment.CommentResourceType.DYNAMIC_DRAW.value if is_opus else comment.CommentResourceType.ARTICLE.value
     )
     comment_type = arinfo.get("comment_type") or default_type
     comments_closed = False
+    comments_failed = False
     raw = None
     try:
         res = await get_comments_cached(
@@ -689,8 +690,14 @@ async def _fetch_article_comments(
         comments_closed = res.comments_closed
     except Exception as exc:
         comments_closed = getattr(exc, "code", None) in comment.COMMENTS_CLOSED_CODES
-    vcomments = raw if isinstance(raw, dict) else empty_comments_payload()
-    return vcomments, comment_oid, comment_type, comments_closed
+        comments_failed = not comments_closed
+    if isinstance(raw, dict):
+        vcomments = raw
+    else:
+        if not comments_closed:
+            comments_failed = True
+        vcomments = empty_comments_payload()
+    return vcomments, comment_oid, comment_type, comments_closed, comments_failed
 
 
 async def _resolve_cv_opus_id(client, cvid: str, cookie_header: str) -> str | None:
@@ -1136,7 +1143,7 @@ async def read_view(cid):
         article_html = resign_pic_urls_in_html(article_html)
     resolved_opus_id = outcome.get("resolved_opus_id")
     opus_id_out = (arinfo_out.get("opus_id") or resolved_opus_id) if cache_hit else resolved_opus_id
-    vcomments, comment_oid, comment_type, comments_closed = await _fetch_article_comments(
+    vcomments, comment_oid, comment_type, comments_closed, comments_failed = await _fetch_article_comments(
         arinfo_out, cvid, is_opus, bili_locale=get_request_bili_locale(request.cookies)
     )
     html = await render_template_with_theme(
@@ -1150,6 +1157,7 @@ async def read_view(cid):
         comment_oid=comment_oid,
         comment_type=comment_type,
         comments_closed=comments_closed,
+        comments_failed=comments_failed,
     )
     if cache_hit:
         return Response(html, status=200, content_type="text/html", headers={"X-Cache": "HIT"})

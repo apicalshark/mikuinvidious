@@ -556,6 +556,7 @@ async def api_component_meta(vid, idx):
         print("[comments]", *args, file=sys.stderr, flush=True)
 
     comments_closed = False
+    comments_failed = False
     bili_locale = get_request_bili_locale(request.cookies)
     try:
         res = await get_comments_cached(
@@ -571,6 +572,7 @@ async def api_component_meta(vid, idx):
     except Exception as exc:
         debug(f"safe_api exception for vid={vid}: {type(exc).__name__}: {exc}")
         comments_closed = getattr(exc, "code", None) in comment.COMMENTS_CLOSED_CODES
+        comments_failed = not comments_closed
         vcomments = empty_comments_payload()
 
     return await render_template_with_theme(
@@ -580,6 +582,7 @@ async def api_component_meta(vid, idx):
         vcomments=vcomments,
         is_live=False,
         comments_closed=comments_closed,
+        comments_failed=comments_failed,
     )
 
 

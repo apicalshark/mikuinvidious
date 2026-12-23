@@ -187,6 +187,146 @@ window.helpers = window.helpers || {
     }, 50);
   },
 
+  _snackbarTimer: null,
+  _snackbarOnExpire: null,
+
+  hideSnackbar: function (invokeExpire) {
+    if (this._snackbarTimer) {
+      clearTimeout(this._snackbarTimer);
+      this._snackbarTimer = null;
+    }
+    var onExpire = this._snackbarOnExpire;
+    this._snackbarOnExpire = null;
+    var el =
+      typeof document !== "undefined" && typeof document.getElementById === "function"
+        ? document.getElementById("m3-snackbar")
+        : null;
+    if (el) {
+      el.classList.add("hidden");
+      el.classList.remove("flex");
+      el.textContent = "";
+    }
+    if (invokeExpire && typeof onExpire === "function") {
+      try {
+        onExpire();
+      } catch {}
+    }
+  },
+
+  showSnackbar: function (message, options) {
+    if (message === null || message === undefined) return null;
+    var text = String(message).trim();
+    if (!text) return null;
+
+    var opts = options && typeof options === "object" ? options : {};
+    var tone = opts.tone === "error" ? "error" : "default";
+    var actionLabel =
+      typeof opts.actionLabel === "string" && opts.actionLabel.trim()
+        ? opts.actionLabel.trim()
+        : "";
+    var onAction = typeof opts.onAction === "function" ? opts.onAction : null;
+    var onExpire = typeof opts.onExpire === "function" ? opts.onExpire : null;
+    var duration =
+      typeof opts.duration === "number" && Number.isFinite(opts.duration)
+        ? opts.duration
+        : actionLabel
+          ? 6000
+          : 4000;
+    var politeness =
+      opts.politeness === "assertive" || opts.politeness === "polite"
+        ? opts.politeness
+        : tone === "error"
+          ? "assertive"
+          : "polite";
+
+    this.hideSnackbar(true);
+
+    if (opts.announce !== false && typeof this.announce === "function") {
+      this.announce(text, politeness);
+    }
+
+    if (
+      typeof document === "undefined" ||
+      typeof document.createElement !== "function" ||
+      !document.body
+    ) {
+      return null;
+    }
+
+    var el =
+      typeof document.getElementById === "function" ? document.getElementById("m3-snackbar") : null;
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "m3-snackbar";
+      document.body.appendChild(el);
+    }
+
+    var baseClass =
+      "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[calc(100vw-2rem)] rounded-full px-5 py-3 shadow-2xl ring-1 flex items-center gap-4 sm:gap-6 transition-all duration-200";
+    var toneClass =
+      tone === "error"
+        ? "bg-error-container text-on-error-container ring-error/40"
+        : "bg-inverse-surface text-inverse-on-surface ring-outline-variant/30";
+    el.className = baseClass + " " + toneClass;
+    if (el.classList && typeof el.classList.remove === "function") {
+      el.classList.remove("hidden");
+    }
+    el.setAttribute("role", tone === "error" ? "alert" : "status");
+    el.setAttribute("data-tone", tone);
+    el.textContent = "";
+
+    var contentWrap = document.createElement("div");
+    contentWrap.className = "flex items-center gap-2.5 min-w-0";
+
+    if (tone === "error") {
+      var icon = document.createElement("i");
+      icon.className = "icon ion-md-alert text-error text-base shrink-0";
+      icon.setAttribute("aria-hidden", "true");
+      contentWrap.appendChild(icon);
+    }
+
+    var msgEl = document.createElement("span");
+    msgEl.className = "text-sm font-medium leading-snug";
+    msgEl.setAttribute("data-snackbar-message", "1");
+    msgEl.textContent = text;
+    contentWrap.appendChild(msgEl);
+    el.appendChild(contentWrap);
+
+    var self = this;
+    this._snackbarOnExpire = onExpire;
+
+    if (actionLabel) {
+      var actionBtn = document.createElement("button");
+      actionBtn.type = "button";
+      actionBtn.setAttribute("data-snackbar-action", "1");
+      actionBtn.className =
+        tone === "error"
+          ? "text-sm font-semibold text-on-error-container hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+          : "text-sm font-semibold text-inverse-primary hover:underline whitespace-nowrap shrink-0 cursor-pointer";
+      actionBtn.textContent = actionLabel;
+      actionBtn.addEventListener("click", function () {
+        self.hideSnackbar(false);
+        if (onAction) {
+          onAction();
+        }
+      });
+      el.appendChild(actionBtn);
+    }
+
+    if (duration > 0) {
+      this._snackbarTimer = setTimeout(function () {
+        self.hideSnackbar(true);
+      }, duration);
+    }
+
+    return {
+      element: el,
+      dismiss: function () {
+        self.hideSnackbar(true);
+      },
+    };
+  },
+
   _m3DropdownClosers: [],
 
   closeAllM3Dropdowns: function (exceptCloser) {
