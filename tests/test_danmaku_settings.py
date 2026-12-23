@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MACROS_HTML = ROOT / "templates" / "macros.html"
 PREF_HTML = ROOT / "templates" / "themes" / "modern" / "pref.html"
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
@@ -220,6 +221,9 @@ video.volume = 1;
 video.muted = false;
 video.buffered = {{ length: 0 }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 

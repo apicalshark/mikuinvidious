@@ -20,6 +20,7 @@ from jinja2 import Environment, FileSystemLoader
 ROOT = Path(__file__).resolve().parent.parent
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
 PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 
 
@@ -621,6 +622,8 @@ const pressKey = (key) => {
   return prevented;
 };
 
+eval(fs.readFileSync(process.argv[2], "utf8"));
+globalThis.helpers = globalThis.window.helpers;
 eval(src);
 window.MikuPlayerUI.mount(root, video, { isLive: false, isAudio: false });
 flushTimers();
@@ -669,7 +672,7 @@ if (layout.getAttribute("data-theater") !== null) throw new Error("Expected audi
 if (pressKey("t")) throw new Error("Expected T ignored in audio mode");
 """
         proc = subprocess.run(
-            [node_bin, "-e", script, str(PLAYER_UI_JS)],
+            [node_bin, "-e", script, str(PLAYER_UI_JS), str(HELPERS_JS)],
             capture_output=True,
             text=True,
             check=False,

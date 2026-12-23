@@ -10,9 +10,6 @@
     "%(count)s відповіді",
     "%(count)s відповідей"
   ],
-  "%(n)s d ago": "%(n)s дн. тому",
-  "%(n)s hr ago": "%(n)s год тому",
-  "%(n)s min ago": "%(n)s хв тому",
   "1 creator": "1 автор",
   "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s).": "1 автора тимчасово обмежено Bilibili; показано кешовані відео (%(names)s).",
   "1 hour": "1 година",

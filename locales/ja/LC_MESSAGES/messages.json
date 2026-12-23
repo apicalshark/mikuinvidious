@@ -8,9 +8,6 @@
   "%(count)s reply": [
     "%(count)s 件の返信"
   ],
-  "%(n)s d ago": "%(n)s日前",
-  "%(n)s hr ago": "%(n)s時間前",
-  "%(n)s min ago": "%(n)s分前",
   "1 creator": "1人の投稿者",
   "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s).": "1人の投稿者が Bilibili により一時的にレート制限されています。キャッシュ済みの動画を表示しています (%(names)s)。",
   "1 hour": "1時間",

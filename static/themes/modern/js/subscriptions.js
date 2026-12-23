@@ -11,23 +11,6 @@
   const MAX_CHANNELS = 500;
   const MID_RE = /^[1-9]\d{0,19}$/;
 
-  function t(msgid, vars) {
-    if (window.I18n && typeof window.I18n.t === "function") {
-      return window.I18n.t(msgid, vars);
-    }
-    let out = String(msgid);
-    if (vars) {
-      Object.keys(vars).forEach(function (k) {
-        out = out
-          .split("%(" + k + ")s")
-          .join(String(vars[k]))
-          .split("{" + k + "}")
-          .join(String(vars[k]));
-      });
-    }
-    return out;
-  }
-
   function isValidMid(mid) {
     return typeof mid === "string" && MID_RE.test(mid.trim());
   }
@@ -38,13 +21,6 @@
       .replace(/\p{Cc}/gu, "")
       .trim()
       .slice(0, maxLen || 120);
-  }
-
-  function getInitial(label) {
-    const trimmed = String(label || "").trim();
-    if (!trimmed) return "?";
-    const first = Array.from(trimmed)[0] || "?";
-    return first.toUpperCase();
   }
 
   function normalizeChannel(raw) {
@@ -190,7 +166,7 @@
     try {
       data = JSON.parse(text);
     } catch {
-      return { channels: [], error: t("Invalid JSON file.") };
+      return { channels: [], error: I18n.t("Invalid JSON file.") };
     }
     let rawList;
     if (Array.isArray(data)) {
@@ -200,7 +176,7 @@
     } else if (data && Array.isArray(data.channels)) {
       rawList = data.channels;
     } else {
-      return { channels: [], error: t("No subscriptions found in JSON file.") };
+      return { channels: [], error: I18n.t("No subscriptions found in JSON file.") };
     }
 
     const found = [];
@@ -225,7 +201,7 @@
   function parseImportText(text) {
     const trimmed = String(text || "").trim();
     if (!trimmed) {
-      return { channels: [], error: t("The selected file is empty.") };
+      return { channels: [], error: I18n.t("The selected file is empty.") };
     }
     return parseJSONImport(trimmed);
   }
@@ -302,7 +278,7 @@
       btn.classList.add("bg-secondary-container", "text-on-secondary-container");
       if (compact) btn.classList.add("md3-button-tonal");
       if (iconEl) iconEl.className = "icon ion-ios-checkmark-circle";
-      if (labelEl) labelEl.textContent = t("Subscribed");
+      if (labelEl) labelEl.textContent = I18n.t("Subscribed");
     } else {
       btn.classList.remove(
         "bg-secondary-container",
@@ -312,7 +288,7 @@
       btn.classList.add("bg-primary", "text-on-primary");
       if (compact) btn.classList.add("md3-button-filled");
       if (iconEl) iconEl.className = "icon ion-ios-notifications";
-      if (labelEl) labelEl.textContent = t("Subscribe");
+      if (labelEl) labelEl.textContent = I18n.t("Subscribe");
     }
   }
 
@@ -351,7 +327,7 @@
       btn.addEventListener("click", function () {
         const channels = loadSubscriptions();
         if (!channels.length) {
-          setStatus(t("No subscriptions to export."), true);
+          setStatus(I18n.t("No subscriptions to export."), true);
           return;
         }
         triggerDownload(
@@ -359,7 +335,7 @@
           exportJSON(channels),
           "application/json;charset=utf-8"
         );
-        setStatus(t("Exported JSON subscriptions."), false);
+        setStatus(I18n.t("Exported JSON subscriptions."), false);
       });
     });
 
@@ -375,7 +351,7 @@
         const file = input.files && input.files[0];
         if (!file) return;
         if (file.size > MAX_IMPORT_BYTES) {
-          setStatus(t("Import file is too large (max 5 MB)."), true);
+          setStatus(I18n.t("Import file is too large (max 5 MB)."), true);
           return;
         }
         const reader = new FileReader();
@@ -386,13 +362,13 @@
             return;
           }
           if (!parsed.channels.length) {
-            setStatus(t("No valid Bilibili creator subscriptions found in file."), true);
+            setStatus(I18n.t("No valid Bilibili creator subscriptions found in file."), true);
             return;
           }
           const result = importChannels(parsed.channels);
           clearSessionFeedCache();
           setStatus(
-            t("Imported %(added)s new creator(s) (%(total)s total).", {
+            I18n.t("Imported %(added)s new creator(s) (%(total)s total).", {
               added: result.added,
               total: result.total,
             }),
@@ -401,7 +377,7 @@
           if (typeof onChanged === "function") onChanged(true);
         };
         reader.onerror = function () {
-          setStatus(t("Failed to read import file."), true);
+          setStatus(I18n.t("Failed to read import file."), true);
         };
         reader.readAsText(file);
       });
@@ -439,52 +415,6 @@
     return String(n);
   }
 
-  function formatDuration(dur) {
-    if (dur === null || dur === undefined || dur === "") return "";
-    if (typeof dur === "string" && dur.includes(":")) return dur;
-    const secs = Number(dur);
-    if (!Number.isFinite(secs) || secs <= 0) return "";
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    const s = Math.floor(secs % 60);
-    const pad = function (v) {
-      return v < 10 ? "0" + v : String(v);
-    };
-    return h > 0 ? h + ":" + pad(m) + ":" + pad(s) : pad(m) + ":" + pad(s);
-  }
-
-  function formatRelativeDate(tsSeconds, isoString) {
-    let ms = 0;
-    if (tsSeconds && Number(tsSeconds) > 0) {
-      ms = Number(tsSeconds) * 1000;
-    } else if (isoString) {
-      const parsed = Date.parse(isoString);
-      if (Number.isFinite(parsed)) ms = parsed;
-    }
-    if (!ms) return "";
-    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-    if (diffSec < 3600) {
-      const mins = Math.max(1, Math.floor(diffSec / 60));
-      return t("%(n)s min ago", { n: mins });
-    }
-    if (diffSec < 86400) {
-      const hrs = Math.floor(diffSec / 3600);
-      return t("%(n)s hr ago", { n: hrs });
-    }
-    if (diffSec < 86400 * 30) {
-      const days = Math.floor(diffSec / 86400);
-      return t("%(n)s d ago", { n: days });
-    }
-    const d = new Date(ms);
-    return (
-      d.getFullYear() +
-      "-" +
-      String(d.getMonth() + 1).padStart(2, "0") +
-      "-" +
-      String(d.getDate()).padStart(2, "0")
-    );
-  }
-
   function initSubscriptionsPage() {
     const pageRoot = document.getElementById("subscriptions-page");
     if (!pageRoot) return;
@@ -509,7 +439,8 @@
     function updateCreatorCount(channels) {
       const n = channels.length;
       if (countEl) {
-        countEl.textContent = n === 1 ? t("1 creator") : t("%(count)s creators", { count: n });
+        countEl.textContent =
+          n === 1 ? I18n.t("1 creator") : I18n.t("%(count)s creators", { count: n });
       }
       if (tabCountEl) {
         if (n > 0) {
@@ -532,13 +463,13 @@
       const names = degradedCreators.slice(0, 3).join(", ");
       const msg =
         count === 1
-          ? t(
+          ? I18n.t(
               "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s).",
               {
                 names: names,
               }
             )
-          : t(
+          : I18n.t(
               "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s).",
               { count: count, names: names }
             );
@@ -562,7 +493,7 @@
         selectedCreator === "all"
           ? "shrink-0 inline-flex items-center px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-medium transition-all duration-200 active:scale-95"
           : "shrink-0 inline-flex items-center px-4 py-2 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-medium transition-all duration-200 active:scale-95";
-      allBtn.textContent = t("All creators");
+      allBtn.textContent = I18n.t("All creators");
       allBtn.addEventListener("click", function () {
         selectedCreator = "all";
         renderCreatorStrip(loadSubscriptions());
@@ -587,7 +518,7 @@
         monogram.setAttribute("aria-hidden", "true");
         monogram.className =
           "w-6 h-6 rounded-full bg-secondary-container text-on-secondary-container text-xs font-semibold inline-flex items-center justify-center shrink-0";
-        monogram.textContent = getInitial(ch.name);
+        monogram.textContent = window.helpers.getInitial(ch.name);
         filterBtn.appendChild(monogram);
 
         const nameSpan = document.createElement("span");
@@ -614,8 +545,8 @@
         removeBtn.type = "button";
         removeBtn.className =
           "w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant/60 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer";
-        removeBtn.title = t("Unsubscribe");
-        removeBtn.setAttribute("aria-label", t("Unsubscribe"));
+        removeBtn.title = I18n.t("Unsubscribe");
+        removeBtn.setAttribute("aria-label", I18n.t("Unsubscribe"));
         const closeIcon = document.createElement("i");
         closeIcon.className = "icon ion-ios-close text-base";
         closeIcon.setAttribute("aria-hidden", "true");
@@ -660,7 +591,7 @@
           const msg = document.createElement("p");
           msg.className =
             "col-span-full text-center text-sm text-on-surface-variant opacity-75 py-12";
-          msg.textContent = t("No recent uploads available for the selected creator.");
+          msg.textContent = I18n.t("No recent uploads available for the selected creator.");
           gridEl.appendChild(msg);
         }
         return;
@@ -692,7 +623,11 @@
         const rightControls = document.createElement("div");
         rightControls.className = "flex items-center gap-1.5 shrink-0";
 
-        const durText = formatDuration(v.duration);
+        const durText = window.helpers.formatDuration(v.duration, {
+          padMinutes: true,
+          invalidFallback: "",
+          allowZero: false,
+        });
         if (durText) {
           const durBadge = document.createElement("span");
           durBadge.className =
@@ -728,7 +663,7 @@
         monogram.setAttribute("aria-hidden", "true");
         monogram.className =
           "w-5 h-5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold inline-flex items-center justify-center shrink-0";
-        monogram.textContent = getInitial(v.creatorName);
+        monogram.textContent = window.helpers.getInitial(v.creatorName);
         authorRow.appendChild(monogram);
 
         const authorName = document.createElement("span");
@@ -740,8 +675,10 @@
 
         const metaParts = [];
         const viewsStr = formatViews(v.views);
-        if (viewsStr) metaParts.push(viewsStr + " " + t("views"));
-        const dateStr = formatRelativeDate(v.created, v.datePublished);
+        if (viewsStr) metaParts.push(viewsStr + " " + I18n.t("views"));
+        const dateStr = window.helpers.formatRelativeTime(
+          v.created > 0 ? v.created : v.datePublished
+        );
         if (dateStr) metaParts.push(dateStr);
 
         if (metaParts.length) {

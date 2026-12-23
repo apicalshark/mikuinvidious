@@ -8,9 +8,6 @@
   "%(count)s reply": [
     "%(count)s개의 답글"
   ],
-  "%(n)s d ago": "%(n)s일 전",
-  "%(n)s hr ago": "%(n)s시간 전",
-  "%(n)s min ago": "%(n)s분 전",
   "1 creator": "크리에이터 1명",
   "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s).": "크리에이터 1명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s).",
   "1 hour": "1시간",

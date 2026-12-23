@@ -10,6 +10,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
 ROOT = Path(__file__).resolve().parent.parent
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 SHARE_JS = ROOT / "static" / "themes" / "modern" / "js" / "share.js"
 
@@ -373,8 +374,9 @@ const ctx = {{
 }};
 ctx.globalThis = ctx;
 
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
 const src = fs.readFileSync({str(SHARE_JS)!r}, "utf8");
-vm.runInNewContext(src, ctx);
+vm.runInNewContext(helpersSrc + "\\n" + src, ctx);
 
 const {{ formatTimestamp, parseTimestamp, buildShareUrl, initShareModal, copyToClipboard }} = ctx.window.MikuShare;
 

@@ -19,6 +19,7 @@ from miku.state import app, render_template_with_theme
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "templates" / "themes" / "modern"
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 SUBSCRIPTIONS_JS = ROOT / "static" / "themes" / "modern" / "js" / "subscriptions.js"
 
 
@@ -397,6 +398,9 @@ globalThis.fetch = async () => ({{
   }}),
 }});
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 
 (async () => {{
@@ -574,6 +578,9 @@ globalThis.fetch = () =>
       }});
   }});
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 
 (async () => {{

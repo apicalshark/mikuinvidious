@@ -134,6 +134,8 @@ globalThis.NodeList = {{ prototype: {{}} }};
 globalThis.window = {{ HTMLDetailsElement: function () {{}}, I18n: {{ t: (k) => k }} }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 function makePlayer(isLive) {{
@@ -253,6 +255,9 @@ globalThis.document = doc;
 globalThis.Element = MockEl;
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 function mountWithTracks(trackSpecs) {{
@@ -392,6 +397,9 @@ globalThis.Element = MockEl;
 globalThis.localStorage = localStorageMock;
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 const uiVideo = new MockEl("video");
 uiVideo.volume = 1;
@@ -776,6 +784,9 @@ globalThis.Element = MockEl;
 globalThis.localStorage = brokenStorage;
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 const captionsSelect = new MockEl("select");
 captionsSelect.selectedIndex = 1;

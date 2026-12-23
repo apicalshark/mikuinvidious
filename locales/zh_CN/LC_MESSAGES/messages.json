@@ -8,9 +8,6 @@
   "%(count)s reply": [
     "%(count)s 条回复"
   ],
-  "%(n)s d ago": "%(n)s 天前",
-  "%(n)s hr ago": "%(n)s 小时前",
-  "%(n)s min ago": "%(n)s 分钟前",
   "1 creator": "1 位 UP 主",
   "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s).": "1 位 UP 主暂时受到 Bilibili 频率限制，当前显示缓存投稿（%(names)s）。",
   "1 hour": "1 小时",
