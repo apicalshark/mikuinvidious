@@ -1,6 +1,7 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import pathlib
 import unittest
 
 from bs4 import BeautifulSoup
@@ -110,3 +111,57 @@ class TestM3Components(unittest.TestCase):
         self.assertIn("1,234", rendered)
         self.assertIn('title="Likes"', rendered)
         self.assertIn("ion-ios-thumbs-up", rendered)
+
+    def test_m3_count_badge_macro_renders_pill(self):
+        template = self.env.from_string("""
+            {% from 'themes/modern/components/m3_components.html' import m3_count_badge %}
+            {{ m3_count_badge(24) }}
+        """)
+        rendered = template.render()
+        self.assertIn("rounded-full", rendered)
+        self.assertIn("bg-primary/10", rendered)
+        self.assertIn("text-primary", rendered)
+        self.assertIn(">24<", rendered)
+
+    def test_m3_empty_state_macro_renders_solid_rounded_box(self):
+        template = self.env.from_string("""
+            {% from 'themes/modern/components/m3_components.html' import m3_empty_state %}
+            {{ m3_empty_state(title='No articles found', description='Try another keyword?', icon='ion-ios-paper') }}
+        """)
+        rendered = template.render()
+        self.assertIn("rounded-3xl", rendered)
+        self.assertNotIn("border-dashed", rendered)
+        self.assertIn("ion-ios-paper", rendered)
+        self.assertIn("No articles found", rendered)
+        self.assertIn("Try another keyword?", rendered)
+
+    def test_m3_article_card_macro_renders_with_m3_tokens_and_external_link(self):
+        template = self.env.from_string("""
+            {% from 'themes/modern/components/m3_components.html' import m3_article_card %}
+            {{ m3_article_card(
+                title='Warm FM Pads',
+                url='/read/cv123',
+                pic='cover.jpg',
+                author='Hatsune Studio',
+                author_id='3939',
+                published='2025-02-18',
+                views=12480,
+                external_url='https://www.bilibili.com/read/cv123'
+            ) }}
+        """)
+        rendered = template.render()
+        self.assertIn("Warm FM Pads", rendered)
+        self.assertIn("/read/cv123", rendered)
+        self.assertIn("Hatsune Studio", rendered)
+        self.assertIn("/space/3939", rendered)
+        self.assertIn("ion-md-open", rendered)
+        self.assertNotIn("ion-logo-youtube", rendered)
+        self.assertNotIn("text-red-500", rendered)
+        self.assertIn("border-t", rendered)
+        self.assertIn("12480 reads", rendered)
+
+    def test_no_modern_template_contains_youtube_logo_icon(self):
+        modern_dir = pathlib.Path("templates/themes/modern")
+        for path in modern_dir.rglob("*.html"):
+            content = path.read_text(encoding="utf-8")
+            self.assertNotIn("ion-logo-youtube", content, f"Unexpected ion-logo-youtube in {path}")
