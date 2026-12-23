@@ -7,6 +7,8 @@
   const SESSION_CACHE_KEY = "miku_subscriptions_feed_cache_v1";
   const SESSION_CACHE_TTL_MS = 2 * 60 * 1000;
   const MAX_CONCURRENT_FETCHES = 2;
+  const PAGE_SIZE = 40;
+  const PROGRESSIVE_FLUSH_MS = 150;
   const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
   const MAX_CHANNELS = 500;
   const MID_RE = /^[1-9]\d{0,19}$/;
@@ -208,31 +210,24 @@
 
   function importChannels(imported) {
     const existing = loadSubscriptions();
-    const existingMids = new Set(
-      existing.map(function (ch) {
-        return ch.mid;
-      })
-    );
+    const mergedByMid = new Map();
+    for (let i = 0; i < existing.length; i++) {
+      mergedByMid.set(existing[i].mid, existing[i]);
+    }
     let added = 0;
     let updated = 0;
-    const merged = existing.slice();
     dedupeChannels(imported).forEach(function (ch) {
-      if (existingMids.has(ch.mid)) {
-        const idx = merged.findIndex(function (item) {
-          return item.mid === ch.mid;
-        });
-        if (idx >= 0) {
-          if (ch.name && ch.name !== "UID " + ch.mid) merged[idx].name = ch.name;
-          if (ch.group) merged[idx].group = ch.group;
-          updated++;
-        }
+      const current = mergedByMid.get(ch.mid);
+      if (current) {
+        if (ch.name && ch.name !== "UID " + ch.mid) current.name = ch.name;
+        if (ch.group) current.group = ch.group;
+        updated++;
       } else {
-        merged.push(ch);
-        existingMids.add(ch.mid);
+        mergedByMid.set(ch.mid, ch);
         added++;
       }
     });
-    const saved = saveSubscriptions(merged);
+    const saved = saveSubscriptions(Array.from(mergedByMid.values()));
     return { added: added, updated: updated, total: saved.length };
   }
 
@@ -263,9 +258,21 @@
     }, 2600);
   }
 
-  function updateSubscribeButton(btn) {
-    const mid = btn.getAttribute("data-mid") || "";
-    const subscribed = isSubscribed(mid);
+  function getSubscribedMidSet() {
+    const subs = loadSubscriptions();
+    const mids = new Set();
+    for (let i = 0; i < subs.length; i++) {
+      mids.add(subs[i].mid);
+    }
+    return mids;
+  }
+
+  function updateSubscribeButton(btn, subscribedMids) {
+    const mid = (btn.getAttribute("data-mid") || "").trim();
+    const subscribed =
+      subscribedMids instanceof Set
+        ? isValidMid(mid) && subscribedMids.has(mid)
+        : isSubscribed(mid);
     const compact = btn.getAttribute("data-compact") === "1";
     btn.setAttribute("aria-pressed", subscribed ? "true" : "false");
     btn.dataset.subscribed = subscribed ? "1" : "0";
@@ -293,14 +300,20 @@
   }
 
   function syncAllSubscribeButtons() {
-    document.querySelectorAll("[data-subscribe-btn]").forEach(updateSubscribeButton);
+    const buttons = document.querySelectorAll("[data-subscribe-btn]");
+    if (!buttons.length) return;
+    const subscribedMids = getSubscribedMidSet();
+    buttons.forEach(function (btn) {
+      updateSubscribeButton(btn, subscribedMids);
+    });
   }
 
   function initSubscribeButtons() {
     const buttons = document.querySelectorAll("[data-subscribe-btn]");
     if (!buttons.length) return 0;
+    const subscribedMids = getSubscribedMidSet();
     buttons.forEach(function (btn) {
-      updateSubscribeButton(btn);
+      updateSubscribeButton(btn, subscribedMids);
       btn.addEventListener("click", function () {
         const mid = btn.getAttribute("data-mid") || "";
         const name = btn.getAttribute("data-name") || "";
@@ -428,14 +441,53 @@
     const loadingEl = document.getElementById("subs-loading");
     const emptyEl = document.getElementById("subs-empty-state");
     const gridEl = document.getElementById("subs-video-grid");
+    const paginationEl = document.getElementById("subs-pagination");
+    const scrollSentinelEl = document.getElementById("subs-scroll-sentinel");
+    const loadMoreBtn = document.getElementById("subs-load-more-btn");
     const refreshBtn = document.getElementById("subs-refresh-btn");
     const subsPanel = document.getElementById("panel-subscriptions");
 
     let selectedCreator = "all";
+    let currentChannels = [];
     let allVideos = [];
+    let visibleVideos = [];
+    let renderedCount = 0;
+    let loadMoreObserver = null;
     let degradedCreators = [];
     let loadGeneration = 0;
     let feedsLoadedOnce = false;
+    let isLoadingFeeds = false;
+    let activeFlushTimer = null;
+    let allCreatorsBtn = null;
+    const creatorChipMap = new Map();
+
+    function cancelPendingFlush() {
+      if (activeFlushTimer !== null) {
+        clearTimeout(activeFlushTimer);
+        activeFlushTimer = null;
+      }
+    }
+
+    function disconnectObserver() {
+      if (loadMoreObserver) {
+        loadMoreObserver.disconnect();
+        loadMoreObserver = null;
+      }
+    }
+
+    function updatePaginationControls() {
+      const hasMore = renderedCount < visibleVideos.length;
+      if (paginationEl) {
+        paginationEl.classList.toggle("hidden", !hasMore);
+        paginationEl.classList.toggle("flex", hasMore);
+      }
+      if (loadMoreBtn) {
+        loadMoreBtn.hidden = !hasMore;
+      }
+      if (!hasMore) {
+        disconnectObserver();
+      }
+    }
 
     function updateCreatorCount(channels) {
       const n = channels.length;
@@ -478,29 +530,65 @@
       degradedEl.classList.remove("hidden");
     }
 
+    function applyChipSelection(mid, isSelected) {
+      if (mid === "all") {
+        if (!allCreatorsBtn) return;
+        allCreatorsBtn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+        allCreatorsBtn.classList.toggle("bg-primary", isSelected);
+        allCreatorsBtn.classList.toggle("text-on-primary", isSelected);
+        allCreatorsBtn.classList.toggle("bg-surface-container-low", !isSelected);
+        allCreatorsBtn.classList.toggle("hover:bg-surface-container", !isSelected);
+        allCreatorsBtn.classList.toggle("text-on-surface", !isSelected);
+        return;
+      }
+      const entry = creatorChipMap.get(mid);
+      if (!entry) return;
+      entry.chip.classList.toggle("ring-2", isSelected);
+      entry.chip.classList.toggle("ring-primary", isSelected);
+      entry.chip.classList.toggle("bg-secondary-container/40", isSelected);
+      entry.filterBtn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+    }
+
+    function selectCreator(nextCreator) {
+      const prevCreator = selectedCreator;
+      selectedCreator = nextCreator;
+      if (prevCreator !== nextCreator) {
+        applyChipSelection(prevCreator, false);
+      }
+      applyChipSelection(nextCreator, true);
+      renderVideoGrid();
+    }
+
     function renderCreatorStrip(channels) {
       if (!stripEl) return;
       stripEl.textContent = "";
+      allCreatorsBtn = null;
+      creatorChipMap.clear();
       if (!channels.length) {
         stripEl.classList.add("hidden");
         return;
       }
       stripEl.classList.remove("hidden");
 
+      const container =
+        typeof document.createDocumentFragment === "function"
+          ? document.createDocumentFragment()
+          : stripEl;
+
       const allBtn = document.createElement("button");
       allBtn.type = "button";
       allBtn.dataset.creator = "all";
+      allBtn.setAttribute("aria-pressed", selectedCreator === "all" ? "true" : "false");
       allBtn.className =
         selectedCreator === "all"
           ? "shrink-0 inline-flex items-center px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-medium transition-all duration-200 active:scale-95"
           : "shrink-0 inline-flex items-center px-4 py-2 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-medium transition-all duration-200 active:scale-95";
       allBtn.textContent = I18n.t("All creators");
       allBtn.addEventListener("click", function () {
-        selectedCreator = "all";
-        renderCreatorStrip(loadSubscriptions());
-        renderVideoGrid();
+        selectCreator("all");
       });
-      stripEl.appendChild(allBtn);
+      allCreatorsBtn = allBtn;
+      container.appendChild(allBtn);
 
       channels.forEach(function (ch) {
         const chip = document.createElement("div");
@@ -536,9 +624,7 @@
         }
 
         filterBtn.addEventListener("click", function () {
-          selectedCreator = selectedCreator === ch.mid ? "all" : ch.mid;
-          renderCreatorStrip(loadSubscriptions());
-          renderVideoGrid();
+          selectCreator(selectedCreator === ch.mid ? "all" : ch.mid);
         });
         chip.appendChild(filterBtn);
 
@@ -555,16 +641,28 @@
         removeBtn.addEventListener("click", function (e) {
           e.stopPropagation();
           loadGeneration++;
-          removeSubscription(ch.mid);
-          if (selectedCreator === ch.mid) selectedCreator = "all";
+          cancelPendingFlush();
+          isLoadingFeeds = false;
+          const remaining = removeSubscription(ch.mid);
+          currentChannels = remaining;
+          const wasSelected = selectedCreator === ch.mid;
+          if (wasSelected) selectedCreator = "all";
           allVideos = allVideos.filter(function (v) {
             return v.mid !== ch.mid;
           });
-          const remaining = loadSubscriptions();
           if (loadingEl) loadingEl.classList.add("hidden");
           if (refreshBtn) refreshBtn.disabled = false;
           updateCreatorCount(remaining);
-          renderCreatorStrip(remaining);
+          chip.remove();
+          creatorChipMap.delete(ch.mid);
+          if (!remaining.length) {
+            stripEl.textContent = "";
+            stripEl.classList.add("hidden");
+            allCreatorsBtn = null;
+            creatorChipMap.clear();
+          } else if (wasSelected) {
+            applyChipSelection("all", true);
+          }
           renderVideoGrid();
           if (!remaining.length && emptyEl) {
             emptyEl.classList.remove("hidden");
@@ -573,22 +671,171 @@
         });
         chip.appendChild(removeBtn);
 
-        stripEl.appendChild(chip);
+        creatorChipMap.set(ch.mid, { chip: chip, filterBtn: filterBtn });
+        container.appendChild(chip);
       });
+
+      if (container !== stripEl) {
+        stripEl.appendChild(container);
+      }
     }
 
-    function renderVideoGrid() {
+    function buildVideoCard(v) {
+      const card = document.createElement("article");
+      card.className =
+        "group rounded-2xl bg-surface-container-low hover:bg-surface-container-high border border-outline-variant/20 transition-all duration-200 p-4 flex flex-col gap-3";
+      card.dataset.creatorMid = v.mid;
+
+      const videoUrl = "/video/" + encodeURIComponent(v.bvid);
+
+      const topRow = document.createElement("div");
+      topRow.className = "flex items-start justify-between gap-3";
+
+      const titleLink = document.createElement("a");
+      titleLink.href = videoUrl;
+      titleLink.className = "min-w-0 flex-1 block";
+      const titleEl = document.createElement("h2");
+      titleEl.dir = "auto";
+      titleEl.className =
+        "font-semibold text-sm md:text-base text-on-surface line-clamp-2 leading-snug group-hover:text-primary transition-colors";
+      titleEl.textContent = v.title;
+      titleLink.appendChild(titleEl);
+      topRow.appendChild(titleLink);
+
+      const rightControls = document.createElement("div");
+      rightControls.className = "flex items-center gap-1.5 shrink-0";
+
+      const durText = window.helpers.formatDuration(v.duration, {
+        padMinutes: true,
+        invalidFallback: "",
+        allowZero: false,
+      });
+      if (durText) {
+        const durBadge = document.createElement("span");
+        durBadge.className =
+          "px-2 py-0.5 rounded-md bg-surface-container-highest text-on-surface-variant text-xs font-medium tabular-nums";
+        durBadge.textContent = durText;
+        rightControls.appendChild(durBadge);
+      }
+
+      const watchLink = document.createElement("a");
+      watchLink.href = videoUrl;
+      watchLink.setAttribute("aria-label", v.title);
+      watchLink.className =
+        "w-7 h-7 rounded-full bg-surface-container-high group-hover:bg-primary group-hover:text-on-primary text-primary inline-flex items-center justify-center transition-colors";
+      const playIcon = document.createElement("i");
+      playIcon.className = "icon ion-md-play text-sm";
+      playIcon.setAttribute("aria-hidden", "true");
+      watchLink.appendChild(playIcon);
+      rightControls.appendChild(watchLink);
+
+      topRow.appendChild(rightControls);
+      card.appendChild(topRow);
+
+      const bottomRow = document.createElement("div");
+      bottomRow.className =
+        "mt-auto flex items-center justify-between gap-3 flex-wrap text-xs text-on-surface-variant";
+
+      const authorRow = document.createElement("a");
+      authorRow.href = "/space/" + encodeURIComponent(v.mid);
+      authorRow.className =
+        "inline-flex items-center gap-2 min-w-0 text-on-surface-variant hover:text-primary transition-colors";
+
+      const monogram = document.createElement("span");
+      monogram.setAttribute("aria-hidden", "true");
+      monogram.className =
+        "w-5 h-5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold inline-flex items-center justify-center shrink-0";
+      monogram.textContent = window.helpers.getInitial(v.creatorName);
+      authorRow.appendChild(monogram);
+
+      const authorName = document.createElement("span");
+      authorName.dir = "auto";
+      authorName.className = "font-medium truncate max-w-44";
+      authorName.textContent = v.creatorName;
+      authorRow.appendChild(authorName);
+      bottomRow.appendChild(authorRow);
+
+      const metaParts = [];
+      const viewsStr = formatViews(v.views);
+      if (viewsStr) metaParts.push(viewsStr + " " + I18n.t("views"));
+      const dateStr = window.helpers.formatRelativeTime(
+        v.created > 0 ? v.created : v.datePublished
+      );
+      if (dateStr) metaParts.push(dateStr);
+
+      if (metaParts.length) {
+        const metaEl = document.createElement("p");
+        metaEl.className = "text-xs text-on-surface-variant/80 tabular-nums ml-auto";
+        metaEl.textContent = metaParts.join(" · ");
+        bottomRow.appendChild(metaEl);
+      }
+
+      card.appendChild(bottomRow);
+      return card;
+    }
+
+    function appendNextPage(count) {
+      if (!gridEl || renderedCount >= visibleVideos.length) {
+        updatePaginationControls();
+        return 0;
+      }
+      const batchSize = count && count > 0 ? count : PAGE_SIZE;
+      const nextEnd = Math.min(renderedCount + batchSize, visibleVideos.length);
+      const container =
+        typeof document.createDocumentFragment === "function"
+          ? document.createDocumentFragment()
+          : gridEl;
+      for (let i = renderedCount; i < nextEnd; i++) {
+        container.appendChild(buildVideoCard(visibleVideos[i]));
+      }
+      if (container !== gridEl) {
+        gridEl.appendChild(container);
+      }
+      const appended = nextEnd - renderedCount;
+      renderedCount = nextEnd;
+      updatePaginationControls();
+      return appended;
+    }
+
+    function setupObserver() {
+      disconnectObserver();
+      if (renderedCount >= visibleVideos.length) return;
+      if (!scrollSentinelEl || typeof IntersectionObserver !== "function") return;
+      loadMoreObserver = new IntersectionObserver(
+        function (entries) {
+          if (
+            entries.some(function (entry) {
+              return entry.isIntersecting;
+            })
+          ) {
+            appendNextPage();
+          }
+        },
+        { rootMargin: "200px 0px" }
+      );
+      loadMoreObserver.observe(scrollSentinelEl);
+    }
+
+    function renderVideoGrid(preserveCount) {
       if (!gridEl) return;
-      gridEl.textContent = "";
-      const visible =
+      visibleVideos =
         selectedCreator === "all"
           ? allVideos
           : allVideos.filter(function (v) {
               return v.mid === selectedCreator;
             });
+      renderedCount = 0;
+      disconnectObserver();
+      gridEl.textContent = "";
 
-      if (!visible.length) {
-        if (loadSubscriptions().length > 0 && loadingEl && loadingEl.classList.contains("hidden")) {
+      if (!visibleVideos.length) {
+        updatePaginationControls();
+        if (
+          currentChannels.length > 0 &&
+          !isLoadingFeeds &&
+          loadingEl &&
+          loadingEl.classList.contains("hidden")
+        ) {
           const msg = document.createElement("p");
           msg.className =
             "col-span-full text-center text-sm text-on-surface-variant opacity-75 py-12";
@@ -598,101 +845,9 @@
         return;
       }
 
-      const frag = document.createDocumentFragment();
-      visible.forEach(function (v) {
-        const card = document.createElement("article");
-        card.className =
-          "group rounded-2xl bg-surface-container-low hover:bg-surface-container-high border border-outline-variant/20 transition-all duration-200 p-4 flex flex-col gap-3";
-        card.dataset.creatorMid = v.mid;
-
-        const videoUrl = "/video/" + encodeURIComponent(v.bvid);
-
-        const topRow = document.createElement("div");
-        topRow.className = "flex items-start justify-between gap-3";
-
-        const titleLink = document.createElement("a");
-        titleLink.href = videoUrl;
-        titleLink.className = "min-w-0 flex-1 block";
-        const titleEl = document.createElement("h2");
-        titleEl.dir = "auto";
-        titleEl.className =
-          "font-semibold text-sm md:text-base text-on-surface line-clamp-2 leading-snug group-hover:text-primary transition-colors";
-        titleEl.textContent = v.title;
-        titleLink.appendChild(titleEl);
-        topRow.appendChild(titleLink);
-
-        const rightControls = document.createElement("div");
-        rightControls.className = "flex items-center gap-1.5 shrink-0";
-
-        const durText = window.helpers.formatDuration(v.duration, {
-          padMinutes: true,
-          invalidFallback: "",
-          allowZero: false,
-        });
-        if (durText) {
-          const durBadge = document.createElement("span");
-          durBadge.className =
-            "px-2 py-0.5 rounded-md bg-surface-container-highest text-on-surface-variant text-xs font-medium tabular-nums";
-          durBadge.textContent = durText;
-          rightControls.appendChild(durBadge);
-        }
-
-        const watchLink = document.createElement("a");
-        watchLink.href = videoUrl;
-        watchLink.setAttribute("aria-label", v.title);
-        watchLink.className =
-          "w-7 h-7 rounded-full bg-surface-container-high group-hover:bg-primary group-hover:text-on-primary text-primary inline-flex items-center justify-center transition-colors";
-        const playIcon = document.createElement("i");
-        playIcon.className = "icon ion-md-play text-sm";
-        playIcon.setAttribute("aria-hidden", "true");
-        watchLink.appendChild(playIcon);
-        rightControls.appendChild(watchLink);
-
-        topRow.appendChild(rightControls);
-        card.appendChild(topRow);
-
-        const bottomRow = document.createElement("div");
-        bottomRow.className =
-          "mt-auto flex items-center justify-between gap-3 flex-wrap text-xs text-on-surface-variant";
-
-        const authorRow = document.createElement("a");
-        authorRow.href = "/space/" + encodeURIComponent(v.mid);
-        authorRow.className =
-          "inline-flex items-center gap-2 min-w-0 text-on-surface-variant hover:text-primary transition-colors";
-
-        const monogram = document.createElement("span");
-        monogram.setAttribute("aria-hidden", "true");
-        monogram.className =
-          "w-5 h-5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold inline-flex items-center justify-center shrink-0";
-        monogram.textContent = window.helpers.getInitial(v.creatorName);
-        authorRow.appendChild(monogram);
-
-        const authorName = document.createElement("span");
-        authorName.dir = "auto";
-        authorName.className = "font-medium truncate max-w-44";
-        authorName.textContent = v.creatorName;
-        authorRow.appendChild(authorName);
-        bottomRow.appendChild(authorRow);
-
-        const metaParts = [];
-        const viewsStr = formatViews(v.views);
-        if (viewsStr) metaParts.push(viewsStr + " " + I18n.t("views"));
-        const dateStr = window.helpers.formatRelativeTime(
-          v.created > 0 ? v.created : v.datePublished
-        );
-        if (dateStr) metaParts.push(dateStr);
-
-        if (metaParts.length) {
-          const metaEl = document.createElement("p");
-          metaEl.className = "text-xs text-on-surface-variant/80 tabular-nums ml-auto";
-          metaEl.textContent = metaParts.join(" · ");
-          bottomRow.appendChild(metaEl);
-        }
-
-        card.appendChild(bottomRow);
-        frag.appendChild(card);
-      });
-      gridEl.appendChild(frag);
+      const initialBatch = preserveCount && preserveCount > PAGE_SIZE ? preserveCount : PAGE_SIZE;
+      appendNextPage(initialBatch);
+      setupObserver();
     }
 
     function sanitizeFeedItems(rawItems) {
@@ -759,11 +914,22 @@
 
     async function loadFeeds(forceRefresh) {
       const gen = ++loadGeneration;
+      cancelPendingFlush();
       const channels = loadSubscriptions();
+      currentChannels = channels;
+      if (
+        selectedCreator !== "all" &&
+        !channels.some(function (c) {
+          return c.mid === selectedCreator;
+        })
+      ) {
+        selectedCreator = "all";
+      }
       updateCreatorCount(channels);
       renderCreatorStrip(channels);
 
       if (!channels.length) {
+        isLoadingFeeds = false;
         allVideos = [];
         degradedCreators = [];
         if (loadingEl) loadingEl.classList.add("hidden");
@@ -773,6 +939,7 @@
         return;
       }
 
+      isLoadingFeeds = true;
       if (emptyEl) emptyEl.classList.add("hidden");
       if (loadingEl) loadingEl.classList.remove("hidden");
       if (refreshBtn) refreshBtn.disabled = true;
@@ -780,8 +947,48 @@
       const sessionCache = forceRefresh ? {} : readSessionFeedCache();
       const mergedMap = new Map();
       const degradedList = [];
+      const workerCount = Math.min(MAX_CONCURRENT_FETCHES, channels.length);
       let metadataUpdated = false;
       let cursor = 0;
+      let completedCount = 0;
+      let hasPaintedFirstBatch = false;
+      let pendingMids = new Set();
+
+      function flushProgress() {
+        cancelPendingFlush();
+        if (gen !== loadGeneration) return;
+        const flushedMids = pendingMids;
+        pendingMids = new Set();
+
+        allVideos = Array.from(mergedMap.values()).sort(function (a, b) {
+          return b.sortTs - a.sortTs;
+        });
+        degradedCreators = degradedList.slice();
+        renderDegradedBanner();
+
+        if (allVideos.length > 0) {
+          hasPaintedFirstBatch = true;
+          if (loadingEl) loadingEl.classList.add("hidden");
+        }
+
+        if (selectedCreator === "all" || flushedMids.has(selectedCreator)) {
+          renderVideoGrid(renderedCount > PAGE_SIZE ? renderedCount : 0);
+        }
+      }
+
+      function scheduleProgressiveFlush() {
+        if (gen !== loadGeneration) return;
+        if (!hasPaintedFirstBatch && mergedMap.size > 0 && completedCount >= workerCount) {
+          flushProgress();
+          return;
+        }
+        if (activeFlushTimer === null) {
+          activeFlushTimer = setTimeout(function () {
+            activeFlushTimer = null;
+            flushProgress();
+          }, PROGRESSIVE_FLUSH_MS);
+        }
+      }
 
       async function worker() {
         while (cursor < channels.length) {
@@ -797,6 +1004,7 @@
               ch.name = res.title;
               metadataUpdated = true;
             }
+            let addedForChannel = false;
             res.items.forEach(function (item) {
               const bvid = sanitizeText(item && item.id, 32);
               if (!bvid || mergedMap.has(bvid)) return;
@@ -818,15 +1026,24 @@
                 mid: ch.mid,
                 creatorName: res.title || ch.name,
               });
+              addedForChannel = true;
             });
+            completedCount++;
+            if (addedForChannel) {
+              pendingMids.add(ch.mid);
+            }
+            if (addedForChannel || res.degraded) {
+              scheduleProgressiveFlush();
+            }
           } catch {
             if (gen !== loadGeneration) return;
             degradedList.push(ch.name);
+            completedCount++;
+            scheduleProgressiveFlush();
           }
         }
       }
 
-      const workerCount = Math.min(MAX_CONCURRENT_FETCHES, channels.length);
       const workers = [];
       for (let i = 0; i < workerCount; i++) {
         workers.push(worker());
@@ -834,20 +1051,24 @@
       await Promise.all(workers);
 
       if (gen !== loadGeneration) return;
+      cancelPendingFlush();
+      isLoadingFeeds = false;
       writeSessionFeedCache(sessionCache);
       const currentSubs = loadSubscriptions();
+      currentChannels = currentSubs;
       const activeMids = new Set(
         currentSubs.map(function (c) {
           return c.mid;
         })
       );
+      let subsChanged = false;
+      let finalSubs = currentSubs;
       if (metadataUpdated) {
         const updatedNames = new Map(
           channels.map(function (c) {
             return [c.mid, c.name];
           })
         );
-        let subsChanged = false;
         const mergedSubs = currentSubs.map(function (c) {
           const nextName = updatedNames.get(c.mid);
           if (nextName && nextName !== c.name && c.name === "UID " + c.mid) {
@@ -857,7 +1078,8 @@
           return c;
         });
         if (subsChanged) {
-          saveSubscriptions(mergedSubs);
+          finalSubs = saveSubscriptions(mergedSubs);
+          currentChannels = finalSubs;
         }
       }
 
@@ -872,9 +1094,17 @@
 
       if (loadingEl) loadingEl.classList.add("hidden");
       if (refreshBtn) refreshBtn.disabled = false;
-      renderCreatorStrip(loadSubscriptions());
+      if (subsChanged) {
+        renderCreatorStrip(finalSubs);
+      }
       renderDegradedBanner();
-      renderVideoGrid();
+      renderVideoGrid(renderedCount > PAGE_SIZE ? renderedCount : 0);
+    }
+
+    if (loadMoreBtn) {
+      loadMoreBtn.addEventListener("click", function () {
+        appendNextPage();
+      });
     }
 
     if (refreshBtn) {
