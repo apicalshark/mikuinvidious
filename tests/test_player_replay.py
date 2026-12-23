@@ -2418,6 +2418,7 @@ const ctx = {{
   }},
 }};
 
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
 vm.runInNewContext(fnSrc + "\\nthis.setupMediaSession = setupMediaSession; this.setupAutoNext = setupAutoNext;", ctx);
 
 const video = new MockVideo();

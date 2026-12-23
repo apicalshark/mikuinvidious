@@ -16,6 +16,7 @@ import miku.views.audio as views_audio
 import miku.views.space as views_space
 import miku.views.video as views_video
 from fake_api import FakeApi
+from fake_redis import FakeRedis
 from miku.api.cooldown import SURFACE_REPLY_WBI_MAIN, RiskCooldownTracker
 from miku.api.exceptions import NetworkException, ResponseCodeException
 from miku.core.config import CACHE_STALE_GRACE_SECONDS, get_default_config
@@ -31,22 +32,6 @@ class _FakeClock:
 
     def advance(self, seconds: float) -> None:
         self.now += seconds
-
-
-class _InMemoryAsyncRedis:
-    def __init__(self) -> None:
-        self.store: dict[str, str] = {}
-        self.get_calls = 0
-        self.set_calls = 0
-
-    async def get(self, name: str):
-        self.get_calls += 1
-        return self.store.get(name)
-
-    async def set(self, name: str, value: str, ex: int | None = None):
-        self.set_calls += 1
-        self.store[name] = value
-        return True
 
 
 def _make_api_router(handler):
@@ -268,7 +253,7 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
 
 class CommentCacheServiceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.fake_redis = _InMemoryAsyncRedis()
+        self.fake_redis = FakeRedis()
         svc_comments.clear_comment_singleflight()
         self.addCleanup(svc_comments.clear_comment_singleflight)
 
@@ -613,6 +598,54 @@ class CommentCacheServiceTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(res.data, non_terminal_empty)
         self.assertEqual(self.fake_redis.set_calls, 0)
+
+    async def test_invalid_non_dict_payload_falls_back_to_stale_or_raises(self):
+        clock = _FakeClock(5000.0)
+        main_payload = {
+            "page": {"count": 1, "num": 1, "size": 20},
+            "replies": [{"rpid": 1, "content": {"message": "cached"}}],
+            "next_offset": "",
+            "is_end": True,
+        }
+        sub_payload = {
+            "page": {"count": 1, "num": 1, "size": 10},
+            "replies": [{"rpid": 2, "content": {"message": "cached sub"}}],
+        }
+        with patch.object(svc_cache.time, "time", clock):
+            with patch.object(api_comment, "get_comments", AsyncMock(return_value=None)):
+                with self.assertRaises(ValueError):
+                    await svc_comments.get_comments_cached(
+                        170001, api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
+                    )
+            with patch.object(api_comment, "get_sub_comments", AsyncMock(return_value=[])):
+                with self.assertRaises(ValueError):
+                    await svc_comments.get_sub_comments_cached(170001, 555, api_comment.CommentResourceType.VIDEO, 1)
+
+            with patch.object(api_comment, "get_comments", AsyncMock(return_value=main_payload)):
+                warm_main = await svc_comments.get_comments_cached(
+                    170001, api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
+                )
+            with patch.object(api_comment, "get_sub_comments", AsyncMock(return_value=sub_payload)):
+                warm_sub = await svc_comments.get_sub_comments_cached(
+                    170001, 555, api_comment.CommentResourceType.VIDEO, 1
+                )
+            self.assertEqual(warm_main.data, main_payload)
+            self.assertEqual(warm_sub, sub_payload)
+
+            clock.advance(10 * 60 + 30)
+
+            with patch.object(api_comment, "get_comments", AsyncMock(return_value=None)):
+                stale_main = await svc_comments.get_comments_cached(
+                    170001, api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
+                )
+            self.assertTrue(stale_main.stale)
+            self.assertEqual(stale_main.data, main_payload)
+
+            with patch.object(api_comment, "get_sub_comments", AsyncMock(return_value="invalid")):
+                stale_sub = await svc_comments.get_sub_comments_cached(
+                    170001, 555, api_comment.CommentResourceType.VIDEO, 1
+                )
+            self.assertEqual(stale_sub, sub_payload)
 
 
 class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):

@@ -3994,23 +3994,6 @@ function setupAutoNext(video) {
   syncQueueSwitch(autoplayEnabled);
   syncAutoplayLinks(autoplayEnabled);
 
-  const buildVideoUrl = (bvid) => {
-    const id = String(bvid || "");
-    const lower = id.toLowerCase();
-    if (lower.startsWith("ss")) {
-      return `/bangumi/play/${encodeURIComponent("ss" + id.slice(2))}`;
-    }
-    if (lower.startsWith("ep")) {
-      const suffix = window.is_audio && !window.is_progressive_audio ? "?listen=1&ato=1" : "?ato=1";
-      return `/bangumi/play/${encodeURIComponent("ep" + id.slice(2))}${suffix}`;
-    }
-    if (lower.startsWith("am")) {
-      return `/audio_list/${encodeURIComponent("am" + id.slice(2))}?ato=1`;
-    }
-    const suffix = window.is_audio && !window.is_progressive_audio ? "?listen=1&ato=1" : "?ato=1";
-    return `/video/${encodeURIComponent(id)}${suffix}`;
-  };
-
   const resolveNextTarget = () => {
     const vid = String(window.current_vid || "");
     const isAudio = Boolean(window.is_audio && !window.is_progressive_audio);
@@ -4021,7 +4004,11 @@ function setupAutoNext(video) {
         const url =
           typeof window.MikuWatchQueue.buildWatchUrl === "function"
             ? window.MikuWatchQueue.buildWatchUrl(queued.bvid, { isAudio, ato: true })
-            : buildVideoUrl(queued.bvid);
+            : window.helpers.buildWatchUrl(queued.bvid, {
+                isAudio,
+                ato: true,
+                invalidFallback: "/",
+              });
         return {
           source: "queue",
           bvid: queued.bvid,
@@ -4036,9 +4023,11 @@ function setupAutoNext(video) {
 
     if (window.idx + 1 < window.total_pages) {
       const nextIdx = window.idx + 1;
-      const url = vid.startsWith("am")
-        ? `/audio_list/${vid}:${nextIdx}?ato=1`
-        : `/video/${vid}:${nextIdx}${isAudio ? "?listen=1&ato=1" : "?ato=1"}`;
+      const url =
+        window.helpers.buildWatchUrl(vid, { idx: nextIdx, isAudio, ato: true }) ||
+        (vid.startsWith("am")
+          ? `/audio_list/${vid}:${nextIdx}?ato=1`
+          : `/video/${vid}:${nextIdx}${isAudio ? "?listen=1&ato=1" : "?ato=1"}`);
       let title = window.media_meta?.title || vid;
       let pic = window.media_meta?.artwork || "";
       let duration = "";
@@ -4135,7 +4124,11 @@ function setupAutoNext(video) {
         author: window.media_meta?.artist || "",
         duration,
         pic,
-        url: buildVideoUrl(nextColBvid),
+        url: window.helpers.buildWatchUrl(nextColBvid, {
+          isAudio,
+          ato: true,
+          invalidFallback: "/",
+        }),
       };
     }
 
@@ -4151,7 +4144,11 @@ function setupAutoNext(video) {
           author: firstRec.dataset.author || "",
           duration: firstRec.dataset.duration || "",
           pic: firstRec.dataset.pic || "",
-          url: buildVideoUrl(recBvid),
+          url: window.helpers.buildWatchUrl(recBvid, {
+            isAudio,
+            ato: true,
+            invalidFallback: "/",
+          }),
         };
       }
     }

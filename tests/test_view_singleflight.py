@@ -13,6 +13,7 @@ import miku.views.live as views_live
 import miku.views.space as views_space
 import miku.views.video as views_video
 from fake_api import FakeApi
+from fake_redis import FakeRedis
 from miku.api.exceptions import ResponseCodeException
 from miku.app import app
 
@@ -1183,15 +1184,6 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
     async def test_search_view_caches_healthy_payload_and_returns_hit_header(self):
         from miku.services.cache import cache_get as svc_cache_get
         from miku.services.cache import cache_set as svc_cache_set
-
-        store: dict[str, str] = {}
-
-        class FakeRedis:
-            async def set(self, key: str, value: str, ex: int | None = None) -> None:
-                store[key] = value
-
-            async def get(self, key: str) -> str | None:
-                return store.get(key)
 
         fake_redis = FakeRedis()
         payload = {

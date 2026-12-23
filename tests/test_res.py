@@ -781,6 +781,35 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         setex_mock.assert_not_awaited()
         self.assertIsNone(res._subtitle_neg_cache.get(f"{vid}:2:zh-CN"))
 
+    async def test_overlong_av_id_rejected_consistently_across_routes(self):
+        import miku.core.csrf as csrf_mod
+        import miku.core.rate_limit as rate_limit_mod
+
+        overlong_vid = "av" + "1" * 21
+        client = app.test_client()
+        with (
+            patch.dict(rate_limit_mod.appconf["rate_limit"], {"enabled": False}),
+            patch.object(csrf_mod, "validate_csrf_token", return_value=True),
+        ):
+            for path in (f"/video/{overlong_vid}", f"/video_listen/{overlong_vid}"):
+                with self.subTest(path=path):
+                    resp = await client.get(path)
+                    self.assertEqual(resp.status_code, 400)
+
+            sub_list_resp = await client.get(sign_subtitle_list_url(overlong_vid, 0))
+            self.assertEqual(sub_list_resp.status_code, 200)
+            self.assertEqual(await sub_list_resp.get_json(), [])
+
+            sub_vtt_resp = await client.get(sign_subtitle_vtt_url(overlong_vid, 0, "zh-CN"))
+            self.assertEqual(sub_vtt_resp.status_code, 404)
+
+            dm_resp = await client.get(sign_danmaku_url(overlong_vid, 0))
+            self.assertEqual(dm_resp.status_code, 200)
+            self.assertEqual(await dm_resp.get_data(), b"[]")
+
+            dl_resp = await client.post("/download", form={"vid": overlong_vid})
+            self.assertEqual(dl_resp.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

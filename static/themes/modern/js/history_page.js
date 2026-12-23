@@ -144,9 +144,6 @@
     let sortedCacheValid = false;
     let cachedSortMode = null;
     const searchTextCache = new WeakMap();
-    let currentFiltered = [];
-    let renderedCount = 0;
-    let loadMoreObserver = null;
     let filterDebounceTimer = null;
     let lastRenderedQuery = "";
     let sortMode = "recent";
@@ -183,59 +180,6 @@
         clearTimeout(filterDebounceTimer);
         filterDebounceTimer = null;
       }
-    }
-
-    function disconnectObserver() {
-      if (loadMoreObserver) {
-        loadMoreObserver.disconnect();
-        loadMoreObserver = null;
-      }
-    }
-
-    function updatePaginationControls() {
-      const hasMore = renderedCount < currentFiltered.length;
-      if (paginationContainer) {
-        paginationContainer.classList.toggle("hidden", !hasMore);
-        paginationContainer.classList.toggle("flex", hasMore);
-      }
-      if (loadMoreBtn) {
-        loadMoreBtn.hidden = !hasMore;
-      }
-      if (!hasMore) {
-        disconnectObserver();
-      }
-    }
-
-    function appendNextPage() {
-      if (renderedCount >= currentFiltered.length) {
-        updatePaginationControls();
-        return 0;
-      }
-      const nextEnd = Math.min(renderedCount + PAGE_SIZE, currentFiltered.length);
-      const frag = document.createDocumentFragment();
-      for (let i = renderedCount; i < nextEnd; i += 1) {
-        frag.appendChild(buildCard(currentFiltered[i]));
-      }
-      grid.appendChild(frag);
-      const appended = nextEnd - renderedCount;
-      renderedCount = nextEnd;
-      updatePaginationControls();
-      return appended;
-    }
-
-    function setupObserver() {
-      disconnectObserver();
-      if (renderedCount >= currentFiltered.length) return;
-      if (!scrollSentinel || typeof IntersectionObserver !== "function") return;
-      loadMoreObserver = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) {
-            appendNextPage();
-          }
-        },
-        { rootMargin: "200px 0px" }
-      );
-      loadMoreObserver.observe(scrollSentinel);
     }
 
     function showStatus(message, isError) {
@@ -419,6 +363,15 @@
       return article;
     }
 
+    const paginator = window.helpers.createScrollPaginator({
+      grid,
+      paginationContainer,
+      scrollSentinel,
+      loadMoreBtn,
+      renderItem: buildCard,
+      pageSize: PAGE_SIZE,
+    });
+
     function render() {
       cancelFilterDebounce();
       if (historyTabCount) {
@@ -440,13 +393,9 @@
         return hay.includes(query);
       });
 
-      currentFiltered = filtered;
-      renderedCount = 0;
-      disconnectObserver();
-      grid.innerHTML = "";
-      if (currentFiltered.length === 0) {
+      if (filtered.length === 0) {
+        paginator.reset([]);
         grid.classList.add("hidden");
-        updatePaginationControls();
         emptyState.classList.remove("hidden");
         emptyState.classList.add("flex");
         if (allEntries.length > 0) {
@@ -471,8 +420,7 @@
       emptyState.classList.add("hidden");
       emptyState.classList.remove("flex");
 
-      appendNextPage();
-      setupObserver();
+      paginator.reset(filtered);
     }
 
     async function loadEntries() {
@@ -522,12 +470,6 @@
         if (e.key === "Enter") {
           flushFilterSearch();
         }
-      });
-    }
-
-    if (loadMoreBtn) {
-      loadMoreBtn.addEventListener("click", () => {
-        appendNextPage();
       });
     }
 
@@ -606,16 +548,12 @@
     if (exportBtn) {
       exportBtn.addEventListener("click", async () => {
         const json = await H.exportJson();
-        const blob = new Blob([json], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
         const dateStamp = new Date().toISOString().slice(0, 10);
-        a.href = url;
-        a.download = `mikuinvidious-watch-history-${dateStamp}.json`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        window.helpers.triggerBlobDownload(
+          `mikuinvidious-watch-history-${dateStamp}.json`,
+          json,
+          "application/json"
+        );
         showStatus(
           I18n.t("Exported %(count)s watch history entries.", { count: allEntries.length }),
           false

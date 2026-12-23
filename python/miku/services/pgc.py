@@ -182,7 +182,7 @@ async def _write_season_and_episodes(season: dict[str, Any], ttl_seconds: int) -
         ep_entries[_ep_cache_key(eid)] = build_ep_entry(season, ep)
     if ep_entries:
         try:
-            await shared.cache_set_many(ep_entries, ttl_seconds)
+            await shared.cache_mset(ep_entries, ttl_seconds)
         except Exception:
             pass
 

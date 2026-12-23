@@ -308,11 +308,12 @@ doc.createElement = (tag) => new MockEl(tag);
 globalThis.document = doc;
 globalThis.location = {{ protocol: "http:", href: "http://localhost/preferences" }};
 globalThis.addEventListener = () => {{}};
-globalThis.helpers = {{
-  storage: {{
-    get: () => "dark",
-    set: () => {{}},
-  }},
+globalThis.window = globalThis;
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.helpers.storage = {{
+  get: () => "dark",
+  set: () => {{}},
 }};
 globalThis.I18n = {{
   t: (s, vars) => {{
@@ -323,7 +324,6 @@ globalThis.I18n = {{
     return out;
   }},
 }};
-globalThis.window = globalThis;
 
 eval(fs.readFileSync({str(THEMES_JS)!r}, "utf8"));
 
@@ -355,6 +355,14 @@ submit();
 const saved = JSON.parse(store.get("miku_danmaku_settings"));
 if (saved.opacity !== 75 || saved.area !== 50 || saved.keywords.length !== 2) {{
   throw new Error("Expected existing danmaku settings to be preserved alongside keywords: " + JSON.stringify(saved));
+}}
+if (
+  saved.version !== 1 ||
+  saved.types?.scroll !== true ||
+  JSON.stringify(saved.blockedKeywords) !== JSON.stringify(saved.keywords) ||
+  !store.has("miku_danmaku_prefs")
+) {{
+  throw new Error("Expected canonical danmaku settings schema and mirror key: " + JSON.stringify(saved));
 }}
 
 const removeBtn = list.children[0].children[1];
@@ -676,6 +684,8 @@ globalThis.window = Object.assign(new EventTarget(), {{
   getComputedStyle: () => ({{}}),
 }});
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const cfg = window.MikuPlayerUI.updateDanmakuSettings(
@@ -746,6 +756,8 @@ globalThis.window = Object.assign(new EventTarget(), {{
   getComputedStyle: () => ({{}}),
 }});
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 window.MikuPlayerUI.updateDanmakuSettings({{ size: "1.25" }}, "size");
