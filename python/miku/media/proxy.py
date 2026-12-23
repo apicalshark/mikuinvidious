@@ -28,7 +28,7 @@ from miku.core.dns_cache import (
     resolve_safe_public_ips,
 )
 from miku.core.ip_slots import PerIpSlotLimiter
-from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
+from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit, rate_limits
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url, verify_signed_pic_subpath
 from miku.media.image_cache import image_cache
@@ -1713,8 +1713,10 @@ async def _connect_hls_with_failover(
 
 
 @proxy_bp.route("/proxy/live_hls")
-@rate_limit(limit=600, window=60, key_func=_live_hls_ip_key)
-@rate_limit(limit=120, window=60, key_func=_live_hls_target_key)
+@rate_limits(
+    {"limit": 600, "window": 60, "key_func": _live_hls_ip_key},
+    {"limit": 120, "window": 60, "key_func": _live_hls_target_key},
+)
 async def proxy_live_hls():
     sig = request.args.get("sig")
     target_url = request.args.get("u")
@@ -1791,8 +1793,10 @@ async def proxy_live_hls():
 
 
 @proxy_bp.route("/proxy/<path:subpath>")
-@rate_limit(limit=300, window=60, key_func=_proxy_ip_key)
-@rate_limit(**RATE_LIMITS["proxy"])
+@rate_limits(
+    {"limit": 300, "window": 60, "key_func": _proxy_ip_key},
+    RATE_LIMITS["proxy"],
+)
 async def proxy_main(subpath):
     req_path = f"/proxy/{subpath}"
 

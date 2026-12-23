@@ -303,7 +303,7 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
                 "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
                 headers={"Range": "bytes=0-99"},
             ):
-                resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
                 body = await resp.get_data()
 
         self.assertEqual(body, b"A" * 100)
@@ -479,7 +479,7 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
                 "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
                 headers={"Range": "bytes=0-99"},
             ):
-                resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
                 body = await resp.get_data()
 
         self.assertEqual(body, b"A" * 100)
