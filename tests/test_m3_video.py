@@ -1621,3 +1621,107 @@ if (navigatedTo !== "/bangumi/play/ep104?ato=1") {
 """
         proc = run_node_script(script, str(player_js))
         self.assertEqual(proc.returncode, 0, msg=f"Node bangumi player test failed:\n{proc.stderr}\n{proc.stdout}")
+
+
+class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_empty_vinfo_without_cache_renders_video_load_failed(self):
+        from unittest.mock import patch
+
+        import miku.views.video as views_video
+        from miku.app import app
+
+        class FakeVideo:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_info(self, **kwargs):
+                return {}
+
+            async def get_related(self, **kwargs):
+                return []
+
+        client = app.test_client()
+        with (
+            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video, "cache_minutes", return_value=0),
+        ):
+            resp = await client.get("/video/BV1xx411c7mD", headers={"Accept-Language": "en"})
+
+        self.assertEqual(resp.status_code, 500)
+        body = await resp.get_data(as_text=True)
+        main_body = body.split("<main", 1)[1]
+        self.assertNotIn("Server error", main_body)
+        self.assertIn("Video load failed", main_body)
+
+    async def test_empty_vinfo_falls_back_to_valid_stale_cache(self):
+        from unittest.mock import AsyncMock, patch
+
+        import miku.views.video as views_video
+        from miku.app import app
+
+        stale_payload = {
+            "vinfo": {
+                "bvid": "BV1xx411c7mD",
+                "title": "Stale Cached Video",
+                "pic": "http://example.com/pic.jpg",
+                "desc": "Cached desc",
+                "pubdate": 1600000000,
+                "tid": 1,
+                "tname": "Music",
+                "stat": {"view": 10, "like": 1, "coin": 0, "favorite": 0, "share": 0},
+                "owner": {"mid": 1, "name": "Creator", "face": "http://example.com/face.jpg"},
+            },
+            "vtags": [],
+            "vrelated": [],
+            "vset": [{"page": 1, "part": "P1"}],
+            "owner_info": {},
+        }
+
+        class FakeVideo:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_info(self, **kwargs):
+                return {}
+
+            async def get_related(self, **kwargs):
+                return []
+
+        client = app.test_client()
+        with (
+            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(stale_payload, True))),
+        ):
+            resp = await client.get("/video/BV1xx411c7mD")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("X-Cache"), "STALE")
+        body = await resp.get_data(as_text=True)
+        self.assertIn("Stale Cached Video", body)
+
+    async def test_incomplete_vinfo_missing_bvid_and_title_maps_404_error(self):
+        from unittest.mock import patch
+
+        import miku.views.video as views_video
+        from miku.app import app
+
+        class FakeVideo:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_info(self, **kwargs):
+                return {"code": -404, "message": "啥都木有"}
+
+            async def get_related(self, **kwargs):
+                return []
+
+        client = app.test_client()
+        with (
+            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video, "cache_minutes", return_value=0),
+        ):
+            resp = await client.get("/video/BV1xx411c7mD")
+
+        self.assertEqual(resp.status_code, 404)

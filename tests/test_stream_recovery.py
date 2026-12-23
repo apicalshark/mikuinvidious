@@ -399,6 +399,170 @@ assert(hlsInstances[2].destroyed === true, "expected hls destroyed on teardown")
         )
         assert_node_script(self, script)
 
+    def test_vod_flv_lazy_loads_mpegts_and_guards_undefined_global(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+const doc = new globalThis.EventTarget();
+doc.readyState = "complete";
+doc.body = new MockEl("body");
+doc.head = new MockEl("head");
+doc.documentElement = new MockEl("html");
+doc.createElement = (tag) => createMockElement(tag);
+doc.createElementNS = (_ns, tag) => createMockElement(tag);
+doc.createDocumentFragment = () => createMockFragment();
+doc.getElementById = (id) => doc.body.querySelector("#" + id);
+doc.querySelector = (sel) => doc.body.querySelector(sel) || doc.head.querySelector(sel);
+doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+const appendedScripts = [];
+const origAppend = doc.head.appendChild.bind(doc.head);
+doc.head.appendChild = (el) => {{
+  appendedScripts.push(el);
+  return origAppend(el);
+}};
+
+const video = createMockElement("video");
+video.id = "player";
+video.src = "/proxy/video/BV1test_0_80.flv";
+video.currentTime = 42;
+video.paused = false;
+video.play = () => Promise.resolve();
+video.pause = () => {{}};
+video.load = () => {{}};
+doc.body.appendChild(video);
+
+const label = createMockElement("span");
+label.id = "current-quality";
+label.innerText = "720P";
+doc.body.appendChild(label);
+
+const mpegtsCreated = [];
+let onSelectVideoCb = null;
+
+const win = new globalThis.EventTarget();
+win.location = {{ href: "https://miku.example/video/BV1test", pathname: "/video/BV1test", search: "", protocol: "https:" }};
+win.current_vid = "BV1test";
+win.idx = 0;
+win.is_live = false;
+win.is_dash = false;
+win.is_audio = false;
+win.supported_src = [
+  {{ quality: 80, new_description: "1080P", ext: ".flv" }},
+  {{ quality: 64, new_description: "720P", ext: ".mp4" }},
+];
+win.MikuPlayerUI = {{
+  setupVodMenu(cfg) {{
+    onSelectVideoCb = cfg.onSelectVideo;
+  }},
+}};
+
+const ctx = {{
+  console,
+  Promise,
+  Map,
+  Set,
+  URL,
+  Date,
+  Math,
+  Number,
+  String,
+  Array,
+  Object,
+  JSON,
+  Error,
+  Event: globalThis.Event,
+  CustomEvent: globalThis.CustomEvent,
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+  document: doc,
+  window: win,
+  location: win.location,
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+}};
+ctx.globalThis = ctx;
+
+const exported = vm.runInNewContext(
+  fs.readFileSync({str(player_js)!r}, "utf8") +
+    "\\n;({{ VodStreamManager, setupVodQuality, _streamingScriptPromises }});",
+  ctx
+);
+
+// 1. VodStreamManager.init() must not throw when mpegts is undefined
+const standalone = new exported.VodStreamManager(video, "/proxy/video/BV1test_0_80.flv");
+standalone.init();
+assert.strictEqual(standalone.player, null);
+
+// 2. setupVodQuality() switching to .flv lazy-loads mpegts.js, binds loadedmetadata, and updates label
+exported.setupVodQuality(video, null, label);
+assert.strictEqual(typeof onSelectVideoCb, "function");
+onSelectVideoCb({{ quality: 80, new_description: "1080P", ext: ".flv" }});
+assert.strictEqual(label.innerText, "1080P");
+assert.strictEqual(appendedScripts.length, 1);
+assert.strictEqual(appendedScripts[0].src, "/static/vjs/mpegts.js");
+
+// Trigger loadedmetadata before mpegts resolves -> seek restore must still work
+video.currentTime = 0;
+video.dispatchEvent(new globalThis.Event("loadedmetadata"));
+assert.strictEqual(video.currentTime, 42);
+
+// Now finish loading mpegts.js
+ctx.mpegts = {{
+  isSupported: () => true,
+  Events: {{ ERROR: "error" }},
+  createPlayer(cfg) {{
+    const p = {{
+      cfg,
+      attachMediaElement() {{}},
+      load() {{}},
+      play: () => Promise.resolve(),
+      on() {{}},
+      destroy() {{ this.destroyed = true; }},
+    }};
+    mpegtsCreated.push(p);
+    return p;
+  }},
+}};
+appendedScripts[0].onload();
+
+(async () => {{
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.strictEqual(mpegtsCreated.length, 1);
+  assert.ok(mpegtsCreated[0].cfg.url.endsWith("/proxy/video/BV1test_0_80.flv"));
+
+  // 3. Stale switch away before mpegts load completes cancels stale init
+  delete ctx.mpegts;
+  exported._streamingScriptPromises.clear();
+  onSelectVideoCb({{ quality: 80, new_description: "1080P", ext: ".flv" }});
+  assert.strictEqual(appendedScripts.length, 2);
+  onSelectVideoCb({{ quality: 64, new_description: "720P", ext: ".mp4" }});
+  ctx.mpegts = {{
+    isSupported: () => true,
+    Events: {{ ERROR: "error" }},
+    createPlayer() {{
+      throw new Error("stale mpegts player must not initialize after quality switch");
+    }},
+  }};
+  appendedScripts[1].onload();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.strictEqual(win.vodManager, null);
+  assert.strictEqual(label.innerText, "720P");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

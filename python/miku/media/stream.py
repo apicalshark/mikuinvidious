@@ -534,19 +534,28 @@ class CdnConnection:
             return b""
 
     async def close(self):
-        if self._writer:
-            try:
-                self._writer.close()
-                async with asyncio.timeout(5.0):
-                    await self._writer.wait_closed()
-            except Exception:
+        writer = self._writer
+        try:
+            if writer:
                 try:
-                    self._writer.transport.abort()
+                    writer.close()
+                    async with asyncio.timeout(5.0):
+                        await writer.wait_closed()
+                except asyncio.CancelledError:
+                    try:
+                        writer.transport.abort()
+                    except Exception:
+                        pass
+                    raise
                 except Exception:
-                    pass
+                    try:
+                        writer.transport.abort()
+                    except Exception:
+                        pass
+        finally:
             self._writer = None
             self._reader = None
-        self._connected = False
+            self._connected = False
 
 
 discard_close_tasks: set[asyncio.Task] = set()

@@ -87,7 +87,7 @@
 
     <!-- Results Grid -->
     <div class="bangumi-grid">
-        {% for b in bangumi_list %}
+        {% for b in bangumi_list or [] %}
             <div class="compact-card flex flex-col overflow-hidden">
                 <!-- Thumbnail -->
                 <a href="/bangumi/view/{{ b['season_id'] }}"

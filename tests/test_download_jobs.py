@@ -2162,5 +2162,33 @@ class TestDownloadsAllowed(unittest.TestCase):
             self.assertFalse(shared.downloads_allowed())
 
 
+class TestAudioBareIdDownloadRedirect(unittest.IsolatedAsyncioTestCase):
+    async def test_dl_redirect_accepts_bare_numeric_audio_ids_and_rejects_invalid(self):
+        client = app.test_client()
+        with patch("miku.core.csrf.validate_csrf_token", AsyncMock(return_value=True)):
+            resp_xhr = await client.post(
+                "/download",
+                form={"id": "12345", "cvid": "0", "qual": "0", "csrf_token": "tok"},
+                headers={"X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(resp_xhr.status_code, 200)
+            self.assertEqual(await resp_xhr.get_json(), {"direct_url": "/proxy/video/12345_0_0?dl=1"})
+
+            resp_form = await client.post(
+                "/download",
+                form={"id": "12345", "cvid": "0", "qual": "0", "csrf_token": "tok"},
+            )
+            self.assertEqual(resp_form.status_code, 302)
+            self.assertEqual(resp_form.headers.get("Location"), "/proxy/video/12345_0_0?dl=1")
+
+            for bad_id in ("0", "au0", "am0", "1" * 21, "abc123"):
+                with self.subTest(bad_id=bad_id):
+                    resp_bad = await client.post(
+                        "/download",
+                        form={"id": bad_id, "cvid": "0", "qual": "0", "csrf_token": "tok"},
+                    )
+                    self.assertEqual(resp_bad.status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

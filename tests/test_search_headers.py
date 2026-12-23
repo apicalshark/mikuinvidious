@@ -58,3 +58,48 @@ class SearchTabEncodingTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(f'href="/search?q={encoded}&t=article"', body)
                     self.assertIn(f'href="/search?q={encoded}&t=user"', body)
                     self.assertNotIn(f'href="/search?q={query}&', body)
+
+
+class SearchAndHomeNullPayloadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_home_view_handles_null_item_payload(self):
+        import miku.views.home as views_home
+
+        client = app.test_client()
+        cache_set_mock = AsyncMock()
+        with (
+            patch.object(views_home.homepage, "get_videos", AsyncMock(return_value={"item": None})),
+            patch.object(views_home, "cache_minutes", return_value=5),
+            patch.object(views_home, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_home, "cache_set", cache_set_mock),
+        ):
+            resp = await client.get("/")
+
+        self.assertEqual(resp.status_code, 200)
+        cache_set_mock.assert_not_awaited()
+
+    async def test_search_view_handles_null_results_and_skips_caching(self):
+        import miku.views.home as views_home
+
+        client = app.test_client()
+        cases = (
+            ("video", {"result": None, "page": 1, "numPages": 0, "numResults": 0}),
+            ("article", {"result": None, "page": 1, "numPages": 0, "numResults": 0}),
+            ("user", {"result": None, "page": 1, "numPages": 0, "numResults": 0}),
+            ("live", {"result": None, "page": 1, "numPages": 0, "numResults": 0}),
+            ("live", {"result": {"live_room": None}, "page": 1, "numPages": 0, "numResults": 0}),
+            ("video", {"result": [], "page": True, "numPages": 0, "numResults": 0}),
+        )
+        for search_type, payload in cases:
+            with self.subTest(search_type=search_type, payload=payload):
+                cache_set_mock = AsyncMock()
+                with (
+                    patch.object(views_home.search, "search_by_type", AsyncMock(return_value=payload)),
+                    patch.object(views_home, "cache_minutes", return_value=5),
+                    patch.object(views_home, "cache_get", AsyncMock(return_value=None)),
+                    patch.object(views_home, "cache_get_stale", AsyncMock(return_value=(None, False))),
+                    patch.object(views_home, "cache_set", cache_set_mock),
+                ):
+                    resp = await client.get("/search", query_string={"q": "miku", "t": search_type})
+
+                self.assertEqual(resp.status_code, 200)
+                cache_set_mock.assert_not_awaited()

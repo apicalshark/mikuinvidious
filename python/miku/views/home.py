@@ -60,8 +60,16 @@ def _search_cache_key(
     return f"search:data:{digest}"
 
 
-def _is_healthy_search_payload(payload) -> bool:
-    return isinstance(payload, dict) and "result" in payload and "page" in payload and "v_voucher" not in payload
+def _is_healthy_search_payload(payload, search_type=None) -> bool:
+    if not isinstance(payload, dict) or "v_voucher" in payload:
+        return False
+    page = payload.get("page")
+    if not isinstance(page, int) or isinstance(page, bool):
+        return False
+    result = payload.get("result")
+    if search_type == search.SearchObjectType.LIVE:
+        return isinstance(result, dict) and isinstance(result.get("live_room"), list)
+    return isinstance(result, list)
 
 
 def _is_valid_home_cached_payload(payload) -> bool:
@@ -142,7 +150,7 @@ async def home_view():
     )
     processed_videos = []
     raw_list = []
-    if isinstance(api_res, dict) and "item" in api_res:
+    if isinstance(api_res, dict) and isinstance(api_res.get("item"), list):
         raw_list = api_res["item"]
     elif isinstance(api_res, list):
         raw_list = api_res
@@ -279,28 +287,27 @@ async def search_view():
         cache_key,
         cache_ttl,
         lambda: search.search_by_type(q, **search_kwargs),
-        is_valid_cached=_is_healthy_search_payload,
+        is_valid_cached=lambda payload: _is_healthy_search_payload(payload, search_type),
         fallback_on_unhealthy=True,
         on_error=_on_search_error,
         cache_get_fn=cache_get,
         cache_get_stale_fn=cache_get_stale,
         cache_set_fn=cache_set,
     )
-    # Bilibili's search endpoint is subject to risk control (HTTP 412 / v_voucher)
-    # that can return `{'v_voucher': ...}` instead of a proper result dict. The
-    # templates assume `page`/`numPages`/`numResults`/`result` exist, so normalise
-    # any unexpected/empty payload to a safe shape to avoid a 500 error page.
-    if not _is_healthy_search_payload(sinfo):
+    if not _is_healthy_search_payload(sinfo, search_type):
         _try_page = sinfo.get("page") if isinstance(sinfo, dict) else None
         sinfo = {
             "result": {"live_room": []} if search_type == search.SearchObjectType.LIVE else [],
-            "page": _try_page if isinstance(_try_page, int) else 0,
+            "page": _try_page if isinstance(_try_page, int) and not isinstance(_try_page, bool) else 0,
             "numPages": 0,
             "numResults": 0,
         }
     results = []
     if search_type == search.SearchObjectType.VIDEO:
-        for item in sinfo.get("result", []):
+        raw_result = sinfo.get("result")
+        for item in raw_result if isinstance(raw_result, list) else []:
+            if not isinstance(item, dict):
+                continue
             item_type = str(item.get("type") or "")
             if item_type in ("ketang", "pugv") or item_type.startswith("video_ad") or not item.get("bvid"):
                 continue
@@ -308,12 +315,19 @@ async def search_view():
             if card:
                 results.append(card)
     elif search_type == search.SearchObjectType.LIVE:
-        for item in sinfo.get("result", {}).get("live_room", []):
+        raw_result = sinfo.get("result")
+        live_rooms = raw_result.get("live_room") if isinstance(raw_result, dict) else None
+        for item in live_rooms if isinstance(live_rooms, list) else []:
+            if not isinstance(item, dict):
+                continue
             card = transformers.transform_live_card(item)
             if card:
                 results.append(card)
     elif search_type == search.SearchObjectType.ARTICLE:
-        for item in sinfo.get("result", []):
+        raw_result = sinfo.get("result")
+        for item in raw_result if isinstance(raw_result, list) else []:
+            if not isinstance(item, dict):
+                continue
             card = transformers.transform_article_card(item)
             if card:
                 results.append(card)
@@ -330,12 +344,16 @@ async def search_view():
                     if isinstance(mapped, str) and mapped.isdigit():
                         card["opus_id"] = mapped
     elif search_type == search.SearchObjectType.USER:
-        for item in sinfo.get("result", []):
+        raw_result = sinfo.get("result")
+        for item in raw_result if isinstance(raw_result, list) else []:
+            if not isinstance(item, dict):
+                continue
             card = transformers.transform_user_card(item)
             if card:
                 results.append(card)
     else:
-        results = sinfo.get("result", [])
+        raw_result = sinfo.get("result")
+        results = raw_result if isinstance(raw_result, list) else []
     html = await render_template_with_theme(tmpl, q=q, sinfo=sinfo, rs=results, sort=active_sort)
     return html_cache_response(html, cache_ttl, cache_hit)
 

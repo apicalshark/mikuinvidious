@@ -335,6 +335,81 @@ class TestArticleExtra(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("http://i0.hdslb.com", captured_inputs[0])
         self.assertIn("/proxy/pic/", captured_inputs[0])
 
+    def test_opus_handles_null_stat_and_content_lists(self):
+        detail = {
+            "modules": [
+                {
+                    "module_type": "MODULE_TYPE_STAT",
+                    "module_stat": {
+                        "like": None,
+                        "coin": {"count": 7},
+                        "favorite": None,
+                        "forward": "bad",
+                        "view": None,
+                    },
+                },
+                {
+                    "module_type": "MODULE_TYPE_CONTENT",
+                    "module_content": {
+                        "paragraphs": None,
+                    },
+                },
+                {
+                    "module_type": "MODULE_TYPE_CONTENT",
+                    "module_content": {
+                        "paragraphs": [
+                            None,
+                            {"para_type": 1, "text": {"nodes": None}},
+                            {"para_type": 1, "text": {"nodes": [None, {"word": {"words": "Safe text"}}]}},
+                            {"para_type": 2, "pic": {"pics": None}},
+                            {"para_type": 2, "pic": {"pics": [None]}},
+                        ]
+                    },
+                },
+            ]
+        }
+        info = extra.opus_detail_to_arinfo(detail)
+        self.assertEqual(info["stats"]["like"], 0)
+        self.assertEqual(info["stats"]["coin"], 7)
+        self.assertEqual(info["stats"]["favorite"], 0)
+        self.assertEqual(info["stats"]["share"], 0)
+        self.assertEqual(info["stats"]["view"], 0)
+
+        rendered = extra.opus_modules_to_html(detail["modules"])
+        self.assertIn("Safe text", rendered)
+
+    def test_initial_state_handles_embedded_closing_brace_semicolon_and_malformed_json(self):
+        state = {
+            "detail": {
+                "basic": {"title": "JS Code Article"},
+                "modules": [
+                    {
+                        "module_type": "MODULE_TYPE_CONTENT",
+                        "module_content": {
+                            "paragraphs": [
+                                {
+                                    "para_type": 7,
+                                    "code": {
+                                        "lang": "js",
+                                        "content": "const x = {}; const y = {a: 1};",
+                                    },
+                                }
+                            ]
+                        },
+                    }
+                ],
+            }
+        }
+        raw_html = f"<script>window.__INITIAL_STATE__ = {json.dumps(state)};(function(){{}})();</script>"
+        info = extra.get_article_info(raw_html, "cv123")
+        rendered = extra.article_to_html(raw_html)
+        self.assertEqual(info["title"], "JS Code Article")
+        self.assertIn("const x = {}; const y = {a: 1};", rendered)
+
+        malformed = "<script>window.__INITIAL_STATE__ = {broken json;</script>"
+        self.assertEqual(extra.get_article_info(malformed, "cv123")["title"], "")
+        self.assertEqual(extra.article_to_html(malformed), "<p>Failed to parse article content.</p>")
+
 
 if __name__ == "__main__":
     unittest.main()

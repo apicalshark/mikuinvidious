@@ -321,6 +321,97 @@ assertEq(el.classList.contains("hidden"), true, "hidden after timeout");
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
 
+    def test_storage_probes_writability_handles_quota_errors_and_scopes_cookies_to_root(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const code = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+
+function assertEq(actual, expected, label) {{
+  if (actual !== expected) {{
+    throw new Error(label + ": expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
+  }}
+}}
+
+function loadHelpers(localStorageMock, cookieJar) {{
+  const writtenCookies = [];
+  const doc = {{
+    get cookie() {{
+      return Object.entries(cookieJar).map(([k, v]) => k + "=" + v).join("; ");
+    }},
+    set cookie(str) {{
+      writtenCookies.push(str);
+      const parts = str.split(";").map((s) => s.trim());
+      const [name, ...rest] = parts[0].split("=");
+      const val = rest.join("=");
+      if (parts.some((p) => p.toLowerCase() === "max-age=0")) {{
+        delete cookieJar[name];
+      }} else {{
+        cookieJar[name] = val;
+      }}
+    }},
+  }};
+  const ctx = {{
+    window: {{}},
+    document: doc,
+    location: {{ protocol: "https:" }},
+    localStorage: localStorageMock,
+    console: {{ info: () => {{}}, warn: () => {{}}, error: () => {{}} }},
+    setTimeout,
+    clearTimeout,
+  }};
+  ctx.globalThis = ctx;
+  vm.runInNewContext(code, ctx);
+  return {{ H: ctx.window.helpers, writtenCookies }};
+}}
+
+// 1. Probe failure falls back to root-scoped cookieStorage without throwing
+const jar1 = {{}};
+const throwingStorage = {{
+  setItem() {{ throw new Error("QuotaExceededError"); }},
+  getItem() {{ throw new Error("SecurityError"); }},
+  removeItem() {{ throw new Error("SecurityError"); }},
+}};
+const {{ H: H1, writtenCookies: cookies1 }} = loadHelpers(throwingStorage, jar1);
+H1.storage.set("pref", {{ quality: 1080 }});
+assertEq(cookies1.length, 1, "cookie set recorded");
+assertEq(cookies1[0].includes("path=/"), true, "cookie set scoped to path=/");
+assertEq(cookies1[0].includes("SameSite=Lax"), true, "cookie set has SameSite=Lax");
+assertEq(cookies1[0].includes("Secure"), true, "cookie set has Secure on https");
+assertEq(H1.storage.get("pref").quality, 1080, "cookie get returns parsed object");
+H1.storage.remove("pref");
+assertEq(cookies1[1].includes("Max-Age=0"), true, "cookie remove uses Max-Age=0");
+assertEq(cookies1[1].includes("path=/"), true, "cookie remove scoped to path=/");
+assertEq(H1.storage.get("pref"), undefined, "cookie removed");
+
+// 2. Runtime QuotaExceededError during set falls back to cookieStorage and get reads it back
+const jar2 = {{}};
+const store2 = new Map();
+let failNextSet = false;
+const quotaStorage = {{
+  getItem(k) {{ return store2.has(k) ? store2.get(k) : null; }},
+  setItem(k, v) {{
+    if (failNextSet) throw new Error("QuotaExceededError");
+    store2.set(k, String(v));
+  }},
+  removeItem(k) {{ store2.delete(k); }},
+}};
+const {{ H: H2, writtenCookies: cookies2 }} = loadHelpers(quotaStorage, jar2);
+failNextSet = true;
+H2.storage.set("theme", "dark");
+assertEq(cookies2.length, 1, "quota fallback wrote cookie");
+assertEq(cookies2[0].includes("path=/"), true, "quota fallback cookie scoped to path=/");
+assertEq(H2.storage.get("theme"), "dark", "get reads cookie fallback when localStorage lacks key");
+H2.storage.remove("theme");
+assertEq(H2.storage.get("theme"), undefined, "remove clears both localStorage and cookie");
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
     def test_watch_url_paginator_and_blob_download_helpers(self):
         node_bin = _find_node()
         if not node_bin:

@@ -434,6 +434,17 @@ def _build_streaming_proxy_response(
     return proxy_resp
 
 
+_REDIS_GET_ERROR = object()
+
+
+async def _safe_redis_get(key: str, *, default=None):
+    try:
+        return await appredis.get(key)
+    except Exception as e:
+        print(f"[Proxy] Redis get failed for {key}: {e}")
+        return default
+
+
 async def _cdn_handshake(target_url: str, headers: dict, proxy_url: str | None, label: str):
     """Connect + send request + read headers; (conn, headers) or (None, None)."""
     c = CdnConnection(target_url, headers=headers, proxy_url=proxy_url, read_timeout=PROXY_READ_TIMEOUT)
@@ -442,6 +453,9 @@ async def _cdn_handshake(target_url: str, headers: dict, proxy_url: str | None, 
         await c.send_request()
         rh = await c.read_response_headers()
         return c, rh
+    except asyncio.CancelledError:
+        await c.close()
+        raise
     except Exception as e:
         print(f"[Proxy] {label} handshake failed: {e}")
         await c.close()
@@ -501,6 +515,9 @@ async def _progressive_handshake_with_pool(
             if not _is_progressive_pool_retryable_status(rh.status_code):
                 return pooled, rh
             await quiet_close_conn(pooled)
+        except asyncio.CancelledError:
+            await quiet_close_conn(pooled)
+            raise
         except Exception:
             await quiet_close_conn(pooled)
     if establish:
@@ -547,7 +564,7 @@ def _synthesize_progressive_mirrors(url: str) -> list[str]:
 
 async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, *, primary_url: str | None = None):
     """Try the cached backup CDN URL, then synthesized .bilivideo mirrors; (conn, headers, url) or (None, None, None)."""
-    bak_url = await appredis.get(f"mikuinv_{vid}_{vidx}_{vqn}_bak")
+    bak_url = await _safe_redis_get(f"mikuinv_{vid}_{vidx}_{vqn}_bak")
     if bak_url:
         if isinstance(bak_url, bytes):
             bak_url = bak_url.decode()
@@ -1599,7 +1616,7 @@ async def _live_hls_target_key(req) -> str:
 async def _load_live_backup_urls(bak_key: str | None, primary_url: str) -> list[str]:
     parsed_bak: list[str] = []
     if bak_key:
-        raw_bak = await appredis.get(bak_key)
+        raw_bak = await _safe_redis_get(bak_key)
         if raw_bak:
             if isinstance(raw_bak, bytes):
                 raw_bak = raw_bak.decode("utf-8", errors="ignore")
@@ -1640,6 +1657,9 @@ async def _hls_handshake_with_pool(
                 if not _is_hls_retryable_status(rh.status_code):
                     return pooled, rh
                 await quiet_close_conn(pooled)
+            except asyncio.CancelledError:
+                await quiet_close_conn(pooled)
+                raise
             except Exception:
                 await quiet_close_conn(pooled)
     if establish:
@@ -1743,6 +1763,7 @@ async def proxy_live_hls():
     if slot is None:
         return _too_many_streams()
     handed_off = False
+    conn = None
     try:
         headers = get_common_headers(appconf["bili"]).copy()
         ticket = await TicketManager.get_ticket()
@@ -1797,12 +1818,12 @@ async def proxy_live_hls():
             handed_off = True
             return proxy_resp
         except Exception:
-            if conn is not None:
-                await conn.close()
             return Response("Upstream error", status=502)
     finally:
         if not handed_off:
             slot.release()
+        if conn is not None:
+            await conn.close()
 
 
 @proxy_bp.route("/proxy/<path:subpath>")
@@ -1998,6 +2019,7 @@ async def proxy_main(subpath):
         if slot is None:
             return _too_many_streams()
         handed_off = False
+        conn = None
         try:
             proxy_url = Network.get_media_proxy()
 
@@ -2068,6 +2090,9 @@ async def proxy_main(subpath):
                                     print(f"[Proxy] {label} succeeded ({rh.status_code})")
                                     return pooled, rh, target_url
                                 await quiet_close_conn(pooled)
+                            except asyncio.CancelledError:
+                                await quiet_close_conn(pooled)
+                                raise
                             except Exception:
                                 await quiet_close_conn(pooled)
                         with pinned_dns_context(fb_host, fb_ips):
@@ -2082,6 +2107,9 @@ async def proxy_main(subpath):
                                 print(f"[Proxy] {label} succeeded ({rh.status_code})")
                                 return c, rh, target_url
                             await c.close()
+                        except asyncio.CancelledError:
+                            await c.close()
+                            raise
                         except Exception as e:
                             print(f"[Proxy] {label} failed: {e}")
                             await c.close()
@@ -2203,12 +2231,12 @@ async def proxy_main(subpath):
                 return proxy_resp
             except Exception as e:
                 print(f"[Proxy] Error proxying {used_url}: {e}")
-                if conn is not None:
-                    await conn.close()
                 return Response("Upstream error", status=502)
         finally:
             if not handed_off:
                 slot.release()
+            if conn is not None:
+                await conn.close()
 
     else:
         return Response("I'm a teapot", status=418)
@@ -2237,10 +2265,12 @@ async def proxy_live_disconnect():
         return Response("Missing room_id or cid", status=400)
 
     scoped_key = f"miku_live_flv_{room_id}_{vqn}" if vqn != "default" else f"miku_live_flv_{room_id}"
-    url = await appredis.get(scoped_key)
-    if not url:
+    url = await _safe_redis_get(scoped_key, default=_REDIS_GET_ERROR)
+    if url is _REDIS_GET_ERROR:
+        url = None
+    elif not url:
         redis_key = f"miku_live_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{room_id}"
-        url = await appredis.get(redis_key)
+        url = await _safe_redis_get(redis_key)
 
     if url:
         if isinstance(url, bytes):

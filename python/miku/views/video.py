@@ -686,11 +686,13 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
     vid = av2bv(vid[2:]) if vid.startswith("av") else vid
     v = video.Video(bvid=vid, credential=appcred)
 
+    def _is_valid_vinfo(vinfo) -> bool:
+        return isinstance(vinfo, dict) and bool(vinfo.get("bvid") or vinfo.get("title"))
+
     def _is_valid_video_cache(data) -> bool:
         return (
             isinstance(data, dict)
-            and isinstance(data.get("vinfo"), dict)
-            and bool(data["vinfo"].get("bvid") or data["vinfo"].get("title"))
+            and _is_valid_vinfo(data.get("vinfo"))
             and isinstance(data.get("vtags"), list)
             and isinstance(data.get("vrelated"), list)
             and isinstance(data.get("vset"), list)
@@ -767,7 +769,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         except BaseException as exc:
             info_error = exc
 
-        if info_error is not None or not isinstance(loaded_vinfo, dict):
+        if info_error is not None or not _is_valid_vinfo(loaded_vinfo):
             await cancel_task(related_task)
             err_msg = (
                 (str(info_error) or type(info_error).__name__)
@@ -850,14 +852,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                 ]
         effective_idx = idx if 0 <= idx < len(loaded_vset) else 0
 
-        if (
-            cache_ttl > 0
-            and isinstance(loaded_vinfo, dict)
-            and (loaded_vinfo.get("bvid") or loaded_vinfo.get("title"))
-            and tags_ok
-            and related_ok
-            and pages_ok
-        ):
+        if cache_ttl > 0 and _is_valid_vinfo(loaded_vinfo) and tags_ok and related_ok and pages_ok:
             video_cache_payload = {
                 "vinfo": loaded_vinfo,
                 "vtags": loaded_vtags,

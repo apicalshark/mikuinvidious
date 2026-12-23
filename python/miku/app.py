@@ -291,7 +291,8 @@ async def dl_redirect():
     if not cvid or not (cvid.isascii() and cvid.isdigit()):
         return Response("Invalid page index", status=400)
 
-    if bvid and re.match(r"^(au|am)\d{1,20}$", bvid):
+    audio_id_match = re.fullmatch(r"(?:au|am)?([0-9]{1,20})", bvid) if bvid else None
+    if audio_id_match and int(audio_id_match.group(1)) > 0:
         direct_url = f"/proxy/video/{bvid}_{cvid}_0?dl=1"
         return jsonify({"direct_url": direct_url}) if is_xhr else redirect(direct_url, code=302)
 

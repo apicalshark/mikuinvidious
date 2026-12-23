@@ -209,6 +209,54 @@ class AudioAndPlayerValidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp2.headers.get("X-Cache"), "HIT")
         self.assertEqual(tag_indices, [0])
 
+    async def test_audio_and_audio_list_handle_null_statistic(self):
+        class FakeAudio:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_info(self):
+                return {
+                    "title": "Null Stat Song",
+                    "cover": "http://i0.hdslb.com/bfs/music/cover.jpg",
+                    "intro": "desc",
+                    "author": "Artist",
+                    "mid": 123,
+                    "passtime": 1700000000,
+                    "statistic": None,
+                }
+
+            async def get_download_url(self):
+                return {"cdns": ["https://upos-sz-mirrorcos.bilivideo.com/audio.m4a"]}
+
+        class FakeAudioList:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_song_list(self):
+                return {"data": [{"id": 12345, "title": "Song 1", "duration": 180, "cover": ""}]}
+
+            async def get_info(self):
+                return {"title": "My Playlist"}
+
+        client = miku.app.app.test_client()
+        with (
+            patch.object(views_audio.audio, "Audio", FakeAudio),
+            patch.object(views_audio.audio, "AudioList", FakeAudioList),
+            patch.object(views_audio, "cache_minutes", return_value=0),
+            patch.object(
+                views_audio, "_fetch_audio_comments_safe", AsyncMock(return_value={"page": {"count": 0}, "replies": []})
+            ),
+            patch.object(views_audio.appredis, "exists", AsyncMock(return_value=True)),
+            patch.object(views_audio.appredis, "mget", AsyncMock(return_value=(b"https://cdn/a.m4a", b"12345"))),
+        ):
+            r_audio = await client.get("/audio/au12345")
+            r_list = await client.get("/audio_list/am12345")
+
+        self.assertEqual(r_audio.status_code, 200)
+        self.assertIn("Null Stat Song", await r_audio.get_data(as_text=True))
+        self.assertEqual(r_list.status_code, 200)
+        self.assertIn("Null Stat Song", await r_list.get_data(as_text=True))
+
 
 if __name__ == "__main__":
     unittest.main()

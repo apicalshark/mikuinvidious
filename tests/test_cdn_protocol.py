@@ -292,6 +292,37 @@ class TestDiscardedConnCleanup(unittest.IsolatedAsyncioTestCase):
         slot.release.assert_called_once()
         conn.close.assert_not_awaited()
 
+    async def test_cdn_connection_close_aborts_transport_and_resets_state_on_cancel(self):
+        from miku.media.stream import CdnConnection
+
+        started = asyncio.Event()
+        gate = asyncio.Event()
+        transport = MagicMock()
+        writer = MagicMock()
+        writer.transport = transport
+
+        async def blocked_wait_closed():
+            started.set()
+            await gate.wait()
+
+        writer.wait_closed = blocked_wait_closed
+        conn = CdnConnection("https://upos-sz-mirrorcos.bilivideo.com/test.mp4")
+        conn._writer = writer
+        conn._reader = MagicMock()
+        conn._connected = True
+
+        task = asyncio.create_task(conn.close())
+        await asyncio.wait_for(started.wait(), timeout=1.0)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+        writer.close.assert_called_once()
+        transport.abort.assert_called_once()
+        self.assertIsNone(conn._writer)
+        self.assertIsNone(conn._reader)
+        self.assertFalse(conn._connected)
+
 
 if __name__ == "__main__":
     unittest.main()

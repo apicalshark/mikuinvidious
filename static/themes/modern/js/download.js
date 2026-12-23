@@ -1175,16 +1175,11 @@
     }, 1000);
   }
 
-  async function cancelActive(silent) {
-    if (!active || active.terminal) return;
-    var current = active;
-    var jobId = current.jobId;
-    var csrf = current.csrf;
-    stopPolling();
-    current.terminal = true;
+  async function sendCancelRequest(jobId, csrf) {
+    if (!jobId) return;
     try {
       var body = new FormData();
-      body.append("csrf_token", csrf);
+      body.append("csrf_token", csrf || "");
       await fetch("/download/cancel/" + encodeURIComponent(jobId), {
         method: "POST",
         body: body,
@@ -1192,6 +1187,26 @@
       });
     } catch (err) {
       void err;
+    }
+  }
+
+  async function cancelActive(silent) {
+    if (!active || active.terminal) return;
+    var current = active;
+    var jobId = current.jobId;
+    var csrf = current.csrf;
+    stopPolling();
+    current.cancelled = true;
+    current.terminal = true;
+    if (current.abortController && typeof current.abortController.abort === "function") {
+      try {
+        current.abortController.abort();
+      } catch (err) {
+        void err;
+      }
+    }
+    if (jobId) {
+      await sendCancelRequest(jobId, csrf);
     }
     if (active !== current || active.jobId !== jobId) return;
     if (!silent) render({ state: "cancelled" });
@@ -1209,7 +1224,7 @@
   }
 
   function onPageHide() {
-    if (active && !active.terminal) {
+    if (active && !active.terminal && active.jobId) {
       var body = new FormData();
       body.append("csrf_token", active.csrf);
       try {
@@ -1328,9 +1343,23 @@
     setBar(null);
     setStepIndex(0);
 
+    var current = {
+      jobId: null,
+      csrf: csrf,
+      mode: choice.mode,
+      selectedLabel: selectedBadge,
+      timer: null,
+      failures: 0,
+      terminal: false,
+      cancelled: false,
+      abortController: typeof AbortController === "function" ? new AbortController() : null,
+      fileUrl: null,
+    };
+    active = current;
+
     var jobId;
     try {
-      var resp = await fetch(activeForm.action, {
+      var fetchOptions = {
         method: "POST",
         body: data,
         credentials: "same-origin",
@@ -1338,13 +1367,24 @@
           "X-Requested-With": "XMLHttpRequest",
           Accept: "application/json",
         },
-      });
+      };
+      if (current.abortController) {
+        fetchOptions.signal = current.abortController.signal;
+      }
+      var resp = await fetch(activeForm.action, fetchOptions);
       var payload = await resp.json().catch(function () {
         return {};
       });
+      if (active !== current || current.cancelled || current.terminal) {
+        if (payload && payload.job_id) {
+          sendCancelRequest(payload.job_id, csrf);
+        }
+        return;
+      }
       if (payload.direct_url) {
         triggerDirectDownload(payload.direct_url);
-        active = { terminal: true, fileUrl: payload.direct_url };
+        current.terminal = true;
+        current.fileUrl = payload.direct_url;
         render({ state: "ready" });
         return;
       }
@@ -1353,21 +1393,22 @@
       }
       jobId = payload.job_id;
     } catch (err) {
+      if (
+        active !== current ||
+        current.cancelled ||
+        current.terminal ||
+        (err && err.name === "AbortError")
+      ) {
+        return;
+      }
       render({ state: "error", error: String((err && err.message) || err) });
-      active = { terminal: true };
+      current.terminal = true;
       return;
     }
 
-    active = {
-      jobId: jobId,
-      csrf: csrf,
-      mode: choice.mode,
-      selectedLabel: selectedBadge,
-      timer: null,
-      failures: 0,
-      terminal: false,
-      fileUrl: "/download/file/" + encodeURIComponent(jobId),
-    };
+    current.jobId = jobId;
+    current.fileUrl = "/download/file/" + encodeURIComponent(jobId);
+    current.abortController = null;
     pollStatus();
   }
 
