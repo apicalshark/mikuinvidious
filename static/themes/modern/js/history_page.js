@@ -144,6 +144,9 @@
     if (!H) return;
 
     const grid = document.getElementById("history-grid");
+    const paginationContainer = document.getElementById("history-pagination");
+    const scrollSentinel = document.getElementById("history-scroll-sentinel");
+    const loadMoreBtn = document.getElementById("history-load-more-btn");
     const emptyState = document.getElementById("history-empty-state");
     const emptyTitle = document.getElementById("history-empty-title");
     const emptyDesc = document.getElementById("history-empty-desc");
@@ -165,10 +168,107 @@
 
     if (!grid || !emptyState) return;
 
+    const PAGE_SIZE = 40;
+    const FILTER_DEBOUNCE_MS = 135;
+
     let allEntries = [];
+    let sortedEntries = [];
+    let sortedCacheValid = false;
+    let cachedSortMode = null;
+    const searchTextCache = new WeakMap();
+    let currentFiltered = [];
+    let renderedCount = 0;
+    let loadMoreObserver = null;
+    let filterDebounceTimer = null;
+    let lastRenderedQuery = "";
     let sortMode = "recent";
     let showUnfinishedOnly = false;
     let statusTimer = null;
+
+    function buildSearchText(entry) {
+      return `${entry.title || ""} ${entry.author || ""} ${entry.partTitle || ""}`.toLowerCase();
+    }
+
+    function setAllEntries(entries) {
+      allEntries = Array.isArray(entries) ? entries : [];
+      for (const entry of allEntries) {
+        if (entry && typeof entry === "object") {
+          searchTextCache.set(entry, buildSearchText(entry));
+        }
+      }
+      sortedEntries = [];
+      sortedCacheValid = false;
+      cachedSortMode = null;
+    }
+
+    function getSortedEntries() {
+      if (!sortedCacheValid || cachedSortMode !== sortMode) {
+        sortedEntries = sortEntries(allEntries);
+        cachedSortMode = sortMode;
+        sortedCacheValid = true;
+      }
+      return sortedEntries;
+    }
+
+    function cancelFilterDebounce() {
+      if (filterDebounceTimer !== null) {
+        clearTimeout(filterDebounceTimer);
+        filterDebounceTimer = null;
+      }
+    }
+
+    function disconnectObserver() {
+      if (loadMoreObserver) {
+        loadMoreObserver.disconnect();
+        loadMoreObserver = null;
+      }
+    }
+
+    function updatePaginationControls() {
+      const hasMore = renderedCount < currentFiltered.length;
+      if (paginationContainer) {
+        paginationContainer.classList.toggle("hidden", !hasMore);
+        paginationContainer.classList.toggle("flex", hasMore);
+      }
+      if (loadMoreBtn) {
+        loadMoreBtn.hidden = !hasMore;
+      }
+      if (!hasMore) {
+        disconnectObserver();
+      }
+    }
+
+    function appendNextPage() {
+      if (renderedCount >= currentFiltered.length) {
+        updatePaginationControls();
+        return 0;
+      }
+      const nextEnd = Math.min(renderedCount + PAGE_SIZE, currentFiltered.length);
+      const frag = document.createDocumentFragment();
+      for (let i = renderedCount; i < nextEnd; i += 1) {
+        frag.appendChild(buildCard(currentFiltered[i]));
+      }
+      grid.appendChild(frag);
+      const appended = nextEnd - renderedCount;
+      renderedCount = nextEnd;
+      updatePaginationControls();
+      return appended;
+    }
+
+    function setupObserver() {
+      disconnectObserver();
+      if (renderedCount >= currentFiltered.length) return;
+      if (!scrollSentinel || typeof IntersectionObserver !== "function") return;
+      loadMoreObserver = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            appendNextPage();
+          }
+        },
+        { rootMargin: "200px 0px" }
+      );
+      loadMoreObserver.observe(scrollSentinel);
+    }
 
     function showStatus(message, isError) {
       if (!statusBanner || !statusText) return;
@@ -352,6 +452,7 @@
     }
 
     function render() {
+      cancelFilterDebounce();
       if (historyTabCount) {
         if (allEntries.length > 0) {
           historyTabCount.textContent = String(allEntries.length);
@@ -362,17 +463,22 @@
         }
       }
       const query = (filterInput?.value || "").trim().toLowerCase();
-      const filtered = sortEntries(allEntries).filter((entry) => {
+      lastRenderedQuery = query;
+      const ordered = getSortedEntries();
+      const filtered = ordered.filter((entry) => {
         if (showUnfinishedOnly && entry.completed) return false;
         if (!query) return true;
-        const hay =
-          `${entry.title || ""} ${entry.author || ""} ${entry.partTitle || ""}`.toLowerCase();
+        const hay = searchTextCache.get(entry) ?? buildSearchText(entry);
         return hay.includes(query);
       });
 
+      currentFiltered = filtered;
+      renderedCount = 0;
+      disconnectObserver();
       grid.innerHTML = "";
-      if (filtered.length === 0) {
+      if (currentFiltered.length === 0) {
         grid.classList.add("hidden");
+        updatePaginationControls();
         emptyState.classList.remove("hidden");
         emptyState.classList.add("flex");
         if (allEntries.length > 0) {
@@ -397,16 +503,15 @@
       emptyState.classList.add("hidden");
       emptyState.classList.remove("flex");
 
-      const frag = document.createDocumentFragment();
-      filtered.forEach((entry) => frag.appendChild(buildCard(entry)));
-      grid.appendChild(frag);
+      appendNextPage();
+      setupObserver();
     }
 
     async function loadEntries() {
       updateRetentionNotice();
       const db = await H.openDb();
       if (!db) {
-        allEntries = [];
+        setAllEntries([]);
         render();
         showStatus(
           t("Browser IndexedDB storage is unavailable (for example, in private browsing mode)."),
@@ -415,12 +520,47 @@
         return;
       }
       await H.purgeExpired();
-      allEntries = await H.listEntries();
+      setAllEntries(await H.listEntries());
       render();
     }
 
     if (filterInput) {
-      filterInput.addEventListener("input", render);
+      const flushFilterSearch = () => {
+        const hadPending = filterDebounceTimer !== null;
+        cancelFilterDebounce();
+        const query = (filterInput.value || "").trim().toLowerCase();
+        if (hadPending || query !== lastRenderedQuery) {
+          render();
+        }
+      };
+
+      filterInput.addEventListener("input", () => {
+        cancelFilterDebounce();
+        const query = (filterInput.value || "").trim().toLowerCase();
+        if (query === "") {
+          if (lastRenderedQuery !== "") {
+            render();
+          }
+          return;
+        }
+        filterDebounceTimer = setTimeout(() => {
+          filterDebounceTimer = null;
+          render();
+        }, FILTER_DEBOUNCE_MS);
+      });
+
+      filterInput.addEventListener("search", flushFilterSearch);
+      filterInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          flushFilterSearch();
+        }
+      });
+    }
+
+    if (loadMoreBtn) {
+      loadMoreBtn.addEventListener("click", () => {
+        appendNextPage();
+      });
     }
 
     if (unfinishedToggle) {
@@ -463,6 +603,11 @@
       const key = removeBtn.dataset.removeKey;
       await H.removeEntry(key);
       allEntries = allEntries.filter((item) => item.key !== key);
+      if (sortedCacheValid && cachedSortMode === sortMode) {
+        sortedEntries = sortedEntries.filter((item) => item.key !== key);
+      } else {
+        sortedCacheValid = false;
+      }
       render();
     });
 
@@ -473,7 +618,7 @@
           clearDialog.showModal();
         } else if (window.confirm(t("Clear all locally saved watch history?"))) {
           H.clearAll().then(() => {
-            allEntries = [];
+            setAllEntries([]);
             render();
             showStatus(t("Watch history cleared."), false);
           });
@@ -483,7 +628,7 @@
       clearCancel?.addEventListener("click", () => clearDialog.close());
       clearConfirm?.addEventListener("click", async () => {
         await H.clearAll();
-        allEntries = [];
+        setAllEntries([]);
         clearDialog.close();
         render();
         showStatus(t("Watch history cleared."), false);
