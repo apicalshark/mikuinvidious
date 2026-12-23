@@ -10,6 +10,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
 ROOT = Path(__file__).resolve().parent.parent
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 SHARE_JS = ROOT / "static" / "themes" / "modern" / "js" / "share.js"
 
@@ -288,6 +289,14 @@ class MockEl extends EventTarget {{
   focus() {{ doc.activeElement = this; }}
   select() {{ this.selected = true; }}
   contains(node) {{ return node === this || this._all().includes(node); }}
+  closest(sel) {{
+    let cur = this;
+    while (cur) {{
+      if (sel === ".hidden" && cur.classList.contains("hidden")) return cur;
+      cur = cur.parentNode;
+    }}
+    return null;
+  }}
   _all() {{
     const out = [];
     const walk = (n) => {{
@@ -320,6 +329,7 @@ body.append(shareBtn, videoEl);
 
 const doc = new EventTarget();
 doc.body = body;
+doc.cookie = "";
 doc.activeElement = shareBtn;
 doc.createElement = (tag) => new MockEl(tag);
 doc.getElementById = (id) => {{
@@ -368,11 +378,15 @@ const ctx = {{
       origin: "https://miku.example",
       pathname: "/video/BV1xx411c7mD:1",
       search: "?listen=1&spm_id_from=track",
+      protocol: "https:",
     }},
   }},
 }};
+ctx.location = ctx.window.location;
 ctx.globalThis = ctx;
 
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+vm.runInNewContext(helpersSrc, ctx);
 const src = fs.readFileSync({str(SHARE_JS)!r}, "utf8");
 vm.runInNewContext(src, ctx);
 
@@ -495,6 +509,29 @@ assertEq(
   assertEq(fallbackOk, true, "fallback copy returns true");
   assertEq(execCommandCalls, 1, "execCommand copy invoked in non-secure context");
 
+  // Tab and Shift+Tab focus trapping via shared modal helper
+  const hiddenBtn = new MockEl("button");
+  hiddenBtn.className = "hidden";
+  modal.elements.dialog.appendChild(hiddenBtn);
+  const focusables = ctx.window.helpers.getFocusableElements(modal.elements.dialog);
+  assertEq(focusables.includes(hiddenBtn), false, "hidden control excluded from Tab cycle");
+  focusables[focusables.length - 1].focus();
+  let stopped = false;
+  const tabFwd = new Event("keydown", {{ cancelable: true }});
+  tabFwd.key = "Tab";
+  tabFwd.shiftKey = false;
+  tabFwd.stopPropagation = () => {{ stopped = true; }};
+  modal.elements.dialog.dispatchEvent(tabFwd);
+  assertEq(stopped, true, "dialog keydown stops propagation");
+  assertEq(doc.activeElement, focusables[0], "Tab wraps from last to first focusable");
+
+  const tabBack = new Event("keydown", {{ cancelable: true }});
+  tabBack.key = "Tab";
+  tabBack.shiftKey = true;
+  tabBack.stopPropagation = () => {{}};
+  modal.elements.dialog.dispatchEvent(tabBack);
+  assertEq(doc.activeElement, focusables[focusables.length - 1], "Shift+Tab wraps from first to last");
+
   // Escape closes modal and restores focus
   const esc = new Event("keydown", {{ cancelable: true }});
   esc.key = "Escape";
@@ -502,6 +539,16 @@ assertEq(
   modal.elements.dialog.dispatchEvent(esc);
   assertEq(modal.isOpen(), false, "Escape closes modal");
   assertEq(doc.activeElement, shareBtn, "Escape restores focus to trigger");
+
+  // Document-level Escape dismissal when focus is outside dialog
+  shareBtn.dispatchEvent(new Event("click"));
+  assertEq(modal.isOpen(), true, "re-opens modal for document Escape test");
+  doc.activeElement = doc.body;
+  const docEsc = new Event("keydown", {{ cancelable: true }});
+  docEsc.key = "Escape";
+  doc.dispatchEvent(docEsc);
+  assertEq(modal.isOpen(), false, "document Escape closes modal");
+  assertEq(doc.activeElement, shareBtn, "document Escape restores focus to trigger");
 
   // Backdrop click dismissal
   shareBtn.dispatchEvent(new Event("click"));
