@@ -163,6 +163,76 @@
                     </svg>
                 </button>
             {% endif %}
+            {% if not is_live %}
+                <div id="up-next-overlay"
+                     data-up-next-overlay
+                     role="region"
+                     aria-label="{{ _('Up Next') }}"
+                     class="hidden {% if is_audio %}relative z-40 mt-1{% else %}absolute inset-0 z-40 flex items-center justify-center bg-black/75 p-2.5 sm:p-4 sm:pb-16{% endif %}">
+                    <div class="w-full {% if not is_audio %}max-w-md {% endif %}bg-surface-container text-on-surface rounded-2xl p-3 sm:p-5 border border-outline-variant/40 flex flex-col gap-2.5 sm:gap-3.5 shadow-2xl">
+                        <div class="flex flex-col gap-1.5 sm:gap-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <span data-up-next-label
+                                      class="text-xs font-semibold text-primary tabular-nums"></span>
+                                <span class="text-[11px] font-medium text-on-surface-variant">{{ _("Autoplay") }}</span>
+                            </div>
+                            <div class="w-full h-1 bg-surface-container-highest rounded-full overflow-hidden">
+                                <div data-up-next-bar
+                                     class="h-full w-full bg-primary rounded-full transition-[width] duration-1000 ease-linear motion-reduce:transition-none">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3 sm:gap-3.5">
+                            <div data-up-next-thumb-wrap
+                                 class="relative {{ 'size-16' if is_audio else 'w-24 sm:w-36 aspect-video' }} rounded-lg overflow-hidden shrink-0 bg-surface-container-high">
+                                <img data-up-next-thumb class="hidden w-full h-full object-cover" alt="" />
+                                <span data-up-next-duration
+                                      class="hidden absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/85 text-white text-[10px] font-medium leading-none"></span>
+                            </div>
+                            <div class="flex flex-col gap-0.5 sm:gap-1 min-w-0 flex-1">
+                                <h3 data-up-next-title
+                                    class="text-xs sm:text-base font-semibold text-on-surface line-clamp-2 leading-snug">
+                                </h3>
+                                <p data-up-next-author
+                                   class="text-[11px] sm:text-xs text-on-surface-variant truncate"></p>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5">
+                            <button type="button"
+                                    data-up-next-play
+                                    class="flex-1 py-1.5 sm:py-2 px-3 sm:px-4 rounded-full bg-primary text-on-primary text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 active:scale-95 transition-all cursor-pointer">
+                                <svg class="size-3.5 sm:size-4 fill-current"
+                                     viewBox="0 0 24 24"
+                                     aria-hidden="true">
+                                    <path d="M8 5.14v14l11-7-11-7z" />
+                                </svg>
+                                <span>{{ _("Play now") }}</span>
+                            </button>
+                            <button type="button"
+                                    data-up-next-cancel
+                                    class="py-1.5 sm:py-2 px-3 sm:px-4 rounded-full bg-surface-container-highest text-on-surface text-xs sm:text-sm font-semibold hover:bg-surface-container-high active:scale-95 transition-all cursor-pointer">
+                                {{ _("Cancel") }}
+                            </button>
+                            <button type="button"
+                                    data-up-next-replay
+                                    class="py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-full text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface text-xs sm:text-sm font-semibold inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer">
+                                <svg class="size-3.5 sm:size-4"
+                                     viewBox="0 0 24 24"
+                                     fill="none"
+                                     stroke="currentColor"
+                                     stroke-width="2"
+                                     stroke-linecap="round"
+                                     stroke-linejoin="round"
+                                     aria-hidden="true">
+                                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                                    <path d="M3 3v5h5" />
+                                </svg>
+                                <span>{{ _("Replay") }}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            {% endif %}
             <div data-skin-bottom
                  data-visible
                  class="{% if is_audio %}@container relative z-30 flex flex-col gap-2.5{% else %}@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/75 via-black/35 to-transparent px-2 pt-4 pb-1.5 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden{% endif %}">

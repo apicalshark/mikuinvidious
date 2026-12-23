@@ -698,11 +698,33 @@
     );
     const mobileDanmakuSettingsPanel = root.querySelector("[data-mobile-danmaku-settings-panel]");
 
+    const upNextOverlay = root.querySelector("[data-up-next-overlay]");
+    const upNextLabel = upNextOverlay ? upNextOverlay.querySelector("[data-up-next-label]") : null;
+    const upNextBar = upNextOverlay ? upNextOverlay.querySelector("[data-up-next-bar]") : null;
+    const upNextThumb = upNextOverlay ? upNextOverlay.querySelector("[data-up-next-thumb]") : null;
+    const upNextDuration = upNextOverlay
+      ? upNextOverlay.querySelector("[data-up-next-duration]")
+      : null;
+    const upNextTitle = upNextOverlay ? upNextOverlay.querySelector("[data-up-next-title]") : null;
+    const upNextAuthor = upNextOverlay
+      ? upNextOverlay.querySelector("[data-up-next-author]")
+      : null;
+    const upNextPlayBtn = upNextOverlay ? upNextOverlay.querySelector("[data-up-next-play]") : null;
+    const upNextCancelBtn = upNextOverlay
+      ? upNextOverlay.querySelector("[data-up-next-cancel]")
+      : null;
+    const upNextReplayBtn = upNextOverlay
+      ? upNextOverlay.querySelector("[data-up-next-replay]")
+      : null;
+
     let idleTimer = null;
     let stallTimer = null;
     let hudTimer = null;
     let resumeToastTimer = null;
     let resumeToastEl = null;
+    let upNextOpen = false;
+    let upNextTimer = null;
+    let upNextCallbacks = null;
     let lastProgressSaveAt = 0;
     let clickTimer = null;
     let lockHideTimer = null;
@@ -990,7 +1012,8 @@
         volumePointerId !== null ||
         mobileVolumePointerId !== null ||
         swipeMode !== null ||
-        pointerInBar
+        pointerInBar ||
+        upNextOpen
       ) {
         return;
       }
@@ -1014,6 +1037,7 @@
         captionsOpen ||
         drawerOpen ||
         mobileSheetOpen ||
+        upNextOpen ||
         scrubPointerId !== null ||
         volumePointerId !== null ||
         mobileVolumePointerId !== null ||
@@ -1028,11 +1052,133 @@
       }, IDLE_MS);
     }
 
+    function hideUpNext() {
+      if (upNextTimer) {
+        clearInterval(upNextTimer);
+        upNextTimer = null;
+      }
+      upNextOpen = false;
+      upNextCallbacks = null;
+      if (upNextOverlay) {
+        upNextOverlay.classList.add("hidden");
+      }
+    }
+
+    function showUpNext(target, callbacks) {
+      if (!upNextOverlay || !target || !target.url) return false;
+      hideUpNext();
+      const totalSeconds = 5;
+      let remaining = totalSeconds;
+      const updateCountdown = (secs) => {
+        if (upNextLabel) {
+          upNextLabel.textContent = t("Up Next in %(seconds)ss", { seconds: secs });
+        }
+        if (upNextBar) {
+          upNextBar.style.width = Math.round((secs / totalSeconds) * 100) + "%";
+        }
+      };
+      if (upNextThumb) {
+        const safePic =
+          typeof target.pic === "string" && target.pic.startsWith("/proxy/pic/") ? target.pic : "";
+        if (safePic) {
+          upNextThumb.setAttribute("src", safePic);
+          upNextThumb.classList.remove("hidden");
+        } else {
+          upNextThumb.removeAttribute("src");
+          upNextThumb.classList.add("hidden");
+        }
+      }
+      if (upNextDuration) {
+        const durText = target.duration ? String(target.duration) : "";
+        upNextDuration.textContent = durText;
+        upNextDuration.classList.toggle("hidden", !durText);
+      }
+      if (upNextTitle) {
+        upNextTitle.textContent = target.title ? String(target.title) : "";
+      }
+      if (upNextAuthor) {
+        const authorText = target.author ? String(target.author) : "";
+        upNextAuthor.textContent = authorText;
+        upNextAuthor.classList.toggle("hidden", !authorText);
+      }
+      updateCountdown(remaining);
+      upNextCallbacks = callbacks || {};
+      upNextOpen = true;
+      upNextOverlay.classList.remove("hidden");
+      showControls(false);
+      if (window.helpers && typeof window.helpers.announce === "function") {
+        const upNextMsg = t("Up Next: %(title)s", { title: target.title || "" });
+        window.helpers.announce(upNextMsg, "polite");
+      }
+      upNextTimer = setInterval(() => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          const cb = upNextCallbacks;
+          hideUpNext();
+          if (cb && typeof cb.onPlayNow === "function") cb.onPlayNow();
+        } else {
+          updateCountdown(remaining);
+        }
+      }, 1000);
+      return true;
+    }
+
+    if (upNextPlayBtn) {
+      upNextPlayBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          const cb = upNextCallbacks;
+          hideUpNext();
+          if (cb && typeof cb.onPlayNow === "function") cb.onPlayNow();
+        },
+        { signal }
+      );
+    }
+
+    if (upNextCancelBtn) {
+      upNextCancelBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          const cb = upNextCallbacks;
+          hideUpNext();
+          if (window.helpers && typeof window.helpers.announce === "function") {
+            window.helpers.announce(t("Autoplay canceled"), "polite");
+          }
+          if (cb && typeof cb.onCancel === "function") cb.onCancel();
+        },
+        { signal }
+      );
+    }
+
+    if (upNextReplayBtn) {
+      upNextReplayBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          const cb = upNextCallbacks;
+          hideUpNext();
+          if (cb && typeof cb.onReplay === "function") {
+            cb.onReplay();
+          } else {
+            video.currentTime = 0;
+            const p = video.play();
+            if (p && typeof p.catch === "function") p.catch(() => {});
+          }
+        },
+        { signal }
+      );
+    }
+
     function syncPlayState() {
       const ended = Boolean(
         video.ended || (!isLive && video.duration > 1 && video.currentTime >= video.duration)
       );
       const paused = Boolean(video.paused);
+      if (!ended && !paused && upNextOpen) {
+        hideUpNext();
+      }
       if (iconPlay) iconPlay.classList.toggle("hidden", ended || !paused);
       if (iconPause) iconPause.classList.toggle("hidden", ended || paused);
       if (iconReplay) iconReplay.classList.toggle("hidden", !ended);
@@ -4797,6 +4943,16 @@
     document.addEventListener(
       "keydown",
       (e) => {
+        if (upNextOpen && e.key === "Escape") {
+          e.preventDefault();
+          const cb = upNextCallbacks;
+          hideUpNext();
+          if (window.helpers && typeof window.helpers.announce === "function") {
+            window.helpers.announce(t("Autoplay canceled"), "polite");
+          }
+          if (cb && typeof cb.onCancel === "function") cb.onCancel();
+          return;
+        }
         if (shortcutsOpen) {
           if (e.key === "Escape" || (e.key === "?" && !e.altKey && !e.ctrlKey && !e.metaKey)) {
             e.preventDefault();
@@ -5193,6 +5349,7 @@
         if (hudTimer) clearTimeout(hudTimer);
         if (clickTimer) clearTimeout(clickTimer);
         hideResumeToast();
+        hideUpNext();
         if (helpDialog) {
           if (typeof helpDialog.remove === "function") {
             helpDialog.remove();
@@ -5242,6 +5399,8 @@
       setDanmakuEnabled,
       showHud,
       showResumeToast,
+      showUpNext,
+      hideUpNext,
       setupVodMenu,
       setVideoCodecs,
       syncVideoCodec,
@@ -5349,6 +5508,12 @@
     },
     showResumeToast(positionSeconds, onRestart) {
       activeInstance?.showResumeToast(positionSeconds, onRestart);
+    },
+    showUpNext(target, callbacks) {
+      return Boolean(activeInstance?.showUpNext(target, callbacks));
+    },
+    hideUpNext() {
+      activeInstance?.hideUpNext();
     },
     setupVodMenu(options) {
       activeInstance?.setupVodMenu(options);
