@@ -4,12 +4,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
 import stat
 import subprocess
+import threading
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 import rtoml
@@ -18,8 +21,12 @@ from miku.core.fingerprints import DEFAULT_APP_UA
 
 _log = logging.getLogger(__name__)
 MAX_PRIVACY_FILE_BYTES = 131072
+PRIVACY_STATUS_TTL_SECONDS = 10.0
+_MAX_PRIVACY_STATUS_ENTRIES = 64
+_privacy_cache_lock = threading.Lock()
 _privacy_cache_key: tuple[str, int, int] | None = None
 _privacy_cache_paragraphs: tuple[str, ...] = ()
+_privacy_status_cache: dict[str, tuple[float, bool]] = {}
 
 # Cache schema version and freshness windows
 CACHE_SCHEMA_VERSION = 1
@@ -70,9 +77,31 @@ def parse_bool(raw: Any, default: bool = False) -> bool:
     return bool(raw)
 
 
-def privacy_file_path(conf: dict[str, Any]) -> Path | None:
+def _privacy_custom_file_setting(conf: dict[str, Any]) -> str:
     privacy_conf = conf.get("privacy") if isinstance(conf.get("privacy"), dict) else {}
-    raw = str(privacy_conf.get("custom_file") or "").strip()
+    return str(privacy_conf.get("custom_file") or "").strip()
+
+
+def clear_privacy_cache() -> None:
+    global _privacy_cache_key, _privacy_cache_paragraphs
+    with _privacy_cache_lock:
+        _privacy_cache_key = None
+        _privacy_cache_paragraphs = ()
+        _privacy_status_cache.clear()
+
+
+def _store_privacy_status(raw_path: str, enabled: bool, *, ttl: float = PRIVACY_STATUS_TTL_SECONDS) -> None:
+    if not raw_path:
+        return
+    expires_at = monotonic() + ttl
+    with _privacy_cache_lock:
+        if len(_privacy_status_cache) >= _MAX_PRIVACY_STATUS_ENTRIES and raw_path not in _privacy_status_cache:
+            _privacy_status_cache.clear()
+        _privacy_status_cache[raw_path] = (expires_at, enabled)
+
+
+def privacy_file_path(conf: dict[str, Any]) -> Path | None:
+    raw = _privacy_custom_file_setting(conf)
     if not raw:
         return None
     path = Path(raw)
@@ -92,25 +121,33 @@ def _split_plain_paragraphs(raw: str | None) -> list[str]:
 def load_privacy_paragraphs(conf: dict[str, Any]) -> list[str]:
     global _privacy_cache_key, _privacy_cache_paragraphs
 
+    raw_setting = _privacy_custom_file_setting(conf)
     path = privacy_file_path(conf)
     if path is None:
+        _store_privacy_status(raw_setting, False)
         return []
     try:
         resolved = str(path.resolve())
         st = path.stat()
     except OSError as exc:
         _log.warning("Failed to read privacy policy file %s: %s", path, exc)
+        _store_privacy_status(raw_setting, False)
         return []
     if not stat.S_ISREG(st.st_mode):
+        _store_privacy_status(raw_setting, False)
         return []
     cache_key = (resolved, st.st_mtime_ns, st.st_size)
-    if cache_key == _privacy_cache_key:
-        return list(_privacy_cache_paragraphs)
+    with _privacy_cache_lock:
+        if cache_key == _privacy_cache_key:
+            cached = list(_privacy_cache_paragraphs)
+            _privacy_status_cache[raw_setting] = (monotonic() + PRIVACY_STATUS_TTL_SECONDS, bool(cached))
+            return cached
     try:
         with path.open("rb") as fh:
             raw = fh.read(MAX_PRIVACY_FILE_BYTES + 1)
     except OSError as exc:
         _log.warning("Failed to read privacy policy file %s: %s", path, exc)
+        _store_privacy_status(raw_setting, False)
         return []
     if len(raw) > MAX_PRIVACY_FILE_BYTES:
         _log.warning(
@@ -118,13 +155,47 @@ def load_privacy_paragraphs(conf: dict[str, Any]) -> list[str]:
             path,
             MAX_PRIVACY_FILE_BYTES,
         )
-        _privacy_cache_key = cache_key
-        _privacy_cache_paragraphs = ()
+        with _privacy_cache_lock:
+            _privacy_cache_key = cache_key
+            _privacy_cache_paragraphs = ()
+        _store_privacy_status(raw_setting, False)
         return []
     paragraphs = tuple(_split_plain_paragraphs(raw.decode("utf-8", errors="replace")))
-    _privacy_cache_key = cache_key
-    _privacy_cache_paragraphs = paragraphs
+    with _privacy_cache_lock:
+        _privacy_cache_key = cache_key
+        _privacy_cache_paragraphs = paragraphs
+    _store_privacy_status(raw_setting, bool(paragraphs))
     return list(paragraphs)
+
+
+def _refresh_privacy_enabled(raw_path: str, ttl: float) -> bool:
+    enabled = bool(load_privacy_paragraphs({"privacy": {"custom_file": raw_path}}))
+    _store_privacy_status(raw_path, enabled, ttl=ttl)
+    return enabled
+
+
+def is_privacy_enabled(conf: dict[str, Any], *, ttl: float = PRIVACY_STATUS_TTL_SECONDS) -> bool:
+    raw_setting = _privacy_custom_file_setting(conf)
+    if not raw_setting:
+        return False
+    now = monotonic()
+    with _privacy_cache_lock:
+        entry = _privacy_status_cache.get(raw_setting)
+        if entry is not None and now < entry[0]:
+            return entry[1]
+    return _refresh_privacy_enabled(raw_setting, ttl)
+
+
+async def is_privacy_enabled_async(conf: dict[str, Any], *, ttl: float = PRIVACY_STATUS_TTL_SECONDS) -> bool:
+    raw_setting = _privacy_custom_file_setting(conf)
+    if not raw_setting:
+        return False
+    now = monotonic()
+    with _privacy_cache_lock:
+        entry = _privacy_status_cache.get(raw_setting)
+        if entry is not None and now < entry[0]:
+            return entry[1]
+    return await asyncio.to_thread(_refresh_privacy_enabled, raw_setting, ttl)
 
 
 _PROXY_ENV_KEYS = (
