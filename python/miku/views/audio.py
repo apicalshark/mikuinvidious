@@ -18,6 +18,7 @@ from miku.state import (
     cache_get,
     cache_minutes,
     cache_set,
+    downloads_allowed,
     render_template_with_theme,
 )
 
@@ -152,6 +153,7 @@ async def audio_view(auid):
     }
     html = await render_template_with_theme(
         "video.html",
+        include_csrf=downloads_allowed(),
         vid=auid,
         comment_vid=auid,
         vinfo=vinfo,
@@ -355,6 +357,7 @@ async def audio_list_view(amid, idx=0):
     ]
     html = await render_template_with_theme(
         "video.html",
+        include_csrf=downloads_allowed(),
         vid=amid,
         comment_vid=auid,
         vinfo=vinfo,

@@ -26,8 +26,11 @@ class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
         resp = await client.get("/history")
         self.assertEqual(resp.status_code, 200)
         body = await resp.get_data(as_text=True)
-        self.assertIn("watch_history.min.js", body)
+        self.assertEqual(body.count("watch_history.min.js"), 1)
         self.assertIn("history_page.min.js", body)
+        self.assertLess(body.index("watch_history.min.js"), body.index("history_page.min.js"))
+        self.assertNotIn("watch_progress_cards.min.js", body)
+        self.assertNotIn("watch_queue.min.js", body)
         self.assertIn('id="history-grid"', body)
         self.assertIn('id="history-filter-input"', body)
         self.assertIn('id="history-export-btn"', body)
@@ -38,6 +41,17 @@ class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
         set_cookies = resp.headers.getlist("Set-Cookie")
         for cookie in set_cookies:
             self.assertNotIn("history", cookie.lower())
+
+    async def test_preferences_route_omits_watch_scripts(self):
+        from miku.app import app
+
+        client = app.test_client()
+        resp = await client.get("/preferences")
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertNotIn("watch_history.min.js", body)
+        self.assertNotIn("watch_progress_cards.min.js", body)
+        self.assertNotIn("watch_queue.min.js", body)
 
     def test_base_html_has_history_links_in_mobile_and_desktop_navs(self):
         html = BASE_HTML.read_text(encoding="utf-8")
@@ -58,7 +72,8 @@ class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
     def test_video_html_exposes_video_meta_and_loads_watch_history_js(self):
         html = VIDEO_HTML.read_text(encoding="utf-8")
         self.assertIn("window.video_meta", html)
-        self.assertIn("watch_history.min.js", html)
+        self.assertEqual(html.count("watch_history.min.js"), 1)
+        self.assertLess(html.index("watch_history.min.js"), html.index("player.min.js"))
         self.assertNotIn('"authorAvatar"', html)
         self.assertNotIn('"thumbnail"', html)
         self.assertNotIn("data-avatar=", html)

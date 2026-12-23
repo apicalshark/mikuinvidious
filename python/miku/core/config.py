@@ -329,11 +329,13 @@ def get_default_config() -> dict[str, Any]:
             "video_minutes": _int_env("VIDEO_CACHE_MINUTES", 15),
             "comment_minutes": _int_env("COMMENT_CACHE_MINUTES", 5),
             "bangumi_minutes": _int_env("BANGUMI_CACHE_MINUTES", 60),
+            "bangumi_index_minutes": _int_env("BANGUMI_INDEX_CACHE_MINUTES", 15),
             "author_minutes": _int_env("AUTHOR_CACHE_MINUTES", 30),
             "article_minutes": _int_env("ARTICLE_CACHE_MINUTES", 30),
             "audio_minutes": _int_env("AUDIO_CACHE_MINUTES", 30),
             "home_minutes": _int_env("HOME_CACHE_MINUTES", 30),
             "search_minutes": _int_env("SEARCH_CACHE_MINUTES", 5),
+            "live_list_minutes": _int_env("LIVE_LIST_CACHE_MINUTES", 2),
         },
         "privacy": {
             "custom_file": os.environ.get("PRIVACY_CUSTOM_FILE", "").strip(),

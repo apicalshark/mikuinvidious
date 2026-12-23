@@ -142,39 +142,48 @@ async def cache_set(redis_client, key: str, payload: dict[str, Any], ttl_seconds
         pass
 
 
+async def cache_mset(
+    redis_client,
+    items: Mapping[str, dict[str, Any]],
+    ttl_seconds: int,
+) -> None:
+    """Store multiple payload dicts in one non-transactional Redis pipeline; failures are silent."""
+    if ttl_seconds <= 0 or not isinstance(items, Mapping) or not items:
+        return
+    try:
+        now = time.time()
+        expiry = ttl_seconds + CACHE_STALE_GRACE_SECONDS
+        encoded: list[tuple[str, str]] = []
+        for entry_key, payload in items.items():
+            if not isinstance(payload, dict):
+                continue
+            stamped = dict(payload)
+            stamped["fetched_at"] = now
+            raw = pydantic_core.to_json(stamped, inf_nan_mode="null")
+            encoded.append(
+                (
+                    versioned_key(entry_key),
+                    raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),
+                )
+            )
+        if not encoded:
+            return
+        if hasattr(redis_client, "pipeline"):
+            pipe = redis_client.pipeline(transaction=False)
+            for vkey, value in encoded:
+                pipe.set(vkey, value, ex=expiry)
+            await pipe.execute()
+        else:
+            for vkey, value in encoded:
+                await redis_client.set(vkey, value, ex=expiry)
+    except Exception:
+        pass
+
+
 async def cache_set_many(
     redis_client,
     entries: Mapping[str, dict[str, Any]],
     ttl_seconds: int,
 ) -> None:
     """Store multiple payload dicts with a fetched_at stamp in one Redis pipeline."""
-    if ttl_seconds <= 0 or not entries:
-        return
-    now = time.time()
-    ex = ttl_seconds + CACHE_STALE_GRACE_SECONDS
-    serialized: list[tuple[str, str]] = []
-    for key, payload in entries.items():
-        if not isinstance(payload, dict):
-            continue
-        item = dict(payload)
-        item["fetched_at"] = now
-        raw = pydantic_core.to_json(item, inf_nan_mode="null")
-        serialized.append(
-            (
-                versioned_key(key),
-                raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),
-            )
-        )
-    if not serialized:
-        return
-    try:
-        if hasattr(redis_client, "pipeline"):
-            pipe = redis_client.pipeline(transaction=False)
-            for vkey, value in serialized:
-                pipe.set(vkey, value, ex=ex)
-            await pipe.execute()
-        else:
-            for vkey, value in serialized:
-                await redis_client.set(vkey, value, ex=ex)
-    except Exception:
-        pass
+    await cache_mset(redis_client, entries, ttl_seconds)

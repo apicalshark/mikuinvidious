@@ -47,6 +47,9 @@ from miku.services.cache import (
     cache_mget as _svc_cache_mget,
 )
 from miku.services.cache import (
+    cache_mset as _svc_cache_mset,
+)
+from miku.services.cache import (
     cache_set as _svc_cache_set,
 )
 from miku.services.cache import (
@@ -114,6 +117,11 @@ async def cache_mget(keys: Sequence[str], max_age_seconds: float):
     return await _svc_cache_mget(appredis, keys, max_age_seconds)
 
 
+async def cache_mset(items: Mapping[str, dict], ttl_seconds: int):
+    """Store multiple payload dicts in one Redis pipeline; failures are silent."""
+    await _svc_cache_mset(appredis, items, ttl_seconds)
+
+
 async def cache_set(key: str, payload: dict, ttl_seconds: int):
     """Store a payload dict with a fetched_at stamp; failures are silent."""
     await _svc_cache_set(appredis, key, payload, ttl_seconds)
@@ -153,6 +161,7 @@ __all__ = [
     "cache_get_stale",
     "cache_mget",
     "cache_minutes",
+    "cache_mset",
     "cache_set",
     "cache_set_many",
     "close_global_client",

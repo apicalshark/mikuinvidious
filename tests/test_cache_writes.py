@@ -148,9 +148,103 @@ class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
 
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("SEARCH_CACHE_MINUTES", None)
-            self.assertEqual(get_default_config()["cache"]["search_minutes"], 5)
-        with patch.dict(os.environ, {"SEARCH_CACHE_MINUTES": "12"}):
-            self.assertEqual(get_default_config()["cache"]["search_minutes"], 12)
+            os.environ.pop("BANGUMI_INDEX_CACHE_MINUTES", None)
+            os.environ.pop("LIVE_LIST_CACHE_MINUTES", None)
+            cache_cfg = get_default_config()["cache"]
+            self.assertEqual(cache_cfg["search_minutes"], 5)
+            self.assertEqual(cache_cfg["bangumi_index_minutes"], 15)
+            self.assertEqual(cache_cfg["live_list_minutes"], 2)
+        with patch.dict(
+            os.environ,
+            {
+                "SEARCH_CACHE_MINUTES": "12",
+                "BANGUMI_INDEX_CACHE_MINUTES": "0",
+                "LIVE_LIST_CACHE_MINUTES": "7",
+            },
+        ):
+            cache_cfg = get_default_config()["cache"]
+            self.assertEqual(cache_cfg["search_minutes"], 12)
+            self.assertEqual(cache_cfg["bangumi_index_minutes"], 0)
+            self.assertEqual(cache_cfg["live_list_minutes"], 7)
+
+    async def test_cache_mset_batches_writes_and_handles_invalid_inputs_and_errors(self):
+        from miku.core.config import CACHE_STALE_GRACE_SECONDS
+        from miku.services.cache import cache_mget, cache_mset, versioned_key
+
+        store: dict[str, tuple[str, int | None]] = {}
+
+        class FakePipeline:
+            def __init__(self) -> None:
+                self.commands: list[tuple[str, str, int | None]] = []
+                self.executed = 0
+
+            def set(self, cache_name: str, value: str, ex: int | None = None):
+                self.commands.append((cache_name, value, ex))
+                return self
+
+            async def execute(self):
+                self.executed += 1
+                for cache_name, value, ex in self.commands:
+                    store[cache_name] = (value, ex)
+                return [True] * len(self.commands)
+
+        pipes: list[FakePipeline] = []
+        pipeline_flags: list[bool] = []
+
+        class FakeRedis:
+            def pipeline(self, *, transaction: bool = True):
+                pipeline_flags.append(transaction)
+                pipe = FakePipeline()
+                pipes.append(pipe)
+                return pipe
+
+            async def mget(self, names):
+                return [store[n][0] if n in store else None for n in names]
+
+        redis_client = FakeRedis()
+        await cache_mset(
+            redis_client,
+            {
+                "cv:opus:1": {"opus_id": "111"},
+                "cv:opus:2": {"opus_id": "222", "bad_float": float("nan")},
+                "cv:opus:bad": "not-a-dict",  # type: ignore[dict-item]
+            },
+            ttl_seconds=60,
+        )
+        self.assertEqual(pipeline_flags, [False])
+        self.assertEqual(len(pipes), 1)
+        self.assertEqual(pipes[0].executed, 1)
+        self.assertEqual(len(pipes[0].commands), 2)
+        for cache_name, raw_val, ex in pipes[0].commands:
+            self.assertEqual(ex, 60 + CACHE_STALE_GRACE_SECONDS)
+            self.assertNotIn("NaN", raw_val)
+            self.assertNotIn("Infinity", raw_val)
+            self.assertIn(cache_name, {versioned_key("cv:opus:1"), versioned_key("cv:opus:2")})
+
+        loaded = await cache_mget(redis_client, ["cv:opus:1", "cv:opus:2", "cv:opus:bad"], max_age_seconds=60)
+        self.assertIsNotNone(loaded[0])
+        self.assertIsNotNone(loaded[1])
+        assert loaded[0] is not None and loaded[1] is not None
+        self.assertEqual(loaded[0]["opus_id"], "111")
+        self.assertEqual(loaded[1]["opus_id"], "222")
+        self.assertIsNone(loaded[1]["bad_float"])
+        self.assertIsNone(loaded[2])
+
+        noop_redis = MagicMock()
+        noop_redis.pipeline = MagicMock()
+        await cache_mset(noop_redis, {"cv:opus:1": {"opus_id": "111"}}, ttl_seconds=0)
+        await cache_mset(noop_redis, {"cv:opus:1": {"opus_id": "111"}}, ttl_seconds=-10)
+        await cache_mset(noop_redis, {}, ttl_seconds=60)
+        await cache_mset(noop_redis, {"cv:opus:1": "invalid"}, ttl_seconds=60)  # type: ignore[dict-item]
+        noop_redis.pipeline.assert_not_called()
+
+        failing_pipe = MagicMock()
+        failing_pipe.set = MagicMock(return_value=failing_pipe)
+        failing_pipe.execute = AsyncMock(side_effect=ConnectionError("redis down"))
+        failing_redis = MagicMock()
+        failing_redis.pipeline = MagicMock(return_value=failing_pipe)
+        await cache_mset(failing_redis, {"cv:opus:1": {"opus_id": "111"}}, ttl_seconds=60)
+        failing_pipe.execute.assert_awaited_once()
 
 
 class BoundedScan(unittest.IsolatedAsyncioTestCase):

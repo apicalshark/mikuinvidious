@@ -397,17 +397,21 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
 
 
 class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
+    async def asyncSetUp(self):
         import miku.media.proxy as proxy
 
         proxy.direct_stream_slots.reset()
         proxy.live_stream_slots.reset()
+        await proxy.progressive_keepalive_pool.close_all()
+        await proxy.hls_keepalive_pool.close_all()
 
-    def tearDown(self):
+    async def asyncTearDown(self):
         import miku.media.proxy as proxy
 
         proxy.direct_stream_slots.reset()
         proxy.live_stream_slots.reset()
+        await proxy.progressive_keepalive_pool.close_all()
+        await proxy.hls_keepalive_pool.close_all()
 
     async def test_first_live_quality_url_skips_bak_keys(self):
         import miku.media.proxy as proxy
@@ -648,6 +652,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             return None, None
 
         # Case 2: connect failure (conn is None) on primary + _bak -> synthesized mirror succeeds
+        await proxy.progressive_keepalive_pool.close_all()
         tried_urls.clear()
         with (
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
@@ -765,6 +770,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(created_conns[1].closed)
 
         # Case 2: Primary connect fail -> _try_backup_url skips 302 backup and 302 mirror -> 206 mirror succeeds
+        await proxy.progressive_keepalive_pool.close_all()
         tried_urls.clear()
         created_conns.clear()
 
@@ -796,6 +802,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tried_urls, [primary_80, bak_80, redir_mirror_80, good_mirror_80])
 
         # Case 3: All candidates return 302 -> 502 Bad Gateway
+        await proxy.progressive_keepalive_pool.close_all()
         all_redirect = True
         tried_urls.clear()
         created_conns.clear()
@@ -882,6 +889,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tried_urls, [bak_80])
 
         # Unconditional request: failover rejects unexpected 304 from backup and continues to 200 mirror
+        await proxy.progressive_keepalive_pool.close_all()
         primary_conn2 = conditional_cls(primary_80)
         tried_urls.clear()
         with (
