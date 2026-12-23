@@ -106,6 +106,9 @@ class _TrustedProxySchemeMiddleware:
         return await self._asgi_app(scope, receive, send)
 
 
+_BODYLESS_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
 class _BodySizeLimitMiddleware:
     def __init__(self, asgi_app, app: Quart) -> None:
         self._asgi_app = asgi_app
@@ -134,15 +137,22 @@ class _BodySizeLimitMiddleware:
         if not max_bytes or max_bytes <= 0:
             return await self._asgi_app(scope, receive, send)
 
+        has_body_header = False
         for name, value in scope.get("headers", ()):
-            if name.lower() == b"content-length":
+            lname = name.lower()
+            if lname == b"content-length":
+                has_body_header = True
                 try:
                     if int(value) > max_bytes:
                         await self._send_413(send)
                         return None
                 except ValueError:
                     pass
-                break
+            elif lname == b"transfer-encoding":
+                has_body_header = True
+
+        if not has_body_header and scope.get("method") in _BODYLESS_HTTP_METHODS:
+            return await self._asgi_app(scope, receive, send)
 
         received = 0
         response_started = False
