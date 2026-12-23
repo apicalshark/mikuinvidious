@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:14+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_TW\n"
@@ -173,11 +173,11 @@ msgstr "影片載入失敗"
 msgid "Resolving video URL..."
 msgstr "正在解析影片網址..."
 
-#: static/themes/modern/js/player_ui.js:2536
-#: static/themes/modern/js/player_ui.js:3247
-#: static/themes/modern/js/player_ui.js:3292
-#: static/themes/modern/js/player_ui.js:3524
-#: static/themes/modern/js/player_ui.js:3546 templates/macros.html:807
+#: static/themes/modern/js/player_ui.js:2531
+#: static/themes/modern/js/player_ui.js:3242
+#: static/themes/modern/js/player_ui.js:3287
+#: static/themes/modern/js/player_ui.js:3519
+#: static/themes/modern/js/player_ui.js:3541 templates/macros.html:807
 msgid "Resolution"
 msgstr "解析度"
 
@@ -314,22 +314,22 @@ msgid "Failed to load Nyaa resources"
 msgstr "無法載入 Nyaa 資源"
 
 #: templates/themes/modern/base.html:233 templates/themes/modern/base.html:234
-#: templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:321
 msgid "Bangumi"
 msgstr "番劇"
 
 #: templates/themes/modern/base.html:255 templates/themes/modern/base.html:256
-#: templates/themes/modern/base.html:320
+#: templates/themes/modern/base.html:366
 msgid "Toggle theme"
 msgstr "切換主題"
 
 #: templates/themes/modern/base.html:264 templates/themes/modern/base.html:265
-#: templates/themes/modern/base.html:339
+#: templates/themes/modern/base.html:385
 msgid "Language"
 msgstr "語言"
 
 #: templates/themes/modern/base.html:283 templates/themes/modern/base.html:284
-#: templates/themes/modern/base.html:344 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:390 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr "偏好設定"
@@ -338,41 +338,41 @@ msgstr "偏好設定"
 msgid "Search for something?"
 msgstr "想要搜尋點什麼？"
 
-#: templates/themes/modern/base.html:379
+#: templates/themes/modern/base.html:463
 msgid "Original source code"
 msgstr "原始專案程式碼"
 
-#: templates/themes/modern/base.html:381
+#: templates/themes/modern/base.html:465
 msgid "Modified source code"
 msgstr "修改後的程式碼"
 
-#: templates/themes/modern/base.html:384
+#: templates/themes/modern/base.html:468
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "程式碼"
 
-#: templates/themes/modern/base.html:390
+#: templates/themes/modern/base.html:474
 msgid "Documentation"
 msgstr "文件"
 
-#: templates/themes/modern/base.html:395
+#: templates/themes/modern/base.html:479
 msgid "Link converter"
 msgstr "連結轉換器"
 
-#: templates/themes/modern/base.html:401
+#: templates/themes/modern/base.html:485
 msgid "Proudly released under AGPLv3"
 msgstr "以 AGPLv3 釋出為榮"
 
-#: templates/themes/modern/base.html:407
+#: templates/themes/modern/base.html:491
 msgid "View JavaScript licenses"
 msgstr "檢視 JavaScript 授權"
 
-#: templates/themes/modern/base.html:413 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:497 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "隱私權政策"
 
-#: templates/themes/modern/base.html:421
+#: templates/themes/modern/base.html:505
 msgid "Donate"
 msgstr "贊助"
 
@@ -414,8 +414,8 @@ msgstr "嗶哩嗶哩乾淨連結（無追蹤）"
 msgid "Copy clean URL"
 msgstr "複製乾淨連結"
 
-#: static/themes/modern/js/player_ui.js:2614
-#: static/themes/modern/js/player_ui.js:2638
+#: static/themes/modern/js/player_ui.js:2609
+#: static/themes/modern/js/player_ui.js:2633
 #: static/themes/modern/js/share.js:189 static/themes/modern/js/share.js:365
 #: templates/macros.html:772 templates/themes/modern/convert.html:85
 #: templates/themes/modern/convert.html:106
@@ -517,10 +517,10 @@ msgstr "在嗶哩嗶哩上觀看"
 msgid "Audio mode"
 msgstr "音訊模式"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
-#: templates/themes/modern/video.html:562
+#: templates/themes/modern/video.html:546
 msgid "views"
 msgstr "播放次數"
 
@@ -757,13 +757,8 @@ msgstr "正在連線至聊天室..."
 msgid "Episodes"
 msgstr "選集"
 
-#: templates/themes/modern/video.html:458
-#: templates/themes/modern/video.html:498
-msgid "Autoplay next"
-msgstr "自動連播"
-
 #: static/themes/modern/js/download.js:673
-#: templates/themes/modern/video.html:530
+#: templates/themes/modern/video.html:514
 msgid "Recommended"
 msgstr "推薦影片"
 
@@ -922,33 +917,33 @@ msgstr "自動 (%(height)sp)"
 msgid "Auto"
 msgstr "自動"
 
-#: static/themes/modern/js/player_ui.js:3251
-#: static/themes/modern/js/player_ui.js:3357 templates/macros.html:1258
+#: static/themes/modern/js/player_ui.js:3246
+#: static/themes/modern/js/player_ui.js:3352 templates/macros.html:1258
 msgid "Audio"
 msgstr "音訊"
 
-#: static/themes/modern/js/player_ui.js:2755
-#: static/themes/modern/js/player_ui.js:3256 templates/macros.html:539
+#: static/themes/modern/js/player_ui.js:2750
+#: static/themes/modern/js/player_ui.js:3251 templates/macros.html:539
 #: templates/macros.html:540 templates/macros.html:889
 #: templates/macros.html:1146
 msgid "Playback speed"
 msgstr "播放速度"
 
-#: static/themes/modern/js/player_ui.js:2094
-#: static/themes/modern/js/player_ui.js:2371
-#: static/themes/modern/js/player_ui.js:2398
-#: static/themes/modern/js/player_ui.js:6131
+#: static/themes/modern/js/player_ui.js:2089
+#: static/themes/modern/js/player_ui.js:2366
+#: static/themes/modern/js/player_ui.js:2393
+#: static/themes/modern/js/player_ui.js:6126
 #: static/themes/modern/js/themes.js:233 static/themes/modern/js/themes.js:407
 msgid "On"
 msgstr "已開啟"
 
-#: static/themes/modern/js/player_ui.js:2094
-#: static/themes/modern/js/player_ui.js:2371
-#: static/themes/modern/js/player_ui.js:2398
-#: static/themes/modern/js/player_ui.js:2846
-#: static/themes/modern/js/player_ui.js:3990
-#: static/themes/modern/js/player_ui.js:4025
-#: static/themes/modern/js/player_ui.js:6131
+#: static/themes/modern/js/player_ui.js:2089
+#: static/themes/modern/js/player_ui.js:2366
+#: static/themes/modern/js/player_ui.js:2393
+#: static/themes/modern/js/player_ui.js:2841
+#: static/themes/modern/js/player_ui.js:3985
+#: static/themes/modern/js/player_ui.js:4020
+#: static/themes/modern/js/player_ui.js:6126
 #: static/themes/modern/js/themes.js:233 static/themes/modern/js/themes.js:407
 msgid "Off"
 msgstr "已關閉"
@@ -983,8 +978,8 @@ msgid "Search videos..."
 msgstr "搜尋影片..."
 
 #: templates/themes/modern/video.html:440
-#: templates/themes/modern/video.html:484
-#: templates/themes/modern/video.html:489
+#: templates/themes/modern/video.html:477
+#: templates/themes/modern/video.html:482
 msgid "Collection"
 msgstr "合集"
 
@@ -993,8 +988,8 @@ msgid "Pinned"
 msgstr "置頂"
 
 #: static/themes/modern/js/comments.js:32
-#: static/themes/modern/js/player_ui.js:6652
-#: static/themes/modern/js/player_ui.js:6689
+#: static/themes/modern/js/player_ui.js:6647
+#: static/themes/modern/js/player_ui.js:6684
 #: templates/themes/modern/video.html:290
 #: templates/themes/modern/video.html:293
 msgid "Show more"
@@ -1024,17 +1019,17 @@ msgstr "靜音"
 msgid "Settings"
 msgstr "設定"
 
-#: static/themes/modern/js/player_ui.js:4549 templates/macros.html:628
+#: static/themes/modern/js/player_ui.js:4544 templates/macros.html:628
 #: templates/macros.html:629 templates/macros.html:966
 msgid "Picture-in-Picture"
 msgstr "子母畫面"
 
-#: static/themes/modern/js/player_ui.js:4588 templates/macros.html:646
+#: static/themes/modern/js/player_ui.js:4583 templates/macros.html:646
 #: templates/macros.html:647 templates/macros.html:962
 msgid "Theater mode"
 msgstr "寬螢幕模式"
 
-#: static/themes/modern/js/player_ui.js:4506 templates/macros.html:675
+#: static/themes/modern/js/player_ui.js:4501 templates/macros.html:675
 #: templates/macros.html:676 templates/macros.html:958
 msgid "Fullscreen"
 msgstr "全螢幕"
@@ -1054,27 +1049,27 @@ msgstr "暫停"
 msgid "Unmute"
 msgstr "取消靜音"
 
-#: static/themes/modern/js/player_ui.js:4506
+#: static/themes/modern/js/player_ui.js:4501
 msgid "Exit fullscreen"
 msgstr "退出全螢幕"
 
 #: static/themes/modern/js/player_ui.js:101
-#: static/themes/modern/js/player_ui.js:3046
+#: static/themes/modern/js/player_ui.js:3041
 msgid "Small"
 msgstr "小"
 
 #: static/themes/modern/js/player_ui.js:102
-#: static/themes/modern/js/player_ui.js:3048
+#: static/themes/modern/js/player_ui.js:3043
 msgid "Large"
 msgstr "大"
 
 #: static/themes/modern/js/player_ui.js:103
-#: static/themes/modern/js/player_ui.js:3047
+#: static/themes/modern/js/player_ui.js:3042
 msgid "Medium"
 msgstr "中"
 
-#: static/themes/modern/js/player_ui.js:3789
-#: static/themes/modern/js/player_ui.js:3793 templates/macros.html:548
+#: static/themes/modern/js/player_ui.js:3784
+#: static/themes/modern/js/player_ui.js:3788 templates/macros.html:548
 #: templates/macros.html:549 templates/macros.html:751
 #: templates/macros.html:970
 msgid "Captions"
@@ -1105,7 +1100,7 @@ msgid "Finalize"
 msgstr "封裝"
 
 #: static/themes/modern/js/download.js:456
-#: static/themes/modern/js/player_ui.js:2268
+#: static/themes/modern/js/player_ui.js:2263
 msgid "Back"
 msgstr "返回"
 
@@ -1166,8 +1161,8 @@ msgstr "純視訊（無聲）"
 msgid "Remuxing video, please wait..."
 msgstr "正在封裝視訊，請稍候..."
 
-#: static/themes/modern/js/player_ui.js:3297
-#: static/themes/modern/js/player_ui.js:3343 templates/macros.html:1220
+#: static/themes/modern/js/player_ui.js:3292
+#: static/themes/modern/js/player_ui.js:3338 templates/macros.html:1220
 msgid "Codec"
 msgstr "編碼格式"
 
@@ -1337,13 +1332,13 @@ msgstr "直播彈幕已暫停"
 msgid "Live chat resumed"
 msgstr "直播彈幕已恢復"
 
-#: static/themes/modern/js/player_ui.js:6651
-#: static/themes/modern/js/player_ui.js:6688
+#: static/themes/modern/js/player_ui.js:6646
+#: static/themes/modern/js/player_ui.js:6683
 #: templates/themes/modern/video.html:291
 msgid "Show less"
 msgstr "收合"
 
-#: static/themes/modern/js/player_ui.js:4588
+#: static/themes/modern/js/player_ui.js:4583
 msgid "Exit theater mode"
 msgstr "退出寬螢幕模式"
 
@@ -1372,97 +1367,97 @@ msgstr "上一分P"
 msgid "Next part"
 msgstr "下一分P"
 
-#: static/themes/modern/js/player_ui.js:2356
-#: static/themes/modern/js/player_ui.js:3275 templates/macros.html:496
+#: static/themes/modern/js/player_ui.js:2351
+#: static/themes/modern/js/player_ui.js:3270 templates/macros.html:496
 #: templates/macros.html:497 templates/macros.html:930
 #: templates/macros.html:1296 templates/macros.html:1302
 msgid "Loop"
 msgstr "循環播放"
 
-#: static/themes/modern/js/player_ui.js:3202
-#: static/themes/modern/js/player_ui.js:3215
-#: static/themes/modern/js/player_ui.js:3266
-#: static/themes/modern/js/player_ui.js:3531 templates/macros.html:1380
+#: static/themes/modern/js/player_ui.js:3197
+#: static/themes/modern/js/player_ui.js:3210
+#: static/themes/modern/js/player_ui.js:3261
+#: static/themes/modern/js/player_ui.js:3526 templates/macros.html:1380
 msgid "Danmaku settings"
 msgstr "彈幕設定"
 
-#: static/themes/modern/js/player_ui.js:3184
+#: static/themes/modern/js/player_ui.js:3179
 msgid "Reset defaults"
 msgstr "恢復預設"
 
-#: static/themes/modern/js/player_ui.js:2936
-#: static/themes/modern/js/player_ui.js:2946
+#: static/themes/modern/js/player_ui.js:2931
+#: static/themes/modern/js/player_ui.js:2941
 msgid "Show danmaku"
 msgstr "顯示彈幕"
 
-#: static/themes/modern/js/player_ui.js:2939
+#: static/themes/modern/js/player_ui.js:2934
 msgid "Preference saved"
 msgstr "偏好已儲存"
 
-#: static/themes/modern/js/player_ui.js:2971
-#: static/themes/modern/js/player_ui.js:2987
+#: static/themes/modern/js/player_ui.js:2966
+#: static/themes/modern/js/player_ui.js:2982
 msgid "Opacity"
 msgstr "不透明度"
 
-#: static/themes/modern/js/player_ui.js:3030
+#: static/themes/modern/js/player_ui.js:3025
 msgid "Display area"
 msgstr "顯示區域"
 
-#: static/themes/modern/js/player_ui.js:3043
-#: static/themes/modern/js/player_ui.js:3902
+#: static/themes/modern/js/player_ui.js:3038
+#: static/themes/modern/js/player_ui.js:3897
 msgid "Font size"
 msgstr "字體大小"
 
-#: static/themes/modern/js/player_ui.js:3060
+#: static/themes/modern/js/player_ui.js:3055
 msgid "Scroll speed"
 msgstr "捲動速度"
 
-#: static/themes/modern/js/player_ui.js:3063
+#: static/themes/modern/js/player_ui.js:3058
 msgid "Slow"
 msgstr "慢"
 
-#: static/themes/modern/js/player_ui.js:3064
+#: static/themes/modern/js/player_ui.js:3059
 msgid "Normal"
 msgstr "正常"
 
-#: static/themes/modern/js/player_ui.js:3065
+#: static/themes/modern/js/player_ui.js:3060
 msgid "Fast"
 msgstr "快"
 
-#: static/themes/modern/js/player_ui.js:3083
-#: static/themes/modern/js/player_ui.js:3087
+#: static/themes/modern/js/player_ui.js:3078
+#: static/themes/modern/js/player_ui.js:3082
 msgid "Filter types"
 msgstr "屏蔽類型"
 
-#: static/themes/modern/js/player_ui.js:3089
+#: static/themes/modern/js/player_ui.js:3084
 msgid "Scrolling"
 msgstr "捲動"
 
-#: static/themes/modern/js/player_ui.js:3090
+#: static/themes/modern/js/player_ui.js:3085
 msgid "Top"
 msgstr "頂部"
 
-#: static/themes/modern/js/player_ui.js:3091
+#: static/themes/modern/js/player_ui.js:3086
 msgid "Bottom"
 msgstr "底部"
 
-#: static/themes/modern/js/player_ui.js:3092
+#: static/themes/modern/js/player_ui.js:3087
 msgid "Colored"
 msgstr "彩色"
 
-#: static/themes/modern/js/player_ui.js:3121
+#: static/themes/modern/js/player_ui.js:3116
 msgid "Keyword blocklist"
 msgstr "關鍵字封鎖清單"
 
-#: static/themes/modern/js/player_ui.js:3126
+#: static/themes/modern/js/player_ui.js:3121
 msgid "Manage on Preferences →"
 msgstr "前往偏好設定管理 →"
 
-#: static/themes/modern/js/player_ui.js:3137
+#: static/themes/modern/js/player_ui.js:3132
 msgid "Add keyword..."
 msgstr "新增關鍵字..."
 
-#: static/themes/modern/js/player_ui.js:3145
+#: static/themes/modern/js/player_ui.js:3140
 #: templates/themes/modern/pref.html:382
 msgid "Add"
 msgstr "新增"
@@ -1523,8 +1518,8 @@ msgstr "上一分P / 上一集"
 msgid "Next part / episode"
 msgstr "下一分P / 下一集"
 
-#: static/themes/modern/js/player_ui.js:3789
-#: static/themes/modern/js/player_ui.js:3793 templates/macros.html:1059
+#: static/themes/modern/js/player_ui.js:3784
+#: static/themes/modern/js/player_ui.js:3788 templates/macros.html:1059
 #: templates/macros.html:1071
 msgid "Player Controls"
 msgstr "播放器控制"
@@ -1738,7 +1733,7 @@ msgstr "尚無封鎖關鍵字。"
 msgid "Export JSON"
 msgstr "匯出 JSON"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1889,33 +1884,33 @@ msgstr "螢幕已鎖定"
 msgid "Screen unlocked"
 msgstr "螢幕已解鎖"
 
-#: static/themes/modern/js/player_ui.js:2356
+#: static/themes/modern/js/player_ui.js:2351
 msgid "Loop: On"
 msgstr "循環：開"
 
-#: static/themes/modern/js/player_ui.js:4060
-#: static/themes/modern/js/player_ui.js:4091 templates/macros.html:1511
+#: static/themes/modern/js/player_ui.js:4055
+#: static/themes/modern/js/player_ui.js:4086 templates/macros.html:1511
 msgid "Caption settings"
 msgstr "字幕設定"
 
-#: static/themes/modern/js/player_ui.js:3915
+#: static/themes/modern/js/player_ui.js:3910
 msgid "Background opacity"
 msgstr "背景不透明度"
 
-#: static/themes/modern/js/player_ui.js:3928
+#: static/themes/modern/js/player_ui.js:3923
 msgid "Position"
 msgstr "位置"
 
-#: static/themes/modern/js/player_ui.js:3951
+#: static/themes/modern/js/player_ui.js:3946
 msgid "Reset to defaults"
 msgstr "重設為預設值"
 
-#: static/themes/modern/js/player_ui.js:6177
+#: static/themes/modern/js/player_ui.js:6172
 #, python-format
 msgid "Resumed at %(time)s"
 msgstr "已從 %(time)s 繼續播放"
 
-#: static/themes/modern/js/player_ui.js:6187
+#: static/themes/modern/js/player_ui.js:6182
 msgid "Start over"
 msgstr "從頭播放"
 
@@ -1943,7 +1938,7 @@ msgstr "起始時間"
 msgid "Link copied to clipboard"
 msgstr "連結已複製到剪貼簿"
 
-#: static/themes/modern/js/player_ui.js:2635
+#: static/themes/modern/js/player_ui.js:2630
 #: static/themes/modern/js/share.js:362
 msgid "Copied"
 msgstr "已複製"
@@ -1970,7 +1965,7 @@ msgid "Torrents"
 msgstr "種子"
 
 #: templates/themes/modern/base.html:239 templates/themes/modern/base.html:240
-#: templates/themes/modern/base.html:313
+#: templates/themes/modern/base.html:335
 msgid "History & Subscriptions"
 msgstr "紀錄與訂閱"
 
@@ -2005,80 +2000,80 @@ msgstr "以 JSON 格式匯入或匯出儲存在此瀏覽器本機的創作者訂
 msgid "Tracking paused"
 msgstr "已暫停記錄"
 
-#: static/themes/modern/js/player_ui.js:2813
+#: static/themes/modern/js/player_ui.js:2808
 msgid "Remove"
 msgstr "移除"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "無效的 JSON 檔案。"
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "JSON 檔案中找不到訂閱紀錄。"
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "所選檔案為空。"
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "已訂閱"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "沒有可匯出的訂閱。"
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "已匯出 JSON 訂閱清單。"
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "匯入檔案過大（上限 5 MB）。"
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "檔案中找不到有效的 Bilibili 創作者訂閱。"
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "已新匯入 %(added)s 位創作者（共 %(total)s 位）。"
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "讀取匯入檔案失敗。"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "1 位創作者"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s 位創作者"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 位創作者暫時受到 Bilibili 頻率限制，目前顯示快取投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s 位創作者暫時受到 Bilibili 頻率限制，目前顯示快取投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "全部創作者"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "取消訂閱"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "所選創作者尚無近期投稿。"
 
@@ -2135,6 +2130,7 @@ msgid "Browser storage is unavailable"
 msgstr "瀏覽器儲存空間無法使用"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "載入更多"
 
@@ -2150,7 +2146,7 @@ msgstr "章節"
 msgid "Up Next"
 msgstr "即將播放"
 
-#: templates/macros.html:203 templates/themes/modern/video.html:385
+#: templates/macros.html:203 templates/themes/modern/video.html:376
 msgid "Autoplay"
 msgstr "自動播放"
 
@@ -2158,44 +2154,44 @@ msgstr "自動播放"
 msgid "Play now"
 msgstr "立即播放"
 
-#: static/themes/modern/js/player_ui.js:2691 templates/macros.html:763
+#: static/themes/modern/js/player_ui.js:2686 templates/macros.html:763
 #: templates/macros.html:767 templates/macros.html:1411
 #: templates/macros.html:1417
 msgid "Stats for nerds"
 msgstr "詳細統計資訊"
 
-#: static/themes/modern/js/player_ui.js:2533 templates/macros.html:793
+#: static/themes/modern/js/player_ui.js:2528 templates/macros.html:793
 msgid "Engine"
 msgstr "播放引擎"
 
-#: static/themes/modern/js/player_ui.js:2469 templates/macros.html:795
+#: static/themes/modern/js/player_ui.js:2464 templates/macros.html:795
 #: templates/macros.html:800 templates/macros.html:805
 #: templates/macros.html:810 templates/macros.html:815
 #: templates/macros.html:820 templates/macros.html:825
 msgid "N/A"
 msgstr "不適用"
 
-#: static/themes/modern/js/player_ui.js:2534 templates/macros.html:797
+#: static/themes/modern/js/player_ui.js:2529 templates/macros.html:797
 msgid "Video codec"
 msgstr "視訊編碼"
 
-#: static/themes/modern/js/player_ui.js:2535 templates/macros.html:802
+#: static/themes/modern/js/player_ui.js:2530 templates/macros.html:802
 msgid "Audio codec"
 msgstr "音訊編碼"
 
-#: static/themes/modern/js/player_ui.js:2537 templates/macros.html:812
+#: static/themes/modern/js/player_ui.js:2532 templates/macros.html:812
 msgid "Viewport"
 msgstr "檢視區尺寸"
 
-#: static/themes/modern/js/player_ui.js:2538 templates/macros.html:817
+#: static/themes/modern/js/player_ui.js:2533 templates/macros.html:817
 msgid "Dropped frames"
 msgstr "遺失影格"
 
-#: static/themes/modern/js/player_ui.js:2539 templates/macros.html:822
+#: static/themes/modern/js/player_ui.js:2534 templates/macros.html:822
 msgid "Buffer ahead"
 msgstr "緩衝餘量"
 
-#: static/themes/modern/js/player_ui.js:2540 templates/macros.html:827
+#: static/themes/modern/js/player_ui.js:2535 templates/macros.html:827
 msgid "Reconnects"
 msgstr "重新連線次數"
 
@@ -2207,25 +2203,29 @@ msgstr "上一章節"
 msgid "Next chapter"
 msgstr "下一章節"
 
-#: templates/themes/modern/video.html:375
-#: templates/themes/modern/video.html:379
+#: static/themes/modern/js/watch_queue.js:355
+#: templates/themes/modern/base.html:291 templates/themes/modern/base.html:292
+#: templates/themes/modern/base.html:354 templates/themes/modern/base.html:415
+#: templates/themes/modern/base.html:419 templates/themes/modern/video.html:390
+#: templates/themes/modern/video.html:394
 msgid "Watch Queue"
 msgstr "播放佇列"
 
-#: templates/themes/modern/video.html:399
+#: templates/themes/modern/base.html:426 templates/themes/modern/video.html:400
 msgid "Clear"
 msgstr "清空"
 
-#: static/themes/modern/js/watch_queue.js:252
-#: templates/themes/modern/video.html:405
+#: static/themes/modern/js/watch_queue.js:240
+#: static/themes/modern/js/watch_queue.js:550
+#: templates/themes/modern/base.html:445 templates/themes/modern/video.html:405
 msgid "Queue is empty"
 msgstr "佇列為空"
 
 #: static/themes/modern/js/watch_queue.js:215
 #: templates/themes/modern/components/m3_components.html:158
 #: templates/themes/modern/components/m3_components.html:159
-#: templates/themes/modern/video.html:574
-#: templates/themes/modern/video.html:575
+#: templates/themes/modern/video.html:558
+#: templates/themes/modern/video.html:559
 msgid "Add to queue"
 msgstr "加入佇列"
 
@@ -2240,51 +2240,65 @@ msgid "Up Next: %(title)s"
 msgstr "即將播放：%(title)s"
 
 #: static/themes/modern/js/player_ui.js:1225
-#: static/themes/modern/js/player_ui.js:5947
+#: static/themes/modern/js/player_ui.js:5942
 msgid "Autoplay canceled"
 msgstr "已取消自動播放"
 
 #: static/themes/modern/js/watch_queue.js:216
-#: static/themes/modern/js/watch_queue.js:261
+#: static/themes/modern/js/watch_queue.js:249
 msgid "Remove from queue"
 msgstr "從佇列移除"
 
-#: static/themes/modern/js/watch_queue.js:258
+#: static/themes/modern/js/watch_queue.js:246
 msgid "Next"
 msgstr "下一個"
 
-#: static/themes/modern/js/watch_queue.js:259
+#: static/themes/modern/js/watch_queue.js:247
 msgid "Move up"
 msgstr "上移"
 
-#: static/themes/modern/js/watch_queue.js:260
+#: static/themes/modern/js/watch_queue.js:248
 msgid "Move down"
 msgstr "下移"
 
-#: static/themes/modern/js/watch_queue.js:375
-#: static/themes/modern/js/watch_queue.js:413
+#: static/themes/modern/js/watch_queue.js:450
+#: static/themes/modern/js/watch_queue.js:494
 msgid "Removed from queue"
 msgstr "已從佇列移除"
 
-#: static/themes/modern/js/watch_queue.js:385
+#: static/themes/modern/js/watch_queue.js:460
 msgid "Added to queue"
 msgstr "已加入佇列"
 
-#: static/themes/modern/js/watch_queue.js:387
+#: static/themes/modern/js/watch_queue.js:462
 msgid "Watch queue is full"
 msgstr "播放佇列已滿"
 
-#: static/themes/modern/js/watch_queue.js:397
+#: static/themes/modern/js/watch_queue.js:474
 msgid "Moved up in queue"
 msgstr "已在佇列中上移"
 
-#: static/themes/modern/js/watch_queue.js:405
+#: static/themes/modern/js/watch_queue.js:485
 msgid "Moved down in queue"
 msgstr "已在佇列中下移"
 
-#: static/themes/modern/js/watch_queue.js:421
+#: static/themes/modern/js/watch_queue.js:502
 msgid "Queue cleared"
 msgstr "已清空佇列"
+
+#: templates/themes/modern/base.html:439
+msgid "Play queue"
+msgstr "開始播放"
+
+#: static/themes/modern/js/watch_queue.js:355
+#: static/themes/modern/js/watch_queue.js:548
+#, python-format
+msgid "Watch Queue (%(count)s)"
+msgstr "播放佇列 (%(count)s)"
+
+#: static/themes/modern/js/watch_queue.js:514
+msgid "Playing queue"
+msgstr "正在播放佇列"
 
 #~ msgid "Personalization settings"
 #~ msgstr "個性化設置"
@@ -2456,3 +2470,6 @@ msgstr "已清空佇列"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s 天前"
+
+#~ msgid "Autoplay next"
+#~ msgstr "自動連播"

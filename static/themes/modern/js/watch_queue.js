@@ -230,25 +230,13 @@
     });
   }
 
-  function renderSidebar(items) {
-    if (typeof document === "undefined") return;
-    const listEl = document.getElementById("watch-queue-list");
-    const countEl = document.getElementById("watch-queue-count");
-    const clearBtn = document.getElementById("watch-queue-clear");
-    if (!listEl && !countEl) return;
-
-    const list = Array.isArray(items) ? items : load();
-    if (countEl) countEl.textContent = String(list.length);
-    if (clearBtn) {
-      clearBtn.classList.toggle("hidden", list.length === 0);
-      clearBtn.disabled = list.length === 0;
-    }
+  function renderQueueList(listEl, list, emptyPaddingClass) {
     if (!listEl) return;
-
     listEl.textContent = "";
     if (list.length === 0) {
       const empty = document.createElement("p");
-      empty.className = "text-xs text-on-surface-variant/80 py-3 text-center";
+      empty.className =
+        "text-xs text-on-surface-variant/80 " + (emptyPaddingClass || "py-3") + " text-center";
       empty.textContent = t("Queue is empty");
       listEl.appendChild(empty);
       return;
@@ -266,8 +254,8 @@
       row.dataset.queueItem = item.bvid;
       row.className =
         idx === 0
-          ? "flex items-center gap-2.5 p-2 rounded-2xl bg-surface-container border border-primary/30 transition-colors"
-          : "flex items-center gap-2.5 p-2 rounded-2xl bg-surface-container/50 hover:bg-surface-container border border-transparent transition-colors";
+          ? "flex items-center gap-2.5 p-2 rounded-2xl bg-surface-container-low border border-primary/40 transition-colors"
+          : "flex items-center gap-2.5 p-2 rounded-2xl bg-surface-container-low/70 hover:bg-surface-container-high border border-transparent transition-colors";
 
       const link = document.createElement("a");
       link.href = buildWatchUrl(item.bvid, { isAudio: isAudio, ato: true });
@@ -360,6 +348,93 @@
     listEl.appendChild(frag);
   }
 
+  function syncBadges(items) {
+    if (typeof document === "undefined") return;
+    const list = Array.isArray(items) ? items : load();
+    const count = list.length;
+    const label = count > 0 ? t("Watch Queue (%(count)s)", { count: count }) : t("Watch Queue");
+
+    if (typeof document.querySelectorAll === "function") {
+      document.querySelectorAll("[data-queue-badge]").forEach(function (badge) {
+        badge.textContent = String(count);
+        if (badge.classList) badge.classList.toggle("hidden", count === 0);
+      });
+    }
+
+    const desktopBtn = document.getElementById("desktop-queue-btn");
+    if (desktopBtn) {
+      desktopBtn.setAttribute("aria-label", label);
+      desktopBtn.setAttribute("title", label);
+      if (desktopBtn.classList) {
+        desktopBtn.classList.toggle("text-primary", count > 0);
+        desktopBtn.classList.toggle("bg-secondary-container/50", count > 0);
+      }
+    }
+
+    const mobileBtn = document.getElementById("mobile-queue-btn");
+    if (mobileBtn) {
+      mobileBtn.setAttribute("aria-label", label);
+    }
+  }
+
+  function renderSidebar(items) {
+    if (typeof document === "undefined") return;
+    const list = Array.isArray(items) ? items : load();
+    const hasItems = list.length > 0;
+
+    syncBadges(list);
+
+    const cardEl = document.getElementById("watch-queue-card");
+    const listEl = document.getElementById("watch-queue-list");
+    const countEl = document.getElementById("watch-queue-count");
+    const clearBtn = document.getElementById("watch-queue-clear");
+
+    if (cardEl && cardEl.classList) {
+      cardEl.classList.toggle("hidden", !hasItems);
+    }
+    if (countEl) countEl.textContent = String(list.length);
+    if (clearBtn) {
+      if (clearBtn.classList) clearBtn.classList.toggle("hidden", !hasItems);
+      clearBtn.disabled = !hasItems;
+    }
+    if (listEl) {
+      renderQueueList(listEl, list, "py-3");
+    }
+
+    const globalListEl = document.getElementById("global-queue-list");
+    const globalCountEl = document.getElementById("global-queue-count");
+    const globalClearBtn = document.getElementById("global-queue-clear");
+    const globalPlayBtn = document.getElementById("global-queue-play");
+
+    if (globalCountEl) globalCountEl.textContent = String(list.length);
+    if (globalClearBtn) {
+      if (globalClearBtn.classList) globalClearBtn.classList.toggle("hidden", !hasItems);
+      globalClearBtn.disabled = !hasItems;
+    }
+    if (globalPlayBtn) {
+      if (globalPlayBtn.classList) globalPlayBtn.classList.toggle("hidden", !hasItems);
+      globalPlayBtn.disabled = !hasItems;
+    }
+    if (globalListEl) {
+      renderQueueList(globalListEl, list, "py-6");
+    }
+  }
+
+  function restoreReorderFocus(container, bvid, direction) {
+    if (!container || typeof container.querySelector !== "function") return;
+    const primaryAttr = direction < 0 ? "data-queue-move-up" : "data-queue-move-down";
+    const fallbackAttr = direction < 0 ? "data-queue-move-down" : "data-queue-move-up";
+    const primary = container.querySelector("[" + primaryAttr + '="' + bvid + '"]');
+    if (primary && !primary.disabled && typeof primary.focus === "function") {
+      primary.focus();
+      return;
+    }
+    const fallback = container.querySelector("[" + fallbackAttr + '="' + bvid + '"]');
+    if (fallback && !fallback.disabled && typeof fallback.focus === "function") {
+      fallback.focus();
+    }
+  }
+
   function handleDocumentClick(e) {
     const target = e.target;
     if (!target || typeof target.closest !== "function") return;
@@ -393,16 +468,22 @@
     const upBtn = target.closest("[data-queue-move-up]");
     if (upBtn) {
       e.preventDefault();
-      move(upBtn.dataset.queueMoveUp, -1);
+      const bvid = upBtn.dataset.queueMoveUp;
+      const container = upBtn.closest("#watch-queue-list, #global-queue-list");
+      move(bvid, -1);
       announce(t("Moved up in queue"));
+      restoreReorderFocus(container, bvid, -1);
       return;
     }
 
     const downBtn = target.closest("[data-queue-move-down]");
     if (downBtn) {
       e.preventDefault();
-      move(downBtn.dataset.queueMoveDown, 1);
+      const bvid = downBtn.dataset.queueMoveDown;
+      const container = downBtn.closest("#watch-queue-list, #global-queue-list");
+      move(bvid, 1);
       announce(t("Moved down in queue"));
+      restoreReorderFocus(container, bvid, 1);
       return;
     }
 
@@ -414,11 +495,36 @@
       return;
     }
 
-    const clearBtn = target.closest("#watch-queue-clear");
+    const clearBtn = target.closest("#watch-queue-clear, #global-queue-clear");
     if (clearBtn) {
       e.preventDefault();
       clear();
       announce(t("Queue cleared"));
+      return;
+    }
+
+    const playBtn = target.closest("#global-queue-play");
+    if (playBtn) {
+      e.preventDefault();
+      const first = peekNext();
+      if (!first) return;
+      const isAudio = Boolean(window.is_audio && !window.is_progressive_audio);
+      const url = buildWatchUrl(first.bvid, { isAudio: isAudio, ato: true });
+      consume(first.bvid);
+      announce(t("Playing queue"));
+      const popover = document.getElementById("global-queue-popover");
+      if (popover && typeof popover.hidePopover === "function") {
+        try {
+          popover.hidePopover();
+        } catch {}
+      }
+      if (window.location) {
+        if (typeof window.location.assign === "function") {
+          window.location.assign(url);
+        } else {
+          window.location.href = url;
+        }
+      }
       return;
     }
 
@@ -432,6 +538,20 @@
     const items = load();
     syncButtons(items);
     renderSidebar(items);
+    const popover = document.getElementById("global-queue-popover");
+    if (popover && typeof popover.addEventListener === "function") {
+      popover.addEventListener("toggle", function (e) {
+        if (e && e.newState === "open") {
+          const latest = load();
+          renderSidebar(latest);
+          if (latest.length > 0) {
+            announce(t("Watch Queue (%(count)s)", { count: latest.length }));
+          } else {
+            announce(t("Queue is empty"));
+          }
+        }
+      });
+    }
   }
 
   window.MikuWatchQueue = {

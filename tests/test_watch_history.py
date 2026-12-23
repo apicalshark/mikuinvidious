@@ -30,7 +30,7 @@ class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("history_page.min.js", body)
         self.assertLess(body.index("watch_history.min.js"), body.index("history_page.min.js"))
         self.assertNotIn("watch_progress_cards.min.js", body)
-        self.assertNotIn("watch_queue.min.js", body)
+        self.assertEqual(body.count("watch_queue.min.js"), 1)
         self.assertIn('id="history-grid"', body)
         self.assertIn('id="history-filter-input"', body)
         self.assertIn('id="history-export-btn"', body)
@@ -51,7 +51,7 @@ class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
         body = await resp.get_data(as_text=True)
         self.assertNotIn("watch_history.min.js", body)
         self.assertNotIn("watch_progress_cards.min.js", body)
-        self.assertNotIn("watch_queue.min.js", body)
+        self.assertEqual(body.count("watch_queue.min.js"), 1)
 
     def test_base_html_has_history_links_in_mobile_and_desktop_navs(self):
         html = BASE_HTML.read_text(encoding="utf-8")
