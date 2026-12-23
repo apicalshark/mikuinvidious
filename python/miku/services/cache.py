@@ -4,16 +4,13 @@
 
 from __future__ import annotations
 
-import functools
 import re
 import time
 from typing import Any
 
 import pydantic_core
-from quart import request
 
 from miku.core.config import CACHE_SCHEMA_VERSION, CACHE_STALE_GRACE_SECONDS
-from miku.core.singleflight import Singleflight
 
 
 def safe_json_loads(data: str | bytes, default: Any = None) -> Any:
@@ -108,49 +105,3 @@ async def cache_set(redis_client, key: str, payload: dict[str, Any], ttl_seconds
         )
     except Exception:
         pass
-
-
-class SimpleCache:
-    """View-level cache decorator with singleflight coalescing."""
-
-    def __init__(self, redis_client=None) -> None:
-        self._redis = redis_client
-        self._singleflight: Singleflight[Any] = Singleflight()
-
-    @property
-    def redis(self):
-        if self._redis is not None:
-            return self._redis
-        import miku.state as shared
-
-        return shared.appredis
-
-    def cached(self, timeout: int = 300, key_prefix: str = "view/%s"):
-        """Decorator to serve cached HTML or render once across concurrent misses."""
-
-        def decorator(f):
-            @functools.wraps(f)
-            async def decorated_function(*args, **kwargs):
-                cache_key = versioned_key(key_prefix % request.full_path)
-
-                try:
-                    cached_val = await self.redis.get(cache_key)
-                    if cached_val:
-                        return cached_val
-                except Exception:
-                    pass
-
-                async def _render():
-                    response = await f(*args, **kwargs)
-                    if isinstance(response, str):
-                        try:
-                            await self.redis.setex(cache_key, timeout, response)
-                        except Exception:
-                            pass
-                    return response
-
-                return await self._singleflight.execute(cache_key, _render)
-
-            return decorated_function
-
-        return decorator

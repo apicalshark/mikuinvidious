@@ -980,16 +980,6 @@ async def close_pic_proxy() -> None:
     await _pic_singleflight.drain_current_loop()
 
 
-def _get_image_mirror_candidates(url: str) -> list[str]:
-    """Return [original, fallback_1, fallback_2] for /bfs/ image URLs, else [url]."""
-    parsed = urlparse(url)
-    host = parsed.netloc.lower()
-    if host not in _BFS_IMAGE_CDNS or not parsed.path.startswith("/bfs/"):
-        return [url]
-    fallbacks = [urlunparse(parsed._replace(netloc=cdn)) for cdn in _BFS_IMAGE_CDNS if cdn != host][:2]
-    return [url, *fallbacks]
-
-
 _UNSET_PROXY = object()
 
 
