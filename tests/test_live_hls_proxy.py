@@ -1147,8 +1147,8 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
             return Response("#EXTM3U\n", status=200, content_type="application/vnd.apple.mpegurl")
 
-        async def fake_redis_get(key):
-            if key == "miku_live_hls_525756_10000":
+        async def fake_redis_get(cache_name):
+            if cache_name == "miku_live_hls_525756_10000":
                 return hls_url.encode()
             return None
 
