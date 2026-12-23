@@ -453,6 +453,7 @@ class DashSingleflightCancellationTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(dash_fetch._dash_inflight.clear)
         redis = AsyncMock()
         redis.get = AsyncMock(return_value=None)
+        redis.mget = AsyncMock(side_effect=lambda keys: [None] * len(keys))
         redis.setex = AsyncMock(return_value=True)
         redis.delete = AsyncMock(return_value=1)
         patcher = patch.object(dash_fetch, "appredis", redis)
@@ -463,7 +464,7 @@ class DashSingleflightCancellationTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancelled_owner_settles_joiners_and_clears_singleflight(self):
         started = asyncio.Event()
 
-        async def never_returns(vid, idx, key):
+        async def never_returns(vid, idx, key, **_kwargs):
             started.set()
             await asyncio.sleep(3600)
 
@@ -493,7 +494,7 @@ class DashSingleflightCancellationTests(unittest.IsolatedAsyncioTestCase):
         release = asyncio.Event()
         payload = {"dash": {"video": [{"id": 80}]}}
 
-        async def gated(vid, idx, key):
+        async def gated(vid, idx, key, **_kwargs):
             started.set()
             await release.wait()
             return payload

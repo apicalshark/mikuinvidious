@@ -712,6 +712,68 @@ class DashCompiledCachePlanTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([u for u, _ in pair_ordered], plain_ordered)
         self.assertEqual(plain_ordered[-1], urls[0])
 
+    async def test_dash_mget_batch_refresh_delete_and_durl_pipeline(self):
+        fake_redis = FakeRedis()
+        payload = _dash_payload(expiry_offset=7200)
+        with (
+            patch.object(dash_fetch, "appredis", fake_redis),
+            patch.object(dash_fetch, "video_get_dash_for_qn", AsyncMock(return_value=payload)),
+        ):
+            # 1. Cold miss batches [key, key:miss, key:pgc] into one MGET and makes 0 separate GETs
+            mget_spy = AsyncMock(wraps=fake_redis.mget)
+            get_spy = AsyncMock(wraps=fake_redis.get)
+            with patch.object(fake_redis, "mget", mget_spy), patch.object(fake_redis, "get", get_spy):
+                res = await dash_fetch._load_dash_data(self.vid, 0)
+            self.assertEqual(res, payload)
+            self.assertEqual(mget_spy.await_count, 1)
+            self.assertEqual(get_spy.await_count, 0)
+            self.assertEqual(
+                mget_spy.await_args.args[0],
+                [f"miku_dash_{self.vid}_0", f"miku_dash_{self.vid}_0:miss", f"miku_dash_{self.vid}_0:pgc"],
+            )
+
+            # 2. Refresh combines delete(key, key:miss) into 1 call and skips cache read MGET
+            delete_spy = AsyncMock(wraps=fake_redis.delete)
+            mget_spy2 = AsyncMock(wraps=fake_redis.mget)
+            with patch.object(fake_redis, "delete", delete_spy), patch.object(fake_redis, "mget", mget_spy2):
+                refreshed = await dash_fetch._refresh_dash_data(self.vid, 0)
+            self.assertEqual(refreshed, payload)
+            delete_spy.assert_awaited_once_with(f"miku_dash_{self.vid}_0", f"miku_dash_{self.vid}_0:miss")
+            self.assertEqual(mget_spy2.await_count, 0)
+
+            # 3. _cache_durl_entry pipelines primary + backup writes with transaction=False
+            dash_fetch._durl_mem.clear()
+            node = {
+                "quality": 64,
+                "durl": [
+                    {
+                        "url": "https://upos-sz-mirrorcos.bilivideo.com/prog.mp4",
+                        "backup_url": ["https://upos-sz-mirrorhw.bilivideo.com/prog.mp4"],
+                    }
+                ],
+            }
+            entry = await dash_fetch._cache_durl_entry(self.vid, 0, 64, "720P", node)
+            self.assertEqual(entry, {"quality": 64, "new_description": "720P", "ext": ".mp4"})
+            self.assertEqual(fake_redis.pipeline_calls, 1)
+            self.assertEqual(fake_redis.pipeline_flags, [False])
+            self.assertEqual(fake_redis.pipeline_batch_sizes, [2])
+            self.assertEqual(
+                fake_redis.store[f"mikuinv_{self.vid}_0_64"], "https://upos-sz-mirrorcos.bilivideo.com/prog.mp4"
+            )
+            self.assertEqual(
+                fake_redis.store[f"mikuinv_{self.vid}_0_64_bak"], "https://upos-sz-mirrorhw.bilivideo.com/prog.mp4"
+            )
+
+        # 4. _cache_durl_entry still populates process memory when Redis pipeline raises
+        dash_fetch._durl_mem.clear()
+        down_redis = FakeRedis(error=ConnectionError("redis down"))
+        with patch.object(dash_fetch, "appredis", down_redis):
+            entry2 = await dash_fetch._cache_durl_entry(self.vid, 0, 64, "720P", node)
+        self.assertEqual(entry2, {"quality": 64, "new_description": "720P", "ext": ".mp4"})
+        self.assertEqual(
+            dash_fetch._durl_mem_get(f"mikuinv_{self.vid}_0_64"), "https://upos-sz-mirrorcos.bilivideo.com/prog.mp4"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

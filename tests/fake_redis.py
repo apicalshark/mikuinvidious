@@ -15,6 +15,16 @@ class FakePipeline:
         self.commands.append(("set", key, value, ex))
         return self
 
+    def setex(self, key: str, ttl: int, value: Any) -> FakePipeline:
+        self.commands.append(("setex", key, value, ttl))
+        return self
+
+    async def __aenter__(self) -> FakePipeline:
+        return self
+
+    async def __aexit__(self, *args: object) -> bool:
+        return False
+
     async def execute(self) -> list[bool]:
         self.executed = True
         self.parent.pipeline_executes += 1

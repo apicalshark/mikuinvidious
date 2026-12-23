@@ -412,6 +412,28 @@
     return String(n);
   }
 
+  function mergeSortedVideos(existingSorted, newItems) {
+    if (!newItems || !newItems.length) return existingSorted;
+    const sortedNew = newItems.slice().sort(function (a, b) {
+      return b.sortTs - a.sortTs;
+    });
+    if (!existingSorted || !existingSorted.length) return sortedNew;
+    const merged = new Array(existingSorted.length + sortedNew.length);
+    let i = 0;
+    let j = 0;
+    let k = 0;
+    while (i < existingSorted.length && j < sortedNew.length) {
+      if (existingSorted[i].sortTs >= sortedNew[j].sortTs) {
+        merged[k++] = existingSorted[i++];
+      } else {
+        merged[k++] = sortedNew[j++];
+      }
+    }
+    while (i < existingSorted.length) merged[k++] = existingSorted[i++];
+    while (j < sortedNew.length) merged[k++] = sortedNew[j++];
+    return merged;
+  }
+
   function initSubscriptionsPage() {
     const pageRoot = document.getElementById("subscriptions-page");
     if (!pageRoot) return;
@@ -742,6 +764,9 @@
       scrollSentinel: scrollSentinelEl,
       loadMoreBtn: loadMoreBtn,
       renderItem: buildVideoCard,
+      getKey: function (v) {
+        return v.bvid;
+      },
       pageSize: PAGE_SIZE,
     });
 
@@ -753,7 +778,7 @@
           : allVideos.filter(function (v) {
               return v.mid === selectedCreator;
             });
-      paginator.reset(visibleVideos, preserveCount);
+      paginator.update(visibleVideos, preserveCount);
 
       if (!visibleVideos.length) {
         if (
@@ -866,7 +891,9 @@
       if (refreshBtn) refreshBtn.disabled = true;
 
       const sessionCache = forceRefresh ? {} : readSessionFeedCache();
-      const mergedMap = new Map();
+      const seenBvids = new Set();
+      let sortedVideos = [];
+      let pendingNewVideos = [];
       const degradedList = [];
       const workerCount = Math.min(MAX_CONCURRENT_FETCHES, channels.length);
       let metadataUpdated = false;
@@ -881,9 +908,11 @@
         const flushedMids = pendingMids;
         pendingMids = new Set();
 
-        allVideos = Array.from(mergedMap.values()).sort(function (a, b) {
-          return b.sortTs - a.sortTs;
-        });
+        if (pendingNewVideos.length > 0) {
+          sortedVideos = mergeSortedVideos(sortedVideos, pendingNewVideos);
+          pendingNewVideos = [];
+        }
+        allVideos = sortedVideos;
         degradedCreators = degradedList.slice();
         renderDegradedBanner();
 
@@ -900,7 +929,7 @@
 
       function scheduleProgressiveFlush() {
         if (gen !== loadGeneration) return;
-        if (!hasPaintedFirstBatch && mergedMap.size > 0 && completedCount >= workerCount) {
+        if (!hasPaintedFirstBatch && seenBvids.size > 0 && completedCount >= workerCount) {
           flushProgress();
           return;
         }
@@ -929,7 +958,7 @@
             let addedForChannel = false;
             res.items.forEach(function (item) {
               const bvid = sanitizeText(item && item.id, 32);
-              if (!bvid || mergedMap.has(bvid)) return;
+              if (!bvid || seenBvids.has(bvid)) return;
               const created = Number(item._created) || 0;
               const parsedTs =
                 created > 0
@@ -937,7 +966,8 @@
                   : item.date_published
                     ? Date.parse(item.date_published) || 0
                     : 0;
-              mergedMap.set(bvid, {
+              seenBvids.add(bvid);
+              pendingNewVideos.push({
                 bvid: bvid,
                 title: sanitizeText(item.title || bvid, 200),
                 duration: item._duration || "",
@@ -1005,13 +1035,13 @@
         }
       }
 
-      allVideos = Array.from(mergedMap.values())
-        .filter(function (v) {
-          return activeMids.has(v.mid);
-        })
-        .sort(function (a, b) {
-          return b.sortTs - a.sortTs;
-        });
+      if (pendingNewVideos.length > 0) {
+        sortedVideos = mergeSortedVideos(sortedVideos, pendingNewVideos);
+        pendingNewVideos = [];
+      }
+      allVideos = sortedVideos.filter(function (v) {
+        return activeMids.has(v.mid);
+      });
       degradedCreators = degradedList;
 
       if (loadingEl) loadingEl.classList.add("hidden");
@@ -1070,6 +1100,7 @@
     exportJSON: exportJSON,
     parseImportText: parseImportText,
     importChannels: importChannels,
+    mergeSortedVideos: mergeSortedVideos,
   };
 
   function boot() {

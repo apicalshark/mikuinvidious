@@ -152,12 +152,6 @@ async def get_comments_cached(
         return fresh_result
 
     async def _load() -> CommentFetchResult:
-        inner_fresh, inner_stale = await _lookup_cached_entry(cache_key, ttl_seconds, _parse_cached_main_entry)
-        if inner_fresh is not None:
-            return inner_fresh
-        if inner_stale is None:
-            inner_stale = stale_result
-
         kwargs: dict[str, Any] = {}
         if offset_str:
             kwargs["next_offset"] = offset_str
@@ -193,8 +187,8 @@ async def get_comments_cached(
                     from_cache=False,
                     stale=False,
                 )
-            if inner_stale is not None:
-                return inner_stale
+            if stale_result is not None:
+                return stale_result
             raise
 
         if ttl_seconds > 0 and _is_cacheable_comments_payload(raw, first_page=not offset_str):
@@ -238,12 +232,6 @@ async def get_sub_comments_cached(
         return fresh_data
 
     async def _load() -> dict[str, Any]:
-        inner_fresh, inner_stale = await _lookup_cached_entry(cache_key, ttl_seconds, _parse_cached_sub_entry)
-        if inner_fresh is not None:
-            return inner_fresh
-        if inner_stale is None:
-            inner_stale = stale_data
-
         kwargs: dict[str, Any] = {}
         if locale_norm:
             kwargs["bili_locale"] = locale_norm
@@ -259,8 +247,8 @@ async def get_sub_comments_cached(
             if not isinstance(raw, dict):
                 raise ValueError("Invalid sub-comment payload")
         except Exception:
-            if inner_stale is not None:
-                return inner_stale
+            if stale_data is not None:
+                return stale_data
             raise
 
         if ttl_seconds > 0 and _is_cacheable_comments_payload(raw, first_page=page_num == 1):

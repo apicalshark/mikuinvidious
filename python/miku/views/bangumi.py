@@ -166,15 +166,6 @@ async def bangumi_view(ssid):
         return Response(html, status=200, content_type="text/html", headers={"X-Cache": "HIT"})
 
     async def _load_bangumi():
-        if cache_ttl > 0:
-            cached = await shared.cache_get(cache_key, cache_ttl)
-            if (
-                isinstance(cached, dict)
-                and isinstance(cached.get("meta"), dict)
-                and cached.get("meta")
-                and isinstance(cached.get("episodes"), list)
-            ):
-                return cached["meta"], cached["episodes"], True, None
         b = bangumi.Bangumi(ssid=ssid, credential=shared.appcred)
         try:
             async with asyncio.timeout(10.0):
@@ -449,14 +440,34 @@ async def bangumi_play(ep_id):
 
 
 # One nyaa lookup fans out to a Bilibili meta call plus up to 9 nyaa.si page
-# scrapes, so results are cached by season, theme and locale and concurrent
-# misses for the same variant share one in-flight build (singleflight).
+# scrapes, so structured results are cached by season and concurrent misses
+# share one in-flight build (singleflight); sidebar HTML is rendered per request.
 NYAA_CACHE_TTL = 3600
-_nyaa_sf: SingleflightGroup[tuple[dict, bool]] = SingleflightGroup(cancel_on_empty=False)
+_nyaa_sf: SingleflightGroup[tuple[dict | None, bool]] = SingleflightGroup(cancel_on_empty=False)
 
 
 def _empty_nyaa_payload() -> dict:
     return {"sidebar_html": "", "ep_torrents": {}}
+
+
+def _is_valid_nyaa_data(data) -> bool:
+    return (
+        isinstance(data, dict)
+        and isinstance(data.get("collection_torrents"), list)
+        and isinstance(data.get("ep_torrents"), dict)
+        and isinstance(data.get("search_query"), str)
+        and isinstance(data.get("is_fallback"), bool)
+    )
+
+
+async def _render_nyaa_response_payload(data: dict) -> dict:
+    sidebar_html = await shared.render_template_with_theme(
+        "components/nyaa_sidebar.html",
+        collection_torrents=data["collection_torrents"],
+        search_query=data["search_query"],
+        is_fallback=data["is_fallback"],
+    )
+    return {"sidebar_html": sidebar_html, "ep_torrents": data["ep_torrents"]}
 
 
 async def _nyaa_ip_key(req) -> str:
@@ -470,39 +481,47 @@ async def bangumi_nyaa_api(ssid):
     if not shared.appconf["site"]["nyaa_bangumi"]:
         return jsonify(_empty_nyaa_payload())
 
-    cache_key = f"nyaa:v2:{ssid}:{shared.detect_theme()}:{shared.detect_locale()}"
+    cache_key = f"nyaa:data:v1:{ssid}"
     cached = await shared.cache_get(cache_key, NYAA_CACHE_TTL)
-    if isinstance(cached, dict) and "sidebar_html" in cached and "ep_torrents" in cached:
-        return jsonify({"sidebar_html": cached["sidebar_html"], "ep_torrents": cached["ep_torrents"]})
+    if _is_valid_nyaa_data(cached):
+        return jsonify(await _render_nyaa_response_payload(cached))
 
     try:
-        payload, _cacheable = await _nyaa_sf.do(cache_key, lambda: _build_nyaa_payload(ssid, cache_key))
+        data, _cacheable = await _nyaa_sf.do(str(ssid), lambda: _build_nyaa_data(ssid, cache_key))
     except asyncio.CancelledError:
         raise
     except Exception as e:
         print(f"[Bangumi] nyaa lookup failed for ss{ssid}: {type(e).__name__}: {e}")
         return jsonify(_empty_nyaa_payload())
-    return jsonify(payload)
+    if not _is_valid_nyaa_data(data):
+        return jsonify(_empty_nyaa_payload())
+    return jsonify(await _render_nyaa_response_payload(data))
 
 
-async def _build_nyaa_payload(ssid, cache_key) -> tuple[dict, bool]:
-    """Return ``(payload, cacheable)``; the owner build also writes the cache."""
-    # 1. Get the title
-    b = bangumi.Bangumi(ssid=ssid, credential=shared.appcred)
-    try:
-        async with asyncio.timeout(5.0):
-            meta_data = await b.get_meta()
-    except Exception as e:
-        print(f"[Bangumi] nyaa meta lookup failed for ss{ssid}: {type(e).__name__}: {e}")
-        return _empty_nyaa_payload(), False
-    meta = meta_data.get("media", {}) if meta_data else {}
-    raw_title = meta.get("title", "")
+async def _build_nyaa_data(ssid, cache_key) -> tuple[dict | None, bool]:
+    """Return ``(structured_data, cacheable)``; the owner build also writes the cache."""
+    # 1. Get the title (reuse cached bangumi:data:{ssid} before calling upstream)
+    raw_title = ""
+    bangumi_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
+    if bangumi_ttl > 0:
+        cached_bg = await shared.cache_get(f"bangumi:data:{ssid}", bangumi_ttl)
+        if isinstance(cached_bg, dict) and isinstance(cached_bg.get("meta"), dict):
+            raw_title = str(cached_bg["meta"].get("title") or "")
+    if not raw_title:
+        b = bangumi.Bangumi(ssid=ssid, credential=shared.appcred)
+        try:
+            async with asyncio.timeout(5.0):
+                meta_data = await b.get_meta()
+        except Exception as e:
+            print(f"[Bangumi] nyaa meta lookup failed for ss{ssid}: {type(e).__name__}: {e}")
+            return None, False
+        meta = meta_data.get("media", {}) if meta_data else {}
+        raw_title = meta.get("title", "")
 
     if not raw_title:
-        return _empty_nyaa_payload(), False
+        return None, False
 
     # 2. Clean up the search query
-    raw_title = meta.get("title", "")
     # Strip bracketed content (e.g. region-only tags, season suffixes)
     search_query = re.sub(r"[\(（].*?[\)）]", " ", raw_title)
     # Strip special punctuation, keep spaces
@@ -616,24 +635,27 @@ async def _build_nyaa_payload(ssid, cache_key) -> tuple[dict, bool]:
         else:
             collection_torrents.append(t)
 
-    sidebar_html = await shared.render_template_with_theme(
-        "components/nyaa_sidebar.html",
-        collection_torrents=collection_torrents,
-        search_query=search_query,
-        is_fallback=is_fallback,
-    )
+    serializable_collection = [
+        {"title": t.title, "magnet_url": t.magnet_url, "seeders": t.seeders, "leechers": t.leechers, "size": t.size}
+        for t in collection_torrents
+    ]
 
     # Format ep_torrents for JSON serialization (Torrent objects to dicts)
     serializable_ep_torrents = {}
-    for ep_num, torrents in ep_torrents.items():
+    for ep_num, ep_list in ep_torrents.items():
         # String keys: identical to what jsonify emitted, and JSON-cacheable.
         serializable_ep_torrents[str(ep_num)] = [
             {"title": t.title, "magnet": t.magnet_url, "seeders": t.seeders, "leechers": t.leechers, "size": t.size}
-            for t in torrents
+            for t in ep_list
         ]
 
-    payload = {"sidebar_html": sidebar_html, "ep_torrents": serializable_ep_torrents}
+    nyaa_data = {
+        "collection_torrents": serializable_collection,
+        "ep_torrents": serializable_ep_torrents,
+        "search_query": search_query,
+        "is_fallback": is_fallback,
+    }
     cacheable = bool(torrents)
     if cacheable:
-        await shared.cache_set(cache_key, payload, NYAA_CACHE_TTL)
-    return payload, cacheable
+        await shared.cache_set(cache_key, nyaa_data, NYAA_CACHE_TTL)
+    return nyaa_data, cacheable

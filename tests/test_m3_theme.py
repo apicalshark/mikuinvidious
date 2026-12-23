@@ -9,6 +9,7 @@ from node_test_helpers import run_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
+TAILWIND_CSS = ROOT / "static" / "themes" / "modern" / "css" / "tailwind-input.css"
 M3_THEME_JS = ROOT / "static" / "themes" / "modern" / "js" / "m3_theme.js"
 THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
 
@@ -16,16 +17,18 @@ THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
 class TestM3Theme(unittest.IsolatedAsyncioTestCase):
     def test_base_template_has_m3_surface_container_tokens(self):
         html = BASE_HTML.read_text(encoding="utf-8")
-        self.assertIn("--md-sys-color-surface-container-low", html)
-        self.assertIn("--md-sys-color-surface-container-high", html)
+        css = TAILWIND_CSS.read_text(encoding="utf-8")
+        self.assertIn("--md-sys-color-surface-container-low", css)
+        self.assertIn("--md-sys-color-surface-container-high", css)
         self.assertIn("m3_seed", html)
+        self.assertNotIn("<style>", html)
 
     def test_base_template_preserves_original_accent_colors(self):
-        html = BASE_HTML.read_text(encoding="utf-8")
+        css = TAILWIND_CSS.read_text(encoding="utf-8")
         # Original light mode Sakura primary
-        self.assertIn("--theme-primary: #a85383;", html)
+        self.assertIn("--theme-primary: #a85383;", css)
         # Original dark mode Sakura primary
-        self.assertIn("--theme-primary: #ff97b5;", html)
+        self.assertIn("--theme-primary: #ff97b5;", css)
 
     def test_popover_anchor_positioning_defined_in_base_css(self):
         css = (ROOT / "static" / "themes" / "modern" / "css" / "tailwind-input.css").read_text(encoding="utf-8")
@@ -45,8 +48,8 @@ class TestM3Theme(unittest.IsolatedAsyncioTestCase):
         self.assertIn('const seed = hex && typeof hex === "string" ? hex : getStoredSeed();', js)
 
     def test_dark_mode_surface_container_low_uses_dark_oklch_level(self):
-        html = BASE_HTML.read_text(encoding="utf-8")
-        self.assertIn("--md-sys-color-surface-container-low: oklch(0.13 0.014 350);", html)
+        css = TAILWIND_CSS.read_text(encoding="utf-8")
+        self.assertIn("--md-sys-color-surface-container-low: oklch(0.13 0.014 350);", css)
         js = M3_THEME_JS.read_text(encoding="utf-8")
         self.assertIn('"--md-sys-color-surface-container-low": "oklch(0.13 0.014 350)"', js)
 
@@ -115,6 +118,7 @@ const m3Code = fs.readFileSync({str(M3_THEME_JS)!r}, "utf8");
 const themesCode = fs.readFileSync({str(THEMES_JS)!r}, "utf8");
 
 let setPropCalls = 0;
+let removePropCalls = 0;
 const appliedProps = Object.create(null);
 const classSet = new Set();
 const listeners = Object.create(null);
@@ -131,6 +135,11 @@ const documentElement = {{
     setProperty: (prop, val) => {{
       setPropCalls += 1;
       appliedProps[prop] = val;
+    }},
+    getPropertyValue: (prop) => (Object.prototype.hasOwnProperty.call(appliedProps, prop) ? appliedProps[prop] : ""),
+    removeProperty: (prop) => {{
+      removePropCalls += 1;
+      delete appliedProps[prop];
     }},
   }},
   dataset: {{}},
@@ -202,42 +211,42 @@ context.globalThis = context;
 vm.createContext(context);
 
 vm.runInContext(m3Code, context);
-const afterInitCalls = setPropCalls;
-if (afterInitCalls !== 27) {{
-  throw new Error("Expected 27 CSS property writes from m3_theme.js init(), got " + afterInitCalls);
+if (setPropCalls !== 0 || removePropCalls !== 0) {{
+  throw new Error("Expected 0 inline CSS writes for default Sakura init(), got set=" + setPropCalls + " remove=" + removePropCalls);
 }}
 
 vm.runInContext(themesCode, context);
-if (setPropCalls !== 27) {{
-  throw new Error("Expected startup to compute/write tokens once (27 writes), got " + setPropCalls);
+if (setPropCalls !== 0 || removePropCalls !== 0) {{
+  throw new Error("Expected 0 inline CSS writes after themes.js init, got set=" + setPropCalls);
 }}
 
 context.M3Theme.applyTokens(null, false);
-if (setPropCalls !== 27) {{
-  throw new Error("Expected identical applyTokens() call to be cached, got " + setPropCalls);
+if (setPropCalls !== 0) {{
+  throw new Error("Expected identical Sakura applyTokens() call to stay at 0 writes, got " + setPropCalls);
 }}
 
 context.M3Theme.applyTokens(null, true);
-if (setPropCalls !== 54) {{
-  throw new Error("Expected dark mode switch to apply 27 tokens (54 total), got " + setPropCalls);
-}}
-
-context.M3Theme.applyTokens(null, true);
-if (setPropCalls !== 54) {{
-  throw new Error("Expected repeated dark mode applyTokens() to be cached, got " + setPropCalls);
+if (setPropCalls !== 0 || removePropCalls !== 0) {{
+  throw new Error("Expected Sakura dark mode switch to use stylesheet tokens (0 writes), got set=" + setPropCalls);
 }}
 
 context.M3Theme.setSeedColor("#39c5bb");
-if (setPropCalls !== 81) {{
-  throw new Error("Expected seed change to apply 27 tokens (81 total), got " + setPropCalls);
+if (setPropCalls !== 27) {{
+  throw new Error("Expected custom seed change to apply 27 tokens, got " + setPropCalls);
 }}
 
 store.dark_mode = JSON.stringify("dark");
 for (const fn of listeners.storage || []) {{
   fn({{ key: "dark_mode" }});
 }}
-if (!classSet.has("dark") || setPropCalls !== 108) {{
-  throw new Error("Expected cross-tab storage event to switch to dark and reapply 27 tokens (108 total), got " + setPropCalls);
+if (!classSet.has("dark") || setPropCalls !== 54) {{
+  throw new Error("Expected cross-tab storage event on custom seed to reapply 27 tokens (54 total), got " + setPropCalls);
+}}
+
+// Resetting back to Sakura removes all 27 inline overrides without calling setProperty
+context.M3Theme.setSeedColor("#a85383");
+if (setPropCalls !== 54 || removePropCalls !== 27) {{
+  throw new Error("Expected reset to Sakura to remove 27 inline properties without setProperty, got set=" + setPropCalls + " remove=" + removePropCalls);
 }}
 """
         result = run_node_script(test_script)
@@ -246,6 +255,84 @@ if (!classSet.has("dark") || setPropCalls !== 108) {{
             0,
             f"Node M3Theme startup test failed:\nstdout={result.stdout}\nstderr={result.stderr}",
         )
+
+    def test_sakura_css_token_parity_and_non_sakura_default_accent(self):
+        css = TAILWIND_CSS.read_text(encoding="utf-8")
+        components_css = css[css.index("@layer components") :]
+
+        def extract_block(selector: str) -> dict[str, str]:
+            m = re.search(rf"{re.escape(selector)}\s*\{{(.*?)\}}", components_css, re.DOTALL)
+            self.assertIsNotNone(m, f"Missing {selector} block in tailwind-input.css")
+            tokens = {}
+            for line in m.group(1).splitlines():
+                dm = re.match(r"\s*(--[a-zA-Z0-9-]+)\s*:\s*([^;]+);", line)
+                if dm:
+                    tokens[dm.group(1)] = dm.group(2).strip()
+            return tokens
+
+        def norm_css_val(val: str) -> str:
+            # Normalize trailing zero decimals and hex casing so Prettier-formatted CSS matches JS
+            s = val.strip().lower()
+            s = re.sub(r"(\d+\.\d*?[1-9])0+\b", r"\1", s)
+            s = re.sub(r"(\d+)\.0+\b", r"\1", s)
+            return s
+
+        light_css = extract_block(":root")
+        dark_css = extract_block(".dark")
+
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const m3Code = fs.readFileSync({str(M3_THEME_JS)!r}, "utf8");
+
+// 1. Verify computeTokens parity for Sakura light & dark
+const ctx1 = {{ window: {{}}, globalThis: {{}} }};
+ctx1.window = ctx1; ctx1.globalThis = ctx1;
+vm.runInNewContext(m3Code, ctx1);
+const out = {{
+  light: ctx1.M3Theme.computeTokens("#a85383", false),
+  dark: ctx1.M3Theme.computeTokens("#a85383", true),
+}};
+
+// 2. Verify non-Sakura default-accent writes 27 tokens on init
+let nonSakuraWrites = 0;
+const ctx2 = {{
+  console,
+  Math, Number, Object, Array, String, Boolean, Set, RegExp, JSON,
+  encodeURIComponent, decodeURIComponent, parseInt,
+  location: {{ protocol: "http:" }},
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  document: {{
+    cookie: "",
+    documentElement: {{
+      classList: {{ contains: () => false }},
+      style: {{
+        setProperty: () => {{ nonSakuraWrites += 1; }},
+        getPropertyValue: () => "",
+        removeProperty: () => {{}},
+      }},
+      dataset: {{}},
+    }},
+    querySelector: (sel) => (sel === 'meta[name="default-accent"]' ? {{ getAttribute: () => "#39c5bb" }} : null),
+  }},
+}};
+ctx2.window = ctx2; ctx2.globalThis = ctx2;
+vm.runInNewContext(m3Code, ctx2);
+out.nonSakuraWrites = nonSakuraWrites;
+console.log(JSON.stringify(out));
+"""
+        result = run_node_script(script)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        import json
+
+        data = json.loads(result.stdout)
+        self.assertEqual(data["nonSakuraWrites"], 27)
+        for prop, val in data["light"].items():
+            self.assertIn(prop, light_css, f"Missing light token {prop} in tailwind-input.css")
+            self.assertEqual(norm_css_val(light_css[prop]), norm_css_val(val), f"Light token mismatch for {prop}")
+        for prop, val in data["dark"].items():
+            self.assertIn(prop, dark_css, f"Missing dark token {prop} in tailwind-input.css")
+            self.assertEqual(norm_css_val(dark_css[prop]), norm_css_val(val), f"Dark token mismatch for {prop}")
 
     def test_prepaint_script_sets_primary_css_variables(self):
         html = BASE_HTML.read_text(encoding="utf-8")

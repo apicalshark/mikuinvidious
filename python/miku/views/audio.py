@@ -104,10 +104,6 @@ async def audio_view(auid):
     else:
 
         async def _load_audio():
-            if cache_ttl > 0:
-                cached = await cache_get(cache_key, cache_ttl)
-                if isinstance(cached, dict) and isinstance(cached.get("ainfo"), dict) and cached.get("ainfo"):
-                    return cached["ainfo"], True
             a = audio.Audio(auid_int, credential=appcred)
 
             async def get_audio_url():
@@ -238,11 +234,6 @@ async def audio_list_view(amid, idx=0):
     else:
 
         async def _load_song_list():
-            if cache_ttl > 0:
-                cached = await cache_get(cache_key, cache_ttl)
-                cached_list = cached.get("songs") if isinstance(cached, dict) else None
-                if _is_valid_song_list(cached_list):
-                    return cached_list
             al = audio.AudioList(amid_int, credential=appcred)
             try:
                 songs_res = await al.get_song_list()
@@ -260,19 +251,6 @@ async def audio_list_view(amid, idx=0):
         song_id = current_song["id"]
 
         async def _load_audiolist():
-            if cache_ttl > 0:
-                cached = await cache_get(cache_key, cache_ttl)
-                cached_list = cached.get("songs") if isinstance(cached, dict) else None
-                if (
-                    isinstance(cached, dict)
-                    and _is_valid_song_list(cached_list)
-                    and idx < len(cached_list)
-                    and cached_list[idx].get("id") == song_id
-                    and isinstance(cached.get("ainfo"), dict)
-                    and cached.get("ainfo")
-                    and isinstance(cached.get("list_info"), dict)
-                ):
-                    return cached_list, cached["ainfo"], cached["list_info"], True
             al = audio.AudioList(amid_int, credential=appcred)
             a = audio.Audio(song_id, credential=appcred)
 

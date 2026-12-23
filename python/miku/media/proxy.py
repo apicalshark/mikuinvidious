@@ -436,6 +436,7 @@ def _build_streaming_proxy_response(
 
 
 _REDIS_GET_ERROR = object()
+_UNSET = object()
 
 
 async def _safe_redis_get(key: str, *, default=None):
@@ -444,6 +445,19 @@ async def _safe_redis_get(key: str, *, default=None):
     except Exception as e:
         print(f"[Proxy] Redis get failed for {key}: {e}")
         return default
+
+
+async def _safe_redis_mget(keys, *, default=_REDIS_GET_ERROR):
+    if not keys:
+        return []
+    try:
+        values = await appredis.mget(keys)
+    except Exception as e:
+        print(f"[Proxy] Redis mget failed for {len(keys)} keys: {e}")
+        return default
+    if not isinstance(values, (list, tuple)) or len(values) != len(keys):
+        return default
+    return list(values)
 
 
 async def _safe_redis_delete(key: str) -> bool:
@@ -1233,28 +1247,6 @@ async def _fetch_image_once(
 
 
 async def _run_singleflight_fetch(url: str, state: _LoopImageState) -> _ImageResult:
-    cached = await image_cache.get(url)
-    if cached is not None:
-        content, content_type = cached
-        return _ImageResult(
-            status=200,
-            body=content,
-            content_type=content_type,
-            cache_control="public, max-age=86400",
-            x_cache="HIT",
-        )
-
-    neg = _negative_cache.get(url)
-    if neg is not None:
-        return _ImageResult(
-            status=neg.status,
-            body=neg.body,
-            content_type=neg.content_type,
-            cache_control=neg.cache_control,
-            x_cache="NEGATIVE-HIT",
-            neg_expires_at=neg.neg_expires_at,
-        )
-
     ok, pinned_host, pinned_ips = await _resolve_safe_proxy_ips(url, use_dns_cache=True)
     if not ok:
         return _ImageResult(403, b"Forbidden", "text/plain; charset=utf-8")
@@ -1441,44 +1433,58 @@ def _too_many_streams() -> Response:
     )
 
 
-async def _first_live_quality_url(room_id: str, fmt: str | None = None):
+async def _first_live_quality_entry(room_id: str, fmt: str | None = None):
     """Fallback lookup for ``/proxy/live/<room>`` without a quality.
 
-    Bounded ``SCAN`` instead of ``KEYS``: KEYS is O(keyspace) and blocks
-    Redis for every caller while it runs.
+    Checks all known ``ScreenResolution`` keys + ``_bak`` keys in one ``MGET``
+    first, then falls back to bounded ``SCAN`` (batching each page with ``MGET``).
+    Returns ``(url_or_sentinel, bak_key_or_none, prefetched_bak_or_unset)``.
     """
     prefix = f"miku_live_{fmt}_{room_id}" if fmt in ("flv", "hls") else f"miku_live_{room_id}"
+    known_keys = [f"{prefix}_{quality.value}" for quality in ScreenResolution]
+    known_mget_keys: list[str] = []
+    for k in known_keys:
+        known_mget_keys.extend((k, f"{k}_bak"))
+    known_vals = await _safe_redis_mget(known_mget_keys, default=_REDIS_GET_ERROR)
+    if known_vals is _REDIS_GET_ERROR:
+        return _REDIS_GET_ERROR, None, _UNSET
+    for i, k in enumerate(known_keys):
+        url = known_vals[2 * i]
+        if url:
+            return url, f"{k}_bak", known_vals[2 * i + 1]
+
     cursor = 0
-    truncated = False
     for _ in range(8):
         try:
             cursor, keys = await appredis.scan(cursor=cursor, match=f"{prefix}_*", count=100)
         except Exception as e:
             print(f"[Proxy] Redis scan failed for {prefix}_*: {e}")
-            return _REDIS_GET_ERROR
-        # Redis treats COUNT as a hint, so cap follow-up GETs explicitly.
-        truncated |= len(keys) > 100
+            return _REDIS_GET_ERROR, None, _UNSET
+        page_keys: list[str] = []
         for key in keys[:100]:
             key_str = key.decode() if isinstance(key, bytes) else str(key)
-            if key_str.endswith("_bak"):
-                continue
-            url = await _safe_redis_get(key, default=_REDIS_GET_ERROR)
-            if url is _REDIS_GET_ERROR:
-                return _REDIS_GET_ERROR
-            if url:
-                return url
+            if not key_str.endswith("_bak"):
+                page_keys.append(key_str)
+        if page_keys:
+            page_mget_keys: list[str] = []
+            for k in page_keys:
+                page_mget_keys.extend((k, f"{k}_bak"))
+            page_vals = await _safe_redis_mget(page_mget_keys, default=_REDIS_GET_ERROR)
+            if page_vals is _REDIS_GET_ERROR:
+                return _REDIS_GET_ERROR, None, _UNSET
+            for i, k in enumerate(page_keys):
+                url = page_vals[2 * i]
+                if url:
+                    return url, f"{k}_bak", page_vals[2 * i + 1]
         if not cursor:
             break
-    # SCAN may not reach a matching legacy key in a large database. Known
-    # qualities can also be checked directly without traversing the keyspace.
-    if cursor or truncated:
-        for quality in ScreenResolution:
-            url = await _safe_redis_get(f"{prefix}_{quality.value}", default=_REDIS_GET_ERROR)
-            if url is _REDIS_GET_ERROR:
-                return _REDIS_GET_ERROR
-            if url:
-                return url
-    return None
+    return None, None, _UNSET
+
+
+async def _first_live_quality_url(room_id: str, fmt: str | None = None):
+    """Fallback lookup for ``/proxy/live/<room>`` without a quality."""
+    url, _, _ = await _first_live_quality_entry(room_id, fmt)
+    return url
 
 
 def _is_live_hls_url(url: str) -> bool:
@@ -1600,23 +1606,27 @@ async def _live_hls_target_key(req) -> str:
     return f"{get_client_ip(req)}:live_hls:{sig[:16]}"
 
 
-async def _load_live_backup_urls(bak_key: str | None, primary_url: str) -> list[str]:
+async def _load_live_backup_urls(bak_key: str | None, primary_url: str, *, prefetched_raw=_UNSET) -> list[str]:
     parsed_bak: list[str] = []
-    if bak_key:
+    if prefetched_raw is not _UNSET:
+        raw_bak = None if prefetched_raw is _REDIS_GET_ERROR else prefetched_raw
+    elif bak_key:
         raw_bak = await _safe_redis_get(bak_key)
-        if raw_bak:
-            if isinstance(raw_bak, bytes):
-                raw_bak = raw_bak.decode("utf-8", errors="ignore")
-            raw_str = raw_bak.strip()
-            if raw_str.startswith("["):
-                try:
-                    loaded = pydantic_core.from_json(raw_str)
-                    if isinstance(loaded, list):
-                        parsed_bak = [u for u in loaded if isinstance(u, str) and u]
-                except Exception:
-                    parsed_bak = []
-            elif raw_str:
-                parsed_bak = [raw_str]
+    else:
+        raw_bak = None
+    if raw_bak:
+        if isinstance(raw_bak, bytes):
+            raw_bak = raw_bak.decode("utf-8", errors="ignore")
+        raw_str = raw_bak.strip()
+        if raw_str.startswith("["):
+            try:
+                loaded = pydantic_core.from_json(raw_str)
+                if isinstance(loaded, list):
+                    parsed_bak = [u for u in loaded if isinstance(u, str) and u]
+            except Exception:
+                parsed_bak = []
+        elif raw_str:
+            parsed_bak = [raw_str]
     live_conf = appconf.get("live") if isinstance(appconf, dict) else None
     cdn_route = normalize_live_cdn_route(live_conf.get("cdn_route")) if isinstance(live_conf, dict) else "auto"
     expanded = expand_live_url_candidates([primary_url, *parsed_bak], preferred_route=cdn_route)
@@ -1842,51 +1852,52 @@ async def proxy_main(subpath):
                 )
 
         matched_bak_key = None
+        prefetched_bak = _UNSET
         if is_live:
             req_fmt = (request.args.get("format") or "").strip().lower()
             live_fmt = req_fmt if req_fmt in ("flv", "hls") else None
             url = None
+            legacy_key = f"miku_live_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{room_id}"
             if live_fmt:
                 scoped_key = (
                     f"miku_live_{live_fmt}_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{live_fmt}_{room_id}"
                 )
-                url = await _safe_redis_get(scoped_key, default=_REDIS_GET_ERROR)
-                if url is not _REDIS_GET_ERROR and url:
-                    matched_bak_key = f"{scoped_key}_bak"
-                elif url is not _REDIS_GET_ERROR and vqn == "default":
-                    url = await _first_live_quality_url(room_id, live_fmt)
-                    if url is not _REDIS_GET_ERROR and url:
-                        matched_bak_key = f"miku_live_{live_fmt}_{room_id}_bak"
+                candidates: list[tuple[str | None, str]] = [(live_fmt, scoped_key), (None, legacy_key)]
             else:
                 fmt_order = ("hls", "flv") if appconf["live"]["prefer_hls"] else ("flv", "hls")
-                for candidate_fmt in fmt_order:
-                    scoped_key = (
-                        f"miku_live_{candidate_fmt}_{room_id}_{vqn}"
-                        if vqn != "default"
-                        else f"miku_live_{candidate_fmt}_{room_id}"
+                candidates = [
+                    (
+                        cf,
+                        f"miku_live_{cf}_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{cf}_{room_id}",
                     )
-                    url = await _safe_redis_get(scoped_key, default=_REDIS_GET_ERROR)
-                    if url is _REDIS_GET_ERROR:
+                    for cf in fmt_order
+                ]
+                candidates.append((None, legacy_key))
+
+            live_mget_keys: list[str] = []
+            for _, cand_key in candidates:
+                live_mget_keys.extend((cand_key, f"{cand_key}_bak"))
+            live_vals = await _safe_redis_mget(live_mget_keys, default=_REDIS_GET_ERROR)
+            if live_vals is _REDIS_GET_ERROR:
+                url = _REDIS_GET_ERROR
+            else:
+                for i, (cand_fmt, cand_key) in enumerate(candidates):
+                    cand_url = live_vals[2 * i]
+                    if cand_url:
+                        url = cand_url
+                        matched_bak_key = f"{cand_key}_bak"
+                        prefetched_bak = live_vals[2 * i + 1]
                         break
-                    if url:
-                        matched_bak_key = f"{scoped_key}_bak"
-                    elif vqn == "default":
-                        url = await _first_live_quality_url(room_id, candidate_fmt)
-                        if url is _REDIS_GET_ERROR:
+                    if vqn == "default":
+                        fb_url, fb_bak_key, fb_bak_raw = await _first_live_quality_entry(room_id, cand_fmt)
+                        if fb_url is _REDIS_GET_ERROR:
+                            url = _REDIS_GET_ERROR
                             break
-                        if url:
-                            matched_bak_key = f"miku_live_{candidate_fmt}_{room_id}_bak"
-                    if url:
-                        break
-            if not url:
-                redis_key = f"miku_live_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{room_id}"
-                url = await _safe_redis_get(redis_key, default=_REDIS_GET_ERROR)
-                if url is not _REDIS_GET_ERROR and url:
-                    matched_bak_key = f"{redis_key}_bak"
-                elif url is not _REDIS_GET_ERROR and vqn == "default":
-                    url = await _first_live_quality_url(room_id)
-                    if url is not _REDIS_GET_ERROR and url:
-                        matched_bak_key = f"miku_live_{room_id}_bak"
+                        if fb_url:
+                            url = fb_url
+                            matched_bak_key = fb_bak_key
+                            prefetched_bak = fb_bak_raw
+                            break
         else:
             url = await _safe_redis_get(f"mikuinv_{vid}_{vidx}_{vqn}", default=_REDIS_GET_ERROR)
 
@@ -1903,7 +1914,9 @@ async def proxy_main(subpath):
         if not ok:
             return Response("Forbidden: Invalid proxy target", status=403)
 
-        live_backup_urls = await _load_live_backup_urls(matched_bak_key, url) if is_live else []
+        live_backup_urls = (
+            await _load_live_backup_urls(matched_bak_key, url, prefetched_raw=prefetched_bak) if is_live else []
+        )
 
         if is_live:
             headers = get_common_headers(appconf["bili"]).copy()
@@ -2145,32 +2158,32 @@ async def proxy_main(subpath):
                         except ValueError, TypeError:
                             print(f"[Proxy] Bad vqn: {vqn!r}")
                             return Response("Bad quality parameter", status=502)
+                        eligible_qualities = [fq for fq in QUALITY_ORDER if fq < current_qn]
                         fallback_url = None
-                        for fq in QUALITY_ORDER:
-                            if fq >= current_qn:
-                                continue
-                            fu = await _safe_redis_get(f"mikuinv_{vid}_{vidx}_{fq}", default=_REDIS_GET_ERROR)
-                            if fu is _REDIS_GET_ERROR:
-                                break
-                            if not fu:
-                                continue
-                            fu = fu.decode() if isinstance(fu, bytes) else fu
-                            fq_conn, fq_rh, fq_used = await try_url(fu, f"qn={fq} primary")
-                            if fq_conn:
-                                conn, resp_headers, used_url = fq_conn, fq_rh, fq_used
-                                fallback_url = fu
-                                break
-                            # Try backup URL for this quality
-                            fq_bak = await _safe_redis_get(f"mikuinv_{vid}_{vidx}_{fq}_bak", default=_REDIS_GET_ERROR)
-                            if fq_bak is _REDIS_GET_ERROR:
-                                break
-                            if fq_bak:
-                                fq_bak = fq_bak.decode() if isinstance(fq_bak, bytes) else fq_bak
-                                fq_conn2, fq_rh2, fq_used2 = await try_url(fq_bak, f"qn={fq} backup")
-                                if fq_conn2:
-                                    conn, resp_headers, used_url = fq_conn2, fq_rh2, fq_used2
-                                    fallback_url = fq_bak
-                                    break
+                        if eligible_qualities:
+                            fq_mget_keys: list[str] = []
+                            for fq in eligible_qualities:
+                                fq_mget_keys.extend((f"mikuinv_{vid}_{vidx}_{fq}", f"mikuinv_{vid}_{vidx}_{fq}_bak"))
+                            fq_vals = await _safe_redis_mget(fq_mget_keys, default=_REDIS_GET_ERROR)
+                            if fq_vals is not _REDIS_GET_ERROR:
+                                for i, fq in enumerate(eligible_qualities):
+                                    fu = fq_vals[2 * i]
+                                    if not fu:
+                                        continue
+                                    fu = fu.decode() if isinstance(fu, bytes) else fu
+                                    fq_conn, fq_rh, fq_used = await try_url(fu, f"qn={fq} primary")
+                                    if fq_conn:
+                                        conn, resp_headers, used_url = fq_conn, fq_rh, fq_used
+                                        fallback_url = fu
+                                        break
+                                    fq_bak = fq_vals[2 * i + 1]
+                                    if fq_bak:
+                                        fq_bak = fq_bak.decode() if isinstance(fq_bak, bytes) else fq_bak
+                                        fq_conn2, fq_rh2, fq_used2 = await try_url(fq_bak, f"qn={fq} backup")
+                                        if fq_conn2:
+                                            conn, resp_headers, used_url = fq_conn2, fq_rh2, fq_used2
+                                            fallback_url = fq_bak
+                                            break
                         if not fallback_url:
                             print(f"[Proxy] All quality fallbacks failed for {vid}_{vidx}")
                             return Response(

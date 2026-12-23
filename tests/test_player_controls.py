@@ -1031,6 +1031,155 @@ window.MikuPlayerUI.destroy();
 """
         assert_node_script(self, script)
 
+    def test_scrubber_and_buffer_updates_gated_when_hidden_and_memoized(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const root = new MockEl("div", {{ id: "player-wrapper" }});
+const bottomBar = new MockEl("div", {{ attrs: {{ "data-skin-bottom": "" }} }});
+const scrubber = new MockEl("div", {{ attrs: {{ "data-scrubber": "" }} }});
+const scrubberFill = new MockEl("div", {{ attrs: {{ "data-scrubber-fill": "" }} }});
+const scrubberThumb = new MockEl("div", {{ attrs: {{ "data-scrubber-thumb": "" }} }});
+const scrubberBuffer = new MockEl("div", {{ attrs: {{ "data-scrubber-buffer": "" }} }});
+const timeCurrent = new MockEl("span", {{ attrs: {{ "data-time-current": "" }} }});
+const timeDuration = new MockEl("span", {{ attrs: {{ "data-time-duration": "" }} }});
+
+bottomBar.append(scrubber, scrubberFill, scrubberThumb, scrubberBuffer, timeCurrent, timeDuration);
+root.append(bottomBar);
+
+let formatCalls = 0;
+let attrWrites = 0;
+let textWrites = 0;
+let fillWrites = 0;
+let bufWrites = 0;
+
+const origSetAttr = scrubber.setAttribute.bind(scrubber);
+scrubber.setAttribute = (k, v) => {{
+  attrWrites += 1;
+  return origSetAttr(k, v);
+}};
+Object.defineProperty(timeCurrent, "textContent", {{
+  get() {{ return this._textContent; }},
+  set(v) {{
+    textWrites += 1;
+    this._textContent = String(v);
+  }},
+}});
+let fillW = "";
+Object.defineProperty(scrubberFill.style, "width", {{
+  get() {{ return fillW; }},
+  set(v) {{
+    fillWrites += 1;
+    fillW = v;
+  }},
+}});
+let bufW = "";
+Object.defineProperty(scrubberBuffer.style, "width", {{
+  get() {{ return bufW; }},
+  set(v) {{
+    bufWrites += 1;
+    bufW = v;
+  }},
+}});
+
+const video = Object.assign(new globalThis.EventTarget(), {{
+  currentTime: 0,
+  duration: 100,
+  paused: false,
+  ended: false,
+  volume: 1,
+  muted: false,
+  playbackRate: 1,
+  buffered: {{ length: 1, start: () => 0, end: () => 50 }},
+  play: () => Promise.resolve(),
+  pause: () => {{}},
+  querySelectorAll: () => [],
+}});
+
+const doc = Object.assign(new globalThis.EventTarget(), {{
+  body: root,
+  documentElement: root,
+  activeElement: null,
+  getElementById: () => null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  createElement: (tag) => new MockEl(tag),
+}});
+const win = Object.assign(new globalThis.EventTarget(), {{
+  I18n: {{ t: (k) => k }},
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  matchMedia: () => ({{ matches: false, addEventListener: () => {{}}, removeEventListener: () => {{}} }}),
+}});
+globalThis.document = doc;
+globalThis.window = win;
+globalThis.I18n = win.I18n;
+globalThis.localStorage = win.localStorage;
+globalThis.Element = MockEl;
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+const origFormatDuration = win.helpers.formatDuration;
+win.helpers.formatDuration = function (...args) {{
+  formatCalls += 1;
+  return origFormatDuration.apply(this, args);
+}};
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+
+win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+// Reset counters after initial mount
+formatCalls = 0;
+attrWrites = 0;
+textWrites = 0;
+fillWrites = 0;
+bufWrites = 0;
+
+// While bottomBar is hidden (no data-visible), timeupdate & progress skip DOM writes
+video.currentTime = 10;
+video.dispatchEvent(new globalThis.Event("timeupdate"));
+video.dispatchEvent(new globalThis.Event("progress"));
+assert.strictEqual(fillWrites, 0, "Hidden controls must skip scrubber fill writes");
+assert.strictEqual(textWrites, 0, "Hidden controls must skip timeCurrent writes");
+assert.strictEqual(attrWrites, 0, "Hidden controls must skip aria writes");
+assert.strictEqual(bufWrites, 0, "Hidden controls must skip buffer bar writes");
+
+// Showing controls via pointermove re-syncs scrubber & buffer immediately
+const moveEvt = new globalThis.Event("pointermove");
+moveEvt.pointerType = "mouse";
+root.dispatchEvent(moveEvt);
+assert.strictEqual(timeCurrent.textContent, "0:10");
+assert.strictEqual(fillWrites, 1);
+
+// Sub-second timeupdate within same second & inside cached buffered range [0, 50]:
+// only fill/thumb pct updates if roundedPct changes, no duplicate text/aria/buffer writes
+const prevAttr = attrWrites;
+const prevText = textWrites;
+const prevBuf = bufWrites;
+const prevFormat = formatCalls;
+video.currentTime = 10.25;
+video.dispatchEvent(new globalThis.Event("timeupdate"));
+assert.strictEqual(textWrites, prevText, "Same second must not rewrite timeCurrent");
+assert.strictEqual(attrWrites, prevAttr, "Same second must not rewrite aria attributes");
+assert.strictEqual(bufWrites, prevBuf, "Staying inside cached buffered range must skip buffer bar writes");
+assert.strictEqual(formatCalls, prevFormat, "Same second must not call formatDuration");
+
+// Identical rounded percentage skips fill write too
+const prevFill = fillWrites;
+video.currentTime = 10.251;
+video.dispatchEvent(new globalThis.Event("timeupdate"));
+assert.strictEqual(fillWrites, prevFill, "Unchanged rounded pct must skip style.width write");
+
+// Leaving cached buffered range triggers syncBufferBar on timeupdate
+video.buffered = {{ length: 1, start: () => 50, end: () => 80 }};
+video.currentTime = 55;
+video.dispatchEvent(new globalThis.Event("timeupdate"));
+assert.strictEqual(bufWrites, prevBuf + 1, "Leaving cached buffered range must refresh buffer bar");
+
+win.MikuPlayerUI.destroy();
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

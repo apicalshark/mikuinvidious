@@ -767,6 +767,18 @@
     let sheetDragPointerId = null;
     let sheetDragStartY = 0;
     let sheetDragDeltaY = 0;
+    let lastScrubberPct = null;
+    let lastScrubberCurSec = null;
+    let lastScrubberDurSec = null;
+    let lastScrubberCurStr = null;
+    let lastScrubberTotalStr = null;
+    let lastScrubberRightStr = null;
+    let lastScrubberAriaValueText = null;
+    let lastScrubberShowRemaining = null;
+    let lastBufferLeft = null;
+    let lastBufferWidth = null;
+    let lastBufferedStart = -1;
+    let lastBufferedEnd = -1;
 
     getDanmakuScale();
     if (!isLive) {
@@ -962,15 +974,31 @@
       }
     }
 
+    function areControlsVisible() {
+      return Boolean(
+        isAudio ||
+        !bottomBar ||
+        bottomBar.hasAttribute("data-visible") ||
+        (typeof bottomBar.contains === "function" && bottomBar.contains(document.activeElement))
+      );
+    }
+
     function showControls(resetTimer) {
       if (!bottomBar) return;
       if (screenLocked) {
         showLockButtonBriefly();
         return;
       }
+      const wasVisible = bottomBar.hasAttribute("data-visible");
       bottomBar.setAttribute("data-visible", "");
       root.removeAttribute("data-idle");
       syncLockBtnVisibility(true);
+      if (!wasVisible && !isLive) {
+        if (scrubPointerId === null) {
+          updateScrubberVisual(video.currentTime, video.duration);
+        }
+        syncBufferBar();
+      }
       if (!isAudio && resetTimer !== false) scheduleIdle();
     }
 
@@ -1252,21 +1280,52 @@
     function updateScrubberVisual(time, duration) {
       const safeDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
       const safeTime = safeDur > 0 ? clamp(time, 0, safeDur) : 0;
-      const pct = safeDur > 0 ? (safeTime / safeDur) * 100 : 0;
-      if (scrubberFill) scrubberFill.style.width = pct + "%";
-      if (scrubberThumb) scrubberThumb.style.left = pct + "%";
-      const curStr = window.helpers.formatDuration(safeTime);
-      const totalStr = window.helpers.formatDuration(safeDur);
-      const remStr = "-" + window.helpers.formatDuration(Math.max(0, safeDur - safeTime));
-      const rightStr = showRemainingTime ? remStr : totalStr;
-      if (timeCurrent) timeCurrent.textContent = curStr;
-      if (timeCurrentCompact) timeCurrentCompact.textContent = curStr;
-      if (timeDuration) timeDuration.textContent = rightStr;
-      if (timeDurationCompact) timeDurationCompact.textContent = rightStr;
-      if (scrubber) {
-        scrubber.setAttribute("aria-valuemax", String(Math.floor(safeDur)));
-        scrubber.setAttribute("aria-valuenow", String(Math.floor(safeTime)));
-        scrubber.setAttribute("aria-valuetext", curStr + " / " + totalStr);
+      const rawPct = safeDur > 0 ? (safeTime / safeDur) * 100 : 0;
+      const roundedPct = Math.round(rawPct * 100) / 100;
+      if (roundedPct !== lastScrubberPct) {
+        lastScrubberPct = roundedPct;
+        const pctStr = roundedPct + "%";
+        if (scrubberFill) scrubberFill.style.width = pctStr;
+        if (scrubberThumb) scrubberThumb.style.left = pctStr;
+      }
+
+      const curSec = Math.floor(safeTime);
+      const durSec = Math.floor(safeDur);
+      const curChanged = curSec !== lastScrubberCurSec;
+      const durChanged = durSec !== lastScrubberDurSec;
+      const modeChanged = showRemainingTime !== lastScrubberShowRemaining;
+
+      if (curChanged) {
+        lastScrubberCurSec = curSec;
+        lastScrubberCurStr = window.helpers.formatDuration(curSec);
+        if (timeCurrent) timeCurrent.textContent = lastScrubberCurStr;
+        if (timeCurrentCompact) timeCurrentCompact.textContent = lastScrubberCurStr;
+        if (scrubber) scrubber.setAttribute("aria-valuenow", String(curSec));
+      }
+
+      if (durChanged) {
+        lastScrubberDurSec = durSec;
+        lastScrubberTotalStr = window.helpers.formatDuration(durSec);
+        if (scrubber) scrubber.setAttribute("aria-valuemax", String(durSec));
+      }
+
+      if (curChanged || durChanged || modeChanged) {
+        lastScrubberShowRemaining = showRemainingTime;
+        const rightStr = showRemainingTime
+          ? "-" + window.helpers.formatDuration(Math.max(0, durSec - curSec))
+          : lastScrubberTotalStr;
+        if (rightStr !== lastScrubberRightStr) {
+          lastScrubberRightStr = rightStr;
+          if (timeDuration) timeDuration.textContent = rightStr;
+          if (timeDurationCompact) timeDurationCompact.textContent = rightStr;
+        }
+        if (scrubber) {
+          const valueText = lastScrubberCurStr + " / " + lastScrubberTotalStr;
+          if (valueText !== lastScrubberAriaValueText) {
+            lastScrubberAriaValueText = valueText;
+            scrubber.setAttribute("aria-valuetext", valueText);
+          }
+        }
       }
     }
 
@@ -1288,15 +1347,31 @@
           const start = ranges.start(i);
           const end = ranges.end(i);
           if (cur >= start && cur <= end) {
-            const left = clamp((start / dur) * 100, 0, 100);
-            const right = clamp((end / dur) * 100, left, 100);
-            scrubberBuffer.style.left = left + "%";
-            scrubberBuffer.style.width = right - left + "%";
+            lastBufferedStart = start;
+            lastBufferedEnd = end;
+            const left = Math.round(clamp((start / dur) * 100, 0, 100) * 100) / 100;
+            const right = Math.round(clamp((end / dur) * 100, left, 100) * 100) / 100;
+            const width = Math.round((right - left) * 100) / 100;
+            const leftStr = left + "%";
+            const widthStr = width + "%";
+            if (leftStr !== lastBufferLeft) {
+              lastBufferLeft = leftStr;
+              scrubberBuffer.style.left = leftStr;
+            }
+            if (widthStr !== lastBufferWidth) {
+              lastBufferWidth = widthStr;
+              scrubberBuffer.style.width = widthStr;
+            }
             return;
           }
         }
       }
-      scrubberBuffer.style.width = "0%";
+      lastBufferedStart = -1;
+      lastBufferedEnd = -1;
+      if (lastBufferWidth !== "0%") {
+        lastBufferWidth = "0%";
+        scrubberBuffer.style.width = "0%";
+      }
     }
 
     function getRaf() {
@@ -6119,11 +6194,16 @@
     video.addEventListener(
       "timeupdate",
       () => {
-        if (scrubPointerId === null) {
-          updateScrubberVisual(video.currentTime, video.duration);
+        const cur = video.currentTime;
+        if (areControlsVisible()) {
+          if (scrubPointerId === null) {
+            updateScrubberVisual(cur, video.duration);
+          }
+          if (lastBufferedEnd < 0 || cur < lastBufferedStart || cur > lastBufferedEnd) {
+            syncBufferBar();
+          }
         }
-        syncActiveChapter(video.currentTime, false);
-        syncBufferBar();
+        syncActiveChapter(cur, false);
         reportProgress(false, false);
       },
       { signal }
@@ -6132,10 +6212,21 @@
       "seeked",
       () => {
         syncActiveChapter(video.currentTime, false);
+        if (areControlsVisible()) {
+          syncBufferBar();
+        }
       },
       { signal }
     );
-    video.addEventListener("progress", syncBufferBar, { signal });
+    video.addEventListener(
+      "progress",
+      () => {
+        if (areControlsVisible()) {
+          syncBufferBar();
+        }
+      },
+      { signal }
+    );
     video.addEventListener(
       "loadstart",
       () => {
@@ -6232,6 +6323,18 @@
         lastTooltipRich = null;
         lastTooltipChapterTitle = null;
         lastPreviewFrame = null;
+        lastScrubberPct = null;
+        lastScrubberCurSec = null;
+        lastScrubberDurSec = null;
+        lastScrubberCurStr = null;
+        lastScrubberTotalStr = null;
+        lastScrubberRightStr = null;
+        lastScrubberAriaValueText = null;
+        lastScrubberShowRemaining = null;
+        lastBufferLeft = null;
+        lastBufferWidth = null;
+        lastBufferedStart = -1;
+        lastBufferedEnd = -1;
         if (drawerOpen) closeDrawer(false);
         restoreDrawerContent();
         ac.abort();

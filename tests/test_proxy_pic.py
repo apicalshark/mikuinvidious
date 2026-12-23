@@ -1659,6 +1659,31 @@ class TestProxyPicDnsCache(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.aclose()
 
+    async def test_singleflight_cold_miss_checks_disk_and_negative_cache_once(self):
+        from miku.media import proxy
+
+        proxy._negative_cache.clear()
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"\xff\xd8\xffONCE")
+            )
+        )
+        try:
+            with (
+                patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)) as mock_disk_get,
+                patch("miku.media.proxy.image_cache.set", new=AsyncMock()),
+                patch.object(proxy._negative_cache, "get", wraps=proxy._negative_cache.get) as spy_neg_get,
+                patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+            ):
+                resp = await render_proxy_pic(sign_pic_target("i0.hdslb.com/bfs/archive/once_lookup.jpg"))
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(await resp.get_data(), b"\xff\xd8\xffONCE")
+                self.assertEqual(mock_disk_get.await_count, 1)
+                self.assertEqual(spy_neg_get.call_count, 1)
+        finally:
+            await client.aclose()
+
 
 if __name__ == "__main__":
     unittest.main()

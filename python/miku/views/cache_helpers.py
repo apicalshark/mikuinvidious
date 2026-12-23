@@ -61,10 +61,6 @@ async def cached_singleflight_load(
         return None
 
     async def _load() -> tuple[Any, bool | str]:
-        if cache_ttl > 0:
-            cached = await get_fn(cache_key, cache_ttl)
-            if isinstance(cached, dict) and is_valid_cached(cached.get("payload")):
-                return cached["payload"], True
         try:
             res = await fetch()
         except Exception as exc:

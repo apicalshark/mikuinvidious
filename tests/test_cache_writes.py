@@ -203,38 +203,48 @@ class BoundedScan(unittest.IsolatedAsyncioTestCase):
         import miku.media.proxy as proxy
 
         scan = AsyncMock(side_effect=[(n, []) for n in range(1, 9)])
-        get = AsyncMock(return_value=None)
-        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "get", get):
+        mget = AsyncMock(side_effect=lambda keys: [None] * len(keys))
+        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", mget):
             self.assertIsNone(await proxy._first_live_quality_url("123"))
         self.assertEqual(scan.await_count, 8)
         self.assertEqual(scan.await_args.kwargs, {"cursor": 7, "match": "miku_live_123_*", "count": 100})
-        self.assertEqual(get.await_count, len(proxy.ScreenResolution))
-        scan = AsyncMock(side_effect=[(2, []), (0, [b"key"])])
+        self.assertEqual(mget.await_count, 1)
+
+        scan = AsyncMock(side_effect=[(2, []), (0, [b"miku_live_123_custom"])])
+
+        async def fake_mget(keys):
+            return ["url" if k == "miku_live_123_custom" else None for k in keys]
+
         with (
             patch.object(proxy.appredis, "scan", scan),
-            patch.object(proxy.appredis, "get", AsyncMock(return_value="url")),
+            patch.object(proxy.appredis, "mget", side_effect=fake_mget),
         ):
             self.assertEqual(await proxy._first_live_quality_url("123"), "url")
             self.assertEqual(scan.await_count, 2)
 
-    async def test_known_quality_is_found_after_scan_budget(self):
+    async def test_known_quality_is_found_without_scanning(self):
         import miku.media.proxy as proxy
 
-        scan = AsyncMock(side_effect=[(n, []) for n in range(1, 9)])
-        get = AsyncMock(side_effect=lambda key: b"url" if key == "miku_live_123_250" else None)
-        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "get", get):
+        scan = AsyncMock(side_effect=AssertionError("SCAN should not run when known ScreenResolution matches"))
+        mget = AsyncMock(side_effect=lambda keys: [b"url" if k == "miku_live_123_250" else None for k in keys])
+        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", mget):
             self.assertEqual(await proxy._first_live_quality_url("123"), b"url")
-        self.assertEqual(scan.await_count, 8)
-        self.assertLessEqual(get.await_count, len(proxy.ScreenResolution))
+        scan.assert_not_awaited()
+        self.assertEqual(mget.await_count, 1)
 
     async def test_scan_result_cannot_trigger_unbounded_gets(self):
         import miku.media.proxy as proxy
 
         scan = AsyncMock(return_value=(0, [f"key{i}" for i in range(500)]))
-        get = AsyncMock(return_value=None)
-        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "get", get):
+        seen_batch_sizes = []
+
+        async def fake_mget(keys):
+            seen_batch_sizes.append(len(keys))
+            return [None] * len(keys)
+
+        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", side_effect=fake_mget):
             self.assertIsNone(await proxy._first_live_quality_url("123"))
-        self.assertEqual(get.await_count, 100 + len(proxy.ScreenResolution))
+        self.assertEqual(seen_batch_sizes, [2 * len(proxy.ScreenResolution), 200])
 
     async def test_quality_write_keeps_default_in_same_transaction(self):
         import miku.views.live as views_live
@@ -279,9 +289,12 @@ class BoundedScan(unittest.IsolatedAsyncioTestCase):
     async def test_first_live_quality_url_scopes_scan_by_format(self):
         import miku.media.proxy as proxy
 
-        scan = AsyncMock(return_value=(0, [b"miku_live_hls_123_10000"]))
-        get = AsyncMock(return_value=b"https://hls.example.com/live.m3u8")
-        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "get", get):
+        scan = AsyncMock(return_value=(0, [b"miku_live_hls_123_custom"]))
+
+        async def fake_mget(keys):
+            return [b"https://hls.example.com/live.m3u8" if k == "miku_live_hls_123_custom" else None for k in keys]
+
+        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", side_effect=fake_mget):
             result = await proxy._first_live_quality_url("123", fmt="hls")
         self.assertEqual(result, b"https://hls.example.com/live.m3u8")
         self.assertEqual(scan.await_args.kwargs, {"cursor": 0, "match": "miku_live_hls_123_*", "count": 100})
@@ -318,16 +331,16 @@ class CacheWrites(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(b.bangumi, "Bangumi", return_value=bg),
             patch.object(b, "search_nyaa", search),
-            patch.object(b.shared, "render_template_with_theme", AsyncMock(return_value="sidebar")),
+            patch.object(b.shared, "cache_get", AsyncMock(return_value=None)),
             patch.object(b.shared, "cache_set", cache),
         ):
-            _, cacheable = await b._build_nyaa_payload(1, "nyaa:v2:1:modern:en")
+            _, cacheable = await b._build_nyaa_data(1, "nyaa:data:v1:1")
             self.assertFalse(cacheable)
             cache.assert_not_awaited()
             search.return_value = [torrent]
-            _, cacheable = await b._build_nyaa_payload(1, "nyaa:v2:1:modern:en")
+            _, cacheable = await b._build_nyaa_data(1, "nyaa:data:v1:1")
             self.assertTrue(cacheable)
-            self.assertEqual(cache.await_args.args[0], "nyaa:v2:1:modern:en")
+            self.assertEqual(cache.await_args.args[0], "nyaa:data:v1:1")
             self.assertEqual(cache.await_args.args[2], b.NYAA_CACHE_TTL)
 
     async def test_listen_does_not_cache_fallback_pages(self):

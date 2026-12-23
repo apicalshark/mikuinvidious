@@ -642,7 +642,12 @@ Q.add({{ bvid: "BV1bb0000002", title: "Second Video", author: "Creator 2", durat
 
 if (sidebarCard.classList.contains("hidden")) throw new Error("Expected sidebar card visible when non-empty");
 if (sidebarCount.textContent !== "2" || globalCount.textContent !== "2") throw new Error("Expected count 2");
-if (sidebarList.children.length !== 2 || globalList.children.length !== 2) throw new Error("Expected 2 rows in both lists");
+if (sidebarList.children.length !== 2) throw new Error("Expected 2 rows in sidebar list");
+if (globalList.children.length !== 0) throw new Error("Expected global popover list to defer rendering while closed");
+const openEvt = new Event("toggle");
+openEvt.newState = "open";
+globalPopover.dispatchEvent(openEvt);
+if (globalList.children.length !== 2) throw new Error("Expected 2 rows in global popover list after opening");
 if (desktopBadge.classList.contains("hidden") || desktopBadge.textContent !== "2") throw new Error("Expected desktop badge 2");
 if (mobileBadge.classList.contains("hidden") || mobileBadge.textContent !== "2") throw new Error("Expected mobile badge 2");
 if (desktopBtn.getAttribute("aria-label") !== "Watch Queue (2)") throw new Error("Expected desktop aria-label Watch Queue (2)");
@@ -860,6 +865,107 @@ assertEq(Q.load().length, 50, "queue intact at 50");
                     self.assertTrue(all(str(x).strip() for x in val), f"Empty plural translation for {key!r} in {loc}")
                 else:
                     self.assertTrue(str(val).strip(), f"Empty translation for {key!r} in {loc}")
+
+    def test_in_memory_cache_and_lazy_global_popover(self):
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+let getItemCalls = 0;
+const store = new Map([
+  [
+    "miku_watch_queue_v1",
+    JSON.stringify({{
+      version: 1,
+      items: [{{ bvid: "BV1aa0000001", title: "Initial", pic: "/proxy/pic/a.jpg" }}],
+    }}),
+  ],
+]);
+const localStorageMock = {{
+  getItem: (k) => {{
+    getItemCalls += 1;
+    return store.has(k) ? store.get(k) : null;
+  }},
+  setItem: (k, v) => {{ store.set(k, String(v)); }},
+  removeItem: (k) => {{ store.delete(k); }},
+}};
+
+const popover = new MockEl("div", {{ id: "global-queue-popover" }});
+const globalList = new MockEl("div", {{ id: "global-queue-list" }});
+const byId = new Map([
+  ["global-queue-popover", popover],
+  ["global-queue-list", globalList],
+]);
+
+const doc = new globalThis.EventTarget();
+doc.readyState = "complete";
+doc.getElementById = (id) => byId.get(id) || null;
+doc.querySelectorAll = () => [];
+doc.createElement = (tag) => createMockElement(tag);
+doc.createElementNS = (_ns, tag) => createMockElement(tag);
+doc.createDocumentFragment = () => createMockFragment();
+
+const win = new globalThis.EventTarget();
+win.localStorage = localStorageMock;
+win.I18n = {{ t: (k) => k }};
+
+const ctx = {{
+  console,
+  document: doc,
+  window: win,
+  localStorage: localStorageMock,
+  URL,
+  encodeURIComponent,
+  Event: globalThis.Event,
+}};
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
+const Q = win.MikuWatchQueue;
+
+if (getItemCalls !== 1) throw new Error("Expected single initial localStorage.getItem, got " + getItemCalls);
+if (globalList.children.length !== 0) throw new Error("Expected closed popover list to remain unrendered");
+
+// Shallow copy protection
+const snap = Q.load();
+snap.push({{ bvid: "BV1zz0000099", title: "Mutated" }});
+if (Q.load().length !== 1) throw new Error("Mutating load() return value must not corrupt cache");
+
+// Operations served from memory without extra localStorage.getItem calls
+if (!Q.has("BV1aa0000001") || Q.has("BV1bb0000002")) throw new Error("Unexpected has() result");
+Q.add({{ bvid: "BV1bb0000002", title: "Second", pic: "/proxy/pic/b.jpg" }});
+Q.move("BV1bb0000002", -1);
+if (Q.peekNext("BV1bb0000002").bvid !== "BV1aa0000001") throw new Error("Unexpected peekNext");
+Q.remove("BV1aa0000001");
+if (getItemCalls !== 1) throw new Error("Expected 0 extra localStorage.getItem calls, got " + getItemCalls);
+if (globalList.children.length !== 0) throw new Error("Expected popover list still skipped while closed");
+
+// Opening popover renders #global-queue-list
+const openEvt = new globalThis.Event("toggle");
+openEvt.newState = "open";
+popover.dispatchEvent(openEvt);
+if (globalList.children.length !== 1) throw new Error("Expected 1 row after opening popover");
+
+// Closing popover stops rendering on subsequent updates
+const closeEvt = new globalThis.Event("toggle");
+closeEvt.newState = "closed";
+popover.dispatchEvent(closeEvt);
+Q.add({{ bvid: "BV1cc0000003", title: "Third", pic: "/proxy/pic/c.jpg" }});
+if (globalList.children.length !== 1) throw new Error("Expected closed popover not to re-render");
+
+// Cross-tab storage event invalidates cache and re-reads localStorage once
+store.set(
+  "miku_watch_queue_v1",
+  JSON.stringify({{ version: 1, items: [{{ bvid: "BV1dd0000004", title: "CrossTab", pic: "/proxy/pic/d.jpg" }}] }})
+);
+const storageEvt = new globalThis.Event("storage");
+storageEvt.key = "miku_watch_queue_v1";
+win.dispatchEvent(storageEvt);
+if (getItemCalls !== 2) throw new Error("Expected cache invalidation on storage event, got " + getItemCalls);
+if (!Q.has("BV1dd0000004") || Q.has("BV1bb0000002")) throw new Error("Expected cross-tab state after storage event");
+"""
+        self._run_node(script)
 
 
 if __name__ == "__main__":

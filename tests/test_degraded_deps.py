@@ -57,8 +57,15 @@ class _DashCase(unittest.IsolatedAsyncioTestCase):
                 raise error
             return value
 
+        async def mget(keys):
+            self.redis_gets += 1
+            if error is not None:
+                raise error
+            return [value for _ in keys]
+
         redis = AsyncMock()
         redis.get = AsyncMock(side_effect=get)
+        redis.mget = AsyncMock(side_effect=mget)
         redis.setex = AsyncMock()
         redis.delete = AsyncMock()
         return patch.object(dash_fetch, "appredis", redis)
@@ -125,7 +132,7 @@ class DashMemoryCacheTests(_DashCase):
 
             dash_fetch._dash_redis_until = 0.0
             await dash_fetch._load_dash_data("BV1TxxC6vEo5", 0)
-        self.assertEqual(self.redis_gets, 3, "a live Redis is used again")
+        self.assertEqual(self.redis_gets, 1, "a live Redis is used again via a single batched MGET")
 
     async def test_refresh_drops_the_memory_copy(self):
         old = _payload()

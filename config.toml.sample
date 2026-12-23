@@ -193,6 +193,7 @@ audio_minutes = 30
 home_minutes = 30
 search_minutes = 5
 live_list_minutes = 2
+b23_minutes = 1440
 
 [redis]
 # Redis connection settings. Redis is used for caching, ticket storage, and rate

@@ -1144,6 +1144,45 @@ if (loaded[1].name !== "Creator 103" || loaded[1].group !== "UpdatedGroup") {{
 """
         assert_node_script(self, test_script)
 
+    def test_incremental_sorted_merge_maintains_descending_order(self):
+        test_script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+
+const doc = new EventTarget();
+doc.readyState = "complete";
+doc.getElementById = () => null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+const win = Object.assign(new EventTarget(), {{
+  I18n: {{ t: (k) => k }},
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  sessionStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+}});
+globalThis.document = doc;
+globalThis.window = win;
+globalThis.I18n = win.I18n;
+globalThis.localStorage = win.localStorage;
+globalThis.sessionStorage = win.sessionStorage;
+
+eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+
+const merge = win.MikuSubscriptions.mergeSortedVideos;
+assert.strictEqual(typeof merge, "function");
+
+let acc = [];
+acc = merge(acc, [{{ bvid: "BV2", sortTs: 200 }}, {{ bvid: "BV5", sortTs: 500 }}, {{ bvid: "BV1", sortTs: 100 }}]);
+assert.deepStrictEqual(acc.map((v) => v.bvid), ["BV5", "BV2", "BV1"]);
+
+acc = merge(acc, [{{ bvid: "BV4", sortTs: 400 }}, {{ bvid: "BV6", sortTs: 600 }}, {{ bvid: "BV2b", sortTs: 200 }}]);
+assert.deepStrictEqual(acc.map((v) => v.bvid), ["BV6", "BV5", "BV4", "BV2", "BV2b", "BV1"]);
+
+const sameRef = merge(acc, []);
+assert.strictEqual(sameRef, acc, "Empty batch should return existing sorted array without work");
+"""
+        assert_node_script(self, test_script)
+
 
 if __name__ == "__main__":
     unittest.main()

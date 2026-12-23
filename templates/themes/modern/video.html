@@ -282,6 +282,7 @@
                                       method="post"
                                       data-title="{{ vinfo['title'] }}"
                                       data-default-mode="{{ 'audio' if is_audio else 'video' }}"
+                                      data-download-script="/static/themes/modern/dist/js/download.min.js?v={{ asset_version }}"
                                       {% if direct_download_url %}data-direct-url="{{ direct_download_url }}"{% endif %}
                                       rel="noopener"
                                       target="_blank">
@@ -696,8 +697,6 @@
     <script defer
             src="/static/themes/modern/dist/js/share.min.js?v={{ asset_version }}"></script>
     {% if not is_live %}
-        <script defer
-                src="/static/themes/modern/dist/js/download.min.js?v={{ asset_version }}"></script>
         <script defer
                 src="/static/themes/modern/dist/js/comments.min.js?v={{ asset_version }}"></script>
     {% endif %}

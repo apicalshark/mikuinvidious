@@ -433,12 +433,12 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r_bom.status_code, 502)
             self.assertIsNone(res._subtitle_neg_cache.get("BV1xx411c7mD:0:es-ES"))
 
-    async def test_res_rechecks_positive_cache_inside_singleflight(self):
-        reads = [None, b'[{"text":"cached","mode":"rtl","time":1.0,"style":{}}]']
+    async def test_res_does_not_double_read_redis_on_cold_miss(self):
+        get_mock = AsyncMock(return_value=None)
         fake_video = MagicMock()
         fake_video.get_danmaku_xml = AsyncMock(return_value="")
         with (
-            patch.object(res.appredis, "get", AsyncMock(side_effect=reads)),
+            patch.object(res.appredis, "get", get_mock),
             patch.object(res, "make_video", return_value=fake_video),
         ):
             u = sign_danmaku_url("BV1xx411c7mD", 4)
@@ -446,10 +446,8 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             async with app.test_request_context(u):
                 resp = await res.danmaku_res("BV1xx411c7mD", 4, sig=sig)
         self.assertEqual(resp.status_code, 200)
-        data = await resp.get_json()
-        self.assertEqual(len(data), 1)
-        self.assertEqual(data[0]["text"], "cached")
-        fake_video.get_danmaku_xml.assert_not_awaited()
+        self.assertEqual(get_mock.await_count, 1)
+        fake_video.get_danmaku_xml.assert_awaited_once()
 
     async def test_danmaku_bom_html_404_not_neg_cached_and_corrupt_xml_falls_back(self):
         from miku.api import video as video_api

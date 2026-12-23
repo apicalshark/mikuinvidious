@@ -1060,7 +1060,11 @@ class TestLiveHlsProxy(unittest.IsolatedAsyncioTestCase):
         live_sub_mock = AsyncMock()
 
         with (
-            patch.object(media_proxy.appredis, "get", new=AsyncMock(return_value=master_url.encode())),
+            patch.object(
+                media_proxy.appredis,
+                "mget",
+                new=AsyncMock(side_effect=lambda keys: [master_url.encode()] + [None] * (len(keys) - 1)),
+            ),
             patch.object(media_proxy, "is_safe_proxy_url", new=AsyncMock(return_value=True)),
             patch.object(media_proxy.TicketManager, "get_ticket", new=AsyncMock(return_value="t")),
             patch.object(media_proxy.live_manager, "subscribe", live_sub_mock),
@@ -1109,7 +1113,11 @@ class TestLiveHlsProxy(unittest.IsolatedAsyncioTestCase):
 
                     guard = AsyncMock(side_effect=[True, safe, safe])
                     with (
-                        patch.object(media_proxy.appredis, "get", new=AsyncMock(return_value=master_url.encode())),
+                        patch.object(
+                            media_proxy.appredis,
+                            "mget",
+                            new=AsyncMock(side_effect=lambda keys: [master_url.encode()] + [None] * (len(keys) - 1)),
+                        ),
                         patch.object(media_proxy, "is_safe_proxy_url", guard),
                         patch.object(media_proxy.TicketManager, "get_ticket", new=AsyncMock(return_value="t")),
                         patch.object(media_proxy.live_manager, "subscribe", new=AsyncMock()) as subscribe,
@@ -1305,8 +1313,6 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
             cache_keys_read,
             [
                 "live:room:4366430:hls",
-                "live:room:4366430:hls",
-                "live:room:4366430:flv",
                 "live:room:4366430:flv",
             ],
         )
@@ -1549,8 +1555,8 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
                 }
                 seen_urls = []
 
-                async def fake_get(key, store=redis_store):
-                    return store.get(key)
+                async def fake_mget(keys, store=redis_store):
+                    return [store.get(k) for k in keys]
 
                 async def fake_safe(url, urls=seen_urls):
                     urls.append(url)
@@ -1558,7 +1564,7 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
 
                 with (
                     patch.dict(media_proxy.appconf["live"], {"prefer_hls": prefer_hls}),
-                    patch.object(media_proxy.appredis, "get", side_effect=fake_get),
+                    patch.object(media_proxy.appredis, "mget", side_effect=fake_mget),
                     patch.object(media_proxy, "is_safe_proxy_url", side_effect=fake_safe),
                 ):
                     async with app.test_client() as client:

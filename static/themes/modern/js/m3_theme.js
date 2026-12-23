@@ -162,6 +162,38 @@
     }
   }
 
+  const SAKURA_LIGHT_PRIMARY = "oklch(0.551 0.125 347)";
+  const SAKURA_LIGHT_ON_PRIMARY = "#ffffff";
+  const TOKEN_NAMES = [
+    "--theme-primary",
+    "--md-sys-color-primary",
+    "--md-sys-color-on-primary",
+    "--md-sys-color-primary-container",
+    "--md-sys-color-on-primary-container",
+    "--md-sys-color-secondary",
+    "--md-sys-color-on-secondary",
+    "--md-sys-color-secondary-container",
+    "--md-sys-color-on-secondary-container",
+    "--md-sys-color-tertiary",
+    "--md-sys-color-tertiary-container",
+    "--md-sys-color-on-tertiary-container",
+    "--md-sys-color-background",
+    "--md-sys-color-on-background",
+    "--md-sys-color-surface",
+    "--md-sys-color-on-surface",
+    "--md-sys-color-surface-container-lowest",
+    "--md-sys-color-surface-container-low",
+    "--md-sys-color-surface-container",
+    "--md-sys-color-surface-container-high",
+    "--md-sys-color-surface-container-highest",
+    "--md-sys-color-surface-variant",
+    "--md-sys-color-on-surface-variant",
+    "--md-sys-color-outline",
+    "--md-sys-color-outline-variant",
+    "--player-primary",
+    "--player-on-primary",
+  ];
+
   function computeTokens(hex, isDark) {
     // Apply the same opaque-seed policy to tokens that use the seed directly.
     if (/^#[0-9a-f]{8}$/i.test(hex)) hex = hex.slice(0, 7);
@@ -198,14 +230,10 @@
           "--player-on-primary": "#000000",
         };
       } else {
-        const [sakL, sakC, sakH] = hexToOklch("#a85383");
-        const sakuraSurfaceHighRgb = oklchToRgb(0.96, 0.009, 350);
-        const clampedSakura = clampLightPrimary(sakL, sakC, sakH, sakuraSurfaceHighRgb, 4.5);
-        const sakuraOnPrimary = getContrastingInk(clampedSakura.rgb, 4.5);
         return {
           "--theme-primary": "#a85383",
-          "--md-sys-color-primary": clampedSakura.css,
-          "--md-sys-color-on-primary": sakuraOnPrimary,
+          "--md-sys-color-primary": SAKURA_LIGHT_PRIMARY,
+          "--md-sys-color-on-primary": SAKURA_LIGHT_ON_PRIMARY,
           "--md-sys-color-primary-container": "color-mix(in srgb, #a85383, white 65%)",
           "--md-sys-color-on-primary-container": "color-mix(in srgb, #a85383, black 80%)",
           "--md-sys-color-secondary": "color-mix(in srgb, #a85383, #605D62 30%)",
@@ -333,6 +361,7 @@
 
   let lastAppliedSeed = null;
   let lastAppliedIsDark = null;
+  let hasInlineOverrides = false;
 
   function applyTokens(hex, isDark) {
     if (typeof isDark !== "boolean") {
@@ -344,10 +373,32 @@
     }
     const root = document.documentElement;
 
+    if (isSakura(seed)) {
+      const hasPrepaint =
+        typeof root.style.getPropertyValue === "function" &&
+        Boolean(
+          root.style.getPropertyValue("--theme-primary") ||
+          root.style.getPropertyValue("--md-sys-color-primary") ||
+          root.style.getPropertyValue("--player-primary")
+        );
+      if (hasInlineOverrides || hasPrepaint) {
+        if (typeof root.style.removeProperty === "function") {
+          for (const prop of TOKEN_NAMES) {
+            root.style.removeProperty(prop);
+          }
+        }
+        hasInlineOverrides = false;
+      }
+      lastAppliedSeed = seed;
+      lastAppliedIsDark = isDark;
+      return;
+    }
+
     const tokens = computeTokens(seed, isDark);
     for (const [prop, val] of Object.entries(tokens)) {
       root.style.setProperty(prop, val);
     }
+    hasInlineOverrides = true;
     lastAppliedSeed = seed;
     lastAppliedIsDark = isDark;
   }

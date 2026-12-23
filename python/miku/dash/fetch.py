@@ -377,16 +377,18 @@ async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict |
         actual_qn = qn
     durl_key = f"mikuinv_{vid}_{idx}_{actual_qn}"
     _durl_mem_put(durl_key, url)
+    backups = durl[0].get("backup_url", []) or []
+    backup_url = backups[0] if backups and backups[0] != url else None
     try:
-        await appredis.setex(durl_key, 1800, url)
+        if backup_url:
+            async with appredis.pipeline(transaction=False) as pipe:
+                pipe.setex(durl_key, 1800, url)
+                pipe.setex(f"{durl_key}_bak", 1800, backup_url)
+                await pipe.execute()
+        else:
+            await appredis.setex(durl_key, 1800, url)
     except Exception as exc:
         print(f"[DashProxy] could not cache durl for {vid}:{idx}:qn={actual_qn} ({exc.__class__.__name__})")
-    backups = durl[0].get("backup_url", []) or []
-    if backups and backups[0] != url:
-        try:
-            await appredis.setex(f"{durl_key}_bak", 1800, backups[0])
-        except Exception as exc:
-            print(f"[DashProxy] could not cache durl backup for {vid}:{idx}:qn={actual_qn} ({exc.__class__.__name__})")
     return {"quality": actual_qn, "new_description": desc, "ext": ext}
 
 
@@ -671,38 +673,53 @@ async def _save_dash_pgc_context(vid, idx, *, ep_id=None, cid=None) -> None:
         print(f"[DashProxy] could not cache PGC context for {vid}:{idx} ({exc.__class__.__name__})")
 
 
+_UNSET = object()
+
+
+def _parse_dash_pgc_ctx_raw(ctx_key: str, raw) -> tuple[int | None, int | None]:
+    if not raw:
+        return None, None
+    parsed = safe_json_loads(raw)
+    if isinstance(parsed, dict):
+        norm_ep = _normalize_positive_int(parsed.get("ep_id"))
+        norm_cid = _normalize_positive_int(parsed.get("cid"))
+        if norm_ep is not None or norm_cid is not None:
+            ctx: dict[str, int] = {}
+            if norm_ep is not None:
+                ctx["ep_id"] = norm_ep
+            if norm_cid is not None:
+                ctx["cid"] = norm_cid
+            _dash_pgc_ctx_mem_put(ctx_key, ctx)
+            return norm_ep, norm_cid
+    return None, None
+
+
 async def _load_dash_pgc_context(vid, idx) -> tuple[int | None, int | None]:
     ctx_key = _dash_pgc_ctx_key(vid, idx)
     mem = _dash_pgc_ctx_mem_get(ctx_key)
     if mem is not None:
         return _normalize_positive_int(mem.get("ep_id")), _normalize_positive_int(mem.get("cid"))
     raw = await _dash_redis_get(ctx_key)
-    if raw:
-        parsed = safe_json_loads(raw)
-        if isinstance(parsed, dict):
-            norm_ep = _normalize_positive_int(parsed.get("ep_id"))
-            norm_cid = _normalize_positive_int(parsed.get("cid"))
-            if norm_ep is not None or norm_cid is not None:
-                ctx: dict[str, int] = {}
-                if norm_ep is not None:
-                    ctx["ep_id"] = norm_ep
-                if norm_cid is not None:
-                    ctx["cid"] = norm_cid
-                _dash_pgc_ctx_mem_put(ctx_key, ctx)
-                return norm_ep, norm_cid
-    return None, None
+    return _parse_dash_pgc_ctx_raw(ctx_key, raw)
 
 
-async def _resolve_dash_pgc_context(vid, idx, *, ep_id=None, cid=None) -> tuple[int | None, int | None]:
+async def _resolve_dash_pgc_context(
+    vid, idx, *, ep_id=None, cid=None, prefetched_pgc=_UNSET
+) -> tuple[int | None, int | None]:
     norm_ep = _normalize_positive_int(ep_id)
     norm_cid = _normalize_positive_int(cid)
     if norm_ep is not None or norm_cid is not None:
         if norm_ep is None or norm_cid is None:
-            stored_ep, stored_cid = await _load_dash_pgc_context(vid, idx)
+            if prefetched_pgc is not _UNSET:
+                stored_ep, stored_cid = prefetched_pgc
+            else:
+                stored_ep, stored_cid = await _load_dash_pgc_context(vid, idx)
             norm_ep = norm_ep if norm_ep is not None else stored_ep
             norm_cid = norm_cid if norm_cid is not None else stored_cid
         await _save_dash_pgc_context(vid, idx, ep_id=norm_ep, cid=norm_cid)
         return norm_ep, norm_cid
+    if prefetched_pgc is not _UNSET:
+        return prefetched_pgc
     return await _load_dash_pgc_context(vid, idx)
 
 
@@ -803,9 +820,30 @@ async def _dash_redis_get(key: str):
     return value
 
 
-async def _fetch_and_cache_dash_data(vid, idx, key, *, ep_id=None, cid=None):
+async def _dash_redis_mget(keys: list[str] | tuple[str, ...]) -> list:
+    """Bounded Redis MGET for dash cache keys; ``[None, ...]`` on failure/cooldown."""
+    global _dash_redis_until
+    if not keys:
+        return []
+    if time.monotonic() < _dash_redis_until:
+        return [None] * len(keys)
+    try:
+        values = await appredis.mget(keys)
+    except Exception as exc:
+        _dash_redis_until = time.monotonic() + _DASH_REDIS_COOLDOWN
+        print(f"[DashProxy] Redis unavailable for dash cache ({exc.__class__.__name__}); using process memory")
+        return [None] * len(keys)
+    _dash_redis_until = 0.0
+    if not isinstance(values, (list, tuple)) or len(values) != len(keys):
+        return [None] * len(keys)
+    return list(values)
+
+
+async def _fetch_and_cache_dash_data(vid, idx, key, *, ep_id=None, cid=None, prefetched_pgc=_UNSET):
     """Fetch dash play info and cache it. Returns the play data dict or None."""
-    resolved_ep_id, resolved_cid = await _resolve_dash_pgc_context(vid, idx, ep_id=ep_id, cid=cid)
+    resolved_ep_id, resolved_cid = await _resolve_dash_pgc_context(
+        vid, idx, ep_id=ep_id, cid=cid, prefetched_pgc=prefetched_pgc
+    )
     cred = shared.appcred if is_cred_active(shared.appcred) else None
     v = _make_video(vid, cred)
     fetch_kwargs = {}
@@ -831,7 +869,9 @@ async def _fetch_and_cache_dash_data(vid, idx, key, *, ep_id=None, cid=None):
     return data
 
 
-async def _load_dash_data(vid, idx, *, ep_id=None, cid=None, include_non_dash: bool = False) -> dict | None:
+async def _load_dash_data(
+    vid, idx, *, ep_id=None, cid=None, include_non_dash: bool = False, skip_cache_read: bool = False
+) -> dict | None:
     """Read cached dash JSON, or fetch + cache it. Returns the dash dict or None.
 
     Concurrent callers for the same video share one in-flight fetch
@@ -847,33 +887,45 @@ async def _load_dash_data(vid, idx, *, ep_id=None, cid=None, include_non_dash: b
     dropped and re-fetched instead of serving known-dead URLs.
     """
     key = _dash_cache_key(vid, idx)
-    entry = _dash_mem_get_entry(key)
-    if entry is not None:
-        if not entry.is_stale(_DASH_EXPIRY_SKEW):
-            if ep_id is not None or cid is not None:
-                await _resolve_dash_pgc_context(vid, idx, ep_id=ep_id, cid=cid)
-            return entry.data
-        print(f"[DashProxy] in-memory playurl for {vid}:{idx} expired, refetching")
-        _dash_mem.pop(key, None)
-
-    cached = await _dash_redis_get(key)
-    if cached:
-        data = safe_json_loads(cached)
-        if isinstance(data, dict) and data.get("dash"):
-            compiled = _compile_dash_entry(data)
-            if compiled.is_stale(_DASH_EXPIRY_SKEW):
-                print(f"[DashProxy] cached playurl for {vid}:{idx} expired, refetching")
-                try:
-                    await appredis.delete(key)
-                except Exception:
-                    pass
-            else:
-                _dash_mem_put(key, data, entry=compiled)
+    prefetched_pgc = _UNSET
+    if not skip_cache_read:
+        entry = _dash_mem_get_entry(key)
+        if entry is not None:
+            if not entry.is_stale(_DASH_EXPIRY_SKEW):
                 if ep_id is not None or cid is not None:
                     await _resolve_dash_pgc_context(vid, idx, ep_id=ep_id, cid=cid)
-                return data
-    if not include_non_dash and await _dash_redis_get(f"{key}:miss"):
-        return None
+                return entry.data
+            print(f"[DashProxy] in-memory playurl for {vid}:{idx} expired, refetching")
+            _dash_mem.pop(key, None)
+
+        ctx_key = _dash_pgc_ctx_key(vid, idx)
+        cached, miss_flag, raw_pgc = await _dash_redis_mget([key, f"{key}:miss", ctx_key])
+        mem_pgc = _dash_pgc_ctx_mem_get(ctx_key)
+        if mem_pgc is not None:
+            prefetched_pgc = (
+                _normalize_positive_int(mem_pgc.get("ep_id")),
+                _normalize_positive_int(mem_pgc.get("cid")),
+            )
+        else:
+            prefetched_pgc = _parse_dash_pgc_ctx_raw(ctx_key, raw_pgc)
+
+        if cached:
+            data = safe_json_loads(cached)
+            if isinstance(data, dict) and data.get("dash"):
+                compiled = _compile_dash_entry(data)
+                if compiled.is_stale(_DASH_EXPIRY_SKEW):
+                    print(f"[DashProxy] cached playurl for {vid}:{idx} expired, refetching")
+                    try:
+                        await appredis.delete(key)
+                    except Exception:
+                        pass
+                else:
+                    _dash_mem_put(key, data, entry=compiled)
+                    if ep_id is not None or cid is not None:
+                        await _resolve_dash_pgc_context(vid, idx, ep_id=ep_id, cid=cid, prefetched_pgc=prefetched_pgc)
+                    return data
+        if not include_non_dash and miss_flag:
+            return None
     fut = _dash_inflight.get(key)
     if fut is None:
         fut = _dash_inflight[key] = asyncio.get_running_loop().create_future()
@@ -891,6 +943,8 @@ async def _load_dash_data(vid, idx, *, ep_id=None, cid=None, include_non_dash: b
             fetch_kwargs["ep_id"] = ep_id
         if cid is not None:
             fetch_kwargs["cid"] = cid
+        if prefetched_pgc is not _UNSET:
+            fetch_kwargs["prefetched_pgc"] = prefetched_pgc
         result = await _fetch_and_cache_dash_data(vid, idx, key, **fetch_kwargs)
     except Exception as exc:
         print(f"[DashProxy] dash fetch failed for {vid}:{idx}: {exc}")
@@ -922,11 +976,10 @@ async def _refresh_dash_data(vid, idx, *, ep_id=None, cid=None) -> dict | None:
     # Recovery must not be answered from the copy it is trying to replace.
     _dash_mem.pop(key, None)
     try:
-        await appredis.delete(key)
-        await appredis.delete(f"{key}:miss")
+        await appredis.delete(key, f"{key}:miss")
     except Exception:
         pass
-    return await _load_dash_data(vid, idx, ep_id=ep_id, cid=cid)
+    return await _load_dash_data(vid, idx, ep_id=ep_id, cid=cid, skip_cache_read=True)
 
 
 # Signature expiry params, in the official player's isUrlExpired check order

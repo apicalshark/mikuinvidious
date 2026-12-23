@@ -468,20 +468,27 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
     async def test_first_live_quality_url_skips_bak_keys(self):
         import miku.media.proxy as proxy
 
-        scan = AsyncMock(return_value=(0, [b"miku_live_flv_123_10000_bak", b"miku_live_flv_123_10000"]))
-        seen_gets = []
+        scan = AsyncMock(return_value=(0, [b"miku_live_flv_123_custom_bak", b"miku_live_flv_123_custom"]))
+        seen_mgets = []
 
-        async def fake_get(key):
-            seen_gets.append(key)
-            if key == b"miku_live_flv_123_10000":
-                return b"https://d1--ov-gotcha207.bilivideo.com/live.flv"
-            return b'["https://d1--cn-gotcha207.bilivideo.com/live.flv"]'
+        async def fake_mget(keys):
+            seen_mgets.append(list(keys))
+            out = []
+            for cache_name in keys:
+                if cache_name == "miku_live_flv_123_custom":
+                    out.append(b"https://d1--ov-gotcha207.bilivideo.com/live.flv")
+                elif cache_name == "miku_live_flv_123_custom_bak":
+                    out.append(b'["https://d1--cn-gotcha207.bilivideo.com/live.flv"]')
+                else:
+                    out.append(None)
+            return out
 
-        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "get", side_effect=fake_get):
+        with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", side_effect=fake_mget):
             result = await proxy._first_live_quality_url("123", fmt="flv")
 
         self.assertEqual(result, b"https://d1--ov-gotcha207.bilivideo.com/live.flv")
-        self.assertEqual(seen_gets, [b"miku_live_flv_123_10000"])
+        self.assertEqual(len(seen_mgets), 2)
+        self.assertEqual(seen_mgets[1], ["miku_live_flv_123_custom", "miku_live_flv_123_custom_bak"])
 
     async def test_proxy_live_flv_passes_redis_bak_and_gotcha_variants_to_live_manager(self):
         import miku.media.proxy as proxy
@@ -505,11 +512,12 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             q.put_nowait(None)
             return s, q
 
-        async def fake_redis_get(key):
-            return redis_map.get(key)
+        async def fake_redis_mget(keys):
+            return [redis_map.get(k) for k in keys]
 
         with (
-            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "mget", side_effect=fake_redis_mget) as mock_mget,
+            patch.object(proxy.appredis, "get", AsyncMock(side_effect=AssertionError("unexpected extra GET"))),
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
             patch.object(proxy.live_manager, "subscribe", side_effect=fake_subscribe),
@@ -521,6 +529,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(data, b"FLV")
+        self.assertEqual(mock_mget.call_count, 1)
         self.assertEqual(captured["url"], primary)
         self.assertIn(extra_bak, captured["backup_urls"])
         self.assertIn("https://d1--ov-gotcha207.bilivideo.com/live-bvc/100/live.flv?t=1", captured["backup_urls"])
@@ -554,12 +563,12 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             checked.append(target_url)
             return target_url != unsafe_bak
 
-        async def fake_redis_get(key):
-            return redis_map.get(key)
+        async def fake_redis_mget(keys):
+            return [redis_map.get(k) for k in keys]
 
         with (
             patch.dict(proxy.appconf["live"], {"cdn_route": "auto"}),
-            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "mget", side_effect=fake_redis_mget),
             patch.object(proxy, "is_safe_proxy_url", side_effect=fake_safe),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
             patch.object(proxy, "_establish_cdn_connection", side_effect=fake_establish),
@@ -596,7 +605,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.dict(proxy.appconf["live"], {"cdn_route": "auto"}),
-            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "mget", side_effect=fake_redis_mget),
             patch.object(proxy, "is_safe_proxy_url", side_effect=fake_safe),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")) as get_ticket,
             patch.object(proxy, "_establish_cdn_connection", side_effect=fake_403_then_200),
@@ -763,6 +772,9 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         async def fake_redis_get(key):
             return redis_map.get(key)
 
+        async def fake_redis_mget(keys):
+            return [redis_map.get(k) for k in keys]
+
         tried_urls = []
         created_conns = []
         all_redirect = False
@@ -863,6 +875,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         created_conns.clear()
         with (
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "mget", side_effect=fake_redis_mget) as mock_fq_mget,
             patch.object(proxy.appredis, "delete", AsyncMock(return_value=1)),
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
@@ -875,6 +888,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
                 resp3 = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
 
         self.assertEqual(resp3.status_code, 502)
+        self.assertEqual(mock_fq_mget.call_count, 1)
         self.assertTrue(primary_conn3.closed)
         self.assertIn(bak_80, tried_urls)
         self.assertIn(primary_64, tried_urls)

@@ -13,7 +13,7 @@ LICENSE_HEADER_RE = re.compile(r"^/\*\s*@license\s+magnet:[^\n]*AGPL-3\.0\s*\*/"
 LICENSE_FOOTER = "/* @license-end */"
 UNMINIFIED_SCRIPT_RE = re.compile(r'src="/static/themes/modern/js/[^"]+\.js')
 MINIFIED_SCRIPT_RE = re.compile(
-    r'src="/static/themes/modern/dist/js/([a-zA-Z0-9_]+)\.min\.js\?v=\{\{\s*asset_version\s*\}\}"'
+    r'(?:src|data-download-script)="/static/themes/modern/dist/js/([a-zA-Z0-9_]+)\.min\.js\?v=\{\{\s*asset_version\s*\}\}"'
 )
 
 BROWSE_SCRIPTS = ("m3_theme.js", "_helpers.js", "themes.js")

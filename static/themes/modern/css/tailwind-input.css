@@ -85,6 +85,82 @@
 }
 
 @layer components {
+  :root {
+    --theme-primary: #a85383;
+    --theme-contrast: -10%;
+    --md-sys-color-primary: oklch(0.551 0.125 347);
+    --md-sys-color-on-primary: #ffffff;
+    --md-sys-color-primary-container: color-mix(in srgb, #a85383, white 65%);
+    --md-sys-color-on-primary-container: color-mix(in srgb, #a85383, black 80%);
+    --md-sys-color-secondary: color-mix(in srgb, #a85383, #605d62 30%);
+    --md-sys-color-on-secondary: white;
+    --md-sys-color-secondary-container: color-mix(in srgb, #a85383, white 75%);
+    --md-sys-color-on-secondary-container: color-mix(in srgb, #a85383, black 80%);
+    --md-sys-color-tertiary: color-mix(in srgb, #a85383, #2563eb 40%);
+    --md-sys-color-tertiary-container: color-mix(in srgb, #a85383, white 80%);
+    --md-sys-color-on-tertiary-container: color-mix(in srgb, #a85383, black 75%);
+    --md-sys-color-background: #ffffff;
+    --md-sys-color-on-background: #201a1d;
+    --md-sys-color-surface: #fdfcfc;
+    --md-sys-color-on-surface: #201a1d;
+    --md-sys-color-surface-container-lowest: #ffffff;
+    --md-sys-color-surface-container-low: oklch(0.992 0.004 350);
+    --md-sys-color-surface-container: oklch(0.978 0.006 350);
+    --md-sys-color-surface-container-high: oklch(0.96 0.009 350);
+    --md-sys-color-surface-container-highest: oklch(0.94 0.012 350);
+    --md-sys-color-surface-variant: oklch(0.965 0.008 350);
+    --md-sys-color-on-surface-variant: color-mix(in srgb, #a85383, black 60%);
+    --md-sys-color-outline: oklch(0.52 0.03 350);
+    --md-sys-color-outline-variant: oklch(0.9 0.008 350);
+    --md-sys-color-error: #ba1a1a;
+    --md-sys-color-on-error: #ffffff;
+    --md-sys-color-error-container: #ffdad6;
+    --md-sys-color-on-error-container: #410002;
+    --md-sys-color-inverse-surface: #313030;
+    --md-sys-color-inverse-on-surface: #f4eff1;
+    --md-sys-color-inverse-primary: #ff97b5;
+    --player-primary: #ff97b5;
+    --player-on-primary: #000000;
+  }
+
+  .dark {
+    --theme-primary: #ff97b5;
+    --theme-contrast: 10%;
+    --md-sys-color-primary: #ff97b5;
+    --md-sys-color-on-primary: color-mix(in srgb, #ff97b5, black 80%);
+    --md-sys-color-primary-container: color-mix(in srgb, #ff97b5, black 55%);
+    --md-sys-color-on-primary-container: color-mix(in srgb, #ff97b5, white 65%);
+    --md-sys-color-secondary: color-mix(in srgb, #ff97b5, white 40%);
+    --md-sys-color-on-secondary: color-mix(in srgb, #ff97b5, black 80%);
+    --md-sys-color-secondary-container: color-mix(in srgb, #ff97b5, black 55%);
+    --md-sys-color-on-secondary-container: color-mix(in srgb, #ff97b5, white 80%);
+    --md-sys-color-tertiary: color-mix(in srgb, #ff97b5, #60a5fa 40%);
+    --md-sys-color-tertiary-container: color-mix(in srgb, #ff97b5, black 50%);
+    --md-sys-color-on-tertiary-container: color-mix(in srgb, #ff97b5, white 85%);
+    --md-sys-color-background: black;
+    --md-sys-color-on-background: #ece0e3;
+    --md-sys-color-surface: oklch(0.11 0.012 350);
+    --md-sys-color-on-surface: #ece0e3;
+    --md-sys-color-surface-container-lowest: oklch(0.06 0.008 350);
+    --md-sys-color-surface-container-low: oklch(0.13 0.014 350);
+    --md-sys-color-surface-container: oklch(0.17 0.018 350);
+    --md-sys-color-surface-container-high: oklch(0.22 0.022 350);
+    --md-sys-color-surface-container-highest: oklch(0.27 0.026 350);
+    --md-sys-color-surface-variant: oklch(0.22 0.025 350);
+    --md-sys-color-on-surface-variant: color-mix(in srgb, #ff97b5, white 80%);
+    --md-sys-color-outline: oklch(0.55 0.03 350);
+    --md-sys-color-outline-variant: oklch(0.32 0.02 350);
+    --md-sys-color-error: #ffb4ab;
+    --md-sys-color-on-error: #690005;
+    --md-sys-color-error-container: #93000a;
+    --md-sys-color-on-error-container: #ffdad6;
+    --md-sys-color-inverse-surface: var(--md-sys-color-surface-container-high);
+    --md-sys-color-inverse-on-surface: var(--md-sys-color-on-surface);
+    --md-sys-color-inverse-primary: var(--md-sys-color-primary);
+    --player-primary: #ff97b5;
+    --player-on-primary: #000000;
+  }
+
   body {
     display: flex;
     flex-direction: column;
