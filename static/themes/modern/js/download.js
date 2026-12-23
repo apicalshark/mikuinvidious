@@ -318,7 +318,7 @@
         "hidden absolute left-0 right-0 top-full mt-2 z-30 max-w-[calc(100vw-2rem)] rounded-2xl bg-surface-container-high p-1.5 shadow-xl border border-outline-variant/20 max-h-60 overflow-y-auto custom-scrollbar space-y-0.5";
 
       wrap.append(head, trigger, menu);
-      return {
+      var field = {
         id: id,
         wrap: wrap,
         headLabel: headLabel,
@@ -328,8 +328,22 @@
         subText: subText,
         chevron: chevron,
         menu: menu,
-        activeIndex: 0,
+        onSelect: null,
+        controller: null,
       };
+      field.controller = window.helpers.initM3Dropdown({
+        dropdown: wrap,
+        btn: trigger,
+        label: primaryText,
+        chevron: chevron,
+        menu: menu,
+        onChange: function (value) {
+          if (typeof field.onSelect === "function") {
+            field.onSelect(value);
+          }
+        },
+      });
+      return field;
     }
 
     var videoField = createDropdownField(
@@ -496,7 +510,6 @@
       lastAnnouncedState: null,
       lastAnnouncedLabel: "",
       lastAnnouncedBucket: 0,
-      keydownHandler: null,
     };
 
     closeBtn.addEventListener("click", onCloseButton);
@@ -508,124 +521,22 @@
     startBtn.addEventListener("click", function () {
       startSelectedDownload();
     });
-    function bindDropdownEvents(field) {
-      field.trigger.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        toggleDropdownField(field);
-      });
-      field.trigger.addEventListener("keydown", function (ev) {
-        var options = getDropdownOptions(field);
-        if (!options.length) return;
-        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
-          ev.preventDefault();
-          openDropdownField(field, getSelectedDropdownIndex(options));
-        } else if (ev.key === "Home") {
-          ev.preventDefault();
-          openDropdownField(field, 0);
-        } else if (ev.key === "End") {
-          ev.preventDefault();
-          openDropdownField(field, options.length - 1);
-        } else if (ev.key === "Enter" || ev.key === " ") {
-          ev.preventDefault();
-          if (field.menu.classList.contains("hidden")) {
-            openDropdownField(field, getSelectedDropdownIndex(options));
-          } else {
-            setDropdownOpen(field, false, true);
-          }
-        } else if (ev.key === "Escape" && !field.menu.classList.contains("hidden")) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          setDropdownOpen(field, false, true);
+    window.helpers.bindModalDialog({
+      backdrop: backdrop,
+      dialog: dialog,
+      onClose: onCloseButton,
+      onBeforeEscape: function () {
+        if (videoField.controller && videoField.controller.isOpen()) {
+          videoField.controller.close(true);
+          return true;
         }
-      });
-      field.menu.addEventListener("keydown", function (ev) {
-        var options = getDropdownOptions(field);
-        if (!options.length) return;
-        var focusedIdx = options.indexOf(document.activeElement);
-        if (focusedIdx < 0) focusedIdx = field.activeIndex || 0;
-        if (ev.key === "ArrowDown") {
-          ev.preventDefault();
-          focusDropdownOption(field, Math.min(focusedIdx + 1, options.length - 1));
-        } else if (ev.key === "ArrowUp") {
-          ev.preventDefault();
-          focusDropdownOption(field, Math.max(focusedIdx - 1, 0));
-        } else if (ev.key === "Home") {
-          ev.preventDefault();
-          focusDropdownOption(field, 0);
-        } else if (ev.key === "End") {
-          ev.preventDefault();
-          focusDropdownOption(field, options.length - 1);
-        } else if (ev.key === "Enter" || ev.key === " ") {
-          ev.preventDefault();
-          if (options[focusedIdx]) options[focusedIdx].click();
-        } else if (ev.key === "Escape") {
-          ev.preventDefault();
-          ev.stopPropagation();
-          setDropdownOpen(field, false, true);
-        } else if (ev.key === "Tab") {
-          setDropdownOpen(field, false, false);
+        if (audioField.controller && audioField.controller.isOpen()) {
+          audioField.controller.close(true);
+          return true;
         }
-      });
-    }
-    bindDropdownEvents(videoField);
-    bindDropdownEvents(audioField);
-    dialog.addEventListener("click", function (ev) {
-      if (!ev.target.closest("[data-dl-dropdown]")) {
-        closeAllDropdowns();
-      }
+        return false;
+      },
     });
-    backdrop.addEventListener("click", function (ev) {
-      if (ev.target === backdrop) {
-        closeAllDropdowns();
-        onCloseButton();
-      }
-    });
-    refs.keydownHandler = function (event) {
-      if (refs.backdrop.classList.contains("hidden")) return;
-      if (event.key === "Escape") {
-        var openField = getOpenDropdownField();
-        if (openField) {
-          event.preventDefault();
-          setDropdownOpen(openField, false, true);
-          return;
-        }
-        event.preventDefault();
-        onCloseButton();
-        return;
-      }
-      if (event.key !== "Tab") return;
-
-      var controls = Array.prototype.filter.call(
-        refs.dialog.querySelectorAll(
-          "a[href], button:not([disabled]), input:not([disabled]), " +
-            'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        ),
-        function (control) {
-          return (
-            !control.closest(".hidden") &&
-            control.getAttribute("role") !== "option" &&
-            control.offsetParent !== null
-          );
-        }
-      );
-      if (!controls.length) {
-        event.preventDefault();
-        refs.dialog.focus();
-        return;
-      }
-      var first = controls[0];
-      var last = controls[controls.length - 1];
-      if (!refs.dialog.contains(document.activeElement)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-      } else if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
 
     return refs;
   }
@@ -633,91 +544,6 @@
   function ensureSheet() {
     if (!sheet) sheet = buildSheet();
     return sheet;
-  }
-
-  function getDropdownOptions(field) {
-    return Array.from(field.menu.querySelectorAll('[role="option"]'));
-  }
-
-  function getSelectedDropdownIndex(options) {
-    for (var i = 0; i < options.length; i++) {
-      if (options[i].getAttribute("aria-selected") === "true") return i;
-    }
-    return 0;
-  }
-
-  function focusDropdownOption(field, idx) {
-    var options = getDropdownOptions(field);
-    if (!options.length) return;
-    field.activeIndex = Math.max(0, Math.min(idx, options.length - 1));
-    var target = options[field.activeIndex];
-    if (target && target.id) {
-      field.menu.setAttribute("aria-activedescendant", target.id);
-    }
-    if (target && typeof target.focus === "function") {
-      try {
-        target.focus({ preventScroll: true });
-      } catch {
-        target.focus();
-      }
-    }
-    if (target && typeof target.scrollIntoView === "function") {
-      try {
-        target.scrollIntoView({ block: "nearest" });
-      } catch {}
-    }
-  }
-
-  function setDropdownOpen(field, open, returnFocus) {
-    field.menu.classList.toggle("hidden", !open);
-    field.trigger.setAttribute("aria-expanded", open ? "true" : "false");
-    field.chevron.classList.toggle("rotate-180", open);
-    if (open) {
-      if (window.helpers && typeof window.helpers.positionM3DropdownMenu === "function") {
-        window.helpers.positionM3DropdownMenu(field.trigger, field.menu);
-      }
-    } else {
-      field.menu.removeAttribute("aria-activedescendant");
-      if (window.helpers && typeof window.helpers.resetM3DropdownMenuPosition === "function") {
-        window.helpers.resetM3DropdownMenuPosition(field.menu);
-      }
-      if (returnFocus && typeof field.trigger.focus === "function") {
-        field.trigger.focus();
-      }
-    }
-  }
-
-  function closeAllDropdowns(exceptField) {
-    if (!sheet) return;
-    [sheet.videoField, sheet.audioField].forEach(function (field) {
-      if (field && field !== exceptField) {
-        setDropdownOpen(field, false, false);
-      }
-    });
-  }
-
-  function getOpenDropdownField() {
-    if (!sheet) return null;
-    if (!sheet.videoField.menu.classList.contains("hidden")) return sheet.videoField;
-    if (!sheet.audioField.menu.classList.contains("hidden")) return sheet.audioField;
-    return null;
-  }
-
-  function openDropdownField(field, focusIdx) {
-    closeAllDropdowns(field);
-    setDropdownOpen(field, true, false);
-    var options = getDropdownOptions(field);
-    var idx = typeof focusIdx === "number" ? focusIdx : getSelectedDropdownIndex(options);
-    focusDropdownOption(field, idx);
-  }
-
-  function toggleDropdownField(field) {
-    var opening = field.menu.classList.contains("hidden");
-    if (opening) {
-      openDropdownField(field);
-    } else {
-      setDropdownOpen(field, false, false);
-    }
   }
 
   function updateSummary() {
@@ -797,6 +623,7 @@
   }
 
   function renderDropdownOptions(field, items, selectedValue, onSelect) {
+    field.onSelect = onSelect;
     var selectedItem =
       items.find(function (item) {
         return item.value === selectedValue;
@@ -821,6 +648,7 @@
       btn.id = field.id + "-opt-" + idx;
       btn.setAttribute("role", "option");
       btn.setAttribute("tabindex", "-1");
+      btn.setAttribute("data-m3-option-value", item.value);
       btn.setAttribute("aria-selected", activeItem ? "true" : "false");
       btn.className =
         "w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary " +
@@ -833,6 +661,7 @@
       var top = document.createElement("div");
       top.className = "flex items-center gap-2";
       var labelSpan = document.createElement("span");
+      labelSpan.setAttribute("data-m3-option-label", "");
       labelSpan.className = "text-xs font-semibold truncate";
       labelSpan.textContent = item.label;
       top.appendChild(labelSpan);
@@ -856,20 +685,18 @@
       }
 
       btn.appendChild(left);
-      if (activeItem) {
-        var check = document.createElement("i");
-        check.setAttribute("aria-hidden", "true");
-        check.className = "icon ion-md-checkmark text-primary shrink-0";
-        btn.appendChild(check);
-      }
+      var check = document.createElement("i");
+      check.setAttribute("aria-hidden", "true");
+      check.className =
+        "icon ion-md-checkmark text-primary shrink-0" + (activeItem ? "" : " hidden");
+      btn.appendChild(check);
 
-      btn.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        setDropdownOpen(field, false, true);
-        onSelect(item.value);
-      });
       field.menu.appendChild(btn);
     });
+
+    if (field.controller) {
+      field.controller.setValue(selectedItem ? selectedItem.value : "");
+    }
   }
 
   function renderPicker() {
@@ -1026,7 +853,7 @@
 
   function showProgressPane(mode, selectedLabel) {
     var d = ensureSheet();
-    closeAllDropdowns();
+    window.helpers.closeAllM3Dropdowns();
     d.lastAnnouncedState = null;
     d.lastAnnouncedLabel = "";
     d.lastAnnouncedBucket = 0;
@@ -1080,17 +907,14 @@
 
     d.backdrop.classList.remove("hidden");
     d.backdrop.classList.add("flex");
-    document.removeEventListener("keydown", d.keydownHandler);
-    document.addEventListener("keydown", d.keydownHandler);
     d.close.focus();
   }
 
   function hideDialog() {
     if (!sheet) return;
-    closeAllDropdowns();
+    window.helpers.closeAllM3Dropdowns();
     var previousFocus = sheet.previousFocus;
     sheet.previousFocus = null;
-    document.removeEventListener("keydown", sheet.keydownHandler);
     sheet.backdrop.classList.add("hidden");
     sheet.backdrop.classList.remove("flex");
     if (previousFocus && previousFocus.isConnected && previousFocus.focus) {

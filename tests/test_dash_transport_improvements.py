@@ -1199,6 +1199,45 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(b"".join(dl_chunks)), 84)
             await resumed_dl.close()
 
+    async def test_http_200_overlap_verification_penalizes_mismatch_and_salvages_next(self):
+        url_bad = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
+        url_good = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
+        tail = b"0123456789ABCDEF"
+        bad_conn = FakeCdnConnection(chunks=[b"A" * 84 + b"X" * 16 + b"BAD"])
+        good_conn = FakeCdnConnection(chunks=[b"B" * 84 + tail + b"GOOD" + b"Z" * 96])
+        calls = 0
+
+        async def fake_fetch(candidates, headers, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            resp = _fake_resp(200, {"content-length": "200"})
+            if candidates[0] == url_bad:
+                return bad_conn, resp, url_bad, "200", ""
+            return good_conn, resp, url_good, "200", ""
+
+        with (
+            patch.object(dash_stream, "_fetch_dash_track", side_effect=fake_fetch),
+            patch.object(dash_stream, "_get_dash_overlap_verify_bytes", return_value=16),
+            patch.object(dash_stream, "_note_mirror_bad") as note_bad,
+        ):
+            conn, used, _ = await dash_stream._failover_dash_conn(
+                [url_bad, url_good],
+                {"range": "bytes=0-199"},
+                "",
+                "test",
+                "bytes=0-199",
+                100,
+                downstream_total=200,
+                tail=tail,
+            )
+            self.assertEqual(calls, 2)
+            self.assertTrue(bad_conn.closed)
+            self.assertEqual(used, url_good)
+            note_bad.assert_called_with("upos-sz-mirroraliov.bilivideo.com")
+            chunks = [c async for c in conn.iter_chunks()]
+            self.assertEqual(b"".join(chunks), b"GOOD" + b"Z" * 96)
+            await conn.close()
+
 
 class TestParseSidx(unittest.TestCase):
     def test_parse_v0_and_v1_sidx(self):

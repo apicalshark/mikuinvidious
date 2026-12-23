@@ -1,12 +1,11 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import re
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
+
+from node_test_helpers import run_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
@@ -107,14 +106,6 @@ class TestM3Theme(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNotNone(init_prefs_match)
         self.assertNotIn("window.M3Theme.applyTokens", init_prefs_match.group(0))
-
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
 
         test_script = f"""
 const fs = require("fs");
@@ -249,12 +240,7 @@ if (!classSet.has("dark") || setPropCalls !== 108) {{
   throw new Error("Expected cross-tab storage event to switch to dark and reapply 27 tokens (108 total), got " + setPropCalls);
 }}
 """
-        result = subprocess.run(
-            [node_bin, "-e", test_script],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        result = run_node_script(test_script)
         self.assertEqual(
             result.returncode,
             0,

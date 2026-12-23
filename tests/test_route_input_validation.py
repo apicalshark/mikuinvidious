@@ -173,12 +173,12 @@ class AudioAndPlayerValidationTests(unittest.IsolatedAsyncioTestCase):
             resp1 = await client.get("/video/BV17x411w7KC?p=999")
             resp2 = await client.get("/video/BV17x411w7KC?p=888")
         self.assertEqual(resp1.status_code, 200)
-        self.assertEqual(tag_indices, [998, 0])
+        self.assertEqual(tag_indices, [0])
         self.assertIn("video:data:BV17x411w7KC:0", cache_store)
         self.assertEqual(render_mock.await_args_list[0].kwargs["vtags"], [{"tag_name": "miku"}])
         self.assertEqual(resp2.status_code, 200)
         self.assertEqual(resp2.headers.get("X-Cache"), "HIT")
-        self.assertEqual(tag_indices, [998, 0])
+        self.assertEqual(tag_indices, [0])
 
 
 if __name__ == "__main__":

@@ -1419,7 +1419,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 headers={"Range": "bytes=0-100"},
             ):
                 with self.assertRaises(asyncio.CancelledError):
-                    await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "audio", 30232, 0)
+                    await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "audio", 30232, 0)
         self.assertEqual(buf_fast.getvalue(), "")
 
         buf_slow = io.StringIO()
@@ -1433,7 +1433,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 headers={"Range": "bytes=0-100"},
             ):
                 with self.assertRaises(asyncio.CancelledError):
-                    await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "audio", 30232, 0)
+                    await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "audio", 30232, 0)
         out_slow = buf_slow.getvalue()
         self.assertIn("[DashProxy] BV1tG4y1R79c:0 audio/30232/0 abandoned after 2.5s", out_slow)
         self.assertNotIn(" - abandoned", out_slow)
@@ -1755,7 +1755,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                     "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
                     headers={"Range": "bytes=0-99"},
                 ):
-                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
                     body = await resp.get_data()
             self.assertEqual(body, (b"A" * 50) + (b"B" * 50))
             self.assertEqual(attempts, [url_a, url_b, url_c])
@@ -1790,7 +1790,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                     "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
                     headers={"Range": "bytes=0-99"},
                 ):
-                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
                     body = await resp.get_data()
             self.assertEqual(body, b"C" * 100)
             self.assertEqual(fresh_attempts, [url_a, url_a_fresh])
@@ -1845,9 +1845,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                     "/proxy/dash/BV1tG4y1R79c/0/video/16/12",
                     headers={"Range": "bytes=80-99"},
                 ):
-                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__(
-                        "BV1tG4y1R79c", 0, "video", 16, 12
-                    )
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 16, 12)
                     body = await resp.get_data()
 
             self.assertEqual(body, (b"A" * 60) + (b"B" * 40))
@@ -1902,7 +1900,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                     "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
                     headers={"Range": "bytes=0-15"},
                 ):
-                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
                     body = await resp.get_data()
 
             self.assertEqual(body, b"D" * 16)
@@ -1995,7 +1993,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                     "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
                     headers={"Range": "bytes=0-15"},
                 ):
-                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
                     body = await resp.get_data()
 
             self.assertEqual(body, b"Z" * 16)
@@ -2047,7 +2045,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                     "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
                     headers={"Range": "bytes=0-15"},
                 ):
-                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
                     body = await resp.get_data()
 
             self.assertEqual(body, b"T" * 16)
@@ -2286,7 +2284,7 @@ class PlayurlExpiryParsing(unittest.TestCase):
                     "/proxy/dash/BV1JThqzwEGq/0/video/80/7",
                     headers={"Range": "bytes=0-99"},
                 ):
-                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1JThqzwEGq", 0, "video", 80, 7)
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1JThqzwEGq", 0, "video", 80, 7)
                     await resp.get_data()
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.headers.get("Cache-Control"), "no-store")

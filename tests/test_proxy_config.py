@@ -12,7 +12,7 @@ import httpx
 import miku.state as shared
 from fake_cdn import FakeCdnConnection
 from miku.core.config import get_default_config, load_config
-from miku.services.network import Network, close_global_client
+from miku.services.network import Network, PinnedAsyncNetworkBackend, close_global_client
 
 
 class TestProxyConfig(unittest.TestCase):
@@ -312,6 +312,68 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(mock_client_cls.call_args_list[0].kwargs.get("proxy"), "http://127.0.0.1:18080")
             self.assertIsNone(mock_client_cls.call_args_list[1].kwargs.get("proxy"))
             self.assertIsNone(mock_client_cls.call_args_list[2].kwargs.get("proxy"))
+
+    async def test_getters_recreate_closed_clients_with_expected_settings(self) -> None:
+        expected_timeout = httpx.Timeout(None, connect=15.0, pool=30.0, read=30.0)
+        cases = (
+            (
+                "api",
+                Network.get_async_client,
+                "http://127.0.0.1:18080",
+                False,
+                httpx.Limits(max_connections=100, max_keepalive_connections=30),
+            ),
+            (
+                "media",
+                Network.get_media_async_client,
+                "http://127.0.0.1:18081",
+                False,
+                httpx.Limits(max_connections=100, max_keepalive_connections=30),
+            ),
+            (
+                "image",
+                Network.get_image_client,
+                "http://127.0.0.1:18081",
+                True,
+                httpx.Limits(max_connections=150, max_keepalive_connections=50),
+            ),
+        )
+
+        with patch.dict(
+            shared.appconf,
+            {
+                "proxy": {
+                    "proxy_url": "http://127.0.0.1:18080",
+                    "media_proxy_url": "http://127.0.0.1:18081",
+                    "media_direct": False,
+                }
+            },
+            clear=False,
+        ):
+            for label, getter, expected_proxy, expected_http2, expected_limits in cases:
+                with self.subTest(client=label):
+                    initial_client = await getter()
+                    await initial_client.aclose()
+                    self.assertTrue(initial_client.is_closed)
+
+                    with patch("miku.services.network.httpx.AsyncClient", wraps=httpx.AsyncClient) as mock_client_cls:
+                        recreated_client = await getter()
+
+                    self.assertIsNot(recreated_client, initial_client)
+                    self.assertFalse(recreated_client.is_closed)
+                    self.assertIs(await getter(), recreated_client)
+                    mock_client_cls.assert_called_once()
+                    kwargs = mock_client_cls.call_args.kwargs
+                    self.assertEqual(kwargs.get("proxy"), expected_proxy)
+                    self.assertEqual(kwargs.get("http2"), expected_http2)
+                    self.assertEqual(kwargs.get("trust_env"), False)
+                    self.assertEqual(kwargs.get("follow_redirects"), False)
+                    self.assertEqual(kwargs.get("timeout"), expected_timeout)
+                    self.assertEqual(kwargs.get("limits"), expected_limits)
+                    self.assertIsInstance(
+                        recreated_client._transport._pool._network_backend,
+                        PinnedAsyncNetworkBackend,
+                    )
 
     async def test_set_media_proxy_closes_media_and_image_clients_only(self) -> None:
         api_client = MagicMock(is_closed=False)

@@ -6,15 +6,17 @@ import json
 import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import parse_qs, urlparse
 
 import miku.app
+import miku.dash.common as dash_common
 import miku.dash.fetch as dash_fetch
 import miku.dash.mpd as dash_mpd
 import miku.dash.stream as dash_stream
 import miku.views.video as views_video
 import pydantic_core
 from fake_api import FakeApi
-from miku.core.url_signing import sign_dash_manifest_url
+from miku.core.url_signing import sign_dash_manifest_url, sign_dash_track_url
 from miku.dash.common import DASH_CACHE_TTL, DASH_PGC_CTX_TTL
 
 
@@ -381,10 +383,348 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
             ok = await dash_fetch.cache_dash_data(self.vid, 0, payload)
 
         self.assertTrue(ok)
-        key = f"miku_dash_{self.vid}_0"
-        self.assertIn(key, dash_fetch._dash_mem)
-        self.assertEqual(fake_redis.store[key][0], DASH_CACHE_TTL)
+        cache_name = f"miku_dash_{self.vid}_0"
+        self.assertIn(cache_name, dash_fetch._dash_mem)
+        self.assertEqual(fake_redis.store[cache_name][0], DASH_CACHE_TTL)
         self.assertFalse(await dash_fetch.cache_dash_data(self.vid, 0, {"paywall": True}))
+
+
+class _FakeRespHeaders:
+    def __init__(self, status_code: int = 206, headers: dict[str, str] | None = None):
+        self.status_code = status_code
+        self.headers = headers or {"content-length": "10", "content-type": "video/mp4"}
+
+
+class _FakeStreamConn:
+    def __init__(self, body: bytes = b"0123456789"):
+        self._body = body
+        self.closed = False
+
+    async def iter_chunks(self):
+        yield self._body
+
+    async def aiter_bytes(self, chunk_size: int = 65536):
+        yield self._body
+
+    async def close(self):
+        self.closed = True
+
+
+class DashCompiledCachePlanTests(unittest.IsolatedAsyncioTestCase):
+    vid = "BV17x411w7KC"
+
+    async def asyncSetUp(self):
+        dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
+        dash_fetch._dash_inflight.clear()
+        dash_fetch._dash_redis_until = 0.0
+        dash_common._mirror_health.clear()
+        dash_common._mirror_latency.clear()
+        dash_common._mirror_calibrated.clear()
+        dash_common._mirror_throughput_ts.clear()
+        dash_common._mirror_range_shy.clear()
+        dash_common._host_locked_os.clear()
+
+    async def asyncTearDown(self):
+        dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
+        dash_fetch._dash_inflight.clear()
+        dash_fetch._dash_redis_until = 0.0
+        dash_common._mirror_health.clear()
+        dash_common._mirror_latency.clear()
+        dash_common._mirror_calibrated.clear()
+        dash_common._mirror_throughput_ts.clear()
+        dash_common._mirror_range_shy.clear()
+        dash_common._host_locked_os.clear()
+
+    async def test_load_dash_data_mem_hit_skips_normalize_and_expiry_parse(self):
+        payload = _dash_payload(expiry_offset=7200)
+        cache_name = dash_fetch._dash_cache_key(self.vid, 0)
+        dash_fetch._dash_mem_put(cache_name, payload)
+
+        with (
+            patch.object(dash_fetch, "_normalize_track_urls", wraps=dash_fetch._normalize_track_urls) as norm_spy,
+            patch.object(dash_fetch, "_playurl_url_expiry", wraps=dash_fetch._playurl_url_expiry) as exp_spy,
+        ):
+            loaded = await dash_fetch._load_dash_data(self.vid, 0)
+
+        self.assertIs(loaded, payload)
+        self.assertEqual(norm_spy.call_count, 0)
+        self.assertEqual(exp_spy.call_count, 0)
+
+        fresh_payload = _dash_payload(expiry_offset=14400)
+        fake_redis = _InMemoryRedis()
+        entry = dash_fetch._dash_mem[cache_name]
+        with (
+            patch.object(dash_fetch, "appredis", fake_redis),
+            patch.object(dash_fetch, "video_get_dash_for_qn", AsyncMock(return_value=fresh_payload)) as fetch_mock,
+            patch.object(dash_fetch.time, "time", return_value=float(entry.min_expiry)),
+        ):
+            refreshed = await dash_fetch._load_dash_data(self.vid, 0)
+
+        self.assertIs(refreshed, fresh_payload)
+        fetch_mock.assert_awaited_once()
+
+    def test_compiled_entry_track_lookup_precedence_and_dolby_flac(self):
+        stamp = int(time.time()) + 7200
+        payload = {
+            "code": 0,
+            "dash": {
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "baseUrl": f"https://upos-sz-mirrorcosov.bilivideo.com/v7.m4s?deadline={stamp}",
+                    },
+                    {
+                        "id": 80,
+                        "codecid": 12,
+                        "baseUrl": f"https://upos-sz-mirrorcosov.bilivideo.com/v12.m4s?deadline={stamp}",
+                    },
+                ],
+                "audio": [
+                    {
+                        "id": 30280,
+                        "codecid": 0,
+                        "baseUrl": f"https://upos-sz-mirrorcosov.bilivideo.com/a1.m4s?deadline={stamp}",
+                    },
+                ],
+                "dolby": {
+                    "audio": [
+                        {
+                            "id": 30250,
+                            "codecid": 0,
+                            "baseUrl": f"https://upos-sz-mirrorcosov.bilivideo.com/dolby.m4s?deadline={stamp}",
+                        },
+                    ]
+                },
+                "flac": {
+                    "audio": {
+                        "id": 30251,
+                        "codecid": 0,
+                        "baseUrl": f"https://upos-sz-mirrorcosov.bilivideo.com/flac.m4s?deadline={stamp}",
+                    }
+                },
+            },
+        }
+        entry = dash_fetch._compile_dash_entry(payload)
+        for args in (
+            ("video", 80, 7),
+            ("video", 80, 12),
+            ("video", 80, 99),
+            ("audio", 30280, 0),
+            ("audio", 30250, 0),
+            ("audio", 30251, 0),
+            ("audio", 30251, 99),
+            ("video", 64, 7),
+        ):
+            self.assertEqual(entry.lookup_track(*args), dash_fetch._lookup_track(payload, *args), args)
+
+    async def test_warm_second_fragment_skips_expiry_synthesis_and_urlparse(self):
+        payload = _dash_payload(expiry_offset=7200)
+        cache_name = dash_fetch._dash_cache_key(self.vid, 0)
+        dash_fetch._dash_mem_put(cache_name, payload)
+        track_url = sign_dash_track_url(self.vid, 0, "video", 80, 7)
+        captured_urls: list[list[str]] = []
+
+        async def fake_fetch_track(urls, *_args, **_kwargs):
+            captured_urls.append(list(urls))
+            return _FakeStreamConn(), _FakeRespHeaders(), urls[0], "10", "bytes 0-9/1000"
+
+        client = miku.app.app.test_client()
+        with (
+            patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=False),
+            patch.object(
+                dash_stream,
+                "_filter_eager_safe_dash_urls",
+                AsyncMock(side_effect=lambda urls, **_kw: (list(urls), set(urls))),
+            ),
+            patch.object(dash_stream, "_is_valid_probe_sample", return_value=False),
+            patch.object(dash_stream, "_is_valid_extra_probe_url", return_value=False),
+            patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(dash_stream, "_fetch_dash_track", AsyncMock(side_effect=fake_fetch_track)),
+        ):
+            with patch.object(
+                dash_stream, "_synthesize_dash_mirrors", wraps=dash_stream._synthesize_dash_mirrors
+            ) as first_syn_spy:
+                resp1 = await client.get(track_url, headers={"Range": "bytes=0-9"})
+            self.assertEqual(resp1.status_code, 206)
+            await resp1.get_data()
+            self.assertEqual(first_syn_spy.call_count, 1)
+
+            with (
+                patch.object(dash_fetch, "_playurl_url_expiry", wraps=dash_fetch._playurl_url_expiry) as expiry_spy,
+                patch.object(dash_fetch, "_normalize_track_urls", wraps=dash_fetch._normalize_track_urls) as norm_spy,
+                patch.object(dash_fetch, "urlparse", wraps=urlparse) as fetch_urlparse_spy,
+                patch.object(dash_fetch, "parse_qs", wraps=parse_qs) as fetch_parse_qs_spy,
+                patch.object(
+                    dash_stream, "_synthesize_dash_mirrors", wraps=dash_stream._synthesize_dash_mirrors
+                ) as stream_syn_spy,
+                patch.object(dash_stream, "urlparse", wraps=urlparse) as stream_urlparse_spy,
+                patch.object(
+                    dash_common, "_synthesize_dash_mirrors", wraps=dash_common._synthesize_dash_mirrors
+                ) as common_syn_spy,
+                patch.object(dash_common, "urlparse", wraps=urlparse) as common_urlparse_spy,
+                patch.object(dash_common, "parse_qs", wraps=parse_qs) as common_parse_qs_spy,
+            ):
+                resp2 = await client.get(track_url, headers={"Range": "bytes=10-19"})
+                self.assertEqual(resp2.status_code, 206)
+                await resp2.get_data()
+
+        self.assertEqual(expiry_spy.call_count, 0)
+        self.assertEqual(norm_spy.call_count, 0)
+        self.assertEqual(fetch_urlparse_spy.call_count, 0)
+        self.assertEqual(fetch_parse_qs_spy.call_count, 0)
+        self.assertEqual(stream_syn_spy.call_count, 0)
+        self.assertEqual(stream_urlparse_spy.call_count, 0)
+        self.assertEqual(common_syn_spy.call_count, 0)
+        self.assertEqual(common_urlparse_spy.call_count, 0)
+        self.assertEqual(common_parse_qs_spy.call_count, 0)
+        self.assertEqual(len(captured_urls), 2)
+        self.assertEqual(captured_urls[0], captured_urls[1])
+        self.assertGreater(len(captured_urls[1]), 1)
+
+    async def test_cdn_region_and_custom_mirrors_change_updates_plan_immediately(self):
+        payload = _dash_payload(expiry_offset=7200)
+        cache_name = dash_fetch._dash_cache_key(self.vid, 0)
+        dash_fetch._dash_mem_put(cache_name, payload)
+        track_url = sign_dash_track_url(self.vid, 0, "video", 80, 7)
+        captured_urls: list[list[str]] = []
+
+        async def fake_fetch_track(urls, *_args, **_kwargs):
+            captured_urls.append(list(urls))
+            return _FakeStreamConn(), _FakeRespHeaders(), urls[0], "10", "bytes 0-9/1000"
+
+        test_conf = {"dash": {"cdn_region": "overseas_hk_tw", "custom_cdn_mirrors": []}}
+        client = miku.app.app.test_client()
+        with (
+            patch.object(dash_common, "appconf", test_conf),
+            patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=False),
+            patch.object(
+                dash_stream,
+                "_filter_eager_safe_dash_urls",
+                AsyncMock(side_effect=lambda urls, **_kw: (list(urls), set(urls))),
+            ),
+            patch.object(dash_stream, "_is_valid_probe_sample", return_value=False),
+            patch.object(dash_stream, "_is_valid_extra_probe_url", return_value=False),
+            patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(dash_stream, "_fetch_dash_track", AsyncMock(side_effect=fake_fetch_track)),
+        ):
+            r1 = await client.get(track_url, headers={"Range": "bytes=0-9"})
+            await r1.get_data()
+            self.assertGreater(len(captured_urls[-1]), 1)
+
+            test_conf["dash"]["cdn_region"] = "none"
+            r2 = await client.get(track_url, headers={"Range": "bytes=10-19"})
+            await r2.get_data()
+            self.assertEqual(len(captured_urls[-1]), 1)
+
+            custom_host = "upos-sz-mirroraliov.bilivideo.com"
+            test_conf["dash"]["cdn_region"] = "mainland"
+            test_conf["dash"]["custom_cdn_mirrors"] = [custom_host]
+            r3 = await client.get(track_url, headers={"Range": "bytes=20-29"})
+            await r3.get_data()
+            hosts_r3 = [urlparse(u).hostname for u in captured_urls[-1]]
+            self.assertIn(custom_host, hosts_r3)
+
+            with patch.object(
+                dash_stream, "_synthesize_dash_mirrors", wraps=dash_stream._synthesize_dash_mirrors
+            ) as syn_spy:
+                r4 = await client.get(track_url, headers={"Range": "bytes=30-39"})
+                await r4.get_data()
+            self.assertEqual(syn_spy.call_count, 0)
+            self.assertEqual(captured_urls[-1], captured_urls[-2])
+
+    async def test_dynamic_mirror_health_and_range_shy_reordering_stay_live(self):
+        payload = _dash_payload(expiry_offset=7200)
+        cache_name = dash_fetch._dash_cache_key(self.vid, 0)
+        dash_fetch._dash_mem_put(cache_name, payload)
+        track_url = sign_dash_track_url(self.vid, 0, "video", 80, 7)
+        captured_urls: list[list[str]] = []
+
+        async def fake_fetch_track(urls, *_args, **_kwargs):
+            captured_urls.append(list(urls))
+            return _FakeStreamConn(), _FakeRespHeaders(), urls[0], "10", "bytes 0-9/1000"
+
+        client = miku.app.app.test_client()
+        with (
+            patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=False),
+            patch.object(
+                dash_stream,
+                "_filter_eager_safe_dash_urls",
+                AsyncMock(side_effect=lambda urls, **_kw: (list(urls), set(urls))),
+            ),
+            patch.object(dash_stream, "_is_valid_probe_sample", return_value=False),
+            patch.object(dash_stream, "_is_valid_extra_probe_url", return_value=False),
+            patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(dash_stream, "_fetch_dash_track", AsyncMock(side_effect=fake_fetch_track)),
+        ):
+            r1 = await client.get(track_url, headers={"Range": "bytes=0-9"})
+            await r1.get_data()
+            first_host = urlparse(captured_urls[-1][0]).hostname or ""
+            self.assertTrue(first_host)
+
+            dash_common._note_mirror_bad(first_host)
+            with patch.object(dash_common, "urlparse", wraps=urlparse) as common_urlparse_spy:
+                r2 = await client.get(track_url, headers={"Range": "bytes=10-19"})
+                await r2.get_data()
+            self.assertEqual(common_urlparse_spy.call_count, 0)
+            self.assertEqual(urlparse(captured_urls[-1][-1]).hostname, first_host)
+
+            dash_common._mirror_health.clear()
+            dash_common._note_mirror_range_shy(first_host, 1000)
+            with patch.object(dash_stream, "urlparse", wraps=urlparse) as stream_urlparse_spy:
+                r3 = await client.get(track_url, headers={"Range": "bytes=2000-2009"})
+                await r3.get_data()
+                r4 = await client.get(track_url, headers={"Range": "bytes=100-109"})
+                await r4.get_data()
+            self.assertEqual(stream_urlparse_spy.call_count, 0)
+            self.assertEqual(urlparse(captured_urls[-2][-1]).hostname, first_host)
+            self.assertEqual(urlparse(captured_urls[-1][0]).hostname, first_host)
+
+    async def test_refresh_and_clear_evict_compiled_entry_and_candidate_plans(self):
+        payload1 = _dash_payload(expiry_offset=7200, host="upos-sz-mirrorcosov.bilivideo.com")
+        payload2 = _dash_payload(expiry_offset=14400, host="upos-sz-mirroraliov.bilivideo.com")
+        cache_name = dash_fetch._dash_cache_key(self.vid, 0)
+        entry1 = dash_fetch._dash_mem_put(cache_name, payload1)
+        track1 = entry1.lookup_track("video", 80, 7)
+        self.assertIsNotNone(track1)
+        dash_stream._get_or_build_candidate_plan(entry1, "video", 80, 7, track1)
+        self.assertIn(("video", "80", "7"), entry1.candidate_plans)
+
+        fake_redis = _InMemoryRedis()
+        with (
+            patch.object(dash_fetch, "appredis", fake_redis),
+            patch.object(dash_fetch, "video_get_dash_for_qn", AsyncMock(return_value=payload2)),
+        ):
+            refreshed = await dash_fetch._refresh_dash_data(self.vid, 0)
+
+        self.assertIs(refreshed, payload2)
+        entry2 = dash_fetch._dash_mem[cache_name]
+        self.assertIsNot(entry2, entry1)
+        self.assertEqual(entry2.candidate_plans, {})
+        self.assertGreater(entry2.min_expiry, entry1.min_expiry)
+
+        dash_fetch._dash_mem.clear()
+        self.assertNotIn(cache_name, dash_fetch._dash_mem)
+
+    def test_order_urls_by_health_backward_compatible_with_plain_urls_and_pairs(self):
+        urls = [
+            "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s",
+            "https://upos-sz-mirroraliov.bilivideo.com/a.m4s",
+            "https://upos-sz-estgoss.bilivideo.com/a.m4s",
+        ]
+        pairs = [(u, urlparse(u).hostname or "") for u in urls]
+        dash_common._note_mirror_bad("upos-sz-mirrorcosov.bilivideo.com")
+        dash_common._note_mirror_calibrated("upos-sz-estgoss.bilivideo.com", 25.0)
+
+        plain_ordered = dash_common._order_urls_by_health(urls)
+        with patch.object(dash_common, "urlparse", wraps=urlparse) as urlparse_spy:
+            pair_ordered = dash_common._order_urls_by_health(pairs)
+
+        self.assertEqual(urlparse_spy.call_count, 0)
+        self.assertEqual([u for u, _ in pair_ordered], plain_ordered)
+        self.assertEqual(plain_ordered[-1], urls[0])
 
 
 if __name__ == "__main__":
