@@ -508,5 +508,211 @@ class TestPgcPlayurlApiTransport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r2, {"title": "attempt-2"})
 
 
+class TestCachedVideoMetadataInDashHelpers(unittest.IsolatedAsyncioTestCase):
+    async def test_cold_dash_fetch_issues_single_wbi_view_and_extracts_ep_id(self):
+        from miku.api import video as bili_video
+
+        view_calls = 0
+        saved_ctx = {}
+
+        class FakeApi:
+            def __init__(self, url, *args, **kwargs):
+                self.url = url
+
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            def result(self):
+                async def run():
+                    nonlocal view_calls
+                    if "wbi/view" in self.url:
+                        view_calls += 1
+                        return {
+                            "bvid": "BV17x411w7KC",
+                            "pages": [{"page": 1, "cid": 4242}],
+                            "redirect_url": "https://www.bilibili.com/bangumi/play/ep453031",
+                        }
+                    if "wbi/playurl" in self.url:
+                        return {
+                            "code": 0,
+                            "dash": {"video": [{"id": 80, "SegmentBase": {"indexRange": "0-10"}}], "audio": []},
+                            "durl": [],
+                            "support_formats": [{"quality": 80}],
+                            "quality": 80,
+                            "accept_quality": [80],
+                        }
+                    raise AssertionError(f"Unexpected URL: {self.url}")
+
+                return run()
+
+        async def fake_save_ctx(bvid, idx, *, ep_id=None, cid=None):
+            saved_ctx.update({"bvid": bvid, "idx": idx, "ep_id": ep_id, "cid": cid})
+
+        v = bili_video.Video(bvid="BV17x411w7KC")
+        with (
+            patch.object(bili_video, "Api", FakeApi),
+            patch.object(dash_fetch, "_save_dash_pgc_context", side_effect=fake_save_ctx),
+            patch.object(dash_fetch.shared, "appcred", None),
+            patch.object(dash_fetch, "is_cred_active", return_value=False),
+        ):
+            data = await dash_fetch.video_get_dash_for_qn(v, 0)
+
+        self.assertEqual(view_calls, 1)
+        self.assertEqual(data["quality"], 80)
+        self.assertEqual(saved_ctx, {"bvid": "BV17x411w7KC", "idx": 0, "ep_id": "453031", "cid": 4242})
+
+    async def test_preloaded_video_dash_fetch_issues_zero_wbi_view_requests(self):
+        from miku.api import video as bili_video
+
+        view_calls = 0
+        saved_ctx = {}
+
+        class FakeApi:
+            def __init__(self, url, *args, **kwargs):
+                self.url = url
+
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            def result(self):
+                async def run():
+                    nonlocal view_calls
+                    if "wbi/view" in self.url:
+                        view_calls += 1
+                        raise AssertionError("wbi/view must not be called when Video._info is already loaded")
+                    if "wbi/playurl" in self.url:
+                        return {
+                            "code": 0,
+                            "dash": {"video": [{"id": 80, "SegmentBase": {"indexRange": "0-10"}}], "audio": []},
+                            "durl": [],
+                            "support_formats": [{"quality": 80}],
+                            "quality": 80,
+                            "accept_quality": [80],
+                        }
+                    raise AssertionError(f"Unexpected URL: {self.url}")
+
+                return run()
+
+        async def fake_save_ctx(bvid, idx, *, ep_id=None, cid=None):
+            saved_ctx.update({"bvid": bvid, "idx": idx, "ep_id": ep_id, "cid": cid})
+
+        v = bili_video.Video(bvid="BV17x411w7KC")
+        v._info = {
+            "bvid": "BV17x411w7KC",
+            "pages": [{"page": 1, "cid": 7788}],
+            "redirect_url": "https://www.bilibili.com/bangumi/play/ep998877",
+        }
+        with (
+            patch.object(bili_video, "Api", FakeApi),
+            patch.object(dash_fetch, "_save_dash_pgc_context", side_effect=fake_save_ctx),
+            patch.object(dash_fetch.shared, "appcred", None),
+            patch.object(dash_fetch, "is_cred_active", return_value=False),
+        ):
+            data = await dash_fetch.video_get_dash_for_qn(v, 0)
+
+        self.assertEqual(view_calls, 0)
+        self.assertEqual(data["quality"], 80)
+        self.assertEqual(saved_ctx, {"bvid": "BV17x411w7KC", "idx": 0, "ep_id": "998877", "cid": 7788})
+
+    async def test_fetch_single_durl_pgc_reuses_cached_info_and_extracts_ep_id(self):
+        from miku.api import video as bili_video
+
+        view_calls = 0
+        captured = {}
+
+        class FailViewApi:
+            def __init__(self, url, *args, **kwargs):
+                self.url = url
+
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            def result(self):
+                async def run():
+                    nonlocal view_calls
+                    view_calls += 1
+                    raise AssertionError("wbi/view must not be called when Video._info is already loaded")
+
+                return run()
+
+        async def fake_pgc_playurl(params, credential=None):
+            captured["params"] = dict(params)
+            return {
+                "code": 0,
+                "result": {
+                    "video_info": {
+                        "quality": 64,
+                        "accept_quality": [64],
+                        "support_formats": [{"quality": 64}],
+                        "durl": [{"url": "https://cdn.example/ep.mp4"}],
+                    }
+                },
+            }
+
+        v = bili_video.Video(bvid="BV17x411w7KC")
+        v._info = {"redirect_url": "https://www.bilibili.com/bangumi/play/ep416234"}
+
+        with (
+            patch.object(bili_video, "Api", FailViewApi),
+            patch.object(dash_fetch, "_fetch_pgc_playurl", side_effect=fake_pgc_playurl),
+        ):
+            parsed = await dash_fetch._fetch_single_durl_pgc(v, {"avid": 170001, "cid": 555, "qn": 64})
+
+        self.assertEqual(view_calls, 0)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(captured["params"]["ep_id"], "416234")
+        self.assertEqual(parsed["durl"][0]["url"], "https://cdn.example/ep.mp4")
+
+    async def test_extract_ep_id_falls_back_to_get_info_for_minimal_doubles(self):
+        from types import SimpleNamespace
+
+        from miku.dash.common import _extract_ep_id
+
+        ns_double = SimpleNamespace(
+            get_info=AsyncMock(return_value={"redirect_url": "https://www.bilibili.com/bangumi/play/ep112233"})
+        )
+        self.assertEqual(await _extract_ep_id(ns_double), "112233")
+        ns_double.get_info.assert_awaited_once()
+
+        mock_double = MagicMock()
+        mock_double.get_info = AsyncMock(
+            return_value={"redirect_url": "https://www.bilibili.com/bangumi/play/ep445566"}
+        )
+        self.assertEqual(await _extract_ep_id(mock_double), "445566")
+        mock_double.get_info.assert_awaited_once()
+
+    async def test_extract_ep_id_and_durl_pgc_prefer_get_info_cached_over_get_info(self):
+        from types import SimpleNamespace
+
+        from miku.dash.common import _extract_ep_id
+
+        double = SimpleNamespace(
+            credential=None,
+            get_info_cached=AsyncMock(return_value={"redirect_url": "https://www.bilibili.com/bangumi/play/ep777888"}),
+            get_info=AsyncMock(side_effect=AssertionError("must use get_info_cached instead of get_info")),
+        )
+
+        self.assertEqual(await _extract_ep_id(double), "777888")
+        double.get_info_cached.assert_awaited_once()
+        double.get_info.assert_not_awaited()
+
+        captured = {}
+
+        async def fake_pgc_playurl(params, credential=None):
+            captured["params"] = dict(params)
+            return {"code": 0, "result": {"durl": [{"url": "https://cdn.example/ep.mp4"}]}}
+
+        with patch.object(dash_fetch, "_fetch_pgc_playurl", side_effect=fake_pgc_playurl):
+            parsed = await dash_fetch._fetch_single_durl_pgc(double, {"avid": 170001, "cid": 555, "qn": 64})
+
+        self.assertIsNotNone(parsed)
+        self.assertEqual(captured["params"]["ep_id"], "777888")
+        self.assertEqual(double.get_info_cached.await_count, 2)
+        double.get_info.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()

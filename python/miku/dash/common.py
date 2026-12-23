@@ -1,6 +1,7 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import inspect
 import re
 import time
 import zlib
@@ -687,7 +688,11 @@ def _build_content_disposition(vid: str, idx: int, qn: int, *, ext: str = ".mp4"
 async def _extract_ep_id(vi) -> str | None:
     """Best-effort extraction of a PGC ``ep_id`` from the video redirect URL."""
     try:
-        info = await vi.get_info()
+        get_info_cached = getattr(vi, "get_info_cached", None)
+        if inspect.iscoroutinefunction(get_info_cached):
+            info = await get_info_cached()
+        else:
+            info = await vi.get_info()
         redirect_url = info.get("redirect_url", "") or ""
         if redirect_url:
             m = re.search(r"ep(\d+)", redirect_url)

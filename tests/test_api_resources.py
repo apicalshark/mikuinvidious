@@ -523,6 +523,40 @@ class TestVideoInfoCoalescing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fail_attempts, 2)
         self.assertEqual(recovered["title"], "Recovered")
 
+    async def test_get_info_cached_reuses_loaded_info_without_altering_get_info(self):
+        view_calls = 0
+
+        class CountingApi:
+            def __init__(self, url, *args, **kwargs):
+                self.url = url
+
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            def result(self):
+                async def run():
+                    nonlocal view_calls
+                    view_calls += 1
+                    return {
+                        "bvid": "BV17x411w7KC",
+                        "title": f"call-{view_calls}",
+                        "pages": [{"page": 1, "cid": 4242}],
+                    }
+
+                return run()
+
+        v = video.Video(bvid="BV17x411w7KC")
+        with patch.object(video, "Api", CountingApi):
+            first = await v.get_info_cached()
+            second = await v.get_info_cached()
+            fresh = await v.get_info()
+
+        self.assertEqual(view_calls, 2)
+        self.assertEqual(first["title"], "call-1")
+        self.assertIs(second, first)
+        self.assertEqual(fresh["title"], "call-2")
+
 
 if __name__ == "__main__":
     unittest.main()
