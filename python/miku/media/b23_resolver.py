@@ -85,11 +85,12 @@ def clean_bilibili_url(target_url: str) -> dict:
     m_video = re.search(r"/video/((?:BV[a-zA-Z0-9]+)|(?:av[0-9]+))", path, re.IGNORECASE)
     if m_video:
         res_type = "video"
-        res_id = m_video.group(1)
+        raw_id = m_video.group(1)
+        res_id = f"BV{raw_id[2:]}" if raw_id[:2].lower() == "bv" else f"av{raw_id[2:]}"
         canonical_clean_url = f"https://www.bilibili.com/video/{res_id}"
         p_val = query.get("p", [None])[0]
         if p_val and p_val.isascii() and p_val.isdigit() and int(p_val) > 1:
-            local_path = f"/video/{res_id}:{p_val}"
+            local_path = f"/video/{res_id}:{int(p_val) - 1}"
         else:
             local_path = f"/video/{res_id}"
 

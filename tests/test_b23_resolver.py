@@ -69,7 +69,7 @@ class TestCleanBilibiliUrl(unittest.TestCase):
         assert "p=2" in res["clean_url"]
         assert "t=60" in res["clean_url"]
         assert "spm_id_from" not in res["clean_url"]
-        assert res["local_path"] == "/video/BV1xx411c7xx:2"
+        assert res["local_path"] == "/video/BV1xx411c7xx:1"
 
         # User real-world test: spmid without underscore & timestamp
         user_url = (
@@ -77,7 +77,24 @@ class TestCleanBilibiliUrl(unittest.TestCase):
         )
         res_user = clean_bilibili_url(user_url)
         assert res_user["clean_url"] == "https://www.bilibili.com/video/BV1e6d7B5Ezk?p=3"
-        assert res_user["local_path"] == "/video/BV1e6d7B5Ezk:3"
+        assert res_user["local_path"] == "/video/BV1e6d7B5Ezk:2"
+
+        # p=1 and p=0 map to default part 0 without suffix
+        res_p1 = clean_bilibili_url("https://www.bilibili.com/video/BV1xx411c7xx?p=1")
+        assert res_p1["clean_url"] == "https://www.bilibili.com/video/BV1xx411c7xx"
+        assert res_p1["local_path"] == "/video/BV1xx411c7xx"
+
+        res_p0 = clean_bilibili_url("https://www.bilibili.com/video/BV1xx411c7xx?p=0")
+        assert res_p0["local_path"] == "/video/BV1xx411c7xx"
+
+        # Prefix casing is normalized for video IDs
+        res_case_av = clean_bilibili_url("https://www.bilibili.com/video/AV170001?p=2")
+        assert res_case_av["id"] == "av170001"
+        assert res_case_av["local_path"] == "/video/av170001:1"
+
+        res_case_bv = clean_bilibili_url("https://www.bilibili.com/video/bv1xx411c7xx?p=2")
+        assert res_case_bv["id"] == "BV1xx411c7xx"
+        assert res_case_bv["local_path"] == "/video/BV1xx411c7xx:1"
 
     def test_non_ascii_digit_p_rejected(self):
         url = "https://www.bilibili.com/video/BV1xx411c7xx?p=²"

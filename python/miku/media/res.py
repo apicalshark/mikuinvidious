@@ -208,7 +208,8 @@ async def _danmaku_res_impl(vid, idx=0):
                 if xml and isinstance(xml, str) and not _looks_like_html_text(xml):
                     payload, has_items = await _run_danmaku_parse(_parse_danmaku_xml_json, xml)
                     is_xml_like = xml.lstrip("\ufeff").lstrip().startswith("<")
-                    if is_xml_like:
+                    should_cache_xml = is_xml_like and (has_items or "<d " not in xml)
+                    if should_cache_xml:
                         try:
                             await appredis.setex(default_cache_key, DANMAKU_CACHE_TTL, payload)
                         except Exception:
@@ -218,7 +219,7 @@ async def _danmaku_res_impl(vid, idx=0):
                             await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, payload)
                         except Exception:
                             pass
-                    elif pb_complete and not has_items and not upstream_error and is_xml_like:
+                    elif pb_complete and not has_items and not upstream_error and should_cache_xml:
                         _danmaku_neg_cache.set(sf_key, True)
                     return payload
                 if pb_complete and not upstream_error and not (isinstance(xml, str) and _looks_like_html_text(xml)):
@@ -251,8 +252,8 @@ async def _danmaku_res_impl(vid, idx=0):
                 return b"[]"
             if _looks_like_html_text(xml):
                 return b"[]"
-            payload, _ = await _run_danmaku_parse(_parse_danmaku_xml_json, xml)
-            if xml.lstrip("\ufeff").lstrip().startswith("<"):
+            payload, has_items = await _run_danmaku_parse(_parse_danmaku_xml_json, xml)
+            if xml.lstrip("\ufeff").lstrip().startswith("<") and (has_items or "<d " not in xml):
                 try:
                     await appredis.setex(default_cache_key, DANMAKU_CACHE_TTL, payload)
                 except Exception:

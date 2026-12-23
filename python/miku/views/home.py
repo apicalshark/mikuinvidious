@@ -220,15 +220,17 @@ async def search_view():
             return redirect(cleaned["local_path"])
 
     if not extracted_url and not re.search(r"https?://", q, re.I):
-        m = re.search(r"(BV[a-zA-Z0-9]{10}|av\d+)", q, re.I)
+        q_stripped = q.strip()
+        m = re.fullmatch(r"(?:(bv)([a-zA-Z0-9]{10})|(av)(\d+))", q_stripped, re.I)
         if m:
-            return redirect(url_for("video_view", vid=m.group(0)))
+            vid = f"BV{m.group(2)}" if m.group(1) else f"av{m.group(4)}"
+            return redirect(url_for("video_view", vid=vid))
 
-        m = re.search(r"cv(\d+)", q, re.I)
+        m = re.fullmatch(r"cv(\d+)", q_stripped, re.I)
         if m:
             return redirect(url_for("read_view", cid=f"cv{m.group(1)}"))
 
-        m = re.search(r"opus(\d+)", q, re.I)
+        m = re.fullmatch(r"opus(\d+)", q_stripped, re.I)
         if m:
             return redirect(url_for("opus_view", cid=m.group(1)))
 

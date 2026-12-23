@@ -235,6 +235,36 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(comments_closed)
             self.assertTrue(comments_failed)
 
+    async def test_ensure_numeric_oid_accepts_au_prefixed_audio_ids(self):
+        self.assertEqual(await api_comment._ensure_numeric_oid("au12345"), 12345)
+        self.assertEqual(await api_comment._ensure_numeric_oid("AU67890"), 67890)
+        self.assertEqual(await api_comment._ensure_numeric_oid("av170001"), 170001)
+
+    async def test_audio_comment_pagination_and_sub_comments_accept_au_prefix(self):
+        comments_payload = {
+            "page": {"count": 1, "num": 1, "size": 20},
+            "replies": [{"rpid": 999, "content": {"message": "audio comment"}}],
+            "next_offset": "",
+            "is_end": True,
+        }
+        sub_payload = {
+            "page": {"count": 1, "num": 1, "size": 10},
+            "replies": [{"rpid": 1001, "content": {"message": "audio reply"}}],
+        }
+        client = app.test_client()
+        with (
+            patch.object(api_comment, "get_comments", AsyncMock(return_value=comments_payload)) as mock_comments,
+            patch.object(api_comment, "get_sub_comments", AsyncMock(return_value=sub_payload)) as mock_sub,
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="rendered")),
+        ):
+            r_more = await client.get("/api/component/comments/au12345/0/more?type=14&mode=2")
+            r_sub = await client.get("/api/component/comments/au12345/999?type=14&page=1")
+
+        self.assertEqual(r_more.status_code, 200)
+        self.assertEqual(r_sub.status_code, 200)
+        mock_comments.assert_awaited_once()
+        mock_sub.assert_awaited_once()
+
 
 class CommentCacheServiceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):

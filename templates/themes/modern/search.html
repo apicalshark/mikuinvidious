@@ -14,16 +14,16 @@
         <!-- Search Type Tabs -->
         <div class="flex flex-wrap gap-2 items-center">
             <span class="px-3 py-1 text-xs font-bold uppercase tracking-wider text-on-surface-variant">{{ _("Search category:") }}</span>
-            <a href="/search?q={{ q }}&t=video"
+            <a href="/search?q={{ (q or '')|urlencode }}&t=video"
                {% if request.args.get('t') == 'video' or not request.args.get('t') %}aria-current="page"{% endif %}
                class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'video' or not request.args.get('t') else 'md3-button-tonal' }}">{{ _("Videos") }}</a>
-            <a href="/search?q={{ q }}&t=live"
+            <a href="/search?q={{ (q or '')|urlencode }}&t=live"
                {% if request.args.get('t') == 'live' %}aria-current="page"{% endif %}
                class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'live' else 'md3-button-tonal' }}">{{ _("Live") }}</a>
-            <a href="/search?q={{ q }}&t=article"
+            <a href="/search?q={{ (q or '')|urlencode }}&t=article"
                {% if request.args.get('t') == 'article' %}aria-current="page"{% endif %}
                class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'article' else 'md3-button-tonal' }}">{{ _("Articles") }}</a>
-            <a href="/search?q={{ q }}&t=user"
+            <a href="/search?q={{ (q or '')|urlencode }}&t=user"
                {% if request.args.get('t') == 'user' %}aria-current="page"{% endif %}
                class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'user' else 'md3-button-tonal' }}">{{ _("Creators") }}</a>
         </div>
@@ -38,7 +38,7 @@
                 {% set default_sort = "rank" %}
             {% endif %}
             {% for key, label in sort_opts %}
-                <a href="/search?q={{ q }}&sort={{ key }}&t={{ request.args.get('t') or 'video' }}"
+                <a href="/search?q={{ (q or '')|urlencode }}&sort={{ key }}&t={{ (request.args.get('t') or 'video')|urlencode }}"
                    {% if sort == key or (not sort and key == default_sort) %}aria-current="page"{% endif %}
                    class="md3-button rounded-full! {{ 'md3-button-filled' if sort == key or (not sort and key == default_sort) else 'md3-button-tonal' }}">
                     {{ label }}

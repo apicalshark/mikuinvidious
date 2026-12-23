@@ -355,6 +355,7 @@
       });
     });
 
+    const boundInputs = new WeakSet();
     document.querySelectorAll("[data-sub-import-trigger]").forEach(function (btn) {
       const targetId = btn.getAttribute("data-sub-import-trigger");
       const input = targetId ? document.getElementById(targetId) : null;
@@ -363,6 +364,8 @@
         input.value = "";
         input.click();
       });
+      if (boundInputs.has(input)) return;
+      boundInputs.add(input);
       input.addEventListener("change", function () {
         const file = input.files && input.files[0];
         if (!file) return;

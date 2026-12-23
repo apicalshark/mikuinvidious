@@ -202,18 +202,23 @@
   function buildWatchUrl(bvid, opts) {
     const id = normalizeBvid(bvid);
     if (!id) return "/";
+    const lower = id.toLowerCase();
     const isAudio = Boolean(opts && opts.isAudio);
     const ato = Boolean(opts && opts.ato);
-    if (id.toLowerCase().startsWith("ep")) {
-      return "/bangumi/play/" + encodeURIComponent(id);
-    }
-    if (id.toLowerCase().startsWith("am")) {
-      return "/audio_list/" + encodeURIComponent(id) + (ato ? "?ato=1" : "");
+    if (lower.startsWith("ss")) {
+      return "/bangumi/play/" + encodeURIComponent("ss" + id.slice(2));
     }
     const params = [];
     if (isAudio) params.push("listen=1");
     if (ato) params.push("ato=1");
-    return "/video/" + encodeURIComponent(id) + (params.length ? "?" + params.join("&") : "");
+    const query = params.length ? "?" + params.join("&") : "";
+    if (lower.startsWith("ep")) {
+      return "/bangumi/play/" + encodeURIComponent("ep" + id.slice(2)) + query;
+    }
+    if (lower.startsWith("am")) {
+      return "/audio_list/" + encodeURIComponent("am" + id.slice(2)) + (ato ? "?ato=1" : "");
+    }
+    return "/video/" + encodeURIComponent(id) + query;
   }
 
   function createSvgIcon(pathD, sizeClass) {

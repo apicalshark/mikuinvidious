@@ -110,6 +110,98 @@ class ThemesJsTests(unittest.TestCase):
         self.assertIn("?v=", body)
         self.assertIn("opencc.js", body)
 
+    def test_cookie_pref_toggles_persist_without_localstorage(self):
+        from node_test_helpers import assert_node_script
+
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+let cookieJar = new Map();
+function makeEnv() {{
+  const doc = new EventTarget();
+  doc.readyState = "complete";
+  doc.documentElement = {{
+    lang: "en",
+    classList: {{
+      _s: new Set(),
+      add(c) {{ this._s.add(c); }},
+      remove(c) {{ this._s.delete(c); }},
+      contains(c) {{ return this._s.has(c); }},
+    }},
+  }};
+  Object.defineProperty(doc, "cookie", {{
+    get() {{
+      return Array.from(cookieJar.entries()).map(([k, v]) => k + "=" + v).join("; ");
+    }},
+    set(val) {{
+      const pair = String(val).split(";")[0];
+      const idx = pair.indexOf("=");
+      if (idx > 0) {{
+        const k = pair.slice(0, idx).trim();
+        const v = pair.slice(idx + 1).trim();
+        if (/max-age=0/i.test(String(val))) cookieJar.delete(k);
+        else cookieJar.set(k, v);
+      }}
+    }},
+  }});
+  const btn = new EventTarget();
+  btn.attrs = new Map();
+  btn.setAttribute = (k, v) => btn.attrs.set(k, String(v));
+  btn.getAttribute = (k) => btn.attrs.get(k) ?? null;
+  btn.classList = {{ toggle() {{}}, add() {{}}, remove() {{}} }};
+  btn.querySelector = () => null;
+  doc.getElementById = (id) => (id === "toggle_lock_video" ? btn : null);
+  doc.querySelector = () => null;
+  doc.querySelectorAll = () => [];
+
+  const throwingStorage = new Proxy({{}}, {{
+    get() {{ throw new Error("localStorage disabled"); }},
+  }});
+  const win = new EventTarget();
+  win.location = {{ protocol: "http:" }};
+  win.matchMedia = () => ({{ matches: false, addEventListener() {{}} }});
+  win.localStorage = throwingStorage;
+  globalThis.window = win;
+  globalThis.document = doc;
+  globalThis.location = win.location;
+  globalThis.localStorage = throwingStorage;
+  globalThis.addEventListener = win.addEventListener.bind(win);
+  globalThis.Node = {{ TEXT_NODE: 3, ELEMENT_NODE: 1 }};
+
+  eval(fs.readFileSync({str(helpers_js)!r}, "utf8"));
+  globalThis.helpers = win.helpers;
+  globalThis.I18n = win.I18n;
+  eval(fs.readFileSync({str(THEMES_JS)!r}, "utf8"));
+  doc.dispatchEvent(new Event("DOMContentLoaded"));
+  return btn;
+}}
+
+const btn1 = makeEnv();
+if (btn1.getAttribute("aria-checked") !== "false") {{
+  throw new Error("Expected initial lock_video aria-checked=false, got " + btn1.getAttribute("aria-checked"));
+}}
+btn1.dispatchEvent(new Event("click"));
+if (btn1.getAttribute("aria-checked") !== "true") {{
+  throw new Error("Expected toggled lock_video aria-checked=true");
+}}
+
+// Simulate full page reload with same cookie jar and no localStorage
+const btn2 = makeEnv();
+if (btn2.getAttribute("aria-checked") !== "true") {{
+  throw new Error("Expected lock_video to remain true after reload without localStorage, got " + btn2.getAttribute("aria-checked"));
+}}
+
+// Toggle back to false and verify persistence across reload
+btn2.dispatchEvent(new Event("click"));
+const btn3 = makeEnv();
+if (btn3.getAttribute("aria-checked") !== "false") {{
+  throw new Error("Expected lock_video to remain false after reload without localStorage, got " + btn3.getAttribute("aria-checked"));
+}}
+"""
+        assert_node_script(self, script)
+
 
 class ThemeServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_no_toggle_theme_route(self):

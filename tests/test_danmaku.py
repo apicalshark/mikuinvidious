@@ -96,6 +96,20 @@ class TestDanmakuParser(unittest.TestCase):
         self.assertIs(items[0]["style"], items[1]["style"])
         self.assertIsNot(items[0]["style"], items[2]["style"])
 
+    def test_parse_danmaku_skips_malformed_timestamps_without_dropping_valid_entries(self):
+        xml = """<i>
+            <d p="1.25,1,25,16777215">Before Bad</d>
+            <d p="not-a-float,1,25,16777215">Bad Timestamp</d>
+            <d p=",1,25,16777215">Empty Timestamp</d>
+            <d p="NaN,1,25,16777215">NaN Timestamp</d>
+            <d p="inf,1,25,16777215">Inf Timestamp</d>
+            <d p="4.50,4,25,16777215">After Bad</d>
+        </i>"""
+        items = parse_danmaku(xml)
+        self.assertEqual([item["text"] for item in items], ["Before Bad", "After Bad"])
+        self.assertAlmostEqual(items[0]["time"], 1.25)
+        self.assertAlmostEqual(items[1]["time"], 4.50)
+
 
 class TestDanmakuEndpointCaching(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

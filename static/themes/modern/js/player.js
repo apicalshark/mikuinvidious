@@ -3996,12 +3996,16 @@ function setupAutoNext(video) {
 
   const buildVideoUrl = (bvid) => {
     const id = String(bvid || "");
-    if (id.toLowerCase().startsWith("ep")) {
-      const suffix = window.is_audio && !window.is_progressive_audio ? "?listen=1&ato=1" : "?ato=1";
-      return `/bangumi/play/${encodeURIComponent(id)}${suffix}`;
+    const lower = id.toLowerCase();
+    if (lower.startsWith("ss")) {
+      return `/bangumi/play/${encodeURIComponent("ss" + id.slice(2))}`;
     }
-    if (id.toLowerCase().startsWith("am")) {
-      return `/audio_list/${encodeURIComponent(id)}?ato=1`;
+    if (lower.startsWith("ep")) {
+      const suffix = window.is_audio && !window.is_progressive_audio ? "?listen=1&ato=1" : "?ato=1";
+      return `/bangumi/play/${encodeURIComponent("ep" + id.slice(2))}${suffix}`;
+    }
+    if (lower.startsWith("am")) {
+      return `/audio_list/${encodeURIComponent("am" + id.slice(2))}?ato=1`;
     }
     const suffix = window.is_audio && !window.is_progressive_audio ? "?listen=1&ato=1" : "?ato=1";
     return `/video/${encodeURIComponent(id)}${suffix}`;

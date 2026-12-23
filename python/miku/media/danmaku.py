@@ -5,6 +5,7 @@
 
 import html
 import json
+import math
 import re
 from functools import lru_cache
 
@@ -83,13 +84,20 @@ def _danmaku_entry(p_str, text):
         return {}
 
     try:
+        time_sec = float(p[0])
+    except ValueError:
+        return {}
+    if not math.isfinite(time_sec):
+        return {}
+
+    try:
         ftsize = int(p[2]) or 25
         color = int(p[3])
     except ValueError, IndexError:
         ftsize = 25
         color = 0xFFFFFF
 
-    return _build_danmaku_entry(float(p[0]), mode, ftsize, color, text)
+    return _build_danmaku_entry(time_sec, mode, ftsize, color, text)
 
 
 def danmaku_xml_fallback(xml_text):

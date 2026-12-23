@@ -87,7 +87,7 @@ async def _ensure_numeric_oid(oid) -> int:
     if isinstance(oid, str):
         if oid.startswith("BV"):
             return bv2av(oid)
-        raw = oid[2:] if oid.startswith(("av", "AV")) else oid
+        raw = oid[2:] if oid[:2].lower() in ("av", "au") else oid
         if not raw or not raw.isascii() or not raw.isdigit():
             raise ArgsException("Invalid oid: must be a valid BV id or positive integer")
         oid_int = int(raw)
