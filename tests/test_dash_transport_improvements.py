@@ -1203,8 +1203,8 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
         url_bad = "https://upos-sz-mirroraliov.bilivideo.com/a.m4s"
         url_good = "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s"
         tail = b"0123456789ABCDEF"
-        bad_conn = _FakeConn([b"A" * 84 + b"X" * 16 + b"BAD"])
-        good_conn = _FakeConn([b"B" * 84 + tail + b"GOOD" + b"Z" * 96])
+        bad_conn = FakeCdnConnection(chunks=[b"A" * 84 + b"X" * 16 + b"BAD"])
+        good_conn = FakeCdnConnection(chunks=[b"B" * 84 + tail + b"GOOD" + b"Z" * 96])
         calls = 0
 
         async def fake_fetch(candidates, headers, *args, **kwargs):
