@@ -7,6 +7,7 @@
     <div class="relative inline-flex items-center justify-center shrink-0 {{ pendant_size_class if has_contained_pendant else size_class }}{% if has_contained_pendant %} bili-avatar-has-pendant{% elif has_compact_pendant %} bili-avatar-compact-pendant{% endif %}">
         <img {% if loading %}loading="{{ loading }}"{% endif %}
              {% if fetchpriority %}fetchpriority="{{ fetchpriority }}"{% endif %}
+             decoding="async"
              class="rounded-full object-cover {{ 'bili-avatar-img' if (has_contained_pendant or has_compact_pendant) else 'w-full h-full' }} {{ ring_class }} {{ img_class }}"
              src="{{ (avatar_url + img_suffix)|pic }}"
              alt="{{ alt }}" />

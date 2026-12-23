@@ -3113,14 +3113,6 @@ setTimeout(() => {{
         assert_node_script(self, test_script)
 
     def test_on_demand_dash_script_loading_dedupe_error_fallback_and_teardown(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -3317,18 +3309,9 @@ function runCase(fn) {{
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_on_demand_hls_script_loading_dedupe_fallback_and_teardown(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -3479,8 +3462,7 @@ function runCase(fn) {{
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
 
 if __name__ == "__main__":

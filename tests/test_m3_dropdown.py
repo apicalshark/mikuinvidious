@@ -348,10 +348,6 @@ if (ctrlA.isOpen()) throw new Error("Expected outside click to close menu");
         self.assertIsNone(re.search(r'createElement\(["\']select["\']\)', text))
 
     def test_download_sheet_delegates_dropdown_and_modal_behavior(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
@@ -594,5 +590,4 @@ Object.defineProperty(bgClick, "target", {{ value: backdrop }});
 backdrop.dispatchEvent(bgClick);
 if (!backdrop.classList.contains("hidden")) throw new Error("Expected backdrop click to close sheet");
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)

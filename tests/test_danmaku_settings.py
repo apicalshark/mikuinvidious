@@ -489,6 +489,7 @@ const ctx = {{
   console,
   document: doc,
   window: win,
+  I18n: win.I18n,
   Element: MockEl,
   Event,
   EventTarget,
@@ -515,6 +516,8 @@ const ctx = {{
   toggleDanmaku: () => {{}},
 }};
 
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+vm.runInNewContext(helpersSrc, ctx);
 const playerUiSrc = fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8");
 vm.runInNewContext(playerUiSrc, ctx);
 

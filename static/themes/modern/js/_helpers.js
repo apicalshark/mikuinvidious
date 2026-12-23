@@ -7,7 +7,6 @@
 // Monstrous global variable for handy code
 // Includes: storage.{get,set,remove}
 window.helpers = window.helpers || {
-
   /**
    * @typedef {Object} invidiousStorage
    * @property {(key:String) => Object} get

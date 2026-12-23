@@ -234,6 +234,7 @@ videoEl.currentTime = 134.8;
 body.append(shareBtn, videoEl);
 
 const doc = new EventTarget();
+globalThis.document = doc;
 doc.body = body;
 doc.cookie = "";
 doc.activeElement = shareBtn;
@@ -416,7 +417,7 @@ assertEq(
 
   // Tab and Shift+Tab focus trapping via shared modal helper
   const hiddenBtn = new MockEl("button");
-  hiddenBtn.className = "hidden";
+  hiddenBtn.classList.add("hidden");
   modal.elements.dialog.appendChild(hiddenBtn);
   const focusables = ctx.window.helpers.getFocusableElements(modal.elements.dialog);
   assertEq(focusables.includes(hiddenBtn), false, "hidden control excluded from Tab cycle");

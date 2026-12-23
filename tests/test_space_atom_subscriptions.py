@@ -291,10 +291,6 @@ class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     def test_subscriptions_js_guards_button_storage_listener(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
@@ -345,8 +341,7 @@ if (withBtn !== 1) {{
   throw new Error("Expected 1 storage listener with subscribe button, got " + withBtn);
 }}
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_subscriptions_js_strips_image_fields_and_renders_zero_images(self):
         test_script = f"""
