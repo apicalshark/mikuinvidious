@@ -1,16 +1,17 @@
-{% macro avatar_with_pendant(avatar_url, pendant=none, vip=none, size_class="w-10 h-10", img_suffix="@48w_48h.webp", alt="", ring_class="", img_class="", pendant_size_class="", compact_pendant=false, decorative_vip=false) %}
+{% macro avatar_with_pendant(avatar_url, pendant=none, vip=none, size_class="w-10 h-10", img_suffix="@48w_48h.webp", alt="", ring_class="", img_class="", pendant_size_class="", compact_pendant=false, decorative_vip=false, loading="lazy", fetchpriority="") %}
     {% set pendant_url = (pendant.get("image_enhance") or pendant.get("image")) if pendant is mapping else "" %}
     {% set is_vip = vip is mapping and (vip.get("status") == 1 or vip.get("vipStatus") == 1) %}
     {% set vip_title = (vip.get("label", {}).get("text") if is_vip and vip.get("label") is mapping else "") or "大会员" %}
     {% set has_contained_pendant = pendant_url and pendant_size_class %}
     {% set has_compact_pendant = pendant_url and compact_pendant and not has_contained_pendant %}
     <div class="relative inline-flex items-center justify-center shrink-0 {{ pendant_size_class if has_contained_pendant else size_class }}{% if has_contained_pendant %} bili-avatar-has-pendant{% elif has_compact_pendant %} bili-avatar-compact-pendant{% endif %}">
-        <img loading="lazy"
+        <img {% if loading %}loading="{{ loading }}"{% endif %}
+             {% if fetchpriority %}fetchpriority="{{ fetchpriority }}"{% endif %}
              class="rounded-full object-cover {{ 'bili-avatar-img' if (has_contained_pendant or has_compact_pendant) else 'w-full h-full' }} {{ ring_class }} {{ img_class }}"
              src="{{ (avatar_url + img_suffix)|pic }}"
              alt="{{ alt }}" />
         {% if pendant_url %}
-            <img loading="lazy"
+            <img {% if loading %}loading="{{ loading }}"{% endif %}
                  aria-hidden="true"
                  src="{{ pendant_url|pic }}"
                  alt=""

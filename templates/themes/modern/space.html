@@ -36,7 +36,9 @@
                     size_class="w-28 h-28 md:w-36 md:h-36",
                     img_suffix="@160w_160h.webp",
                     alt=uinfo['name'],
-                    ring_class="ring-4 ring-outline-variant/30 shadow-md bg-surface-container"
+                    ring_class="ring-4 ring-outline-variant/30 shadow-md bg-surface-container",
+                    loading="eager",
+                    fetchpriority="high"
                 ) }}
             </div>
             <!-- Info -->
@@ -144,7 +146,9 @@
                 author_id=v.get('mid', uinfo['mid']),
                 views=v.get('play', 0),
                 published=v.get('created', 0),
-                bvid=v['bvid']
+                bvid=v['bvid'],
+                loading='eager' if loop.index0 < 4 else 'lazy',
+                fetchpriority='high' if loop.index0 == 0 else ''
             ) }}
         {% endfor %}
         {% if not uvids["list"]["vlist"] %}
