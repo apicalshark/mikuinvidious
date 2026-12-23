@@ -67,7 +67,8 @@ class MobilePlayerControlsTests(unittest.TestCase):
     def test_mobile_sheet_overflow_safety_compact_layout_and_oled_dark_theme(self):
         macros_src = MACROS_HTML.read_text(encoding="utf-8")
         sheet_idx = macros_src.index("data-mobile-sheet-panel")
-        sheet_snippet = macros_src[sheet_idx : sheet_idx + 12000]
+        sheet_end = macros_src.index('id="autoplay-overlay"', sheet_idx)
+        sheet_snippet = macros_src[sheet_idx:sheet_end]
 
         # Narrow-width horizontal overflow prevention
         self.assertIn("overflow-x-hidden", sheet_snippet)
@@ -1614,6 +1615,452 @@ if (mobileSheetPanel.style.height !== "" || mobileSheetPanel.style.maxHeight !==
 }}
 
 win.MikuPlayerUI.destroy();
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_mobile_sheet_codec_audio_10_speeds_and_listen_mode_markup(self):
+        import jinja2
+
+        env = jinja2.Environment(
+            loader=jinja2.FileSystemLoader(str(ROOT / "templates")),
+            autoescape=True,
+        )
+        env.globals["_"] = lambda s: s
+        env.filters["subtitle_url"] = lambda s: f"/sub/{s}"
+        env.filters["danmaku_url"] = lambda s: f"/dm/{s}"
+        env.filters["pic"] = lambda s: s
+        tpl = env.from_string(
+            "{% from 'macros.html' import video_player %}"
+            "{{ video_player('BV1test', {}, 0, [], is_live=is_live, is_audio=is_audio, subtitles=subtitles) }}"
+        )
+
+        video_html = tpl.render(
+            is_live=False,
+            is_audio=False,
+            subtitles=[{"lan": "en", "lan_doc": "English"}],
+        )
+        for rate in ("0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2", "2.5", "3"):
+            self.assertIn(f'data-mobile-speed-rate="{rate}"', video_html)
+        self.assertIn("data-mobile-quality-section", video_html)
+        self.assertIn("data-mobile-codec-section", video_html)
+        self.assertIn("data-mobile-audio-section", video_html)
+        self.assertIn("data-mobile-sheet-captions", video_html)
+        self.assertIn("data-mobile-captions-tracks", video_html)
+        self.assertIn("data-mobile-caption-settings-row", video_html)
+
+        audio_html = tpl.render(
+            is_live=False,
+            is_audio=True,
+            subtitles=[{"lan": "en", "lan_doc": "English"}],
+        )
+        for rate in ("0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2", "2.5", "3"):
+            self.assertIn(f'data-mobile-speed-rate="{rate}"', audio_html)
+        self.assertIn("data-mobile-quality-section", audio_html)
+        self.assertIn("data-mobile-audio-section", audio_html)
+        self.assertNotIn("data-mobile-codec-section", audio_html)
+        self.assertNotIn("data-mobile-danmaku-switch", audio_html)
+        self.assertNotIn("data-mobile-loop-switch", audio_html)
+        cap_idx = audio_html.index('id="captions-menu"')
+        self.assertIn("origin-top-right", audio_html[cap_idx : cap_idx + 400])
+
+    def test_mobile_codec_audio_speed_persistence_and_captions_in_node(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockClassList {{
+  constructor(initial = []) {{ this._set = new Set(initial); }}
+  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
+  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
+  toggle(c, force) {{
+    if (force === undefined) {{
+      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+    }} else if (force) {{
+      this._set.add(c);
+    }} else {{
+      this._set.delete(c);
+    }}
+  }}
+  contains(c) {{ return this._set.has(c); }}
+}}
+
+class MockEl extends EventTarget {{
+  constructor(tag = "div", classes = []) {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {{}};
+    this.style = {{
+      _props: new Map(),
+      setProperty(k, v) {{ this._props.set(k, v); this[k] = v; }},
+      removeProperty(k) {{ this._props.delete(k); delete this[k]; }},
+    }};
+    this.children = [];
+    this.parentElement = null;
+    this.textContent = "";
+    this._innerHTML = "";
+    this.hidden = false;
+    this.inert = false;
+    this.offsetWidth = 224;
+    this.offsetHeight = 160;
+    this.scrollWidth = 220;
+    this.scrollTop = 0;
+    this.classList = new MockClassList(classes);
+    this._rect = {{ left: 0, right: 390, top: 0, bottom: 220, width: 390, height: 220 }};
+  }}
+  get innerHTML() {{ return this._innerHTML; }}
+  set innerHTML(v) {{
+    this._innerHTML = String(v);
+    if (this._innerHTML === "") this.children = [];
+  }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  removeAttribute(k) {{ this.attrs.delete(k); }}
+  hasAttribute(k) {{ return this.attrs.has(k); }}
+  getBoundingClientRect() {{ return this._rect; }}
+  focus() {{}}
+  appendChild(child) {{
+    if (child && child.isFragment) {{
+      child.children.forEach((c) => this.appendChild(c));
+      return child;
+    }}
+    child.parentElement = this;
+    this.children.push(child);
+    return child;
+  }}
+  click() {{
+    const e = new Event("click");
+    e.stopPropagation = () => {{}};
+    this.dispatchEvent(e);
+  }}
+  contains(target) {{
+    if (target === this) return true;
+    return this.children.some((c) => c && typeof c.contains === "function" && c.contains(target));
+  }}
+  closest() {{ return null; }}
+  querySelectorAll(sel) {{
+    const out = [];
+    const match = (el) => {{
+      if (sel.includes("button[data-video-qn]") && el.tagName === "BUTTON" && el.dataset.videoQn !== undefined) return true;
+      if (sel.includes("button[data-live-qn]") && el.tagName === "BUTTON" && el.dataset.liveQn !== undefined) return true;
+      if (sel.includes("button[data-video-codec-id]") && el.tagName === "BUTTON" && el.dataset.videoCodecId !== undefined) return true;
+      if (sel.includes("button[data-audio-qn]") && el.tagName === "BUTTON" && el.dataset.audioQn !== undefined) return true;
+      if (sel.includes("button[data-speed-rate]") && el.tagName === "BUTTON" && el.dataset.speedRate !== undefined) return true;
+      if (sel.includes("button[data-caption-track]") && el.tagName === "BUTTON" && el.dataset.captionTrack !== undefined) return true;
+      if (sel.includes("button[data-caption-font-size]") && el.tagName === "BUTTON" && el.dataset.captionFontSize !== undefined) return true;
+      if (sel.includes("button[data-caption-bg-opacity]") && el.tagName === "BUTTON" && el.dataset.captionBgOpacity !== undefined) return true;
+      if (sel.includes("button[data-caption-position]") && el.tagName === "BUTTON" && el.dataset.captionPosition !== undefined) return true;
+      if (sel === "[data-caption-reset]" && el.dataset.captionReset !== undefined) return true;
+      if (sel === "[data-resolution-value]" && el.hasAttribute("data-resolution-value")) return true;
+      if (sel === "[data-codec-value]" && el.hasAttribute("data-codec-value")) return true;
+      if (sel === "[data-audio-value]" && el.hasAttribute("data-audio-value")) return true;
+      if (sel === "[data-video-codec-row]" && el.dataset.videoCodecRow !== undefined) return true;
+      if (sel === "[data-video-codec-options]" && el.dataset.videoCodecOptions !== undefined) return true;
+      if (sel === "[data-audio-options]" && el.dataset.audioOptions !== undefined) return true;
+      if (sel === "[data-menu-view]" && el.dataset.menuView !== undefined) return true;
+      if (sel === "[data-menu-view]:not([hidden])" && el.dataset.menuView !== undefined && !el.hidden) return true;
+      if (sel === "span" && el.tagName === "SPAN") return true;
+      const eqMatch = sel.match(/^button\\[data-audio-qn="(.+)"\\]$/);
+      if (eqMatch && el.tagName === "BUTTON" && String(el.dataset.audioQn) === eqMatch[1]) return true;
+      const codecMatch = sel.match(/^button\\[data-video-codec-id="(.+)"\\]$/);
+      if (codecMatch && el.tagName === "BUTTON" && String(el.dataset.videoCodecId) === codecMatch[1]) return true;
+      return false;
+    }};
+    const walk = (node) => {{
+      for (const c of node.children || []) {{
+        if (match(c)) out.push(c);
+        walk(c);
+      }}
+    }};
+    walk(this);
+    return out;
+  }}
+  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
+}}
+
+const storage = new Map();
+globalThis.localStorage = {{
+  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+  setItem: (k, v) => {{ storage.set(k, String(v)); }},
+}};
+
+const doc = new EventTarget();
+doc.documentElement = new MockEl("html");
+doc.getElementById = () => null;
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
+doc.fullscreenElement = null;
+doc.activeElement = null;
+globalThis.document = doc;
+globalThis.Element = MockEl;
+
+let isMobile = true;
+const win = Object.assign(new EventTarget(), {{
+  innerWidth: 390,
+  innerHeight: 844,
+  I18n: {{ t: (k) => k }},
+  matchMedia: () => ({{ matches: isMobile }}),
+  getComputedStyle: () => ({{ paddingLeft: "6px", paddingRight: "6px", paddingTop: "6px", paddingBottom: "6px" }}),
+  dm_status: true,
+}});
+globalThis.window = win;
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+
+function buildHarness(isAudio) {{
+  const root = new MockEl();
+  root._rect = {{ left: 0, right: 390, top: 0, bottom: 220, width: 390, height: 220 }};
+  const settingsBtn = new MockEl("button");
+  const settingsMenu = new MockEl();
+  settingsMenu.inert = true;
+  const settingsList = new MockEl();
+  const captionsBtn = new MockEl("button");
+  captionsBtn._rect = {{ left: 260, right: 296, top: 120, bottom: 156, width: 36, height: 36 }};
+  const captionsMenu = new MockEl();
+  captionsMenu.inert = true;
+  const captionsList = new MockEl();
+  const speedBtn = new MockEl("button");
+
+  const mobileSheet = new MockEl("div", ["hidden"]);
+  mobileSheet.inert = true;
+  const mobileSheetBackdrop = new MockEl();
+  const mobileSheetPanel = new MockEl();
+  const mobileSheetTitle = new MockEl("h2");
+  const mobileSheetSettings = new MockEl("div", ["flex"]);
+  const mobileSheetCaptions = new MockEl("div", ["hidden"]);
+  const mobileOptionsCard = new MockEl("div", isAudio ? ["hidden"] : ["flex"]);
+  const mobileQualitySection = new MockEl("div", isAudio ? ["hidden"] : ["flex"]);
+  mobileQualitySection.setAttribute("data-mobile-quality-section", "");
+  const mobileQualityRow = new MockEl("button");
+  mobileQualityRow.setAttribute("aria-expanded", "false");
+  const mobileQualityValue = new MockEl("span");
+  const mobileQualityChevron = new MockEl("svg");
+  const mobileQualityOptions = new MockEl("div", ["hidden"]);
+  mobileQualitySection.appendChild(mobileQualityRow);
+  mobileQualitySection.appendChild(mobileQualityOptions);
+
+  const mobileCodecSection = new MockEl("div", ["hidden"]);
+  const mobileCodecRow = new MockEl("button");
+  mobileCodecRow.setAttribute("aria-expanded", "false");
+  const mobileCodecValue = new MockEl("span");
+  const mobileCodecChevron = new MockEl("svg");
+  const mobileCodecOptions = new MockEl("div", ["hidden"]);
+
+  const mobileAudioSection = new MockEl("div", ["hidden"]);
+  const mobileAudioRow = new MockEl("button");
+  mobileAudioRow.setAttribute("aria-expanded", "false");
+  const mobileAudioValue = new MockEl("span");
+  const mobileAudioChevron = new MockEl("svg");
+  const mobileAudioOptions = new MockEl("div", ["hidden"]);
+
+  const mobileCaptionsTracks = new MockEl("div");
+  const mobileCaptionSettingsRow = new MockEl("button");
+  mobileCaptionSettingsRow.setAttribute("aria-expanded", "false");
+  const mobileCaptionSettingsChevron = new MockEl("svg");
+  const mobileCaptionSettingsPanel = new MockEl("div", ["hidden"]);
+
+  const speedPills = ["0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2", "2.5", "3"].map((rate) => {{
+    const b = new MockEl("button");
+    b.dataset.mobileSpeedRate = rate;
+    return b;
+  }});
+
+  const qMap = {{
+    "#quality-btn": settingsBtn,
+    "#quality-menu": settingsMenu,
+    "#quality-list": settingsList,
+    "#captions-btn": captionsBtn,
+    "#captions-menu": captionsMenu,
+    "#captions-list": captionsList,
+    "[data-speed-btn]": speedBtn,
+    "[data-mobile-sheet]": mobileSheet,
+    "[data-mobile-sheet-backdrop]": mobileSheetBackdrop,
+    "[data-mobile-sheet-panel]": mobileSheetPanel,
+    "[data-mobile-sheet-title]": mobileSheetTitle,
+    "[data-mobile-sheet-settings]": mobileSheetSettings,
+    "[data-mobile-sheet-captions]": mobileSheetCaptions,
+    "[data-mobile-options-card]": mobileOptionsCard,
+    "[data-mobile-quality-section]": mobileQualitySection,
+    "[data-mobile-quality-row]": mobileQualityRow,
+    "[data-mobile-quality-value]": mobileQualityValue,
+    "[data-mobile-quality-chevron]": mobileQualityChevron,
+    "[data-mobile-quality-options]": mobileQualityOptions,
+    "[data-mobile-codec-section]": mobileCodecSection,
+    "[data-mobile-codec-row]": mobileCodecRow,
+    "[data-mobile-codec-value]": mobileCodecValue,
+    "[data-mobile-codec-chevron]": mobileCodecChevron,
+    "[data-mobile-codec-options]": mobileCodecOptions,
+    "[data-mobile-audio-section]": mobileAudioSection,
+    "[data-mobile-audio-row]": mobileAudioRow,
+    "[data-mobile-audio-value]": mobileAudioValue,
+    "[data-mobile-audio-chevron]": mobileAudioChevron,
+    "[data-mobile-audio-options]": mobileAudioOptions,
+    "[data-mobile-captions-tracks]": mobileCaptionsTracks,
+    "[data-mobile-caption-settings-row]": mobileCaptionSettingsRow,
+    "[data-mobile-caption-settings-chevron]": mobileCaptionSettingsChevron,
+    "[data-mobile-caption-settings-panel]": mobileCaptionSettingsPanel,
+  }};
+  root.querySelector = (sel) => qMap[sel] || null;
+  root.querySelectorAll = (sel) => (sel === "[data-mobile-speed-rate]" ? speedPills : []);
+
+  const trackEn = {{ kind: "subtitles", language: "en", label: "English", mode: "disabled" }};
+  const trackJa = {{ kind: "subtitles", language: "ja", label: "Japanese", mode: "disabled" }};
+  const video = new MockEl("video");
+  video.duration = 200;
+  video.currentTime = 0;
+  video.volume = 1;
+  video.muted = false;
+  video.playbackRate = 1;
+  video.textTracks = [trackEn, trackJa];
+  video.querySelectorAll = () => [
+    {{ track: trackEn, srclang: "en", label: "English" }},
+    {{ track: trackJa, srclang: "ja", label: "Japanese" }},
+  ];
+
+  return {{
+    root, video, trackEn, trackJa,
+    settingsBtn, settingsMenu, settingsList,
+    captionsBtn, captionsMenu, captionsList, speedBtn,
+    mobileSheet, mobileSheetPanel, mobileSheetTitle,
+    mobileSheetSettings, mobileSheetCaptions, mobileOptionsCard,
+    mobileQualitySection, mobileQualityRow, mobileQualityValue, mobileQualityOptions,
+    mobileCodecSection, mobileCodecRow, mobileCodecValue, mobileCodecOptions,
+    mobileAudioSection, mobileAudioRow, mobileAudioValue, mobileAudioOptions,
+    mobileCaptionsTracks, mobileCaptionSettingsRow, mobileCaptionSettingsPanel,
+    speedPills,
+  }};
+}}
+
+const h1 = buildHarness(false);
+window.MikuPlayerUI.mount(h1.root, h1.video, {{ isLive: false, isAudio: false }});
+let pickedCodec = null;
+let pickedAudio = null;
+window.MikuPlayerUI.setupVodMenu({{
+  sources: [{{ quality: 80, new_description: "1080P" }}, {{ quality: 64, new_description: "720P" }}],
+  isDash: true,
+  onSelectVideo: () => {{}},
+}});
+window.MikuPlayerUI.setVideoCodecs([{{ id: "avc", label: "AVC" }}], "avc", (id) => {{ pickedCodec = id; }});
+if (!h1.mobileCodecSection.classList.contains("hidden")) {{
+  throw new Error("Codec section must stay hidden when <= 1 codec");
+}}
+window.MikuPlayerUI.setVideoCodecs(
+  [{{ id: "av1", label: "AV1" }}, {{ id: "hevc", label: "HEVC" }}, {{ id: "avc", label: "AVC" }}],
+  "av1",
+  (id) => {{ pickedCodec = id; }}
+);
+window.MikuPlayerUI.setAudioTracks(
+  [{{ id: 30280, label: "192k" }}, {{ id: 30216, label: "64k" }}],
+  30280,
+  (id) => {{ pickedAudio = id; }}
+);
+if (h1.mobileCodecSection.classList.contains("hidden")) {{
+  throw new Error("Expected Codec section visible when multiple codecs exist");
+}}
+if (h1.mobileAudioSection.classList.contains("hidden")) {{
+  throw new Error("Expected Audio section visible when DASH audio tracks exist");
+}}
+h1.settingsBtn.click();
+h1.speedPills[6].click();
+if (h1.video.playbackRate !== 1.75 || storage.get("miku_player_speed") !== "1.75") {{
+  throw new Error("Expected mobile speed pill to persist 1.75 to localStorage, got: " + storage.get("miku_player_speed"));
+}}
+h1.mobileCodecRow.click();
+if (h1.mobileCodecOptions.children.length !== 3) {{
+  throw new Error("Expected 3 codec pills, got: " + h1.mobileCodecOptions.children.length);
+}}
+h1.mobileCodecOptions.children[2].click();
+if (pickedCodec !== "avc") {{
+  throw new Error("Expected AVC codec selected, got: " + pickedCodec);
+}}
+h1.settingsBtn.click();
+h1.mobileAudioRow.click();
+if (h1.mobileAudioOptions.children.length !== 2) {{
+  throw new Error("Expected 2 audio pills, got: " + h1.mobileAudioOptions.children.length);
+}}
+h1.mobileAudioOptions.children[1].click();
+if (pickedAudio !== 30216) {{
+  throw new Error("Expected audio 30216 selected, got: " + pickedAudio);
+}}
+
+h1.captionsBtn.click();
+if (h1.mobileSheet.classList.contains("hidden") || h1.mobileSheetCaptions.classList.contains("hidden")) {{
+  throw new Error("Expected mobile sheet open in Captions mode on < 768px");
+}}
+if (!h1.mobileSheetSettings.classList.contains("hidden")) {{
+  throw new Error("Expected settings section hidden in Captions mode");
+}}
+if (h1.mobileSheetTitle.textContent !== "Captions") {{
+  throw new Error("Expected sheet title 'Captions', got: " + h1.mobileSheetTitle.textContent);
+}}
+if (h1.mobileCaptionsTracks.children.length !== 3) {{
+  throw new Error("Expected Off + 2 subtitle tracks in mobile sheet, got: " + h1.mobileCaptionsTracks.children.length);
+}}
+h1.mobileCaptionSettingsRow.click();
+if (h1.mobileCaptionSettingsPanel.classList.contains("hidden")) {{
+  throw new Error("Expected mobile Caption settings panel expanded");
+}}
+const font150 = h1.mobileCaptionSettingsPanel.querySelectorAll("button[data-caption-font-size]").find((b) => b.dataset.captionFontSize === "150%");
+font150.click();
+if (h1.root.style["--miku-cue-font-size"] !== "150%") {{
+  throw new Error("Expected mobile caption font size 150% applied");
+}}
+const resetBtn = h1.mobileCaptionSettingsPanel.querySelector("[data-caption-reset]");
+resetBtn.click();
+if (h1.root.style["--miku-cue-font-size"] !== "100%") {{
+  throw new Error("Expected mobile caption style reset to 100%");
+}}
+h1.mobileCaptionsTracks.children[1].click();
+if (h1.trackEn.mode !== "showing" || !h1.mobileSheet.classList.contains("hidden")) {{
+  throw new Error("Expected English track enabled and mobile sheet closed");
+}}
+window.MikuPlayerUI.destroy();
+
+const h2 = buildHarness(true);
+storage.clear();
+window.MikuPlayerUI.mount(h2.root, h2.video, {{ isLive: false, isAudio: true }});
+window.MikuPlayerUI.setupVodMenu({{
+  sources: [],
+  isDash: true,
+  isAudio: true,
+}});
+window.MikuPlayerUI.setAudioTracks(
+  [{{ id: 30280, label: "192k" }}, {{ id: 30232, label: "132k" }}],
+  30280,
+  () => {{}}
+);
+h2.settingsBtn.click();
+if (!h2.mobileQualitySection.classList.contains("hidden")) {{
+  throw new Error("Expected Quality section hidden in Listen Mode");
+}}
+if (h2.mobileAudioSection.classList.contains("hidden") || h2.mobileOptionsCard.classList.contains("hidden")) {{
+  throw new Error("Expected Audio section and options card visible in mobile Listen Mode with DASH audio");
+}}
+if (h2.mobileSheetPanel.style.height !== "" || h2.mobileSheetPanel.style.maxHeight !== "") {{
+  throw new Error("Expected Listen Mode mobile sheet inline height cleared");
+}}
+h2.speedBtn.click();
+if (h2.video.playbackRate !== 1.25 || storage.get("miku_player_speed") !== "1.25") {{
+  throw new Error("Expected Listen Mode speedBtn to persist 1.25 to localStorage, got: " + storage.get("miku_player_speed"));
+}}
+
+isMobile = false;
+h2.captionsBtn.click();
+if (h2.captionsMenu.style.bottom !== "auto") {{
+  throw new Error("Expected desktop Listen Mode captions menu bottom='auto', got: " + h2.captionsMenu.style.bottom);
+}}
+if (h2.captionsMenu.style.top !== "164px") {{
+  throw new Error("Expected desktop Listen Mode captions menu top='164px' (156 - 0 + 8), got: " + h2.captionsMenu.style.top);
+}}
+if (h2.captionsList.style.maxHeight !== "320px") {{
+  throw new Error("Expected desktop Listen Mode captionsList maxHeight='320px', got: " + h2.captionsList.style.maxHeight);
+}}
+window.MikuPlayerUI.destroy();
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)

@@ -680,7 +680,8 @@ audio#player {
   font-weight: 600;
 }
 
-#captions-list [data-caption-style-group] button {
+#captions-list [data-caption-style-group] button,
+[data-mobile-caption-settings-panel] [data-caption-style-group] button {
   text-align: center;
   padding: 0.35rem 0.5rem;
   border-radius: 9999px;
@@ -689,24 +690,36 @@ audio#player {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
-#captions-list [data-caption-style-group] button:hover {
+#captions-list [data-caption-style-group] button:hover,
+[data-mobile-caption-settings-panel] [data-caption-style-group] button:hover {
   background: rgba(255, 255, 255, 0.16);
   color: #fff;
 }
 
-#captions-list [data-caption-style-group] button.active {
+#captions-list [data-caption-style-group] button.active,
+[data-mobile-caption-settings-panel] [data-caption-style-group] button.active {
+  background: var(--player-primary, var(--theme-primary, #ff97b5));
+  color: var(--player-on-primary, #000);
+  font-weight: 600;
   box-shadow: none;
 }
 
-#captions-list [data-caption-reset] {
+#captions-list [data-caption-reset],
+[data-mobile-caption-settings-panel] [data-caption-reset] {
   text-align: center;
   color: var(--player-primary, var(--theme-primary, #ff97b5));
   font-weight: 500;
 }
 
-#captions-list [data-caption-reset]:hover {
+#captions-list [data-caption-reset]:hover,
+[data-mobile-caption-settings-panel] [data-caption-reset]:hover {
   background: rgba(255, 255, 255, 0.08);
   color: var(--player-primary, var(--theme-primary, #ff97b5));
+}
+
+[data-mobile-captions-tracks] button.active {
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
+  font-weight: 600;
 }
 
 .sub-comment-toggle .sub-toggle-chevron {
