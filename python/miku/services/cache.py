@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pydantic_core
@@ -138,5 +138,43 @@ async def cache_set(redis_client, key: str, payload: dict[str, Any], ttl_seconds
             raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),
             ex=ttl_seconds + CACHE_STALE_GRACE_SECONDS,
         )
+    except Exception:
+        pass
+
+
+async def cache_set_many(
+    redis_client,
+    entries: Mapping[str, dict[str, Any]],
+    ttl_seconds: int,
+) -> None:
+    """Store multiple payload dicts with a fetched_at stamp in one Redis pipeline."""
+    if ttl_seconds <= 0 or not entries:
+        return
+    now = time.time()
+    ex = ttl_seconds + CACHE_STALE_GRACE_SECONDS
+    serialized: list[tuple[str, str]] = []
+    for key, payload in entries.items():
+        if not isinstance(payload, dict):
+            continue
+        item = dict(payload)
+        item["fetched_at"] = now
+        raw = pydantic_core.to_json(item, inf_nan_mode="null")
+        serialized.append(
+            (
+                versioned_key(key),
+                raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),
+            )
+        )
+    if not serialized:
+        return
+    try:
+        if hasattr(redis_client, "pipeline"):
+            pipe = redis_client.pipeline(transaction=False)
+            for vkey, value in serialized:
+                pipe.set(vkey, value, ex=ex)
+            await pipe.execute()
+        else:
+            for vkey, value in serialized:
+                await redis_client.set(vkey, value, ex=ex)
     except Exception:
         pass
