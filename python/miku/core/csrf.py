@@ -55,9 +55,3 @@ def csrf_protect():
         return wrapped
 
     return decorator
-
-
-async def inject_csrf_token():
-    """Template context processor to inject CSRF token."""
-    token = await get_csrf_token()
-    return {"csrf_token": token}

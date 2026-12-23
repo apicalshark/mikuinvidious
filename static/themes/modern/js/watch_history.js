@@ -30,7 +30,6 @@
     never: null,
   };
 
-  const VALID_VID_RE = /^(BV[a-zA-Z0-9]{10}|av\d+|au\d+|am\d+|ep\d+)$/;
   const ALLOWED_RETENTION_VALUES = Object.keys(RETENTION_MS);
 
   let dbPromise = null;
@@ -107,22 +106,6 @@
       }
     }
     return "";
-  }
-
-  function buildVideoUrl(vid, idx) {
-    const safeVid = String(vid || "").trim();
-    if (!VALID_VID_RE.test(safeVid)) return "";
-    const safeIdx = Number.isFinite(Number(idx)) && Number(idx) >= 0 ? Math.floor(Number(idx)) : 0;
-    if (safeVid.startsWith("au")) {
-      return `/audio/${safeVid}`;
-    }
-    if (safeVid.startsWith("am")) {
-      return safeIdx > 0 ? `/audio_list/${safeVid}:${safeIdx}` : `/audio_list/${safeVid}`;
-    }
-    if (safeVid.startsWith("ep")) {
-      return `/bangumi/play/${safeVid}`;
-    }
-    return safeIdx > 0 ? `/video/${safeVid}:${safeIdx}` : `/video/${safeVid}`;
   }
 
   function computeProgress(position, duration, forceCompleted) {
@@ -259,8 +242,8 @@
 
   function normalizeRecord(raw) {
     if (!raw || typeof raw !== "object") return null;
-    const vid = typeof raw.vid === "string" ? raw.vid.trim() : "";
-    if (!VALID_VID_RE.test(vid)) return null;
+    const vid = window.helpers.normalizeMediaId(raw.vid);
+    if (!vid) return null;
     const rawIdx = raw.idx != null ? Number(raw.idx) : 0;
     if (!Number.isFinite(rawIdx) || rawIdx < 0 || !Number.isInteger(rawIdx)) return null;
 
@@ -301,7 +284,7 @@
       progress,
       completed,
       watchedAt,
-      url: buildVideoUrl(vid, rawIdx),
+      url: window.helpers.buildWatchUrl(vid, { idx: rawIdx }),
     };
   }
 
@@ -329,8 +312,8 @@
     const uniqueVids = [];
     const seen = new Set();
     for (const raw of vids) {
-      const vid = typeof raw === "string" ? raw.trim() : "";
-      if (!vid || seen.has(vid) || !VALID_VID_RE.test(vid)) continue;
+      const vid = window.helpers.normalizeMediaId(raw);
+      if (!vid || seen.has(vid)) continue;
       seen.add(vid);
       uniqueVids.push(vid);
     }
@@ -554,7 +537,7 @@
     setRetention,
     getRetentionMs,
     makeKey,
-    buildVideoUrl,
+    buildVideoUrl: (vid, idx) => window.helpers.buildWatchUrl(vid, { idx }),
     computeProgress,
     shouldResume,
     hasExplicitTimestamp,

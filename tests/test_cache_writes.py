@@ -6,6 +6,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from fake_redis import FakeRedis
+
 
 class CacheKeyNamespace(unittest.TestCase):
     def test_only_complete_version_prefixes_are_preserved(self):
@@ -35,15 +37,6 @@ class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
     async def test_cache_set_and_get_roundtrip(self):
         from miku.services.cache import cache_get, cache_set
 
-        store: dict[str, str] = {}
-
-        class FakeRedis:
-            async def set(self, key: str, value: str, ex: int | None = None) -> None:
-                store[key] = value
-
-            async def get(self, key: str) -> str | None:
-                return store.get(key)
-
         redis_client = FakeRedis()
         await cache_set(redis_client, "video:test", {"title": "初音ミク", "items": [1, 2]}, ttl_seconds=60)
         loaded = await cache_get(redis_client, "video:test", max_age_seconds=60)
@@ -54,27 +47,14 @@ class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
         self.assertIn("fetched_at", loaded)
 
     async def test_cache_get_rejects_nonfinite_fetched_at(self):
-        from miku.services.cache import cache_get, cache_get_stale
+        from miku.services.cache import cache_get, cache_get_stale, versioned_key
 
-        class CorruptRedis:
-            async def get(self, key: str) -> str:
-                return '{"fetched_at":NaN,"title":"cached"}'
-
-        redis_client = CorruptRedis()
+        redis_client = FakeRedis(initial_store={versioned_key("video:corrupt"): '{"fetched_at":NaN,"title":"cached"}'})
         self.assertIsNone(await cache_get(redis_client, "video:corrupt", max_age_seconds=60))
         self.assertEqual(await cache_get_stale(redis_client, "video:corrupt", max_age_seconds=60), (None, False))
 
     async def test_cache_set_and_get_roundtrip_with_nonfinite_floats(self):
         from miku.services.cache import cache_get, cache_get_stale, cache_set
-
-        store: dict[str, str] = {}
-
-        class FakeRedis:
-            async def set(self, key: str, value: str, ex: int | None = None) -> None:
-                store[key] = value
-
-            async def get(self, key: str) -> str | None:
-                return store.get(key)
 
         redis_client = FakeRedis()
         await cache_set(
@@ -88,7 +68,7 @@ class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
             },
             ttl_seconds=60,
         )
-        stored_raw = next(iter(store.values()))
+        stored_raw = next(iter(redis_client.store.values()))
         self.assertNotIn("Infinity", stored_raw)
         self.assertNotIn("NaN", stored_raw)
 
@@ -171,36 +151,6 @@ class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
         from miku.core.config import CACHE_STALE_GRACE_SECONDS
         from miku.services.cache import cache_mget, cache_mset, versioned_key
 
-        store: dict[str, tuple[str, int | None]] = {}
-
-        class FakePipeline:
-            def __init__(self) -> None:
-                self.commands: list[tuple[str, str, int | None]] = []
-                self.executed = 0
-
-            def set(self, cache_name: str, value: str, ex: int | None = None):
-                self.commands.append((cache_name, value, ex))
-                return self
-
-            async def execute(self):
-                self.executed += 1
-                for cache_name, value, ex in self.commands:
-                    store[cache_name] = (value, ex)
-                return [True] * len(self.commands)
-
-        pipes: list[FakePipeline] = []
-        pipeline_flags: list[bool] = []
-
-        class FakeRedis:
-            def pipeline(self, *, transaction: bool = True):
-                pipeline_flags.append(transaction)
-                pipe = FakePipeline()
-                pipes.append(pipe)
-                return pipe
-
-            async def mget(self, names):
-                return [store[n][0] if n in store else None for n in names]
-
         redis_client = FakeRedis()
         await cache_mset(
             redis_client,
@@ -211,11 +161,12 @@ class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
             },
             ttl_seconds=60,
         )
-        self.assertEqual(pipeline_flags, [False])
-        self.assertEqual(len(pipes), 1)
-        self.assertEqual(pipes[0].executed, 1)
-        self.assertEqual(len(pipes[0].commands), 2)
-        for cache_name, raw_val, ex in pipes[0].commands:
+        self.assertEqual(redis_client.pipeline_flags, [False])
+        self.assertEqual(len(redis_client.pipelines), 1)
+        self.assertTrue(redis_client.pipelines[0].executed)
+        self.assertEqual(redis_client.pipeline_executes, 1)
+        self.assertEqual(len(redis_client.pipelines[0].commands), 2)
+        for _op, cache_name, raw_val, ex in redis_client.pipelines[0].commands:
             self.assertEqual(ex, 60 + CACHE_STALE_GRACE_SECONDS)
             self.assertNotIn("NaN", raw_val)
             self.assertNotIn("Infinity", raw_val)
@@ -683,8 +634,8 @@ class CacheCircuitBreaker(unittest.IsolatedAsyncioTestCase):
         finally:
             await configured_client.aclose()
 
-    async def test_cache_mset_and_set_many_respect_circuit_breaker(self):
-        from miku.services.cache import CircuitState, _get_breaker, cache_mset, cache_set_many
+    async def test_cache_mset_respects_circuit_breaker(self):
+        from miku.services.cache import CircuitState, _get_breaker, cache_mset
 
         now_mono = [600.0]
         pipe = MagicMock()
@@ -703,12 +654,12 @@ class CacheCircuitBreaker(unittest.IsolatedAsyncioTestCase):
 
             with patch("miku.services.cache.pydantic_core.to_json") as mock_to_json:
                 await cache_mset(client, {"k:2": {"v": 2}}, ttl_seconds=60)
-                await cache_set_many(client, {"k:3": {"v": 3}}, ttl_seconds=60)
+                await cache_mset(client, {"k:3": {"v": 3}}, ttl_seconds=60)
                 mock_to_json.assert_not_called()
             self.assertEqual(client.pipeline.call_count, 1)
 
             now_mono[0] = 631.0
-            await cache_set_many(client, {"k:4": {"v": 4}}, ttl_seconds=60)
+            await cache_mset(client, {"k:4": {"v": 4}}, ttl_seconds=60)
             self.assertEqual(pipe.execute.await_count, 2)
             self.assertIs(breaker.state, CircuitState.CLOSED)
 

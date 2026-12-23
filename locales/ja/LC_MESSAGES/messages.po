@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 16:07+0000\n"
+"POT-Creation-Date: 2026-12-23 16:17+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ja\n"
@@ -295,62 +295,62 @@ msgstr "Nyaaを検索中..."
 msgid "Failed to load Nyaa resources"
 msgstr "Nyaaリソースの読み込みに失敗"
 
-#: templates/themes/modern/base.html:262 templates/themes/modern/base.html:263
-#: templates/themes/modern/base.html:364
+#: templates/themes/modern/base.html:247 templates/themes/modern/base.html:248
+#: templates/themes/modern/base.html:335
 msgid "Bangumi"
 msgstr "番組"
 
-#: templates/themes/modern/base.html:284 templates/themes/modern/base.html:285
-#: templates/themes/modern/base.html:409
+#: templates/themes/modern/base.html:269 templates/themes/modern/base.html:270
+#: templates/themes/modern/base.html:380
 msgid "Toggle theme"
 msgstr "テーマを切り替え"
 
-#: templates/themes/modern/base.html:293 templates/themes/modern/base.html:294
-#: templates/themes/modern/base.html:428
+#: templates/themes/modern/base.html:278 templates/themes/modern/base.html:279
+#: templates/themes/modern/base.html:399
 msgid "Language"
 msgstr "言語"
 
-#: templates/themes/modern/base.html:312 templates/themes/modern/base.html:313
-#: templates/themes/modern/base.html:433 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:297 templates/themes/modern/base.html:298
+#: templates/themes/modern/base.html:404 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr "設定"
 
-#: templates/themes/modern/base.html:506
+#: templates/themes/modern/base.html:477
 msgid "Original source code"
 msgstr "オリジナルのソースコード"
 
-#: templates/themes/modern/base.html:508
+#: templates/themes/modern/base.html:479
 msgid "Modified source code"
 msgstr "修正後のソースコード"
 
-#: templates/themes/modern/base.html:511
+#: templates/themes/modern/base.html:482
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "ソースコード"
 
-#: templates/themes/modern/base.html:517
+#: templates/themes/modern/base.html:488
 msgid "Documentation"
 msgstr "ドキュメント"
 
-#: templates/themes/modern/base.html:522
+#: templates/themes/modern/base.html:493
 msgid "Link converter"
 msgstr "リンク変換"
 
-#: templates/themes/modern/base.html:528
+#: templates/themes/modern/base.html:499
 msgid "Proudly released under AGPLv3"
 msgstr "AGPLv3の下で誇りを持って公開"
 
-#: templates/themes/modern/base.html:534
+#: templates/themes/modern/base.html:505
 msgid "View JavaScript licenses"
 msgstr "JavaScriptライセンスを見る"
 
-#: templates/themes/modern/base.html:540 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:511 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "プライバシーポリシー"
 
-#: templates/themes/modern/base.html:548
+#: templates/themes/modern/base.html:519
 msgid "Donate"
 msgstr "寄付する"
 
@@ -439,8 +439,8 @@ msgstr "リクエストを確認してください。サイトの問題だと思
 msgid "Back to home"
 msgstr "ホームに戻る"
 
-#: templates/themes/modern/base.html:195 templates/themes/modern/base.html:196
-#: templates/themes/modern/base.html:226 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:194 templates/themes/modern/base.html:195
+#: templates/themes/modern/base.html:225 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:28
@@ -537,8 +537,6 @@ msgstr "イラスト"
 msgid "Search category:"
 msgstr "検索カテゴリ:"
 
-#: templates/themes/modern/base.html:248 templates/themes/modern/base.html:249
-#: templates/themes/modern/base.html:359
 #: templates/themes/modern/live_index.html:5
 #: templates/themes/modern/live_index.html:10
 #: templates/themes/modern/search.html:22
@@ -1163,11 +1161,11 @@ msgstr "Bilibili の翻訳されたタイトルと説明をリクエスト"
 msgid "Skip to main content"
 msgstr "メインコンテンツへスキップ"
 
-#: templates/themes/modern/base.html:190
+#: templates/themes/modern/base.html:189
 msgid "Mobile navigation"
 msgstr "モバイルナビゲーション"
 
-#: templates/themes/modern/base.html:246
+#: templates/themes/modern/base.html:245
 msgid "Primary navigation"
 msgstr "メインナビゲーション"
 
@@ -1902,8 +1900,8 @@ msgstr "そのキーワードはすでにブロックされています。"
 msgid "Torrents"
 msgstr "トレント"
 
-#: templates/themes/modern/base.html:268 templates/themes/modern/base.html:269
-#: templates/themes/modern/base.html:378
+#: templates/themes/modern/base.html:253 templates/themes/modern/base.html:254
+#: templates/themes/modern/base.html:349
 msgid "History & Subscriptions"
 msgstr "履歴と登録チャンネル"
 
@@ -2010,7 +2008,7 @@ msgstr "登録解除"
 msgid "No recent uploads available for the selected creator."
 msgstr "選択した投稿者の最近の動画はありません。"
 
-#: templates/themes/modern/base.html:204 templates/themes/modern/base.html:205
+#: templates/themes/modern/base.html:203 templates/themes/modern/base.html:204
 msgid "More options"
 msgstr "その他のオプション"
 
@@ -2137,20 +2135,20 @@ msgid "Next chapter"
 msgstr "次のチャプター"
 
 #: static/themes/modern/js/watch_queue.js:386
-#: templates/themes/modern/base.html:320 templates/themes/modern/base.html:321
-#: templates/themes/modern/base.html:397 templates/themes/modern/base.html:458
-#: templates/themes/modern/base.html:462 templates/themes/modern/video.html:439
+#: templates/themes/modern/base.html:305 templates/themes/modern/base.html:306
+#: templates/themes/modern/base.html:368 templates/themes/modern/base.html:429
+#: templates/themes/modern/base.html:433 templates/themes/modern/video.html:439
 #: templates/themes/modern/video.html:443
 msgid "Watch Queue"
 msgstr "再生キュー"
 
-#: templates/themes/modern/base.html:469 templates/themes/modern/video.html:449
+#: templates/themes/modern/base.html:440 templates/themes/modern/video.html:449
 msgid "Clear"
 msgstr "クリア"
 
 #: static/themes/modern/js/watch_queue.js:271
 #: static/themes/modern/js/watch_queue.js:613
-#: templates/themes/modern/base.html:488 templates/themes/modern/video.html:454
+#: templates/themes/modern/base.html:459 templates/themes/modern/video.html:454
 msgid "Queue is empty"
 msgstr "キューは空です"
 
@@ -2520,11 +2518,11 @@ msgstr "このリソースにアクセスする権限がありません。"
 msgid "You have sent too many requests in a short period of time."
 msgstr "短時間にリクエストを送信しすぎました。"
 
-#: templates/themes/modern/base.html:238
+#: templates/themes/modern/base.html:237
 msgid "Search or paste a Bilibili / b23.tv link..."
 msgstr "検索または Bilibili / b23.tv リンクを貼り付け..."
 
-#: templates/themes/modern/base.html:482
+#: templates/themes/modern/base.html:453
 msgid "Play queue"
 msgstr "キューを再生"
 

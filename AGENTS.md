@@ -126,7 +126,7 @@ docker run --rm -w /repo -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sh
 - `python/miku/state.py`: Shared singleton runtime state (`appredis`, HTTPX client, template renderer).
 - `python/miku/core/`: Config (`config.py`), app factory (`app.py`), Bilibili locale registry (`bili_locale.py`), CSRF (`csrf.py`), rate limiting (`rate_limit.py`), DNS cache (`dns_cache.py`), fingerprints (`fingerprints.py`), IP slots (`ip_slots.py`), secrets encryption (`secrets_encryption.py`), singleflight/negative cache (`singleflight.py`), and HMAC URL signing (`url_signing.py`).
 - `python/miku/services/`: Cache (`cache.py`), comments (`comments.py`), credentials (`credential.py`), network (`network.py`), PGC season cache (`pgc.py`), Redis (`redis.py`), and ticket lifecycle (`ticket.py`).
-- `python/miku/views/`: View blueprints and route handlers (`home.py`, `video.py`, `space.py`, `bangumi.py`, `live.py`, `audio.py`) imported directly by `miku.app`.
+- `python/miku/views/`: View blueprints, route handlers (`home.py`, `video.py`, `space.py`, `bangumi.py`, `live.py`, `audio.py`), and shared SWR cache helpers (`cache_helpers.py`) imported directly by `miku.app`.
 - `python/miku/dash/`: DASH streaming & download engine:
   - `common.py`: Constants, pool-diverse CDN presets (never synthesizing `akamaized.net`), mirror health & range-shy caches.
   - `fetch.py`: Playurl retrieval, Redis caching, signature freshness.

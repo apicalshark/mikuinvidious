@@ -18,6 +18,7 @@ from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.nyaa import search_nyaa
 from miku.services.pgc import get_pgc_season_by_ep
+from miku.views.cache_helpers import cached_singleflight_load, html_cache_response, is_nonempty_list_payload
 
 bangumi_bp = Blueprint("bangumi", __name__, url_prefix="/bangumi")
 _bangumi_sf = SingleflightGroup()
@@ -29,10 +30,6 @@ try:
         INDEX_PARAMS = json.load(f)
 except Exception:
     INDEX_PARAMS = {}
-
-
-def _is_healthy_bangumi_index_payload(payload) -> bool:
-    return isinstance(payload, dict) and isinstance(payload.get("list"), list) and bool(payload["list"])
 
 
 def _bangumi_index_cache_key(stype: str, order_int: int, pn: int, filters: dict) -> str:
@@ -102,40 +99,30 @@ async def bangumi_home():
 
     cache_key = _bangumi_index_cache_key(stype, order_int, pn, filters)
     cache_ttl = shared.cache_minutes("bangumi_index_minutes", 15) * 60
-    cache_hit: bool | str = False
-    res = None
 
-    if cache_ttl > 0:
-        cached = await shared.cache_get(cache_key, cache_ttl)
-        if isinstance(cached, dict) and _is_healthy_bangumi_index_payload(cached.get("payload")):
-            res = cached["payload"]
-            cache_hit = True
+    def _on_bangumi_error(exc: Exception):
+        print(f"[Bangumi] Index API Error: {exc}")
+        return {"list": [], "has_next": 0}
 
-    if not cache_hit:
+    def _normalize_bangumi_index(loaded):
+        if not isinstance(loaded, dict):
+            return {"list": [], "has_next": 0}
+        if not isinstance(loaded.get("list"), list):
+            return {**loaded, "list": []}
+        return loaded
 
-        async def _load_bangumi_index():
-            if cache_ttl > 0:
-                cached = await shared.cache_get(cache_key, cache_ttl)
-                if isinstance(cached, dict) and _is_healthy_bangumi_index_payload(cached.get("payload")):
-                    return cached["payload"], True
-            try:
-                loaded = await Api(**api_info, credential=shared.appcred).update_params(**query_params).result
-            except Exception as e:
-                if cache_ttl > 0:
-                    stale_data, is_stale = await shared.cache_get_stale(cache_key, cache_ttl)
-                    if isinstance(stale_data, dict) and _is_healthy_bangumi_index_payload(stale_data.get("payload")):
-                        return stale_data["payload"], "STALE" if is_stale else True
-                print(f"[Bangumi] Index API Error: {e}")
-                return {"list": [], "has_next": 0}, False
-            if cache_ttl > 0 and _is_healthy_bangumi_index_payload(loaded):
-                await shared.cache_set(cache_key, {"payload": loaded}, cache_ttl)
-            if not isinstance(loaded, dict):
-                return {"list": [], "has_next": 0}, False
-            if not isinstance(loaded.get("list"), list):
-                loaded = {**loaded, "list": []}
-            return loaded, False
-
-        res, cache_hit = await _bangumi_sf.do(cache_key, _load_bangumi_index)
+    res, cache_hit = await cached_singleflight_load(
+        _bangumi_sf,
+        cache_key,
+        cache_ttl,
+        lambda: Api(**api_info, credential=shared.appcred).update_params(**query_params).result,
+        is_valid_cached=is_nonempty_list_payload,
+        on_error=_on_bangumi_error,
+        normalize_loaded=_normalize_bangumi_index,
+        cache_get_fn=shared.cache_get,
+        cache_get_stale_fn=shared.cache_get_stale,
+        cache_set_fn=shared.cache_set,
+    )
 
     bangumi_list = res.get("list") if isinstance(res, dict) else None
     html = await shared.render_template_with_theme(
@@ -149,14 +136,7 @@ async def bangumi_home():
         current_type=stype,
         page=pn,
     )
-    if cache_ttl > 0:
-        return Response(
-            html,
-            status=200,
-            content_type="text/html",
-            headers={"X-Cache": "STALE" if cache_hit == "STALE" else ("HIT" if cache_hit else "MISS")},
-        )
-    return html
+    return html_cache_response(html, cache_ttl, cache_hit)
 
 
 @bangumi_bp.route("/view/<int:ssid>")
@@ -580,11 +560,6 @@ async def _build_nyaa_payload(ssid, cache_key) -> tuple[dict, bool]:
         for kw in chinese_keywords:
             if kw.lower() in title.lower():
                 return True
-        # 4. Exclude resources explicitly tagged as other languages with no Chinese (e.g. Erai-raws multi-language packs)
-        # Titles containing [POR-BR], [SPA-LA], [RUS], etc. that failed the checks above count as non-Chinese
-        if re.search(r"\[POR-BR\]|\[SPA-LA\]|\[RUS\]|\[FRA\]|\[GER\]", title, re.I):
-            return False
-
         return False
 
     def extract_episode(title):

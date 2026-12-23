@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -83,7 +84,7 @@ def _is_cacheable_comments_payload(payload: Any, *, first_page: bool) -> bool:
     return True
 
 
-def _parse_cached_main_entry(entry: Any) -> CommentFetchResult | None:
+def _parse_cached_main_entry(entry: Any, *, stale: bool = False) -> CommentFetchResult | None:
     if not isinstance(entry, dict):
         return None
     comments_data = entry.get("comments")
@@ -98,15 +99,32 @@ def _parse_cached_main_entry(entry: Any) -> CommentFetchResult | None:
         comments_closed=closed,
         closed_code=closed_code,
         from_cache=True,
-        stale=False,
+        stale=stale,
     )
 
 
-def _parse_cached_sub_entry(entry: Any) -> dict[str, Any] | None:
+def _parse_cached_sub_entry(entry: Any, *, stale: bool = False) -> dict[str, Any] | None:
+    del stale
     if not isinstance(entry, dict):
         return None
     comments_data = entry.get("comments")
     return comments_data if isinstance(comments_data, dict) else None
+
+
+async def _lookup_cached_entry[T](
+    cache_key: str,
+    ttl_seconds: int,
+    parser: Callable[..., T | None],
+) -> tuple[T | None, T | None]:
+    if ttl_seconds <= 0:
+        return None, None
+    cached_raw, is_stale = await cache_get_stale(cache_key, ttl_seconds)
+    parsed = parser(cached_raw, stale=is_stale)
+    if parsed is None:
+        return None, None
+    if not is_stale:
+        return parsed, None
+    return None, parsed
 
 
 async def get_comments_cached(
@@ -129,36 +147,16 @@ async def get_comments_cached(
     cache_key = _build_main_cache_key(oid_numeric, type_value, mode, locale_norm, offset_str)
     ttl_seconds = _comment_cache_ttl_seconds()
 
-    stale_result: CommentFetchResult | None = None
-    if ttl_seconds > 0:
-        cached_raw, is_stale = await cache_get_stale(cache_key, ttl_seconds)
-        parsed = _parse_cached_main_entry(cached_raw)
-        if parsed is not None:
-            if not is_stale:
-                return parsed
-            stale_result = CommentFetchResult(
-                data=parsed.data,
-                comments_closed=parsed.comments_closed,
-                closed_code=parsed.closed_code,
-                from_cache=True,
-                stale=True,
-            )
+    fresh_result, stale_result = await _lookup_cached_entry(cache_key, ttl_seconds, _parse_cached_main_entry)
+    if fresh_result is not None:
+        return fresh_result
 
     async def _load() -> CommentFetchResult:
-        inner_stale = stale_result
-        if ttl_seconds > 0:
-            cached_raw, is_stale = await cache_get_stale(cache_key, ttl_seconds)
-            parsed = _parse_cached_main_entry(cached_raw)
-            if parsed is not None:
-                if not is_stale:
-                    return parsed
-                inner_stale = CommentFetchResult(
-                    data=parsed.data,
-                    comments_closed=parsed.comments_closed,
-                    closed_code=parsed.closed_code,
-                    from_cache=True,
-                    stale=True,
-                )
+        inner_fresh, inner_stale = await _lookup_cached_entry(cache_key, ttl_seconds, _parse_cached_main_entry)
+        if inner_fresh is not None:
+            return inner_fresh
+        if inner_stale is None:
+            inner_stale = stale_result
 
         kwargs: dict[str, Any] = {}
         if offset_str:
@@ -172,6 +170,8 @@ async def get_comments_cached(
 
         try:
             raw = await comment.get_comments(oid_numeric, type_, page_index, order, **kwargs)
+            if not isinstance(raw, dict):
+                raise ValueError("Invalid comment payload")
         except Exception as exc:
             code = getattr(exc, "code", None)
             if code in comment.COMMENTS_CLOSED_CODES:
@@ -196,11 +196,6 @@ async def get_comments_cached(
             if inner_stale is not None:
                 return inner_stale
             raise
-
-        if not isinstance(raw, dict):
-            if inner_stale is not None:
-                return inner_stale
-            raise ValueError("Invalid comment payload")
 
         if ttl_seconds > 0 and _is_cacheable_comments_payload(raw, first_page=not offset_str):
             await cache_set(
@@ -238,24 +233,16 @@ async def get_sub_comments_cached(
     cache_key = _build_sub_cache_key(oid_numeric, type_value, root_int, page_num, locale_norm)
     ttl_seconds = _comment_cache_ttl_seconds()
 
-    stale_data: dict[str, Any] | None = None
-    if ttl_seconds > 0:
-        cached_raw, is_stale = await cache_get_stale(cache_key, ttl_seconds)
-        parsed = _parse_cached_sub_entry(cached_raw)
-        if parsed is not None:
-            if not is_stale:
-                return parsed
-            stale_data = parsed
+    fresh_data, stale_data = await _lookup_cached_entry(cache_key, ttl_seconds, _parse_cached_sub_entry)
+    if fresh_data is not None:
+        return fresh_data
 
     async def _load() -> dict[str, Any]:
-        inner_stale = stale_data
-        if ttl_seconds > 0:
-            cached_raw, is_stale = await cache_get_stale(cache_key, ttl_seconds)
-            parsed = _parse_cached_sub_entry(cached_raw)
-            if parsed is not None:
-                if not is_stale:
-                    return parsed
-                inner_stale = parsed
+        inner_fresh, inner_stale = await _lookup_cached_entry(cache_key, ttl_seconds, _parse_cached_sub_entry)
+        if inner_fresh is not None:
+            return inner_fresh
+        if inner_stale is None:
+            inner_stale = stale_data
 
         kwargs: dict[str, Any] = {}
         if locale_norm:
@@ -269,15 +256,12 @@ async def get_sub_comments_cached(
                     raw = await comment.get_sub_comments(oid_numeric, root_int, type_value, page_num, **kwargs)
             else:
                 raw = await comment.get_sub_comments(oid_numeric, root_int, type_value, page_num, **kwargs)
+            if not isinstance(raw, dict):
+                raise ValueError("Invalid sub-comment payload")
         except Exception:
             if inner_stale is not None:
                 return inner_stale
             raise
-
-        if not isinstance(raw, dict):
-            if inner_stale is not None:
-                return inner_stale
-            raise ValueError("Invalid sub-comment payload")
 
         if ttl_seconds > 0 and _is_cacheable_comments_payload(raw, first_page=page_num == 1):
             await cache_set(cache_key, {"comments": raw}, ttl_seconds)

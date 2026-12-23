@@ -97,6 +97,13 @@ async def _component_ip_key(req) -> str:
 # Comment routes are also reached from video_listen.html, which serves audio
 # pages too (au/am ids, or bare digits) — accept those shapes as well.
 _COMMENT_OID_RE = re.compile(r"^(BV[A-Za-z0-9]{10}|(?:av|au|am)?\d{1,20})$")
+_CSP_NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{16,40}$")
+
+
+def _apply_passed_csp_nonce() -> None:
+    passed_nonce = request.headers.get("X-CSP-Nonce")
+    if passed_nonce and _CSP_NONCE_RE.match(passed_nonce):
+        g.csp_nonce = passed_nonce
 
 
 def _is_valid_comment_oid(vid: str) -> bool:
@@ -138,7 +145,7 @@ def _parse_video_index(idx) -> int | None:
 @app.route("/video_listen/<vid>:<idx>/")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("video_listen"))
 async def video_listen_view(vid, idx=None):
-    if not re.match(r"^(BV[a-zA-Z0-9]{10}|av\d+)$", vid):
+    if not _is_valid_vid(vid):
         return Response("Invalid video ID format", status=400)
     parsed_idx = _parse_video_index(idx)
     if parsed_idx is None:
@@ -172,9 +179,7 @@ def _video_data_cache_key(canonical_vid: str, bili_locale: str | None = None) ->
 async def api_component_player(vid, idx):
     if not _is_valid_vid(vid):
         return _bad_vid_response()
-    passed_nonce = request.headers.get("X-CSP-Nonce")
-    if passed_nonce and re.match(r"^[A-Za-z0-9_-]{16,40}$", passed_nonce):
-        g.csp_nonce = passed_nonce
+    _apply_passed_csp_nonce()
     v = video.make_video(vid, credential=appcred)
     ep_id = request.args.get("ep_id")
     if ep_id and ep_id.isascii() and ep_id.isdigit():
@@ -547,10 +552,7 @@ async def api_component_timeline(vid, idx):
 async def api_component_meta(vid, idx):
     if not _is_valid_vid(vid):
         return _bad_vid_response()
-    # Use passed CSP nonce from main page to avoid CSP mismatch
-    passed_nonce = request.headers.get("X-CSP-Nonce")
-    if passed_nonce and re.match(r"^[A-Za-z0-9_-]{16,40}$", passed_nonce):
-        g.csp_nonce = passed_nonce
+    _apply_passed_csp_nonce()
 
     def debug(*args):
         print("[comments]", *args, file=sys.stderr, flush=True)
@@ -592,9 +594,7 @@ async def api_component_meta_more(vid, idx):
     """Fetch the next page of top-level comments (infinite scroll, matching PipePipe)."""
     if not _is_valid_comment_oid(vid):
         return _bad_vid_response()
-    passed_nonce = request.headers.get("X-CSP-Nonce")
-    if passed_nonce and re.match(r"^[A-Za-z0-9_-]{16,40}$", passed_nonce):
-        g.csp_nonce = passed_nonce
+    _apply_passed_csp_nonce()
 
     next_offset = request.args.get("next", "")
     if not isinstance(next_offset, str) or len(next_offset) > 512:
@@ -635,9 +635,7 @@ async def api_component_sub_comments(vid, rpid):
     """Return rendered sub-comment HTML for a given parent comment."""
     if not _is_valid_comment_oid(vid):
         return _bad_vid_response()
-    passed_nonce = request.headers.get("X-CSP-Nonce")
-    if passed_nonce and re.match(r"^[A-Za-z0-9_-]{16,40}$", passed_nonce):
-        g.csp_nonce = passed_nonce
+    _apply_passed_csp_nonce()
 
     page = request.args.get("page", 1, type=int)
     if page is None or page < 1:
@@ -673,7 +671,7 @@ async def api_component_sub_comments(vid, rpid):
 @app.route("/video/<vid>:<idx>/")
 @rate_limit(**RATE_LIMITS["normal"])
 async def video_view(vid, idx=None):
-    if not re.match(r"^(BV[a-zA-Z0-9]{10}|av\d+)$", vid):
+    if not _is_valid_vid(vid):
         return Response("Invalid video ID format", status=400)
     parsed_idx = _parse_video_index(idx)
     if parsed_idx is None:

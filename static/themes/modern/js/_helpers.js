@@ -287,7 +287,7 @@ window.helpers = window.helpers || {
     }
 
     var baseClass =
-      "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[calc(100vw-2rem)] rounded-full px-5 py-3 shadow-2xl ring-1 flex items-center gap-4 sm:gap-6 transition-all duration-200";
+      "fixed bottom-6 left-1/2 -translate-x-1/2 z-[110] w-max max-w-[calc(100vw-2rem)] rounded-full px-5 py-3 shadow-2xl ring-1 flex items-center gap-4 sm:gap-6 transition-all duration-200";
     var toneClass =
       tone === "error"
         ? "bg-error-container text-on-error-container ring-error/40"
@@ -940,6 +940,335 @@ window.helpers = window.helpers || {
     }
     return Promise.resolve(fallbackCopy(text));
   },
+
+  triggerBlobDownload: function (filename, content, mimeType) {
+    var blob = new Blob([content], { type: mimeType || "application/octet-stream" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1000);
+  },
+
+  createScrollPaginator: function (config) {
+    var cfg = config && typeof config === "object" ? config : {};
+    var grid = cfg.grid || null;
+    var paginationContainer = cfg.paginationContainer || null;
+    var scrollSentinel = cfg.scrollSentinel || null;
+    var loadMoreBtn = cfg.loadMoreBtn || null;
+    var renderItem = typeof cfg.renderItem === "function" ? cfg.renderItem : null;
+    var pageSize =
+      typeof cfg.pageSize === "number" && cfg.pageSize > 0 ? Math.floor(cfg.pageSize) : 40;
+    var rootMargin =
+      typeof cfg.rootMargin === "string" && cfg.rootMargin ? cfg.rootMargin : "200px 0px";
+
+    var items = [];
+    var renderedCount = 0;
+    var observer = null;
+
+    function disconnect() {
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+    }
+
+    function updateControls() {
+      var hasMore = renderedCount < items.length;
+      if (paginationContainer) {
+        paginationContainer.classList.toggle("hidden", !hasMore);
+        paginationContainer.classList.toggle("flex", hasMore);
+      }
+      if (loadMoreBtn) {
+        loadMoreBtn.hidden = !hasMore;
+      }
+      if (!hasMore) {
+        disconnect();
+      }
+    }
+
+    function appendNextPage(count) {
+      if (!grid || !renderItem || renderedCount >= items.length) {
+        updateControls();
+        return 0;
+      }
+      var batchSize = count && count > 0 ? count : pageSize;
+      var nextEnd = Math.min(renderedCount + batchSize, items.length);
+      var container =
+        typeof document !== "undefined" && typeof document.createDocumentFragment === "function"
+          ? document.createDocumentFragment()
+          : grid;
+      for (var i = renderedCount; i < nextEnd; i += 1) {
+        container.appendChild(renderItem(items[i], i));
+      }
+      if (container !== grid) {
+        grid.appendChild(container);
+      }
+      var appended = nextEnd - renderedCount;
+      renderedCount = nextEnd;
+      updateControls();
+      return appended;
+    }
+
+    function setupObserver() {
+      disconnect();
+      if (renderedCount >= items.length) return;
+      if (!scrollSentinel || typeof IntersectionObserver !== "function") return;
+      observer = new IntersectionObserver(
+        function (entries) {
+          if (
+            entries.some(function (entry) {
+              return entry.isIntersecting;
+            })
+          ) {
+            appendNextPage();
+          }
+        },
+        { rootMargin: rootMargin }
+      );
+      observer.observe(scrollSentinel);
+    }
+
+    function reset(nextItems, initialCount) {
+      items = Array.isArray(nextItems) ? nextItems : [];
+      renderedCount = 0;
+      disconnect();
+      if (grid) {
+        grid.innerHTML = "";
+      }
+      if (!items.length) {
+        updateControls();
+        return 0;
+      }
+      var initialBatch = initialCount && initialCount > pageSize ? initialCount : pageSize;
+      var appended = appendNextPage(initialBatch);
+      setupObserver();
+      return appended;
+    }
+
+    if (loadMoreBtn && typeof loadMoreBtn.addEventListener === "function") {
+      loadMoreBtn.addEventListener("click", function () {
+        appendNextPage();
+      });
+    }
+
+    return {
+      reset: reset,
+      appendNextPage: appendNextPage,
+      disconnect: disconnect,
+      updateControls: updateControls,
+      getRenderedCount: function () {
+        return renderedCount;
+      },
+    };
+  },
+
+  normalizeMediaId: function (raw) {
+    var s = String(raw || "").trim();
+    if (!s) return "";
+    if (/^BV[0-9A-Za-z]{10}$/i.test(s)) {
+      return "BV" + s.slice(2);
+    }
+    if (/^(?:av|au|am|ep|ss)\d{1,20}$/i.test(s)) {
+      return s.slice(0, 2).toLowerCase() + s.slice(2);
+    }
+    return "";
+  },
+
+  buildWatchUrl: function (id, opts) {
+    var options = opts && typeof opts === "object" ? opts : {};
+    var fallback = typeof options.invalidFallback === "string" ? options.invalidFallback : "";
+    var normalized = window.helpers.normalizeMediaId(id);
+    if (!normalized) return fallback;
+    var safeIdx =
+      Number.isFinite(Number(options.idx)) && Number(options.idx) > 0
+        ? Math.floor(Number(options.idx))
+        : 0;
+    var isAudio = Boolean(options.isAudio);
+    var ato = Boolean(options.ato);
+    if (normalized.startsWith("ss")) {
+      return "/bangumi/play/" + encodeURIComponent(normalized);
+    }
+    var params = [];
+    if (isAudio) params.push("listen=1");
+    if (ato) params.push("ato=1");
+    var query = params.length ? "?" + params.join("&") : "";
+    if (normalized.startsWith("ep")) {
+      return "/bangumi/play/" + encodeURIComponent(normalized) + query;
+    }
+    if (normalized.startsWith("au")) {
+      return "/audio/" + encodeURIComponent(normalized) + (ato ? "?ato=1" : "");
+    }
+    if (normalized.startsWith("am")) {
+      return (
+        "/audio_list/" +
+        encodeURIComponent(normalized) +
+        (safeIdx > 0 ? ":" + safeIdx : "") +
+        (ato ? "?ato=1" : "")
+      );
+    }
+    return "/video/" + encodeURIComponent(normalized) + (safeIdx > 0 ? ":" + safeIdx : "") + query;
+  },
+
+  danmakuSettings: (function () {
+    var KEYS = {
+      SETTINGS: "miku_danmaku_settings",
+      PREFS: "miku_danmaku_prefs",
+      LEGACY_SIZE: "miku_danmaku_size",
+    };
+    var SIZES = [
+      { key: "0.8", scale: 0.8 },
+      { key: "1", scale: 1 },
+      { key: "1.25", scale: 1.25 },
+    ];
+    var AREAS = [25, 50, 75, 100];
+    var SPEEDS = {
+      slow: 96,
+      normal: 144,
+      fast: 216,
+    };
+    var DEFAULT_SIZE_KEY = "0.8";
+
+    function storageGet(key) {
+      try {
+        return typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function storageSet(key, value) {
+      try {
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(key, value);
+        }
+      } catch {}
+    }
+
+    function normalizeKeywordLists(list) {
+      if (!Array.isArray(list)) return { keywords: [], keywordsLower: [] };
+      var seen = new Set();
+      var out = [];
+      var lowerOut = [];
+      for (var i = 0; i < list.length; i += 1) {
+        if (typeof list[i] !== "string") continue;
+        var trimmed = list[i].trim();
+        if (!trimmed) continue;
+        var lower = trimmed.toLowerCase();
+        if (seen.has(lower)) continue;
+        seen.add(lower);
+        out.push(trimmed);
+        lowerOut.push(lower);
+      }
+      return { keywords: out, keywordsLower: lowerOut };
+    }
+
+    function normalize(raw, legacySize) {
+      var obj = raw && typeof raw === "object" ? raw : {};
+      var rawSize = typeof obj.size === "string" ? obj.size : legacySize;
+      var validSize = SIZES.some(function (entry) {
+        return entry.key === rawSize;
+      })
+        ? rawSize
+        : DEFAULT_SIZE_KEY;
+      var rawOpacity = Number(obj.opacity);
+      var opacity = Number.isFinite(rawOpacity)
+        ? Math.min(100, Math.max(10, Math.round(rawOpacity)))
+        : 100;
+      var rawArea = Number(obj.area);
+      var area = AREAS.includes(rawArea) ? rawArea : 100;
+      var speed = Object.prototype.hasOwnProperty.call(SPEEDS, obj.speed) ? obj.speed : "normal";
+      var rawTypes = obj.types && typeof obj.types === "object" ? obj.types : {};
+      var scrollEnabled =
+        rawTypes.scrolling !== undefined ? rawTypes.scrolling !== false : rawTypes.scroll !== false;
+      var kwLists = normalizeKeywordLists(
+        Array.isArray(obj.keywords)
+          ? obj.keywords
+          : Array.isArray(obj.blockedKeywords)
+            ? obj.blockedKeywords
+            : []
+      );
+      var normalized = {
+        version: 1,
+        enabled: obj.enabled !== false,
+        opacity: opacity,
+        area: area,
+        speed: speed,
+        size: validSize,
+        types: {
+          scrolling: scrollEnabled,
+          scroll: scrollEnabled,
+          top: rawTypes.top !== false,
+          bottom: rawTypes.bottom !== false,
+          colored: rawTypes.colored !== false,
+        },
+        keywords: kwLists.keywords,
+        blockedKeywords: kwLists.keywords.slice(),
+      };
+      Object.defineProperty(normalized, "keywordsLower", {
+        value: kwLists.keywordsLower,
+        enumerable: false,
+        configurable: true,
+      });
+      return normalized;
+    }
+
+    function save(settings) {
+      var normalized = normalize(settings, null);
+      var serialized = JSON.stringify(normalized);
+      storageSet(KEYS.SETTINGS, serialized);
+      storageSet(KEYS.PREFS, serialized);
+      return normalized;
+    }
+
+    function load() {
+      var rawStr = storageGet(KEYS.SETTINGS) || storageGet(KEYS.PREFS);
+      var legacySize = storageGet(KEYS.LEGACY_SIZE);
+      var parsed = null;
+      if (rawStr) {
+        try {
+          parsed = JSON.parse(rawStr);
+        } catch {
+          parsed = null;
+        }
+      }
+      var normalized = normalize(parsed, legacySize);
+      if (
+        !parsed &&
+        legacySize &&
+        SIZES.some(function (entry) {
+          return entry.key === legacySize;
+        })
+      ) {
+        var serialized = JSON.stringify(normalized);
+        storageSet(KEYS.SETTINGS, serialized);
+        storageSet(KEYS.PREFS, serialized);
+      }
+      return normalized;
+    }
+
+    function isStorageKey(key) {
+      return key === KEYS.SETTINGS || key === KEYS.PREFS;
+    }
+
+    return {
+      KEYS: KEYS,
+      SIZES: SIZES,
+      AREAS: AREAS,
+      SPEEDS: SPEEDS,
+      DEFAULT_SIZE_KEY: DEFAULT_SIZE_KEY,
+      normalizeKeywordLists: normalizeKeywordLists,
+      normalize: normalize,
+      load: load,
+      save: save,
+      isStorageKey: isStorageKey,
+    };
+  })(),
 };
 
 // Minimal gettext-style lookup against the server-injected catalog

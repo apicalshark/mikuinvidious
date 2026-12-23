@@ -21,11 +21,8 @@
   const THEATER_STORAGE_KEY = "miku_player_theater";
   const THEATER_MEDIA_QUERY = "(min-width: 1024px)";
   const TIME_REMAINING_STORAGE_KEY = "miku_player_time_remaining";
-  const DANMAKU_SIZE_STORAGE_KEY = "miku_danmaku_size";
   const CAPTION_LANG_STORAGE_KEY = "miku_player_caption_lang";
   const DANMAKU_STORAGE_KEY = "miku_player_danmaku";
-  const DANMAKU_SETTINGS_STORAGE_KEY = "miku_danmaku_settings";
-  const DANMAKU_PREFS_STORAGE_KEY = "miku_danmaku_prefs";
   const LOOP_STORAGE_KEY = "miku_player_loop";
 
   const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -81,18 +78,10 @@
     }
   }
 
-  const DANMAKU_SIZES = [
-    { key: "0.8", scale: 0.8 },
-    { key: "1", scale: 1 },
-    { key: "1.25", scale: 1.25 },
-  ];
-  const DANMAKU_AREAS = [25, 50, 75, 100];
-  const DANMAKU_SPEEDS = {
-    slow: 96,
-    normal: 144,
-    fast: 216,
-  };
-  const DEFAULT_DANMAKU_SIZE_KEY = "0.8";
+  const dmSettingsApi = window.helpers.danmakuSettings;
+  const DANMAKU_SIZES = dmSettingsApi.SIZES;
+  const DANMAKU_SPEEDS = dmSettingsApi.SPEEDS;
+  const DEFAULT_DANMAKU_SIZE_KEY = dmSettingsApi.DEFAULT_SIZE_KEY;
   const danmakuFontBaselines = new WeakMap();
   const danmakuListeners = new Set();
   let cachedDanmakuSettings = null;
@@ -180,95 +169,16 @@
     } catch {}
   }
 
-  function normalizeDanmakuKeywordLists(list) {
-    if (!Array.isArray(list)) return { keywords: [], keywordsLower: [] };
-    const seen = new Set();
-    const out = [];
-    const lowerOut = [];
-    for (let i = 0; i < list.length; i++) {
-      if (typeof list[i] !== "string") continue;
-      const trimmed = list[i].trim();
-      if (!trimmed) continue;
-      const lower = trimmed.toLowerCase();
-      if (seen.has(lower)) continue;
-      seen.add(lower);
-      out.push(trimmed);
-      lowerOut.push(lower);
-    }
-    return { keywords: out, keywordsLower: lowerOut };
-  }
-
   function normalizeDanmakuKeywords(list) {
-    return normalizeDanmakuKeywordLists(list).keywords;
+    return dmSettingsApi.normalizeKeywordLists(list).keywords;
   }
 
   function normalizeDanmakuSettings(raw, legacySize) {
-    const obj = raw && typeof raw === "object" ? raw : {};
-    const rawSize = typeof obj.size === "string" ? obj.size : legacySize;
-    const validSize = DANMAKU_SIZES.some((entry) => entry.key === rawSize)
-      ? rawSize
-      : DEFAULT_DANMAKU_SIZE_KEY;
-    const rawOpacity = Number(obj.opacity);
-    const opacity = Number.isFinite(rawOpacity) ? clamp(Math.round(rawOpacity), 10, 100) : 100;
-    const rawArea = Number(obj.area);
-    const area = DANMAKU_AREAS.includes(rawArea) ? rawArea : 100;
-    const speed = Object.prototype.hasOwnProperty.call(DANMAKU_SPEEDS, obj.speed)
-      ? obj.speed
-      : "normal";
-    const rawTypes = obj.types && typeof obj.types === "object" ? obj.types : {};
-    const scrollEnabled =
-      rawTypes.scrolling !== undefined ? rawTypes.scrolling !== false : rawTypes.scroll !== false;
-    const { keywords: normalizedKeywords, keywordsLower: normalizedKeywordsLower } =
-      normalizeDanmakuKeywordLists(
-        Array.isArray(obj.keywords)
-          ? obj.keywords
-          : Array.isArray(obj.blockedKeywords)
-            ? obj.blockedKeywords
-            : []
-      );
-    const normalized = {
-      version: 1,
-      enabled: obj.enabled !== false,
-      opacity,
-      area,
-      speed,
-      size: validSize,
-      types: {
-        scrolling: scrollEnabled,
-        scroll: scrollEnabled,
-        top: rawTypes.top !== false,
-        bottom: rawTypes.bottom !== false,
-        colored: rawTypes.colored !== false,
-      },
-      keywords: normalizedKeywords,
-      blockedKeywords: normalizedKeywords.slice(),
-    };
-    Object.defineProperty(normalized, "keywordsLower", {
-      value: normalizedKeywordsLower,
-      enumerable: false,
-      configurable: true,
-    });
-    return normalized;
+    return dmSettingsApi.normalize(raw, legacySize);
   }
 
   function loadDanmakuSettings() {
-    const rawStr =
-      storageGet(DANMAKU_SETTINGS_STORAGE_KEY) || storageGet(DANMAKU_PREFS_STORAGE_KEY);
-    const legacySize = storageGet(DANMAKU_SIZE_STORAGE_KEY);
-    let parsed = null;
-    if (rawStr) {
-      try {
-        parsed = JSON.parse(rawStr);
-      } catch {
-        parsed = null;
-      }
-    }
-    const normalized = normalizeDanmakuSettings(parsed, legacySize);
-    if (!parsed && legacySize && DANMAKU_SIZES.some((entry) => entry.key === legacySize)) {
-      const serialized = JSON.stringify(normalized);
-      storageSet(DANMAKU_SETTINGS_STORAGE_KEY, serialized);
-      storageSet(DANMAKU_PREFS_STORAGE_KEY, serialized);
-    }
+    const normalized = dmSettingsApi.load();
     cachedDanmakuSettings = normalized;
     return normalized;
   }
@@ -283,15 +193,13 @@
   }
 
   function persistDanmakuSettings(next) {
-    cachedDanmakuSettings = next;
+    const saved = dmSettingsApi.save(next);
+    cachedDanmakuSettings = saved;
     const sizeEntry =
-      DANMAKU_SIZES.find((entry) => entry.key === next.size) ||
+      DANMAKU_SIZES.find((entry) => entry.key === saved.size) ||
       DANMAKU_SIZES.find((entry) => entry.key === DEFAULT_DANMAKU_SIZE_KEY) ||
       DANMAKU_SIZES[0];
     window.dm_scale = sizeEntry.scale;
-    const serialized = JSON.stringify(next);
-    storageSet(DANMAKU_SETTINGS_STORAGE_KEY, serialized);
-    storageSet(DANMAKU_PREFS_STORAGE_KEY, serialized);
   }
 
   function notifyDanmakuListeners(reason) {
@@ -5362,7 +5270,7 @@
       window.addEventListener(
         "storage",
         (e) => {
-          if (e.key === DANMAKU_SETTINGS_STORAGE_KEY || e.key === DANMAKU_PREFS_STORAGE_KEY) {
+          if (dmSettingsApi.isStorageKey(e.key)) {
             const nextCfg = loadDanmakuSettings();
             syncDanmakuControls();
             if (window.dm) applyDanmakuPreferencesToInstance(window.dm, nextCfg, "storage");

@@ -55,7 +55,6 @@ doc.querySelectorAll = () => [];
 const win = new EventTarget();
 win.localStorage = localStorageMock;
 win.I18n = {{ t: (k) => k }};
-win.helpers = {{ announce: (msg, level) => announcements.push({{ msg, level }}) }};
 
 const ctx = {{
   console,
@@ -65,6 +64,8 @@ const ctx = {{
   URL,
   encodeURIComponent,
 }};
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+win.helpers.announce = (msg, level) => announcements.push({{ msg, level }});
 vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
 
 const Q = win.MikuWatchQueue;
@@ -312,7 +313,6 @@ win.I18n = {{
     return out;
   }},
 }};
-win.helpers = {{ announce: (m) => announcements.push(m), formatDuration: (s) => String(Math.floor(s || 0)) }};
 
 const ctx = {{
   console,
@@ -334,6 +334,9 @@ const ctx = {{
 }};
 ctx.globalThis = ctx;
 
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+win.helpers.announce = (m) => announcements.push(m);
+win.helpers.formatDuration = (s) => String(Math.floor(s || 0));
 vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({str(PLAYER_JS)!r}, "utf8"), ctx);
@@ -608,7 +611,6 @@ win.I18n = {{
     return out;
   }},
 }};
-win.helpers = {{ announce: (msg) => announcements.push(msg) }};
 
 const ctx = {{
   console,
@@ -619,6 +621,8 @@ const ctx = {{
   encodeURIComponent,
   Event,
 }};
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+win.helpers.announce = (msg) => announcements.push(msg);
 vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
 const Q = win.MikuWatchQueue;
 

@@ -1,5 +1,18 @@
 {% extends "themes/modern/base.html" %}
 {% from 'macros.html' import m3_spinner, m3_dropdown with context %}
+{% macro scroll_pagination(prefix) %}
+    <div id="{{ prefix }}-pagination"
+         class="hidden flex-col items-center justify-center gap-3 mt-6">
+        <div id="{{ prefix }}-scroll-sentinel"
+             class="h-px w-full"
+             aria-hidden="true"></div>
+        <button id="{{ prefix }}-load-more-btn"
+                type="button"
+                class="md3-button md3-button-tonal">
+            <span>{{ _("Load more") }}</span>
+        </button>
+    </div>
+{% endmacro %}
 {% set initial_tab = active_tab|default('history') %}
 {% block head %}
     <title>{{ _("Subscriptions") if initial_tab == 'subscriptions' else _("Watch History") }} - MikuInvidious</title>
@@ -144,15 +157,7 @@
 
             <div id="history-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
 
-            <div id="history-pagination"
-                 class="hidden flex-col items-center justify-center gap-3 mt-6">
-                <div id="history-scroll-sentinel" class="h-px w-full" aria-hidden="true"></div>
-                <button id="history-load-more-btn"
-                        type="button"
-                        class="md3-button md3-button-tonal">
-                    <span>{{ _("Load more") }}</span>
-                </button>
-            </div>
+            {{ scroll_pagination("history") }}
 
             <div id="history-empty-state"
                  class="hidden flex-col items-center justify-center py-20 text-center">
@@ -269,25 +274,9 @@
                      aria-label="{{ _('Subscribed videos') }}"
                      class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
 
-                <div id="subs-pagination"
-                     class="hidden flex-col items-center justify-center gap-3 mt-6">
-                    <div id="subs-scroll-sentinel" class="h-px w-full" aria-hidden="true"></div>
-                    <button id="subs-load-more-btn"
-                            type="button"
-                            class="md3-button md3-button-tonal">
-                        <span>{{ _("Load more") }}</span>
-                    </button>
-                </div>
+                {{ scroll_pagination("subs") }}
             </div>
         </section>
-    </div>
-
-    <div id="subs-toast"
-         role="status"
-         aria-live="polite"
-         class="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-full bg-on-surface text-surface text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-200 flex items-center gap-2 shadow-lg">
-        <i class="icon ion-ios-albums text-primary text-base" aria-hidden="true"></i>
-        <span id="subs-toast-text"></span>
     </div>
 {% endblock %}
 {% block lowerbody %}

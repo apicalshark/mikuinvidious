@@ -240,33 +240,6 @@
     return { added: added, updated: updated, total: saved.length };
   }
 
-  function triggerDownload(filename, content, mimeType) {
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function () {
-      URL.revokeObjectURL(url);
-    }, 1000);
-  }
-
-  let toastTimer = null;
-  function showToast(message) {
-    const toast = document.getElementById("subs-toast");
-    const toastText = document.getElementById("subs-toast-text");
-    if (!toast || !toastText) return;
-    toastText.textContent = message;
-    toast.classList.remove("opacity-0", "pointer-events-none");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () {
-      toast.classList.add("opacity-0", "pointer-events-none");
-    }, 2600);
-  }
-
   function getSubscribedMidSet() {
     const subs = loadSubscriptions();
     const mids = new Set();
@@ -336,7 +309,12 @@
           statusEl.classList.add("text-red-600", "dark:text-red-400");
         }
       }
-      showToast(msg);
+      if (window.helpers && typeof window.helpers.showSnackbar === "function") {
+        window.helpers.showSnackbar(msg, {
+          tone: isError ? "error" : "default",
+          duration: 2600,
+        });
+      }
     }
 
     document.querySelectorAll("[data-sub-export-json]").forEach(function (btn) {
@@ -346,7 +324,7 @@
           setStatus(I18n.t("No subscriptions to export."), true);
           return;
         }
-        triggerDownload(
+        window.helpers.triggerBlobDownload(
           "mikuinvidious-subscriptions.json",
           exportJSON(channels),
           "application/json;charset=utf-8"
@@ -456,8 +434,6 @@
     let currentChannels = [];
     let allVideos = [];
     let visibleVideos = [];
-    let renderedCount = 0;
-    let loadMoreObserver = null;
     let degradedCreators = [];
     let loadGeneration = 0;
     let feedsLoadedOnce = false;
@@ -470,27 +446,6 @@
       if (activeFlushTimer !== null) {
         clearTimeout(activeFlushTimer);
         activeFlushTimer = null;
-      }
-    }
-
-    function disconnectObserver() {
-      if (loadMoreObserver) {
-        loadMoreObserver.disconnect();
-        loadMoreObserver = null;
-      }
-    }
-
-    function updatePaginationControls() {
-      const hasMore = renderedCount < visibleVideos.length;
-      if (paginationEl) {
-        paginationEl.classList.toggle("hidden", !hasMore);
-        paginationEl.classList.toggle("flex", hasMore);
-      }
-      if (loadMoreBtn) {
-        loadMoreBtn.hidden = !hasMore;
-      }
-      if (!hasMore) {
-        disconnectObserver();
       }
     }
 
@@ -781,47 +736,14 @@
       return card;
     }
 
-    function appendNextPage(count) {
-      if (!gridEl || renderedCount >= visibleVideos.length) {
-        updatePaginationControls();
-        return 0;
-      }
-      const batchSize = count && count > 0 ? count : PAGE_SIZE;
-      const nextEnd = Math.min(renderedCount + batchSize, visibleVideos.length);
-      const container =
-        typeof document.createDocumentFragment === "function"
-          ? document.createDocumentFragment()
-          : gridEl;
-      for (let i = renderedCount; i < nextEnd; i++) {
-        container.appendChild(buildVideoCard(visibleVideos[i]));
-      }
-      if (container !== gridEl) {
-        gridEl.appendChild(container);
-      }
-      const appended = nextEnd - renderedCount;
-      renderedCount = nextEnd;
-      updatePaginationControls();
-      return appended;
-    }
-
-    function setupObserver() {
-      disconnectObserver();
-      if (renderedCount >= visibleVideos.length) return;
-      if (!scrollSentinelEl || typeof IntersectionObserver !== "function") return;
-      loadMoreObserver = new IntersectionObserver(
-        function (entries) {
-          if (
-            entries.some(function (entry) {
-              return entry.isIntersecting;
-            })
-          ) {
-            appendNextPage();
-          }
-        },
-        { rootMargin: "200px 0px" }
-      );
-      loadMoreObserver.observe(scrollSentinelEl);
-    }
+    const paginator = window.helpers.createScrollPaginator({
+      grid: gridEl,
+      paginationContainer: paginationEl,
+      scrollSentinel: scrollSentinelEl,
+      loadMoreBtn: loadMoreBtn,
+      renderItem: buildVideoCard,
+      pageSize: PAGE_SIZE,
+    });
 
     function renderVideoGrid(preserveCount) {
       if (!gridEl) return;
@@ -831,12 +753,9 @@
           : allVideos.filter(function (v) {
               return v.mid === selectedCreator;
             });
-      renderedCount = 0;
-      disconnectObserver();
-      gridEl.textContent = "";
+      paginator.reset(visibleVideos, preserveCount);
 
       if (!visibleVideos.length) {
-        updatePaginationControls();
         if (
           currentChannels.length > 0 &&
           !isLoadingFeeds &&
@@ -849,12 +768,7 @@
           msg.textContent = I18n.t("No recent uploads available for the selected creator.");
           gridEl.appendChild(msg);
         }
-        return;
       }
-
-      const initialBatch = preserveCount && preserveCount > PAGE_SIZE ? preserveCount : PAGE_SIZE;
-      appendNextPage(initialBatch);
-      setupObserver();
     }
 
     function sanitizeFeedItems(rawItems) {
@@ -979,7 +893,8 @@
         }
 
         if (selectedCreator === "all" || flushedMids.has(selectedCreator)) {
-          renderVideoGrid(renderedCount > PAGE_SIZE ? renderedCount : 0);
+          const currentRendered = paginator.getRenderedCount();
+          renderVideoGrid(currentRendered > PAGE_SIZE ? currentRendered : 0);
         }
       }
 
@@ -1105,13 +1020,8 @@
         renderCreatorStrip(finalSubs);
       }
       renderDegradedBanner();
-      renderVideoGrid(renderedCount > PAGE_SIZE ? renderedCount : 0);
-    }
-
-    if (loadMoreBtn) {
-      loadMoreBtn.addEventListener("click", function () {
-        appendNextPage();
-      });
+      const currentRendered = paginator.getRenderedCount();
+      renderVideoGrid(currentRendered > PAGE_SIZE ? currentRendered : 0);
     }
 
     if (refreshBtn) {

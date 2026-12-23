@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 16:07+0000\n"
+"POT-Creation-Date: 2026-12-23 16:17+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -854,123 +854,113 @@ msgstr ""
 msgid "Skip to main content"
 msgstr ""
 
-#: templates/themes/modern/base.html:190
+#: templates/themes/modern/base.html:189
 msgid "Mobile navigation"
 msgstr ""
 
-#: templates/themes/modern/base.html:195 templates/themes/modern/base.html:196
-#: templates/themes/modern/base.html:226 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:194 templates/themes/modern/base.html:195
+#: templates/themes/modern/base.html:225 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:28
 msgid "Search"
 msgstr ""
 
-#: templates/themes/modern/base.html:204 templates/themes/modern/base.html:205
+#: templates/themes/modern/base.html:203 templates/themes/modern/base.html:204
 msgid "More options"
 msgstr ""
 
-#: templates/themes/modern/base.html:238
+#: templates/themes/modern/base.html:237
 msgid "Search or paste a Bilibili / b23.tv link..."
 msgstr ""
 
-#: templates/themes/modern/base.html:246
+#: templates/themes/modern/base.html:245
 msgid "Primary navigation"
 msgstr ""
 
-#: templates/themes/modern/base.html:248 templates/themes/modern/base.html:249
-#: templates/themes/modern/base.html:359
-#: templates/themes/modern/live_index.html:5
-#: templates/themes/modern/live_index.html:10
-#: templates/themes/modern/search.html:22
-#: templates/themes/modern/search_article.html:20
-#: templates/themes/modern/search_user.html:20
-msgid "Live"
-msgstr ""
-
-#: templates/themes/modern/base.html:262 templates/themes/modern/base.html:263
-#: templates/themes/modern/base.html:364
+#: templates/themes/modern/base.html:247 templates/themes/modern/base.html:248
+#: templates/themes/modern/base.html:335
 msgid "Bangumi"
 msgstr ""
 
-#: templates/themes/modern/base.html:268 templates/themes/modern/base.html:269
-#: templates/themes/modern/base.html:378
+#: templates/themes/modern/base.html:253 templates/themes/modern/base.html:254
+#: templates/themes/modern/base.html:349
 msgid "History & Subscriptions"
 msgstr ""
 
-#: templates/themes/modern/base.html:284 templates/themes/modern/base.html:285
-#: templates/themes/modern/base.html:409
+#: templates/themes/modern/base.html:269 templates/themes/modern/base.html:270
+#: templates/themes/modern/base.html:380
 msgid "Toggle theme"
 msgstr ""
 
-#: templates/themes/modern/base.html:293 templates/themes/modern/base.html:294
-#: templates/themes/modern/base.html:428
+#: templates/themes/modern/base.html:278 templates/themes/modern/base.html:279
+#: templates/themes/modern/base.html:399
 msgid "Language"
 msgstr ""
 
-#: templates/themes/modern/base.html:312 templates/themes/modern/base.html:313
-#: templates/themes/modern/base.html:433 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:297 templates/themes/modern/base.html:298
+#: templates/themes/modern/base.html:404 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr ""
 
 #: static/themes/modern/js/watch_queue.js:386
-#: templates/themes/modern/base.html:320 templates/themes/modern/base.html:321
-#: templates/themes/modern/base.html:397 templates/themes/modern/base.html:458
-#: templates/themes/modern/base.html:462 templates/themes/modern/video.html:439
+#: templates/themes/modern/base.html:305 templates/themes/modern/base.html:306
+#: templates/themes/modern/base.html:368 templates/themes/modern/base.html:429
+#: templates/themes/modern/base.html:433 templates/themes/modern/video.html:439
 #: templates/themes/modern/video.html:443
 msgid "Watch Queue"
 msgstr ""
 
-#: templates/themes/modern/base.html:469 templates/themes/modern/video.html:449
+#: templates/themes/modern/base.html:440 templates/themes/modern/video.html:449
 msgid "Clear"
 msgstr ""
 
-#: templates/themes/modern/base.html:482
+#: templates/themes/modern/base.html:453
 msgid "Play queue"
 msgstr ""
 
 #: static/themes/modern/js/watch_queue.js:271
 #: static/themes/modern/js/watch_queue.js:613
-#: templates/themes/modern/base.html:488 templates/themes/modern/video.html:454
+#: templates/themes/modern/base.html:459 templates/themes/modern/video.html:454
 msgid "Queue is empty"
 msgstr ""
 
-#: templates/themes/modern/base.html:506
+#: templates/themes/modern/base.html:477
 msgid "Original source code"
 msgstr ""
 
-#: templates/themes/modern/base.html:508
+#: templates/themes/modern/base.html:479
 msgid "Modified source code"
 msgstr ""
 
-#: templates/themes/modern/base.html:511
+#: templates/themes/modern/base.html:482
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr ""
 
-#: templates/themes/modern/base.html:517
+#: templates/themes/modern/base.html:488
 msgid "Documentation"
 msgstr ""
 
-#: templates/themes/modern/base.html:522
+#: templates/themes/modern/base.html:493
 msgid "Link converter"
 msgstr ""
 
-#: templates/themes/modern/base.html:528
+#: templates/themes/modern/base.html:499
 msgid "Proudly released under AGPLv3"
 msgstr ""
 
-#: templates/themes/modern/base.html:534
+#: templates/themes/modern/base.html:505
 msgid "View JavaScript licenses"
 msgstr ""
 
-#: templates/themes/modern/base.html:540 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:511 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr ""
 
-#: templates/themes/modern/base.html:548
+#: templates/themes/modern/base.html:519
 msgid "Donate"
 msgstr ""
 
@@ -1253,6 +1243,14 @@ msgstr ""
 
 #: templates/themes/modern/licenses.html:15
 msgid "License"
+msgstr ""
+
+#: templates/themes/modern/live_index.html:5
+#: templates/themes/modern/live_index.html:10
+#: templates/themes/modern/search.html:22
+#: templates/themes/modern/search_article.html:20
+#: templates/themes/modern/search_user.html:20
+msgid "Live"
 msgstr ""
 
 #: templates/themes/modern/live_index.html:23

@@ -16,6 +16,7 @@ import miku.dash.stream as dash_stream
 import miku.views.video as views_video
 import pydantic_core
 from fake_api import FakeApi
+from fake_redis import FakeRedis
 from miku.core.url_signing import sign_dash_manifest_url, sign_dash_track_url
 from miku.dash.common import DASH_CACHE_TTL, DASH_PGC_CTX_TTL
 
@@ -66,25 +67,6 @@ def _dash_payload(
     }
 
 
-class _InMemoryRedis:
-    def __init__(self):
-        self.store: dict[str, tuple[int, bytes | str]] = {}
-        self.deleted: list[str] = []
-
-    async def get(self, key: str):
-        item = self.store.get(key)
-        return item[1] if item is not None else None
-
-    async def setex(self, key: str, ttl: int, value):
-        self.store[key] = (ttl, value)
-        return True
-
-    async def delete(self, key: str):
-        self.deleted.append(key)
-        self.store.pop(key, None)
-        return 1
-
-
 class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
     vid = "BV17x411w7KC"
 
@@ -113,11 +95,12 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(param=param):
                 dash_fetch._dash_mem.clear()
                 dash_fetch._dash_pgc_ctx_mem.clear()
-                fake_redis = _InMemoryRedis()
+                fake_redis = FakeRedis()
                 key = f"miku_dash_{self.vid}_0"
                 stale_payload = _dash_payload(expiry_param=param, expiry_offset=30)
                 fresh_payload = _dash_payload(expiry_param=param, expiry_offset=7200)
-                fake_redis.store[key] = (DASH_CACHE_TTL, pydantic_core.to_json(stale_payload))
+                fake_redis.store[key] = pydantic_core.to_json(stale_payload)
+                fake_redis.ttls[key] = DASH_CACHE_TTL
 
                 captured = {}
 
@@ -143,7 +126,8 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(captured["is_dash"])
                 self.assertIn(key, fake_redis.deleted)
                 fetch_mock.assert_awaited_once()
-                cached_ttl, cached_raw = fake_redis.store[key]
+                cached_ttl = fake_redis.ttls[key]
+                cached_raw = fake_redis.store[key]
                 self.assertEqual(cached_ttl, DASH_CACHE_TTL)
                 self.assertEqual(
                     json.loads(cached_raw)["dash"]["video"][0]["base_url"],
@@ -151,7 +135,7 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_pgc_context_persists_across_refresh_manifest_and_track_403(self):
-        fake_redis = _InMemoryRedis()
+        fake_redis = FakeRedis()
         ep_id = 285012
         pgc_cid = 987654321
         initial_payload = _dash_payload(expiry_offset=7200, host="upos-sz-mirroraliov.bilivideo.com")
@@ -192,7 +176,8 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
 
             ctx_key = f"miku_dash_{self.vid}_0:pgc"
             self.assertIn(ctx_key, fake_redis.store)
-            ctx_ttl, ctx_raw = fake_redis.store[ctx_key]
+            ctx_ttl = fake_redis.ttls[ctx_key]
+            ctx_raw = fake_redis.store[ctx_key]
             self.assertGreater(ctx_ttl, DASH_CACHE_TTL)
             self.assertEqual(ctx_ttl, DASH_PGC_CTX_TTL)
             self.assertEqual(json.loads(ctx_raw), {"ep_id": ep_id, "cid": pgc_cid})
@@ -243,9 +228,10 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(kwargs, {"ep_id": ep_id, "cid": pgc_cid})
 
     async def test_player_preserves_durl_only_and_paywall_without_caching_under_dash_key(self):
-        fake_redis = _InMemoryRedis()
+        fake_redis = FakeRedis()
         key = f"miku_dash_{self.vid}_0"
-        fake_redis.store[f"{key}:miss"] = (30, "1")
+        fake_redis.store[f"{key}:miss"] = "1"
+        fake_redis.ttls[f"{key}:miss"] = 30
 
         fake_video = MagicMock()
         fake_video.get_info = AsyncMock(return_value={"title": "Demo", "pic": ""})
@@ -349,7 +335,7 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(call.kwargs, {"ep_id": ep_id, "cid": pgc_cid})
 
     async def test_singleflight_filters_non_dash_payload_for_strict_joiner(self):
-        fake_redis = _InMemoryRedis()
+        fake_redis = FakeRedis()
         started = asyncio.Event()
         release = asyncio.Event()
         paywall_payload = {"code": 87005, "message": "paywall", "paywall": True}
@@ -377,7 +363,7 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(f"miku_dash_{self.vid}_0", fake_redis.store)
 
     async def test_cache_dash_data_writes_memory_and_redis_with_dash_cache_ttl(self):
-        fake_redis = _InMemoryRedis()
+        fake_redis = FakeRedis()
         payload = _dash_payload()
         with patch.object(dash_fetch, "appredis", fake_redis):
             ok = await dash_fetch.cache_dash_data(self.vid, 0, payload)
@@ -385,7 +371,7 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ok)
         cache_name = f"miku_dash_{self.vid}_0"
         self.assertIn(cache_name, dash_fetch._dash_mem)
-        self.assertEqual(fake_redis.store[cache_name][0], DASH_CACHE_TTL)
+        self.assertEqual(fake_redis.ttls[cache_name], DASH_CACHE_TTL)
         self.assertFalse(await dash_fetch.cache_dash_data(self.vid, 0, {"paywall": True}))
 
 
@@ -453,7 +439,7 @@ class DashCompiledCachePlanTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exp_spy.call_count, 0)
 
         fresh_payload = _dash_payload(expiry_offset=14400)
-        fake_redis = _InMemoryRedis()
+        fake_redis = FakeRedis()
         entry = dash_fetch._dash_mem[cache_name]
         with (
             patch.object(dash_fetch, "appredis", fake_redis),
@@ -692,7 +678,7 @@ class DashCompiledCachePlanTests(unittest.IsolatedAsyncioTestCase):
         dash_stream._get_or_build_candidate_plan(entry1, "video", 80, 7, track1)
         self.assertIn(("video", "80", "7"), entry1.candidate_plans)
 
-        fake_redis = _InMemoryRedis()
+        fake_redis = FakeRedis()
         with (
             patch.object(dash_fetch, "appredis", fake_redis),
             patch.object(dash_fetch, "video_get_dash_for_qn", AsyncMock(return_value=payload2)),

@@ -6,7 +6,7 @@ import json
 import re
 from urllib.parse import urlparse
 
-from quart import Response, abort, jsonify, redirect, request, url_for
+from quart import abort, jsonify, redirect, request, url_for
 
 import miku.media.transformers as transformers
 from miku.api import ResponseCodeException, homepage, search
@@ -32,6 +32,7 @@ from miku.state import (
     cache_set,
     render_template_with_theme,
 )
+from miku.views.cache_helpers import cached_singleflight_load, html_cache_response
 
 _home_sf = SingleflightGroup()
 _search_sf = SingleflightGroup()
@@ -69,6 +70,17 @@ def _is_healthy_search_payload(payload, search_type=None) -> bool:
     if search_type == search.SearchObjectType.LIVE:
         return isinstance(result, dict) and isinstance(result.get("live_room"), list)
     return isinstance(result, list)
+
+
+def _is_valid_home_cached_payload(payload) -> bool:
+    return isinstance(payload, (dict, list))
+
+
+def _is_healthy_home_payload(payload) -> bool:
+    if not isinstance(payload, (dict, list)):
+        return False
+    raw_probe = payload.get("item") if isinstance(payload, dict) else payload
+    return isinstance(raw_probe, list) and bool(raw_probe)
 
 
 @app.route("/licenses")
@@ -125,39 +137,17 @@ async def home_view():
     bili_locale = get_request_bili_locale(request.cookies)
     cache_key = f"home:data:{bili_locale}" if bili_locale else "home:data"
     cache_ttl = cache_minutes("home_minutes") * 60
-    cache_hit = False
-    api_res = None
-    if cache_ttl > 0:
-        data = await cache_get(cache_key, cache_ttl)
-        if isinstance(data, dict) and isinstance(data.get("payload"), (dict, list)):
-            api_res = data["payload"]
-            cache_hit = True
-    if not cache_hit:
-
-        async def _load_home():
-            if cache_ttl > 0:
-                cached = await cache_get(cache_key, cache_ttl)
-                if isinstance(cached, dict) and isinstance(cached.get("payload"), (dict, list)):
-                    return cached["payload"], True
-            try:
-                res = await (homepage.get_videos(bili_locale=bili_locale) if bili_locale else homepage.get_videos())
-            except Exception:
-                if cache_ttl > 0:
-                    stale_data, is_stale = await cache_get_stale(cache_key, cache_ttl)
-                    if (
-                        is_stale
-                        and isinstance(stale_data, dict)
-                        and isinstance(stale_data.get("payload"), (dict, list))
-                    ):
-                        return stale_data["payload"], "STALE"
-                raise
-            if cache_ttl > 0 and isinstance(res, (dict, list)):
-                raw_probe = res.get("item") if isinstance(res, dict) else res
-                if isinstance(raw_probe, list) and raw_probe:
-                    await cache_set(cache_key, {"payload": res}, cache_ttl)
-            return res, False
-
-        api_res, cache_hit = await _home_sf.do(cache_key, _load_home)
+    api_res, cache_hit = await cached_singleflight_load(
+        _home_sf,
+        cache_key,
+        cache_ttl,
+        lambda: homepage.get_videos(bili_locale=bili_locale) if bili_locale else homepage.get_videos(),
+        is_valid_cached=_is_valid_home_cached_payload,
+        is_valid_fresh=_is_healthy_home_payload,
+        cache_get_fn=cache_get,
+        cache_get_stale_fn=cache_get_stale,
+        cache_set_fn=cache_set,
+    )
     processed_videos = []
     raw_list = []
     if isinstance(api_res, dict) and isinstance(api_res.get("item"), list):
@@ -169,14 +159,7 @@ async def home_view():
         if card:
             processed_videos.append(card)
     html = await render_template_with_theme("home.html", videos=processed_videos)
-    if cache_ttl > 0:
-        return Response(
-            html,
-            status=200,
-            content_type="text/html",
-            headers={"X-Cache": "STALE" if cache_hit == "STALE" else ("HIT" if cache_hit else "MISS")},
-        )
-    return html
+    return html_cache_response(html, cache_ttl, cache_hit)
 
 
 async def render_b23_error_response(res: dict):
@@ -284,58 +267,33 @@ async def search_view():
     bili_locale = get_request_bili_locale(request.cookies)
     cache_key = _search_cache_key(search_type, q, i, order_type, bili_locale)
     cache_ttl = cache_minutes("search_minutes") * 60
-    cache_hit: bool | str = False
-    sinfo = None
-    if cache_ttl > 0:
-        data = await cache_get(cache_key, cache_ttl)
-        if isinstance(data, dict) and _is_healthy_search_payload(data.get("payload"), search_type):
-            sinfo = data["payload"]
-            cache_hit = True
-    if not cache_hit:
+    search_kwargs = {
+        "page": i,
+        "search_type": search_type,
+        "order_type": order_type,
+    }
+    if bili_locale:
+        search_kwargs["bili_locale"] = bili_locale
 
-        async def _try_stale():
-            if cache_ttl > 0:
-                stale_data, is_stale = await cache_get_stale(cache_key, cache_ttl)
-                if isinstance(stale_data, dict) and _is_healthy_search_payload(stale_data.get("payload"), search_type):
-                    return stale_data["payload"], ("STALE" if is_stale else True)
+    def _on_search_error(exc: Exception):
+        if isinstance(exc, (NetworkException, ResponseCodeException)) and (
+            is_risk_error(exc) or getattr(exc, "code", None) == 412
+        ):
             return None
+        raise exc
 
-        async def _load_search():
-            if cache_ttl > 0:
-                cached = await cache_get(cache_key, cache_ttl)
-                if isinstance(cached, dict) and _is_healthy_search_payload(cached.get("payload"), search_type):
-                    return cached["payload"], True
-            search_kwargs = {
-                "page": i,
-                "search_type": search_type,
-                "order_type": order_type,
-            }
-            if bili_locale:
-                search_kwargs["bili_locale"] = bili_locale
-            try:
-                res = await search.search_by_type(q, **search_kwargs)
-            except (NetworkException, ResponseCodeException) as exc:
-                stale_fallback = await _try_stale()
-                if stale_fallback is not None:
-                    return stale_fallback
-                if not is_risk_error(exc) and getattr(exc, "code", None) != 412:
-                    raise
-                return None, False
-            except Exception:
-                stale_fallback = await _try_stale()
-                if stale_fallback is not None:
-                    return stale_fallback
-                raise
-            if _is_healthy_search_payload(res, search_type):
-                if cache_ttl > 0:
-                    await cache_set(cache_key, {"payload": res}, cache_ttl)
-                return res, False
-            stale_fallback = await _try_stale()
-            if stale_fallback is not None:
-                return stale_fallback
-            return res, False
-
-        sinfo, cache_hit = await _search_sf.do(cache_key, _load_search)
+    sinfo, cache_hit = await cached_singleflight_load(
+        _search_sf,
+        cache_key,
+        cache_ttl,
+        lambda: search.search_by_type(q, **search_kwargs),
+        is_valid_cached=lambda payload: _is_healthy_search_payload(payload, search_type),
+        fallback_on_unhealthy=True,
+        on_error=_on_search_error,
+        cache_get_fn=cache_get,
+        cache_get_stale_fn=cache_get_stale,
+        cache_set_fn=cache_set,
+    )
     if not _is_healthy_search_payload(sinfo, search_type):
         _try_page = sinfo.get("page") if isinstance(sinfo, dict) else None
         sinfo = {
@@ -397,14 +355,7 @@ async def search_view():
         raw_result = sinfo.get("result")
         results = raw_result if isinstance(raw_result, list) else []
     html = await render_template_with_theme(tmpl, q=q, sinfo=sinfo, rs=results, sort=active_sort)
-    if cache_ttl > 0:
-        return Response(
-            html,
-            status=200,
-            content_type="text/html",
-            headers={"X-Cache": "STALE" if cache_hit == "STALE" else ("HIT" if cache_hit else "MISS")},
-        )
-    return html
+    return html_cache_response(html, cache_ttl, cache_hit)
 
 
 @app.route("/convert", methods=["GET", "POST"])

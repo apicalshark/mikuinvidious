@@ -1038,7 +1038,7 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         async def fake_cache_set(key, payload, ttl):
             cache_store[key] = payload
 
-        async def fake_cache_set_many(entries, ttl):
+        async def fake_cache_mset(entries, ttl):
             cache_store.update(entries)
 
         season_payload = {
@@ -1080,7 +1080,7 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
             patch.object(shared_state, "cache_minutes", return_value=60),
             patch.object(shared_state, "cache_get_stale", AsyncMock(side_effect=fake_cache_get_stale)),
             patch.object(shared_state, "cache_set", AsyncMock(side_effect=fake_cache_set)),
-            patch.object(shared_state, "cache_set_many", AsyncMock(side_effect=fake_cache_set_many)),
+            patch.object(shared_state, "cache_mset", AsyncMock(side_effect=fake_cache_mset)),
             patch.object(views_bangumi.shared, "render_template_with_theme", render_bangumi),
             patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
             patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
@@ -1313,7 +1313,7 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
         async def fake_cache_set(key, payload, ttl):
             cache_store[key] = payload
 
-        async def fake_cache_set_many(entries, ttl):
+        async def fake_cache_mset(entries, ttl):
             cache_store.update(entries)
 
         async def season_handler(_api):
@@ -1361,7 +1361,7 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
             patch.object(shared_state, "cache_minutes", return_value=60),
             patch.object(shared_state, "cache_get_stale", AsyncMock(side_effect=fake_cache_get_stale)),
             patch.object(shared_state, "cache_set", AsyncMock(side_effect=fake_cache_set)),
-            patch.object(shared_state, "cache_set_many", AsyncMock(side_effect=fake_cache_set_many)),
+            patch.object(shared_state, "cache_mset", AsyncMock(side_effect=fake_cache_mset)),
             patch.object(dash_fetch.appredis, "get", AsyncMock(return_value=None)),
             patch.object(dash_fetch.appredis, "setex", AsyncMock(return_value=True)),
             patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),

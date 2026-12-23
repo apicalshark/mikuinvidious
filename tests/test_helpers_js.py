@@ -44,6 +44,17 @@ class HelpersJsTests(unittest.TestCase):
                 f"Unexpected duplicate helper definition found in {filename}",
             )
 
+        shared_utility_forbidden = re.compile(
+            r"function\s+(?:disconnectObserver|updatePaginationControls|appendNextPage|"
+            r"setupObserver|triggerDownload|buildWatchUrl|buildVideoUrl)\s*\("
+        )
+        for filename in (*FEATURE_SCRIPTS, "watch_queue.js", "player.js"):
+            src = (MODERN_JS / filename).read_text(encoding="utf-8")
+            self.assertIsNone(
+                shared_utility_forbidden.search(src),
+                f"Unexpected duplicate utility definition found in {filename}",
+            )
+
     def test_shared_helpers_formatting_monogram_and_clipboard(self):
         node_bin = _find_node()
         if not node_bin:
@@ -278,6 +289,7 @@ const first = H.showSnackbar("Cleared 3 videos from queue", {{
 
 const el = dom.document.getElementById("m3-snackbar");
 if (!el || first.element !== el) throw new Error("Expected #m3-snackbar element");
+assertEq(el.classList.contains("z-[110]"), true, "snackbar z-index above modals");
 assertEq(el.getAttribute("role"), "status", "default role");
 assertEq(el.getAttribute("data-tone"), "default", "default tone");
 assertEq(el.querySelector("[data-snackbar-message]").textContent, "Cleared 3 videos from queue", "first message");
@@ -312,7 +324,7 @@ assertEq(el.classList.contains("hidden"), true, "hidden after timeout");
     def test_storage_probes_writability_handles_quota_errors_and_scopes_cookies_to_root(self):
         node_bin = _find_node()
         if not node_bin:
-            self.skipTest("Node.js not available")
+            raise unittest.SkipTest("node executable not found")
 
         script = f"""
 const fs = require("fs");
@@ -396,6 +408,132 @@ assertEq(cookies2[0].includes("path=/"), true, "quota fallback cookie scoped to 
 assertEq(H2.storage.get("theme"), "dark", "get reads cookie fallback when localStorage lacks key");
 H2.storage.remove("theme");
 assertEq(H2.storage.get("theme"), undefined, "remove clears both localStorage and cookie");
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_watch_url_paginator_and_blob_download_helpers(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+function assertEq(actual, expected, label) {{
+  if (actual !== expected) {{
+    throw new Error(label + ": expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
+  }}
+}}
+
+const doc = new globalThis.EventTarget();
+doc.body = new MockEl("body");
+doc.createElement = (tag) => createMockElement(tag);
+doc.createDocumentFragment = () => createMockFragment();
+
+const revoked = [];
+const observers = [];
+const timers = [];
+const ctx = {{
+  console,
+  Date,
+  Math,
+  Number,
+  String,
+  Array,
+  Object,
+  URLSearchParams,
+  encodeURIComponent,
+  Event: globalThis.Event,
+  Blob: class MockBlob {{
+    constructor(parts, opts) {{
+      this.parts = parts;
+      this.type = opts && opts.type;
+    }}
+  }},
+  URL: {{
+    createObjectURL: () => "blob:test-url",
+    revokeObjectURL: (u) => revoked.push(u),
+  }},
+  IntersectionObserver: class MockIO {{
+    constructor(cb, opts) {{
+      this.cb = cb;
+      this.opts = opts;
+      this.observed = [];
+      this.disconnected = false;
+      observers.push(this);
+    }}
+    observe(el) {{ this.observed.push(el); }}
+    disconnect() {{ this.disconnected = true; }}
+    trigger(isIntersecting) {{ this.cb([{{ isIntersecting }}]); }}
+  }},
+  setTimeout: (fn, ms) => {{ timers.push({{ fn, ms }}); return timers.length; }},
+  clearTimeout: () => {{}},
+  document: doc,
+  window: new globalThis.EventTarget(),
+}};
+ctx.globalThis = ctx;
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+const H = ctx.window.helpers;
+
+assertEq(H.normalizeMediaId("bv1xx411c7mD"), "BV1xx411c7mD", "normalize BV prefix");
+assertEq(H.normalizeMediaId("AV170001"), "av170001", "normalize av prefix");
+assertEq(H.normalizeMediaId("EP12345"), "ep12345", "normalize ep prefix");
+assertEq(H.normalizeMediaId("SS67890"), "ss67890", "normalize ss prefix");
+assertEq(H.normalizeMediaId("../evil"), "", "reject invalid id");
+assertEq(H.normalizeMediaId("av" + "1".repeat(21)), "", "reject overlong av id");
+
+assertEq(H.buildWatchUrl("BV1xx411c7mD"), "/video/BV1xx411c7mD", "plain bvid");
+assertEq(H.buildWatchUrl("BV1xx411c7mD", {{ idx: 2, isAudio: true, ato: true }}), "/video/BV1xx411c7mD:2?listen=1&ato=1", "bvid with idx+audio+ato");
+assertEq(H.buildWatchUrl("ep12345", {{ isAudio: true, ato: true }}), "/bangumi/play/ep12345?listen=1&ato=1", "ep with audio+ato");
+assertEq(H.buildWatchUrl("SS67890", {{ ato: true }}), "/bangumi/play/ss67890", "ss omits ato");
+assertEq(H.buildWatchUrl("../bad"), "", "invalid watch url returns empty");
+
+let clickedDownload = null;
+const origCreate = doc.createElement;
+doc.createElement = (tag) => {{
+  const el = origCreate(tag);
+  if (tag === "a") {{
+    el.click = () => {{ clickedDownload = {{ href: el.href, download: el.download }}; }};
+  }}
+  return el;
+}};
+H.triggerBlobDownload("export.json", '{{"ok":true}}', "application/json");
+assertEq(clickedDownload.href, "blob:test-url", "blob download href");
+assertEq(clickedDownload.download, "export.json", "blob download filename");
+timers[timers.length - 1].fn();
+assertEq(revoked[0], "blob:test-url", "blob URL revoked");
+
+const grid = new MockEl("div");
+const pagination = new MockEl("div");
+const sentinel = new MockEl("div");
+const loadMoreBtn = new MockEl("button");
+const paginator = H.createScrollPaginator({{
+  grid,
+  paginationContainer: pagination,
+  scrollSentinel: sentinel,
+  loadMoreBtn,
+  renderItem: (item) => {{
+    const card = new MockEl("div");
+    card.textContent = item;
+    return card;
+  }},
+  pageSize: 2,
+}});
+paginator.reset(["a", "b", "c", "d", "e"]);
+assertEq(grid.children.length, 2, "initial page renders 2 items");
+assertEq(pagination.classList.contains("hidden"), false, "pagination visible");
+assertEq(loadMoreBtn.hidden, false, "loadMore visible");
+observers[0].trigger(true);
+assertEq(grid.children.length, 4, "observer appends page 2");
+loadMoreBtn.click();
+assertEq(grid.children.length, 5, "button click appends final item");
+assertEq(pagination.classList.contains("hidden"), true, "pagination hidden at end");
+assertEq(loadMoreBtn.hidden, true, "loadMore hidden at end");
+assertEq(observers[0].disconnected, true, "observer disconnected at end");
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)

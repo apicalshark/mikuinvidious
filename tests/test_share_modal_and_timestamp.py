@@ -408,6 +408,10 @@ assertEq(
   assertEq(copied.length, 1, "clipboard.writeText called");
   assertEq(copied[0], "https://www.bilibili.com/video/BV1xx411c7mD?p=2", "copied URL matches preview");
   assertEq(modal.elements.copyBtn.textContent, "Copied", "copy button shows Copied state");
+  const snackbar = doc.getElementById("m3-snackbar");
+  if (!snackbar) throw new Error("Expected copy confirmation via #m3-snackbar");
+  assertEq(snackbar.getAttribute("data-tone"), "default", "copy success snackbar tone");
+  assertEq(doc.getElementById("miku-share-toast"), null, "legacy #miku-share-toast should not exist");
 
   // Fallback copy in non-secure context
   ctx.window.isSecureContext = false;

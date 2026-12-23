@@ -11,7 +11,7 @@ import os
 import re
 import time
 import weakref
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any
 
@@ -206,6 +206,56 @@ def versioned_key(key: str, version: int = CACHE_SCHEMA_VERSION) -> str:
     return f"miku_v{version}:{key}"
 
 
+async def _run_with_breaker(
+    redis_client: Any,
+    op: Callable[[], Awaitable[Any]],
+    *,
+    default: Any = None,
+) -> Any:
+    breaker, allowed, is_probe = _allow_cache_call(redis_client)
+    if not allowed:
+        return default
+    try:
+        result = await op()
+    except asyncio.CancelledError:
+        _record_probe_cancelled(breaker, is_probe)
+        raise
+    except Exception as exc:
+        _record_cache_error(breaker, exc, is_probe)
+        return default
+    if breaker is not None:
+        breaker.on_success(is_probe)
+    return result
+
+
+def _decode_entry(
+    raw: Any,
+    *,
+    now: float,
+    max_age_seconds: float,
+    stale_window_seconds: float = 0.0,
+) -> tuple[dict[str, Any] | None, bool]:
+    if raw is None:
+        return None, False
+    data = safe_json_loads(raw, default=None)
+    if not isinstance(data, dict):
+        return None, False
+    try:
+        age = now - float(data.get("fetched_at", 0))
+    except TypeError, ValueError:
+        return None, False
+    if age < 0 or age > max_age_seconds + stale_window_seconds:
+        return None, False
+    return data, age > max_age_seconds
+
+
+def _encode_entry(payload: dict[str, Any], *, now: float) -> str:
+    stamped = dict(payload)
+    stamped["fetched_at"] = now
+    raw = pydantic_core.to_json(stamped, inf_nan_mode="null")
+    return raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
+
+
 async def cache_get(redis_client, key: str, max_age_seconds: float) -> dict[str, Any] | None:
     """Return the cached payload dict if fresh, else None.
 
@@ -214,28 +264,8 @@ async def cache_get(redis_client, key: str, max_age_seconds: float) -> dict[str,
     corrupt JSON, legacy entries without a stamp, pre-versioning keys) is
     a silent miss so the caller falls back to live data instead of 500ing.
     """
-    breaker, allowed, is_probe = _allow_cache_call(redis_client)
-    if not allowed:
-        return None
-    try:
-        raw = await redis_client.get(versioned_key(key))
-    except asyncio.CancelledError:
-        _record_probe_cancelled(breaker, is_probe)
-        raise
-    except Exception as exc:
-        _record_cache_error(breaker, exc, is_probe)
-        return None
-    if breaker is not None:
-        breaker.on_success(is_probe)
-    data = safe_json_loads(raw, default=None)
-    if not isinstance(data, dict):
-        return None
-    try:
-        age = time.time() - float(data.get("fetched_at", 0))
-    except TypeError, ValueError:
-        return None
-    if age < 0 or age > max_age_seconds:
-        return None
+    raw = await _run_with_breaker(redis_client, lambda: redis_client.get(versioned_key(key)))
+    data, _ = _decode_entry(raw, now=time.time(), max_age_seconds=max_age_seconds)
     return data
 
 
@@ -248,38 +278,14 @@ async def cache_mget(
     key_list = list(keys)
     if not key_list:
         return []
-    breaker, allowed, is_probe = _allow_cache_call(redis_client)
-    if not allowed:
-        return [None] * len(key_list)
-    try:
-        raws = await redis_client.mget([versioned_key(k) for k in key_list])
-    except asyncio.CancelledError:
-        _record_probe_cancelled(breaker, is_probe)
-        raise
-    except Exception as exc:
-        _record_cache_error(breaker, exc, is_probe)
-        return [None] * len(key_list)
-    if breaker is not None:
-        breaker.on_success(is_probe)
+    raws = await _run_with_breaker(
+        redis_client,
+        lambda: redis_client.mget([versioned_key(k) for k in key_list]),
+    )
     if not isinstance(raws, (list, tuple)) or len(raws) != len(key_list):
         return [None] * len(key_list)
     now = time.time()
-    results: list[dict[str, Any] | None] = []
-    for raw in raws:
-        data = safe_json_loads(raw, default=None) if raw is not None else None
-        if not isinstance(data, dict):
-            results.append(None)
-            continue
-        try:
-            age = now - float(data.get("fetched_at", 0))
-        except TypeError, ValueError:
-            results.append(None)
-            continue
-        if not (0 <= age <= max_age_seconds):
-            results.append(None)
-            continue
-        results.append(data)
-    return results
+    return [_decode_entry(raw, now=now, max_age_seconds=max_age_seconds)[0] for raw in raws]
 
 
 async def cache_get_stale(
@@ -295,29 +301,13 @@ async def cache_get_stale(
     ``is_stale=True`` for degraded serving when upstream fails; anything
     older/unreadable returns ``(None, False)``.
     """
-    breaker, allowed, is_probe = _allow_cache_call(redis_client)
-    if not allowed:
-        return None, False
-    try:
-        raw = await redis_client.get(versioned_key(key))
-    except asyncio.CancelledError:
-        _record_probe_cancelled(breaker, is_probe)
-        raise
-    except Exception as exc:
-        _record_cache_error(breaker, exc, is_probe)
-        return None, False
-    if breaker is not None:
-        breaker.on_success(is_probe)
-    data = safe_json_loads(raw, default=None)
-    if not isinstance(data, dict):
-        return None, False
-    try:
-        age = time.time() - float(data.get("fetched_at", 0))
-    except TypeError, ValueError:
-        return None, False
-    if age < 0 or age > max_age_seconds + stale_window_seconds:
-        return None, False
-    return data, age > max_age_seconds
+    raw = await _run_with_breaker(redis_client, lambda: redis_client.get(versioned_key(key)))
+    return _decode_entry(
+        raw,
+        now=time.time(),
+        max_age_seconds=max_age_seconds,
+        stale_window_seconds=stale_window_seconds,
+    )
 
 
 async def cache_set(redis_client, key: str, payload: dict[str, Any], ttl_seconds: int) -> None:
@@ -328,26 +318,16 @@ async def cache_set(redis_client, key: str, payload: dict[str, Any], ttl_seconds
     """
     if ttl_seconds <= 0 or not isinstance(payload, dict):
         return
-    breaker, allowed, is_probe = _allow_cache_call(redis_client)
-    if not allowed:
-        return
-    try:
-        payload = dict(payload)
-        payload["fetched_at"] = time.time()
-        raw = pydantic_core.to_json(payload, inf_nan_mode="null")
+
+    async def _write() -> None:
+        encoded = _encode_entry(payload, now=time.time())
         await redis_client.set(
             versioned_key(key),
-            raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),
+            encoded,
             ex=ttl_seconds + CACHE_STALE_GRACE_SECONDS,
         )
-    except asyncio.CancelledError:
-        _record_probe_cancelled(breaker, is_probe)
-        raise
-    except Exception as exc:
-        _record_cache_error(breaker, exc, is_probe)
-        return
-    if breaker is not None:
-        breaker.on_success(is_probe)
+
+    await _run_with_breaker(redis_client, _write)
 
 
 async def cache_mset(
@@ -360,29 +340,15 @@ async def cache_mset(
         return
     if not any(isinstance(payload, dict) for payload in items.values()):
         return
-    breaker, allowed, is_probe = _allow_cache_call(redis_client)
-    if not allowed:
-        return
-    try:
+
+    async def _write_many() -> None:
         now = time.time()
         expiry = ttl_seconds + CACHE_STALE_GRACE_SECONDS
-        encoded: list[tuple[str, str]] = []
-        for entry_key, payload in items.items():
-            if not isinstance(payload, dict):
-                continue
-            stamped = dict(payload)
-            stamped["fetched_at"] = now
-            raw = pydantic_core.to_json(stamped, inf_nan_mode="null")
-            encoded.append(
-                (
-                    versioned_key(entry_key),
-                    raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw),
-                )
-            )
-        if not encoded:
-            if breaker is not None and is_probe:
-                breaker.on_non_connectivity_error(is_probe)
-            return
+        encoded = [
+            (versioned_key(entry_key), _encode_entry(payload, now=now))
+            for entry_key, payload in items.items()
+            if isinstance(payload, dict)
+        ]
         if hasattr(redis_client, "pipeline"):
             pipe = redis_client.pipeline(transaction=False)
             for vkey, value in encoded:
@@ -391,20 +357,5 @@ async def cache_mset(
         else:
             for vkey, value in encoded:
                 await redis_client.set(vkey, value, ex=expiry)
-    except asyncio.CancelledError:
-        _record_probe_cancelled(breaker, is_probe)
-        raise
-    except Exception as exc:
-        _record_cache_error(breaker, exc, is_probe)
-        return
-    if breaker is not None:
-        breaker.on_success(is_probe)
 
-
-async def cache_set_many(
-    redis_client,
-    entries: Mapping[str, dict[str, Any]],
-    ttl_seconds: int,
-) -> None:
-    """Store multiple payload dicts with a fetched_at stamp in one Redis pipeline."""
-    await cache_mset(redis_client, entries, ttl_seconds)
+    await _run_with_breaker(redis_client, _write_many)

@@ -29,7 +29,7 @@ from miku.core.config import downloads_allowed
 from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, add_rate_limit_headers, get_client_ip, rate_limit
 from miku.core.url_signing import sign_download_ticket
-from miku.dash.common import dash_proxy_bp
+from miku.dash.common import _is_valid_vid, dash_proxy_bp
 from miku.media.b23_resolver import resolve_b23_target
 from miku.media.proxy import proxy_bp
 from miku.state import (
@@ -296,7 +296,7 @@ async def dl_redirect():
         direct_url = f"/proxy/video/{bvid}_{cvid}_0?dl=1"
         return jsonify({"direct_url": direct_url}) if is_xhr else redirect(direct_url, code=302)
 
-    if not bvid or not re.match(r"^(BV[a-zA-Z0-9]{10}|av\d+)$", bvid):
+    if not _is_valid_vid(bvid):
         return Response("Invalid video ID", status=400)
     if not (qual.isascii() and qual.isdigit()):
         return Response("Invalid quality", status=400)
