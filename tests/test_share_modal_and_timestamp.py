@@ -1,26 +1,15 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 SHARE_JS = ROOT / "static" / "themes" / "modern" / "js" / "share.js"
-
-
-def _find_node():
-    node_bin = shutil.which("node") or shutil.which("nodejs")
-    if not node_bin:
-        brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-        if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-            node_bin = brew_node
-    return node_bin
 
 
 class TestShareChipAndTemplate(unittest.TestCase):
@@ -96,10 +85,6 @@ class TestShareChipAndTemplate(unittest.TestCase):
 
 class TestTimestampDeepLinkingJS(unittest.TestCase):
     def test_timestamp_parsing_clamping_and_one_time_seek_across_modes(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -228,87 +213,16 @@ assertEq(dashSeeks[0], 90, "DASH sought to 90");
 dashHandlers.streamInitialized();
 assertEq(dashSeeks.length, 1, "DASH does not re-seek on reconnect/re-init");
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
 
 class TestShareModalJS(unittest.TestCase):
     def test_share_url_builder_and_modal_interactions(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = f"""
 const fs = require("fs");
 const vm = require("vm");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.children = [];
-    this.parentNode = null;
-    this.value = "";
-    this.checked = false;
-    this.readOnly = false;
-    this.disabled = false;
-    this.hidden = false;
-    this.textContent = "";
-    this.className = "";
-    this.selected = false;
-    this.offsetParent = {{}};
-    this.classList = {{
-      _el: this,
-      _tokens() {{ return new Set(String(this._el.className || "").split(/\\s+/).filter(Boolean)); }},
-      _write(s) {{ this._el.className = Array.from(s).join(" "); }},
-      add(...cs) {{ const s = this._tokens(); cs.forEach((c) => s.add(c)); this._write(s); }},
-      remove(...cs) {{ const s = this._tokens(); cs.forEach((c) => s.delete(c)); this._write(s); }},
-      toggle(c, force) {{
-        const s = this._tokens();
-        if (force === undefined) {{ if (s.has(c)) s.delete(c); else s.add(c); }}
-        else if (force) s.add(c); else s.delete(c);
-        this._write(s);
-      }},
-      contains(c) {{ return this._tokens().has(c); }},
-    }};
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  appendChild(ch) {{ ch.parentNode = this; this.children.push(ch); return ch; }}
-  append(...chs) {{ chs.forEach((c) => this.appendChild(c)); }}
-  removeChild(ch) {{
-    const i = this.children.indexOf(ch);
-    if (i >= 0) this.children.splice(i, 1);
-    ch.parentNode = null;
-  }}
-  focus() {{ doc.activeElement = this; }}
-  select() {{ this.selected = true; }}
-  contains(node) {{ return node === this || this._all().includes(node); }}
-  _all() {{
-    const out = [];
-    const walk = (n) => {{
-      for (const ch of n.children || []) {{
-        out.push(ch);
-        walk(ch);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelectorAll(sel) {{
-    if (sel.includes("button:not([disabled])")) {{
-      return this._all().filter((el) => {{
-        if (el.disabled || el.hidden) return false;
-        return el.tagName === "BUTTON" || el.tagName === "INPUT";
-      }});
-    }}
-    return [];
-  }}
-}}
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const body = new MockEl("body");
 const shareBtn = new MockEl("button");
@@ -523,5 +437,4 @@ assertEq(
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)

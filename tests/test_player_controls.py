@@ -1,27 +1,16 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
 from miku.media.transformers import extract_ugc_season
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
-
-
-def _find_node():
-    node_bin = shutil.which("node") or shutil.which("nodejs")
-    if not node_bin:
-        brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-        if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-            node_bin = brew_node
-    return node_bin
 
 
 class TestPlayerControlsTemplates(unittest.TestCase):
@@ -134,136 +123,15 @@ class TestPlayerControlsTemplates(unittest.TestCase):
 
 class TestPlayerControlsBehavior(unittest.TestCase):
     def test_loop_drawer_reparenting_and_storyboard_scrubber_js(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const ctrlOpts = {{ offsetWidth: 0, scrollHeight: 400, rect: {{ left: 0, right: 400, top: 0, bottom: 20, width: 400, height: 20 }} }};
+const MockEl = function (tag = "div") {{ return new BaseMockEl(tag, ctrlOpts); }};
+Object.setPrototypeOf(MockEl.prototype, BaseMockEl.prototype);
 
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.children = [];
-    this.parentNode = null;
-    this.textContent = "";
-    this.innerHTML = "";
-    this.hidden = false;
-    this.inert = false;
-    this.offsetWidth = 0;
-    this.scrollHeight = 400;
-    this.scrollTop = 0;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  setAttribute(k, v) {{
-    this.attrs.set(k, String(v));
-    if (k.startsWith("data-")) {{
-      const prop = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
-      this.dataset[prop] = String(v);
-    }}
-  }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  appendChild(child) {{
-    if (child.parentNode && child.parentNode.children) {{
-      child.parentNode.children = child.parentNode.children.filter((c) => c !== child);
-    }}
-    child.parentNode = this;
-    this.children.push(child);
-    return child;
-  }}
-  insertBefore(child, ref) {{
-    const idx = this.children.indexOf(ref);
-    if (idx === -1) return this.appendChild(child);
-    child.parentNode = this;
-    this.children.splice(idx, 0, child);
-    return child;
-  }}
-  contains(node) {{
-    let cur = node;
-    while (cur) {{
-      if (cur === this) return true;
-      cur = cur.parentNode;
-    }}
-    return false;
-  }}
-  closest(sel) {{
-    const parts = sel.split(",").map((s) => s.trim());
-    let cur = this;
-    while (cur) {{
-      for (const p of parts) {{
-        if (p === ".hidden" && cur.classList.contains("hidden")) return cur;
-        if (p.startsWith("[") && p.endsWith("]")) {{
-          const inner = p.slice(1, -1);
-          if (inner.includes("=")) {{
-            const [k, raw] = inner.split("=");
-            const val = raw.replace(/^['"]|['"]$/g, "");
-            if (cur.getAttribute(k) === val) return cur;
-          }} else if (cur.hasAttribute(inner)) {{
-            return cur;
-          }}
-        }}
-      }}
-      cur = cur.parentNode;
-    }}
-    return null;
-  }}
-  focus() {{ doc.activeElement = this; }}
-  getBoundingClientRect() {{ return {{ left: 0, right: 400, top: 0, bottom: 20, width: 400, height: 20 }}; }}
-  querySelectorAll(sel) {{
-    const out = [];
-    const walk = (node) => {{
-      for (const ch of node.children) {{
-        if (matches(ch, sel)) out.push(ch);
-        walk(ch);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{
-    return this.querySelectorAll(sel)[0] || null;
-  }}
-}}
-
-function matches(el, sel) {{
-  return sel.split(",").some((part) => {{
-    const s = part.trim();
-    if (s === "button:not(:disabled)") return el.tagName === "BUTTON" && !el.disabled;
-    if (s === "a[href]") return el.tagName === "A" && Boolean(el.href || el.getAttribute("href"));
-    if (s.startsWith("[") && s.endsWith("]")) {{
-      const inner = s.slice(1, -1);
-      return el.hasAttribute(inner);
-    }}
-    if (s.startsWith("button[")) {{
-      const inner = s.slice(7, -1);
-      return el.tagName === "BUTTON" && el.hasAttribute(inner);
-    }}
-    return false;
-  }});
-}}
-
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 const store = new Map();
 globalThis.localStorage = {{
   getItem: (k) => (store.has(k) ? store.get(k) : null),
@@ -517,13 +385,9 @@ if (liveChatEl.parentNode !== liveChatHome) {{
 }}
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
     def test_loop_suppresses_auto_next_on_ended(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
         script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -574,27 +438,12 @@ if (navigated !== "/video/BV1xx411c7mD:1?ato=1") {{
   throw new Error("Expected loop=false to advance to next part, got: " + navigated);
 }}
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
     def test_scrubber_raf_coalescing_and_no_forced_reflow(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
         script = f"""
 const fs = require("fs");
-
-class ClassList {{
-  constructor() {{ this.set = new Set(); }}
-  add(...xs) {{ xs.forEach((x) => this.set.add(x)); }}
-  remove(...xs) {{ xs.forEach((x) => this.set.delete(x)); }}
-  toggle(x, force) {{
-    if (force === undefined) {{
-      if (this.set.has(x)) this.set.delete(x); else this.set.add(x);
-    }} else if (force) this.set.add(x); else this.set.delete(x);
-  }}
-  contains(x) {{ return this.set.has(x); }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 let writesSincePhaseStart = false;
 let readsAfterWrite = 0;
@@ -623,63 +472,21 @@ function makeStyleProxy(trackPreview) {{
   }});
 }}
 
-class MockEl extends EventTarget {{
-  constructor(tag, trackPreview = false) {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.classList = new ClassList();
-    this.style = makeStyleProxy(trackPreview);
-    this.dataset = {{}};
-    this.attrs = new Map();
-    this.children = [];
-    this.parentNode = null;
-    this._textContent = "";
-    this.inert = false;
-    this.hidden = false;
-    this.disabled = false;
-    this.tabIndex = 0;
-  }}
-  get textContent() {{ return this._textContent; }}
-  set textContent(v) {{
-    recordWrite();
-    this._textContent = String(v);
-  }}
-  setAttribute(k, v) {{
-    recordWrite();
-    this.attrs.set(k, String(v));
-    if (k.startsWith("data-")) {{
-      const prop = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
-      this.dataset[prop] = String(v);
-    }}
-  }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{
-    recordWrite();
-    this.attrs.delete(k);
-  }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  appendChild(child) {{
-    child.parentNode = this;
-    this.children.push(child);
-    return child;
-  }}
-  contains(node) {{
-    let cur = node;
-    while (cur) {{
-      if (cur === this) return true;
-      cur = cur.parentNode;
-    }}
-    return false;
-  }}
-  closest() {{ return null; }}
-  getBoundingClientRect() {{
-    rectReadCount++;
-    if (writesSincePhaseStart) readsAfterWrite++;
-    return {{ left: 0, right: currentRectWidth, top: 0, bottom: 20, width: currentRectWidth, height: 20 }};
-  }}
-  querySelectorAll() {{ return []; }}
-  querySelector() {{ return null; }}
-}}
+const MockEl = function (tag, trackPreview = false) {{
+  return new BaseMockEl(tag, {{
+    style: makeStyleProxy(trackPreview),
+    onWrite: recordWrite,
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getBoundingClientRect() {{
+      rectReadCount++;
+      if (writesSincePhaseStart) readsAfterWrite++;
+      return {{ left: 0, right: currentRectWidth, top: 0, bottom: 20, width: currentRectWidth, height: 20 }};
+    }},
+  }});
+}};
+Object.setPrototypeOf(MockEl.prototype, BaseMockEl.prototype);
 
 let nextRafId = 1;
 const rafCallbacks = new Map();
@@ -1055,48 +862,18 @@ if (rafCancelledCount !== 1 || !resizeObserverDisconnected) {{
   throw new Error("Expected destroy() to cancel pending rAF and disconnect ResizeObserver");
 }}
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
     def test_storyboard_and_chapter_binary_search_boundaries(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
         script = f"""
 const fs = require("fs");
 const {{ performance }} = require("perf_hooks");
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const sbOpts = {{ offsetWidth: 176, rect: {{ left: 0, right: 100000, top: 0, bottom: 20, width: 100000, height: 20 }} }};
+const MockEl = function (tag = "div") {{ return new BaseMockEl(tag, sbOpts); }};
+Object.setPrototypeOf(MockEl.prototype, BaseMockEl.prototype);
 
-class ClassList {{
-  constructor() {{ this.set = new Set(); }}
-  add(...xs) {{ xs.forEach((x) => this.set.add(x)); }}
-  remove(...xs) {{ xs.forEach((x) => this.set.delete(x)); }}
-  contains(x) {{ return this.set.has(x); }}
-}}
-
-class MockEl extends EventTarget {{
-  constructor(tag) {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.classList = new ClassList();
-    this.style = {{}};
-    this.dataset = {{}};
-    this.attrs = new Map();
-    this.children = [];
-    this.textContent = "";
-    this.offsetWidth = 176;
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  appendChild(ch) {{ this.children.push(ch); return ch; }}
-  closest() {{ return null; }}
-  getBoundingClientRect() {{ return {{ left: 0, right: 100000, top: 0, bottom: 20, width: 100000, height: 20 }}; }}
-  querySelectorAll() {{ return []; }}
-  querySelector() {{ return null; }}
-}}
-
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
 const doc = new EventTarget();
 doc.createElement = (tag) => new MockEl(tag);
@@ -1246,8 +1023,7 @@ if (!scrubberPreview.classList.contains("hidden")) {{
 
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
 
 if __name__ == "__main__":

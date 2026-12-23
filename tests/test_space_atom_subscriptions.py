@@ -4,9 +4,6 @@
 
 import asyncio
 import json
-import os
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -16,19 +13,11 @@ import miku.core.rate_limit as rate_limit
 import miku.ui.filters as filters  # noqa: F401
 import miku.views.space as views_space
 from miku.state import app, render_template_with_theme
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "templates" / "themes" / "modern"
 SUBSCRIPTIONS_JS = ROOT / "static" / "themes" / "modern" / "js" / "subscriptions.js"
-
-
-def _find_node() -> str | None:
-    node_bin = shutil.which("node") or shutil.which("nodejs")
-    if not node_bin:
-        brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-        if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-            node_bin = brew_node
-    return node_bin
 
 
 class SpaceJsonFeedTests(unittest.IsolatedAsyncioTestCase):
@@ -278,52 +267,10 @@ class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("data-sub-import-trigger", pref_html)
 
     def test_subscriptions_js_strips_image_fields_and_renders_zero_images(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this._textContent = "";
-    this.className = "";
-    this.children = [];
-    this.parentNode = null;
-    this.hidden = false;
-    this.disabled = false;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  get textContent() {{ return this._textContent; }}
-  set textContent(v) {{
-    this._textContent = String(v);
-    if (v === "") this.children = [];
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  appendChild(child) {{
-    if (child && child._isFragment) {{
-      child.children.forEach((c) => this.appendChild(c));
-      child.children = [];
-      return child;
-    }}
-    child.parentNode = this;
-    this.children.push(child);
-    return child;
-  }}
-}}
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const lsMap = new Map();
 const ssMap = new Map();
@@ -475,8 +422,7 @@ eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_iso_utc_from_ts_handles_out_of_range_timestamps(self):
         from miku.views.space import _iso_utc_from_ts
@@ -486,36 +432,10 @@ eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
         self.assertEqual(_iso_utc_from_ts("not-a-number"), "1970-01-01T00:00:00+00:00")
 
     def test_unsubscribe_during_inflight_load_feeds_does_not_readd_channel_in_node(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockClassList {{
-  constructor(init = []) {{ this._set = new Set(init); }}
-  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
-  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
-  contains(c) {{ return this._set.has(c); }}
-}}
-
-class MockEl extends EventTarget {{
-  constructor(tag = "DIV") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.classList = new MockClassList();
-    this.dataset = {{}};
-    this.children = [];
-    this.attrs = new Map();
-    this.disabled = false;
-    this.textContent = "";
-  }}
-  appendChild(c) {{ this.children.push(c); return c; }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-}}
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const lsMap = new Map();
 lsMap.set("miku_subscriptions_v1", JSON.stringify([{{ mid: "11111", name: "UID 11111", addedAt: 1 }}]));
@@ -609,8 +529,7 @@ eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
 
 if __name__ == "__main__":

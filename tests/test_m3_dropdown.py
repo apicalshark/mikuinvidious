@@ -1,29 +1,18 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import re
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 MODERN_TEMPLATES = ROOT / "templates" / "themes" / "modern"
 MODERN_JS = ROOT / "static" / "themes" / "modern" / "js"
 HELPERS_JS = MODERN_JS / "_helpers.js"
 DOWNLOAD_JS = MODERN_JS / "download.js"
-
-
-def _find_node() -> str | None:
-    node_bin = shutil.which("node") or shutil.which("nodejs")
-    if not node_bin:
-        brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-        if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-            node_bin = brew_node
-    return node_bin
 
 
 class M3DropdownTemplateTests(unittest.TestCase):
@@ -176,107 +165,10 @@ class M3DropdownTemplateTests(unittest.TestCase):
 
 class M3DropdownBehaviorTests(unittest.TestCase):
     def test_helpers_init_m3_dropdown_keyboard_aria_and_positioning(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockClassList {{
-  constructor(initial = []) {{
-    this._set = new Set(initial);
-  }}
-  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
-  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
-  toggle(c, force) {{
-    if (force === undefined) {{
-      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-    }} else if (force) {{
-      this._set.add(c);
-    }} else {{
-      this._set.delete(c);
-    }}
-  }}
-  contains(c) {{ return this._set.has(c); }}
-}}
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div", id = "", classes = []) {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.id = id;
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.textContent = "";
-    this.value = "";
-    this.children = [];
-    this.parentNode = null;
-    this.classList = new MockClassList(classes);
-    this._rect = {{ left: 100, right: 300, top: 100, bottom: 300, height: 200, width: 200 }};
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.has(k) ? this.attrs.get(k) : null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  appendChild(child) {{
-    child.parentNode = this;
-    this.children.push(child);
-    return child;
-  }}
-  contains(node) {{
-    if (node === this) return true;
-    return this.children.some((c) => c.contains(node));
-  }}
-  focus() {{ doc.activeElement = this; }}
-  getBoundingClientRect() {{
-    const m = (this.style.transform || "").match(/translateX\\((-?\\d+(?:\\.\\d+)?)px\\)/);
-    const dx = m ? parseFloat(m[1]) : 0;
-    return {{
-      left: this._rect.left + dx,
-      right: this._rect.right + dx,
-      top: this._rect.top,
-      bottom: this._rect.bottom,
-      height: this._rect.height,
-      width: this._rect.width,
-    }};
-  }}
-  closest(sel) {{
-    let cur = this;
-    while (cur) {{
-      if (sel === '[role="option"]' && cur.getAttribute("role") === "option") return cur;
-      cur = cur.parentNode;
-    }}
-    return null;
-  }}
-  _matches(sel) {{
-    if (sel === '[role="option"]') return this.getAttribute("role") === "option";
-    if (sel === ".ion-md-checkmark") return this.classList.contains("ion-md-checkmark");
-    if (sel === "[data-m3-option-label]") return this.attrs.has("data-m3-option-label");
-    if (sel === "[data-m3-dropdown-trigger]") return this.attrs.has("data-m3-dropdown-trigger");
-    if (sel === "[data-m3-dropdown-label]") return this.attrs.has("data-m3-dropdown-label");
-    if (sel === "[data-m3-dropdown-chevron]") return this.attrs.has("data-m3-dropdown-chevron");
-    if (sel === "[data-m3-dropdown-menu]") return this.attrs.has("data-m3-dropdown-menu");
-    if (sel === "[data-m3-dropdown-input]") return this.attrs.has("data-m3-dropdown-input");
-    if (sel === "span") return this.tagName === "SPAN";
-    return false;
-  }}
-  querySelectorAll(sel) {{
-    const out = [];
-    const walk = (n) => {{
-      for (const c of n.children) {{
-        if (c._matches(sel)) out.push(c);
-        walk(c);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{
-    return this.querySelectorAll(sel)[0] || null;
-  }}
-}}
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const doc = new EventTarget();
 doc.activeElement = null;
@@ -291,38 +183,36 @@ globalThis.location = {{ protocol: "http:" }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 
 function buildDropdown(id, items, initialVal) {{
-  const root = new MockEl("div", id);
+  const root = new MockEl("div", {{ id }});
   const hidden = new MockEl("input");
   hidden.setAttribute("data-m3-dropdown-input", "");
   hidden.value = initialVal;
   root.appendChild(hidden);
 
-  const btn = new MockEl("button", id + "_btn");
+  const btn = new MockEl("button", {{ id: id + "_btn", rect: {{ left: 200, right: 360, top: 550, bottom: 590, height: 40, width: 160 }} }});
   btn.setAttribute("data-m3-dropdown-trigger", "");
   btn.setAttribute("aria-haspopup", "listbox");
   btn.setAttribute("aria-expanded", "false");
-  btn._rect = {{ left: 200, right: 360, top: 550, bottom: 590, height: 40, width: 160 }};
-  const lbl = new MockEl("span", id + "_label");
+  const lbl = new MockEl("span", {{ id: id + "_label" }});
   lbl.setAttribute("data-m3-dropdown-label", "");
-  const chev = new MockEl("i", id + "_chevron", ["icon", "ion-ios-arrow-down"]);
+  const chev = new MockEl("i", {{ id: id + "_chevron", classes: ["icon", "ion-ios-arrow-down"] }});
   chev.setAttribute("data-m3-dropdown-chevron", "");
   btn.appendChild(lbl);
   btn.appendChild(chev);
   root.appendChild(btn);
 
-  const menu = new MockEl("div", id + "_menu", ["hidden", "top-full", "mt-2"]);
+  const menu = new MockEl("div", {{ id: id + "_menu", classes: ["hidden", "top-full", "mt-2"], rect: {{ left: 200, right: 420, top: 598, bottom: 798, height: 200, width: 220 }} }});
   menu.setAttribute("data-m3-dropdown-menu", "");
   menu.setAttribute("role", "listbox");
-  menu._rect = {{ left: 200, right: 420, top: 598, bottom: 798, height: 200, width: 220 }};
   const opts = items.map(([val, text], idx) => {{
-    const opt = new MockEl("button", id + "_menu-opt-" + idx);
+    const opt = new MockEl("button", {{ id: id + "_menu-opt-" + idx }});
     opt.setAttribute("role", "option");
     opt.setAttribute("aria-selected", val === initialVal ? "true" : "false");
     opt.setAttribute("data-m3-option-value", val);
     const span = new MockEl("span");
     span.setAttribute("data-m3-option-label", "");
     span.textContent = text;
-    const check = new MockEl("i", "", ["icon", "ion-md-checkmark", ...(val === initialVal ? [] : ["hidden"])]);
+    const check = new MockEl("i", {{ classes: ["icon", "ion-md-checkmark", ...(val === initialVal ? [] : ["hidden"])] }});
     opt.appendChild(span);
     opt.appendChild(check);
     menu.appendChild(opt);
@@ -428,8 +318,7 @@ Object.defineProperty(outsideClick, "target", {{ value: new MockEl("div") }});
 doc.dispatchEvent(outsideClick);
 if (ctrlA.isOpen()) throw new Error("Expected outside click to close menu");
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_download_js_uses_m3_listbox_dropdowns(self):
         text = DOWNLOAD_JS.read_text(encoding="utf-8")

@@ -1,11 +1,10 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
+
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
@@ -14,15 +13,6 @@ BANGUMI_JS = ROOT / "static" / "themes" / "modern" / "js" / "bangumi.js"
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
 BANGUMI_HTML = ROOT / "templates" / "themes" / "modern" / "bangumi_view.html"
 MACROS_HTML = ROOT / "templates" / "macros.html"
-
-
-def _find_node() -> str | None:
-    node_bin = shutil.which("node") or shutil.which("nodejs")
-    if not node_bin:
-        brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-        if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-            node_bin = brew_node
-    return node_bin
 
 
 class MobilePlayerControlsTests(unittest.TestCase):
@@ -160,105 +150,22 @@ class MobilePlayerControlsTests(unittest.TestCase):
         self.assertNotIn("data-mobile-loop-switch", audio_html)
 
     def test_mobile_gestures_fullscreen_lock_and_bottom_sheet_in_node(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockClassList {{
-  constructor() {{ this._set = new Set(); }}
-  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
-  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
-  toggle(c, force) {{
-    if (force === undefined) {{
-      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-    }} else if (force) {{
-      this._set.add(c);
-    }} else {{
-      this._set.delete(c);
-    }}
-  }}
-  contains(c) {{ return this._set.has(c); }}
-}}
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{
-      _props: new Map(),
-      setProperty(k, v) {{ this._props.set(k, v); this[k] = v; }},
-    }};
-    this.children = [];
-    this.textContent = "";
-    this._innerHTML = "";
-    this.scrollTop = 0;
-    this.offsetWidth = 40;
-    this.offsetHeight = 40;
-    this.inert = false;
-    this.classList = new MockClassList();
-    this._rect = {{ left: 0, right: 400, top: 0, bottom: 225, width: 400, height: 225 }};
-  }}
-  get innerHTML() {{ return this._innerHTML; }}
-  set innerHTML(v) {{
-    this._innerHTML = String(v);
-    if (this._innerHTML === "") this.children = [];
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  getBoundingClientRect() {{ return this._rect; }}
-  setPointerCapture() {{}}
-  releasePointerCapture() {{}}
-  hasPointerCapture() {{ return false; }}
-  appendChild(child) {{
-    if (child && child.isFragment) {{
-      child.children.forEach((c) => this.appendChild(c));
-      return child;
-    }}
-    this.children.push(child);
-    return child;
-  }}
-  click() {{
-    const e = new Event("click");
-    e.stopPropagation = () => {{}};
-    this.dispatchEvent(e);
-  }}
-  contains(target) {{
-    if (target === this) return true;
-    return this.children.some((c) => c && typeof c.contains === "function" && c.contains(target));
-  }}
-  closest(sel) {{
-    if (sel.includes("[data-mobile-volume-slider]") && this._isMobileVolSlider) return this;
-    return null;
-  }}
-  querySelectorAll(sel) {{
-    const out = [];
-    const match = (el) => {{
-      if (sel.includes("button[data-video-qn]") && el.tagName === "BUTTON" && el.dataset.videoQn !== undefined) return true;
-      if (sel.includes("button[data-live-qn]") && el.tagName === "BUTTON" && el.dataset.liveQn !== undefined) return true;
-      if (sel.includes("button[data-speed-rate]") && el.tagName === "BUTTON" && el.dataset.speedRate !== undefined) return true;
-      if (sel === "[data-resolution-value]" && el.getAttribute("data-resolution-value") !== null) return true;
-      if (sel === "span" && el.tagName === "SPAN") return true;
-      return false;
-    }};
-    const walk = (node) => {{
-      for (const c of node.children || []) {{
-        if (match(c)) out.push(c);
-        walk(c);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const mobileRect = {{ left: 0, right: 400, top: 0, bottom: 225, width: 400, height: 225 }};
+const MockEl = function (tag = "div") {{
+  return new BaseMockEl(tag, {{
+    offsetWidth: 40,
+    offsetHeight: 40,
+    rect: mobileRect,
+    closest(sel) {{
+      if (sel.includes("[data-mobile-volume-slider]") && this._isMobileVolSlider) return this;
+      return BaseMockEl.prototype.closest.call(this, sel);
+    }},
+  }});
+}};
 
 const gestureLayer = new MockEl();
 const hudPill = new MockEl();
@@ -366,7 +273,7 @@ doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChi
 doc.fullscreenElement = null;
 doc.pictureInPictureEnabled = false;
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
 
 let isMobile = true;
@@ -551,47 +458,19 @@ const mkPointer = (type, clientX, clientY, pointerId = 1, pointerType = "touch")
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
     def test_description_and_bangumi_drawers_toggle_in_node(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockClassList {{
-  constructor(init = []) {{ this._set = new Set(init); }}
-  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
-  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
-  toggle(c, force) {{
-    if (force === undefined) {{
-      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-    }} else if (force) {{
-      this._set.add(c);
-    }} else {{
-      this._set.delete(c);
-    }}
-  }}
-  contains(c) {{ return this._set.has(c); }}
-}}
-
-class MockEl extends EventTarget {{
-  constructor(classes = []) {{
-    super();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.textContent = "";
-    this.classList = new MockClassList(classes);
-    this._children = {{}};
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  querySelector(sel) {{ return this._children[sel] || null; }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const MockEl = function (classes = []) {{
+  const el = new BaseMockEl("div", {{ classes }});
+  el._children = {{}};
+  el.querySelector = (sel) => el._children[sel] || null;
+  return el;
+}};
 
 const descContent = new MockEl(["max-h-36", "overflow-hidden"]);
 const descToggle = new MockEl();
@@ -647,112 +526,19 @@ if (epToggle.getAttribute("aria-expanded") !== "false" || !epPanel.classList.con
   throw new Error("Expected bangumi drawer collapsed on second click");
 }}
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
     def test_settings_captions_clamping_and_mobile_sheet_scroll_guards_in_node(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockClassList {{
-  constructor() {{ this._set = new Set(); }}
-  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
-  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
-  toggle(c, force) {{
-    if (force === undefined) {{
-      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-    }} else if (force) {{
-      this._set.add(c);
-    }} else {{
-      this._set.delete(c);
-    }}
-  }}
-  contains(c) {{ return this._set.has(c); }}
-}}
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{
-      _props: new Map(),
-      setProperty(k, v) {{ this._props.set(k, v); this[k] = v; }},
-    }};
-    this.children = [];
-    this.textContent = "";
-    this._innerHTML = "";
-    this.scrollTop = 0;
-    this.scrollWidth = 220;
-    this.offsetWidth = 224;
-    this.offsetHeight = 160;
-    this.inert = false;
-    this.hidden = false;
-    this.classList = new MockClassList();
-    this._rect = {{ left: 0, right: 390, top: 0, bottom: 220, width: 390, height: 220 }};
-  }}
-  get innerHTML() {{ return this._innerHTML; }}
-  set innerHTML(v) {{
-    this._innerHTML = String(v);
-    if (this._innerHTML === "") this.children = [];
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  getBoundingClientRect() {{ return this._rect; }}
-  focus() {{}}
-  appendChild(child) {{
-    if (child && child.isFragment) {{
-      child.children.forEach((c) => this.appendChild(c));
-      return child;
-    }}
-    this.children.push(child);
-    return child;
-  }}
-  click() {{
-    const e = new Event("click");
-    e.stopPropagation = () => {{}};
-    this.dispatchEvent(e);
-  }}
-  contains(target) {{
-    if (target === this) return true;
-    return this.children.some((c) => c && typeof c.contains === "function" && c.contains(target));
-  }}
-  closest(sel) {{
-    if (this.tagName === "INPUT" && sel.includes("input")) return this;
-    if (this.tagName === "SELECT" && sel.includes("select")) return this;
-    if (this.getAttribute("role") === "slider" && sel.includes('[role="slider"]')) return this;
-    return null;
-  }}
-  querySelectorAll(sel) {{
-    const out = [];
-    const match = (el) => {{
-      if (sel === "[data-menu-view]") return el.dataset && el.dataset.menuView !== undefined;
-      if (sel === "[data-menu-view]:not([hidden])") return el.dataset && el.dataset.menuView !== undefined && !el.hidden;
-      if (sel === "button:not(:disabled)") return el.tagName === "BUTTON" && !el.disabled;
-      if (sel === "[data-loop-menu-row]") return el.hasAttribute("data-loop-menu-row");
-      if (sel === "[data-loop-value]") return el.hasAttribute("data-loop-value");
-      if (sel === "[data-speed-value]") return el.hasAttribute("data-speed-value");
-      return false;
-    }};
-    const walk = (node) => {{
-      for (const c of node.children || []) {{
-        if (match(c)) out.push(c);
-        walk(c);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const clampRect = {{ left: 0, right: 390, top: 0, bottom: 220, width: 390, height: 220 }};
+const MockEl = function (tag = "div") {{
+  const el = new BaseMockEl(tag, {{ offsetWidth: 224, offsetHeight: 160, rect: clampRect }});
+  el.scrollWidth = 220;
+  return el;
+}};
 
 const root = new MockEl();
 root._rect = {{ left: 0, right: 390, top: 0, bottom: 160, width: 390, height: 160 }};
@@ -805,7 +591,7 @@ doc.getElementById = () => null;
 doc.createElement = (tag) => new MockEl(tag);
 doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
 
 let isMobile = false;
@@ -931,8 +717,7 @@ if (!mobileSheet.classList.contains("hidden")) {{
 
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
     def test_video_compositing_performance_guards_brightness_and_closed_overlays(self):
         # 1. CSS brightness filter must be gated behind data-brightness-active="true"
@@ -972,67 +757,15 @@ window.MikuPlayerUI.destroy();
         self.assertNotIn("backdrop-blur", autoplay_tag)
 
         # 3. Verify runtime toggling in Node for brightness attribute, shortcuts modal, and autoplay overlay
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
         script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockClassList {{
-  constructor(...initial) {{ this._set = new Set(initial); }}
-  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
-  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
-  toggle(c, force) {{
-    if (force === undefined) {{
-      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-    }} else if (force) {{
-      this._set.add(c);
-    }} else {{
-      this._set.delete(c);
-    }}
-  }}
-  contains(c) {{ return this._set.has(c); }}
-}}
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div", classes = []) {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{
-      _props: new Map(),
-      setProperty(k, v) {{ this._props.set(k, v); this[k] = v; }},
-      removeProperty(k) {{ this._props.delete(k); delete this[k]; }},
-    }};
-    this.children = [];
-    this.textContent = "";
-    this.inert = false;
-    this.classList = new MockClassList(...classes);
-    this._rect = {{ left: 0, right: 400, top: 0, bottom: 225, width: 400, height: 225 }};
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  getBoundingClientRect() {{ return this._rect; }}
-  setPointerCapture() {{}}
-  releasePointerCapture() {{}}
-  hasPointerCapture() {{ return false; }}
-  focus() {{}}
-  click() {{
-    const e = new Event("click");
-    e.stopPropagation = () => {{}};
-    this.dispatchEvent(e);
-  }}
-  contains(target) {{ return target === this; }}
-  closest() {{ return null; }}
-  querySelectorAll() {{ return []; }}
-  querySelector() {{ return null; }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const compRect = {{ left: 0, right: 400, top: 0, bottom: 225, width: 400, height: 225 }};
+const MockEl = function (tag = "div", classes = []) {{
+  return new BaseMockEl(tag, {{ classes, rect: compRect }});
+}};
 
 const gestureLayer = new MockEl();
 const hudPill = new MockEl();
@@ -1088,7 +821,7 @@ const selectors = {{
 root.querySelector = (sel) => selectors[sel] || null;
 root.querySelectorAll = () => [];
 
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 const windowTarget = new EventTarget();
 globalThis.window = Object.assign(windowTarget, {{
   innerWidth: 390,
@@ -1235,79 +968,17 @@ if (!autoplayOverlay.classList.contains("hidden") || autoplayOverlay.classList.c
 
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
     def test_mobile_sheet_internal_clicks_do_not_close_sheet_in_node(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockClassList {{
-  constructor(init = []) {{ this._set = new Set(init); }}
-  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
-  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
-  toggle(c, force) {{
-    if (force === undefined) {{
-      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-    }} else if (force) {{
-      this._set.add(c);
-    }} else {{
-      this._set.delete(c);
-    }}
-  }}
-  contains(c) {{ return this._set.has(c); }}
-}}
-
-class MockEl extends EventTarget {{
-  constructor(tag = "DIV", classes = []) {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.classList = new MockClassList(classes);
-    this.style = {{ setProperty() {{}}, removeProperty() {{}} }};
-    this.dataset = {{}};
-    this.attrs = new Map();
-    this.children = [];
-    this.parentElement = null;
-    this.inert = false;
-    this.id = "";
-    this.value = "";
-  }}
-  appendChild(c) {{ c.parentElement = this; this.children.push(c); return c; }}
-  append(...nodes) {{ nodes.forEach((n) => this.appendChild(n)); }}
-  setAttribute(k, v) {{
-    this.attrs.set(k, String(v));
-    if (k === "id") this.id = String(v);
-  }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  contains(node) {{
-    let cur = node;
-    while (cur) {{
-      if (cur === this) return true;
-      cur = cur.parentElement;
-    }}
-    return false;
-  }}
-  querySelector(sel) {{
-    if (sel.startsWith("#")) {{
-      const targetId = sel.slice(1);
-      for (const c of this.children) {{
-        if (c.id === targetId) return c;
-        const found = c.querySelector(sel);
-        if (found) return found;
-      }}
-    }}
-    return null;
-  }}
-  querySelectorAll() {{ return []; }}
-  getBoundingClientRect() {{ return {{ left: 0, top: 0, width: 390, height: 220, right: 390, bottom: 220 }}; }}
-  focus() {{}}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const sheetRect = {{ left: 0, top: 0, width: 390, height: 220, right: 390, bottom: 220 }};
+const MockEl = function (tag = "DIV", classes = []) {{
+  return new BaseMockEl(tag, {{ classes, rect: sheetRect }});
+}};
 
 const doc = new EventTarget();
 doc.createElement = (tag) => new MockEl(tag);
@@ -1370,7 +1041,7 @@ doc.querySelector = () => null;
 doc.querySelectorAll = () => [];
 
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.window = Object.assign(new EventTarget(), {{
   innerWidth: 390,
   innerHeight: 844,
@@ -1437,8 +1108,7 @@ if (!mobileSheet.classList.contains("hidden")) {{
 
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
     def test_listen_mode_settings_gear_does_not_squeeze_and_uses_gradient_styles(self):
         css_src = (ROOT / "static/themes/modern/css/player.css").read_text(encoding="utf-8")
@@ -1461,70 +1131,21 @@ window.MikuPlayerUI.destroy();
         self.assertNotIn("filter:", video_block)
 
     def test_mobile_listen_mode_sheet_clears_inline_height_and_hydrates_theme_nav_in_node(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockClassList {{
-  constructor(initial = []) {{ this._set = new Set(initial); }}
-  add(...names) {{ names.forEach((n) => this._set.add(n)); }}
-  remove(...names) {{ names.forEach((n) => this._set.delete(n)); }}
-  toggle(name, force) {{
-    if (force === undefined) {{
-      if (this._set.has(name)) {{ this._set.delete(name); return false; }}
-      this._set.add(name); return true;
-    }}
-    if (force) this._set.add(name); else this._set.delete(name);
-    return Boolean(force);
-  }}
-  contains(name) {{ return this._set.has(name); }}
-}}
-
-class MockElement extends EventTarget {{
-  constructor(tag = "div", classes = []) {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.classList = new MockClassList(classes);
-    this.style = {{}};
-    this.dataset = {{}};
-    this.attributes = {{}};
-    this.children = [];
-    this.parentNode = null;
-    this.inert = false;
-    this.textContent = "";
-    this._innerHTML = "";
-    this._rect = {{ left: 0, right: 375, top: 82, bottom: 318, width: 375, height: 236 }};
-    this._focusOptions = null;
-  }}
-  get className() {{ return [...this.classList._set].join(" "); }}
-  set className(val) {{ this.classList = new MockClassList(String(val).split(/\\s+/).filter(Boolean)); }}
-  get innerHTML() {{ return this._innerHTML; }}
-  set innerHTML(val) {{ this._innerHTML = String(val); }}
-  setAttribute(k, v) {{ this.attributes[k] = String(v); }}
-  getAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null; }}
-  removeAttribute(k) {{ delete this.attributes[k]; }}
-  hasAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attributes, k); }}
-  getBoundingClientRect() {{ return this._rect; }}
-  appendChild(child) {{ child.parentNode = this; this.children.push(child); return child; }}
-  insertBefore(child, ref) {{
-    child.parentNode = this;
-    const idx = this.children.indexOf(ref);
-    if (idx === -1) this.children.push(child); else this.children.splice(idx, 0, child);
-    return child;
-  }}
-  focus(opts) {{ this._focusOptions = opts || null; }}
-  click() {{ this.dispatchEvent(new Event("click", {{ bubbles: true, cancelable: true }})); }}
-  querySelector() {{ return null; }}
-  querySelectorAll() {{ return []; }}
-  closest(sel) {{
-    if (sel.includes("data-audio-mode")) return this._isAudioHost ? this : null;
-    return null;
-  }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const listenRect = {{ left: 0, right: 375, top: 82, bottom: 318, width: 375, height: 236 }};
+const MockElement = function (tag = "div", classes = []) {{
+  return new BaseMockEl(tag, {{
+    classes,
+    rect: listenRect,
+    closest(sel) {{
+      if (sel.includes("data-audio-mode")) return this._isAudioHost ? this : null;
+      return BaseMockEl.prototype.closest.call(this, sel);
+    }},
+  }});
+}};
 
 const root = new MockElement("div");
 root._isAudioHost = true;
@@ -1585,8 +1206,8 @@ win.player_nav = {{ prevUrl: "/video/BV1prev?listen=1", nextUrl: "/video/BV1next
 
 globalThis.window = win;
 globalThis.document = doc;
-globalThis.Element = MockElement;
-globalThis.HTMLElement = MockElement;
+globalThis.Element = BaseMockEl;
+globalThis.HTMLElement = BaseMockEl;
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }};
 
 const uiSrc = fs.readFileSync({str(ROOT / "static/themes/modern/js/player_ui.js")!r}, "utf8");
@@ -1615,5 +1236,4 @@ if (mobileSheetPanel.style.height !== "" || mobileSheetPanel.style.maxHeight !==
 
 win.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
