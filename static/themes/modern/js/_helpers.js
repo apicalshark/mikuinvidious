@@ -5,119 +5,8 @@
 // May be included and executed unlimited number of times without any consequences
 
 // Monstrous global variable for handy code
-// Includes: xhr, storage.{get,set,remove}
+// Includes: storage.{get,set,remove}
 window.helpers = window.helpers || {
-  /** @private */
-  _xhr: async function (method, url, options, callbacks) {
-    const fetchOptions = {
-      method: method,
-      headers: {},
-    };
-
-    if (method === "POST") {
-      fetchOptions.headers["Content-Type"] = "application/x-www-form-urlencoded";
-    }
-
-    if (options.payload) {
-      fetchOptions.body = options.payload;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), options.timeout || 10000);
-    fetchOptions.signal = controller.signal;
-
-    try {
-      const response = await fetch(url, fetchOptions);
-      clearTimeout(timeoutId);
-
-      if (response.ok) {
-        if (callbacks.on200) {
-          const data = await (options.responseType === "text" ? response.text() : response.json());
-          callbacks.on200(data);
-        }
-      } else {
-        if (callbacks.onNon200) {
-          callbacks.onNon200({ status: response.status, statusText: response.statusText });
-        }
-      }
-    } catch (error) {
-      clearTimeout(timeoutId);
-      if (error.name === "AbortError") {
-        if (callbacks.onTimeout) callbacks.onTimeout(error);
-      } else {
-        if (callbacks.onError) callbacks.onError(error);
-      }
-    }
-  },
-  /** @private */
-  _xhrRetry: function (method, url, options, callbacks) {
-    if (options.retries <= 0) {
-      console.warn("Failed to pull", options.entity_name);
-      if (callbacks.onTotalFail) callbacks.onTotalFail();
-      return;
-    }
-    helpers._xhr(method, url, options, callbacks);
-  },
-  /**
-   * @callback callbackXhrOn200
-   * @param {Object} response - xhr.response
-   */
-  /**
-   * @callback callbackXhrError
-   * @param {XMLHttpRequest} xhr
-   */
-  /**
-   * @param {'GET'|'POST'} method - 'GET' or 'POST'
-   * @param {String} url - URL to send request to
-   * @param {Object} options - other XHR options
-   * @param {XMLHttpRequestBodyInit} [options.payload=null] - payload for POST-requests
-   * @param {'arraybuffer'|'blob'|'document'|'json'|'text'} [options.responseType=json]
-   * @param {Number} [options.timeout=10000]
-   * @param {Number} [options.retries=1]
-   * @param {String} [options.entity_name='unknown'] - string to log
-   * @param {Number} [options.retry_timeout=1000]
-   * @param {Object} callbacks - functions to execute on events fired
-   * @param {callbackXhrOn200} [callbacks.on200]
-   * @param {callbackXhrError} [callbacks.onNon200]
-   * @param {callbackXhrError} [callbacks.onTimeout]
-   * @param {callbackXhrError} [callbacks.onError]
-   * @param {callbackXhrError} [callbacks.onTotalFail] - if failed after all retries
-   */
-  xhr: function (method, url, options, callbacks) {
-    if (!options.retries || options.retries <= 1) {
-      helpers._xhr(method, url, options, callbacks);
-      return;
-    }
-
-    if (!options.entity_name) options.entity_name = "unknown";
-    if (!options.retry_timeout) options.retry_timeout = 1000;
-    const retries_total = options.retries;
-    let currentTry = 1;
-
-    const retry = function () {
-      console.warn(
-        "Pulling " + options.entity_name + " failed... " + currentTry++ + "/" + retries_total
-      );
-      setTimeout(function () {
-        options.retries--;
-        helpers._xhrRetry(method, url, options, callbacks);
-      }, options.retry_timeout);
-    };
-
-    // Pack retry() call into error handlers
-    callbacks._onError = callbacks.onError;
-    callbacks.onError = function (error) {
-      if (callbacks._onError) callbacks._onError(error);
-      retry();
-    };
-    callbacks._onTimeout = callbacks.onTimeout;
-    callbacks.onTimeout = function (error) {
-      if (callbacks._onTimeout) callbacks._onTimeout(error);
-      retry();
-    };
-
-    helpers._xhrRetry(method, url, options, callbacks);
-  },
 
   /**
    * @typedef {Object} invidiousStorage
@@ -190,7 +79,7 @@ window.helpers = window.helpers || {
           "=" +
           cookie_data +
           "; expires=" +
-          date.toGMTString() +
+          date.toUTCString() +
           "; SameSite=Lax" +
           secureFlag;
       },
