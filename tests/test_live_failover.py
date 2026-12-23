@@ -395,6 +395,58 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
         api_mock.assert_not_called()
         self.assertEqual(stream.status_code, 200)
 
+    async def test_subscribe_cancellation_before_headers_removes_client(self):
+        from miku.media.live_manager import LiveStream, LiveStreamManager
+
+        manager = LiveStreamManager()
+        url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/cancel.flv"
+
+        async def fake_start(self_stream):
+            self_stream.is_running = True
+
+        with patch.object(LiveStream, "start", fake_start):
+            task = asyncio.create_task(manager.subscribe(url, {}, {}, "cancelled-client"))
+            await asyncio.sleep(0.01)
+            stream = manager.streams[url]
+            self.assertIn("cancelled-client", stream.clients)
+
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+            self.assertNotIn("cancelled-client", stream.clients)
+
+        if manager._cleanup_task is not None:
+            manager._cleanup_task.cancel()
+            await asyncio.gather(manager._cleanup_task, return_exceptions=True)
+
+    async def test_stalled_consumer_is_evicted_after_repeated_overflows(self):
+        from miku.media.live_manager import LiveStream
+
+        url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/stalled.flv"
+
+        class MultiChunkStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                for i in range(20):
+                    yield f"chunk-{i:03d}".encode()
+                    await asyncio.sleep(0)
+
+        stream = LiveStream(url, {}, {})
+        stream.MAX_CLIENT_OVERFLOWS = 2
+        stream.is_running = True
+        stalled_q: asyncio.Queue = asyncio.Queue(maxsize=2)
+        stream.clients["stalled"] = stalled_q
+        stream._client_prev_qsize["stalled"] = 0
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _req: httpx.Response(200, stream=MultiChunkStream()))
+        ) as client:
+            with patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=client)):
+                await asyncio.wait_for(stream._stream_loop(), timeout=2.0)
+
+        self.assertNotIn("stalled", stream.clients)
+        self.assertNotIn("stalled", stream._client_overflows)
+
 
 class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

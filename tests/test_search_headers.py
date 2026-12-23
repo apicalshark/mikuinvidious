@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import unittest
+from unittest.mock import AsyncMock, patch
 
 from miku.api.search import _headers_for
+from miku.app import app
 
 
 class SearchHeaders(unittest.TestCase):
@@ -23,3 +25,36 @@ class SearchHeaders(unittest.TestCase):
                 headers = _headers_for(url, params)
                 self.assertEqual(headers["origin"], "https://www.bilibili.com")
                 self.assertEqual(headers["referer"], "https://www.bilibili.com/")
+
+
+class SearchTabEncodingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_modern_search_tabs_urlencode_special_characters(self):
+        client = app.test_client()
+        mock_search_result = {
+            "result": [],
+            "page": 1,
+            "numResults": 0,
+            "numPages": 0,
+        }
+        cases = (
+            ("C#", "C%23"),
+            ("C++", "C%2B%2B"),
+            ("A&B", "A%26B"),
+        )
+        for query, encoded in cases:
+            for search_type in ("video", "live", "article", "user"):
+                with self.subTest(query=query, search_type=search_type):
+                    mock_result = (
+                        {"result": {"live_room": []}, "page": 1, "numResults": 0, "numPages": 0}
+                        if search_type == "live"
+                        else mock_search_result
+                    )
+                    with patch("miku.api.search.search_by_type", new=AsyncMock(return_value=mock_result)):
+                        resp = await client.get("/search", query_string={"q": query, "t": search_type})
+                    self.assertEqual(resp.status_code, 200)
+                    body = await resp.get_data(as_text=True)
+                    self.assertIn(f'href="/search?q={encoded}&t=video"', body)
+                    self.assertIn(f'href="/search?q={encoded}&t=live"', body)
+                    self.assertIn(f'href="/search?q={encoded}&t=article"', body)
+                    self.assertIn(f'href="/search?q={encoded}&t=user"', body)
+                    self.assertNotIn(f'href="/search?q={query}&', body)

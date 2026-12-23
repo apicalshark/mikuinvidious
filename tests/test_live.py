@@ -396,6 +396,40 @@ class TestLiveChatMultiplexer(unittest.IsolatedAsyncioTestCase):
 
             await manager.shutdown_all()
 
+    async def test_live_danmaku_ignores_malformed_and_non_dict_notice_packets(self):
+        from miku.api.live import LiveDanmaku
+
+        client = LiveDanmaku(12345)
+        received = []
+
+        @client.on("DANMU_MSG")
+        def on_danmu(event):
+            received.append(event)
+
+        malformed_payloads = (
+            b"{invalid json",
+            b"null",
+            b"42",
+            b'["cmd"]',
+            b'"plain-string"',
+            b'{"cmd": 123}',
+            b'{"cmd": ""}',
+        )
+        for raw in malformed_payloads:
+            packet = client._pack(raw, client.PROTOCOL_VERSION_RAW_JSON, client.DATAPACK_TYPE_NOTICE)
+            await client._handle_data(packet)
+
+        self.assertEqual(received, [])
+
+        valid_packet = client._pack(
+            b'{"cmd":"DANMU_MSG:4:0:2:2:2:0","info":[[],"hello",[1,"tester"]]}',
+            client.PROTOCOL_VERSION_RAW_JSON,
+            client.DATAPACK_TYPE_NOTICE,
+        )
+        await client._handle_data(valid_packet)
+        self.assertEqual(len(received), 1)
+        self.assertEqual(received[0]["data"]["cmd"], "DANMU_MSG")
+
     async def test_canonical_lookup_timeout_falls_back_to_requested_id(self):
         import asyncio
         from unittest.mock import patch

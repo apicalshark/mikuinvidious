@@ -99,6 +99,8 @@ def expand_live_url_candidates(
 
 
 class LiveStream:
+    MAX_CLIENT_OVERFLOWS = 3
+
     def __init__(self, url, headers, cookies, backup_urls=None):
         self.url = url
         self.active_url = url
@@ -114,6 +116,8 @@ class LiveStream:
         self._blocked_urls: set[str] = set()
         self._has_connected_once = False
         self.clients = {}  # client_id -> Queue
+        self._client_overflows: dict[str, int] = {}
+        self._client_prev_qsize: dict[str, int] = {}
         self.chunk_buffer = deque(maxlen=100)  # Increased buffer (approx 1.5MB)
         self.flv_header = b""
         self.metadata_tag = b""
@@ -399,17 +403,30 @@ class LiveStream:
 
                                         disconnected_client_ids = []
                                         for cid, q in list(self.clients.items()):
+                                            cur_size = q.qsize()
+                                            if cur_size < self._client_prev_qsize.get(cid, 0):
+                                                self._client_overflows.pop(cid, None)
                                             try:
                                                 q.put_nowait(chunk)
+                                                self._client_prev_qsize[cid] = q.qsize()
                                             except asyncio.QueueFull:
-                                                while not q.empty():
-                                                    q.get_nowait()
-                                                self._send_burst(q, send_flv_header=False)
+                                                overflows = self._client_overflows.get(cid, 0) + 1
+                                                if overflows >= self.MAX_CLIENT_OVERFLOWS:
+                                                    disconnected_client_ids.append(cid)
+                                                else:
+                                                    self._client_overflows[cid] = overflows
+                                                    while not q.empty():
+                                                        try:
+                                                            q.get_nowait()
+                                                        except asyncio.QueueEmpty:
+                                                            break
+                                                    self._send_burst(q, send_flv_header=False)
+                                                    self._client_prev_qsize[cid] = q.qsize()
                                             except Exception:
                                                 disconnected_client_ids.append(cid)
 
                                         for cid in disconnected_client_ids:
-                                            self.clients.pop(cid, None)
+                                            self.remove_client(cid, reason="Stalled consumer")
 
                                         self.last_active = time.time()
 
@@ -477,6 +494,8 @@ class LiveStream:
                 except Exception:
                     pass
             self.clients.clear()
+            self._client_overflows.clear()
+            self._client_prev_qsize.clear()
 
     def _send_burst(self, q, send_flv_header=True):
         """Sends the latest headers and buffer to a client."""
@@ -499,11 +518,15 @@ class LiveStream:
         q = asyncio.Queue(maxsize=256)  # Increased queue size
         self._send_burst(q, send_flv_header=True)
         self.clients[client_id] = q
+        self._client_overflows.pop(client_id, None)
+        self._client_prev_qsize[client_id] = q.qsize()
         print(f"[LiveManager] Client connected: {client_id}. Total clients: {len(self.clients)}")
         self.client_joined.set()  # Wake up the loop
         return q
 
     def remove_client(self, client_id, reason="Unknown"):
+        self._client_overflows.pop(client_id, None)
+        self._client_prev_qsize.pop(client_id, None)
         if client_id in self.clients:
             q = self.clients.pop(client_id)
             # If the queue is waiting for data, waking it up with None
@@ -570,6 +593,9 @@ class LiveStreamManager:
                 await stream.header_ready.wait()
         except TimeoutError:
             print(f"[LiveManager] Timeout waiting for headers (Returning partial stream): {url[:50]}")
+        except BaseException:
+            stream.remove_client(client_id, reason="Subscription cancelled")
+            raise
 
         if not stream.is_running and not stream.chunk_buffer:
             print("[LiveManager] Subscription failed: Stream not running and buffer empty.")

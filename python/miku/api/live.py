@@ -458,11 +458,14 @@ class LiveDanmaku:
     async def _handle_data(self, data: bytes) -> None:
         infos = self._unpack(data)
         for info in infos:
-            if info["datapack_type"] == self.DATAPACK_TYPE_NOTICE and "cmd" in info["data"]:
-                cmd = info["data"]["cmd"]
+            payload = info.get("data")
+            if info.get("datapack_type") == self.DATAPACK_TYPE_NOTICE and isinstance(payload, dict):
+                cmd = payload.get("cmd")
+                if not isinstance(cmd, str) or not cmd:
+                    continue
                 if "DANMU_MSG" in cmd:
                     event_name = "DANMU_MSG"
-                    info["data"]["cmd"] = "DANMU_MSG"
+                    payload["cmd"] = "DANMU_MSG"
                 else:
                     event_name = cmd
                 self.dispatch(
@@ -471,7 +474,7 @@ class LiveDanmaku:
                         "room_display_id": self.room_display_id,
                         "room_real_id": self._real_id,
                         "type": event_name,
-                        "data": info["data"],
+                        "data": payload,
                     },
                 )
                 self.dispatch("ALL", info)

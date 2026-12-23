@@ -348,6 +348,106 @@ if (withBtn !== 1) {{
 """
         assert_node_script(self, test_script)
 
+    def test_duplicate_import_triggers_sharing_input_only_import_once(self):
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const lsMap = new Map();
+const ssMap = new Map();
+const statusEl = new MockEl("div");
+const fileInput = new MockEl("input");
+fileInput.id = "subs-import-file";
+fileInput.value = "";
+const btn1 = new MockEl("button");
+btn1.setAttribute("data-sub-import-trigger", "subs-import-file");
+const btn2 = new MockEl("button");
+btn2.setAttribute("data-sub-import-trigger", "subs-import-file");
+
+const elements = {{
+  "subscriptions-page": new MockEl("div"),
+  "panel-subscriptions": new MockEl("section"),
+  "subs-creator-count": new MockEl("span"),
+  "subs-tab-count": new MockEl("span"),
+  "subs-creator-strip": new MockEl("div"),
+  "subs-degraded-banner": new MockEl("div"),
+  "subs-degraded-text": new MockEl("p"),
+  "subs-loading": new MockEl("div"),
+  "subs-empty-state": new MockEl("div"),
+  "subs-video-grid": new MockEl("div"),
+  "subs-refresh-btn": new MockEl("button"),
+  "subs-import-file": fileInput,
+}};
+
+let fetchCount = 0;
+const doc = new EventTarget();
+doc.readyState = "complete";
+doc.getElementById = (id) => elements[id] || null;
+doc.querySelector = (sel) => (sel === "[data-sub-io-status]" ? statusEl : null);
+doc.querySelectorAll = (sel) => (sel === "[data-sub-import-trigger]" ? [btn1, btn2] : []);
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ _isFragment: true, children: [], appendChild(c) {{ this.children.push(c); return c; }} }});
+
+globalThis.document = doc;
+globalThis.window = {{
+  location: {{ origin: "http://localhost:8000" }},
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+  sessionStorage: {{
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k),
+  }},
+  addEventListener() {{}},
+}};
+globalThis.fetch = async () => {{
+  fetchCount += 1;
+  return {{
+    ok: true,
+    headers: {{ get: () => null }},
+    json: async () => ({{ title: "DECO*27", items: [] }}),
+  }};
+}};
+globalThis.FileReader = class {{
+  readAsText(file) {{
+    this.result = file._content;
+    if (typeof this.onload === "function") this.onload();
+  }}
+}};
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+
+(async () => {{
+  await new Promise((r) => setTimeout(r, 20));
+  fetchCount = 0;
+  const payload = JSON.stringify({{
+    version: 1,
+    subscriptions: [{{ mid: "177291194", name: "DECO*27" }}],
+  }});
+  fileInput.files = [{{ name: "subs.json", size: payload.length, _content: payload }}];
+  fileInput.dispatchEvent(new Event("change"));
+  await new Promise((r) => setTimeout(r, 40));
+
+  if (!statusEl.textContent.includes("1 new creator")) {{
+    throw new Error("Expected status to report 1 new creator, got: " + statusEl.textContent);
+  }}
+  if (fetchCount !== 1) {{
+    throw new Error("Expected exactly 1 upstream feed fetch after import, got: " + fetchCount);
+  }}
+}})().catch((e) => {{
+  console.error(e);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)
+
     def test_subscriptions_js_strips_image_fields_and_renders_zero_images(self):
         test_script = f"""
 const fs = require("fs");

@@ -135,10 +135,13 @@ function initPreferences() {
   setTheme(storedTheme);
 
   function readCookiePrefEnabled(storageKey, defaultEnabled) {
-    const raw =
-      (typeof helpers !== "undefined" && helpers.storage.get(storageKey)) || getCookie(storageKey);
-    if (raw === "0") return false;
-    if (raw === "1") return true;
+    const stored =
+      typeof helpers !== "undefined" && helpers.storage
+        ? helpers.storage.get(storageKey)
+        : undefined;
+    const raw = stored !== undefined && stored !== null ? stored : getCookie(storageKey);
+    if (raw === "0" || raw === 0 || raw === false) return false;
+    if (raw === "1" || raw === 1 || raw === true) return true;
     return defaultEnabled;
   }
 

@@ -136,8 +136,20 @@ if (fullRes.added || fullRes.reason !== "full") {{
 if (Q.buildWatchUrl("BV1xx411c7mD", {{ isAudio: true, ato: true }}) !== "/video/BV1xx411c7mD?listen=1&ato=1") {{
   throw new Error("Expected audio+ato URL preservation");
 }}
-if (Q.buildWatchUrl("ep12345", {{ isAudio: true, ato: true }}) !== "/bangumi/play/ep12345") {{
-  throw new Error("Expected bangumi ep URL");
+if (Q.buildWatchUrl("ep12345", {{ isAudio: true, ato: true }}) !== "/bangumi/play/ep12345?listen=1&ato=1") {{
+  throw new Error("Expected bangumi ep URL to preserve listen and ato params");
+}}
+if (Q.buildWatchUrl("ep12345", {{ isAudio: false, ato: true }}) !== "/bangumi/play/ep12345?ato=1") {{
+  throw new Error("Expected bangumi ep URL to preserve ato param");
+}}
+if (Q.buildWatchUrl("ep12345", {{}}) !== "/bangumi/play/ep12345") {{
+  throw new Error("Expected bangumi ep URL without params when opts empty");
+}}
+if (Q.buildWatchUrl("ss12345", {{ isAudio: true, ato: true }}) !== "/bangumi/play/ss12345") {{
+  throw new Error("Expected bangumi ss URL to route to /bangumi/play/ss12345");
+}}
+if (Q.buildWatchUrl("SS67890", {{ ato: true }}) !== "/bangumi/play/ss67890") {{
+  throw new Error("Expected uppercase bangumi ss URL to normalize to /bangumi/play/ss67890");
 }}
 """
         self._run_node(script)

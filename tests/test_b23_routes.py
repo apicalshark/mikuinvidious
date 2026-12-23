@@ -53,6 +53,44 @@ class TestSearchAutoJump(unittest.IsolatedAsyncioTestCase):
             resp = await self.client.get("/search?q=normal_keyword")
             self.assertEqual(resp.status_code, 200)
 
+    async def test_search_id_substrings_are_not_hijacked(self):
+        mock_search_result = {
+            "result": [],
+            "numResults": 0,
+            "numPages": 0,
+        }
+        for query in ("AV1 codec", "OpenCV2", "BV1xx411c7mD tutorial", "opus12345 review"):
+            with self.subTest(query=query):
+                with patch(
+                    "miku.api.search.search_by_type", new=AsyncMock(return_value=mock_search_result)
+                ) as mock_search:
+                    resp = await self.client.get("/search", query_string={"q": query})
+                    self.assertEqual(resp.status_code, 200)
+                    mock_search.assert_awaited_once()
+
+    async def test_search_exact_id_shortcuts_normalize_prefix_casing(self):
+        cases = (
+            ("bv1xx411c7mD", "/video/BV1xx411c7mD/"),
+            ("  BV1xx411c7mD  ", "/video/BV1xx411c7mD/"),
+            ("AV170001", "/video/av170001/"),
+            ("  av170001 ", "/video/av170001/"),
+            ("CV12345", "/read/cv12345"),
+            ("OPUS987654", "/opus/987654"),
+        )
+        for query, expected_location in cases:
+            with self.subTest(query=query):
+                resp = await self.client.get("/search", query_string={"q": query})
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp.headers.get("Location"), expected_location)
+
+    async def test_search_bilibili_multipart_url_redirects_to_zero_based_index(self):
+        resp = await self.client.get(
+            "/search",
+            query_string={"q": "https://www.bilibili.com/video/BV1xx411c7mD?p=2"},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.headers.get("Location"), "/video/BV1xx411c7mD:1")
+
     async def test_search_b23_failure_renders_error_instead_of_searching(self):
         with (
             patch(
@@ -288,9 +326,9 @@ class TestB23Redirect(unittest.IsolatedAsyncioTestCase):
 
     async def test_search_redirects_all_supported_bilibili_urls(self):
         cases = [
-            ("https://www.bilibili.com/video/BV1xx411c7xx?p=2&vd_source=track", "/video/BV1xx411c7xx:2"),
+            ("https://www.bilibili.com/video/BV1xx411c7xx?p=2&vd_source=track", "/video/BV1xx411c7xx:1"),
             ("https://www.bilibili.com/video/BV1xx411c7xx?p=1&spm_id_from=333", "/video/BV1xx411c7xx"),
-            ("https://www.bilibili.com/video/av170001?p=3", "/video/av170001:3"),
+            ("https://www.bilibili.com/video/av170001?p=3", "/video/av170001:2"),
             ("https://www.bilibili.com/bangumi/play/ep123456?from_spmid=666", "/bangumi/play/ep123456"),
             ("https://www.bilibili.com/bangumi/play/ss789012", "/bangumi/play/ss789012"),
             ("https://www.bilibili.com/read/cv7376731/?from=search", "/read/cv7376731"),
