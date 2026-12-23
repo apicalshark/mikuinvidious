@@ -38,6 +38,8 @@ from miku.state import (
     close_global_client,
     render_template_with_theme,
 )
+from miku.ui.i18n import get_translator
+from miku.ui.renderer import detect_locale
 from miku.views.bangumi import bangumi_bp
 from miku.views.home import render_b23_error_response
 
@@ -525,11 +527,12 @@ async def resp_exception_view(e):
         )
 
     raw_msg = str(getattr(e, "msg", "") or "")
+    gettext = get_translator(detect_locale()).gettext
     return await _render_upstream_error(
         http_status,
         raw_msg,
-        safe_status=f"Upstream error ({http_status})",
-        safe_desc="Backend server sent an invalid response.",
+        safe_status=gettext("Upstream error (%(status)s)") % {"status": http_status},
+        safe_desc="Backend server sent an invalid response",
         unsafe_desc=f"Backend error: {raw_msg}",
         suggest=suggest,
     )
@@ -539,10 +542,11 @@ async def resp_exception_view(e):
 async def network_exception_view(e):
     http_status = _map_network_code_to_http_status(getattr(e, "code", None))
     raw_msg = str(getattr(e, "msg", "") or "")
+    gettext = get_translator(detect_locale()).gettext
     return await _render_upstream_error(
         http_status,
         raw_msg,
-        safe_status=f"Upstream network error ({http_status})",
+        safe_status=gettext("Upstream network error (%(status)s)") % {"status": http_status},
         safe_desc="Upstream server rejected or failed the request.",
         unsafe_desc=f"Upstream network error: {raw_msg}" if raw_msg else "Upstream network request failed.",
     )
