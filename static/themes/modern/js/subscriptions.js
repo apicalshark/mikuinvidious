@@ -273,7 +273,6 @@
       subscribedMids instanceof Set
         ? isValidMid(mid) && subscribedMids.has(mid)
         : isSubscribed(mid);
-    const compact = btn.getAttribute("data-compact") === "1";
     btn.setAttribute("aria-pressed", subscribed ? "true" : "false");
     btn.dataset.subscribed = subscribed ? "1" : "0";
 
@@ -281,19 +280,13 @@
     const labelEl = btn.querySelector("[data-sub-label]");
 
     if (subscribed) {
-      btn.classList.remove("bg-primary", "text-on-primary", "md3-button-filled");
-      btn.classList.add("bg-secondary-container", "text-on-secondary-container");
-      if (compact) btn.classList.add("md3-button-tonal");
+      btn.classList.remove("md3-button-filled");
+      btn.classList.add("md3-button-tonal");
       if (iconEl) iconEl.className = "icon ion-ios-checkmark-circle";
       if (labelEl) labelEl.textContent = I18n.t("Subscribed");
     } else {
-      btn.classList.remove(
-        "bg-secondary-container",
-        "text-on-secondary-container",
-        "md3-button-tonal"
-      );
-      btn.classList.add("bg-primary", "text-on-primary");
-      if (compact) btn.classList.add("md3-button-filled");
+      btn.classList.remove("md3-button-tonal");
+      btn.classList.add("md3-button-filled");
       if (iconEl) iconEl.className = "icon ion-ios-notifications";
       if (labelEl) labelEl.textContent = I18n.t("Subscribe");
     }

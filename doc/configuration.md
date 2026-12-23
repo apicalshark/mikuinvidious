@@ -145,6 +145,7 @@ Redis database connection settings (used for media caching, rate limiting, and t
 | `port` | `REDIS_PORT` | `6379` | Redis server port. |
 | `username` | `REDIS_USERNAME` | (None) | Redis username (if ACL enabled). |
 | `password` | `REDIS_PASSWORD` | (None) | Redis password. |
+| `cache_cooldown_seconds` | `REDIS_CACHE_COOLDOWN_SECONDS` | `30.0` | Cooldown window in seconds after a Redis connectivity/timeout error before probing again in `cache.py` (`0` disables the circuit breaker). |
 
 ---
 
