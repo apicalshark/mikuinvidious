@@ -301,6 +301,28 @@
                        class="md3-icon-button">
                         <i class="icon ion-ios-cog" aria-hidden="true"></i>
                     </a>
+                    <button type="button"
+                            id="desktop-queue-btn"
+                            title="{{ _('Watch Queue') }}"
+                            aria-label="{{ _('Watch Queue') }}"
+                            popovertarget="global-queue-popover"
+                            aria-haspopup="true"
+                            aria-expanded="false"
+                            aria-controls="global-queue-popover"
+                            class="md3-icon-button">
+                        <svg xmlns="http://www.w3.org/2000/svg"
+                             width="22"
+                             height="22"
+                             viewBox="0 0 24 24"
+                             fill="currentColor"
+                             aria-hidden="true">
+                            <path d="M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm13-1v8l6-4-6-4z" />
+                        </svg>
+                        <span id="desktop-queue-badge"
+                              data-queue-badge
+                              aria-hidden="true"
+                              class="hidden absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-on-primary text-[11px] font-bold leading-none flex items-center justify-center pointer-events-none">0</span>
+                    </button>
                 </nav>
 
                 <!-- Native HTML Popover Mobile Overflow Menu -->
@@ -341,6 +363,30 @@
                             </svg>
                             <span>{{ _("History & Subscriptions") }}</span>
                         </a>
+                        <button type="button"
+                                id="mobile-queue-btn"
+                                popovertarget="global-queue-popover"
+                                aria-haspopup="true"
+                                aria-expanded="false"
+                                aria-controls="global-queue-popover"
+                                class="w-full text-left px-3.5 py-2.5 text-sm text-on-surface/90 hover:bg-surface-container-highest hover:text-on-surface transition-colors rounded-xl flex items-center justify-between gap-3">
+                            <span class="flex items-center gap-3 min-w-0">
+                                <svg xmlns="http://www.w3.org/2000/svg"
+                                     width="20"
+                                     height="20"
+                                     viewBox="0 0 24 24"
+                                     fill="currentColor"
+                                     class="w-5 shrink-0"
+                                     aria-hidden="true">
+                                    <path d="M3 10h11v2H3v-2zm0-4h11v2H3V6zm0 8h7v2H3v-2zm13-1v8l6-4-6-4z" />
+                                </svg>
+                                <span>{{ _("Watch Queue") }}</span>
+                            </span>
+                            <span id="mobile-queue-badge"
+                                  data-queue-badge
+                                  aria-hidden="true"
+                                  class="hidden min-w-[20px] h-5 px-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold leading-none inline-flex items-center justify-center shrink-0">0</span>
+                        </button>
                         <button type="button"
                                 id="toggle_theme_mobile"
                                 aria-pressed="false"
@@ -388,6 +434,44 @@
                                                                 aria-hidden="true"></i>
                             </button>
                         {% endfor %}
+                    </div>
+                </div>
+
+                <!-- Native HTML Popover Watch Queue -->
+                <div id="global-queue-popover"
+                     popover="auto"
+                     role="dialog"
+                     aria-label="{{ _('Watch Queue') }}"
+                     class="m3-popover bg-surface-container text-on-surface rounded-2xl shadow-2xl border border-outline-variant/40 p-4 w-[min(24rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)]">
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <h2 class="text-base font-bold text-on-surface flex items-center gap-1.5 min-w-0">
+                            <span class="truncate">{{ _("Watch Queue") }}</span>
+                            <span class="text-sm font-semibold text-on-surface-variant shrink-0">(<span id="global-queue-count">0</span>)</span>
+                        </h2>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button type="button"
+                                    id="global-queue-clear"
+                                    class="hidden px-2.5 py-1 rounded-full text-xs font-semibold text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors">
+                                {{ _("Clear") }}
+                            </button>
+                            <button type="button"
+                                    id="global-queue-play"
+                                    class="hidden px-3.5 py-1.5 rounded-full bg-primary text-on-primary text-xs font-semibold hover:opacity-90 transition-opacity inline-flex items-center gap-1.5">
+                                <svg xmlns="http://www.w3.org/2000/svg"
+                                     width="14"
+                                     height="14"
+                                     viewBox="0 0 24 24"
+                                     fill="currentColor"
+                                     aria-hidden="true">
+                                    <path d="M8 5v14l11-7z" />
+                                </svg>
+                                <span>{{ _("Play queue") }}</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="global-queue-list"
+                         class="flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-0.5 custom-scrollbar">
+                        <p class="text-xs text-on-surface-variant/80 py-6 text-center">{{ _("Queue is empty") }}</p>
                     </div>
                 </div>
             </div>
@@ -477,6 +561,8 @@
              aria-atomic="true"></div>
         <script defer
                 src="/static/themes/modern/dist/js/themes.min.js?v={{ asset_version }}"></script>
+        <script defer
+                src="/static/themes/modern/dist/js/watch_queue.min.js?v={{ asset_version }}"></script>
         {% block lowerbody %}{% endblock %}
     </body>
 </html>

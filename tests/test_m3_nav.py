@@ -60,6 +60,9 @@ class TestM3Nav(unittest.TestCase):
         self.assertIn('href="/bangumi"', menu_body)
         self.assertIn('href="/history"', menu_body)
         self.assertIn('aria-current="page"', menu_body)
+        self.assertIn('id="mobile-queue-btn"', menu_body)
+        self.assertIn('popovertarget="global-queue-popover"', menu_body)
+        self.assertIn('id="mobile-queue-badge"', menu_body)
         self.assertIn('id="toggle_theme_mobile"', menu_body)
         self.assertIn('id="mobile_lang_btn"', menu_body)
         self.assertIn('popovertarget="lang_menu"', menu_body)
@@ -91,12 +94,20 @@ class TestM3Nav(unittest.TestCase):
         self.assertIn('id="toggle_theme"', desktop_nav)
         self.assertIn('id="lang_btn"', desktop_nav)
         self.assertIn('href="/preferences"', desktop_nav)
+        self.assertIn('id="desktop-queue-btn"', desktop_nav)
+        self.assertIn('popovertarget="global-queue-popover"', desktop_nav)
+        self.assertIn('id="desktop-queue-badge"', desktop_nav)
 
     def test_language_menu_uses_popover_api(self):
         html = BASE_HTML.read_text(encoding="utf-8")
         self.assertIn('popover="auto"', html)
         self.assertIn('id="lang_menu"', html)
         self.assertIn('popovertarget="lang_menu"', html)
+        self.assertIn('id="global-queue-popover"', html)
+        self.assertIn('popovertarget="global-queue-popover"', html)
+        self.assertIn('id="global-queue-play"', html)
+        self.assertIn('id="global-queue-clear"', html)
+        self.assertIn('id="global-queue-list"', html)
 
     def test_themes_js_handles_mobile_nav_menu_resize_and_clamping(self):
         js = THEMES_JS.read_text(encoding="utf-8")
@@ -132,6 +143,15 @@ class TestM3Nav(unittest.TestCase):
         desktop_block = media_match.group(1)
         self.assertRegex(desktop_block, r"#lang_btn\s*\{[^}]*anchor-name:\s*--lang-btn;")
         self.assertRegex(desktop_block, r"#lang_menu\s*\{[^}]*position-anchor:\s*--lang-btn;")
+        self.assertRegex(
+            block,
+            r"#global-queue-popover\s*\{[^}]*position-anchor:\s*--mobile-nav-more-btn;",
+        )
+        self.assertRegex(desktop_block, r"#desktop-queue-btn\s*\{[^}]*anchor-name:\s*--desktop-queue-btn;")
+        self.assertRegex(
+            desktop_block,
+            r"#global-queue-popover\s*\{[^}]*position-anchor:\s*--desktop-queue-btn;",
+        )
 
     def test_live_nav_links_mark_aria_current_when_active(self):
         env = Environment(loader=FileSystemLoader(str(ROOT / "templates")))

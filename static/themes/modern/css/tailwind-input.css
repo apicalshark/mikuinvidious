@@ -393,6 +393,14 @@
       margin: 8px 0 0 0;
     }
 
+    #global-queue-popover {
+      position-anchor: --mobile-nav-more-btn;
+      inset: auto;
+      top: anchor(bottom);
+      right: anchor(right);
+      margin: 8px 0 0 0;
+    }
+
     @media (min-width: 768px) {
       #lang_btn {
         anchor-name: --lang-btn;
@@ -400,6 +408,14 @@
 
       #lang_menu {
         position-anchor: --lang-btn;
+      }
+
+      #desktop-queue-btn {
+        anchor-name: --desktop-queue-btn;
+      }
+
+      #global-queue-popover {
+        position-anchor: --desktop-queue-btn;
       }
     }
   }

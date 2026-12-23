@@ -3710,11 +3710,13 @@ function toggleDanmaku(forceEnabled) {
 function getAdjacentTrackUrls() {
   const vid = String(window.current_vid || "");
   const isAudio = Boolean(window.is_audio);
-  const continueCb = document.getElementById("continue");
-  const colContinueCb = document.getElementById("collection-continue");
+  const queueAutoplayBtn = document.getElementById("watch-queue-autoplay");
   const colPanel = document.querySelector('[data-playlist-panel="collection"]');
+  const atoEnabled = queueAutoplayBtn
+    ? queueAutoplayBtn.getAttribute("aria-checked") === "true"
+    : Boolean(window.ato);
 
-  const buildQuery = (atoEnabled, includeListen) => {
+  const buildQuery = (includeListen) => {
     const params = [];
     if (includeListen && isAudio) params.push("listen=1");
     if (atoEnabled) params.push("ato=1");
@@ -3724,12 +3726,11 @@ function getAdjacentTrackUrls() {
   const totalPages = Number(window.total_pages) || 0;
   const idx = Number(window.idx) || 0;
   if (totalPages > 1 && vid) {
-    const atoEnabled = Boolean(continueCb?.checked || window.ato);
     const buildPartUrl = (targetIdx) => {
       if (vid.startsWith("am")) {
-        return `/audio_list/${vid}:${targetIdx}${buildQuery(atoEnabled, false)}`;
+        return `/audio_list/${vid}:${targetIdx}${buildQuery(false)}`;
       }
-      return `/video/${vid}:${targetIdx}${buildQuery(atoEnabled, true)}`;
+      return `/video/${vid}:${targetIdx}${buildQuery(true)}`;
     };
     return {
       prevUrl: idx > 0 ? buildPartUrl(idx - 1) : null,
@@ -3749,10 +3750,9 @@ function getAdjacentTrackUrls() {
   }
 
   const prevBvid = colPanel?.dataset?.prevBvid || "";
-  const nextBvid = colContinueCb?.dataset?.nextBvid || colPanel?.dataset?.nextBvid || "";
+  const nextBvid = colPanel?.dataset?.nextBvid || "";
   if (prevBvid || nextBvid) {
-    const atoEnabled = Boolean(colContinueCb?.checked || window.ato);
-    const qs = buildQuery(atoEnabled, true);
+    const qs = buildQuery(true);
     return {
       prevUrl: prevBvid ? `/video/${prevBvid}${qs}` : null,
       nextUrl: nextBvid ? `/video/${nextBvid}${qs}` : null,
@@ -3921,8 +3921,6 @@ function setupMediaSession(video) {
 }
 
 function setupAutoNext(video) {
-  const continueCb = document.getElementById("continue");
-  const colContinueCb = document.getElementById("collection-continue");
   const queueAutoplayBtn = document.getElementById("watch-queue-autoplay");
   const syncQueueSwitch = (checked) => {
     if (!queueAutoplayBtn) return;
@@ -3987,32 +3985,13 @@ function setupAutoNext(video) {
     if (typeof playerStorageSet === "function") {
       playerStorageSet(AUTOPLAY_STORAGE_KEY, autoplayEnabled ? "1" : "0");
     }
-    if (continueCb && continueCb.checked !== autoplayEnabled) continueCb.checked = autoplayEnabled;
-    if (colContinueCb && colContinueCb.checked !== autoplayEnabled) {
-      colContinueCb.checked = autoplayEnabled;
-    }
     syncQueueSwitch(autoplayEnabled);
     syncAutoplayLinks(autoplayEnabled);
   };
-  if (continueCb && !continueCb.dataset.atoInit) {
-    continueCb.checked = initialAutoplay;
-    continueCb.dataset.atoInit = "1";
-    continueCb.addEventListener("change", () => onAutoplayChange(continueCb.checked));
-  }
-  if (colContinueCb && !colContinueCb.dataset.atoInit) {
-    colContinueCb.checked = initialAutoplay;
-    colContinueCb.dataset.atoInit = "1";
-    colContinueCb.addEventListener("change", () => onAutoplayChange(colContinueCb.checked));
-  }
   if (queueAutoplayBtn && !queueAutoplayBtn.dataset.atoInit) {
-    syncQueueSwitch(initialAutoplay);
     queueAutoplayBtn.dataset.atoInit = "1";
     queueAutoplayBtn.addEventListener("click", () => onAutoplayChange(!autoplayEnabled));
   }
-  autoplayEnabled =
-    continueCb || colContinueCb
-      ? Boolean(continueCb?.checked || colContinueCb?.checked)
-      : initialAutoplay;
   syncQueueSwitch(autoplayEnabled);
   syncAutoplayLinks(autoplayEnabled);
 
@@ -4090,8 +4069,8 @@ function setupAutoNext(video) {
       typeof document.querySelector === "function"
         ? document.querySelector('[data-playlist-panel="collection"]')
         : null;
-    const nextColUrlBase = colContinueCb?.dataset?.nextUrl || colPanel?.dataset?.nextUrl || "";
-    const nextColEpId = colContinueCb?.dataset?.nextEpId || colPanel?.dataset?.nextEpId || "";
+    const nextColUrlBase = colPanel?.dataset?.nextUrl || "";
+    const nextColEpId = colPanel?.dataset?.nextEpId || "";
     if (nextColUrlBase) {
       const targetId = nextColEpId ? `ep${nextColEpId}` : nextColUrlBase;
       let title = targetId;
@@ -4125,7 +4104,7 @@ function setupAutoNext(video) {
       };
     }
 
-    const nextColBvid = colContinueCb?.dataset?.nextBvid || colPanel?.dataset?.nextBvid || "";
+    const nextColBvid = colPanel?.dataset?.nextBvid || "";
     if (nextColBvid) {
       let title = nextColBvid;
       let pic = "";

@@ -526,6 +526,17 @@ class MockLink {{
   setAttribute(k, v) {{ if (k === "href") this.href = v; }}
 }}
 
+class MockSwitch extends EventTarget {{
+  constructor() {{
+    super();
+    this.dataset = {{}};
+    this.attrs = new Map([["aria-checked", "false"]]);
+  }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  get checked() {{ return this.getAttribute("aria-checked") === "true"; }}
+}}
+
 const store = new Map();
 const localStorageMock = {{
   getItem: (k) => store.get(k) ?? null,
@@ -533,14 +544,12 @@ const localStorageMock = {{
 }};
 
 function runAutoNext(search, windowAto = false) {{
-  const continueCb = new MockCheckbox();
-  const colContinueCb = new MockCheckbox();
+  const autoplaySwitch = new MockSwitch();
   const avswitch = new MockLink("/video/BV1test?listen=1");
   const video = new EventTarget();
   const doc = new EventTarget();
   doc.getElementById = (id) => {{
-    if (id === "continue") return continueCb;
-    if (id === "collection-continue") return colContinueCb;
+    if (id === "watch-queue-autoplay") return autoplaySwitch;
     if (id === "avswitch") return avswitch;
     return null;
   }};
@@ -558,40 +567,38 @@ function runAutoNext(search, windowAto = false) {{
   }};
   vm.runInNewContext(fs.readFileSync({str(PLAYER_JS)!r}, "utf8"), ctx);
   ctx.setupAutoNext(video);
-  return {{ continueCb, colContinueCb, avswitch }};
+  return {{ autoplaySwitch, avswitch }};
 }}
 
 const r1 = runAutoNext("");
-if (r1.continueCb.checked || r1.colContinueCb.checked) {{
+if (r1.autoplaySwitch.checked) {{
   throw new Error("Expected default autoplay unchecked");
 }}
-r1.continueCb.checked = true;
-r1.continueCb.dispatchEvent(new Event("change"));
-if (store.get("miku_player_autoplay") !== "1" || !r1.colContinueCb.checked || !r1.avswitch.href.includes("ato=1")) {{
-  throw new Error("Expected #continue change to persist '1', sync collection checkbox, and update avswitch");
+r1.autoplaySwitch.dispatchEvent(new Event("click"));
+if (store.get("miku_player_autoplay") !== "1" || !r1.autoplaySwitch.checked || !r1.avswitch.href.includes("ato=1")) {{
+  throw new Error("Expected #watch-queue-autoplay click to persist '1', toggle switch, and update avswitch");
 }}
 
 const r2 = runAutoNext("");
-if (!r2.continueCb.checked || !r2.colContinueCb.checked || !r2.avswitch.href.includes("ato=1")) {{
+if (!r2.autoplaySwitch.checked || !r2.avswitch.href.includes("ato=1")) {{
   throw new Error("Expected saved autoplay '1' restored when ato param is absent");
 }}
 
 const r3 = runAutoNext("?ato=0", false);
-if (r3.continueCb.checked || r3.colContinueCb.checked || r3.avswitch.href.includes("ato=1")) {{
+if (r3.autoplaySwitch.checked || r3.avswitch.href.includes("ato=1")) {{
   throw new Error("Expected ?ato=0 to override saved autoplay '1'");
 }}
 if (store.get("miku_player_autoplay") !== "1") {{
   throw new Error("Expected ?ato=0 override not to overwrite localStorage without user toggle");
 }}
 
-r2.colContinueCb.checked = false;
-r2.colContinueCb.dispatchEvent(new Event("change"));
-if (store.get("miku_player_autoplay") !== "0" || r2.continueCb.checked || r2.avswitch.href.includes("ato=1")) {{
-  throw new Error("Expected #collection-continue change to persist '0', sync #continue, and remove ato=1");
+r2.autoplaySwitch.dispatchEvent(new Event("click"));
+if (store.get("miku_player_autoplay") !== "0" || r2.autoplaySwitch.checked || r2.avswitch.href.includes("ato=1")) {{
+  throw new Error("Expected #watch-queue-autoplay click to persist '0', toggle switch off, and remove ato=1");
 }}
 
 const r4 = runAutoNext("?ato=1", true);
-if (!r4.continueCb.checked || !r4.colContinueCb.checked || !r4.avswitch.href.includes("ato=1")) {{
+if (!r4.autoplaySwitch.checked || !r4.avswitch.href.includes("ato=1")) {{
   throw new Error("Expected ?ato=1 to override saved autoplay '0'");
 }}
 """

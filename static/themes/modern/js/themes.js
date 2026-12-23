@@ -954,7 +954,7 @@ document.querySelectorAll("[popover]").forEach((popover) => {
         }
       }
     }
-    if (!trigger && id === "lang_menu") {
+    if (!trigger && (id === "lang_menu" || id === "global-queue-popover")) {
       const mobileMoreBtn = document.getElementById("mobile_nav_more_btn");
       if (mobileMoreBtn && (mobileMoreBtn.offsetWidth > 0 || mobileMoreBtn.offsetHeight > 0)) {
         trigger = mobileMoreBtn;
