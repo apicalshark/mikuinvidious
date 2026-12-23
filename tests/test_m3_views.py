@@ -47,6 +47,7 @@ class TestM3Views(unittest.TestCase):
             "themes/modern/space.html",
             "themes/modern/bangumi_index.html",
             "themes/modern/bangumi_view.html",
+            "themes/modern/live_index.html",
             "themes/modern/search.html",
             "themes/modern/search_article.html",
             "themes/modern/search_user.html",
@@ -61,6 +62,7 @@ class TestM3Views(unittest.TestCase):
             "space.html",
             "bangumi_index.html",
             "bangumi_view.html",
+            "live_index.html",
             "search.html",
             "search_article.html",
             "search_user.html",
@@ -291,3 +293,44 @@ class TestM3Views(unittest.TestCase):
         cover_imgs = soup.select("div.bangumi-grid img")
         self.assertEqual(len(cover_imgs), 8)
         self._assert_grid_image_priorities(cover_imgs, eager_count=6)
+
+    def test_live_index_renders_title_heading_cards_pagination_and_empty_state(self):
+        rooms = [
+            {
+                "room_id": 1000 + i,
+                "bvid": 1000 + i,
+                "title": f"Live Room {i}",
+                "pic": f"https://img.example/live{i}.jpg",
+                "duration": "LIVE",
+                "author": f"Streamer {i}",
+                "author_id": 500 + i,
+                "views": 200 + i,
+                "published": 0,
+            }
+            for i in range(6)
+        ]
+        html = self.env.get_template("themes/modern/live_index.html").render(
+            videos=rooms,
+            page=2,
+            has_next=True,
+            request=SimpleNamespace(args={}, path="/live"),
+        )
+        soup = BeautifulSoup(html, "html.parser")
+        self.assertEqual(soup.title.string.strip(), "Live - MikuInvidious")
+        self.assertEqual(soup.find("h1").get_text(strip=True), "Live")
+        self.assertIsNone(soup.find(id="home_tip_bar"))
+        imgs = soup.select("div.grid img")
+        self.assertEqual(len(imgs), 6)
+        self._assert_grid_image_priorities(imgs, eager_count=4)
+        self.assertIsNotNone(soup.find("a", href="/live?i=1"))
+        self.assertIsNotNone(soup.find("a", href="/live?i=3"))
+
+        empty_html = self.env.get_template("themes/modern/live_index.html").render(
+            videos=[],
+            page=1,
+            has_next=False,
+            request=SimpleNamespace(args={}, path="/live"),
+        )
+        empty_soup = BeautifulSoup(empty_html, "html.parser")
+        self.assertIn("No live streams right now", empty_soup.get_text())
+        self.assertIsNone(empty_soup.find("a", href="/live?i=2"))

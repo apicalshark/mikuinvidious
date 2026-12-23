@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:12+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_TW\n"
@@ -313,66 +313,66 @@ msgstr "正在從 Nyaa 搜尋資源..."
 msgid "Failed to load Nyaa resources"
 msgstr "無法載入 Nyaa 資源"
 
-#: templates/themes/modern/base.html:233 templates/themes/modern/base.html:234
-#: templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:248 templates/themes/modern/base.html:249
+#: templates/themes/modern/base.html:328
 msgid "Bangumi"
 msgstr "番劇"
 
-#: templates/themes/modern/base.html:255 templates/themes/modern/base.html:256
-#: templates/themes/modern/base.html:320
+#: templates/themes/modern/base.html:270 templates/themes/modern/base.html:271
+#: templates/themes/modern/base.html:349
 msgid "Toggle theme"
 msgstr "切換主題"
 
-#: templates/themes/modern/base.html:264 templates/themes/modern/base.html:265
-#: templates/themes/modern/base.html:339
+#: templates/themes/modern/base.html:279 templates/themes/modern/base.html:280
+#: templates/themes/modern/base.html:368
 msgid "Language"
 msgstr "語言"
 
-#: templates/themes/modern/base.html:283 templates/themes/modern/base.html:284
-#: templates/themes/modern/base.html:344 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:298 templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:373 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr "偏好設定"
 
-#: templates/themes/modern/base.html:223
+#: templates/themes/modern/base.html:224
 msgid "Search for something?"
 msgstr "想要搜尋點什麼？"
 
-#: templates/themes/modern/base.html:379
+#: templates/themes/modern/base.html:408
 msgid "Original source code"
 msgstr "原始專案程式碼"
 
-#: templates/themes/modern/base.html:381
+#: templates/themes/modern/base.html:410
 msgid "Modified source code"
 msgstr "修改後的程式碼"
 
-#: templates/themes/modern/base.html:384
+#: templates/themes/modern/base.html:413
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "程式碼"
 
-#: templates/themes/modern/base.html:390
+#: templates/themes/modern/base.html:419
 msgid "Documentation"
 msgstr "文件"
 
-#: templates/themes/modern/base.html:395
+#: templates/themes/modern/base.html:424 templates/themes/modern/home.html:25
 msgid "Link converter"
 msgstr "連結轉換器"
 
-#: templates/themes/modern/base.html:401
+#: templates/themes/modern/base.html:430
 msgid "Proudly released under AGPLv3"
 msgstr "以 AGPLv3 釋出為榮"
 
-#: templates/themes/modern/base.html:407
+#: templates/themes/modern/base.html:436
 msgid "View JavaScript licenses"
 msgstr "檢視 JavaScript 授權"
 
-#: templates/themes/modern/base.html:413 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:442 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "隱私權政策"
 
-#: templates/themes/modern/base.html:421
+#: templates/themes/modern/base.html:450
 msgid "Donate"
 msgstr "贊助"
 
@@ -461,45 +461,13 @@ msgstr "請檢查您的請求。如果您認為這是網站問題，請聯繫管
 msgid "Back to home"
 msgstr "返回首頁"
 
-#: templates/themes/modern/base.html:180 templates/themes/modern/base.html:181
-#: templates/themes/modern/base.html:211 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:181 templates/themes/modern/base.html:182
+#: templates/themes/modern/base.html:212 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:28
 msgid "Search"
 msgstr "搜尋"
-
-#: templates/themes/modern/home.html:12
-msgid "Hey, this is MikuInvidious!"
-msgstr "嘿，這裡是 MikuInvidious！"
-
-#: templates/themes/modern/home.html:12
-msgid "MikuInvidious is a free Bilibili frontend."
-msgstr "MikuInvidious 是自由的嗶哩嗶哩前端。"
-
-#: templates/themes/modern/home.html:16
-msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
-msgstr "此為 MikuInvidious 分支版本，支援將嗶哩嗶哩連結直接貼到搜尋框。"
-
-#: templates/themes/modern/home.html:19
-msgid "To convert a Bilibili link to MikuInvidious, replace"
-msgstr "要把嗶哩嗶哩連結轉換成 MikuInvidious，請把"
-
-#: templates/themes/modern/home.html:19
-msgid "with this MikuInvidious instance’s domain."
-msgstr "取代為此 MikuInvidious 實例的網域。"
-
-#: templates/themes/modern/home.html:22
-msgid "For user spaces, paste the number after"
-msgstr "個人空間則將"
-
-#: templates/themes/modern/home.html:22
-msgid "after the instance domain +"
-msgstr "之後的數字接在實例網域 +"
-
-#: templates/themes/modern/home.html:22
-msgid "suffix."
-msgstr "後綴。"
 
 #: static/themes/modern/js/comments.js:184
 #: static/themes/modern/js/player.js:1937 templates/macros.html:30
@@ -517,7 +485,7 @@ msgstr "在嗶哩嗶哩上觀看"
 msgid "Audio mode"
 msgstr "音訊模式"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -594,6 +562,10 @@ msgstr "圖片"
 msgid "Search category:"
 msgstr "搜尋類別："
 
+#: templates/themes/modern/base.html:234 templates/themes/modern/base.html:235
+#: templates/themes/modern/base.html:323
+#: templates/themes/modern/live_index.html:5
+#: templates/themes/modern/live_index.html:10
 #: templates/themes/modern/search.html:22
 #: templates/themes/modern/search_article.html:20
 #: templates/themes/modern/search_user.html:20
@@ -1223,15 +1195,15 @@ msgstr "向 Bilibili 請求影片標題、簡介與分集翻譯"
 msgid "Skip to main content"
 msgstr "跳轉到主要內容"
 
-#: templates/themes/modern/base.html:175
+#: templates/themes/modern/base.html:176
 msgid "Mobile navigation"
 msgstr "行動版導覽"
 
-#: templates/themes/modern/base.html:231
+#: templates/themes/modern/base.html:232
 msgid "Primary navigation"
 msgstr "主導覽"
 
-#: templates/themes/modern/home.html:5
+#: templates/themes/modern/home.html:5 templates/themes/modern/home.html:10
 msgid "Home"
 msgstr "首頁"
 
@@ -1738,7 +1710,7 @@ msgstr "尚無封鎖關鍵字。"
 msgid "Export JSON"
 msgstr "匯出 JSON"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1969,8 +1941,8 @@ msgstr "該關鍵字已在封鎖清單中。"
 msgid "Torrents"
 msgstr "種子"
 
-#: templates/themes/modern/base.html:239 templates/themes/modern/base.html:240
-#: templates/themes/modern/base.html:313
+#: templates/themes/modern/base.html:254 templates/themes/modern/base.html:255
+#: templates/themes/modern/base.html:342
 msgid "History & Subscriptions"
 msgstr "紀錄與訂閱"
 
@@ -2009,80 +1981,80 @@ msgstr "已暫停記錄"
 msgid "Remove"
 msgstr "移除"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "無效的 JSON 檔案。"
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "JSON 檔案中找不到訂閱紀錄。"
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "所選檔案為空。"
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "已訂閱"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "沒有可匯出的訂閱。"
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "已匯出 JSON 訂閱清單。"
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "匯入檔案過大（上限 5 MB）。"
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "檔案中找不到有效的 Bilibili 創作者訂閱。"
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "已新匯入 %(added)s 位創作者（共 %(total)s 位）。"
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "讀取匯入檔案失敗。"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "1 位創作者"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s 位創作者"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 位創作者暫時受到 Bilibili 頻率限制，目前顯示快取投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s 位創作者暫時受到 Bilibili 頻率限制，目前顯示快取投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "全部創作者"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "取消訂閱"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "所選創作者尚無近期投稿。"
 
-#: templates/themes/modern/base.html:189 templates/themes/modern/base.html:190
+#: templates/themes/modern/base.html:190 templates/themes/modern/base.html:191
 msgid "More options"
 msgstr "更多選項"
 
@@ -2135,6 +2107,7 @@ msgid "Browser storage is unavailable"
 msgstr "瀏覽器儲存空間無法使用"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "載入更多"
 
@@ -2285,6 +2258,22 @@ msgstr "已在佇列中下移"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "已清空佇列"
+
+#: templates/themes/modern/home.html:24
+msgid "Tip: Paste any Bilibili link into the search box, or open the"
+msgstr "提示：將任意 Bilibili 連結貼到搜尋框，或開啟"
+
+#: templates/themes/modern/home.html:30 templates/themes/modern/home.html:31
+msgid "Dismiss tip"
+msgstr "關閉提示"
+
+#: templates/themes/modern/live_index.html:23
+msgid "No live streams right now"
+msgstr "目前沒有直播"
+
+#: templates/themes/modern/live_index.html:24
+msgid "Check back later or go back to the previous page."
+msgstr "請稍後再試或返回上一頁。"
 
 #~ msgid "Personalization settings"
 #~ msgstr "個性化設置"
@@ -2456,3 +2445,27 @@ msgstr "已清空佇列"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s 天前"
+
+#~ msgid "Hey, this is MikuInvidious!"
+#~ msgstr "嘿，這裡是 MikuInvidious！"
+
+#~ msgid "MikuInvidious is a free Bilibili frontend."
+#~ msgstr "MikuInvidious 是自由的嗶哩嗶哩前端。"
+
+#~ msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
+#~ msgstr "此為 MikuInvidious 分支版本，支援將嗶哩嗶哩連結直接貼到搜尋框。"
+
+#~ msgid "To convert a Bilibili link to MikuInvidious, replace"
+#~ msgstr "要把嗶哩嗶哩連結轉換成 MikuInvidious，請把"
+
+#~ msgid "with this MikuInvidious instance’s domain."
+#~ msgstr "取代為此 MikuInvidious 實例的網域。"
+
+#~ msgid "For user spaces, paste the number after"
+#~ msgstr "個人空間則將"
+
+#~ msgid "after the instance domain +"
+#~ msgstr "之後的數字接在實例網域 +"
+
+#~ msgid "suffix."
+#~ msgstr "後綴。"

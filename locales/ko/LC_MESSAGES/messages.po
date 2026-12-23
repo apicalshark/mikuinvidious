@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:12+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko\n"
@@ -313,66 +313,66 @@ msgstr "Nyaa에서 검색 중..."
 msgid "Failed to load Nyaa resources"
 msgstr "Nyaa 리소스를 불러오지 못했습니다"
 
-#: templates/themes/modern/base.html:233 templates/themes/modern/base.html:234
-#: templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:248 templates/themes/modern/base.html:249
+#: templates/themes/modern/base.html:328
 msgid "Bangumi"
 msgstr "방구미"
 
-#: templates/themes/modern/base.html:255 templates/themes/modern/base.html:256
-#: templates/themes/modern/base.html:320
+#: templates/themes/modern/base.html:270 templates/themes/modern/base.html:271
+#: templates/themes/modern/base.html:349
 msgid "Toggle theme"
 msgstr "테마 전환"
 
-#: templates/themes/modern/base.html:264 templates/themes/modern/base.html:265
-#: templates/themes/modern/base.html:339
+#: templates/themes/modern/base.html:279 templates/themes/modern/base.html:280
+#: templates/themes/modern/base.html:368
 msgid "Language"
 msgstr "언어"
 
-#: templates/themes/modern/base.html:283 templates/themes/modern/base.html:284
-#: templates/themes/modern/base.html:344 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:298 templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:373 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr "설정"
 
-#: templates/themes/modern/base.html:223
+#: templates/themes/modern/base.html:224
 msgid "Search for something?"
 msgstr "검색어를 입력하세요?"
 
-#: templates/themes/modern/base.html:379
+#: templates/themes/modern/base.html:408
 msgid "Original source code"
 msgstr "원본 소스 코드"
 
-#: templates/themes/modern/base.html:381
+#: templates/themes/modern/base.html:410
 msgid "Modified source code"
 msgstr "수정된 소스 코드"
 
-#: templates/themes/modern/base.html:384
+#: templates/themes/modern/base.html:413
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "소스 코드"
 
-#: templates/themes/modern/base.html:390
+#: templates/themes/modern/base.html:419
 msgid "Documentation"
 msgstr "문서"
 
-#: templates/themes/modern/base.html:395
+#: templates/themes/modern/base.html:424 templates/themes/modern/home.html:25
 msgid "Link converter"
 msgstr "링크 변환기"
 
-#: templates/themes/modern/base.html:401
+#: templates/themes/modern/base.html:430
 msgid "Proudly released under AGPLv3"
 msgstr "AGPLv3 하에 배포됩니다"
 
-#: templates/themes/modern/base.html:407
+#: templates/themes/modern/base.html:436
 msgid "View JavaScript licenses"
 msgstr "JavaScript 라이선스 보기"
 
-#: templates/themes/modern/base.html:413 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:442 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "개인정보처리방침"
 
-#: templates/themes/modern/base.html:421
+#: templates/themes/modern/base.html:450
 msgid "Donate"
 msgstr "후원"
 
@@ -461,45 +461,13 @@ msgstr "요청을 확인해 주세요. 사이트 문제라고 생각되면 관�
 msgid "Back to home"
 msgstr "홈으로 돌아가기"
 
-#: templates/themes/modern/base.html:180 templates/themes/modern/base.html:181
-#: templates/themes/modern/base.html:211 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:181 templates/themes/modern/base.html:182
+#: templates/themes/modern/base.html:212 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:28
 msgid "Search"
 msgstr "검색"
-
-#: templates/themes/modern/home.html:12
-msgid "Hey, this is MikuInvidious!"
-msgstr "안녕하세요, MikuInvidious입니다!"
-
-#: templates/themes/modern/home.html:12
-msgid "MikuInvidious is a free Bilibili frontend."
-msgstr "MikuInvidious는 자유로운 Bilibili 프론트엔드입니다."
-
-#: templates/themes/modern/home.html:16
-msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
-msgstr "이 MikuInvidious 포크는 검색창에 Bilibili 링크를 직접 붙여넣을 수 있습니다."
-
-#: templates/themes/modern/home.html:19
-msgid "To convert a Bilibili link to MikuInvidious, replace"
-msgstr "Bilibili 링크를 MikuInvidious로 변환하려면 다음을 바꾸세요"
-
-#: templates/themes/modern/home.html:19
-msgid "with this MikuInvidious instance’s domain."
-msgstr "를 이 MikuInvidious 인스턴스의 도메인으로 바꾸세요."
-
-#: templates/themes/modern/home.html:22
-msgid "For user spaces, paste the number after"
-msgstr "사용자 스페이스의 경우 다음 뒤의 숫자를 붙여넣으세요"
-
-#: templates/themes/modern/home.html:22
-msgid "after the instance domain +"
-msgstr "인스턴스 도메인 뒤에 +"
-
-#: templates/themes/modern/home.html:22
-msgid "suffix."
-msgstr "접미사를 붙이세요."
 
 #: static/themes/modern/js/comments.js:184
 #: static/themes/modern/js/player.js:1937 templates/macros.html:30
@@ -517,7 +485,7 @@ msgstr "Bilibili에서 보기"
 msgid "Audio mode"
 msgstr "오디오 모드"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -594,6 +562,10 @@ msgstr "일러스트"
 msgid "Search category:"
 msgstr "검색 분류:"
 
+#: templates/themes/modern/base.html:234 templates/themes/modern/base.html:235
+#: templates/themes/modern/base.html:323
+#: templates/themes/modern/live_index.html:5
+#: templates/themes/modern/live_index.html:10
 #: templates/themes/modern/search.html:22
 #: templates/themes/modern/search_article.html:20
 #: templates/themes/modern/search_user.html:20
@@ -1223,15 +1195,15 @@ msgstr "Bilibili의 번역된 제목 및 설명 요청"
 msgid "Skip to main content"
 msgstr "본문으로 건너뛰기"
 
-#: templates/themes/modern/base.html:175
+#: templates/themes/modern/base.html:176
 msgid "Mobile navigation"
 msgstr "모바일 탐색"
 
-#: templates/themes/modern/base.html:231
+#: templates/themes/modern/base.html:232
 msgid "Primary navigation"
 msgstr "기본 탐색"
 
-#: templates/themes/modern/home.html:5
+#: templates/themes/modern/home.html:5 templates/themes/modern/home.html:10
 msgid "Home"
 msgstr "홈"
 
@@ -1738,7 +1710,7 @@ msgstr "아직 차단된 키워드가 없습니다."
 msgid "Export JSON"
 msgstr "JSON 내보내기"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1969,8 +1941,8 @@ msgstr "이미 차단된 키워드입니다."
 msgid "Torrents"
 msgstr "토렌트"
 
-#: templates/themes/modern/base.html:239 templates/themes/modern/base.html:240
-#: templates/themes/modern/base.html:313
+#: templates/themes/modern/base.html:254 templates/themes/modern/base.html:255
+#: templates/themes/modern/base.html:342
 msgid "History & Subscriptions"
 msgstr "시청 기록 및 구독"
 
@@ -2009,80 +1981,80 @@ msgstr "기록 일시정지됨"
 msgid "Remove"
 msgstr "삭제"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "잘못된 JSON 파일입니다."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "JSON 파일에서 구독 항목을 찾을 수 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "선택한 파일이 비어 있습니다."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "구독 중"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "내보낼 구독 항목이 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "JSON 구독 목록을 내보냈습니다."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "가져오기 파일이 너무 큽니다(최대 5 MB)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "파일에서 유효한 Bilibili 크리에이터 구독을 찾을 수 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "새 크리에이터 %(added)s명을 가져왔습니다(총 %(total)s명)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "가져오기 파일을 읽지 못했습니다."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "크리에이터 1명"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "크리에이터 %(count)s명"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "크리에이터 1명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "크리에이터 %(count)s명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "모든 크리에이터"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "구독 취소"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "선택한 크리에이터의 최근 업로드가 없습니다."
 
-#: templates/themes/modern/base.html:189 templates/themes/modern/base.html:190
+#: templates/themes/modern/base.html:190 templates/themes/modern/base.html:191
 msgid "More options"
 msgstr "더보기 옵션"
 
@@ -2135,6 +2107,7 @@ msgid "Browser storage is unavailable"
 msgstr "브라우저 저장소를 사용할 수 없습니다"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "더 보기"
 
@@ -2285,6 +2258,22 @@ msgstr "대기열에서 아래로 이동됨"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "대기열을 비웠습니다"
+
+#: templates/themes/modern/home.html:24
+msgid "Tip: Paste any Bilibili link into the search box, or open the"
+msgstr "팁: Bilibili 링크를 검색창에 붙여넣거나 다음을 여세요:"
+
+#: templates/themes/modern/home.html:30 templates/themes/modern/home.html:31
+msgid "Dismiss tip"
+msgstr "팁 닫기"
+
+#: templates/themes/modern/live_index.html:23
+msgid "No live streams right now"
+msgstr "현재 진행 중인 라이브 스트림이 없습니다"
+
+#: templates/themes/modern/live_index.html:24
+msgid "Check back later or go back to the previous page."
+msgstr "나중에 다시 확인하거나 이전 페이지로 돌아가세요."
 
 #~ msgid "No articles yet"
 #~ msgstr "아직 기사가 없습니다"
@@ -2438,3 +2427,27 @@ msgstr "대기열을 비웠습니다"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s일 전"
+
+#~ msgid "Hey, this is MikuInvidious!"
+#~ msgstr "안녕하세요, MikuInvidious입니다!"
+
+#~ msgid "MikuInvidious is a free Bilibili frontend."
+#~ msgstr "MikuInvidious는 자유로운 Bilibili 프론트엔드입니다."
+
+#~ msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
+#~ msgstr "이 MikuInvidious 포크는 검색창에 Bilibili 링크를 직접 붙여넣을 수 있습니다."
+
+#~ msgid "To convert a Bilibili link to MikuInvidious, replace"
+#~ msgstr "Bilibili 링크를 MikuInvidious로 변환하려면 다음을 바꾸세요"
+
+#~ msgid "with this MikuInvidious instance’s domain."
+#~ msgstr "를 이 MikuInvidious 인스턴스의 도메인으로 바꾸세요."
+
+#~ msgid "For user spaces, paste the number after"
+#~ msgstr "사용자 스페이스의 경우 다음 뒤의 숫자를 붙여넣으세요"
+
+#~ msgid "after the instance domain +"
+#~ msgstr "인스턴스 도메인 뒤에 +"
+
+#~ msgid "suffix."
+#~ msgstr "접미사를 붙이세요."
