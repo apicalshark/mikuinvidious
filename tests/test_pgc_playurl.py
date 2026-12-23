@@ -455,7 +455,10 @@ class TestPgcPlayurlApiTransport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r1.status_code, 200)
         self.assertEqual(r2.status_code, 200)
         self.assertEqual(cid_calls, 1)
-        self.assertEqual(cache_keys_seen, [f"video:timeline:{bvid}:0", f"video:timeline:{bvid}:0"])
+        self.assertEqual(
+            cache_keys_seen,
+            [f"video:timeline:{bvid}:0", f"video:timeline:{bvid}:0", f"video:data:{bvid}:0"],
+        )
         self.assertEqual(cache_set_mock.call_args.args[0], f"video:timeline:{bvid}:0")
 
     async def test_video_get_info_coalesces_concurrent_and_cancels_on_lone_timeout_retry(self):

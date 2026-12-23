@@ -4,6 +4,7 @@
 import asyncio
 import re
 import sys
+import time
 
 import pydantic_core
 from curl_cffi.requests import exceptions as curl_exceptions
@@ -29,6 +30,7 @@ from miku.state import (
 _background_tasks = set()
 _video_sf = SingleflightGroup()
 _timeline_sf = SingleflightGroup()
+_TIMELINE_EMPTY_CACHE_TTL = 300
 _VIDEO_INFO_TRANSIENT_ERRORS = (TimeoutError, curl_exceptions.Timeout, curl_exceptions.ConnectionError)
 _VIDEO_INFO_RETRY_BACKOFF = 0.15
 
@@ -420,16 +422,90 @@ def _resign_timeline_payload(payload: dict) -> dict:
     return {"storyboard": None, "chapters": payload.get("chapters") or []}
 
 
+def _valid_cid(val) -> int | None:
+    if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+        return val
+    return None
+
+
+def _extract_cached_cid(cached, idx: int) -> int | None:
+    if not isinstance(cached, dict) or idx < 0:
+        return None
+    vset = cached.get("vset")
+    if isinstance(vset, list) and idx < len(vset):
+        part = vset[idx]
+        if isinstance(part, dict):
+            cid = _valid_cid(part.get("cid"))
+            if cid is not None:
+                return cid
+    vinfo = cached.get("vinfo")
+    if isinstance(vinfo, dict):
+        pages = vinfo.get("pages")
+        if isinstance(pages, list) and idx < len(pages):
+            page = pages[idx]
+            if isinstance(page, dict):
+                cid = _valid_cid(page.get("cid"))
+                if cid is not None:
+                    return cid
+        if idx == 0:
+            cid = _valid_cid(vinfo.get("cid"))
+            if cid is not None:
+                return cid
+    return None
+
+
+async def _get_cached_cid(canonical_vid: str, idx: int, bili_locale: str | None = None) -> int | None:
+    if idx < 0:
+        return None
+    video_ttl = cache_minutes("video_minutes") * 60
+    if video_ttl <= 0:
+        return None
+    for target_idx in (idx, 0) if idx > 0 else (idx,):
+        keys = (
+            (f"video:data:{canonical_vid}:{target_idx}:{bili_locale}", f"video:data:{canonical_vid}:{target_idx}")
+            if bili_locale
+            else (f"video:data:{canonical_vid}:{target_idx}",)
+        )
+        for key in keys:
+            try:
+                cached = await cache_get(key, video_ttl)
+            except Exception:
+                cached = None
+            cid = _extract_cached_cid(cached, idx)
+            if cid is not None:
+                return cid
+    return None
+
+
+def _is_fresh_timeline_cache(cached, empty_ttl: int) -> bool:
+    if not isinstance(cached, dict) or "chapters" not in cached:
+        return False
+    if cached.get("storyboard") is not None or cached.get("chapters"):
+        return True
+    fetched_at = cached.get("fetched_at")
+    if fetched_at is None:
+        return True
+    if isinstance(fetched_at, bool):
+        return False
+    try:
+        age = time.time() - float(fetched_at)
+    except TypeError, ValueError:
+        return False
+    return 0 <= age <= empty_ttl
+
+
 @app.route("/api/component/timeline/<vid>/<int:idx>")
 @rate_limit(**RATE_LIMITS["loose"], key_func=_component_ip_key)
 async def api_component_timeline(vid, idx):
     if not _is_valid_vid(vid):
         return _bad_vid_response()
     canonical_vid = av2bv(int(vid[2:])) if vid.lower().startswith("av") and vid[2:].isdigit() else vid
+    bili_locale = get_request_bili_locale(request.cookies)
     cache_key = f"video:timeline:{canonical_vid}:{idx}"
     ttl = max(cache_minutes("video_minutes"), 30) * 60
+    empty_ttl = min(ttl, _TIMELINE_EMPTY_CACHE_TTL)
     cached = await cache_get(cache_key, ttl)
-    if isinstance(cached, dict) and "chapters" in cached:
+    if _is_fresh_timeline_cache(cached, empty_ttl):
         body = pydantic_core.to_json(_resign_timeline_payload(cached))
         return Response(
             body,
@@ -440,12 +516,13 @@ async def api_component_timeline(vid, idx):
 
     async def _fetch_timeline():
         v = video.make_video(vid, credential=appcred)
-        cid = None
-        try:
-            async with asyncio.timeout(4.0):
-                cid = await v.get_cid(page_index=idx)
-        except Exception:
-            cid = None
+        cid = await _get_cached_cid(canonical_vid, idx, bili_locale=bili_locale)
+        if not cid:
+            try:
+                async with asyncio.timeout(4.0):
+                    cid = await v.get_cid(page_index=idx)
+            except Exception:
+                cid = None
 
         if not cid:
             return {"storyboard": None, "chapters": []}, False
@@ -465,8 +542,17 @@ async def api_component_timeline(vid, idx):
             "storyboard": _normalize_storyboard(raw_shot),
             "chapters": _normalize_chapters(raw_points),
         }
-        if payload["storyboard"] is not None or payload["chapters"]:
-            await cache_set(cache_key, payload, ttl)
+        has_data = payload["storyboard"] is not None or bool(payload["chapters"])
+        if has_data:
+            try:
+                await cache_set(cache_key, payload, ttl)
+            except Exception:
+                pass
+        elif raw_shot is not None and raw_points is not None:
+            try:
+                await cache_set(cache_key, payload, empty_ttl)
+            except Exception:
+                pass
         return payload, True
 
     payload, has_cid = await _timeline_sf.do(cache_key, _fetch_timeline)

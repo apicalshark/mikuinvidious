@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import json
+import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -170,6 +171,254 @@ class TestTimelineEndpoint(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 200)
             data = json.loads(await resp.get_data(as_text=True))
             self.assertEqual(data, {"storyboard": None, "chapters": []})
+
+    async def test_timeline_reuses_cached_cid_without_calling_get_cid(self):
+        from miku.app import app
+
+        inst = MagicMock()
+        inst.get_cid = AsyncMock(side_effect=AssertionError("get_cid should not be called on warm video cache"))
+        inst.get_videoshot = AsyncMock(
+            return_value={
+                "image": ["//i0.hdslb.com/bfs/videoshot/warm.jpg"],
+                "index": [0, 10],
+            }
+        )
+        inst.get_view_points = AsyncMock(return_value=[{"from": 0, "to": 15, "content": "Intro"}])
+
+        cache_store = {
+            "video:data:BV1xx411c7mD:0": {
+                "vinfo": {"bvid": "BV1xx411c7mD", "cid": 11111},
+                "vset": [{"page": 1, "cid": 54321, "part": "P1"}],
+            }
+        }
+
+        async def fake_cache_get(key, _ttl):
+            return cache_store.get(key)
+
+        async def fake_cache_set(key, val, _ttl):
+            cache_store[key] = val
+
+        with (
+            patch.object(views_video.video, "make_video", return_value=inst),
+            patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+            patch.object(views_video, "cache_set", side_effect=fake_cache_set),
+        ):
+            client = app.test_client()
+            resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers.get("X-Cache"), "MISS")
+
+        self.assertEqual(inst.get_cid.await_count, 0)
+        inst.get_videoshot.assert_awaited_once_with(cid=54321)
+        inst.get_view_points.assert_awaited_once_with(cid=54321)
+        upstream_calls = inst.get_cid.await_count + inst.get_videoshot.await_count + inst.get_view_points.await_count
+        self.assertEqual(upstream_calls, 2)
+
+    async def test_timeline_reuses_cached_cid_multipart_and_fallbacks(self):
+        from miku.app import app
+
+        inst = MagicMock()
+        inst.get_cid = AsyncMock(return_value=77777)
+        inst.get_videoshot = AsyncMock(return_value={})
+        inst.get_view_points = AsyncMock(return_value=[])
+
+        cache_store = {
+            "video:data:BV1xx411c7mD:0": {
+                "vinfo": {
+                    "bvid": "BV1xx411c7mD",
+                    "cid": 10001,
+                    "pages": [{"cid": 10001}, {"cid": 10002}, {"cid": 10003}],
+                },
+                "vset": [
+                    {"page": 1, "cid": 20001},
+                    {"page": 2, "cid": 20002},
+                    {"page": 3, "cid": 0},
+                ],
+            }
+        }
+
+        async def fake_cache_get(key, _ttl):
+            return cache_store.get(key)
+
+        with (
+            patch.object(views_video.video, "make_video", return_value=inst),
+            patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+            patch.object(views_video, "cache_set", AsyncMock()),
+        ):
+            client = app.test_client()
+
+            resp1 = await client.get("/api/component/timeline/BV1xx411c7mD/1")
+            self.assertEqual(resp1.status_code, 200)
+            inst.get_videoshot.assert_awaited_with(cid=20002)
+            self.assertEqual(inst.get_cid.await_count, 0)
+
+            resp2 = await client.get("/api/component/timeline/BV1xx411c7mD/2")
+            self.assertEqual(resp2.status_code, 200)
+            inst.get_videoshot.assert_awaited_with(cid=10003)
+            self.assertEqual(inst.get_cid.await_count, 0)
+
+            resp_oob = await client.get("/api/component/timeline/BV1xx411c7mD/5")
+            self.assertEqual(resp_oob.status_code, 200)
+            inst.get_cid.assert_awaited_once_with(page_index=5)
+            inst.get_videoshot.assert_awaited_with(cid=77777)
+
+    async def test_timeline_cached_cid_respects_locale_order_and_disabled_video_cache(self):
+        from miku.app import app
+
+        inst = MagicMock()
+        inst.get_cid = AsyncMock(return_value=88888)
+        inst.get_videoshot = AsyncMock(return_value={})
+        inst.get_view_points = AsyncMock(return_value=[])
+
+        seen_keys = []
+        cache_store = {
+            "video:data:BV1xx411c7mD:0:en-US": {"vinfo": {"cid": 30001}},
+            "video:data:BV1xx411c7mD:0": {"vinfo": {"cid": 30002}},
+        }
+
+        async def fake_cache_get(key, _ttl):
+            seen_keys.append(key)
+            return cache_store.get(key)
+
+        with (
+            patch.object(views_video.video, "make_video", return_value=inst),
+            patch.object(views_video, "get_request_bili_locale", return_value="en-US"),
+            patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+            patch.object(views_video, "cache_set", AsyncMock()),
+        ):
+            client = app.test_client()
+            resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp.status_code, 200)
+            inst.get_videoshot.assert_awaited_with(cid=30001)
+            self.assertEqual(seen_keys, ["video:timeline:BV1xx411c7mD:0", "video:data:BV1xx411c7mD:0:en-US"])
+
+            cache_store.pop("video:data:BV1xx411c7mD:0:en-US")
+            seen_keys.clear()
+            resp2 = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp2.status_code, 200)
+            inst.get_videoshot.assert_awaited_with(cid=30002)
+            self.assertEqual(
+                seen_keys,
+                [
+                    "video:timeline:BV1xx411c7mD:0",
+                    "video:data:BV1xx411c7mD:0:en-US",
+                    "video:data:BV1xx411c7mD:0",
+                ],
+            )
+
+        seen_keys.clear()
+        with (
+            patch.object(views_video.video, "make_video", return_value=inst),
+            patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+            patch.object(views_video, "cache_set", AsyncMock()),
+        ):
+            client = app.test_client()
+            resp3 = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp3.status_code, 200)
+            inst.get_cid.assert_awaited_once_with(page_index=0)
+            inst.get_videoshot.assert_awaited_with(cid=88888)
+            self.assertEqual(seen_keys, ["video:timeline:BV1xx411c7mD:0"])
+
+    async def test_timeline_negative_caches_confirmed_empty_and_enforces_negative_ttl(self):
+        from miku.app import app
+
+        inst = MagicMock()
+        inst.get_cid = AsyncMock(return_value=99999)
+        inst.get_videoshot = AsyncMock(return_value={})
+        inst.get_view_points = AsyncMock(return_value=[])
+
+        cache_store = {}
+        stored_ttls = []
+
+        async def fake_cache_get(key, _ttl):
+            return cache_store.get(key)
+
+        async def fake_cache_set(key, val, ttl):
+            stored_ttls.append((key, ttl))
+            entry = dict(val)
+            entry["fetched_at"] = time.time()
+            cache_store[key] = entry
+
+        with (
+            patch.object(views_video.video, "make_video", return_value=inst),
+            patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+            patch.object(views_video, "cache_set", side_effect=fake_cache_set),
+        ):
+            client = app.test_client()
+            resp1 = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp1.status_code, 200)
+            self.assertEqual(resp1.headers.get("X-Cache"), "MISS")
+            self.assertEqual(json.loads(await resp1.get_data(as_text=True)), {"storyboard": None, "chapters": []})
+            self.assertEqual(stored_ttls, [("video:timeline:BV1xx411c7mD:0", views_video._TIMELINE_EMPTY_CACHE_TTL)])
+
+            initial_calls = inst.get_cid.await_count + inst.get_videoshot.await_count + inst.get_view_points.await_count
+            self.assertEqual(initial_calls, 3)
+
+            resp2 = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp2.status_code, 200)
+            self.assertEqual(resp2.headers.get("X-Cache"), "HIT")
+            self.assertEqual(json.loads(await resp2.get_data(as_text=True)), {"storyboard": None, "chapters": []})
+            repeat_calls = (
+                inst.get_cid.await_count
+                + inst.get_videoshot.await_count
+                + inst.get_view_points.await_count
+                - initial_calls
+            )
+            self.assertEqual(repeat_calls, 0)
+
+            cache_store["video:timeline:BV1xx411c7mD:0"]["fetched_at"] = (
+                time.time() - views_video._TIMELINE_EMPTY_CACHE_TTL - 1
+            )
+            resp3 = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp3.status_code, 200)
+            self.assertEqual(resp3.headers.get("X-Cache"), "MISS")
+            self.assertEqual(inst.get_videoshot.await_count, 2)
+            self.assertEqual(inst.get_view_points.await_count, 2)
+
+    async def test_timeline_skips_negative_cache_on_upstream_error_and_ignores_cache_set_failure(self):
+        from miku.app import app
+
+        inst = MagicMock()
+        inst.get_cid = AsyncMock(return_value=99999)
+        inst.get_videoshot = AsyncMock(side_effect=TimeoutError("videoshot timeout"))
+        inst.get_view_points = AsyncMock(return_value=[])
+        cache_set_mock = AsyncMock()
+
+        with (
+            patch.object(views_video.video, "make_video", return_value=inst),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", cache_set_mock),
+        ):
+            client = app.test_client()
+            resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers.get("X-Cache"), "MISS")
+            self.assertEqual(json.loads(await resp.get_data(as_text=True)), {"storyboard": None, "chapters": []})
+            self.assertEqual(cache_set_mock.await_count, 0)
+
+        inst.get_videoshot = AsyncMock(return_value={})
+        inst.get_view_points = AsyncMock(side_effect=RuntimeError("gaia blocked"))
+        with (
+            patch.object(views_video.video, "make_video", return_value=inst),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", cache_set_mock),
+        ):
+            client = app.test_client()
+            resp2 = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp2.status_code, 200)
+            self.assertEqual(cache_set_mock.await_count, 0)
+
+        inst.get_view_points = AsyncMock(return_value=[])
+        with (
+            patch.object(views_video.video, "make_video", return_value=inst),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", AsyncMock(side_effect=RuntimeError("redis down"))),
+        ):
+            client = app.test_client()
+            resp3 = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp3.status_code, 200)
+            self.assertEqual(json.loads(await resp3.get_data(as_text=True)), {"storyboard": None, "chapters": []})
 
 
 if __name__ == "__main__":
