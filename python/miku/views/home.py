@@ -45,16 +45,35 @@ async def static_privacy_view():
 _LOCALE_ANY_RULE = ",".join(repr(seg) for seg in BILIBILI_LOCALE_URL_SEGMENTS)
 
 
+def _has_control_chars(value: str) -> bool:
+    return any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+
+
 @app.route(f"/<any({_LOCALE_ANY_RULE}):locale>")
 @app.route(f"/<any({_LOCALE_ANY_RULE}):locale>/")
 @app.route(f"/<any({_LOCALE_ANY_RULE}):locale>/<path:rest>")
 async def bili_locale_redirect(locale, rest=""):
+    if _has_control_chars(rest) or (rest and rest[0].isspace()):
+        return redirect("/")
     cleaned = rest.lstrip("/\\")
+    if cleaned and cleaned[0].isspace():
+        return redirect("/")
     target = f"/{cleaned}" if cleaned else "/"
     if cleaned and request.query_string:
         qs = request.query_string.decode("utf-8", errors="ignore")
+        if _has_control_chars(qs):
+            return redirect("/")
         if qs:
             target = f"{target}?{qs}"
+    parsed = urlparse(target)
+    if (
+        parsed.scheme
+        or parsed.netloc
+        or not target.startswith("/")
+        or target.startswith("//")
+        or "\\" in target.split("?", 1)[0]
+    ):
+        return redirect("/")
     return redirect(target)
 
 

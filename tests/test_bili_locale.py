@@ -7,6 +7,7 @@ import json
 import time
 import unittest
 from unittest.mock import AsyncMock, patch
+from urllib.parse import urljoin, urlparse
 
 import miku.app
 import miku.media.res as media_res
@@ -64,6 +65,44 @@ class BilibiliLocaleRedirectTests(unittest.IsolatedAsyncioTestCase):
                 resp = await views_home.bili_locale_redirect("en", raw_rest)
                 self.assertEqual(resp.status_code, 302)
                 self.assertEqual(resp.headers.get("Location"), "/evil.com")
+
+    async def test_locale_redirect_rejects_control_chars_whitespace_and_backslashes(self):
+        client = miku.app.app.test_client()
+        unsafe_paths = (
+            "/en/%09/example.invalid/marker",
+            "/en/%09%5Cexample.invalid/marker",
+            "/en/%09/%09/example.invalid",
+            "/en/%0a/example.invalid/marker",
+            "/en/%0d/example.invalid/marker",
+            "/en/%00/example.invalid/marker",
+            "/en/%7f/example.invalid/marker",
+            "/en/%20/example.invalid",
+            "/en/%20//example.invalid",
+            "/en/foo%5Cbar",
+        )
+        for req_path in unsafe_paths:
+            with self.subTest(req_path=req_path):
+                resp = await client.get(req_path)
+                self.assertEqual(resp.status_code, 302)
+                location = resp.headers.get("Location", "")
+                self.assertEqual(location, "/")
+                stripped = location.replace("\t", "").replace("\r", "").replace("\n", "").replace("\\", "/")
+                resolved = urljoin("https://127.0.0.1/", stripped)
+                self.assertNotEqual(urlparse(resolved).hostname, "example.invalid")
+
+        async with miku.app.app.test_request_context("/en/example.invalid"):
+            for raw_rest in ("/ /example.invalid", "\\ /example.invalid", "/\\ /example.invalid"):
+                with self.subTest(raw_rest=raw_rest):
+                    resp = await views_home.bili_locale_redirect("en", raw_rest)
+                    self.assertEqual(resp.status_code, 302)
+                    self.assertEqual(resp.headers.get("Location"), "/")
+
+        for raw_qs in ("p=1\t2", "p=1\r\nX-Test:1", "p=1\x00", "p=1\x7f"):
+            with self.subTest(raw_qs=raw_qs):
+                async with miku.app.app.test_request_context(f"/en/video/BV17x411w7KC?{raw_qs}"):
+                    resp = await views_home.bili_locale_redirect("en", "video/BV17x411w7KC")
+                    self.assertEqual(resp.status_code, 302)
+                    self.assertEqual(resp.headers.get("Location"), "/")
 
     async def test_space_locale_prefix_redirects_correctly(self):
         cases = [
