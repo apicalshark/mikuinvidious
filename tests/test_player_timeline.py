@@ -910,9 +910,7 @@ class TestChapterPillAndOverlay(unittest.TestCase):
                 self.assertTrue(catalog.get(key), f"{lang} missing translation for {key}")
 
     def test_chapter_pill_popover_mobile_sheet_and_shortcuts_in_node(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
         player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
         test_script = f"""
 const fs = require("fs");
@@ -1018,7 +1016,9 @@ Object.defineProperty(globalThis.document, "activeElement", {{
   configurable: true,
 }});
 globalThis.localStorage = globalThis.window.localStorage;
+globalThis.I18n = {{ t: (k) => k }};
 
+eval(fs.readFileSync({str(helpers_js)!r}, "utf8"));
 eval(fs.readFileSync({str(player_ui_js)!r}, "utf8"));
 
 const root = new MockEl("div");
@@ -1192,8 +1192,7 @@ assert(mobileSheet.classList.contains("hidden"), "Tapping mobile chapter row sho
 
 ui.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
 
 if __name__ == "__main__":

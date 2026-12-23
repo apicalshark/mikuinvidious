@@ -1444,6 +1444,7 @@ const win = Object.assign(new EventTarget(), {{
   dm_status: true,
 }});
 globalThis.window = win;
+globalThis.I18n = win.I18n;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;

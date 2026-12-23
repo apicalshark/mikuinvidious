@@ -259,6 +259,7 @@ globalThis.window = {{
 globalThis.localStorage = globalThis.window.localStorage;
 globalThis.indexedDB = mockIdb;
 
+eval(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"));
 eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(WATCH_PROGRESS_CARDS_JS)!r}, "utf8"));
 

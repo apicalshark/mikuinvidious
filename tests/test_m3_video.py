@@ -658,14 +658,6 @@ if (pressKey("t")) throw new Error("Expected T ignored in audio mode");
         self.assertEqual(proc.returncode, 0, msg=f"Node theater test failed:\n{proc.stderr}\n{proc.stdout}")
 
     def test_comments_js_retry_abort_and_orphan_timestamp_guard(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = r"""
 const fs = require("fs");
 const src = fs.readFileSync(process.argv[1], "utf8");
@@ -888,12 +880,7 @@ async function runScenario({ hasPlayerWrapper, fetchBehavior }) {
   process.exit(1);
 });
 """
-        proc = subprocess.run(
-            [node_bin, "-e", script, str(COMMENTS_JS)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        proc = run_node_script(script, str(COMMENTS_JS))
         self.assertEqual(proc.returncode, 0, msg=f"Node comments.js test failed:\n{proc.stderr}\n{proc.stdout}")
 
 

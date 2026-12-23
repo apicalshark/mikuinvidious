@@ -1149,7 +1149,7 @@
       let remaining = totalSeconds;
       const updateCountdown = (secs) => {
         if (upNextLabel) {
-          upNextLabel.textContent = t("Up Next in %(seconds)ss", { seconds: secs });
+          upNextLabel.textContent = I18n.t("Up Next in %(seconds)ss", { seconds: secs });
         }
         if (upNextBar) {
           upNextBar.style.width = Math.round((secs / totalSeconds) * 100) + "%";
@@ -1185,7 +1185,7 @@
       upNextOverlay.classList.remove("hidden");
       showControls(false);
       if (window.helpers && typeof window.helpers.announce === "function") {
-        const upNextMsg = t("Up Next: %(title)s", { title: target.title || "" });
+        const upNextMsg = I18n.t("Up Next: %(title)s", { title: target.title || "" });
         window.helpers.announce(upNextMsg, "polite");
       }
       upNextTimer = setInterval(() => {
@@ -1222,7 +1222,7 @@
           const cb = upNextCallbacks;
           hideUpNext();
           if (window.helpers && typeof window.helpers.announce === "function") {
-            window.helpers.announce(t("Autoplay canceled"), "polite");
+            window.helpers.announce(I18n.t("Autoplay canceled"), "polite");
           }
           if (cb && typeof cb.onCancel === "function") cb.onCancel();
         },
@@ -1541,7 +1541,7 @@
       const timeSpan = document.createElement("span");
       timeSpan.setAttribute("data-chapter-row-time", "");
       timeSpan.className = "tabular-nums text-xs text-white/50 w-12 shrink-0";
-      timeSpan.textContent = formatTime(Number(chapter.from));
+      timeSpan.textContent = window.helpers.formatDuration(Number(chapter.from));
       const titleSpan = document.createElement("span");
       titleSpan.className = "text-xs truncate min-w-0 flex-1";
       titleSpan.textContent = String(chapter.title ?? "");
@@ -1562,7 +1562,7 @@
       const chapters = timelineData.chapters;
       const hasChapters = Array.isArray(chapters) && chapters.length > 0;
       const activeChapter = hasChapters && idx >= 0 && idx < chapters.length ? chapters[idx] : null;
-      const fallbackLabel = t("Chapters");
+      const fallbackLabel = I18n.t("Chapters");
       const labelText = activeChapter ? String(activeChapter.title ?? "") : fallbackLabel;
       if (chaptersBtnLabel) {
         chaptersBtnLabel.textContent = labelText;
@@ -1625,7 +1625,7 @@
         mobileChaptersSection.classList.toggle("flex", hasChapters);
       }
       if (chaptersHeading) {
-        const chaptersTitle = t("Chapters");
+        const chaptersTitle = I18n.t("Chapters");
         chaptersHeading.textContent = hasChapters
           ? `${chaptersTitle} (${chapters.length})`
           : chaptersTitle;
@@ -2466,7 +2466,7 @@
     }
 
     function getStatsSnapshot() {
-      const naLabel = t("N/A");
+      const naLabel = I18n.t("N/A");
       let raw = null;
       if (typeof statsProvider === "function") {
         try {
@@ -2530,14 +2530,14 @@
 
     function formatStatsForClipboard() {
       const snap = getStatsSnapshot();
-      const engineLabel = t("Engine");
-      const videoCodecLabel = t("Video codec");
-      const audioCodecLabel = t("Audio codec");
-      const resolutionLabel = t("Resolution");
-      const viewportLabel = t("Viewport");
-      const droppedFramesLabel = t("Dropped frames");
-      const bufferAheadLabel = t("Buffer ahead");
-      const reconnectsLabel = t("Reconnects");
+      const engineLabel = I18n.t("Engine");
+      const videoCodecLabel = I18n.t("Video codec");
+      const audioCodecLabel = I18n.t("Audio codec");
+      const resolutionLabel = I18n.t("Resolution");
+      const viewportLabel = I18n.t("Viewport");
+      const droppedFramesLabel = I18n.t("Dropped frames");
+      const bufferAheadLabel = I18n.t("Buffer ahead");
+      const reconnectsLabel = I18n.t("Reconnects");
       return [
         `${engineLabel}: ${snap.engine}`,
         `${videoCodecLabel}: ${snap.videoCodec}`,
@@ -2611,7 +2611,7 @@
         statsCopyTimer = null;
       }
       if (statsCopyBtn) {
-        statsCopyBtn.textContent = t("Copy");
+        statsCopyBtn.textContent = I18n.t("Copy");
       }
       if (statsOverlay) {
         statsOverlay.hidden = true;
@@ -2632,10 +2632,10 @@
       const text = formatStatsForClipboard();
       const showCopied = () => {
         if (statsCopyTimer) clearTimeout(statsCopyTimer);
-        statsCopyBtn.textContent = t("Copied");
+        statsCopyBtn.textContent = I18n.t("Copied");
         statsCopyTimer = setTimeout(() => {
           statsCopyTimer = null;
-          if (statsCopyBtn) statsCopyBtn.textContent = t("Copy");
+          if (statsCopyBtn) statsCopyBtn.textContent = I18n.t("Copy");
         }, 1500);
       };
       const fallbackCopy = () => {
@@ -2688,7 +2688,7 @@
       left.appendChild(iconWrap);
       const labelSpan = document.createElement("span");
       labelSpan.className = "truncate";
-      labelSpan.textContent = t("Stats for nerds");
+      labelSpan.textContent = I18n.t("Stats for nerds");
       left.appendChild(labelSpan);
       btn.appendChild(left);
 
@@ -3786,11 +3786,11 @@
       showControls(false);
       if (mobileSheetTitle) {
         mobileSheetTitle.textContent =
-          nextMode === "captions" ? t("Captions") : t("Player Controls");
+          nextMode === "captions" ? I18n.t("Captions") : I18n.t("Player Controls");
       }
       mobileSheet.setAttribute(
         "aria-label",
-        nextMode === "captions" ? t("Captions") : t("Player Controls")
+        nextMode === "captions" ? I18n.t("Captions") : I18n.t("Player Controls")
       );
       if (mobileSheetSettings) {
         mobileSheetSettings.classList.toggle("hidden", nextMode === "captions");
@@ -3899,7 +3899,7 @@
 
       body.appendChild(
         makeStyleSection(
-          t("Font size"),
+          I18n.t("Font size"),
           "font-size",
           "grid grid-cols-4 gap-1.5",
           CAPTION_FONT_SIZES.map((size) => ({
@@ -3912,7 +3912,7 @@
 
       body.appendChild(
         makeStyleSection(
-          t("Background opacity"),
+          I18n.t("Background opacity"),
           "bg-opacity",
           "grid grid-cols-4 gap-1.5",
           CAPTION_BG_OPACITIES.map((item) => ({
@@ -3925,7 +3925,7 @@
 
       body.appendChild(
         makeStyleSection(
-          t("Position"),
+          I18n.t("Position"),
           "position",
           "grid grid-cols-3 gap-1.5",
           CAPTION_POSITIONS.map((item) => ({
@@ -3948,7 +3948,7 @@
       resetBtn.dataset.captionReset = "1";
       resetBtn.className =
         "w-full rounded-xl px-3 py-2 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-      resetBtn.textContent = t("Reset to defaults");
+      resetBtn.textContent = I18n.t("Reset to defaults");
       resetBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         resetCaptionStyle();
@@ -3987,7 +3987,7 @@
         };
 
         mobileCaptionsTracks.appendChild(
-          makeTrackRow(t("Off"), { captionTrack: "off" }, () => {
+          makeTrackRow(I18n.t("Off"), { captionTrack: "off" }, () => {
             selectSubtitleTrack(null, true);
             closeMobileSheet();
           })
@@ -5944,7 +5944,7 @@
           const cb = upNextCallbacks;
           hideUpNext();
           if (window.helpers && typeof window.helpers.announce === "function") {
-            window.helpers.announce(t("Autoplay canceled"), "polite");
+            window.helpers.announce(I18n.t("Autoplay canceled"), "polite");
           }
           if (cb && typeof cb.onCancel === "function") cb.onCancel();
           return;
