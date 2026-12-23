@@ -65,10 +65,10 @@ class TestM3Theme(unittest.IsolatedAsyncioTestCase):
     def test_m3_theme_js_in_head_and_runs_immediately(self):
         html = BASE_HTML.read_text(encoding="utf-8")
         head_section = html[: html.index("</head>")]
-        self.assertIn("m3_theme.js", head_section)
+        self.assertIn("m3_theme.min.js", head_section)
         # Should not be deferred at bottom
         body_section = html[html.index("</head>") :]
-        self.assertNotIn("m3_theme.js", body_section)
+        self.assertNotIn("m3_theme.min.js", body_section)
 
         js = M3_THEME_JS.read_text(encoding="utf-8")
         # Must execute init() directly without waiting for DOMContentLoaded

@@ -5,6 +5,8 @@
   "scripts": {
     "build:css": "tailwindcss -i static/themes/modern/css/tailwind-input.css -o static/themes/modern/css/main.css --minify",
     "check:css": "node tools/check-css.js",
+    "build:js": "node tools/build-js.js",
+    "check:js": "node tools/check-js.js",
     "build:icons": "uv run python tools/subset_ionicons.py",
     "check:icons": "uv run python tools/subset_ionicons.py --check",
     "build:i18n": "uv run pybabel extract -F babel.cfg -o locales/messages.pot python templates static/themes/modern/js && uv run python tools/pomerge.py && uv run python tools/po2json.py",
@@ -42,7 +44,8 @@
     "globals": "^17.15.1",
     "ionicons": "4.6.3",
     "prettier": "^3.10.3",
-    "tailwindcss": "^4.3.4"
+    "tailwindcss": "^4.3.4",
+    "terser": "^5.51.4"
   },
   "dependencies": {
     "danmaku": "^2.0.10",

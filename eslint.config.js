@@ -9,6 +9,7 @@ module.exports = [
       "static/vjs/**",
       "static/danmakujs/**",
       "static/opencc-js/**",
+      "static/themes/modern/dist/**",
     ],
   },
   {
