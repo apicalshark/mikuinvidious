@@ -475,6 +475,7 @@ async def _fetch_range_into_cache(
                 _dash_upstream_urls,
                 _fetch_dash_track,
                 _filter_eager_safe_dash_urls,
+                _is_non_media_content_type,
                 playback_pool,
             )
 
@@ -501,7 +502,11 @@ async def _fetch_range_into_cache(
                 verified_safe_urls=verified_safe,
                 hedge_delay=0.0,
             )
-            if conn is None or resp_headers.status_code not in (200, 206):
+            if (
+                conn is None
+                or resp_headers.status_code not in (200, 206)
+                or _is_non_media_content_type(resp_headers.headers)
+            ):
                 return None
 
             cr_start, cr_end, cr_total = _parse_content_range_full(
@@ -533,6 +538,10 @@ async def _fetch_range_into_cache(
                 buf.extend(chunk)
 
             if len(buf) != expected_len:
+                return None
+
+            head = bytes(buf[:32]).lstrip().lower()
+            if head.startswith((b"<!doctype", b"<html", b"<?xml")):
                 return None
 
             if _dash_conn_bankable(conn, resp_headers, len(buf)):

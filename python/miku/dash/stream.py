@@ -993,10 +993,43 @@ def _dash_206_matches_requested_range(
     return True
 
 
+_NON_MEDIA_EXACT_CONTENT_TYPES = frozenset(
+    {
+        "application/json",
+        "application/problem+json",
+        "application/xml",
+        "application/xhtml+xml",
+        "application/javascript",
+        "application/x-javascript",
+        "application/ecmascript",
+    }
+)
+
+
+def _is_non_media_content_type(headers: dict | None) -> bool:
+    if not headers:
+        return False
+    raw = None
+    for k, v in headers.items():
+        if str(k).lower() == "content-type":
+            raw = v
+            break
+    if not raw:
+        return False
+    media_type = str(raw).split(";", 1)[0].strip().lower()
+    if not media_type:
+        return False
+    if media_type.startswith(("text/", "image/", "font/")):
+        return True
+    return media_type in _NON_MEDIA_EXACT_CONTENT_TYPES or media_type.endswith(("+xml", "+json"))
+
+
 def _is_usable_dash_response(resp_headers, headers: dict, *, allow_earlier_start: bool = False) -> bool:
     if resp_headers is None:
         return False
     status = resp_headers.status_code
+    if status in (200, 206) and _is_non_media_content_type(resp_headers.headers):
+        return False
     if status == 200:
         content_length, _ = _dash_response_lengths(resp_headers)
         return content_length is not None
@@ -1359,6 +1392,17 @@ async def _fetch_dash_track(
                         last_error = RuntimeError(f"CDN returned 416 for {cand_url}")
                         continue
                     if cand_resp.status_code in (200, 206):
+                        if _is_non_media_content_type(cand_resp.headers):
+                            unclaimed_conns.pop(out_idx, None)
+                            await _close_loser(cand_conn)
+                            _note_mirror_bad(urlparse(cand_url).hostname or "")
+                            if failed_urls is not None:
+                                failed_urls.add(cand_url)
+                            last_error = RuntimeError("CDN returned non-media content-type")
+                            print(
+                                f"[DashProxy] {label} {cand_host} returned non-media content-type, trying next mirror"
+                            )
+                            continue
                         content_length, content_range = _dash_response_lengths(cand_resp)
                         if content_length is None:
                             unclaimed_conns.pop(out_idx, None)
@@ -1851,11 +1895,10 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         if content_range is not None:
             proxy_resp.headers["Content-Range"] = content_range
 
-        # Segments are immutable for a given track+Range, so let the browser
-        # cache them aggressively: ABR flapping between renditions then
-        # re-requests identical ranges, which become instant cache hits
-        # instead of fresh trips over a shaky uplink.
-        proxy_resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        if resp_headers.status_code == 206:
+            proxy_resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            proxy_resp.headers["Cache-Control"] = "no-store"
 
         if resp_headers.status_code in [200, 206]:
             proxy_resp.headers["Content-Type"] = "video/mp4" if media_type == "video" else "audio/mp4"

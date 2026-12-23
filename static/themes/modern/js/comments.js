@@ -171,24 +171,65 @@
         playerWrapper.appendChild(frame);
       }
 
+      let playerFetchController = null;
+      let isPageHidden = false;
+
       function loadPlayer() {
-        fetch(playerUrl, {
-          headers,
-        })
+        if (playerFetchController) {
+          try {
+            playerFetchController.abort();
+          } catch {
+            /* ignore */
+          }
+          playerFetchController = null;
+        }
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        playerFetchController = ctrl;
+        const fetchOpts = ctrl ? { headers, signal: ctrl.signal } : { headers };
+        fetch(playerUrl, fetchOpts)
           .then((r) => {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             return r.text();
           })
           .then((html) => {
+            if (playerFetchController === ctrl) playerFetchController = null;
+            if (isPageHidden || ctrl?.signal?.aborted) return;
             playerWrapper.innerHTML = "";
             const range = document.createRange();
             playerWrapper.appendChild(range.createContextualFragment(html));
             setTimeout(updateDownloadDropdown, 100);
           })
           .catch((err) => {
+            if (playerFetchController === ctrl) playerFetchController = null;
+            if (isPageHidden || ctrl?.signal?.aborted || err?.name === "AbortError") return;
             console.error("[player] refresh failed:", err);
             renderPlayerLoadError();
           });
+      }
+
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("pagehide", () => {
+          isPageHidden = true;
+          if (playerFetchController) {
+            try {
+              playerFetchController.abort();
+            } catch {
+              /* ignore */
+            }
+            playerFetchController = null;
+          }
+        });
+        window.addEventListener("pageshow", (event) => {
+          isPageHidden = false;
+          if (!event || !event.persisted) return;
+          if (
+            !document.getElementById("player") ||
+            playerWrapper.querySelector("[data-player-load-error]")
+          ) {
+            playerWrapper.innerHTML = initialPlaceholderHtml;
+            loadPlayer();
+          }
+        });
       }
 
       loadPlayer();
