@@ -711,6 +711,15 @@
     let pointerInBar = false;
     let scrubPointerId = null;
     let pendingSeekTime = null;
+    let scrubRafId = null;
+    let pendingPointerClientX = null;
+    let cachedScrubberRect = null;
+    let cachedTooltipWidth = 0;
+    let tooltipWidthDirty = true;
+    let lastTooltipRich = null;
+    let lastTooltipChapterTitle = null;
+    let lastPreviewFrame = null;
+    let scrubberResizeObserver = null;
     let volumePointerId = null;
     let mobileVolumePointerId = null;
     let hasPlayedOnce = false;
@@ -1158,20 +1167,78 @@
       scrubberBuffer.style.width = "0%";
     }
 
-    function ratioFromPointer(el, clientX) {
-      const rect = el.getBoundingClientRect();
-      if (!rect.width) return 0;
+    function getRaf() {
+      if (typeof requestAnimationFrame === "function") return requestAnimationFrame;
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        return window.requestAnimationFrame;
+      }
+      return null;
+    }
+
+    function getCancelRaf() {
+      if (typeof cancelAnimationFrame === "function") return cancelAnimationFrame;
+      if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+        return window.cancelAnimationFrame;
+      }
+      return null;
+    }
+
+    function cancelScrubberMoveFrame() {
+      if (scrubRafId !== null) {
+        const cancelRaf = getCancelRaf();
+        if (cancelRaf) cancelRaf(scrubRafId);
+        scrubRafId = null;
+      }
+      pendingPointerClientX = null;
+    }
+
+    function invalidateScrubberGeometry() {
+      cachedScrubberRect = null;
+      tooltipWidthDirty = true;
+    }
+
+    function refreshScrubberRect() {
+      if (!scrubber) return null;
+      const rect = scrubber.getBoundingClientRect();
+      cachedScrubberRect = rect && rect.width > 0 ? rect : null;
+      return rect;
+    }
+
+    function getScrubberRect() {
+      if (cachedScrubberRect && cachedScrubberRect.width > 0) {
+        return cachedScrubberRect;
+      }
+      return refreshScrubberRect();
+    }
+
+    function ratioFromRect(rect, clientX) {
+      if (!rect || !rect.width) return 0;
       return clamp((clientX - rect.left) / rect.width, 0, 1);
+    }
+
+    function ratioFromPointer(el, clientX) {
+      return ratioFromRect(el.getBoundingClientRect(), clientX);
     }
 
     function findChapterAt(time) {
       const chapters = timelineData.chapters;
       if (!Array.isArray(chapters) || !chapters.length) return null;
-      for (let i = 0; i < chapters.length; i++) {
-        const ch = chapters[i];
-        if (time >= ch.from && (time < ch.to || (i === chapters.length - 1 && time <= ch.to))) {
-          return ch;
+      let lo = 0;
+      let hi = chapters.length - 1;
+      let idx = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        if (chapters[mid].from <= time) {
+          idx = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
         }
+      }
+      if (idx === -1) return null;
+      const ch = chapters[idx];
+      if (time >= ch.from && (time < ch.to || (idx === chapters.length - 1 && time <= ch.to))) {
+        return ch;
       }
       return null;
     }
@@ -1181,10 +1248,17 @@
       if (!sb || !Array.isArray(sb.images) || !sb.images.length) return null;
       const index = Array.isArray(sb.index) ? sb.index : [];
       if (!index.length) return null;
+      let lo = 0;
+      let hi = index.length - 1;
       let frameIdx = 0;
-      for (let i = 0; i < index.length; i++) {
-        if (index[i] <= time) frameIdx = i;
-        else break;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        if (index[mid] <= time) {
+          frameIdx = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
       }
       const xLen = Number(sb.img_x_len) > 0 ? Number(sb.img_x_len) : 10;
       const yLen = Number(sb.img_y_len) > 0 ? Number(sb.img_y_len) : 10;
@@ -1230,38 +1304,78 @@
         storyboard: data && typeof data.storyboard === "object" ? data.storyboard : null,
         chapters: Array.isArray(data?.chapters) ? data.chapters : [],
       };
+      lastPreviewFrame = null;
+      tooltipWidthDirty = true;
       renderChapterMarkers();
     }
 
-    function updateScrubberTooltip(ratio) {
+    function updateScrubberTooltip(ratio, trackWidthOverride) {
       if (!scrubberTooltip || !scrubber) return;
       const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
       const targetTime = ratio * dur;
       const formatted = formatTime(targetTime);
+      const frame = findStoryboardFrame(targetTime);
+      const chapter = findChapterAt(targetTime);
+      const isRich = Boolean(frame || chapter);
+      const chapterTitle = chapter ? String(chapter.title ?? "") : null;
+
+      let trackWidth =
+        typeof trackWidthOverride === "number" && trackWidthOverride > 0 ? trackWidthOverride : 0;
+      if (!trackWidth) {
+        const rect = getScrubberRect();
+        trackWidth = rect ? rect.width : 0;
+      }
+      if (isRich !== lastTooltipRich || chapterTitle !== lastTooltipChapterTitle) {
+        tooltipWidthDirty = true;
+      }
+      if (tooltipWidthDirty || !cachedTooltipWidth) {
+        const measured = scrubberTooltip.offsetWidth;
+        if (measured > 0) {
+          cachedTooltipWidth = measured;
+          tooltipWidthDirty = false;
+        } else {
+          cachedTooltipWidth = 0;
+        }
+      }
+      const tipWidth = cachedTooltipWidth || (frame ? 176 : 40);
+      const half = tipWidth / 2;
+      const px = clamp(ratio * trackWidth, half, Math.max(half, trackWidth - half));
+
       if (scrubberTime) {
         scrubberTime.textContent = formatted;
       } else {
         scrubberTooltip.textContent = formatted;
       }
-      const frame = findStoryboardFrame(targetTime);
-      const chapter = findChapterAt(targetTime);
       if (scrubberPreview) {
         if (frame) {
-          scrubberPreview.classList.remove("hidden");
-          scrubberPreview.style.width = frame.displayW + "px";
-          scrubberPreview.style.height = frame.displayH + "px";
-          scrubberPreview.style.backgroundImage =
-            'url("' + String(frame.url).replace(/[\\"]/g, "\\$&") + '")';
-          scrubberPreview.style.backgroundSize =
-            frame.xLen * frame.displayW + "px " + frame.yLen * frame.displayH + "px";
-          scrubberPreview.style.backgroundPosition =
-            -frame.col * frame.displayW + "px " + -frame.row * frame.displayH + "px";
-          scrubberPreview.style.backgroundRepeat = "no-repeat";
-        } else {
+          const sameFrame =
+            lastPreviewFrame !== null &&
+            lastPreviewFrame.url === frame.url &&
+            lastPreviewFrame.col === frame.col &&
+            lastPreviewFrame.row === frame.row &&
+            lastPreviewFrame.xLen === frame.xLen &&
+            lastPreviewFrame.yLen === frame.yLen &&
+            lastPreviewFrame.displayW === frame.displayW &&
+            lastPreviewFrame.displayH === frame.displayH;
+          if (!sameFrame) {
+            scrubberPreview.classList.remove("hidden");
+            scrubberPreview.style.width = frame.displayW + "px";
+            scrubberPreview.style.height = frame.displayH + "px";
+            scrubberPreview.style.backgroundImage =
+              'url("' + String(frame.url).replace(/[\\"]/g, "\\$&") + '")';
+            scrubberPreview.style.backgroundSize =
+              frame.xLen * frame.displayW + "px " + frame.yLen * frame.displayH + "px";
+            scrubberPreview.style.backgroundPosition =
+              -frame.col * frame.displayW + "px " + -frame.row * frame.displayH + "px";
+            scrubberPreview.style.backgroundRepeat = "no-repeat";
+            lastPreviewFrame = frame;
+          }
+        } else if (lastPreviewFrame !== null || !scrubberPreview.classList.contains("hidden")) {
           scrubberPreview.classList.add("hidden");
+          lastPreviewFrame = null;
         }
       }
-      if (scrubberChapter) {
+      if (scrubberChapter && chapterTitle !== lastTooltipChapterTitle) {
         if (chapter) {
           scrubberChapter.textContent = chapter.title;
           scrubberChapter.classList.remove("hidden");
@@ -1270,15 +1384,15 @@
           scrubberChapter.classList.add("hidden");
         }
       }
-      if (frame || chapter) {
-        scrubberTooltip.setAttribute("data-rich", "1");
-      } else {
-        scrubberTooltip.removeAttribute("data-rich");
+      if (isRich !== lastTooltipRich) {
+        if (isRich) {
+          scrubberTooltip.setAttribute("data-rich", "1");
+        } else {
+          scrubberTooltip.removeAttribute("data-rich");
+        }
       }
-      const trackWidth = scrubber.getBoundingClientRect().width;
-      const tipWidth = scrubberTooltip.offsetWidth || (frame ? 176 : 40);
-      const half = tipWidth / 2;
-      const px = clamp(ratio * trackWidth, half, Math.max(half, trackWidth - half));
+      lastTooltipRich = isRich;
+      lastTooltipChapterTitle = chapterTitle;
       scrubberTooltip.style.left = px + "px";
     }
 
@@ -3353,6 +3467,7 @@
     }
 
     function syncFullscreenState() {
+      invalidateScrubberGeometry();
       const isFs = isFullscreen();
       if (!isFs && screenLocked) {
         screenLocked = false;
@@ -3751,6 +3866,7 @@
       if (captionsOpen) {
         positionCaptionsMenu();
       }
+      invalidateScrubberGeometry();
     };
     const handleViewportScroll = () => {
       if (mobileSheetOpen) {
@@ -3845,12 +3961,80 @@
     }
 
     if (scrubber && !isLive) {
+      const ResizeObserverCtor =
+        typeof ResizeObserver === "function"
+          ? ResizeObserver
+          : typeof window !== "undefined" && typeof window.ResizeObserver === "function"
+            ? window.ResizeObserver
+            : null;
+      if (ResizeObserverCtor) {
+        scrubberResizeObserver = new ResizeObserverCtor((entries) => {
+          for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i];
+            if (entry.target === scrubber) {
+              cachedScrubberRect = null;
+            } else if (entry.target === scrubberTooltip) {
+              const boxWidth =
+                entry.borderBoxSize &&
+                entry.borderBoxSize.length > 0 &&
+                entry.borderBoxSize[0].inlineSize > 0
+                  ? entry.borderBoxSize[0].inlineSize
+                  : entry.contentRect && entry.contentRect.width > 0
+                    ? entry.contentRect.width
+                    : 0;
+              if (boxWidth > 0) {
+                cachedTooltipWidth = boxWidth;
+                tooltipWidthDirty = false;
+              } else {
+                cachedTooltipWidth = 0;
+                tooltipWidthDirty = true;
+              }
+            }
+          }
+        });
+        scrubberResizeObserver.observe(scrubber);
+        if (scrubberTooltip) {
+          scrubberResizeObserver.observe(scrubberTooltip);
+        }
+      }
+
+      const applyScrubberPointerMove = (clientX) => {
+        const rect = getScrubberRect();
+        const ratio = ratioFromRect(rect, clientX);
+        updateScrubberTooltip(ratio, rect ? rect.width : 0);
+        if (scrubPointerId === null) return;
+        const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+        pendingSeekTime = ratio * dur;
+        updateScrubberVisual(pendingSeekTime, dur);
+      };
+
+      const scheduleScrubberPointerMove = (clientX) => {
+        pendingPointerClientX = clientX;
+        const raf = getRaf();
+        if (!raf) {
+          const x = pendingPointerClientX;
+          pendingPointerClientX = null;
+          applyScrubberPointerMove(x);
+          return;
+        }
+        if (scrubRafId !== null) return;
+        scrubRafId = raf(() => {
+          scrubRafId = null;
+          if (pendingPointerClientX === null) return;
+          const x = pendingPointerClientX;
+          pendingPointerClientX = null;
+          applyScrubberPointerMove(x);
+        });
+      };
+
       scrubber.addEventListener(
         "pointerenter",
         (e) => {
           if (e.pointerType !== "mouse") return;
+          const rect = refreshScrubberRect();
+          const ratio = ratioFromRect(rect, e.clientX);
+          updateScrubberTooltip(ratio, rect ? rect.width : 0);
           scrubber.setAttribute("data-pointing", "");
-          updateScrubberTooltip(ratioFromPointer(scrubber, e.clientX));
         },
         { signal }
       );
@@ -3859,6 +4043,7 @@
         "pointerleave",
         () => {
           if (scrubPointerId === null) {
+            cancelScrubberMoveFrame();
             scrubber.removeAttribute("data-pointing");
           }
         },
@@ -3870,17 +4055,19 @@
         (e) => {
           e.stopPropagation();
           if (scrubPointerId !== null) return;
+          cancelScrubberMoveFrame();
+          const rect = refreshScrubberRect();
+          const ratio = ratioFromRect(rect, e.clientX);
+          const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
           scrubPointerId = e.pointerId;
+          pendingSeekTime = ratio * dur;
+          updateScrubberTooltip(ratio, rect ? rect.width : 0);
           scrubber.setAttribute("data-dragging", "");
           scrubber.setAttribute("data-pointing", "");
           if (typeof scrubber.setPointerCapture === "function") {
             scrubber.setPointerCapture(e.pointerId);
           }
-          const ratio = ratioFromPointer(scrubber, e.clientX);
-          const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-          pendingSeekTime = ratio * dur;
           updateScrubberVisual(pendingSeekTime, dur);
-          updateScrubberTooltip(ratio);
           showControls(false);
         },
         { signal }
@@ -3890,18 +4077,18 @@
         "pointermove",
         (e) => {
           if (scrubPointerId !== null && scrubPointerId !== e.pointerId) return;
-          const ratio = ratioFromPointer(scrubber, e.clientX);
-          updateScrubberTooltip(ratio);
-          if (scrubPointerId === null) return;
-          const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-          pendingSeekTime = ratio * dur;
-          updateScrubberVisual(pendingSeekTime, dur);
+          scheduleScrubberPointerMove(e.clientX);
         },
         { signal }
       );
 
       const finishScrub = (e, commit) => {
         if (scrubPointerId !== e.pointerId) return;
+        const pendingX = pendingPointerClientX;
+        cancelScrubberMoveFrame();
+        if (commit && pendingX !== null) {
+          applyScrubberPointerMove(pendingX);
+        }
         scrubPointerId = null;
         scrubber.removeAttribute("data-dragging");
         if (e.pointerType !== "mouse") {
@@ -4987,6 +5174,17 @@
 
     return {
       destroy() {
+        cancelScrubberMoveFrame();
+        if (scrubberResizeObserver) {
+          scrubberResizeObserver.disconnect();
+          scrubberResizeObserver = null;
+        }
+        cachedScrubberRect = null;
+        cachedTooltipWidth = 0;
+        tooltipWidthDirty = true;
+        lastTooltipRich = null;
+        lastTooltipChapterTitle = null;
+        lastPreviewFrame = null;
         if (drawerOpen) closeDrawer(false);
         restoreDrawerContent();
         ac.abort();
