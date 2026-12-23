@@ -3112,6 +3112,376 @@ setTimeout(() => {{
 """
         assert_node_script(self, test_script)
 
+    def test_on_demand_dash_script_loading_dedupe_error_fallback_and_teardown(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+
+function runCase(fn) {{
+  const scripts = [];
+  const dashCreated = [];
+  const windowListeners = new Map();
+  let fallbackCalls = 0;
+
+  const video = {{
+    src: "/proxy/video/BV1test_0_80.mp4",
+    currentSrc: "/proxy/video/BV1test_0_80.mp4",
+    currentTime: 0,
+    duration: 120,
+    paused: true,
+    ended: false,
+    isConnected: true,
+    dataset: {{}},
+    addEventListener() {{}},
+    removeEventListener() {{}},
+    removeAttribute(attr) {{ if (attr === "src") this.src = ""; }},
+    load() {{}},
+    pause() {{ this.paused = true; }},
+    play() {{ this.paused = false; return Promise.resolve(); }},
+    closest() {{ return null; }},
+  }};
+
+  const fakeDoc = {{
+    head: {{
+      appendChild(el) {{
+        scripts.push(el);
+      }},
+    }},
+    createElement(tag) {{
+      return {{
+        tagName: tag.toUpperCase(),
+        src: "",
+        async: false,
+        nonce: "",
+        removed: false,
+        remove() {{ this.removed = true; }},
+      }};
+    }},
+    getElementById(id) {{
+      if (id === "player") return video;
+      return null;
+    }},
+    querySelector(sel) {{
+      if (sel === 'meta[name="csp-nonce"]') return {{ getAttribute: () => "nonce-123" }};
+      if (sel === 'meta[name="asset-version"]') return {{ getAttribute: () => "v42" }};
+      return null;
+    }},
+    querySelectorAll() {{ return []; }},
+    addEventListener() {{}},
+  }};
+
+  const fakeWindow = {{
+    location: {{ href: "http://localhost:8000/video/BV1test", search: "", hash: "" }},
+    current_vid: "BV1test",
+    idx: 0,
+    total_pages: 1,
+    is_live: false,
+    is_audio: true,
+    is_dash: false,
+    dash_url: "",
+    asset_version: "v42",
+    supported_src: [{{ quality: 80, new_description: "1080P", ext: ".mp4" }}],
+    addEventListener(type, listener) {{
+      const list = windowListeners.get(type) || [];
+      list.push(listener);
+      windowListeners.set(type, list);
+    }},
+    removeEventListener() {{}},
+  }};
+
+  const fakeDashjs = {{
+    MediaPlayer: Object.assign(
+      () => ({{
+        create() {{
+          const inst = {{
+            initialize() {{}},
+            updateSettings() {{}},
+            on() {{}},
+            off() {{}},
+            reset() {{}},
+          }};
+          dashCreated.push(inst);
+          return inst;
+        }},
+      }}),
+      {{
+        events: {{
+          ERROR: "error",
+          STREAM_INITIALIZED: "streamInitialized",
+          QUALITY_CHANGE_RENDERED: "qualityChangeRendered",
+          TRACK_CHANGE_RENDERED: "trackChangeRendered",
+        }},
+      }}
+    ),
+  }};
+
+  const ctx = {{
+    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    URL,
+    URLSearchParams,
+    Date,
+    Map,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval() {{}},
+    document: fakeDoc,
+    window: fakeWindow,
+    HTMLMediaElement: {{ prototype: {{}} }},
+  }};
+  vm.runInNewContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+  const origFallback = ctx.DashPlayerManager.prototype.fallbackToNative;
+  ctx.DashPlayerManager.prototype.fallbackToNative = function () {{
+    fallbackCalls += 1;
+    return origFallback.apply(this, arguments);
+  }};
+  return fn({{ ctx, fakeWindow, scripts, dashCreated, fakeDashjs, windowListeners, getFallbackCalls: () => fallbackCalls }});
+}}
+
+(async () => {{
+  await runCase(async ({{ fakeWindow, scripts }}) => {{
+    fakeWindow.initMikuPlayer();
+    if (scripts.length !== 0) {{
+      throw new Error("Progressive MP4 should not request dash.min.js, got " + scripts.length);
+    }}
+  }});
+
+  await runCase(async ({{ ctx, fakeWindow, scripts, dashCreated, fakeDashjs }}) => {{
+    fakeWindow.is_dash = true;
+    fakeWindow.dash_url = "/video/dash/BV1test/0/manifest.mpd";
+    fakeWindow.initMikuPlayer();
+    fakeWindow.initMikuPlayer();
+    if (scripts.length !== 1) {{
+      throw new Error("Expected deduplicated single dash.min.js script tag, got " + scripts.length);
+    }}
+    if (scripts[0].src !== "/static/vjs/dash.min.js?v=v42" || scripts[0].nonce !== "nonce-123" || !scripts[0].async) {{
+      throw new Error("Unexpected script attributes: " + JSON.stringify(scripts[0]));
+    }}
+    ctx.dashjs = fakeDashjs;
+    scripts[0].onload();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (dashCreated.length !== 1) {{
+      throw new Error("Expected exactly 1 DashPlayerManager initialized after deduped re-init, got " + dashCreated.length);
+    }}
+  }});
+
+  await runCase(async ({{ ctx, fakeWindow, scripts, dashCreated, fakeDashjs, getFallbackCalls }}) => {{
+    fakeWindow.is_dash = true;
+    fakeWindow.dash_url = "/video/dash/BV1test/0/manifest.mpd";
+    fakeWindow.initMikuPlayer();
+    scripts[0].onerror(new Error("network failure"));
+    await Promise.resolve();
+    await Promise.resolve();
+    if (getFallbackCalls() !== 1 || !scripts[0].removed) {{
+      throw new Error("Expected fallbackToNative() and failed script removal on error");
+    }}
+    fakeWindow.initMikuPlayer();
+    if (scripts.length !== 2) {{
+      throw new Error("Expected retry after script load error to inject new script, got " + scripts.length);
+    }}
+    ctx.dashjs = fakeDashjs;
+    scripts[1].onload();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (dashCreated.length !== 1) {{
+      throw new Error("Expected retry to initialize DashPlayerManager once, got " + dashCreated.length);
+    }}
+  }});
+
+  await runCase(async ({{ ctx, fakeWindow, scripts, dashCreated, fakeDashjs, windowListeners }}) => {{
+    fakeWindow.is_dash = true;
+    fakeWindow.dash_url = "/video/dash/BV1test/0/manifest.mpd";
+    fakeWindow.initMikuPlayer();
+    for (const fn of windowListeners.get("pagehide") || []) fn({{ persisted: true }});
+    ctx.dashjs = fakeDashjs;
+    scripts[0].onload();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (dashCreated.length !== 0) {{
+      throw new Error("Expected pagehide teardown to block stale DashPlayerManager init, got " + dashCreated.length);
+    }}
+  }});
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_on_demand_hls_script_loading_dedupe_fallback_and_teardown(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+
+function runCase(fn) {{
+  const scripts = [];
+  const hlsCreated = [];
+  const windowListeners = new Map();
+
+  const video = {{
+    src: "",
+    currentSrc: "",
+    paused: true,
+    isConnected: true,
+    dataset: {{}},
+    canPlayType(mime) {{ return mime === "application/vnd.apple.mpegurl" ? "maybe" : ""; }},
+    addEventListener() {{}},
+    removeEventListener() {{}},
+    removeAttribute(attr) {{ if (attr === "src") this.src = ""; }},
+    load() {{}},
+    pause() {{ this.paused = true; }},
+    play() {{ this.paused = false; return Promise.resolve(); }},
+    closest() {{ return null; }},
+  }};
+
+  const fakeDoc = {{
+    head: {{
+      appendChild(el) {{
+        scripts.push(el);
+      }},
+    }},
+    createElement(tag) {{
+      return {{
+        tagName: tag.toUpperCase(),
+        src: "",
+        async: false,
+        nonce: "",
+        removed: false,
+        remove() {{ this.removed = true; }},
+      }};
+    }},
+    getElementById(id) {{
+      if (id === "player") return video;
+      return null;
+    }},
+    querySelector(sel) {{
+      if (sel === 'meta[name="csp-nonce"]') return {{ getAttribute: () => "nonce-hls" }};
+      if (sel === 'meta[name="asset-version"]') return {{ getAttribute: () => "v99" }};
+      return null;
+    }},
+    querySelectorAll() {{ return []; }},
+    addEventListener() {{}},
+  }};
+
+  const fakeWindow = {{
+    location: {{ href: "http://localhost:8000/live/1001", search: "", hash: "" }},
+    current_vid: "1001",
+    idx: 0,
+    total_pages: 1,
+    is_live: true,
+    is_audio: true,
+    live_format: "hls",
+    asset_version: "v99",
+    supported_src: [{{ quality: 10000, new_description: "Original", url: "/proxy/live/1001.m3u8" }}],
+    addEventListener(type, listener) {{
+      const list = windowListeners.get(type) || [];
+      list.push(listener);
+      windowListeners.set(type, list);
+    }},
+    removeEventListener() {{}},
+  }};
+
+  class FakeHls {{
+    constructor(cfg) {{
+      this.cfg = cfg;
+      this.loadedUrl = null;
+      hlsCreated.push(this);
+    }}
+    loadSource(url) {{ this.loadedUrl = url; }}
+    attachMedia() {{}}
+    on() {{}}
+    destroy() {{ this.destroyed = true; }}
+  }}
+  FakeHls.isSupported = () => true;
+  FakeHls.Events = {{ MANIFEST_PARSED: "mp", ERROR: "err", LEVEL_SWITCHED: "ls" }};
+  FakeHls.ErrorTypes = {{ NETWORK_ERROR: "net", MEDIA_ERROR: "media" }};
+
+  const ctx = {{
+    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    URL,
+    URLSearchParams,
+    Date,
+    Map,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    document: fakeDoc,
+    window: fakeWindow,
+    HTMLMediaElement: {{ prototype: {{}} }},
+  }};
+  vm.runInNewContext(src, ctx);
+  return fn({{ ctx, fakeWindow, video, scripts, hlsCreated, FakeHls, windowListeners }});
+}}
+
+(async () => {{
+  await runCase(async ({{ ctx, fakeWindow, scripts, hlsCreated, FakeHls }}) => {{
+    fakeWindow.initMikuPlayer();
+    fakeWindow.initMikuPlayer();
+    if (scripts.length !== 1) {{
+      throw new Error("Expected deduplicated single hls.min.js script tag, got " + scripts.length);
+    }}
+    if (scripts[0].src !== "/static/vjs/hls.min.js?v=v99" || scripts[0].nonce !== "nonce-hls") {{
+      throw new Error("Unexpected hls script attributes: " + JSON.stringify(scripts[0]));
+    }}
+    ctx.Hls = FakeHls;
+    scripts[0].onload();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (hlsCreated.length !== 1) {{
+      throw new Error("Expected exactly 1 Hls instance after deduped re-init, got " + hlsCreated.length);
+    }}
+  }});
+
+  await runCase(async ({{ ctx, fakeWindow, scripts, hlsCreated, FakeHls, windowListeners }}) => {{
+    fakeWindow.initMikuPlayer();
+    for (const fn of windowListeners.get("pagehide") || []) fn({{ persisted: true }});
+    ctx.Hls = FakeHls;
+    scripts[0].onload();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (hlsCreated.length !== 0) {{
+      throw new Error("Expected pagehide teardown to block stale Hls mount, got " + hlsCreated.length);
+    }}
+  }});
+
+  await runCase(async ({{ fakeWindow, video, scripts }}) => {{
+    fakeWindow.initMikuPlayer();
+    scripts[0].onerror(new Error("hls script load failed"));
+    await Promise.resolve();
+    await Promise.resolve();
+    if (!video.src.includes("format=hls")) {{
+      throw new Error("Expected native HLS fallback on script load error, got src=" + video.src);
+    }}
+  }});
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
