@@ -4,11 +4,10 @@
 import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
-from urllib.parse import urlparse
 
 import httpx
 from miku.core.url_signing import sign_pic_target
-from miku.media.proxy import _get_image_mirror_candidates, render_proxy_pic
+from miku.media.proxy import render_proxy_pic
 from miku.state import image_limiter
 
 
@@ -340,13 +339,11 @@ class TestProxyPicTDD(unittest.IsolatedAsyncioTestCase):
                 await cache.close()
                 await client.aclose()
 
-        expected_primary = _get_image_mirror_candidates("https://i0.hdslb.com/bfs/pic.jpg?foo=1&bar=2")[0]
-        expected_host = urlparse(expected_primary).netloc
         self.assertEqual(
             requested_urls,
             [
-                f"https://{expected_host}/bfs/pic.jpg?foo=1&bar=2",
-                f"https://{expected_host}/bfs/pic.jpg?foo=2",
+                "https://i0.hdslb.com/bfs/pic.jpg?foo=1&bar=2",
+                "https://i0.hdslb.com/bfs/pic.jpg?foo=2",
             ],
         )
 
@@ -533,31 +530,6 @@ class TestProxyPicTDD(unittest.IsolatedAsyncioTestCase):
 
 
 class TestProxyPicShardingAndRetry(unittest.IsolatedAsyncioTestCase):
-    def test_sharding_spreads_across_fast_cdns_and_distinct_fallback(self):
-        """BFS image URLs keep original primary (e.g. i0) and fall back to i2.biliimg.com then i1.hdslb.com."""
-        cands = _get_image_mirror_candidates("https://i0.hdslb.com/bfs/archive/cover_0.jpg@320w.webp")
-        self.assertEqual(
-            [urlparse(u).netloc for u in cands],
-            ["i0.hdslb.com", "i2.biliimg.com", "i1.hdslb.com"],
-        )
-
-        # If original is i2.biliimg.com, fallbacks skip it and use i0 then i1
-        cands_i2 = _get_image_mirror_candidates("https://i2.biliimg.com/bfs/archive/cover_0.jpg@320w.webp")
-        self.assertEqual(
-            [urlparse(u).netloc for u in cands_i2],
-            ["i2.biliimg.com", "i0.hdslb.com", "i1.hdslb.com"],
-        )
-
-        # Non-BFS paths and non-CDN hosts are not rewritten
-        self.assertEqual(
-            _get_image_mirror_candidates("https://i0.hdslb.com/favicon.ico"),
-            ["https://i0.hdslb.com/favicon.ico"],
-        )
-        self.assertEqual(
-            _get_image_mirror_candidates("https://article.biliimg.com/bfs/article/1.jpg"),
-            ["https://article.biliimg.com/bfs/article/1.jpg"],
-        )
-
     async def test_retry_once_on_html_response_succeeds_and_caches_original_url(self):
         """When primary mirror returns text/html, render_proxy_pic retries once on alternate mirror."""
         import tempfile

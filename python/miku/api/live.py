@@ -498,7 +498,7 @@ class LiveDanmaku:
             yield inner, content[offset + 16 : offset + length]
             offset += length
 
-    def _unpack_py(self, data: bytes) -> list:
+    def _unpack(self, data: bytes) -> list:
         ret = []
         if len(data) < 16:
             return ret
@@ -529,9 +529,6 @@ class LiveDanmaku:
                     recv["data"] = None
             ret.append(recv)
         return ret
-
-    def _unpack(self, data: bytes) -> list:
-        return self._unpack_py(data)
 
     async def disconnect(self) -> None:
         if self._heartbeat_task is not None:

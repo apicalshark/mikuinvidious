@@ -174,18 +174,6 @@ def _refresh_privacy_enabled(raw_path: str, ttl: float) -> bool:
     return enabled
 
 
-def is_privacy_enabled(conf: dict[str, Any], *, ttl: float = PRIVACY_STATUS_TTL_SECONDS) -> bool:
-    raw_setting = _privacy_custom_file_setting(conf)
-    if not raw_setting:
-        return False
-    now = monotonic()
-    with _privacy_cache_lock:
-        entry = _privacy_status_cache.get(raw_setting)
-        if entry is not None and now < entry[0]:
-            return entry[1]
-    return _refresh_privacy_enabled(raw_setting, ttl)
-
-
 async def is_privacy_enabled_async(conf: dict[str, Any], *, ttl: float = PRIVACY_STATUS_TTL_SECONDS) -> bool:
     raw_setting = _privacy_custom_file_setting(conf)
     if not raw_setting:
