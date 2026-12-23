@@ -19,6 +19,7 @@ import miku.dash.fetch as dash_fetch
 import miku.dash.mpd as dash_mpd
 import miku.dash.stream as dash_stream
 import miku.views.video as views_video
+from fake_cdn import FakeCdnConnection
 from miku.app import app
 from miku.core.url_signing import sign_dash_manifest_url
 
@@ -255,18 +256,16 @@ class AdditionalBoundaries(unittest.IsolatedAsyncioTestCase):
 
 class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
     async def test_resumed_conn_skip_longer_than_idle_timeout_does_not_false_stall(self):
-        class FakeRawConn:
-            async def iter_chunks(self):
-                for _ in range(10):
-                    await asyncio.sleep(0.015)
-                    yield b"x" * 10240
+        async def _raw_chunks(_conn):
+            for _ in range(10):
                 await asyncio.sleep(0.015)
-                yield b"HELLO_WORLD"
+                yield b"x" * 10240
+            await asyncio.sleep(0.015)
+            yield b"HELLO_WORLD"
 
-            async def close(self):
-                pass
-
-        resumed = dash_stream._ResumedDashConn(FakeRawConn(), skip=10 * 10240 + 6, limit=5)
+        resumed = dash_stream._ResumedDashConn(
+            FakeCdnConnection(on_iter_chunks=_raw_chunks), skip=10 * 10240 + 6, limit=5
+        )
         with (
             patch.object(dash_stream, "DASH_BODY_IDLE_TIMEOUT", 0.1),
             patch.object(dash_stream, "DASH_BODY_GRACE", 0.04),
@@ -276,13 +275,12 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b"".join(chunks), b"WORLD")
 
     async def test_resumed_conn_tarpit_during_skip_still_trips_floor_watchdog(self):
-        class SlowRawConn:
-            async def iter_chunks(self):
-                for _ in range(5):
-                    await asyncio.sleep(0.02)
-                    yield b"x" * 10
+        async def _slow_chunks(_conn):
+            for _ in range(5):
+                await asyncio.sleep(0.02)
+                yield b"x" * 10
 
-        resumed = dash_stream._ResumedDashConn(SlowRawConn(), skip=1000, limit=10)
+        resumed = dash_stream._ResumedDashConn(FakeCdnConnection(on_iter_chunks=_slow_chunks), skip=1000, limit=10)
         with (
             patch.object(dash_stream, "DASH_BODY_IDLE_TIMEOUT", 0.5),
             patch.object(dash_stream, "DASH_BODY_GRACE", 0.03),
@@ -298,17 +296,13 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
         akam_url = "https://upos-hz-mirrorakam.akamaized.net/track.m4s"
         cosov_url = "https://upos-sz-mirrorcosov.bilivideo.com/track.m4s"
 
-        class FakeConn:
-            async def close(self):
-                pass
-
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             if "mirrorcosov" in url:
-                return FakeConn(), SimpleNamespace(
+                return FakeCdnConnection(), SimpleNamespace(
                     status_code=416,
                     headers={"content-range": "bytes */7372863"},
                 )
-            return FakeConn(), SimpleNamespace(
+            return FakeCdnConnection(), SimpleNamespace(
                 status_code=206,
                 headers={
                     "content-range": "bytes 430980-999999/7372863",
@@ -418,23 +412,12 @@ class DashDownloadResumeTests(unittest.IsolatedAsyncioTestCase):
             "content-length": "100",
         }
 
-        class CutConn:
-            async def iter_chunks(self):
-                yield body[:40]
-                raise OSError("connection reset")
-
-            async def close(self):
-                pass
-
-        class FullConn:
-            async def iter_chunks(self):
-                yield body
-
-            async def close(self):
-                pass
-
         async def fake_attempt(url, headers, proxy_url, timeout=None):
-            conn = CutConn() if "mirrorcosov" in url else FullConn()
+            conn = (
+                FakeCdnConnection(chunks=[body[:40], OSError("connection reset")])
+                if "mirrorcosov" in url
+                else FakeCdnConnection(chunks=[body])
+            )
             return conn, SimpleNamespace(status_code=206, headers=dict(headers_206))
 
         fd, dest = tempfile.mkstemp()
@@ -1740,28 +1723,6 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
         url_c = "https://upos-sz-mirrorc.bilivideo.com/upgcxcode/1.m4s?deadline=1700000001"
         url_a_fresh = "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1.m4s?deadline=1700009999"
 
-        class CutConn:
-            async def iter_chunks(self):
-                yield b"A" * 50
-                raise OSError("cut")
-
-            async def close(self):
-                pass
-
-        class TailConn:
-            async def iter_chunks(self):
-                yield (b"A" * 50) + (b"B" * 50)
-
-            async def close(self):
-                pass
-
-        class FullFreshConn:
-            async def iter_chunks(self):
-                yield b"C" * 100
-
-            async def close(self):
-                pass
-
         attempts = []
 
         async def fake_failover_attempt(url, headers, proxy_url, timeout=None):
@@ -1769,11 +1730,11 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             if url == url_a:
                 return AsyncMock(), SimpleNamespace(status_code=403, headers={})
             if url == url_b:
-                return CutConn(), SimpleNamespace(
+                return FakeCdnConnection(chunks=[b"A" * 50, OSError("cut")]), SimpleNamespace(
                     status_code=206,
                     headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
                 )
-            return TailConn(), SimpleNamespace(
+            return FakeCdnConnection(chunks=[(b"A" * 50) + (b"B" * 50)]), SimpleNamespace(
                 status_code=206,
                 headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
             )
@@ -1807,7 +1768,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 fresh_attempts.append(url)
                 if url == url_a:
                     return AsyncMock(), SimpleNamespace(status_code=403, headers={})
-                return FullFreshConn(), SimpleNamespace(
+                return FakeCdnConnection(chunks=[b"C" * 100]), SimpleNamespace(
                     status_code=206,
                     headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
                 )
@@ -1855,29 +1816,14 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
         url_b = "https://upos-sz-mirrorb.bilivideo.com/upgcxcode/1.m4s"
         seen_ranges = []
 
-        class Cut200Conn:
-            async def iter_chunks(self):
-                yield b"A" * 60
-                raise OSError("idle stall")
-
-            async def close(self):
-                pass
-
-        class Resume206Conn:
-            async def iter_chunks(self):
-                yield b"B" * 40
-
-            async def close(self):
-                pass
-
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             seen_ranges.append((url, headers.get("range")))
             if url == url_a:
-                return Cut200Conn(), SimpleNamespace(
+                return FakeCdnConnection(chunks=[b"A" * 60, OSError("idle stall")]), SimpleNamespace(
                     status_code=200,
                     headers={"content-length": "100"},
                 )
-            return Resume206Conn(), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"B" * 40]), SimpleNamespace(
                 status_code=206,
                 headers={"content-length": "40", "content-range": "bytes 60-99/100"},
             )
@@ -1920,16 +1866,9 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
         url = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s"
         seen_proxies: list[str | None] = []
 
-        class OkConn:
-            async def iter_chunks(self):
-                yield b"D" * 16
-
-            async def close(self):
-                pass
-
         async def fake_attempt(cand_url, headers, proxy_url, timeout=None):
             seen_proxies.append(proxy_url)
-            return OkConn(), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"D" * 16]), SimpleNamespace(
                 status_code=206,
                 headers={"content-length": "16", "content-range": "bytes 0-15/100"},
             )
@@ -2028,19 +1967,12 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
         candidates = [f"https://mirror-{i}.bilivideo.com/upgcxcode/1.m4s" for i in range(10)]
         checked_urls: list[str] = []
 
-        class OkConn:
-            async def iter_chunks(self):
-                yield b"Z" * 16
-
-            async def close(self):
-                pass
-
         async def fake_safe(url):
             checked_urls.append(url)
             return True
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
-            return OkConn(), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"Z" * 16]), SimpleNamespace(
                 status_code=206,
                 headers={"content-length": "16", "content-range": "bytes 0-15/100"},
             )
@@ -2085,20 +2017,13 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
         safe_tail = candidates[7]
         attempted_urls: list[str] = []
 
-        class OkConn:
-            async def iter_chunks(self):
-                yield b"T" * 16
-
-            async def close(self):
-                pass
-
         async def fake_safe(url):
             return url != unsafe_tail
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             attempted_urls.append(url)
             if url == safe_tail:
-                return OkConn(), SimpleNamespace(
+                return FakeCdnConnection(chunks=[b"T" * 16]), SimpleNamespace(
                     status_code=206,
                     headers={"content-length": "16", "content-range": "bytes 0-15/100"},
                 )
@@ -2302,13 +2227,6 @@ class PlayurlExpiryParsing(unittest.TestCase):
         track_key = ("BV1JThqzwEGq", 0, "video", 80, 7)
         track = {"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s"}
 
-        class HtmlConn:
-            async def iter_chunks(self):
-                yield html_body
-
-            async def close(self):
-                pass
-
         resp_octet = SimpleNamespace(
             status_code=206,
             headers={
@@ -2329,7 +2247,7 @@ class PlayurlExpiryParsing(unittest.TestCase):
                 "_fetch_dash_track",
                 AsyncMock(
                     return_value=(
-                        HtmlConn(),
+                        FakeCdnConnection(chunks=[html_body]),
                         resp_octet,
                         track["base_url"],
                         str(len(html_body)),
@@ -2345,15 +2263,10 @@ class PlayurlExpiryParsing(unittest.TestCase):
     async def test_proxy_dash_non_206_sets_no_store_cache_control(self):
         url_a = "https://upos-sz-mirror200cc.bilivideo.com/upgcxcode/1.m4s"
 
-        class Full200Conn:
-            async def iter_chunks(self):
-                yield b"M" * 100
-
-            async def close(self):
-                pass
-
         async def fake_attempt(url, headers, proxy_url, timeout=None):
-            return Full200Conn(), SimpleNamespace(status_code=200, headers={"content-length": "100"})
+            return FakeCdnConnection(chunks=[b"M" * 100]), SimpleNamespace(
+                status_code=200, headers={"content-length": "100"}
+            )
 
         try:
             with (

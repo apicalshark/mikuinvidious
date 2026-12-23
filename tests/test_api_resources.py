@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
+from fake_api import FakeApi
 from miku.api import bangumi, comment, live, user, video
 from miku.api.exceptions import ArgsException, ResponseCodeException
 
@@ -91,39 +92,22 @@ class TestApiInputValidation(unittest.IsolatedAsyncioTestCase):
 
 class TestVideoGaiaRetry(unittest.IsolatedAsyncioTestCase):
     async def test_request_playurl_retries_on_minus_352(self):
-        calls: list[dict] = []
-
-        class FakeApi:
-            def __init__(self, *args, **kwargs):
-                self._params = {}
-
-            def update_params(self, **kwargs):
-                self._params = dict(kwargs)
-                return self
-
-            @property
-            def result(self):
-                calls.append(self._params)
-                if len(calls) == 1:
-
-                    async def fail():
-                        raise ResponseCodeException(-352, "risk control")
-
-                    return fail()
-
-                async def ok():
-                    return {"dash": {"video": []}}
-
-                return ok()
+        fake_api = FakeApi.factory(
+            responses=[
+                ResponseCodeException(-352, "risk control"),
+                {"dash": {"video": []}},
+            ]
+        )
 
         v = video.Video(bvid="BV17x411w7KC")
-        with patch.object(video, "Api", FakeApi):
+        with patch.object(video, "Api", fake_api):
             res = await v._request_playurl(
                 {"url": "https://api.bilibili.com/x/player/wbi/playurl", "method": "GET", "wbi": True},
                 {"bvid": "BV17x411w7KC", "cid": 123},
                 "test_playurl",
             )
 
+        calls = [call.params for call in fake_api.calls]
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[1]["gaia_source"], "pre-load")
         self.assertEqual(calls[1]["isGaiaAvoided"], "true")
@@ -417,37 +401,24 @@ class TestVideoInfoCoalescing(unittest.IsolatedAsyncioTestCase):
         started = asyncio.Event()
         release = asyncio.Event()
 
-        class FakeApi:
-            def __init__(self, url, *args, **kwargs):
-                self.url = url
-                self.params = {}
-
-            def update_params(self, **kwargs):
-                self.params.update(kwargs)
-                return self
-
-            @property
-            def result(self):
-                async def run():
-                    nonlocal view_calls
-                    if "wbi/view" in self.url:
-                        view_calls += 1
-                        started.set()
-                        await release.wait()
-                        return {
-                            "bvid": "BV17x411w7KC",
-                            "title": "Test",
-                            "pages": [{"page": 1, "part": "P1", "cid": 4242}],
-                        }
-                    if "detail/tag" in self.url:
-                        tag_calls.append(dict(self.params))
-                        return [{"tag_name": "miku"}]
-                    raise AssertionError(f"Unexpected URL: {self.url}")
-
-                return run()
+        async def handle_api(api):
+            nonlocal view_calls
+            if "wbi/view" in api.url:
+                view_calls += 1
+                started.set()
+                await release.wait()
+                return {
+                    "bvid": "BV17x411w7KC",
+                    "title": "Test",
+                    "pages": [{"page": 1, "part": "P1", "cid": 4242}],
+                }
+            if "detail/tag" in api.url:
+                tag_calls.append(dict(api.params))
+                return [{"tag_name": "miku"}]
+            raise AssertionError(f"Unexpected URL: {api.url}")
 
         v = video.Video(bvid="BV17x411w7KC")
-        with patch.object(video, "Api", FakeApi):
+        with patch.object(video, "Api", FakeApi.factory(handler=handle_api)):
             info_task = asyncio.create_task(v.get_info())
             tags_task = asyncio.create_task(v.get_tags(0))
             await asyncio.wait_for(started.wait(), timeout=2.0)
@@ -466,26 +437,15 @@ class TestVideoInfoCoalescing(unittest.IsolatedAsyncioTestCase):
         started = asyncio.Event()
         release = asyncio.Event()
 
-        class ShieldApi:
-            def __init__(self, url, *args, **kwargs):
-                self.url = url
-
-            def update_params(self, **kwargs):
-                return self
-
-            @property
-            def result(self):
-                async def run():
-                    nonlocal view_calls
-                    view_calls += 1
-                    started.set()
-                    await release.wait()
-                    return {"bvid": "BV17x411w7KC", "pages": [{"page": 1, "cid": 777}]}
-
-                return run()
+        async def shield_handler(_api):
+            nonlocal view_calls
+            view_calls += 1
+            started.set()
+            await release.wait()
+            return {"bvid": "BV17x411w7KC", "pages": [{"page": 1, "cid": 777}]}
 
         v = video.Video(bvid="BV17x411w7KC")
-        with patch.object(video, "Api", ShieldApi):
+        with patch.object(video, "Api", FakeApi.factory(handler=shield_handler)):
             info_task = asyncio.create_task(v.get_info())
             await asyncio.wait_for(started.wait(), timeout=2.0)
             with self.assertRaises(TimeoutError):
@@ -497,61 +457,37 @@ class TestVideoInfoCoalescing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info["bvid"], "BV17x411w7KC")
         self.assertIsNone(v._info_task)
 
-        fail_attempts = 0
-
-        class FailThenSucceedApi:
-            def __init__(self, url, *args, **kwargs):
-                self.url = url
-
-            def update_params(self, **kwargs):
-                return self
-
-            @property
-            def result(self):
-                async def run():
-                    nonlocal fail_attempts
-                    fail_attempts += 1
-                    if fail_attempts == 1:
-                        raise RuntimeError("transient error")
-                    return {"bvid": "BV17x411w7KC", "title": "Recovered"}
-
-                return run()
+        fail_then_succeed = FakeApi.factory(
+            responses=[
+                RuntimeError("transient error"),
+                {"bvid": "BV17x411w7KC", "title": "Recovered"},
+            ]
+        )
 
         v_retry = video.Video(bvid="BV17x411w7KC")
-        with patch.object(video, "Api", FailThenSucceedApi):
+        with patch.object(video, "Api", fail_then_succeed):
             with self.assertRaises(RuntimeError):
                 await v_retry.get_info()
             self.assertIsNone(v_retry._info_task)
             recovered = await v_retry.get_info()
 
-        self.assertEqual(fail_attempts, 2)
+        self.assertEqual(len(fail_then_succeed.calls), 2)
         self.assertEqual(recovered["title"], "Recovered")
 
     async def test_get_info_cached_reuses_loaded_info_without_altering_get_info(self):
         view_calls = 0
 
-        class CountingApi:
-            def __init__(self, url, *args, **kwargs):
-                self.url = url
-
-            def update_params(self, **kwargs):
-                return self
-
-            @property
-            def result(self):
-                async def run():
-                    nonlocal view_calls
-                    view_calls += 1
-                    return {
-                        "bvid": "BV17x411w7KC",
-                        "title": f"call-{view_calls}",
-                        "pages": [{"page": 1, "cid": 4242}],
-                    }
-
-                return run()
+        async def counting_handler(_api):
+            nonlocal view_calls
+            view_calls += 1
+            return {
+                "bvid": "BV17x411w7KC",
+                "title": f"call-{view_calls}",
+                "pages": [{"page": 1, "cid": 4242}],
+            }
 
         v = video.Video(bvid="BV17x411w7KC")
-        with patch.object(video, "Api", CountingApi):
+        with patch.object(video, "Api", FakeApi.factory(handler=counting_handler)):
             first = await v.get_info_cached()
             second = await v.get_info_cached()
             fresh = await v.get_info()

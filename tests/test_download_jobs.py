@@ -14,6 +14,7 @@ import miku.dash.download_job as download_job
 import miku.dash.download_track as download_track
 import miku.dash.fetch as dash_fetch
 import miku.state as shared
+from fake_cdn import FakeCdnConnection
 from miku.app import app
 from miku.core.config import downloads_allowed, get_default_config
 from miku.core.url_signing import sign_download_ticket
@@ -1819,21 +1820,19 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         dl_verified_sets: list[set[str] | None] = []
         observed_states: list[tuple[str, int]] = []
 
-        class _FakeConn:
-            async def close(self):
-                pass
-
         async def overlapping_open(url: str, headers: dict, proxy_url: str):
             path = urlparse(url).path
             if path.endswith("/v.m4s"):
                 peek_v_started.set()
                 async with asyncio.timeout(2.0):
                     await peek_a_started.wait()
-                return _FakeConn(), SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-0/1000"})
+                return FakeCdnConnection(), SimpleNamespace(
+                    status_code=206, headers={"content-range": "bytes 0-0/1000"}
+                )
             peek_a_started.set()
             async with asyncio.timeout(2.0):
                 await peek_v_started.wait()
-            return _FakeConn(), SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-0/250"})
+            return FakeCdnConnection(), SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-0/250"})
 
         orig_peek = download_job._peek_content_length
 
@@ -1944,16 +1943,14 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
             checked_hosts.append(host)
             return host != unsafe_host
 
-        class _FakeConn:
-            async def close(self):
-                pass
-
         async def fake_open(url: str, headers: dict, proxy_url: str):
             host = urlparse(url).hostname or ""
             opened_hosts.append(host)
             if host == safe_fallback_host:
-                return _FakeConn(), SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-0/4096"})
-            return _FakeConn(), SimpleNamespace(status_code=503, headers={})
+                return FakeCdnConnection(), SimpleNamespace(
+                    status_code=206, headers={"content-range": "bytes 0-0/4096"}
+                )
+            return FakeCdnConnection(), SimpleNamespace(status_code=503, headers={})
 
         with (
             patch.object(download_job, "_is_safe_dash_url_async", side_effect=fake_ssrf),
@@ -2011,19 +2008,12 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
             seg_checked.append(host)
             return host != unsafe_host
 
-        class _BodyConn:
-            async def iter_chunks(self):
-                yield b"abcd"
-
-            async def close(self):
-                pass
-
         async def fake_stream_attempt(url: str, headers: dict, proxy_url: str, timeout: float = 4.0):
             host = urlparse(url).hostname or ""
             seg_attempted.append(host)
             if host == "mirror-0.bilivideo.com":
                 raise CdnConnectError("edge down")
-            return _BodyConn(), SimpleNamespace(
+            return FakeCdnConnection(chunks=[b"abcd"]), SimpleNamespace(
                 status_code=206,
                 headers={"content-range": "bytes 0-3/4", "content-length": "4"},
             )
@@ -2115,18 +2105,14 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
             if job.tmpdir and os.path.isdir(job.tmpdir):
                 shutil.rmtree(job.tmpdir, ignore_errors=True)
 
-        class _FakeConn:
-            async def close(self):
-                pass
-
         huge_bytes = download_job._max_download_track_bytes() + 1024
 
         async def oversize_open(url: str, headers: dict, proxy_url: str):
             if urlparse(url).path.endswith("/v.m4s"):
-                return _FakeConn(), SimpleNamespace(
+                return FakeCdnConnection(), SimpleNamespace(
                     status_code=206, headers={"content-range": f"bytes 0-0/{huge_bytes}"}
                 )
-            return _FakeConn(), SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-0/256"})
+            return FakeCdnConnection(), SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-0/256"})
 
         oversize_job = download_job._DownloadJob("BV1xx411c7mD", 0, 80, mode="video")
         try:
