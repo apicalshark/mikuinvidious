@@ -505,6 +505,91 @@
       };
     }
 
+    const MSG_LOAD_FAILED_RETRY = I18n.t("Load failed. Tap to retry");
+    const MSG_NO_COMMENTS_YET = I18n.t("No comments yet");
+    const MSG_SORT_FAILED_NEWEST = I18n.t("Couldn't switch to Newest comments");
+    const MSG_SORT_FAILED_HOT = I18n.t("Couldn't switch to Hot comments");
+    const MSG_RETRY = I18n.t("Retry");
+
+    const LOAD_MORE_ERROR_CLASSES = [
+      "bg-error-container/70",
+      "hover:bg-error-container",
+      "text-on-error-container",
+      "dark:bg-error-container/40",
+      "dark:hover:bg-error-container/60",
+      "dark:text-error",
+    ];
+
+    function setLoadMoreErrorState(moreBtn, isError) {
+      if (!moreBtn) return;
+      const icon = moreBtn.querySelector("i.icon");
+      moreBtn.classList.toggle("md3-button-tonal", !isError);
+      LOAD_MORE_ERROR_CLASSES.forEach((cls) => {
+        moreBtn.classList.toggle(cls, isError);
+      });
+      if (isError) {
+        moreBtn.dataset.error = "1";
+      } else {
+        delete moreBtn.dataset.error;
+      }
+      if (icon) {
+        icon.classList.toggle("ion-ios-arrow-down", !isError);
+        icon.classList.toggle("ion-md-refresh", isError);
+      }
+    }
+
+    function setSubErrorState(btn, isError, defaultClasses) {
+      if (!btn) return;
+      btn.classList.toggle("text-error", isError);
+      btn.classList.toggle("font-medium", isError);
+      (defaultClasses || []).forEach((cls) => {
+        btn.classList.toggle(cls, !isError);
+      });
+      if (isError) {
+        btn.dataset.error = "1";
+      } else {
+        delete btn.dataset.error;
+      }
+    }
+
+    function setSortErrorBanner(message, retryMode) {
+      const banner = document.getElementById("comments-sort-error");
+      if (!banner) return;
+      if (!message) {
+        banner.classList.add("hidden");
+        banner.classList.remove("flex");
+        return;
+      }
+      const msgEl = banner.querySelector("[data-comments-sort-error-msg]");
+      if (msgEl) msgEl.textContent = message;
+      const retryBtn = banner.querySelector("[data-comments-sort-retry]");
+      if (retryBtn) {
+        retryBtn.dataset.sortMode = String(retryMode || "3");
+      }
+      banner.classList.remove("hidden");
+      banner.classList.add("flex");
+    }
+
+    function setSortLoadingState(list, isLoading) {
+      document.querySelectorAll(".comment-sort-btn").forEach((btn) => {
+        btn.disabled = isLoading;
+      });
+      const spinner = document.getElementById("comments-sort-spinner");
+      if (spinner) {
+        spinner.classList.toggle("hidden", !isLoading);
+        spinner.classList.toggle("inline-flex", isLoading);
+      }
+      if (list) {
+        if (isLoading) {
+          list.setAttribute("aria-busy", "true");
+          list.classList.add("opacity-50", "pointer-events-none");
+        } else {
+          list.removeAttribute("aria-busy");
+          list.classList.remove("opacity-50", "pointer-events-none");
+        }
+      }
+    }
+
     function ensureSubMoreBtn(slot, btn) {
       if (slot.dataset.loaded === "1" || slot.querySelector(".sub-more-btn")) return;
       const more = document.createElement("button");
@@ -518,6 +603,7 @@
       more.addEventListener("click", () => {
         if (more.dataset.loading === "1") return;
         more.dataset.loading = "1";
+        setSubErrorState(more, false, ["text-on-surface-variant/70"]);
         label.textContent = MSG_LOADING_DOTS;
         fetchSubPage(btn.dataset.vid, btn.dataset.root, more.dataset.next, btn.dataset.commentType)
           .then((pageEl) => {
@@ -540,8 +626,9 @@
             }
           })
           .catch(() => {
-            label.textContent = MSG_LOAD_FAILED;
-            announce(MSG_LOAD_FAILED, "assertive");
+            setSubErrorState(more, true, ["text-on-surface-variant/70"]);
+            label.textContent = MSG_LOAD_FAILED_RETRY;
+            announce(MSG_LOAD_FAILED_RETRY, "assertive");
           })
           .finally(() => {
             delete more.dataset.loading;
@@ -566,6 +653,7 @@
 
       const previousNext = next;
       commentsLoading = true;
+      setLoadMoreErrorState(moreBtn, false);
       if (moreBtn) moreBtn.disabled = true;
       if (label) label.textContent = MSG_LOADING_DOTS;
 
@@ -630,9 +718,10 @@
         }
       } catch (err) {
         console.error("[comments] load more failed:", err);
-        if (label) label.textContent = MSG_LOAD_FAILED;
+        setLoadMoreErrorState(moreBtn, true);
+        if (label) label.textContent = MSG_LOAD_FAILED_RETRY;
         if (moreBtn) moreBtn.disabled = false;
-        announce(MSG_LOAD_FAILED, "assertive");
+        announce(MSG_LOAD_FAILED_RETRY, "assertive");
       } finally {
         commentsLoading = false;
       }
@@ -848,15 +937,14 @@
         }
       }
 
-      const sortBtn = e.target.closest(".comment-sort-btn");
-      if (sortBtn) {
+      function switchCommentSort(sortMode, barEl) {
         if (commentsLoading) return;
-        const bar = sortBtn.closest("#comments-sort-bar");
+        const bar = barEl || document.getElementById("comments-sort-bar");
         const vid = bar?.dataset.vid || window.current_vid;
         const idx = bar?.dataset.idx !== undefined ? bar.dataset.idx : window.idx || 0;
         const commentType = bar?.dataset.commentType || "";
         const typeParam = commentType ? `&type=${encodeURIComponent(commentType)}` : "";
-        const sortMode = sortBtn.dataset.sort || "3";
+        const targetMode = String(sortMode || "3");
         const list = document.getElementById("comments-list");
         const moreContainer = document.getElementById("comments-load-more-container");
         const moreBtn = document.getElementById("comments-load-more-btn");
@@ -868,9 +956,11 @@
           document.querySelector(".comment-sort-btn.text-primary")?.dataset.sort ||
           "3";
         commentsLoading = true;
-        paintSortButtons(sortMode);
+        setSortErrorBanner("", targetMode);
+        setSortLoadingState(list, true);
+        paintSortButtons(targetMode);
         fetch(
-          `/api/component/comments/${vid}/${idx}/more?mode=${encodeURIComponent(sortMode)}${typeParam}`,
+          `/api/component/comments/${vid}/${idx}/more?mode=${encodeURIComponent(targetMode)}${typeParam}`,
           { headers }
         )
           .then((r) => {
@@ -879,24 +969,116 @@
           })
           .then((html) => {
             list.innerHTML = html;
+            if (!list.querySelector("[data-rpid]")) {
+              const emptyP = document.createElement("p");
+              emptyP.className = "text-center text-on-surface-variant py-8";
+              emptyP.textContent = MSG_NO_COMMENTS_YET;
+              list.appendChild(emptyP);
+            }
             stripOrphanTimestamps(list);
             applyCommentClamping(list);
             const cursorEl = document.getElementById("comments-cursor");
-            const activeMode = cursorEl?.dataset.mode || sortMode;
+            const activeMode = cursorEl?.dataset.mode || targetMode;
             paintSortButtons(activeMode);
+            setSortErrorBanner("", activeMode);
             const hasMore =
               cursorEl && cursorEl.dataset.isEnd !== "true" && Boolean(cursorEl.dataset.nextOffset);
             if (moreContainer) moreContainer.classList.toggle("hidden", !hasMore);
+            setLoadMoreErrorState(moreBtn, false);
             if (moreBtn) moreBtn.disabled = false;
             if (moreLabel) moreLabel.textContent = MSG_LOAD_MORE_COMMENTS;
           })
           .catch((err) => {
             console.error("[comments] sort switch failed:", err);
             paintSortButtons(prevMode);
+            const errorMsg = targetMode === "2" ? MSG_SORT_FAILED_NEWEST : MSG_SORT_FAILED_HOT;
+            setSortErrorBanner(errorMsg, targetMode);
+            announce(errorMsg, "assertive");
+          })
+          .finally(() => {
+            commentsLoading = false;
+            setSortLoadingState(list, false);
+          });
+      }
+
+      const sortBtn = e.target.closest(".comment-sort-btn");
+      if (sortBtn) {
+        switchCommentSort(sortBtn.dataset.sort || "3", sortBtn.closest("#comments-sort-bar"));
+        return;
+      }
+
+      const sortRetryBtn = e.target.closest("[data-comments-sort-retry]");
+      if (sortRetryBtn) {
+        switchCommentSort(
+          sortRetryBtn.dataset.sortMode || "3",
+          document.getElementById("comments-sort-bar")
+        );
+        return;
+      }
+
+      const inlineRetryBtn = e.target.closest("[data-comments-inline-retry]");
+      if (inlineRetryBtn) {
+        if (commentsLoading) return;
+        const bar = document.getElementById("comments-sort-bar");
+        const vid = inlineRetryBtn.dataset.vid || bar?.dataset.vid || window.current_vid;
+        const idx =
+          inlineRetryBtn.dataset.idx !== undefined
+            ? inlineRetryBtn.dataset.idx
+            : bar?.dataset.idx !== undefined
+              ? bar.dataset.idx
+              : window.idx || 0;
+        const commentType = inlineRetryBtn.dataset.commentType || bar?.dataset.commentType || "";
+        const typeParam = commentType ? `&type=${encodeURIComponent(commentType)}` : "";
+        const activeMode =
+          document.getElementById("comments-cursor")?.dataset.mode ||
+          document.querySelector(".comment-sort-btn.text-primary")?.dataset.sort ||
+          "3";
+        const list = document.getElementById("comments-list");
+        const moreContainer = document.getElementById("comments-load-more-container");
+        const moreBtn = document.getElementById("comments-load-more-btn");
+        const moreLabel = moreBtn ? moreBtn.querySelector("span") : null;
+        if (!vid || !list) return;
+
+        const retryLabel = inlineRetryBtn.querySelector("span");
+        commentsLoading = true;
+        inlineRetryBtn.disabled = true;
+        if (retryLabel) retryLabel.textContent = MSG_LOADING_DOTS;
+        setSortLoadingState(list, true);
+        fetch(
+          `/api/component/comments/${vid}/${idx}/more?mode=${encodeURIComponent(activeMode)}${typeParam}`,
+          { headers }
+        )
+          .then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.text();
+          })
+          .then((html) => {
+            list.innerHTML = html;
+            if (!list.querySelector("[data-rpid]")) {
+              const emptyP = document.createElement("p");
+              emptyP.className = "text-center text-on-surface-variant py-8";
+              emptyP.textContent = MSG_NO_COMMENTS_YET;
+              list.appendChild(emptyP);
+            }
+            stripOrphanTimestamps(list);
+            applyCommentClamping(list);
+            const cursorEl = document.getElementById("comments-cursor");
+            const hasMore =
+              cursorEl && cursorEl.dataset.isEnd !== "true" && Boolean(cursorEl.dataset.nextOffset);
+            if (moreContainer) moreContainer.classList.toggle("hidden", !hasMore);
+            setLoadMoreErrorState(moreBtn, false);
+            if (moreBtn) moreBtn.disabled = false;
+            if (moreLabel) moreLabel.textContent = MSG_LOAD_MORE_COMMENTS;
+          })
+          .catch((err) => {
+            console.error("[comments] inline retry failed:", err);
+            inlineRetryBtn.disabled = false;
+            if (retryLabel) retryLabel.textContent = MSG_RETRY;
             announce(MSG_LOAD_FAILED, "assertive");
           })
           .finally(() => {
             commentsLoading = false;
+            setSortLoadingState(list, false);
           });
         return;
       }
@@ -921,6 +1103,7 @@
         return;
       }
       const span = btn.querySelector("span");
+      setSubErrorState(btn, false, ["text-primary"]);
       if (span) span.textContent = MSG_LOADING_DOTS;
       slot.dataset.loading = "1";
       fetchSubPage(vid, root, "1", btn.dataset.commentType)
@@ -933,8 +1116,9 @@
           paintSubToggle(btn, slot, true);
         })
         .catch(() => {
-          if (span) span.textContent = MSG_LOAD_FAILED;
-          announce(MSG_LOAD_FAILED, "assertive");
+          setSubErrorState(btn, true, ["text-primary"]);
+          if (span) span.textContent = MSG_LOAD_FAILED_RETRY;
+          announce(MSG_LOAD_FAILED_RETRY, "assertive");
         })
         .finally(() => {
           delete slot.dataset.loading;

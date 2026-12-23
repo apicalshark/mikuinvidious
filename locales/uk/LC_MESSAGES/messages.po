@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:14+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: uk\n"
@@ -237,12 +237,12 @@ msgstr "Читати на Bilibili"
 msgid "reads"
 msgstr "прочитань"
 
-#: static/themes/modern/js/comments.js:675
+#: static/themes/modern/js/comments.js:761
 #: templates/themes/modern/components/m3_components.html:220
 msgid "Previous page"
 msgstr "Попередня сторінка"
 
-#: static/themes/modern/js/comments.js:682
+#: static/themes/modern/js/comments.js:768
 #: templates/themes/modern/components/m3_components.html:226
 msgid "Next page"
 msgstr "Наступна сторінка"
@@ -313,66 +313,66 @@ msgstr "Пошук на Nyaa..."
 msgid "Failed to load Nyaa resources"
 msgstr "Не вдалося завантажити ресурси Nyaa"
 
-#: templates/themes/modern/base.html:233 templates/themes/modern/base.html:234
-#: templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:247 templates/themes/modern/base.html:248
+#: templates/themes/modern/base.html:313
 msgid "Bangumi"
 msgstr "Банґумі"
 
-#: templates/themes/modern/base.html:255 templates/themes/modern/base.html:256
-#: templates/themes/modern/base.html:320
+#: templates/themes/modern/base.html:269 templates/themes/modern/base.html:270
+#: templates/themes/modern/base.html:334
 msgid "Toggle theme"
 msgstr "Перемкнути тему"
 
-#: templates/themes/modern/base.html:264 templates/themes/modern/base.html:265
-#: templates/themes/modern/base.html:339
+#: templates/themes/modern/base.html:278 templates/themes/modern/base.html:279
+#: templates/themes/modern/base.html:353
 msgid "Language"
 msgstr "Мова"
 
-#: templates/themes/modern/base.html:283 templates/themes/modern/base.html:284
-#: templates/themes/modern/base.html:344 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:297 templates/themes/modern/base.html:298
+#: templates/themes/modern/base.html:358 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr "Налаштування"
 
-#: templates/themes/modern/base.html:223
+#: templates/themes/modern/base.html:237
 msgid "Search for something?"
 msgstr "Щось шукаєте?"
 
-#: templates/themes/modern/base.html:379
+#: templates/themes/modern/base.html:393
 msgid "Original source code"
 msgstr "Оригінальний сирцевий код"
 
-#: templates/themes/modern/base.html:381
+#: templates/themes/modern/base.html:395
 msgid "Modified source code"
 msgstr "Змінений сирцевий код"
 
-#: templates/themes/modern/base.html:384
+#: templates/themes/modern/base.html:398
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "Сирцевий код"
 
-#: templates/themes/modern/base.html:390
+#: templates/themes/modern/base.html:404
 msgid "Documentation"
 msgstr "Документація"
 
-#: templates/themes/modern/base.html:395
+#: templates/themes/modern/base.html:409
 msgid "Link converter"
 msgstr "Конвертер посилань"
 
-#: templates/themes/modern/base.html:401
+#: templates/themes/modern/base.html:415
 msgid "Proudly released under AGPLv3"
 msgstr "Гордо випущено під AGPLv3"
 
-#: templates/themes/modern/base.html:407
+#: templates/themes/modern/base.html:421
 msgid "View JavaScript licenses"
 msgstr "Переглянути ліцензії JavaScript"
 
-#: templates/themes/modern/base.html:413 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:427 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "Політика конфіденційності"
 
-#: templates/themes/modern/base.html:421
+#: templates/themes/modern/base.html:435
 msgid "Donate"
 msgstr "Пожертвувати"
 
@@ -452,17 +452,15 @@ msgid "Error"
 msgstr "Помилка"
 
 #: templates/themes/modern/error.html:14
-msgid ""
-"Check your request. If you believe this is a site issue, contact the administrator. If you are the administrator, "
-"consider reporting it via the source code link below."
+msgid "Check your request. If you believe this is a site issue, contact the administrator. If you are the administrator, consider reporting it via the source code link below."
 msgstr "Перевірте свій запит. Якщо вважаєте, що це проблема сайту, зверніться до адміністратора. Якщо ви адміністратор, повідомте про це за посиланням на сирцевий код нижче."
 
 #: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:432
 msgid "Back to home"
 msgstr "На головну"
 
-#: templates/themes/modern/base.html:180 templates/themes/modern/base.html:181
-#: templates/themes/modern/base.html:211 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:194 templates/themes/modern/base.html:195
+#: templates/themes/modern/base.html:225 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:28
@@ -517,7 +515,7 @@ msgstr "Дивитися на Bilibili"
 msgid "Audio mode"
 msgstr "Аудіорежим"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -622,7 +620,7 @@ msgstr "Загальне"
 msgid "Most clicks"
 msgstr "За кліками"
 
-#: templates/themes/modern/components/meta_part.html:23
+#: templates/themes/modern/components/meta_part.html:30
 #: templates/themes/modern/search.html:33
 #: templates/themes/modern/search_article.html:31
 msgid "Newest"
@@ -677,9 +675,7 @@ msgid "No users found"
 msgstr "Користувачів не знайдено"
 
 #: templates/themes/modern/space.html:45
-msgid ""
-"Video list temporarily unavailable — Bilibili rate-limited this instance. Profile shown; videos should return in a "
-"few minutes."
+msgid "Video list temporarily unavailable — Bilibili rate-limited this instance. Profile shown; videos should return in a few minutes."
 msgstr "Список відео тимчасово недоступний — Bilibili обмежив частоту запитів для цього інстанса. Профіль показано; відео мають повернутися за кілька хвилин."
 
 #: templates/themes/modern/space.html:49
@@ -781,7 +777,7 @@ msgid "Load more replies"
 msgstr "Показати ще відповіді"
 
 #: static/themes/modern/js/comments.js:36
-#: templates/themes/modern/components/meta_part.html:44
+#: templates/themes/modern/components/meta_part.html:82
 msgid "Load more comments"
 msgstr "Завантажити більше коментарів"
 
@@ -814,11 +810,7 @@ msgstr[0] "%(count)s відповідь"
 msgstr[1] "%(count)s відповіді"
 msgstr[2] "%(count)s відповідей"
 
-#: templates/themes/modern/components/meta_part.html:31
-msgid "No comments yet or failed to load"
-msgstr "Коментарів поки немає або не вдалося завантажити"
-
-#: templates/themes/modern/components/meta_part.html:29
+#: templates/themes/modern/components/meta_part.html:50
 msgid "Comments are closed by the uploader."
 msgstr "Завантажувач закрив коментарі."
 
@@ -850,7 +842,7 @@ msgstr "Ресурсів колекції не знайдено"
 msgid "Download video"
 msgstr "Завантажити відео"
 
-#: static/themes/modern/js/comments.js:668
+#: static/themes/modern/js/comments.js:754
 #: static/themes/modern/js/download.js:251
 #: static/themes/modern/js/download.js:254
 #: static/themes/modern/js/download.js:464 static/themes/modern/js/share.js:128
@@ -976,7 +968,7 @@ msgstr "%(count)s відповідей"
 msgid "Failed to load comments, please try again later"
 msgstr "Не вдалося завантажити коментарі, спробуйте пізніше"
 
-#: templates/themes/modern/components/meta_part.html:18
+#: templates/themes/modern/components/meta_part.html:25
 msgid "Hot"
 msgstr "Популярні"
 
@@ -1002,7 +994,7 @@ msgstr "Закріплено"
 msgid "Show more"
 msgstr "Показати більше"
 
-#: static/themes/modern/js/comments.js:662
+#: static/themes/modern/js/comments.js:748
 msgid "Comment images"
 msgstr "Зображення в коментарі"
 
@@ -1204,8 +1196,12 @@ msgstr "Використовувати назву відео як ім'я фай
 
 #: static/themes/modern/js/comments.js:168
 #: static/themes/modern/js/comments.js:349
+#: static/themes/modern/js/comments.js:512
 #: static/themes/modern/js/player.js:1172
-#: static/themes/modern/js/player.js:1915 templates/themes/modern/error.html:21
+#: static/themes/modern/js/player.js:1915
+#: templates/themes/modern/components/meta_part.html:44
+#: templates/themes/modern/components/meta_part.html:65
+#: templates/themes/modern/error.html:21
 msgid "Retry"
 msgstr "Повторити"
 
@@ -1221,15 +1217,15 @@ msgstr "Вимк. (Оригінал)"
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "Запитувати перекладені назви та описи від Bilibili"
 
-#: templates/themes/modern/base.html:163
+#: templates/themes/modern/base.html:177
 msgid "Skip to main content"
 msgstr "Перейти до основного вмісту"
 
-#: templates/themes/modern/base.html:175
+#: templates/themes/modern/base.html:189
 msgid "Mobile navigation"
 msgstr "Мобільна навігація"
 
-#: templates/themes/modern/base.html:231
+#: templates/themes/modern/base.html:245
 msgid "Primary navigation"
 msgstr "Основна навігація"
 
@@ -1281,26 +1277,26 @@ msgstr "Лічери"
 msgid "Magnet link for %(title)s"
 msgstr "Magnet-посилання для %(title)s"
 
-#: static/themes/modern/js/comments.js:527
+#: static/themes/modern/js/comments.js:610
 #, python-format
 msgid "Loaded %(count)s more replies"
 msgstr "Завантажено ще %(count)s відповідей"
 
-#: static/themes/modern/js/comments.js:611
+#: static/themes/modern/js/comments.js:696
 #, python-format
 msgid "Loaded %(count)s more comments"
 msgstr "Завантажено ще %(count)s коментарів"
 
-#: static/themes/modern/js/comments.js:706
+#: static/themes/modern/js/comments.js:792
 #, python-format
 msgid "Comment image %(current)s of %(total)s"
 msgstr "Зображення коментаря %(current)s з %(total)s"
 
-#: static/themes/modern/js/comments.js:710
+#: static/themes/modern/js/comments.js:796
 msgid "Comment image"
 msgstr "Зображення коментаря"
 
-#: static/themes/modern/js/comments.js:717
+#: static/themes/modern/js/comments.js:803
 #, python-format
 msgid "Image %(current)s of %(total)s"
 msgstr "Зображення %(current)s з %(total)s"
@@ -1740,7 +1736,7 @@ msgstr "Заблокованих ключових слів ще немає."
 msgid "Export JSON"
 msgstr "Експортувати JSON"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1775,25 +1771,25 @@ msgstr "Перейти на головну"
 msgid "Subscribed videos"
 msgstr "Відео з підписок"
 
-#: static/themes/modern/js/_helpers.js:714
+#: static/themes/modern/js/_helpers.js:853
 msgid "Just now"
 msgstr "Щойно"
 
-#: static/themes/modern/js/_helpers.js:716
+#: static/themes/modern/js/_helpers.js:855
 #, python-format
 msgid "%(count)s min ago"
 msgstr "%(count)s хв тому"
 
-#: static/themes/modern/js/_helpers.js:718
+#: static/themes/modern/js/_helpers.js:857
 #, python-format
 msgid "%(count)s hr ago"
 msgstr "%(count)s год тому"
 
-#: static/themes/modern/js/_helpers.js:720
+#: static/themes/modern/js/_helpers.js:859
 msgid "Yesterday"
 msgstr "Учора"
 
-#: static/themes/modern/js/_helpers.js:721
+#: static/themes/modern/js/_helpers.js:860
 #, python-format
 msgid "%(count)s days ago"
 msgstr "%(count)s дн. тому"
@@ -1971,8 +1967,8 @@ msgstr "Це ключове слово вже заблоковано."
 msgid "Torrents"
 msgstr "Торенти"
 
-#: templates/themes/modern/base.html:239 templates/themes/modern/base.html:240
-#: templates/themes/modern/base.html:313
+#: templates/themes/modern/base.html:253 templates/themes/modern/base.html:254
+#: templates/themes/modern/base.html:327
 msgid "History & Subscriptions"
 msgstr "Історія та підписки"
 
@@ -1989,9 +1985,7 @@ msgid "Sort by"
 msgstr "Сортувати за"
 
 #: templates/themes/modern/history.html:251
-msgid ""
-"Click Subscribe on any creator's channel or video page to follow their uploads locally in your browser, or import a "
-"JSON subscription list."
+msgid "Click Subscribe on any creator's channel or video page to follow their uploads locally in your browser, or import a JSON subscription list."
 msgstr "Натисніть «Підписатися» на сторінці каналу чи відео автора, щоб відстежувати його завантаження локально у браузері, або імпортуйте список підписок JSON."
 
 #: templates/themes/modern/history.html:263
@@ -2011,80 +2005,80 @@ msgstr "Запис призупинено"
 msgid "Remove"
 msgstr "Видалити"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "Недійсний файл JSON."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "У файлі JSON не знайдено підписок."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "Вибраний файл порожній."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "Підписано"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "Немає підписок для експорту."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "Підписки JSON експортовано."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "Файл імпорту завеликий (макс. 5 МБ)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "У файлі не знайдено дійсних підписок на авторів Bilibili."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "Імпортовано %(added)s нових авторів (усього %(total)s)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "Не вдалося прочитати файл імпорту."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "1 автор"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s авторів"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 автора тимчасово обмежено Bilibili; показано кешовані відео (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s авторів тимчасово обмежено Bilibili; показано кешовані відео (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "Усі автори"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "Відписатися"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "Для вибраного автора немає нещодавніх завантажень."
 
-#: templates/themes/modern/base.html:189 templates/themes/modern/base.html:190
+#: templates/themes/modern/base.html:203 templates/themes/modern/base.html:204
 msgid "More options"
 msgstr "Більше опцій"
 
@@ -2137,6 +2131,7 @@ msgid "Browser storage is unavailable"
 msgstr "Сховище браузера недоступне"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "Завантажити ще"
 
@@ -2218,12 +2213,12 @@ msgstr "Черга перегляду"
 msgid "Clear"
 msgstr "Очистити"
 
-#: static/themes/modern/js/watch_queue.js:252
+#: static/themes/modern/js/watch_queue.js:284
 #: templates/themes/modern/video.html:405
 msgid "Queue is empty"
 msgstr "Черга порожня"
 
-#: static/themes/modern/js/watch_queue.js:215
+#: static/themes/modern/js/watch_queue.js:241
 #: templates/themes/modern/components/m3_components.html:158
 #: templates/themes/modern/components/m3_components.html:159
 #: templates/themes/modern/video.html:574
@@ -2246,47 +2241,87 @@ msgstr "Далі: %(title)s"
 msgid "Autoplay canceled"
 msgstr "Автовідтворення скасовано"
 
-#: static/themes/modern/js/watch_queue.js:216
-#: static/themes/modern/js/watch_queue.js:261
+#: static/themes/modern/js/watch_queue.js:242
+#: static/themes/modern/js/watch_queue.js:293
 msgid "Remove from queue"
 msgstr "Видалити з черги"
 
-#: static/themes/modern/js/watch_queue.js:258
+#: static/themes/modern/js/watch_queue.js:290
 msgid "Next"
 msgstr "Наступне"
 
-#: static/themes/modern/js/watch_queue.js:259
+#: static/themes/modern/js/watch_queue.js:291
 msgid "Move up"
 msgstr "Перемістити вгору"
 
-#: static/themes/modern/js/watch_queue.js:260
+#: static/themes/modern/js/watch_queue.js:292
 msgid "Move down"
 msgstr "Перемістити вниз"
 
-#: static/themes/modern/js/watch_queue.js:375
-#: static/themes/modern/js/watch_queue.js:413
+#: static/themes/modern/js/watch_queue.js:407
+#: static/themes/modern/js/watch_queue.js:446
 msgid "Removed from queue"
 msgstr "Видалено з черги"
 
-#: static/themes/modern/js/watch_queue.js:385
+#: static/themes/modern/js/watch_queue.js:417
 msgid "Added to queue"
 msgstr "Додано в чергу"
 
-#: static/themes/modern/js/watch_queue.js:387
-msgid "Watch queue is full"
-msgstr "Черга перегляду заповнена"
-
-#: static/themes/modern/js/watch_queue.js:397
+#: static/themes/modern/js/watch_queue.js:430
 msgid "Moved up in queue"
 msgstr "Переміщено вгору в черзі"
 
-#: static/themes/modern/js/watch_queue.js:405
+#: static/themes/modern/js/watch_queue.js:438
 msgid "Moved down in queue"
 msgstr "Переміщено вниз у черзі"
 
-#: static/themes/modern/js/watch_queue.js:421
-msgid "Queue cleared"
-msgstr "Чергу очищено"
+#: templates/themes/modern/components/meta_part.html:57
+msgid "Failed to load comments"
+msgstr "Не вдалося завантажити коментарі"
+
+#: static/themes/modern/js/comments.js:509
+#: templates/themes/modern/components/meta_part.html:69
+msgid "No comments yet"
+msgstr "Коментарів ще немає"
+
+#: static/themes/modern/js/comments.js:508
+msgid "Load failed. Tap to retry"
+msgstr "Помилка завантаження. Натисніть, щоб повторити"
+
+#: static/themes/modern/js/comments.js:510
+msgid "Couldn't switch to Newest comments"
+msgstr "Не вдалося перемкнути на найновіші коментарі"
+
+#: static/themes/modern/js/comments.js:511
+msgid "Couldn't switch to Hot comments"
+msgstr "Не вдалося перемкнути на популярні коментарі"
+
+#: static/themes/modern/js/watch_queue.js:48
+#: static/themes/modern/js/watch_queue.js:56
+#, python-format
+msgid "Cleared %(count)s video from queue"
+msgid_plural "Cleared %(count)s videos from queue"
+msgstr[0] "Очищено %(count)s відео з черги"
+msgstr[1] "Очищено %(count)s відео з черги"
+msgstr[2] "Очищено %(count)s відео з черги"
+
+#: static/themes/modern/js/watch_queue.js:57
+#, python-format
+msgid "Cleared %(count)s videos from queue"
+msgstr "Очищено %(count)s відео з черги"
+
+#: static/themes/modern/js/watch_queue.js:419
+#, python-format
+msgid "Watch queue is full (%(max)s/%(max)s)"
+msgstr "Черга перегляду заповнена (%(max)s/%(max)s)"
+
+#: static/themes/modern/js/watch_queue.js:458
+msgid "Undo"
+msgstr "Скасувати"
+
+#: static/themes/modern/js/watch_queue.js:459
+msgid "Queue restored"
+msgstr "Чергу відновлено"
 
 #~ msgid "No articles yet"
 #~ msgstr "Статей поки немає"
@@ -2426,10 +2461,7 @@ msgstr "Чергу очищено"
 #~ msgid "Atom Feed"
 #~ msgstr ""
 
-#~ msgid ""
-#~ "Click Subscribe on any creator's channel or video page to"
-#~ " follow their uploads locally in your browser, or import "
-#~ "an OPML or JSON subscription list."
+#~ msgid "Click Subscribe on any creator's channel or video page to follow their uploads locally in your browser, or import an OPML or JSON subscription list."
 #~ msgstr ""
 
 #~ msgid "%(n)s min ago"
@@ -2440,3 +2472,12 @@ msgstr "Чергу очищено"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s дн. тому"
+
+#~ msgid "No comments yet or failed to load"
+#~ msgstr "Коментарів поки немає або не вдалося завантажити"
+
+#~ msgid "Watch queue is full"
+#~ msgstr "Черга перегляду заповнена"
+
+#~ msgid "Queue cleared"
+#~ msgstr "Чергу очищено"

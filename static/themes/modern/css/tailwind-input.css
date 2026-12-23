@@ -68,6 +68,13 @@
   --color-tertiary: var(--md-sys-color-tertiary);
   --color-tertiary-container: var(--md-sys-color-tertiary-container);
   --color-on-tertiary-container: var(--md-sys-color-on-tertiary-container);
+  --color-error: var(--md-sys-color-error);
+  --color-on-error: var(--md-sys-color-on-error);
+  --color-error-container: var(--md-sys-color-error-container);
+  --color-on-error-container: var(--md-sys-color-on-error-container);
+  --color-inverse-surface: var(--md-sys-color-inverse-surface);
+  --color-inverse-on-surface: var(--md-sys-color-inverse-on-surface);
+  --color-inverse-primary: var(--md-sys-color-inverse-primary);
   --color-sakura: #fb7299;
   --color-sakura-light: #ff9fba;
   --color-sakura-dark: #e75480;
@@ -585,6 +592,10 @@
     height: var(--miku-spinner-size, 48px);
     vertical-align: -0.125em;
     animation: miku-m3-rotate 1.4s linear infinite;
+  }
+
+  .miku-m3-spinner-16 {
+    --miku-spinner-size: 16px;
   }
 
   .miku-m3-spinner-24 {

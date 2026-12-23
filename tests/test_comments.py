@@ -215,8 +215,25 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(mock_render.await_args.kwargs["comments_closed"])
 
         with patch("miku.views.space.comment.get_comments", AsyncMock(side_effect=err)):
-            _, _, _, comments_closed = await views_space._fetch_article_comments({}, "12345", False)
+            _, _, _, comments_closed, comments_failed = await views_space._fetch_article_comments({}, "12345", False)
             self.assertTrue(comments_closed)
+            self.assertFalse(comments_failed)
+
+    async def test_views_mark_upstream_error_as_comments_failed(self):
+        err = RuntimeError("upstream timeout")
+        with (
+            patch("miku.views.video.get_comments_cached", AsyncMock(side_effect=err)),
+            patch("miku.views.video.render_template_with_theme", AsyncMock(return_value="ok")) as mock_render,
+        ):
+            async with app.test_request_context("/api/component/meta/BV1xx411c7xx/0"):
+                await views_video.api_component_meta("BV1xx411c7xx", 0)
+            self.assertFalse(mock_render.await_args.kwargs["comments_closed"])
+            self.assertTrue(mock_render.await_args.kwargs["comments_failed"])
+
+        with patch("miku.views.space.get_comments_cached", AsyncMock(side_effect=err)):
+            _, _, _, comments_closed, comments_failed = await views_space._fetch_article_comments({}, "12345", False)
+            self.assertFalse(comments_closed)
+            self.assertTrue(comments_failed)
 
 
 class CommentCacheServiceTests(unittest.IsolatedAsyncioTestCase):
@@ -694,6 +711,211 @@ class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
                 "/x/v2/reply/main",
             ],
         )
+
+
+class CommentInlineStatesTests(unittest.TestCase):
+    def test_meta_part_separates_empty_and_failed_states(self):
+        from pathlib import Path
+
+        from jinja2 import Environment, FileSystemLoader
+
+        root = Path(__file__).resolve().parent.parent
+        env = Environment(loader=FileSystemLoader(str(root / "templates")))
+        env.globals["_"] = lambda s: s
+        env.globals["ngettext"] = lambda s, p, n: s if n == 1 else p
+        for name, fn in app.jinja_env.filters.items():
+            env.filters[name] = fn
+        env.filters.setdefault("reply_content", lambda v, **_kw: str(v))
+        env.filters.setdefault("pic", lambda s: str(s))
+        env.filters.setdefault("date", lambda s: str(s))
+        env.filters.setdefault("intsep", lambda s: str(s))
+        tpl = env.get_template("themes/modern/components/meta_part.html")
+
+        empty_html = tpl.render(
+            vid="BV1xx411c7xx",
+            idx=0,
+            vcomments={"page": {"count": 0}, "replies": [], "is_end": True, "next_offset": ""},
+            is_live=False,
+            comments_closed=False,
+            comments_failed=False,
+        )
+        self.assertIn("No comments yet", empty_html)
+        self.assertNotIn("Failed to load comments", empty_html)
+        self.assertNotIn("data-comments-inline-retry", empty_html)
+
+        failed_html = tpl.render(
+            vid="BV1xx411c7xx",
+            idx=0,
+            vcomments={"page": {"count": 0}, "replies": [], "is_end": True, "next_offset": ""},
+            is_live=False,
+            comments_closed=False,
+            comments_failed=True,
+        )
+        self.assertIn("Failed to load comments", failed_html)
+        self.assertIn("data-comments-inline-retry", failed_html)
+        self.assertNotIn("No comments yet", failed_html)
+
+    def test_sort_loading_error_banner_and_pagination_retry_in_node(self):
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        root = Path(__file__).resolve().parent.parent
+        helpers_js = root / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        comments_js = root / "static" / "themes" / "modern" / "js" / "comments.js"
+        dom_mock = root / "tests" / "js" / "dom_mock.js"
+
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+function createDomEnv() {{
+  const doc = new globalThis.EventTarget();
+  doc.readyState = "complete";
+  doc.body = new MockEl("body");
+  doc.documentElement = new MockEl("html");
+  doc.createElement = (tag) => createMockElement(tag);
+  doc.createElementNS = (_ns, tag) => createMockElement(tag);
+  doc.createDocumentFragment = () => createMockFragment();
+  doc.getElementById = (id) => doc.body.querySelector("#" + id);
+  doc.querySelector = (sel) => doc.body.querySelector(sel);
+  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+  const win = new globalThis.EventTarget();
+  return {{ document: doc, window: win }};
+}}
+
+function assertEq(actual, expected, label) {{
+  if (actual !== expected) {{
+    throw new Error(label + ": expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
+  }}
+}}
+
+const dom = createDomEnv();
+const sortBar = new MockEl("div", {{ id: "comments-sort-bar" }});
+sortBar.setAttribute("data-vid", "BV1xx411c7xx");
+sortBar.setAttribute("data-idx", "0");
+sortBar.setAttribute("data-comment-type", "1");
+
+const spinner = new MockEl("span", {{ id: "comments-sort-spinner", classes: ["hidden"] }});
+const hotBtn = new MockEl("button", {{ classes: ["comment-sort-btn", "text-primary", "font-bold"] }});
+hotBtn.setAttribute("data-sort", "3");
+hotBtn.setAttribute("aria-pressed", "true");
+const newestBtn = new MockEl("button", {{ classes: ["comment-sort-btn", "text-on-surface-variant"] }});
+newestBtn.setAttribute("data-sort", "2");
+newestBtn.setAttribute("aria-pressed", "false");
+sortBar.append(spinner, hotBtn, newestBtn);
+
+const errorBanner = new MockEl("div", {{ id: "comments-sort-error", classes: ["hidden"] }});
+const errorMsg = new MockEl("p");
+errorMsg.setAttribute("data-comments-sort-error-msg", "1");
+const retryBtn = new MockEl("button");
+retryBtn.setAttribute("data-comments-sort-retry", "1");
+errorBanner.append(errorMsg, retryBtn);
+
+const list = new MockEl("div", {{ id: "comments-list" }});
+const cursor = new MockEl("div", {{ id: "comments-cursor" }});
+cursor.setAttribute("data-next-offset", "page2");
+cursor.setAttribute("data-is-end", "false");
+cursor.setAttribute("data-mode", "3");
+list.append(cursor);
+
+const moreContainer = new MockEl("div", {{ id: "comments-load-more-container" }});
+const moreBtn = new MockEl("button", {{ id: "comments-load-more-btn", classes: ["md3-button", "md3-button-tonal"] }});
+moreBtn.setAttribute("data-vid", "BV1xx411c7xx");
+moreBtn.setAttribute("data-idx", "0");
+const moreIcon = new MockEl("i", {{ classes: ["icon", "ion-ios-arrow-down"] }});
+const moreSpan = new MockEl("span", {{ textContent: "Load more comments" }});
+moreBtn.append(moreIcon, moreSpan);
+moreContainer.append(moreBtn);
+
+dom.document.body.append(sortBar, errorBanner, list, moreContainer);
+
+let resolveFetch = null;
+const fetchCalls = [];
+const fakeFetch = (url) => {{
+  fetchCalls.push(url);
+  return new Promise((resolve) => {{
+    resolveFetch = resolve;
+  }});
+}};
+
+const ctx = {{
+  console,
+  Promise,
+  Date,
+  Math,
+  Number,
+  String,
+  Array,
+  Object,
+  Set,
+  Intl,
+  encodeURIComponent,
+  Event: globalThis.Event,
+  setTimeout,
+  clearTimeout,
+  fetch: fakeFetch,
+  document: dom.document,
+  window: dom.window,
+}};
+ctx.window.I18N = {{ locale: "en", msgs: {{}} }};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+ctx.I18n = ctx.window.I18n;
+vm.runInNewContext(fs.readFileSync({str(comments_js)!r}, "utf8"), ctx);
+
+dom.document.dispatchEvent(new globalThis.Event("DOMContentLoaded"));
+
+(async () => {{
+  const sortEv = new globalThis.Event("click");
+  Object.defineProperty(sortEv, "target", {{ value: newestBtn }});
+  dom.document.dispatchEvent(sortEv);
+
+  assertEq(list.getAttribute("aria-busy"), "true", "list aria-busy during sort");
+  assertEq(list.classList.contains("opacity-50"), true, "list dimmed during sort");
+  assertEq(spinner.classList.contains("hidden"), false, "spinner visible during sort");
+  assertEq(hotBtn.disabled, true, "hot disabled during sort");
+  assertEq(newestBtn.disabled, true, "newest disabled during sort");
+
+  // Duplicate click while loading is ignored
+  dom.document.dispatchEvent(sortEv);
+  assertEq(fetchCalls.length, 1, "duplicate sort request prevented");
+
+  // Simulate sort error
+  resolveFetch({{ ok: false, status: 503, text: async () => "" }});
+  await new Promise((r) => setTimeout(r, 20));
+
+  assertEq(list.getAttribute("aria-busy"), null, "aria-busy cleared");
+  assertEq(list.classList.contains("opacity-50"), false, "opacity restored");
+  assertEq(spinner.classList.contains("hidden"), true, "spinner hidden");
+  assertEq(hotBtn.disabled, false, "hot re-enabled");
+  assertEq(hotBtn.getAttribute("aria-pressed"), "true", "reverted to hot");
+  assertEq(errorBanner.classList.contains("hidden"), false, "error banner shown");
+  assertEq(errorMsg.textContent, "Couldn't switch to Newest comments", "error banner text");
+  assertEq(retryBtn.dataset.sortMode, "2", "retry targets failed mode");
+
+  // Trigger pagination error
+  const morePromise = ctx.window.loadMoreComments("BV1xx411c7xx", 0);
+  resolveFetch({{ ok: false, status: 503, text: async () => "" }});
+  await morePromise;
+
+  assertEq(moreSpan.textContent, "Load failed. Tap to retry", "pagination retry text");
+  assertEq(moreBtn.dataset.error, "1", "pagination error data flag");
+  assertEq(moreBtn.classList.contains("md3-button-tonal"), false, "tonal removed on error");
+  assertEq(moreIcon.classList.contains("ion-md-refresh"), true, "refresh icon on error");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
 
 
 if __name__ == "__main__":

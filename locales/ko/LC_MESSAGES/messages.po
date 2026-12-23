@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:14+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko\n"
@@ -237,12 +237,12 @@ msgstr "Bilibili에서 읽기"
 msgid "reads"
 msgstr "조회"
 
-#: static/themes/modern/js/comments.js:675
+#: static/themes/modern/js/comments.js:761
 #: templates/themes/modern/components/m3_components.html:220
 msgid "Previous page"
 msgstr "이전 페이지"
 
-#: static/themes/modern/js/comments.js:682
+#: static/themes/modern/js/comments.js:768
 #: templates/themes/modern/components/m3_components.html:226
 msgid "Next page"
 msgstr "다음 페이지"
@@ -313,66 +313,66 @@ msgstr "Nyaa에서 검색 중..."
 msgid "Failed to load Nyaa resources"
 msgstr "Nyaa 리소스를 불러오지 못했습니다"
 
-#: templates/themes/modern/base.html:233 templates/themes/modern/base.html:234
-#: templates/themes/modern/base.html:299
+#: templates/themes/modern/base.html:247 templates/themes/modern/base.html:248
+#: templates/themes/modern/base.html:313
 msgid "Bangumi"
 msgstr "방구미"
 
-#: templates/themes/modern/base.html:255 templates/themes/modern/base.html:256
-#: templates/themes/modern/base.html:320
+#: templates/themes/modern/base.html:269 templates/themes/modern/base.html:270
+#: templates/themes/modern/base.html:334
 msgid "Toggle theme"
 msgstr "테마 전환"
 
-#: templates/themes/modern/base.html:264 templates/themes/modern/base.html:265
-#: templates/themes/modern/base.html:339
+#: templates/themes/modern/base.html:278 templates/themes/modern/base.html:279
+#: templates/themes/modern/base.html:353
 msgid "Language"
 msgstr "언어"
 
-#: templates/themes/modern/base.html:283 templates/themes/modern/base.html:284
-#: templates/themes/modern/base.html:344 templates/themes/modern/pref.html:3
+#: templates/themes/modern/base.html:297 templates/themes/modern/base.html:298
+#: templates/themes/modern/base.html:358 templates/themes/modern/pref.html:3
 #: templates/themes/modern/pref.html:12
 msgid "Preferences"
 msgstr "설정"
 
-#: templates/themes/modern/base.html:223
+#: templates/themes/modern/base.html:237
 msgid "Search for something?"
 msgstr "검색어를 입력하세요?"
 
-#: templates/themes/modern/base.html:379
+#: templates/themes/modern/base.html:393
 msgid "Original source code"
 msgstr "원본 소스 코드"
 
-#: templates/themes/modern/base.html:381
+#: templates/themes/modern/base.html:395
 msgid "Modified source code"
 msgstr "수정된 소스 코드"
 
-#: templates/themes/modern/base.html:384
+#: templates/themes/modern/base.html:398
 #: templates/themes/modern/licenses.html:16
 msgid "Source code"
 msgstr "소스 코드"
 
-#: templates/themes/modern/base.html:390
+#: templates/themes/modern/base.html:404
 msgid "Documentation"
 msgstr "문서"
 
-#: templates/themes/modern/base.html:395
+#: templates/themes/modern/base.html:409
 msgid "Link converter"
 msgstr "링크 변환기"
 
-#: templates/themes/modern/base.html:401
+#: templates/themes/modern/base.html:415
 msgid "Proudly released under AGPLv3"
 msgstr "AGPLv3 하에 배포됩니다"
 
-#: templates/themes/modern/base.html:407
+#: templates/themes/modern/base.html:421
 msgid "View JavaScript licenses"
 msgstr "JavaScript 라이선스 보기"
 
-#: templates/themes/modern/base.html:413 templates/themes/modern/privacy.html:2
+#: templates/themes/modern/base.html:427 templates/themes/modern/privacy.html:2
 #: templates/themes/modern/privacy.html:6
 msgid "Privacy policy"
 msgstr "개인정보처리방침"
 
-#: templates/themes/modern/base.html:421
+#: templates/themes/modern/base.html:435
 msgid "Donate"
 msgstr "후원"
 
@@ -452,17 +452,15 @@ msgid "Error"
 msgstr "오류"
 
 #: templates/themes/modern/error.html:14
-msgid ""
-"Check your request. If you believe this is a site issue, contact the administrator. If you are the administrator, "
-"consider reporting it via the source code link below."
+msgid "Check your request. If you believe this is a site issue, contact the administrator. If you are the administrator, consider reporting it via the source code link below."
 msgstr "요청을 확인해 주세요. 사이트 문제라고 생각되면 관리자에게 문의하세요. 관리자인 경우 아래 소스 코드 링크를 통해 보고해 주세요."
 
 #: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:432
 msgid "Back to home"
 msgstr "홈으로 돌아가기"
 
-#: templates/themes/modern/base.html:180 templates/themes/modern/base.html:181
-#: templates/themes/modern/base.html:211 templates/themes/modern/search.html:5
+#: templates/themes/modern/base.html:194 templates/themes/modern/base.html:195
+#: templates/themes/modern/base.html:225 templates/themes/modern/search.html:5
 #: templates/themes/modern/search_article.html:4
 #: templates/themes/modern/search_user.html:4
 #: templates/themes/modern/space.html:28
@@ -517,7 +515,7 @@ msgstr "Bilibili에서 보기"
 msgid "Audio mode"
 msgstr "오디오 모드"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -622,7 +620,7 @@ msgstr "종합"
 msgid "Most clicks"
 msgstr "클릭순"
 
-#: templates/themes/modern/components/meta_part.html:23
+#: templates/themes/modern/components/meta_part.html:30
 #: templates/themes/modern/search.html:33
 #: templates/themes/modern/search_article.html:31
 msgid "Newest"
@@ -677,9 +675,7 @@ msgid "No users found"
 msgstr "사용자를 찾을 수 없습니다"
 
 #: templates/themes/modern/space.html:45
-msgid ""
-"Video list temporarily unavailable — Bilibili rate-limited this instance. Profile shown; videos should return in a "
-"few minutes."
+msgid "Video list temporarily unavailable — Bilibili rate-limited this instance. Profile shown; videos should return in a few minutes."
 msgstr "영상 목록을 일시적으로 사용할 수 없습니다——Bilibili에서 이 인스턴스에 속도 제한을 적용했습니다. 프로필은 표시됩니다. 몇 분 후 영상이 복구될 것입니다."
 
 #: templates/themes/modern/space.html:49
@@ -781,7 +777,7 @@ msgid "Load more replies"
 msgstr "답글 더 보기"
 
 #: static/themes/modern/js/comments.js:36
-#: templates/themes/modern/components/meta_part.html:44
+#: templates/themes/modern/components/meta_part.html:82
 msgid "Load more comments"
 msgstr "댓글 더 보기"
 
@@ -812,11 +808,7 @@ msgid "%(count)s reply"
 msgid_plural "%(count)s replies"
 msgstr[0] "%(count)s개의 답글"
 
-#: templates/themes/modern/components/meta_part.html:31
-msgid "No comments yet or failed to load"
-msgstr "아직 댓글이 없거나 불러오지 못했습니다"
-
-#: templates/themes/modern/components/meta_part.html:29
+#: templates/themes/modern/components/meta_part.html:50
 msgid "Comments are closed by the uploader."
 msgstr "업로더가 댓글을 닫았습니다."
 
@@ -848,7 +840,7 @@ msgstr "모음 리소스를 찾을 수 없습니다"
 msgid "Download video"
 msgstr "영상 다운로드"
 
-#: static/themes/modern/js/comments.js:668
+#: static/themes/modern/js/comments.js:754
 #: static/themes/modern/js/download.js:251
 #: static/themes/modern/js/download.js:254
 #: static/themes/modern/js/download.js:464 static/themes/modern/js/share.js:128
@@ -974,7 +966,7 @@ msgstr "%(count)s개의 답글"
 msgid "Failed to load comments, please try again later"
 msgstr "댓글을 불러오지 못했습니다. 나중에 다시 시도해 주세요"
 
-#: templates/themes/modern/components/meta_part.html:18
+#: templates/themes/modern/components/meta_part.html:25
 msgid "Hot"
 msgstr "인기순"
 
@@ -1000,7 +992,7 @@ msgstr "고정됨"
 msgid "Show more"
 msgstr "더 보기"
 
-#: static/themes/modern/js/comments.js:662
+#: static/themes/modern/js/comments.js:748
 msgid "Comment images"
 msgstr "댓글 이미지"
 
@@ -1202,8 +1194,12 @@ msgstr "동영상 제목을 파일 이름으로 사용"
 
 #: static/themes/modern/js/comments.js:168
 #: static/themes/modern/js/comments.js:349
+#: static/themes/modern/js/comments.js:512
 #: static/themes/modern/js/player.js:1172
-#: static/themes/modern/js/player.js:1915 templates/themes/modern/error.html:21
+#: static/themes/modern/js/player.js:1915
+#: templates/themes/modern/components/meta_part.html:44
+#: templates/themes/modern/components/meta_part.html:65
+#: templates/themes/modern/error.html:21
 msgid "Retry"
 msgstr "다시 시도"
 
@@ -1219,15 +1215,15 @@ msgstr "끄기 (원문)"
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "Bilibili의 번역된 제목 및 설명 요청"
 
-#: templates/themes/modern/base.html:163
+#: templates/themes/modern/base.html:177
 msgid "Skip to main content"
 msgstr "본문으로 건너뛰기"
 
-#: templates/themes/modern/base.html:175
+#: templates/themes/modern/base.html:189
 msgid "Mobile navigation"
 msgstr "모바일 탐색"
 
-#: templates/themes/modern/base.html:231
+#: templates/themes/modern/base.html:245
 msgid "Primary navigation"
 msgstr "기본 탐색"
 
@@ -1279,26 +1275,26 @@ msgstr "리처"
 msgid "Magnet link for %(title)s"
 msgstr "%(title)s 마그넷 링크"
 
-#: static/themes/modern/js/comments.js:527
+#: static/themes/modern/js/comments.js:610
 #, python-format
 msgid "Loaded %(count)s more replies"
 msgstr "답글 %(count)s개 더 불러옴"
 
-#: static/themes/modern/js/comments.js:611
+#: static/themes/modern/js/comments.js:696
 #, python-format
 msgid "Loaded %(count)s more comments"
 msgstr "댓글 %(count)s개 더 불러옴"
 
-#: static/themes/modern/js/comments.js:706
+#: static/themes/modern/js/comments.js:792
 #, python-format
 msgid "Comment image %(current)s of %(total)s"
 msgstr "댓글 이미지 %(current)s / %(total)s"
 
-#: static/themes/modern/js/comments.js:710
+#: static/themes/modern/js/comments.js:796
 msgid "Comment image"
 msgstr "댓글 이미지"
 
-#: static/themes/modern/js/comments.js:717
+#: static/themes/modern/js/comments.js:803
 #, python-format
 msgid "Image %(current)s of %(total)s"
 msgstr "이미지 %(current)s / %(total)s"
@@ -1738,7 +1734,7 @@ msgstr "아직 차단된 키워드가 없습니다."
 msgid "Export JSON"
 msgstr "JSON 내보내기"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1773,25 +1769,25 @@ msgstr "홈 둘러보기"
 msgid "Subscribed videos"
 msgstr "구독한 동영상"
 
-#: static/themes/modern/js/_helpers.js:714
+#: static/themes/modern/js/_helpers.js:853
 msgid "Just now"
 msgstr "방금 전"
 
-#: static/themes/modern/js/_helpers.js:716
+#: static/themes/modern/js/_helpers.js:855
 #, python-format
 msgid "%(count)s min ago"
 msgstr "%(count)s분 전"
 
-#: static/themes/modern/js/_helpers.js:718
+#: static/themes/modern/js/_helpers.js:857
 #, python-format
 msgid "%(count)s hr ago"
 msgstr "%(count)s시간 전"
 
-#: static/themes/modern/js/_helpers.js:720
+#: static/themes/modern/js/_helpers.js:859
 msgid "Yesterday"
 msgstr "어제"
 
-#: static/themes/modern/js/_helpers.js:721
+#: static/themes/modern/js/_helpers.js:860
 #, python-format
 msgid "%(count)s days ago"
 msgstr "%(count)s일 전"
@@ -1969,8 +1965,8 @@ msgstr "이미 차단된 키워드입니다."
 msgid "Torrents"
 msgstr "토렌트"
 
-#: templates/themes/modern/base.html:239 templates/themes/modern/base.html:240
-#: templates/themes/modern/base.html:313
+#: templates/themes/modern/base.html:253 templates/themes/modern/base.html:254
+#: templates/themes/modern/base.html:327
 msgid "History & Subscriptions"
 msgstr "시청 기록 및 구독"
 
@@ -1987,9 +1983,7 @@ msgid "Sort by"
 msgstr "정렬 기준"
 
 #: templates/themes/modern/history.html:251
-msgid ""
-"Click Subscribe on any creator's channel or video page to follow their uploads locally in your browser, or import a "
-"JSON subscription list."
+msgid "Click Subscribe on any creator's channel or video page to follow their uploads locally in your browser, or import a JSON subscription list."
 msgstr "크리에이터의 채널이나 동영상 페이지에서 구독을 클릭해 브라우저에 로컬로 팔로우하거나 JSON 구독 목록을 가져오세요."
 
 #: templates/themes/modern/history.html:263
@@ -2009,80 +2003,80 @@ msgstr "기록 일시정지됨"
 msgid "Remove"
 msgstr "삭제"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "잘못된 JSON 파일입니다."
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "JSON 파일에서 구독 항목을 찾을 수 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "선택한 파일이 비어 있습니다."
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "구독 중"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "내보낼 구독 항목이 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "JSON 구독 목록을 내보냈습니다."
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "가져오기 파일이 너무 큽니다(최대 5 MB)."
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "파일에서 유효한 Bilibili 크리에이터 구독을 찾을 수 없습니다."
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "새 크리에이터 %(added)s명을 가져왔습니다(총 %(total)s명)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "가져오기 파일을 읽지 못했습니다."
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "크리에이터 1명"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "크리에이터 %(count)s명"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "크리에이터 1명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "크리에이터 %(count)s명이 Bilibili에 의해 일시적으로 요청 제한되었습니다. 캐시된 업로드를 표시합니다 (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "모든 크리에이터"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "구독 취소"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "선택한 크리에이터의 최근 업로드가 없습니다."
 
-#: templates/themes/modern/base.html:189 templates/themes/modern/base.html:190
+#: templates/themes/modern/base.html:203 templates/themes/modern/base.html:204
 msgid "More options"
 msgstr "더보기 옵션"
 
@@ -2135,6 +2129,7 @@ msgid "Browser storage is unavailable"
 msgstr "브라우저 저장소를 사용할 수 없습니다"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "더 보기"
 
@@ -2216,12 +2211,12 @@ msgstr "재생 대기열"
 msgid "Clear"
 msgstr "비우기"
 
-#: static/themes/modern/js/watch_queue.js:252
+#: static/themes/modern/js/watch_queue.js:284
 #: templates/themes/modern/video.html:405
 msgid "Queue is empty"
 msgstr "대기열이 비어 있습니다"
 
-#: static/themes/modern/js/watch_queue.js:215
+#: static/themes/modern/js/watch_queue.js:241
 #: templates/themes/modern/components/m3_components.html:158
 #: templates/themes/modern/components/m3_components.html:159
 #: templates/themes/modern/video.html:574
@@ -2244,47 +2239,85 @@ msgstr "다음 동영상: %(title)s"
 msgid "Autoplay canceled"
 msgstr "자동 재생이 취소되었습니다"
 
-#: static/themes/modern/js/watch_queue.js:216
-#: static/themes/modern/js/watch_queue.js:261
+#: static/themes/modern/js/watch_queue.js:242
+#: static/themes/modern/js/watch_queue.js:293
 msgid "Remove from queue"
 msgstr "대기열에서 제거"
 
-#: static/themes/modern/js/watch_queue.js:258
+#: static/themes/modern/js/watch_queue.js:290
 msgid "Next"
 msgstr "다음"
 
-#: static/themes/modern/js/watch_queue.js:259
+#: static/themes/modern/js/watch_queue.js:291
 msgid "Move up"
 msgstr "위로 이동"
 
-#: static/themes/modern/js/watch_queue.js:260
+#: static/themes/modern/js/watch_queue.js:292
 msgid "Move down"
 msgstr "아래로 이동"
 
-#: static/themes/modern/js/watch_queue.js:375
-#: static/themes/modern/js/watch_queue.js:413
+#: static/themes/modern/js/watch_queue.js:407
+#: static/themes/modern/js/watch_queue.js:446
 msgid "Removed from queue"
 msgstr "대기열에서 제거됨"
 
-#: static/themes/modern/js/watch_queue.js:385
+#: static/themes/modern/js/watch_queue.js:417
 msgid "Added to queue"
 msgstr "대기열에 추가됨"
 
-#: static/themes/modern/js/watch_queue.js:387
-msgid "Watch queue is full"
-msgstr "재생 대기열이 가득 찼습니다"
-
-#: static/themes/modern/js/watch_queue.js:397
+#: static/themes/modern/js/watch_queue.js:430
 msgid "Moved up in queue"
 msgstr "대기열에서 위로 이동됨"
 
-#: static/themes/modern/js/watch_queue.js:405
+#: static/themes/modern/js/watch_queue.js:438
 msgid "Moved down in queue"
 msgstr "대기열에서 아래로 이동됨"
 
-#: static/themes/modern/js/watch_queue.js:421
-msgid "Queue cleared"
-msgstr "대기열을 비웠습니다"
+#: templates/themes/modern/components/meta_part.html:57
+msgid "Failed to load comments"
+msgstr "댓글을 불러오지 못했습니다"
+
+#: static/themes/modern/js/comments.js:509
+#: templates/themes/modern/components/meta_part.html:69
+msgid "No comments yet"
+msgstr "아직 댓글이 없습니다"
+
+#: static/themes/modern/js/comments.js:508
+msgid "Load failed. Tap to retry"
+msgstr "불러오기 실패. 탭하여 다시 시도"
+
+#: static/themes/modern/js/comments.js:510
+msgid "Couldn't switch to Newest comments"
+msgstr "최신 댓글로 전환하지 못했습니다"
+
+#: static/themes/modern/js/comments.js:511
+msgid "Couldn't switch to Hot comments"
+msgstr "인기 댓글로 전환하지 못했습니다"
+
+#: static/themes/modern/js/watch_queue.js:48
+#: static/themes/modern/js/watch_queue.js:56
+#, python-format
+msgid "Cleared %(count)s video from queue"
+msgid_plural "Cleared %(count)s videos from queue"
+msgstr[0] "대기열에서 동영상 %(count)s개를 비웠습니다"
+
+#: static/themes/modern/js/watch_queue.js:57
+#, python-format
+msgid "Cleared %(count)s videos from queue"
+msgstr "대기열에서 동영상 %(count)s개를 비웠습니다"
+
+#: static/themes/modern/js/watch_queue.js:419
+#, python-format
+msgid "Watch queue is full (%(max)s/%(max)s)"
+msgstr "시청 대기열이 가득 찼습니다 (%(max)s/%(max)s)"
+
+#: static/themes/modern/js/watch_queue.js:458
+msgid "Undo"
+msgstr "실행 취소"
+
+#: static/themes/modern/js/watch_queue.js:459
+msgid "Queue restored"
+msgstr "대기열이 복원되었습니다"
 
 #~ msgid "No articles yet"
 #~ msgstr "아직 기사가 없습니다"
@@ -2424,10 +2457,7 @@ msgstr "대기열을 비웠습니다"
 #~ msgid "Atom Feed"
 #~ msgstr ""
 
-#~ msgid ""
-#~ "Click Subscribe on any creator's channel or video page to"
-#~ " follow their uploads locally in your browser, or import "
-#~ "an OPML or JSON subscription list."
+#~ msgid "Click Subscribe on any creator's channel or video page to follow their uploads locally in your browser, or import an OPML or JSON subscription list."
 #~ msgstr ""
 
 #~ msgid "%(n)s min ago"
@@ -2438,3 +2468,12 @@ msgstr "대기열을 비웠습니다"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s일 전"
+
+#~ msgid "No comments yet or failed to load"
+#~ msgstr "아직 댓글이 없거나 불러오지 못했습니다"
+
+#~ msgid "Watch queue is full"
+#~ msgstr "재생 대기열이 가득 찼습니다"
+
+#~ msgid "Queue cleared"
+#~ msgstr "대기열을 비웠습니다"

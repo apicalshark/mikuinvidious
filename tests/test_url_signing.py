@@ -391,7 +391,10 @@ class TestSpaceArticleCacheResign(unittest.IsolatedAsyncioTestCase):
                 patch("miku.views.space.cache_get", new=AsyncMock(return_value=cached_payload)),
                 patch("miku.views.space._get_anonymous_cookies", new=AsyncMock(return_value={})),
                 patch("miku.views.space.render_template_with_theme", new=AsyncMock(side_effect=fake_render)),
-                patch("miku.views.space._fetch_article_comments", new=AsyncMock(return_value=({}, "123", 12, False))),
+                patch(
+                    "miku.views.space._fetch_article_comments",
+                    new=AsyncMock(return_value=({}, "123", 12, False, False)),
+                ),
             ):
                 async with app.test_request_context("/read/cv123"):
                     resp = await read_view("cv123")
