@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 15:23+0000\n"
+"POT-Creation-Date: 2026-12-23 16:07+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: de\n"
@@ -333,7 +333,7 @@ msgstr "Quellcode"
 msgid "Documentation"
 msgstr "Dokumentation"
 
-#: templates/themes/modern/base.html:522 templates/themes/modern/home.html:26
+#: templates/themes/modern/base.html:522
 msgid "Link converter"
 msgstr "Link-Konverter"
 
@@ -464,7 +464,7 @@ msgstr "Auf Bilibili ansehen"
 msgid "Audio mode"
 msgstr "Audiomodus"
 
-#: static/themes/modern/js/subscriptions.js:764
+#: static/themes/modern/js/subscriptions.js:767
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:179
 #: templates/themes/modern/video.html:626
@@ -882,7 +882,7 @@ msgstr "Wiedergabegeschwindigkeit"
 #: static/themes/modern/js/player_ui.js:2366
 #: static/themes/modern/js/player_ui.js:2393
 #: static/themes/modern/js/player_ui.js:6126
-#: static/themes/modern/js/themes.js:313 static/themes/modern/js/themes.js:495
+#: static/themes/modern/js/themes.js:316 static/themes/modern/js/themes.js:498
 msgid "On"
 msgstr "An"
 
@@ -893,7 +893,7 @@ msgstr "An"
 #: static/themes/modern/js/player_ui.js:3985
 #: static/themes/modern/js/player_ui.js:4020
 #: static/themes/modern/js/player_ui.js:6126
-#: static/themes/modern/js/themes.js:313 static/themes/modern/js/themes.js:495
+#: static/themes/modern/js/themes.js:316 static/themes/modern/js/themes.js:498
 msgid "Off"
 msgstr "Aus"
 
@@ -1886,16 +1886,16 @@ msgstr "Kopiert"
 msgid "Failed to copy link"
 msgstr "Link konnte nicht kopiert werden"
 
-#: static/themes/modern/js/themes.js:720
+#: static/themes/modern/js/themes.js:723
 #, python-format
 msgid "Remove %(keyword)s"
 msgstr "%(keyword)s entfernen"
 
-#: static/themes/modern/js/themes.js:745
+#: static/themes/modern/js/themes.js:748
 msgid "Enter a keyword to block."
 msgstr "Gib ein Schlüsselwort zum Sperren ein."
 
-#: static/themes/modern/js/themes.js:751
+#: static/themes/modern/js/themes.js:754
 msgid "That keyword is already blocked."
 msgstr "Dieses Schlüsselwort ist bereits gesperrt."
 
@@ -1962,52 +1962,52 @@ msgstr "Keine Abonnements zum Exportieren vorhanden."
 msgid "Exported JSON subscriptions."
 msgstr "JSON-Abonnements exportiert."
 
-#: static/themes/modern/js/subscriptions.js:370
+#: static/themes/modern/js/subscriptions.js:373
 msgid "Import file is too large (max 5 MB)."
 msgstr "Die Importdatei ist zu groß (max. 5 MB)."
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:384
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "Keine gültigen Bilibili-Creator-Abonnements in der Datei gefunden."
 
-#: static/themes/modern/js/subscriptions.js:387
+#: static/themes/modern/js/subscriptions.js:390
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "%(added)s neue Creator importiert (%(total)s insgesamt)."
 
-#: static/themes/modern/js/subscriptions.js:396
+#: static/themes/modern/js/subscriptions.js:399
 msgid "Failed to read import file."
 msgstr "Importdatei konnte nicht gelesen werden."
 
-#: static/themes/modern/js/subscriptions.js:498
+#: static/themes/modern/js/subscriptions.js:501
 msgid "1 creator"
 msgstr "1 Creator"
 
-#: static/themes/modern/js/subscriptions.js:498
+#: static/themes/modern/js/subscriptions.js:501
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s Creator"
 
-#: static/themes/modern/js/subscriptions.js:521
+#: static/themes/modern/js/subscriptions.js:524
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:527
+#: static/themes/modern/js/subscriptions.js:530
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s)."
 
-#: static/themes/modern/js/subscriptions.js:588
+#: static/themes/modern/js/subscriptions.js:591
 msgid "All creators"
 msgstr "Alle Creator"
 
-#: static/themes/modern/js/subscriptions.js:639
-#: static/themes/modern/js/subscriptions.js:640
+#: static/themes/modern/js/subscriptions.js:642
+#: static/themes/modern/js/subscriptions.js:643
 msgid "Unsubscribe"
 msgstr "Abo beenden"
 
-#: static/themes/modern/js/subscriptions.js:846
+#: static/themes/modern/js/subscriptions.js:849
 msgid "No recent uploads available for the selected creator."
 msgstr "Keine aktuellen Uploads für den ausgewählten Creator verfügbar."
 
@@ -2137,7 +2137,7 @@ msgstr "Vorheriges Kapitel"
 msgid "Next chapter"
 msgstr "Nächstes Kapitel"
 
-#: static/themes/modern/js/watch_queue.js:381
+#: static/themes/modern/js/watch_queue.js:386
 #: templates/themes/modern/base.html:320 templates/themes/modern/base.html:321
 #: templates/themes/modern/base.html:397 templates/themes/modern/base.html:458
 #: templates/themes/modern/base.html:462 templates/themes/modern/video.html:439
@@ -2149,13 +2149,13 @@ msgstr "Warteschlange"
 msgid "Clear"
 msgstr "Leeren"
 
-#: static/themes/modern/js/watch_queue.js:266
-#: static/themes/modern/js/watch_queue.js:608
+#: static/themes/modern/js/watch_queue.js:271
+#: static/themes/modern/js/watch_queue.js:613
 #: templates/themes/modern/base.html:488 templates/themes/modern/video.html:454
 msgid "Queue is empty"
 msgstr "Warteschlange ist leer"
 
-#: static/themes/modern/js/watch_queue.js:241
+#: static/themes/modern/js/watch_queue.js:246
 #: templates/themes/modern/components/m3_components.html:158
 #: templates/themes/modern/components/m3_components.html:159
 #: templates/themes/modern/video.html:638
@@ -2178,37 +2178,37 @@ msgstr "Als Nächstes: %(title)s"
 msgid "Autoplay canceled"
 msgstr "Automatische Wiedergabe abgebrochen"
 
-#: static/themes/modern/js/watch_queue.js:242
-#: static/themes/modern/js/watch_queue.js:275
+#: static/themes/modern/js/watch_queue.js:247
+#: static/themes/modern/js/watch_queue.js:280
 msgid "Remove from queue"
 msgstr "Aus Warteschlange entfernen"
 
-#: static/themes/modern/js/watch_queue.js:272
+#: static/themes/modern/js/watch_queue.js:277
 msgid "Next"
 msgstr "Nächstes"
 
-#: static/themes/modern/js/watch_queue.js:273
+#: static/themes/modern/js/watch_queue.js:278
 msgid "Move up"
 msgstr "Nach oben"
 
-#: static/themes/modern/js/watch_queue.js:274
+#: static/themes/modern/js/watch_queue.js:279
 msgid "Move down"
 msgstr "Nach unten"
 
-#: static/themes/modern/js/watch_queue.js:488
-#: static/themes/modern/js/watch_queue.js:533
+#: static/themes/modern/js/watch_queue.js:493
+#: static/themes/modern/js/watch_queue.js:538
 msgid "Removed from queue"
 msgstr "Aus Warteschlange entfernt"
 
-#: static/themes/modern/js/watch_queue.js:498
+#: static/themes/modern/js/watch_queue.js:503
 msgid "Added to queue"
 msgstr "Zur Warteschlange hinzugefügt"
 
-#: static/themes/modern/js/watch_queue.js:513
+#: static/themes/modern/js/watch_queue.js:518
 msgid "Moved up in queue"
 msgstr "In der Warteschlange nach oben verschoben"
 
-#: static/themes/modern/js/watch_queue.js:524
+#: static/themes/modern/js/watch_queue.js:529
 msgid "Moved down in queue"
 msgstr "In der Warteschlange nach unten verschoben"
 
@@ -2327,10 +2327,6 @@ msgstr "Weiter / Zurück"
 msgid "Toggle shortcuts"
 msgstr "Tastaturkürzel umschalten"
 
-#: templates/themes/modern/home.html:34 templates/themes/modern/home.html:35
-msgid "Dismiss tip"
-msgstr "Tipp ausblenden"
-
 #: templates/themes/modern/live_index.html:23
 msgid "No live streams right now"
 msgstr "Derzeit keine Livestreams"
@@ -2338,11 +2334,6 @@ msgstr "Derzeit keine Livestreams"
 #: templates/themes/modern/live_index.html:24
 msgid "Check back later or go back to the previous page."
 msgstr "Schau später wieder vorbei oder gehe zur vorherigen Seite zurück."
-
-#: templates/themes/modern/home.html:29
-#, python-format
-msgid "Tip: Paste any Bilibili link into the search box, or open the %(link)s."
-msgstr "Tipp: Füge einen beliebigen Bilibili-Link in das Suchfeld ein oder öffne den %(link)s."
 
 #: python/miku/ui/i18n_strings.py:18
 msgid "Access denied"
@@ -2710,36 +2701,56 @@ msgstr[1] "%(count)s Videos aus der Warteschlange entfernt"
 msgid "Cleared %(count)s videos from queue"
 msgstr "%(count)s Videos aus der Warteschlange entfernt"
 
-#: static/themes/modern/js/watch_queue.js:381
-#: static/themes/modern/js/watch_queue.js:606
+#: static/themes/modern/js/watch_queue.js:386
+#: static/themes/modern/js/watch_queue.js:611
 #, python-format
 msgid "Watch Queue (%(count)s)"
 msgstr "Warteschlange (%(count)s)"
 
-#: static/themes/modern/js/watch_queue.js:500
+#: static/themes/modern/js/watch_queue.js:505
 #, python-format
 msgid "Watch queue is full (%(max)s/%(max)s)"
 msgstr "Warteschlange ist voll (%(max)s/%(max)s)"
 
-#: static/themes/modern/js/watch_queue.js:545
+#: static/themes/modern/js/watch_queue.js:550
 msgid "Undo"
 msgstr "Rückgängig"
 
-#: static/themes/modern/js/watch_queue.js:546
+#: static/themes/modern/js/watch_queue.js:551
 msgid "Queue restored"
 msgstr "Warteschlange wiederhergestellt"
 
-#: static/themes/modern/js/watch_queue.js:572
+#: static/themes/modern/js/watch_queue.js:577
 msgid "Playing queue"
 msgstr "Warteschlange wird abgespielt"
 
-#: templates/themes/modern/home.html:11
+#: templates/themes/modern/home.html:12
 msgid "Hey, this is MikuInvidious!"
 msgstr "Hey, das ist MikuInvidious!"
 
-#: templates/themes/modern/home.html:11
+#: templates/themes/modern/home.html:12
 msgid "MikuInvidious is a free Bilibili frontend."
 msgstr "MikuInvidious ist ein freies Bilibili-Frontend."
+
+#: templates/themes/modern/home.html:16
+msgid ""
+"This is a MikuInvidious fork that supports pasting Bilibili links "
+"directly into the search box."
+msgstr "Dieser MikuInvidious-Fork unterstützt das direkte Einfügen von Bilibili-Links in das Suchfeld."
+
+#: templates/themes/modern/home.html:28
+#, python-format
+msgid ""
+"To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
+" MikuInvidious instance’s domain."
+msgstr "Um einen Bilibili-Link in MikuInvidious umzuwandeln, ersetze %(domain)s durch die Domain dieser MikuInvidious-Instanz."
+
+#: templates/themes/modern/home.html:31
+#, python-format
+msgid ""
+"For user spaces, paste the number after %(space_domain)s after the "
+"instance domain + %(suffix)s suffix."
+msgstr "Für Benutzer-Spaces füge die Zahl hinter %(space_domain)s nach der Instanz-Domain mit dem Suffix %(suffix)s ein."
 
 #~ msgid "No articles yet"
 #~ msgstr "Noch keine Artikel"
@@ -2909,19 +2920,6 @@ msgstr "MikuInvidious ist ein freies Bilibili-Frontend."
 #~ msgid "suffix."
 #~ msgstr "Suffix ein."
 
-#~ msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
-#~ msgstr "Dieser MikuInvidious-Fork unterstützt das direkte Einfügen von Bilibili-Links in das Suchfeld."
-
-#~ msgid ""
-#~ "To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
-#~ " MikuInvidious instance’s domain."
-#~ msgstr "Um einen Bilibili-Link in MikuInvidious umzuwandeln, ersetze %(domain)s durch die Domain dieser MikuInvidious-Instanz."
-
-#~ msgid ""
-#~ "For user spaces, paste the number after %(space_domain)s after the "
-#~ "instance domain + %(suffix)s suffix."
-#~ msgstr "Für Benutzer-Spaces füge die Zahl hinter %(space_domain)s nach der Instanz-Domain mit dem Suffix %(suffix)s ein."
-
 #~ msgid "Tip: Paste any Bilibili link into the search box, or open the"
 #~ msgstr "Tipp: Füge einen beliebigen Bilibili-Link in das Suchfeld ein oder öffne den"
 
@@ -3004,3 +3002,9 @@ msgstr "MikuInvidious ist ein freies Bilibili-Frontend."
 
 #~ msgid "Autoplay next"
 #~ msgstr "Nächste automatisch abspielen"
+
+#~ msgid "Dismiss tip"
+#~ msgstr "Tipp ausblenden"
+
+#~ msgid "Tip: Paste any Bilibili link into the search box, or open the %(link)s."
+#~ msgstr "Tipp: Füge einen beliebigen Bilibili-Link in das Suchfeld ein oder öffne den %(link)s."
