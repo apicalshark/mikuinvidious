@@ -26,6 +26,7 @@ import contextvars
 import ipaddress
 import socket
 import time
+from collections.abc import Awaitable, Callable
 from urllib.parse import urlparse
 
 from miku.core.singleflight import Singleflight
@@ -40,6 +41,16 @@ BILIBILI_AKAMAI_HOSTS = (
     "upos-hz-mirrorakam.akamaized.net",
     "upos-sz-mirrorakam.akamaized.net",
 )
+ALLOWED_PROXY_DOMAINS = (
+    ".hdslb.com",
+    ".biliimg.com",
+    ".bilivideo.com",
+    ".bilivideo.cn",
+    ".bilibili.com",
+    ".acgvideo.com",
+    *BILIBILI_AKAMAI_HOSTS,
+)
+UNSET_PROXY = object()
 
 _cache: dict[str, tuple[float, list]] = {}
 _dns_sf: Singleflight[list] = Singleflight()
@@ -250,6 +261,31 @@ async def resolve_safe_public_ips(
     if not ips:
         return None
     return host, tuple(ips)
+
+
+async def resolve_safe_url_ips(
+    url: str,
+    allowed_domains: tuple[str, ...] | list[str] | frozenset[str],
+    *,
+    active_checker: Callable[[str], Awaitable[bool]],
+    default_checker: Callable[[str], Awaitable[bool]],
+    allowed_schemes: frozenset[str] = ALLOWED_HTTP_SCHEMES,
+    use_dns_cache: bool = True,
+    resolve_dns: bool = True,
+) -> tuple[bool, str | None, tuple[str, ...] | None]:
+    """Validate *url* and return ``(ok, host, ips)``, honoring monkeypatched checkers."""
+    if active_checker is default_checker:
+        resolved = await resolve_safe_public_ips(
+            url,
+            allowed_domains,
+            allowed_schemes=allowed_schemes,
+            use_dns_cache=use_dns_cache,
+            resolve_dns=resolve_dns,
+        )
+        if resolved is None:
+            return False, None, None
+        return True, resolved[0], resolved[1] or None
+    return bool(await active_checker(url)), None, None
 
 
 async def is_safe_public_url(
