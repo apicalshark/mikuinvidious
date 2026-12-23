@@ -300,12 +300,13 @@ win.I18n = {{
     return out;
   }},
 }};
-win.helpers = {{ announce: (m) => announcements.push(m) }};
+win.helpers = {{ announce: (m) => announcements.push(m), formatDuration: (s) => String(Math.floor(s || 0)) }};
 
 const ctx = {{
   console,
   document: doc,
   window: win,
+  I18n: win.I18n,
   localStorage: localStorageMock,
   AbortController,
   Event,

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
+from fake_cdn import FakeCdnConnection, make_cdn_response
 from miku.dash import common as dash_common
 from miku.dash import probe as dash_probe
 
@@ -69,46 +70,39 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
         seen_ranges = set()
         probed_hosts = []
 
-        class FakeConn:
-            def __init__(self, url, headers=None, proxy_url=None, **kwargs):
-                self.url = url
-                self.headers = headers or {}
-                self.proxy_url = proxy_url
-                self.closed = False
+        async def on_connect(conn):
+            nonlocal active, max_active
+            active += 1
+            max_active = max(max_active, active)
+            seen_proxies.add(conn.proxy_url)
+            seen_ranges.add(conn.headers.get("range"))
+            probed_hosts.append(conn.url)
+            await asyncio.sleep(0.01)
+            if "mirrorcf1ov" in conn.url:
+                raise TimeoutError("stalled")
 
-            async def connect(self):
-                nonlocal active, max_active
-                active += 1
-                max_active = max(max_active, active)
-                seen_proxies.add(self.proxy_url)
-                seen_ranges.add(self.headers.get("range"))
-                probed_hosts.append(self.url)
-                await asyncio.sleep(0.01)
-                if "mirrorcf1ov" in self.url:
-                    raise TimeoutError("stalled")
+        def on_headers(conn):
+            if "sdjn" in conn.url:
+                return make_cdn_response(403)
+            return make_cdn_response(206, {"content-length": "131072"})
 
-            async def send_request(self):
-                pass
+        def on_close(conn):
+            nonlocal active
+            if not conn.closed:
+                active = max(0, active - 1)
 
-            async def read_response_headers(self):
-                if "sdjn" in self.url:
-                    return SimpleNamespace(status_code=403, headers={})
-                return SimpleNamespace(status_code=206, headers={"content-length": "131072"})
-
-            async def iter_chunks(self):
-                yield b"x" * 131072
-
-            async def close(self):
-                nonlocal active
-                if not self.closed:
-                    self.closed = True
-                    active = max(0, active - 1)
+        fake_conn_cls = FakeCdnConnection.factory(
+            chunks=[b"x" * 131072],
+            on_connect=on_connect,
+            on_read_response_headers=on_headers,
+            on_close=on_close,
+        )
 
         async def fake_safe(url):
             return "hbwh" not in url
 
         with (
-            patch.object(dash_probe, "CdnConnection", FakeConn),
+            patch.object(dash_probe, "CdnConnection", fake_conn_cls),
             patch.object(dash_probe, "_is_safe_dash_url_async", side_effect=fake_safe),
             patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={"user-agent": "ua"})),
         ):
@@ -138,28 +132,8 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
             "cn-hk-eq-01-03.bilivideo.com",
         ]
 
-        class ForbiddenConn:
-            def __init__(self, url, **kwargs):
-                pass
-
-            async def connect(self):
-                pass
-
-            async def send_request(self):
-                pass
-
-            async def read_response_headers(self):
-                return SimpleNamespace(status_code=403, headers={})
-
-            async def iter_chunks(self):
-                if False:
-                    yield b""
-
-            async def close(self):
-                pass
-
         with (
-            patch.object(dash_probe, "CdnConnection", ForbiddenConn),
+            patch.object(dash_probe, "CdnConnection", FakeCdnConnection.factory(status_code=403)),
             patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
             patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
         ):
@@ -177,29 +151,17 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
             "cn-hk-eq-01-03.bilivideo.com",
         ]
 
-        class HostLockedConn:
-            def __init__(self, url, **kwargs):
-                self.url = url
-
-            async def connect(self):
-                pass
-
-            async def send_request(self):
-                pass
-
-            async def read_response_headers(self):
-                if "mirrorcosov" in self.url:
-                    return SimpleNamespace(status_code=206, headers={"content-length": "131072"})
-                return SimpleNamespace(status_code=403, headers={})
-
-            async def iter_chunks(self):
-                yield b"x" * 131072
-
-            async def close(self):
-                pass
+        host_locked_cls = FakeCdnConnection.factory(
+            chunks=[b"x" * 131072],
+            on_read_response_headers=lambda conn: (
+                make_cdn_response(206, {"content-length": "131072"})
+                if "mirrorcosov" in conn.url
+                else make_cdn_response(403)
+            ),
+        )
 
         with (
-            patch.object(dash_probe, "CdnConnection", HostLockedConn),
+            patch.object(dash_probe, "CdnConnection", host_locked_cls),
             patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
             patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
         ):
@@ -275,13 +237,6 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
         synthesized = url.replace("mirroraliov", "mirrorcosov")
         expired = url.replace(url.split("deadline=")[1], "1")
 
-        class OkConn:
-            async def iter_chunks(self):
-                yield b"A" * 100
-
-            async def close(self):
-                pass
-
         resp_206 = SimpleNamespace(
             status_code=206,
             headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
@@ -293,7 +248,11 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
             patch.object(dash_stream, "_dash_candidate_urls", return_value=[synthesized, expired, url]),
             patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
             patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
-            patch.object(dash_stream, "_fetch_dash_attempt", AsyncMock(return_value=(OkConn(), resp_206))),
+            patch.object(
+                dash_stream,
+                "_fetch_dash_attempt",
+                AsyncMock(return_value=(FakeCdnConnection(chunks=[b"A" * 100]), resp_206)),
+            ),
             patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
             patch.object(dash_stream.playback_pool, "give", AsyncMock()),
             patch.object(dash_stream.Network, "get_media_proxy", return_value="socks5://127.0.0.1:1080"),
@@ -303,7 +262,7 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
                 "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
                 headers={"Range": "bytes=0-99"},
             ):
-                resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
                 body = await resp.get_data()
 
         self.assertEqual(body, b"A" * 100)
@@ -319,34 +278,26 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
         ]
         probed_urls = []
 
-        class SpeedConn:
-            def __init__(self, url, headers=None, proxy_url=None, **kwargs):
-                self.url = url
-                self.host = (urlparse(url).hostname or "").lower()
+        async def speed_connect(conn):
+            probed_urls.append(conn.url)
+            host = (urlparse(conn.url).hostname or "").lower()
+            await asyncio.sleep(0.005 if host.endswith(".akamaized.net") else 0.08)
 
-            async def connect(self):
-                probed_urls.append(self.url)
-                if self.host.endswith(".akamaized.net"):
-                    await asyncio.sleep(0.005)
-                else:
-                    await asyncio.sleep(0.08)
+        async def speed_chunks(conn):
+            host = (urlparse(conn.url).hostname or "").lower()
+            if not host.endswith(".akamaized.net"):
+                await asyncio.sleep(0.12)
+            yield b"x" * 262144
 
-            async def send_request(self):
-                pass
-
-            async def read_response_headers(self):
-                return SimpleNamespace(status_code=206, headers={"content-length": "262144"})
-
-            async def iter_chunks(self):
-                if not self.host.endswith(".akamaized.net"):
-                    await asyncio.sleep(0.12)
-                yield b"x" * 262144
-
-            async def close(self):
-                pass
+        speed_conn_cls = FakeCdnConnection.factory(
+            status_code=206,
+            response_headers={"content-length": "262144"},
+            on_connect=speed_connect,
+            on_iter_chunks=speed_chunks,
+        )
 
         with (
-            patch.object(dash_probe, "CdnConnection", SpeedConn),
+            patch.object(dash_probe, "CdnConnection", speed_conn_cls),
             patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
             patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={"user-agent": "ua"})),
         ):
@@ -389,30 +340,18 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
             "cn-hk-eq-01-03.bilivideo.com",
         ]
 
-        class HostLockedWithAkamaiConn:
-            def __init__(self, url, **kwargs):
-                self.url = url
-                self.host = (urlparse(url).hostname or "").lower()
-
-            async def connect(self):
-                pass
-
-            async def send_request(self):
-                pass
-
-            async def read_response_headers(self):
-                if self.host in {"upos-sz-mirrorcosov.bilivideo.com", "upos-hz-mirrorakam.akamaized.net"}:
-                    return SimpleNamespace(status_code=206, headers={"content-length": "131072"})
-                return SimpleNamespace(status_code=403, headers={})
-
-            async def iter_chunks(self):
-                yield b"x" * 131072
-
-            async def close(self):
-                pass
+        allowed_hosts = {"upos-sz-mirrorcosov.bilivideo.com", "upos-hz-mirrorakam.akamaized.net"}
+        host_locked_akamai_cls = FakeCdnConnection.factory(
+            chunks=[b"x" * 131072],
+            on_read_response_headers=lambda conn: (
+                make_cdn_response(206, {"content-length": "131072"})
+                if (urlparse(conn.url).hostname or "").lower() in allowed_hosts
+                else make_cdn_response(403)
+            ),
+        )
 
         with (
-            patch.object(dash_probe, "CdnConnection", HostLockedWithAkamaiConn),
+            patch.object(dash_probe, "CdnConnection", host_locked_akamai_cls),
             patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
             patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
         ):
@@ -447,13 +386,6 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
         bili_url = f"https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?deadline={deadline}"
         akamai_url = f"https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1.m4s?os=akam&deadline={deadline}"
 
-        class OkConn:
-            async def iter_chunks(self):
-                yield b"A" * 100
-
-            async def close(self):
-                pass
-
         resp_206 = SimpleNamespace(
             status_code=206,
             headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
@@ -469,7 +401,11 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
             patch.object(dash_stream, "_dash_candidate_urls", return_value=[akamai_url, bili_url]),
             patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
             patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
-            patch.object(dash_stream, "_fetch_dash_attempt", AsyncMock(return_value=(OkConn(), resp_206))),
+            patch.object(
+                dash_stream,
+                "_fetch_dash_attempt",
+                AsyncMock(return_value=(FakeCdnConnection(chunks=[b"A" * 100]), resp_206)),
+            ),
             patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
             patch.object(dash_stream.playback_pool, "give", AsyncMock()),
             patch.object(dash_stream.Network, "get_media_proxy", return_value="socks5://127.0.0.1:1080"),
@@ -479,7 +415,7 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
                 "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
                 headers={"Range": "bytes=0-99"},
             ):
-                resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
                 body = await resp.get_data()
 
         self.assertEqual(body, b"A" * 100)

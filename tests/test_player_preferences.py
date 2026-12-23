@@ -6,11 +6,10 @@
 Run with PYTHONPATH=python uv run python -m unittest discover -s tests.
 """
 
-import os
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
+
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
@@ -18,106 +17,15 @@ PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 
 
-def _find_node():
-    node_bin = shutil.which("node") or shutil.which("nodejs")
-    if not node_bin:
-        brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-        if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-            node_bin = brew_node
-    if not node_bin:
-        raise unittest.SkipTest("node executable not found")
-    return node_bin
-
-
 class PlayerPreferencesTests(unittest.TestCase):
     def _run_node(self, script):
-        node_bin = _find_node()
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        assert_node_script(self, script)
 
     def test_speed_persistence_and_live_skip(self):
         script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.textContent = "";
-    this.hidden = false;
-    this.children = [];
-    this.offsetWidth = 100;
-    this.offsetHeight = 100;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  get innerHTML() {{ return this._innerHTML || ""; }}
-  set innerHTML(v) {{
-    this._innerHTML = String(v);
-    if (v === "") this.children = [];
-  }}
-  setAttribute(k, v) {{
-    this.attrs.set(k, String(v));
-    if (k.startsWith("data-")) {{
-      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
-      this.dataset[camel] = String(v);
-    }}
-  }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  contains(el) {{ return el === this || this._all().includes(el); }}
-  appendChild(child) {{
-    if (child && child.isFragment) {{
-      child.children.forEach((c) => this.children.push(c));
-    }} else if (child) {{
-      this.children.push(child);
-    }}
-    return child;
-  }}
-  _all() {{
-    const out = [];
-    const walk = (node) => {{
-      for (const ch of node.children || []) {{
-        out.push(ch);
-        walk(ch);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
-  querySelectorAll(sel) {{
-    return this._all().filter((el) => {{
-      if (sel === "[data-speed-value]") return el.hasAttribute("data-speed-value");
-      if (sel === "button[data-speed-rate]") return el.tagName === "BUTTON" && el.dataset.speedRate != null;
-      if (sel === "button[data-danmaku-size]") return el.tagName === "BUTTON" && el.dataset.danmakuSize != null;
-      if (sel === "[data-danmaku-size-value]") return el.hasAttribute("data-danmaku-size-value");
-      if (sel === "button[data-video-qn]") return el.tagName === "BUTTON" && el.dataset.videoQn != null;
-      if (sel === "button[data-video-qn].active") return el.tagName === "BUTTON" && el.dataset.videoQn != null && el.classList.contains("active");
-      if (sel === "[data-resolution-value]") return el.hasAttribute("data-resolution-value");
-      if (sel === "span") return el.tagName === "SPAN";
-      return false;
-    }});
-  }}
-}}
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const store = new Map();
 globalThis.localStorage = {{
@@ -134,6 +42,8 @@ globalThis.NodeList = {{ prototype: {{}} }};
 globalThis.window = {{ HTMLDetailsElement: function () {{}}, I18n: {{ t: (k) => k }} }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 function makePlayer(isLive) {{
@@ -210,37 +120,7 @@ window.MikuPlayerUI.destroy();
         script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.style = {{}};
-    this.textContent = "";
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  contains(el) {{ return el === this; }}
-  closest() {{ return null; }}
-}}
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const store = new Map();
 globalThis.localStorage = {{
@@ -253,6 +133,9 @@ globalThis.document = doc;
 globalThis.Element = MockEl;
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 function mountWithTracks(trackSpecs) {{
@@ -351,28 +234,9 @@ window.MikuPlayerUI.destroy();
 const fs = require("fs");
 const vm = require("vm");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.style = {{}};
-    this.dataset = {{}};
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle() {{}},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  getBoundingClientRect() {{ return {{ width: 640, height: 360 }}; }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const dmRect = {{ left: 0, right: 640, top: 0, bottom: 360, width: 640, height: 360 }};
+const MockEl = function (tag = "div") {{ return new BaseMockEl(tag, {{ rect: dmRect }}); }};
 
 const store = new Map([["miku_player_danmaku", "0"]]);
 const localStorageMock = {{
@@ -388,10 +252,13 @@ root.querySelectorAll = () => [];
 const doc = new EventTarget();
 doc.getElementById = () => null;
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.localStorage = localStorageMock;
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 const uiVideo = new MockEl("video");
 uiVideo.volume = 1;
@@ -552,20 +419,17 @@ if (m5.state.selectedId !== "video_80_7") {{
 const fs = require("fs");
 const vm = require("vm");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor() {{
-    super();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.innerText = "";
-    this.src = "";
-    this.currentTime = 12;
-    this.paused = true;
-    this.duration = 120;
-    this.play = () => Promise.resolve();
-  }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const MockEl = function () {{
+  return Object.assign(new BaseMockEl("video"), {{
+    innerText: "",
+    src: "",
+    currentTime: 12,
+    paused: true,
+    duration: 120,
+    play: () => Promise.resolve(),
+  }});
+}};
 
 const store = new Map();
 const localStorageMock = {{
@@ -738,30 +602,7 @@ if (!r4.continueCb.checked || !r4.colContinueCb.checked || !r4.avswitch.href.inc
 const fs = require("fs");
 const vm = require("vm");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.checked = false;
-    this.children = [];
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle() {{}},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  contains(el) {{ return el === this; }}
-}}
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const brokenStorage = {{
   getItem: () => {{ throw new Error("SecurityError: storage blocked"); }},
@@ -776,6 +617,9 @@ globalThis.Element = MockEl;
 globalThis.localStorage = brokenStorage;
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 const captionsSelect = new MockEl("select");
 captionsSelect.selectedIndex = 1;

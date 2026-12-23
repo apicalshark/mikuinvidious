@@ -89,14 +89,17 @@
 {% endmacro %}
 
 {# --- M3 Elevated Media Card Macro --- #}
-{% macro m3_card(title, url, pic, duration='', author='', author_id='', views='', published='', is_live=False, room_id='', bvid='', cls='') %}
+{% macro m3_card(title, url, pic, duration='', author='', author_id='', views='', published='', is_live=False, room_id='', bvid='', cls='', loading='lazy', fetchpriority='') %}
     {% set target_url = ('/live/' ~ room_id) if is_live else (('/video/' ~ bvid) if bvid else url) %}
     <div class="group bg-surface-container-low dark:bg-surface-container-low rounded-2xl overflow-hidden hover:bg-surface-container hover:shadow-lg dark:hover:shadow-[0_4px_20px_rgba(0,0,0,0.4)] hover:-translate-y-1 flex flex-col transition-all duration-300 {{ cls }}">
         <!-- Thumbnail -->
         <a href="{{ target_url }}"
            aria-label="{{ title }}"
+           {% if bvid and not is_live %}data-watch-vid="{{ bvid }}"{% endif %}
            class="relative block aspect-video overflow-hidden bg-black/10">
-            <img loading="lazy"
+            <img {% if loading %}loading="{{ loading }}"{% endif %}
+                 {% if fetchpriority %}fetchpriority="{{ fetchpriority }}"{% endif %}
+                 decoding="async"
                  class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                  src="{{ (pic ~ '@320w_180h.webp' if is_live else pic ~ '@320w')|pic }}"
                  alt="" />

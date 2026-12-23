@@ -94,8 +94,8 @@ def __jinja2_filter_format_desc(desc):
 # sanitized by transformers.render_reply_content (no upstream HTML/JS/URLs
 # reach the client), so Markup is safe here.
 @app.template_filter("reply_content")
-def __jinja2_filter_reply_content(content):
-    return Markup(transformers.render_reply_content(content))  # nosec B704
+def __jinja2_filter_reply_content(content, linkify_timestamps=True):
+    return Markup(transformers.render_reply_content(content, linkify_timestamps=bool(linkify_timestamps)))  # nosec B704
 
 
 @app.template_filter("reply_pictures")

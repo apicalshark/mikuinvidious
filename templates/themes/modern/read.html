@@ -18,7 +18,7 @@
 {% block content %}
     <div class="max-w-4xl mx-auto">
         <!-- Article Header -->
-        <div class="bg-surface dark:bg-surface-variant/20 rounded-t-3xl overflow-hidden shadow-xs mb-px">
+        <div class="bg-surface-container-low rounded-t-3xl overflow-hidden shadow-xs mb-px">
             {% set covers = arinfo.get('covers') or [] %}
             {% if covers %}
                 <div class="w-full bg-surface-container/30">
@@ -79,7 +79,7 @@
             </div>
         </div>
         <!-- Article Content -->
-        <div class="bg-surface dark:bg-surface-variant/10 rounded-b-3xl p-8 md:p-12 shadow-xs mb-6">
+        <div class="bg-surface-container-low rounded-b-3xl p-8 md:p-12 shadow-xs mb-6">
             <article class="prose prose-lg dark:prose-invert max-w-2xl mx-auto prose-headings:font-bold prose-headings:text-on-surface prose-p:text-on-surface-variant prose-p:leading-relaxed prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-img:mx-auto prose-blockquote:border-l-primary prose-blockquote:bg-surface-variant/10 prose-blockquote:py-2 prose-blockquote:px-4 prose-blockquote:rounded-r-lg">
                 {{ article_content|safe }}
             </article>
