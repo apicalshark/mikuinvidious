@@ -848,6 +848,138 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             cached_default_json,
         )
 
+    async def test_danmaku_pb_typed_fields_and_style_reuse(self):
+        def _varint(val: int) -> bytes:
+            out = bytearray()
+            while val > 0x7F:
+                out.append((val & 0x7F) | 0x80)
+                val >>= 7
+            out.append(val)
+            return bytes(out)
+
+        def _field_varint(num: int, val: int) -> bytes:
+            return _varint((num << 3) | 0) + _varint(val)
+
+        def _field_bytes(num: int, payload: bytes) -> bytes:
+            return _varint((num << 3) | 2) + _varint(len(payload)) + payload
+
+        elem_white_1 = (
+            _field_varint(2, 12500)
+            + _field_varint(3, 1)
+            + _field_varint(4, 25)
+            + _field_varint(5, 16777215)
+            + _field_bytes(7, b"First")
+        )
+        elem_black_default_size = (
+            _field_varint(2, 5000)
+            + _field_varint(3, 4)
+            + _field_varint(4, 0)
+            + _field_varint(5, 0)
+            + _field_bytes(7, b"Black")
+        )
+        elem_mode7 = (
+            _field_varint(2, 7000)
+            + _field_varint(3, 7)
+            + _field_varint(4, 25)
+            + _field_varint(5, 16777215)
+            + _field_bytes(7, b'[0.5,0.5,"1-1",1.0,"Special"]')
+        )
+        elem_invalid_mode = (
+            _field_varint(2, 8000)
+            + _field_varint(3, 2)
+            + _field_varint(4, 25)
+            + _field_varint(5, 16777215)
+            + _field_bytes(7, b"Skip")
+        )
+        payload = (
+            _field_bytes(1, elem_white_1)
+            + _field_bytes(1, elem_black_default_size)
+            + _field_bytes(1, elem_mode7)
+            + _field_bytes(1, elem_invalid_mode)
+        )
+        parsed = danmaku.parse_danmaku_pb(payload)
+        self.assertEqual([item["text"] for item in parsed], ["First", "Black", "Special"])
+        self.assertEqual(parsed[1]["mode"], "bottom")
+        self.assertEqual(parsed[1]["style"]["fontSize"], "25px")
+        self.assertEqual(parsed[1]["style"]["color"], "#000000")
+        self.assertEqual(parsed[1]["style"]["strokeStyle"], "#fff")
+        self.assertIs(parsed[0]["style"], parsed[2]["style"])
+
+    async def test_danmaku_locale_cold_misses_parse_off_event_loop(self):
+        import threading
+
+        loop_tid = threading.get_ident()
+        pb_tids: list[int] = []
+        xml_tids: list[int] = []
+        json_tids: list[int] = []
+        orig_parse_pb = media_res.parse_danmaku_pb
+        orig_parse_xml = media_res.parse_danmaku
+        orig_to_json = media_res.pydantic_core.to_json
+
+        def record_pb(seg):
+            pb_tids.append(threading.get_ident())
+            return orig_parse_pb(seg)
+
+        def record_xml(xml_text):
+            xml_tids.append(threading.get_ident())
+            return orig_parse_xml(xml_text)
+
+        def record_to_json(obj):
+            json_tids.append(threading.get_ident())
+            return orig_to_json(obj)
+
+        reply_pb = b"\x0a\x04\x3a\x02Hi"
+        xml_payload = '<?xml version="1.0" encoding="UTF-8"?><i><d p="1.5,1,25,16777215">Fallback</d></i>'
+        client = miku.app.app.test_client()
+        url = sign_danmaku_url("BV17x411w7KC", 0)
+
+        class PbVideo:
+            _danmaku_pb_incomplete = False
+
+            async def get_danmaku_pb(self, page_index=None, cid=None, *, bili_locale=None):
+                return [reply_pb]
+
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
+            patch.object(media_res, "make_video", return_value=PbVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "setex", AsyncMock()),
+            patch.object(media_res, "parse_danmaku_pb", side_effect=record_pb),
+            patch.object(media_res.pydantic_core, "to_json", side_effect=record_to_json),
+        ):
+            resp_pb = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp_pb.status_code, 200)
+        self.assertEqual((await resp_pb.get_json())[0]["text"], "Hi")
+        self.assertEqual(len(pb_tids), 1)
+        self.assertNotEqual(pb_tids[0], loop_tid)
+        self.assertEqual(json_tids[-1], pb_tids[0])
+
+        class EmptyPbFallbackXmlVideo:
+            _danmaku_pb_incomplete = False
+
+            async def get_danmaku_pb(self, page_index=None, cid=None, *, bili_locale=None):
+                return []
+
+            async def get_danmaku_xml(self, page_index=None):
+                return xml_payload
+
+        media_res._danmaku_neg_cache.clear()
+        with (
+            patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
+            patch.object(media_res, "make_video", return_value=EmptyPbFallbackXmlVideo()),
+            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "setex", AsyncMock()),
+            patch.object(media_res, "parse_danmaku", side_effect=record_xml),
+            patch.object(media_res.pydantic_core, "to_json", side_effect=record_to_json),
+        ):
+            resp_xml = await client.get(url, headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(resp_xml.status_code, 200)
+        self.assertEqual((await resp_xml.get_json())[0]["text"], "Fallback")
+        self.assertEqual(len(xml_tids), 1)
+        self.assertNotEqual(xml_tids[0], loop_tid)
+        self.assertEqual(json_tids[-1], xml_tids[0])
+
     async def test_space_page2_singleflight_key_includes_bili_locale(self):
         seen_keys = []
         orig_do = views_space._space_sf.do
