@@ -148,9 +148,24 @@ class CacheJsonSerialization(unittest.IsolatedAsyncioTestCase):
 
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("SEARCH_CACHE_MINUTES", None)
-            self.assertEqual(get_default_config()["cache"]["search_minutes"], 5)
-        with patch.dict(os.environ, {"SEARCH_CACHE_MINUTES": "12"}):
-            self.assertEqual(get_default_config()["cache"]["search_minutes"], 12)
+            os.environ.pop("BANGUMI_INDEX_CACHE_MINUTES", None)
+            os.environ.pop("LIVE_LIST_CACHE_MINUTES", None)
+            cache_cfg = get_default_config()["cache"]
+            self.assertEqual(cache_cfg["search_minutes"], 5)
+            self.assertEqual(cache_cfg["bangumi_index_minutes"], 15)
+            self.assertEqual(cache_cfg["live_list_minutes"], 2)
+        with patch.dict(
+            os.environ,
+            {
+                "SEARCH_CACHE_MINUTES": "12",
+                "BANGUMI_INDEX_CACHE_MINUTES": "0",
+                "LIVE_LIST_CACHE_MINUTES": "7",
+            },
+        ):
+            cache_cfg = get_default_config()["cache"]
+            self.assertEqual(cache_cfg["search_minutes"], 12)
+            self.assertEqual(cache_cfg["bangumi_index_minutes"], 0)
+            self.assertEqual(cache_cfg["live_list_minutes"], 7)
 
 
 class BoundedScan(unittest.IsolatedAsyncioTestCase):

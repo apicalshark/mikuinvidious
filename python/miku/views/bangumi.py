@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import hashlib
 import json
 import re
 from datetime import datetime
@@ -29,27 +30,54 @@ except Exception:
     INDEX_PARAMS = {}
 
 
+def _is_healthy_bangumi_index_payload(payload) -> bool:
+    return isinstance(payload, dict) and isinstance(payload.get("list"), list) and bool(payload["list"])
+
+
+def _bangumi_index_cache_key(stype: str, order_int: int, pn: int, filters: dict) -> str:
+    sorted_filters = sorted((str(k), str(v)) for k, v in filters.items())
+    canonical = json.dumps(
+        [stype, order_int, pn, sorted_filters],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return f"bangumi:index:{digest}"
+
+
 @bangumi_bp.route("/")
+@rate_limit(**RATE_LIMITS["normal"])
 async def bangumi_home():
     stype = request.args.get("type", "anime")
     if stype not in INDEX_PARAMS:
         stype = "anime"
 
-    current_params = INDEX_PARAMS[stype]
+    current_params = INDEX_PARAMS.get(stype, {})
     filters = {}
 
     for f_item in current_params.get("filters", []):
+        allowed = {str(opt["value"]): opt["value"] for opt in f_item.get("list", []) if "value" in opt}
         val = request.args.get(f_item["key"], "-1")
-        try:
-            filters[f_item["key"]] = int(val)
-        except TypeError, ValueError:
-            filters[f_item["key"]] = val
+        if val in allowed:
+            filters[f_item["key"]] = allowed[val]
+        else:
+            filters[f_item["key"]] = allowed.get("-1", -1)
 
-    order = request.args.get("order", "3")
+    order_meta = current_params.get("orders", [])
+    valid_orders = {str(o["key"]) for o in order_meta if "key" in o}
+    raw_order = request.args.get("order", "3")
+    if raw_order in valid_orders:
+        order = raw_order
+    elif "3" in valid_orders or not valid_orders:
+        order = "3"
+    else:
+        order = str(order_meta[0]["key"])
     try:
         order_int = int(order)
     except TypeError, ValueError:
+        order = "3"
         order_int = 3
+
     try:
         pn = max(int(request.args.get("page", 1)), 1)
     except TypeError, ValueError:
@@ -59,7 +87,7 @@ async def bangumi_home():
 
     api_info = bangumi.API["info"]["index"]
 
-    ss_type = int(current_params["ssType"])
+    ss_type = int(current_params.get("ssType", 1))
 
     query_params = {
         "type": ss_type,
@@ -71,23 +99,60 @@ async def bangumi_home():
     }
     query_params.update(filters)
 
-    try:
-        res = await Api(**api_info, credential=shared.appcred).update_params(**query_params).result
-    except Exception as e:
-        print(f"[Bangumi] Index API Error: {e}")
-        res = {"list": [], "has_next": 0}
+    cache_key = _bangumi_index_cache_key(stype, order_int, pn, filters)
+    cache_ttl = shared.cache_minutes("bangumi_index_minutes", 15) * 60
+    cache_hit: bool | str = False
+    res = None
 
-    return await shared.render_template_with_theme(
+    if cache_ttl > 0:
+        cached = await shared.cache_get(cache_key, cache_ttl)
+        if isinstance(cached, dict) and _is_healthy_bangumi_index_payload(cached.get("payload")):
+            res = cached["payload"]
+            cache_hit = True
+
+    if not cache_hit:
+
+        async def _load_bangumi_index():
+            if cache_ttl > 0:
+                cached = await shared.cache_get(cache_key, cache_ttl)
+                if isinstance(cached, dict) and _is_healthy_bangumi_index_payload(cached.get("payload")):
+                    return cached["payload"], True
+            try:
+                loaded = await Api(**api_info, credential=shared.appcred).update_params(**query_params).result
+            except Exception as e:
+                if cache_ttl > 0:
+                    stale_data, is_stale = await shared.cache_get_stale(cache_key, cache_ttl)
+                    if isinstance(stale_data, dict) and _is_healthy_bangumi_index_payload(stale_data.get("payload")):
+                        return stale_data["payload"], "STALE" if is_stale else True
+                print(f"[Bangumi] Index API Error: {e}")
+                return {"list": [], "has_next": 0}, False
+            if cache_ttl > 0 and _is_healthy_bangumi_index_payload(loaded):
+                await shared.cache_set(cache_key, {"payload": loaded}, cache_ttl)
+            if not isinstance(loaded, dict):
+                return {"list": [], "has_next": 0}, False
+            return loaded, False
+
+        res, cache_hit = await _bangumi_sf.do(cache_key, _load_bangumi_index)
+
+    html = await shared.render_template_with_theme(
         "bangumi_index.html",
         bangumi_list=res.get("list", []),
         has_next=res.get("has_next", 0),
         filter_meta=current_params.get("filters", []),
-        order_meta=current_params.get("orders", []),
+        order_meta=order_meta,
         current_filters={k: str(v) for k, v in filters.items()},
         current_order=order,
         current_type=stype,
         page=pn,
     )
+    if cache_ttl > 0:
+        return Response(
+            html,
+            status=200,
+            content_type="text/html",
+            headers={"X-Cache": "STALE" if cache_hit == "STALE" else ("HIT" if cache_hit else "MISS")},
+        )
+    return html
 
 
 @bangumi_bp.route("/view/<int:ssid>")

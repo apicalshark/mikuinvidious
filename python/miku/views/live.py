@@ -13,7 +13,17 @@ from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.live_manager import expand_live_url_candidates, normalize_live_cdn_route
-from miku.state import app, appconf, appcred, appredis, cache_get, cache_set, render_template_with_theme
+from miku.state import (
+    app,
+    appconf,
+    appcred,
+    appredis,
+    cache_get,
+    cache_get_stale,
+    cache_minutes,
+    cache_set,
+    render_template_with_theme,
+)
 
 _background_tasks = set()
 
@@ -334,6 +344,13 @@ async def live_chat_sse(room_id):
     )
 
 
+_live_list_sf = SingleflightGroup()
+
+
+def _is_healthy_live_list_payload(payload) -> bool:
+    return isinstance(payload, dict) and isinstance(payload.get("list"), list) and bool(payload["list"])
+
+
 @app.route("/live")
 @rate_limit(**RATE_LIMITS["normal"])
 async def live_list_view():
@@ -341,14 +358,52 @@ async def live_list_view():
         page = max(int(request.args.get("i") or 1), 1)
     except TypeError, ValueError:
         page = 1
+    cache_key = f"live:list:9:{page}"
+    cache_ttl = cache_minutes("live_list_minutes", 2) * 60
+    cache_hit: bool | str = False
+    data = None
+    if cache_ttl > 0:
+        cached = await cache_get(cache_key, cache_ttl)
+        if isinstance(cached, dict) and _is_healthy_live_list_payload(cached.get("payload")):
+            data = cached["payload"]
+            cache_hit = True
     try:
-        data = await live_area.get_list_by_area(area_id=9, page=page)
+        if not cache_hit:
+
+            async def _load_live_list():
+                if cache_ttl > 0:
+                    cached = await cache_get(cache_key, cache_ttl)
+                    if isinstance(cached, dict) and _is_healthy_live_list_payload(cached.get("payload")):
+                        return cached["payload"], True
+                try:
+                    res = await live_area.get_list_by_area(area_id=9, page=page)
+                except Exception:
+                    if cache_ttl > 0:
+                        stale_data, is_stale = await cache_get_stale(cache_key, cache_ttl)
+                        if isinstance(stale_data, dict) and _is_healthy_live_list_payload(stale_data.get("payload")):
+                            return stale_data["payload"], "STALE" if is_stale else True
+                    raise
+                if cache_ttl > 0 and _is_healthy_live_list_payload(res):
+                    await cache_set(cache_key, {"payload": res}, cache_ttl)
+                return res, False
+
+            data, cache_hit = await _live_list_sf.do(cache_key, _load_live_list)
+
         rooms = []
-        for item in data.get("list", []):
+        raw_list = data.get("list", []) if isinstance(data, dict) else []
+        for item in raw_list:
             card = transformers.transform_live_card(item)
             if card:
                 rooms.append(card)
-        return await render_template_with_theme("home.html", videos=rooms, title="Live")
+        html = await render_template_with_theme("home.html", videos=rooms, title="Live")
+        if cache_ttl > 0:
+            return Response(
+                html,
+                status=200,
+                content_type="text/html",
+                headers={"X-Cache": "STALE" if cache_hit == "STALE" else ("HIT" if cache_hit else "MISS")},
+            )
+        return html
     except Exception as e:
         import traceback
 
