@@ -175,15 +175,21 @@ class TestProxyConfig(unittest.TestCase):
 
 class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
+        from miku.api.client import request_settings
+
         self._orig_proxy = Network._proxy_url
         self._orig_media_proxy = Network._media_proxy_url
+        self._orig_api_proxy = request_settings.get_proxy()
         Network._proxy_url = None
         Network._media_proxy_url = None
         await close_global_client()
 
     async def asyncTearDown(self) -> None:
+        from miku.api.client import request_settings
+
         Network._proxy_url = self._orig_proxy
         Network._media_proxy_url = self._orig_media_proxy
+        request_settings.set_proxy(self._orig_api_proxy)
         await close_global_client()
 
     def test_get_media_proxy_falls_back_to_get_proxy_by_default(self) -> None:
