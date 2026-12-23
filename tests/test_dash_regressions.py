@@ -2244,6 +2244,142 @@ class PlayurlExpiryParsing(unittest.TestCase):
             self.assertTrue(dash_fetch._dash_data_urls_stale(expired_decimal))
             self.assertFalse(dash_fetch._dash_data_urls_stale(unknown_scheme))
 
+    async def test_fetch_dash_track_rejects_non_media_content_type_and_fails_over(self):
+        dash_common._mirror_health.clear()
+        url_html = "https://upos-sz-mirrorhtml.bilivideo.com/upgcxcode/1.m4s"
+        url_ok = "https://upos-sz-mirrorok.bilivideo.com/upgcxcode/1.m4s"
+        html_resp = SimpleNamespace(
+            status_code=206,
+            headers={
+                "content-type": "text/html; charset=utf-8",
+                "content-length": "100",
+                "content-range": "bytes 0-99/1000",
+            },
+        )
+        json_resp = SimpleNamespace(
+            status_code=200,
+            headers={"Content-Type": "application/json", "content-length": "50"},
+        )
+        ok_resp = SimpleNamespace(
+            status_code=206,
+            headers={
+                "content-type": "video/mp4",
+                "content-length": "100",
+                "content-range": "bytes 0-99/1000",
+            },
+        )
+        self.assertFalse(dash_stream._is_usable_dash_response(html_resp, {"range": "bytes=0-99"}))
+        self.assertFalse(dash_stream._is_usable_dash_response(json_resp, {"range": "bytes=0-99"}))
+        self.assertTrue(dash_stream._is_usable_dash_response(ok_resp, {"range": "bytes=0-99"}))
+
+        conn_html = AsyncMock()
+        conn_ok = AsyncMock()
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            if url == url_html:
+                return conn_html, html_resp
+            return conn_ok, ok_resp
+
+        try:
+            with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt):
+                conn, resp, used, cl, cr = await dash_stream._fetch_dash_track(
+                    [url_html, url_ok],
+                    {"range": "bytes=0-99"},
+                    "",
+                    "BV1JThqzwEGq:0 video/80/7",
+                )
+            self.assertIs(conn, conn_ok)
+            self.assertEqual(used, url_ok)
+            self.assertEqual(resp.status_code, 206)
+            self.assertEqual(cl, "100")
+            self.assertEqual(cr, "bytes 0-99/1000")
+            conn_html.close.assert_awaited_once()
+        finally:
+            dash_common._mirror_health.clear()
+
+    async def test_warmup_rejects_html_payload_and_non_media_content_type(self):
+        from miku.dash import warmup as dash_warmup
+
+        html_body = b"<!doctype html><html><body>blocked</body></html>"
+        track_key = ("BV1JThqzwEGq", 0, "video", 80, 7)
+        track = {"base_url": "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s"}
+
+        class HtmlConn:
+            async def iter_chunks(self):
+                yield html_body
+
+            async def close(self):
+                pass
+
+        resp_octet = SimpleNamespace(
+            status_code=206,
+            headers={
+                "content-type": "application/octet-stream",
+                "content-length": str(len(html_body)),
+                "content-range": f"bytes 0-{len(html_body) - 1}/1000",
+            },
+        )
+        with (
+            patch.object(
+                dash_stream,
+                "_filter_eager_safe_dash_urls",
+                AsyncMock(return_value=([track["base_url"]], {track["base_url"]})),
+            ),
+            patch.object(dash_warmup, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(
+                dash_stream,
+                "_fetch_dash_track",
+                AsyncMock(
+                    return_value=(
+                        HtmlConn(),
+                        resp_octet,
+                        track["base_url"],
+                        str(len(html_body)),
+                        f"bytes 0-{len(html_body) - 1}/1000",
+                    )
+                ),
+            ),
+        ):
+            res = await dash_warmup._fetch_range_into_cache(track_key, track, 0, len(html_body) - 1)
+        self.assertIsNone(res)
+        self.assertIsNone(dash_warmup.dash_warmup_cache.get(track_key, 0, len(html_body) - 1))
+
+    async def test_proxy_dash_non_206_sets_no_store_cache_control(self):
+        url_a = "https://upos-sz-mirror200cc.bilivideo.com/upgcxcode/1.m4s"
+
+        class Full200Conn:
+            async def iter_chunks(self):
+                yield b"M" * 100
+
+            async def close(self):
+                pass
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            return Full200Conn(), SimpleNamespace(status_code=200, headers={"content-length": "100"})
+
+        try:
+            with (
+                patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
+                patch.object(dash_stream, "_lookup_track", return_value={"id": 80}),
+                patch.object(dash_stream, "_dash_candidate_urls", return_value=[url_a]),
+                patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
+                patch.object(dash_stream.playback_pool, "give", AsyncMock()),
+                patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=False),
+            ):
+                async with app.test_request_context(
+                    "/proxy/dash/BV1JThqzwEGq/0/video/80/7",
+                    headers={"Range": "bytes=0-99"},
+                ):
+                    resp = await dash_stream._proxy_dash_impl.__wrapped__.__wrapped__("BV1JThqzwEGq", 0, "video", 80, 7)
+                    await resp.get_data()
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+        finally:
+            dash_common._mirror_health.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

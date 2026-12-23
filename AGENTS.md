@@ -49,7 +49,7 @@ The repository ships a `.pre-commit-config.yaml` managed via `uv` (`pre-commit` 
 
 - **Python (`python/`, `tests/`, `tools/`):** `ruff check`, `ruff format --check`, and `python -m compileall -q`.
 - **Frontend (`static/themes/modern/js/*.js`, `static/themes/modern/css/*.css`, `tools/*.js`, `eslint.config.js`, `templates/*.html`):** `eslint .`, `prettier --check` (excluding `static/themes/modern/css/main.css` and `*.min.{js,css}` per `.prettierignore`), and `djlint templates --check --lint`.
-- **i18n (`locales/`, `babel.cfg`, `tools/pomerge.py`, `tools/po2json.py`):** `npm run check:i18n`.
+- **i18n (`locales/`, `python/`, `templates/`, `static/themes/modern/js/`, `babel.cfg`, `tools/pomerge.py`, `tools/po2json.py`):** `npm run check:i18n`.
 - **Security:** Gitleaks `v8.30.1` against `.gitleaks.toml` on staged changes (requires a local Go toolchain for `pre-commit install --install-hooks`), and Bandit (`uv run --locked --only-group security bandit -r python tools -ll -ii`) when `python/` or `tools/` Python files change.
 
 ```bash
@@ -66,7 +66,7 @@ uv run pre-commit run --all-files
 # Full CI Parity (matches .github/workflows/ci.yml)
 npm run lint                    # runs lint:python + lint:frontend
 npm run check:css               # verifies Tailwind CSS bundle has no drift
-npm run check:i18n              # verifies .po/.json translation catalogs
+npm run check:i18n              # verifies .pot extraction parity and .po/.json translation catalogs
 npm run check:icons             # verifies Ionicons subset font, CSS partial, main.css, and base.html
 npm run check:static            # verifies vendored static/ assets match node_modules
 npm run check:compile           # bytecode compilation check

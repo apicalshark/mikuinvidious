@@ -3390,6 +3390,429 @@ if (!src.includes("window.dashManager.destroy?.()") || !src.includes("window.vod
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_dash_media_err_decode_circuit_breaker_and_retry(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const start = src.indexOf("class DashPlayerManager {{");
+const end = src.indexOf("\\nclass ", start + 1);
+const classSrc = end > start ? src.slice(start, end) : src.slice(start);
+
+const settingsCalls = [];
+const listeners = new Map();
+let resetCount = 0;
+let retryBtnClick = null;
+let overlayShown = 0;
+
+const fakeDashPlayer = {{
+  initialize() {{}},
+  updateSettings(cfg) {{ settingsCalls.push(cfg); }},
+  on(evt, fn) {{ listeners.set(evt, fn); }},
+  off(evt, fn) {{ if (listeners.get(evt) === fn) listeners.delete(evt); }},
+  reset() {{ resetCount += 1; }},
+}};
+
+const overlayChildren = [];
+const container = {{
+  querySelector(sel) {{
+    return sel === "[data-dash-retry-overlay]" && overlayChildren.length ? overlayChildren[0] : null;
+  }},
+  appendChild(el) {{
+    overlayShown += 1;
+    overlayChildren.push(el);
+  }},
+}};
+
+const fakeDoc = {{
+  cookie: "",
+  createElement(tag) {{
+    const el = {{
+      tagName: tag.toUpperCase(),
+      dataset: {{}},
+      className: "",
+      textContent: "",
+      children: [],
+      setAttribute() {{}},
+      append(...cs) {{ this.children.push(...cs); }},
+      addEventListener(type, fn) {{
+        if (tag === "button" && type === "click") retryBtnClick = fn;
+      }},
+      remove() {{
+        const i = overlayChildren.indexOf(el);
+        if (i >= 0) overlayChildren.splice(i, 1);
+      }},
+    }};
+    return el;
+  }},
+}};
+
+const video = {{
+  currentTime: 0,
+  paused: false,
+  seeking: false,
+  readyState: 0,
+  src: "blob:https://miku.test/dead-ms",
+  closest(sel) {{ return sel === "#miku-player" ? container : null; }},
+  addEventListener() {{}},
+  removeEventListener() {{}},
+  play() {{ return Promise.resolve(); }},
+  pause() {{}},
+  removeAttribute(attr) {{ if (attr === "src") this.src = ""; }},
+  load() {{}},
+}};
+
+const ctx = {{
+  console,
+  URL,
+  Date,
+  setTimeout,
+  clearTimeout,
+  document: fakeDoc,
+  window: {{
+    location: {{ href: "https://miku.test/video/BV1JThqzwEGq" }},
+    current_vid: "BV1JThqzwEGq",
+    idx: 0,
+  }},
+  dashjs: {{
+    MediaPlayer: Object.assign(
+      () => ({{ create: () => fakeDashPlayer }}),
+      {{
+        events: {{
+          ERROR: "error",
+          STREAM_INITIALIZED: "streamInitialized",
+          QUALITY_CHANGE_RENDERED: "qualityChangeRendered",
+          TRACK_CHANGE_RENDERED: "trackChangeRendered",
+        }},
+      }}
+    ),
+  }},
+}};
+
+vm.runInNewContext(classSrc + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+
+const mgr = new ctx.DashPlayerManager(video, "/video/dash/s/sig/BV1JThqzwEGq/0/manifest.mpd");
+let reconnectCalls = 0;
+mgr.reconnect = () => {{ reconnectCalls += 1; }};
+mgr.init();
+
+const initSettings = settingsCalls[0];
+if (initSettings?.errors?.recoverAttempts?.mediaErrorDecode !== 1) {{
+  throw new Error("Expected errors.recoverAttempts.mediaErrorDecode === 1, got: " + JSON.stringify(initSettings));
+}}
+
+const errHandler = listeners.get("error");
+if (typeof errHandler !== "function") {{
+  throw new Error("Expected ERROR handler to be registered");
+}}
+
+errHandler({{ error: {{ code: 3, message: "MEDIA_ERR_DECODE" }} }});
+if (reconnectCalls !== 1 || overlayShown !== 0) {{
+  throw new Error("Expected 1 bounded recovery on first MEDIA_ERR_DECODE, got reconnects=" + reconnectCalls + " overlays=" + overlayShown);
+}}
+
+errHandler({{ error: {{ code: 3, message: "MEDIA_ERR_DECODE" }} }});
+if (reconnectCalls !== 1 || overlayShown !== 1 || resetCount !== 1) {{
+  throw new Error("Expected circuit breaker on second MEDIA_ERR_DECODE, got reconnects=" + reconnectCalls + " overlays=" + overlayShown + " resets=" + resetCount);
+}}
+
+if (typeof retryBtnClick !== "function") {{
+  throw new Error("Expected retry button click handler");
+}}
+retryBtnClick();
+if (mgr._decodeErrorCount !== 0 || reconnectCalls !== 2) {{
+  throw new Error("Expected manual Retry to reset decode count and trigger reconnect");
+}}
+
+mgr.destroy(true);
+if (video.src !== "") {{
+  throw new Error("Expected final destroy() to clear blob: src, got: " + video.src);
+}}
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_bfcache_pagehide_teardown_and_pageshow_restore(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+
+const windowListeners = new Map();
+const docListeners = new Map();
+let endedListenerCount = 0;
+let dashCreated = [];
+let dmDestroyed = 0;
+let vodBufStopped = 0;
+
+const video = {{
+  currentTime: 42.5,
+  duration: 300,
+  paused: false,
+  ended: false,
+  src: "blob:https://miku.test/abc",
+  currentSrc: "blob:https://miku.test/abc",
+  dataset: {{}},
+  addEventListener(type) {{
+    if (type === "ended") endedListenerCount += 1;
+  }},
+  removeEventListener() {{}},
+  play() {{ return Promise.resolve(); }},
+  pause() {{ this.paused = true; }},
+  removeAttribute(attr) {{ if (attr === "src") {{ this.src = ""; this.currentSrc = ""; }} }},
+  load() {{}},
+  closest() {{ return null; }},
+}};
+
+const fakeDoc = {{
+  cookie: "",
+  addEventListener(type, fn) {{ docListeners.set(type, fn); }},
+  getElementById(id) {{ return id === "player" ? video : null; }},
+  querySelector() {{ return null; }},
+  querySelectorAll() {{ return []; }},
+}};
+
+const fakeWindow = {{
+  location: {{ href: "https://miku.test/video/BV1JThqzwEGq", search: "", hash: "", origin: "https://miku.test" }},
+  current_vid: "BV1JThqzwEGq",
+  idx: 0,
+  total_pages: 1,
+  is_live: false,
+  is_audio: false,
+  is_dash: true,
+  dash_url: "/video/dash/s/sig/BV1JThqzwEGq/0/manifest.mpd",
+  supported_src: [],
+  addEventListener(type, fn) {{
+    const list = windowListeners.get(type) || [];
+    list.push(fn);
+    windowListeners.set(type, list);
+  }},
+  removeEventListener() {{}},
+}};
+
+const fakeDashjs = {{
+  MediaPlayer: Object.assign(
+    () => ({{
+      create() {{
+        const inst = {{
+          initializedUrl: null,
+          resetCalled: false,
+          initialize(_v, url) {{ this.initializedUrl = url; }},
+          updateSettings() {{}},
+          on() {{}},
+          off() {{}},
+          reset() {{ this.resetCalled = true; }},
+        }};
+        dashCreated.push(inst);
+        return inst;
+      }},
+    }}),
+    {{
+      events: {{
+        ERROR: "error",
+        STREAM_INITIALIZED: "streamInitialized",
+        QUALITY_CHANGE_RENDERED: "qualityChangeRendered",
+        TRACK_CHANGE_RENDERED: "trackChangeRendered",
+      }},
+    }}
+  ),
+}};
+
+const ctx = {{
+  console,
+  URL,
+  URLSearchParams,
+  Date,
+  setTimeout,
+  clearTimeout,
+  document: fakeDoc,
+  window: fakeWindow,
+  dashjs: fakeDashjs,
+  HTMLMediaElement: {{ prototype: {{}} }},
+}};
+vm.runInNewContext(src, ctx);
+
+fakeWindow.initMikuPlayer();
+if (dashCreated.length !== 1) {{
+  throw new Error("Expected 1 dash instance after initial init, got " + dashCreated.length);
+}}
+fakeWindow.dm = {{ destroy() {{ dmDestroyed += 1; }} }};
+fakeWindow.vodBufferController = {{ stop() {{ vodBufStopped += 1; }} }};
+
+for (const fn of windowListeners.get("pagehide") || []) fn({{ persisted: true }});
+
+if (!dashCreated[0].resetCalled || fakeWindow.dashManager !== null) {{
+  throw new Error("Expected pagehide to destroy dashManager");
+}}
+if (video.src !== "" || !video.paused) {{
+  throw new Error("Expected pagehide to pause video and clear blob: src");
+}}
+if (dmDestroyed !== 1 || vodBufStopped !== 1) {{
+  throw new Error("Expected pagehide to tear down danmaku and buffer controller");
+}}
+
+for (const fn of windowListeners.get("pageshow") || []) fn({{ persisted: false }});
+if (dashCreated.length !== 1) {{
+  throw new Error("Expected non-persisted pageshow to not re-init player");
+}}
+
+for (const fn of windowListeners.get("pageshow") || []) fn({{ persisted: true }});
+if (dashCreated.length !== 2) {{
+  throw new Error("Expected persisted pageshow to re-init DASH player, got " + dashCreated.length);
+}}
+if (fakeWindow.dashManager._initialStartTime !== 42.5) {{
+  throw new Error("Expected bfcache restore to preserve resume time 42.5, got " + fakeWindow.dashManager._initialStartTime);
+}}
+if (endedListenerCount !== 3) {{
+  throw new Error("Expected setupAutoNext ended listener not to duplicate (1 autoNext + 2 DashPlayerManager = 3), got " + endedListenerCount);
+}}
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_comments_player_fetch_bfcache_abort_and_restore(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        comments_js = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(comments_js)!r}, "utf8");
+
+const docListeners = new Map();
+const winListeners = new Map();
+const fetchSignals = [];
+let playerFetchCount = 0;
+let hasErrorOverlay = false;
+
+const playerWrapper = {{
+  innerHTML: "<div class='spinner'></div>",
+  querySelector(sel) {{
+    return sel === "[data-player-load-error]" && hasErrorOverlay ? {{}} : null;
+  }},
+  appendChild(el) {{
+    if (el && el._hasError) hasErrorOverlay = true;
+  }},
+}};
+
+const fakeDoc = {{
+  addEventListener(type, fn) {{ docListeners.set(type, fn); }},
+  getElementById(id) {{
+    if (id === "player-placeholder-wrapper") return playerWrapper;
+    return null;
+  }},
+  querySelector() {{ return null; }},
+  querySelectorAll() {{ return []; }},
+  createElement() {{
+    const el = {{
+      dataset: {{}},
+      style: {{}},
+      className: "",
+      _hasError: false,
+      setAttribute() {{}},
+      addEventListener() {{}},
+      append(...cs) {{
+        if (cs.some((c) => c && (c.dataset?.playerLoadError === "1" || c._hasError))) this._hasError = true;
+      }},
+      appendChild(c) {{
+        if (c && (c.dataset?.playerLoadError === "1" || c._hasError)) this._hasError = true;
+      }},
+    }};
+    return el;
+  }},
+  createRange() {{
+    return {{ createContextualFragment(h) {{ return {{ html: h }}; }} }};
+  }},
+}};
+
+const fakeWindow = {{
+  current_vid: "BV1JThqzwEGq",
+  idx: 0,
+  is_live: false,
+  is_progressive_audio: false,
+  ep_id: "",
+  is_audio: false,
+  ato: false,
+  addEventListener(type, fn) {{
+    const list = winListeners.get(type) || [];
+    list.push(fn);
+    winListeners.set(type, list);
+  }},
+}};
+
+const ctx = {{
+  console,
+  encodeURIComponent,
+  AbortController,
+  setTimeout,
+  document: fakeDoc,
+  window: fakeWindow,
+  I18n: {{ t: (k) => k }},
+  fetch(url, opts) {{
+    playerFetchCount += 1;
+    fetchSignals.push(opts?.signal || null);
+    return new Promise((resolve, reject) => {{
+      if (opts?.signal) {{
+        opts.signal.addEventListener("abort", () => {{
+          const err = new Error("Aborted");
+          err.name = "AbortError";
+          reject(err);
+        }});
+      }}
+    }});
+  }},
+}};
+
+vm.runInNewContext(src, ctx);
+docListeners.get("DOMContentLoaded")();
+
+if (playerFetchCount !== 1 || !fetchSignals[0]) {{
+  throw new Error("Expected initial player fetch with AbortSignal");
+}}
+
+for (const fn of winListeners.get("pagehide") || []) fn({{ persisted: true }});
+
+if (!fetchSignals[0].aborted) {{
+  throw new Error("Expected pagehide to abort in-flight player fetch");
+}}
+
+setTimeout(() => {{
+  if (hasErrorOverlay) {{
+    console.error("Expected pagehide abort not to render error overlay");
+    process.exit(1);
+  }}
+  for (const fn of winListeners.get("pageshow") || []) fn({{ persisted: true }});
+  if (playerFetchCount !== 2) {{
+    console.error("Expected persisted pageshow with missing #player to re-fetch player component, got " + playerFetchCount);
+    process.exit(1);
+  }}
+}}, 20);
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

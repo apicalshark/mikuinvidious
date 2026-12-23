@@ -408,9 +408,20 @@ async def not_found_error(e):
     ), 404
 
 
+def _is_media_proxy_path(path: str | None) -> bool:
+    p = path or ""
+    return p.startswith(("/proxy/", "/dash/", "/video/dash/")) or p in ("/proxy", "/dash")
+
+
 @app.errorhandler(exceptions.ArgsException)
 async def args_exception_view(e):
-    # Sanitize argument error - don't expose internal details
+    if _is_media_proxy_path(request.path):
+        return Response(
+            "400 Bad Request",
+            status=400,
+            content_type="text/plain; charset=utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
     return await render_template_with_theme(
         "error.html", status="Bad request", desc="Invalid request parameters. Please check and try again."
     ), 400
@@ -478,6 +489,13 @@ async def _render_upstream_error(
     unsafe_desc: str,
     suggest: str | None = None,
 ):
+    if _is_media_proxy_path(request.path):
+        return Response(
+            safe_status,
+            status=http_status,
+            content_type="text/plain; charset=utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
     show_unsafe = bool((appconf.get("site") or {}).get("site_show_unsafe_error_response", False))
     status_text = raw_msg if show_unsafe and raw_msg else safe_status
     desc = unsafe_desc if show_unsafe else safe_desc
@@ -549,8 +567,13 @@ async def not_found_view(e):
         or request.accept_mimetypes["application/json"] > request.accept_mimetypes["text/html"]
     ):
         return jsonify({"error": "Not found"}), 404
-    if path.startswith(("/proxy/", "/dash/", "/static/")) or path in ("/proxy", "/dash", "/static"):
-        return Response("404 Not Found", status=404, content_type="text/plain; charset=utf-8")
+    if _is_media_proxy_path(path) or path.startswith("/static/") or path == "/static":
+        return Response(
+            "404 Not Found",
+            status=404,
+            content_type="text/plain; charset=utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
     try:
         return await render_template_with_theme(
             "error.html",
@@ -581,7 +604,13 @@ async def general_exception_view(e):
     error_msg = f"{type(e).__name__}: {e}"
     traceback.print_exc()
     print(f"[ERROR] {error_msg}")
-    # Never expose internal error details to users
+    if _is_media_proxy_path(request.path):
+        return Response(
+            "500 Internal Server Error",
+            status=500,
+            content_type="text/plain; charset=utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
     try:
         return await render_template_with_theme(
             "error.html",

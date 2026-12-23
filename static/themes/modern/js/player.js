@@ -514,6 +514,10 @@ class DashPlayerManager {
     this._lastSegErrPos = 0;
     this._lastFreshMpdAt = 0;
     this._lastResignAt = 0;
+    this._decodeErrorCount = 0;
+    this._maxDecodeRecoveries = 1;
+    this._resignAbortController = null;
+    this._streamInitHandler = null;
     this._seekPlaybackStarted = false;
     this._pendingSeekTime = null;
     this._manualVideoLock = false;
@@ -554,6 +558,11 @@ class DashPlayerManager {
     }
     this.player.initialize(this.video, absoluteUrl, false);
     this.player.updateSettings({
+      errors: {
+        recoverAttempts: {
+          mediaErrorDecode: 1,
+        },
+      },
       streaming: {
         fragmentRequestTimeout: 60000,
         // Transient home-uplink blips used to exhaust the default 3 attempts
@@ -652,17 +661,38 @@ class DashPlayerManager {
           return;
         }
       }
+      const errMessage = String(err.message || "");
+      const isDecodeError =
+        err.code === 3 ||
+        err.code === 4 ||
+        errMessage.includes("MEDIA_ERR_DECODE") ||
+        errMessage.includes("MEDIA_ERR_SRC_NOT_SUPPORTED");
+      if (isDecodeError) {
+        this._decodeErrorCount = (this._decodeErrorCount || 0) + 1;
+        console.warn(
+          "[DashManager] DASH decode error:",
+          err.code,
+          err.message,
+          `(attempt ${this._decodeErrorCount}/${this._maxDecodeRecoveries})`
+        );
+        if (this._decodeErrorCount > this._maxDecodeRecoveries) {
+          console.warn("[DashManager] Decode error circuit breaker tripped; stopping recovery");
+          this.isReconnecting = false;
+          this.destroy(false);
+          this._showRetryOverlay();
+          return;
+        }
+        if (this._resignMpdUrlAndReconnect(true)) {
+          return;
+        }
+        this.reconnect();
+        return;
+      }
       console.warn("[DashManager] DASH error:", err.code, err.message);
       this.reconnect();
     };
     this.player.on(dashjs.MediaPlayer.events.ERROR, this._errorHandler);
-    // Audio follows the official tier map (core.*.js: video <=480p -> 30216,
-    // =720p -> 30232, >=1080p -> 30280; audio ABR stays off). Re-tiered on
-    // every rendered video change, exactly like Bilibili's own player — the
-    // manifest lists audio worst-first, so without this dash.js would sit on
-    // the ~44kbps track forever. A manual pick in the Audio row opts out
-    // (sticky, like video picks locking video ABR off).
-    this.player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
+    this._streamInitHandler = () => {
       this._buildCodecMenu();
       this._buildVideoMenu();
       this._buildAudioMenu();
@@ -672,7 +702,8 @@ class DashPlayerManager {
       this._applyTierAudio();
       this._syncQualityUI();
       this._applyInitialSeek();
-    });
+    };
+    this.player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, this._streamInitHandler);
 
     // Keep the quality menu truthful: highlight whatever is actually
     // being rendered (ABR may start lower or drop down from the top
@@ -731,6 +762,16 @@ class DashPlayerManager {
       });
     };
     this._onVideoTimeUpdate = () => {
+      if (
+        this._decodeErrorCount > 0 &&
+        this.video &&
+        !this.video.paused &&
+        !this.video.seeking &&
+        this.video.readyState >= 3 &&
+        this.video.currentTime > 0.5
+      ) {
+        this._decodeErrorCount = 0;
+      }
       if (
         this._pendingSeekTime === null ||
         !this.player ||
@@ -823,10 +864,26 @@ class DashPlayerManager {
   }
 
   _resignMpdUrlAndReconnect(wantFresh = false) {
+    if (typeof fetch !== "function") {
+      return false;
+    }
     if (this._lastResignAt && Date.now() - this._lastResignAt < 30 * 1000) {
       return false;
     }
     this._lastResignAt = Date.now();
+    if (this._resignAbortController) {
+      try {
+        this._resignAbortController.abort();
+      } catch {
+        /* ignore */
+      }
+      this._resignAbortController = null;
+    }
+    const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    this._resignAbortController = abortCtrl;
+    const fetchOpts = abortCtrl
+      ? { credentials: "same-origin", signal: abortCtrl.signal }
+      : { credentials: "same-origin" };
     const fallbackReconnect = () => {
       if (this.destroyed) return;
       if (wantFresh) {
@@ -840,10 +897,11 @@ class DashPlayerManager {
       }
       this.reconnect();
     };
-    fetch(this._buildResignUrl(), { credentials: "same-origin" })
+    fetch(this._buildResignUrl(), fetchOpts)
       .then((res) => (res.ok ? res.text() : ""))
       .then((html) => {
-        if (this.destroyed) return;
+        if (this._resignAbortController === abortCtrl) this._resignAbortController = null;
+        if (this.destroyed || abortCtrl?.signal?.aborted) return;
         if (!html) {
           fallbackReconnect();
           return;
@@ -872,7 +930,9 @@ class DashPlayerManager {
         this.mpdUrl = targetUrl;
         this.reconnect();
       })
-      .catch(() => {
+      .catch((err) => {
+        if (this._resignAbortController === abortCtrl) this._resignAbortController = null;
+        if (this.destroyed || abortCtrl?.signal?.aborted || err?.name === "AbortError") return;
         fallbackReconnect();
       });
     return true;
@@ -897,6 +957,8 @@ class DashPlayerManager {
     btn.addEventListener("click", () => {
       overlay.remove();
       this._reconnectAttempts = 0;
+      this._decodeErrorCount = 0;
+      this.isReconnecting = false;
       this.reconnect();
     });
     overlay.append(msg, btn);
@@ -963,6 +1025,7 @@ class DashPlayerManager {
           this.video.currentTime >= Math.max(0, resumeTime - 1)
         ) {
           this._reconnectAttempts = 0;
+          this._decodeErrorCount = 0;
           this._resumeTargetTime = 0;
           const container = this.video.closest("#miku-player");
           const overlay = container ? container.querySelector("[data-dash-retry-overlay]") : null;
@@ -1475,9 +1538,23 @@ class DashPlayerManager {
   }
 
   destroy(isFinal = true) {
-    if (isFinal) this.destroyed = true;
+    if (isFinal) {
+      this.destroyed = true;
+      this.isReconnecting = false;
+    }
     this._bufferedSeekId = null;
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this._resignAbortController) {
+      try {
+        this._resignAbortController.abort();
+      } catch {
+        /* ignore */
+      }
+      this._resignAbortController = null;
+    }
     this._clearReconnectListeners();
     if (this.video) {
       const container = this.video.closest ? this.video.closest("#miku-player") : null;
@@ -1499,6 +1576,8 @@ class DashPlayerManager {
       try {
         if (this._errorHandler)
           this.player.off(dashjs.MediaPlayer.events.ERROR, this._errorHandler);
+        if (this._streamInitHandler)
+          this.player.off(dashjs.MediaPlayer.events.STREAM_INITIALIZED, this._streamInitHandler);
         if (this._qualityHandler)
           this.player.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, this._qualityHandler);
         if (this._trackChangeHandler)
@@ -1511,6 +1590,22 @@ class DashPlayerManager {
         console.error("[DashManager] Error during destroy:", e);
       }
       this.player = null;
+    }
+    this._errorHandler = null;
+    this._streamInitHandler = null;
+    this._qualityHandler = null;
+    this._trackChangeHandler = null;
+    if (isFinal && this.video) {
+      try {
+        if (typeof this.video.pause === "function") this.video.pause();
+        const rawSrc = String(this.video.src || this.video.currentSrc || "");
+        if (rawSrc.startsWith("blob:")) {
+          if (typeof this.video.removeAttribute === "function") this.video.removeAttribute("src");
+          if (typeof this.video.load === "function") this.video.load();
+        }
+      } catch {
+        /* ignore */
+      }
     }
   }
 
@@ -2108,7 +2203,12 @@ async function initMikuPlayer() {
 
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
-    const initialStartTime = getInitialStartTime(window.location);
+    const bfcacheResumeTime =
+      Number.isFinite(window._mikuBfcacheResumeTime) && window._mikuBfcacheResumeTime > 0
+        ? window._mikuBfcacheResumeTime
+        : null;
+    window._mikuBfcacheResumeTime = null;
+    const initialStartTime = getInitialStartTime(window.location) ?? bfcacheResumeTime;
 
     if (window.dashManager) {
       try {
@@ -3001,34 +3101,115 @@ function setupAutoNext(video) {
       ? Boolean(continueCb?.checked || colContinueCb?.checked)
       : initialAutoplay;
   syncAutoplayLinks(effectiveAutoplay);
-  video.addEventListener("ended", function () {
-    if (video.loop) {
-      video.currentTime = 0;
-      const p = video.play();
-      if (p && typeof p.catch === "function") p.catch(() => {});
-      return;
-    }
-    const vid = String(window.current_vid || "");
-    if (continueCb?.checked && window.idx + 1 < window.total_pages) {
-      window.idx += 1;
-      if (vid.startsWith("am")) {
-        window.location.href = `/audio_list/${vid}:${window.idx}?ato=1`;
-      } else {
-        const suffix = window.is_audio ? "?listen=1&ato=1" : "?ato=1";
-        window.location.href = `/video/${vid}:${window.idx}${suffix}`;
+  if (!video._autoNextBound) {
+    video._autoNextBound = true;
+    video.addEventListener("ended", function () {
+      if (video.loop) {
+        video.currentTime = 0;
+        const p = video.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+        return;
       }
-      return;
+      const vid = String(window.current_vid || "");
+      if (continueCb?.checked && window.idx + 1 < window.total_pages) {
+        window.idx += 1;
+        if (vid.startsWith("am")) {
+          window.location.href = `/audio_list/${vid}:${window.idx}?ato=1`;
+        } else {
+          const suffix = window.is_audio ? "?listen=1&ato=1" : "?ato=1";
+          window.location.href = `/video/${vid}:${window.idx}${suffix}`;
+        }
+        return;
+      }
+      if (colContinueCb?.checked && colContinueCb.dataset.nextBvid) {
+        const suffix = window.is_audio ? "?listen=1&ato=1" : "?ato=1";
+        window.location.href = `/video/${colContinueCb.dataset.nextBvid}${suffix}`;
+      }
+    });
+  }
+}
+
+function teardownMikuPlayerForBfcache() {
+  const video = typeof document !== "undefined" ? document.getElementById("player") : null;
+  if (video && !window.is_live) {
+    const pos = Number(video.currentTime);
+    window._mikuBfcacheResumeTime = Number.isFinite(pos) && pos > 0 ? pos : null;
+    delete video._initialStartSeekScheduled;
+  } else {
+    window._mikuBfcacheResumeTime = null;
+  }
+  window._mikuBfcacheHidden = true;
+  window.isNativeRecovering = false;
+  window.isSettingUp = false;
+  if (window.dashManager) {
+    try {
+      window.dashManager.destroy?.(true);
+    } catch {
+      /* ignore */
     }
-    if (colContinueCb?.checked && colContinueCb.dataset.nextBvid) {
-      const suffix = window.is_audio ? "?listen=1&ato=1" : "?ato=1";
-      window.location.href = `/video/${colContinueCb.dataset.nextBvid}${suffix}`;
+    window.dashManager = null;
+  }
+  if (window.vodManager) {
+    try {
+      window.vodManager.destroy?.(true);
+    } catch {
+      /* ignore */
     }
-  });
+    window.vodManager = null;
+  }
+  if (window.hls) {
+    try {
+      window.hls.destroy?.();
+    } catch {
+      /* ignore */
+    }
+    window.hls = null;
+  }
+  if (window.liveManager) {
+    try {
+      window.liveManager.destroy?.();
+    } catch {
+      /* ignore */
+    }
+    window.liveManager = null;
+  }
+  if (window.vodBufferController) {
+    try {
+      window.vodBufferController.stop?.();
+    } catch {
+      /* ignore */
+    }
+    window.vodBufferController = null;
+  }
+  destroyDanmaku();
+  if (video) {
+    try {
+      if (typeof video.pause === "function") video.pause();
+      const rawSrc = String(video.src || video.currentSrc || "");
+      if (rawSrc.startsWith("blob:")) {
+        if (typeof video.removeAttribute === "function") video.removeAttribute("src");
+        if (typeof video.load === "function") video.load();
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function restoreMikuPlayerFromBfcache(event) {
+  if (!event || !event.persisted || !window._mikuBfcacheHidden) return;
+  window._mikuBfcacheHidden = false;
+  const video = typeof document !== "undefined" ? document.getElementById("player") : null;
+  if (video) {
+    initMikuPlayer();
+  }
 }
 
 window.initMikuPlayer = initMikuPlayer;
 window.destroyDanmaku = destroyDanmaku;
 window.toggleDanmaku = toggleDanmaku;
+window.teardownMikuPlayerForBfcache = teardownMikuPlayerForBfcache;
+window.restoreMikuPlayerFromBfcache = restoreMikuPlayerFromBfcache;
 window.MikuTimestamp = {
   parseStartTimeValue,
   getInitialStartTime,
@@ -3036,5 +3217,9 @@ window.MikuTimestamp = {
   scheduleInitialSeek,
 };
 document.addEventListener("DOMContentLoaded", initMikuPlayer);
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("pagehide", teardownMikuPlayerForBfcache);
+  window.addEventListener("pageshow", restoreMikuPlayerFromBfcache);
+}
 
 /* @license-end */
