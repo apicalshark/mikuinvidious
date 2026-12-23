@@ -298,6 +298,160 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         sleep_err.assert_awaited_once()
         cache_set_err.assert_not_awaited()
 
+    async def test_video_view_shares_canonical_cache_across_parts_and_locales(self):
+        bvid = "BV1xx411c7mD"
+        pages = [
+            {"page": 1, "part": "P1", "cid": 1001},
+            {"page": 2, "part": "P2", "cid": 1002},
+            {"page": 3, "part": "P3", "cid": 1003},
+        ]
+        fake_vinfo = {
+            "bvid": bvid,
+            "title": "Multi-part Video",
+            "owner": {"mid": 1, "name": "Up"},
+            "pages": pages,
+        }
+        fake_video = MagicMock()
+        fake_video.get_info = AsyncMock(return_value=dict(fake_vinfo))
+        fake_video.get_tags = AsyncMock(return_value=[{"tag_name": "miku"}])
+        fake_video.get_related = AsyncMock(return_value=[{"bvid": "BV1yy411c7mD", "title": "Rel"}])
+        fake_video.get_pages = AsyncMock(return_value=pages)
+
+        cache_store = {}
+
+        async def fake_cache_get(cache_name, _ttl):
+            return cache_store.get(cache_name)
+
+        async def fake_cache_set(cache_name, value, _ttl):
+            cache_store[cache_name] = value
+
+        render_mock = AsyncMock(return_value="<html>video</html>")
+        dash_mock = AsyncMock(return_value=None)
+        client = app.test_client()
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
+            patch.object(views_video, "cache_set", AsyncMock(side_effect=fake_cache_set)),
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+            patch("miku.dash.fetch.video_get_dash_for_qn", dash_mock),
+        ):
+            r1 = await client.get(f"/video/{bvid}?p=1")
+            r2 = await client.get(f"/video/{bvid}?p=2")
+            r3 = await client.get(f"/video/{bvid}?p=3")
+            r_en = await client.get(f"/video/{bvid}?p=2", headers={"Cookie": "bili_locale=en"})
+            r_en_hit = await client.get(f"/video/{bvid}?p=3", headers={"Cookie": "bili_locale=en"})
+            if views_video._background_tasks:
+                await asyncio.gather(*list(views_video._background_tasks), return_exceptions=True)
+
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.headers.get("X-Cache"), "MISS")
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.headers.get("X-Cache"), "HIT")
+        self.assertEqual(r3.status_code, 200)
+        self.assertEqual(r3.headers.get("X-Cache"), "HIT")
+        self.assertEqual(r_en.status_code, 200)
+        self.assertEqual(r_en.headers.get("X-Cache"), "MISS")
+        self.assertEqual(r_en_hit.status_code, 200)
+        self.assertEqual(r_en_hit.headers.get("X-Cache"), "HIT")
+
+        self.assertEqual(fake_video.get_info.await_count, 2)
+        self.assertEqual(fake_video.get_related.await_count, 2)
+        self.assertEqual(fake_video.get_tags.await_count, 2)
+        self.assertEqual([call.args for call in fake_video.get_tags.await_args_list], [(0,), (0,)])
+        self.assertEqual(sorted(cache_store.keys()), [f"video:data:{bvid}:0", f"video:data:{bvid}:0:en"])
+        self.assertEqual([call.kwargs["idx"] for call in render_mock.await_args_list], [0, 1, 2, 1, 2])
+        self.assertEqual([call.args[1] for call in dash_mock.await_args_list], [0, 1])
+
+    async def test_video_view_coalesces_concurrent_cold_requests_across_parts_and_serves_stale(self):
+        bvid = "BV1xx411c7mD"
+        pages = [
+            {"page": 1, "part": "P1", "cid": 2001},
+            {"page": 2, "part": "P2", "cid": 2002},
+        ]
+        gate = _SlowGate()
+
+        async def fake_get_info():
+            gate.calls += 1
+            gate.started.set()
+            await gate.release.wait()
+            return {
+                "bvid": bvid,
+                "title": "Concurrent Multi-part",
+                "owner": {"mid": 1, "name": "Up"},
+                "pages": pages,
+            }
+
+        fake_video = MagicMock()
+        fake_video.get_info = AsyncMock(side_effect=fake_get_info)
+        fake_video.get_tags = AsyncMock(return_value=[{"tag_name": "miku"}])
+        fake_video.get_related = AsyncMock(return_value=[])
+        fake_video.get_pages = AsyncMock(return_value=pages)
+
+        render_mock = AsyncMock(return_value="<html>video</html>")
+        with (
+            patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+            patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value=None)),
+        ):
+
+            async def hit(part_num: int):
+                async with app.test_request_context(f"/video/{bvid}?p={part_num}"):
+                    return await views_video.video_view(bvid)
+
+            await self._run_coalesced(
+                [hit(1), hit(2)],
+                gate,
+                sf=views_video._video_sf,
+                sf_key=f"{bvid}:0",
+            )
+
+        self.assertEqual(gate.calls, 1)
+        self.assertEqual(fake_video.get_tags.await_args_list[0].args, (0,))
+        self.assertEqual(sorted(call.kwargs["idx"] for call in render_mock.await_args_list), [0, 1])
+
+        stale_payload = {
+            "vinfo": {"bvid": bvid, "title": "Stale Multi-part", "owner": {"mid": 1, "name": "Up"}},
+            "vtags": [],
+            "vrelated": [],
+            "vset": pages,
+        }
+        stale_store = {f"video:data:{bvid}:0": stale_payload}
+
+        async def fake_cache_get_stale(cache_name, _ttl):
+            if cache_name in stale_store:
+                return stale_store[cache_name], True
+            return None, False
+
+        failing_video = MagicMock()
+        failing_video.get_info = AsyncMock(side_effect=RuntimeError("risk control"))
+        failing_video.get_tags = AsyncMock(return_value=[])
+        failing_video.get_related = AsyncMock(return_value=[])
+        failing_video.get_pages = AsyncMock(return_value=[])
+
+        stale_render = AsyncMock(return_value="<html>stale</html>")
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_get_stale", AsyncMock(side_effect=fake_cache_get_stale)),
+            patch.object(views_video.video, "Video", return_value=failing_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", stale_render),
+        ):
+            async with app.test_request_context(f"/video/{bvid}?p=2"):
+                stale_resp = await views_video.video_view(bvid)
+
+        self.assertEqual(stale_resp.status_code, 200)
+        self.assertEqual(stale_resp.headers.get("X-Cache"), "STALE")
+        self.assertEqual(stale_resp.headers.get("X-Degraded"), "risk-control")
+        self.assertEqual(stale_render.await_args.kwargs["idx"], 1)
+
     async def test_space_and_author_views_coalesce_cold_misses(self):
         space_gate = _SlowGate()
 
