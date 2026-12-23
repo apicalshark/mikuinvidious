@@ -50,7 +50,7 @@
                         {{ level_badge(ulevel, uinfo.get('is_senior_member')) }}
                     </div>
                     <div class="flex items-center justify-center md:justify-start gap-3 flex-wrap text-xs font-mono text-on-surface-variant opacity-75">
-                        <span>MID: {{ uinfo['mid'] }}</span>
+                        <span>{{ _("Creator ID: %(id)s")|format(id=uinfo['mid']) }}</span>
                         {% if uinfo.get("ip_location") %}<span>{{ uinfo['ip_location'] }}</span>{% endif %}
                         {% if uinfo.get("birthday") %}<span>{{ uinfo['birthday'] }}</span>{% endif %}
                     </div>

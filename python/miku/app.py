@@ -38,8 +38,6 @@ from miku.state import (
     close_global_client,
     render_template_with_theme,
 )
-from miku.ui.i18n import get_translator
-from miku.ui.renderer import detect_locale
 from miku.views.bangumi import bangumi_bp
 from miku.views.home import render_b23_error_response
 
@@ -389,7 +387,7 @@ async def history_view():
 async def pref_view():
     from miku.core.bili_locale import BILIBILI_LOCALES, get_default_bili_locale, is_bili_locale_enabled
 
-    default_live_backend = "hls.js" if appconf["live"]["prefer_hls"] else "mpegts.js"
+    default_live_backend = "High compatibility (HLS)" if appconf["live"]["prefer_hls"] else "Low latency (FLV)"
     return await render_template_with_theme(
         "pref.html",
         default_live_backend=default_live_backend,
@@ -491,50 +489,43 @@ async def _render_upstream_error(
     http_status: int,
     raw_msg: str,
     *,
-    safe_status: str,
-    safe_desc: str,
+    template_key: str,
+    plain_status: str,
     unsafe_desc: str,
-    suggest: str | None = None,
+    log_context: str,
 ):
+    from miku.ui.errors import render_error_page
+
     if _is_media_proxy_path(request.path):
         return Response(
-            safe_status,
+            plain_status,
             status=http_status,
             content_type="text/plain; charset=utf-8",
             headers={"Cache-Control": "no-store"},
         )
-    show_unsafe = bool((appconf.get("site") or {}).get("site_show_unsafe_error_response", False))
-    status_text = raw_msg if show_unsafe and raw_msg else safe_status
-    desc = unsafe_desc if show_unsafe else safe_desc
-    return await render_template_with_theme(
-        "error.html",
-        status=status_text,
-        desc=desc,
-        suggest=suggest,
-    ), http_status
+    return await render_error_page(
+        template_key,
+        http_status=http_status,
+        detail=raw_msg,
+        unsafe_desc=unsafe_desc,
+        log_context=log_context,
+        render_fn=render_template_with_theme,
+    )
 
 
 @app.errorhandler(exceptions.ResponseCodeException)
 async def resp_exception_view(e):
     code = getattr(e, "code", None)
     http_status = _map_response_code_to_http_status(code)
-    suggest = None
-    if code in (-404, 62002, 62004, 62012):
-        suggest = (
-            "The video/article you requested most likely does not exist. "
-            "Please check your request. If you believe this is a site issue, "
-            "please contact the administrator."
-        )
-
+    template_key = "upstream_not_found" if code in (-404, 62002, 62004, 62012) else "upstream_response"
     raw_msg = str(getattr(e, "msg", "") or "")
-    gettext = get_translator(detect_locale()).gettext
     return await _render_upstream_error(
         http_status,
         raw_msg,
-        safe_status=gettext("Upstream error (%(status)s)") % {"status": http_status},
-        safe_desc="Backend server sent an invalid response",
-        unsafe_desc=f"Backend error: {raw_msg}",
-        suggest=suggest,
+        template_key=template_key,
+        plain_status=f"Upstream error ({http_status})",
+        unsafe_desc=f"Backend error: {raw_msg}" if raw_msg else "Backend error.",
+        log_context="ResponseCode",
     )
 
 
@@ -542,13 +533,13 @@ async def resp_exception_view(e):
 async def network_exception_view(e):
     http_status = _map_network_code_to_http_status(getattr(e, "code", None))
     raw_msg = str(getattr(e, "msg", "") or "")
-    gettext = get_translator(detect_locale()).gettext
     return await _render_upstream_error(
         http_status,
         raw_msg,
-        safe_status=gettext("Upstream network error (%(status)s)") % {"status": http_status},
-        safe_desc="Upstream server rejected or failed the request.",
+        template_key="upstream_network",
+        plain_status=f"Upstream network error ({http_status})",
         unsafe_desc=f"Upstream network error: {raw_msg}" if raw_msg else "Upstream network request failed.",
+        log_context="Network",
     )
 
 
@@ -557,13 +548,13 @@ async def network_exception_view(e):
 @app.errorhandler(TimeoutError)
 async def upstream_timeout_view(e):
     raw_msg = str(e or "")
-    print(f"[Timeout] {type(e).__name__}: {raw_msg}" if raw_msg else f"[Timeout] {type(e).__name__}")
     return await _render_upstream_error(
         504,
         raw_msg,
-        safe_status="Upstream timeout (504)",
-        safe_desc="Upstream server timed out while processing the request. Please try again shortly.",
+        template_key="upstream_timeout",
+        plain_status="Upstream timeout (504)",
         unsafe_desc=f"Upstream timeout: {raw_msg}" if raw_msg else "Upstream request timed out.",
+        log_context="Timeout",
     )
 
 

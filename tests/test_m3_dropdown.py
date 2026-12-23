@@ -56,7 +56,7 @@ class M3DropdownTemplateTests(unittest.TestCase):
     def test_pref_html_renders_m3_dropdowns_with_aria_and_checkmarks(self):
         tmpl = self.env.get_template("themes/modern/pref.html")
         html = tmpl.render(
-            default_live_backend="mpegts.js",
+            default_live_backend="Low latency (FLV)",
             bili_locale_enabled=True,
             default_bili_locale="off",
             bili_locales=[("en", "English", "en", ""), ("ja", "日本語", "ja", "")],

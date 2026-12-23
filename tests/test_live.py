@@ -1119,13 +1119,13 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 200)
             html = await resp.get_data(as_text=True)
             self.assertIn("live_backend_dropdown", html)
-            self.assertIn("Auto (default: mpegts.js)", html)
+            self.assertIn("Auto (default: Low latency (FLV))", html)
 
         with patch.dict(miku_app.appconf["live"], {"prefer_hls": True}):
             resp = await self.client.get("/preferences", headers={"Accept-Language": "en"})
             self.assertEqual(resp.status_code, 200)
             html = await resp.get_data(as_text=True)
-            self.assertIn("Auto (default: hls.js)", html)
+            self.assertIn("Auto (default: High compatibility (HLS))", html)
 
     async def test_live_room_view_respects_cookie_and_scopes_cache(self):
         from unittest.mock import MagicMock

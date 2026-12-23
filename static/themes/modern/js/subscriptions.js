@@ -25,11 +25,20 @@
       .slice(0, maxLen || 120);
   }
 
+  function formatCreatorId(mid) {
+    return I18n.t("Creator ID: %(id)s", { id: mid });
+  }
+
+  function isPlaceholderName(name, mid) {
+    return name === "UID " + mid || name === formatCreatorId(mid);
+  }
+
   function normalizeChannel(raw) {
     if (!raw || typeof raw !== "object") return null;
     const mid = String(raw.mid !== undefined ? raw.mid : "").trim();
     if (!isValidMid(mid)) return null;
-    const name = sanitizeText(raw.name || raw.title || "UID " + mid, 100) || "UID " + mid;
+    const fallbackName = formatCreatorId(mid);
+    const name = sanitizeText(raw.name || raw.title || fallbackName, 100) || fallbackName;
     const group = sanitizeText(raw.group || "", 60);
     const addedAt =
       typeof raw.addedAt === "number" && Number.isFinite(raw.addedAt) && raw.addedAt > 0
@@ -53,7 +62,7 @@
         map.set(ch.mid, ch);
       } else {
         const existing = map.get(ch.mid);
-        if (existing.name === "UID " + existing.mid && ch.name !== "UID " + ch.mid) {
+        if (isPlaceholderName(existing.name, existing.mid) && !isPlaceholderName(ch.name, ch.mid)) {
           existing.name = ch.name;
         }
         if (!existing.group && ch.group) existing.group = ch.group;
@@ -193,7 +202,7 @@
       if (!isValidMid(mid)) return;
       found.push({
         mid: mid,
-        name: sanitizeText(entry.name || entry.title || "UID " + mid, 100),
+        name: sanitizeText(entry.name || entry.title || formatCreatorId(mid), 100),
         group: sanitizeText(entry.group || "", 60),
       });
     });
@@ -219,7 +228,7 @@
     dedupeChannels(imported).forEach(function (ch) {
       const current = mergedByMid.get(ch.mid);
       if (current) {
-        if (ch.name && ch.name !== "UID " + ch.mid) current.name = ch.name;
+        if (ch.name && !isPlaceholderName(ch.name, ch.mid)) current.name = ch.name;
         if (ch.group) current.group = ch.group;
         updated++;
       } else {
@@ -596,23 +605,25 @@
         filterBtn.className =
           "inline-flex items-center gap-2 rounded-full pl-0.5 pr-1 py-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer";
 
+        const displayName = isPlaceholderName(ch.name, ch.mid) ? formatCreatorId(ch.mid) : ch.name;
+
         const monogram = document.createElement("span");
         monogram.setAttribute("aria-hidden", "true");
         monogram.className =
           "w-6 h-6 rounded-full bg-secondary-container text-on-secondary-container text-xs font-semibold inline-flex items-center justify-center shrink-0";
-        monogram.textContent = window.helpers.getInitial(ch.name);
+        monogram.textContent = window.helpers.getInitial(displayName);
         filterBtn.appendChild(monogram);
 
         const nameSpan = document.createElement("span");
         nameSpan.dir = "auto";
         nameSpan.className = "text-xs font-medium text-on-surface max-w-36 truncate";
-        nameSpan.textContent = ch.name;
+        nameSpan.textContent = displayName;
         filterBtn.appendChild(nameSpan);
 
-        if (ch.name !== "UID " + ch.mid) {
+        if (!isPlaceholderName(ch.name, ch.mid)) {
           const uidBadge = document.createElement("span");
           uidBadge.className = "text-[11px] text-on-surface-variant/75 tabular-nums";
-          uidBadge.textContent = "UID " + ch.mid;
+          uidBadge.textContent = formatCreatorId(ch.mid);
           filterBtn.appendChild(uidBadge);
         }
 
@@ -993,7 +1004,7 @@
             if (res.degraded) {
               degradedList.push(res.title || ch.name);
             }
-            if (res.title && res.title !== ch.name && ch.name === "UID " + ch.mid) {
+            if (res.title && res.title !== ch.name && isPlaceholderName(ch.name, ch.mid)) {
               ch.name = res.title;
               metadataUpdated = true;
             }
@@ -1064,7 +1075,7 @@
         );
         const mergedSubs = currentSubs.map(function (c) {
           const nextName = updatedNames.get(c.mid);
-          if (nextName && nextName !== c.name && c.name === "UID " + c.mid) {
+          if (nextName && nextName !== c.name && isPlaceholderName(c.name, c.mid)) {
             subsChanged = true;
             return Object.assign({}, c, { name: nextName });
           }

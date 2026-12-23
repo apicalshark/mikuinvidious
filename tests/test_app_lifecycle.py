@@ -50,10 +50,11 @@ class TestUpstreamExceptionHandlers(unittest.IsolatedAsyncioTestCase):
                 kwargs = render_mock.await_args.kwargs
                 self.assertNotIn("SECRET_RAW_UPSTREAM_MSG", kwargs["status"])
                 self.assertNotIn("SECRET_RAW_UPSTREAM_MSG", kwargs["desc"])
+                self.assertIsNotNone(kwargs["suggest"])
                 if code in (-404, 62002):
-                    self.assertIsNotNone(kwargs["suggest"])
+                    self.assertEqual(kwargs["status"], "Content unavailable")
                 else:
-                    self.assertIsNone(kwargs["suggest"])
+                    self.assertEqual(kwargs["status"], "Could not load content")
 
         with (
             patch.object(miku_app, "render_template_with_theme", render_mock),
@@ -129,9 +130,10 @@ class TestUpstreamExceptionHandlers(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(body, "timeout-err")
                 self.assertEqual(status_code, 504)
                 kwargs = render_mock.await_args.kwargs
-                self.assertEqual(kwargs["status"], "Upstream timeout (504)")
+                self.assertEqual(kwargs["status"], "Request timed out")
                 self.assertNotIn("curl: (28)", kwargs["desc"])
-                self.assertNotIn("timed out", kwargs["status"])
+                self.assertNotIn("Upstream", kwargs["status"])
+                self.assertNotIn("Upstream", kwargs["desc"])
 
         with (
             patch.object(miku_app, "render_template_with_theme", render_mock),
