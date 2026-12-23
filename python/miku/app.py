@@ -25,7 +25,7 @@ import miku.views.space  # noqa: F401
 import miku.views.video  # noqa: F401
 from miku.api import exceptions
 from miku.core.config import downloads_allowed
-from miku.core.csrf import csrf_protect, inject_csrf_token
+from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, add_rate_limit_headers, get_client_ip, rate_limit
 from miku.core.url_signing import sign_download_ticket
 from miku.dash.common import dash_proxy_bp
@@ -198,8 +198,6 @@ async def add_security_headers(response):
 app.register_blueprint(proxy_bp)
 app.register_blueprint(dash_proxy_bp)
 app.register_blueprint(bangumi_bp)
-
-app.context_processor(inject_csrf_token)
 
 ##########################################
 # APIs

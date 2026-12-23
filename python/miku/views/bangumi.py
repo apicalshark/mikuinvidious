@@ -326,6 +326,7 @@ async def bangumi_play(ep_id):
 
     return await shared.render_template_with_theme(
         "video.html",
+        include_csrf=shared.downloads_allowed(),
         vid=bvid,
         vinfo=vinfo,
         vcomments={"page": {"count": 0}, "replies": []},
