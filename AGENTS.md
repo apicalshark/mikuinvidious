@@ -39,7 +39,7 @@ Do not run tests indiscriminately. Evaluate the scope of your changes first:
 | Modification Scope | Required Actions | Strictly FORBIDDEN / Redundant Actions |
 | :--- | :--- | :--- |
 | **Documentation / Markdown only** (`*.md`, `doc/*`) | Check git status & file links | **DO NOT run unit tests, compileall, or linters.** |
-| **Frontend assets only** (`static/*`, `templates/*`, `tools/*.js`, `eslint.config.js`) | `npm run lint:frontend` (ESLint, Prettier, `djlint --check --lint`)<br>`npm run build:icons` (before `npm run build:css`, if `ion-*` classes change in modern templates, `templates/macros.html`, or modern JS; requires `node_modules/ionicons` from `npm ci`)<br>`npm run build:css` (if Tailwind CSS, `ion-*` icons, or template/JS utility classes modified)<br>`npm run check:css` (to verify `static/themes/modern/css/main.css` is up to date)<br>`npm run check:icons` (to verify `ionicons.woff2`, `ionicons-subset.css`, `main.css`, and `base.html` stay in sync)<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (to verify catalogs)<br>`npm run check:static` (to verify vendored assets match `package-lock.json`) | **DO NOT run Python unit tests.** |
+| **Frontend assets only** (`static/*`, `templates/*`, `tools/*.js`, `eslint.config.js`) | `npm run lint:frontend` (ESLint, Prettier, `djlint --check --lint`)<br>`npm run build:icons` (before `npm run build:css`, if `ion-*` classes change in modern templates, `templates/macros.html`, or modern JS; requires `node_modules/ionicons` from `npm ci`)<br>`npm run build:css` (if Tailwind CSS, `ion-*` icons, or template/JS utility classes modified)<br>`npm run check:css` (to verify `static/themes/modern/css/main.css` is up to date)<br>`npm run build:js` (if `static/themes/modern/js/*.js` changes: rebuilds minified files)<br>`npm run check:js` (to verify `static/themes/modern/dist/js/*.min.js` freshness and AGPL-3.0 LibreJS markers)<br>`npm run check:icons` (to verify `ionicons.woff2`, `ionicons-subset.css`, `main.css`, and `base.html` stay in sync)<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (to verify catalogs)<br>`npm run check:static` (to verify vendored assets match `package-lock.json`) | **DO NOT run Python unit tests.** |
 | **Python code modified** (`python/*`, `tests/*`) | `uv run ruff check python tests tools`<br>`uv run ruff format --check python tests tools`<br>`uv run python -m compileall -q python tests tools`<br>`npm run build:i18n` (if translatable strings change: extracts the catalog, then updates and compiles translations)<br>`npm run check:i18n` (if catalogs change)<br>`uv run python tools/run_tests.py` (or `--fail-on-skip` when `redis-server` is on `PATH` to match CI) | Do not skip bytecode or ruff checks before PRs. |
 | **Docker / container workflow modified** (`Dockerfile`, `.dockerignore`, `.github/workflows/docker.yml`) | `docker build .` (verify image builds cleanly) | **DO NOT run Python unit tests or frontend linters unless app/frontend files also changed.** |
 
@@ -66,6 +66,7 @@ uv run pre-commit run --all-files
 # Full CI Parity (matches .github/workflows/ci.yml)
 npm run lint                    # runs lint:python + lint:frontend
 npm run check:css               # verifies Tailwind CSS bundle has no drift
+npm run check:js                # checks minified JS freshness and LibreJS headers and footers
 npm run check:i18n              # verifies .pot extraction parity and .po/.json translation catalogs
 npm run check:icons             # verifies Ionicons subset font, CSS partial, main.css, and base.html
 npm run check:static            # verifies vendored static/ assets match node_modules
@@ -93,12 +94,14 @@ uv run djlint templates --lint
 npm run format:frontend
 npm run format        # runs format:python + format:frontend
 
-# CSS & Static Asset Check & Rebuild (When tailwind styles, ion-* icons, templates/JS classes, or vendored libs change)
+# CSS, JS & Static Asset Check & Rebuild (When tailwind styles, ion-* icons, modern JS, templates/JS classes, or vendored libs change)
 # Run `npm run build:icons && npm run build:css` when `ion-*` classes change because static/themes/modern/css/tailwind-input.css imports ./ionicons-subset.css.
 npm run build:icons   # rebuild subsetted ionicons.woff2 and ionicons-subset.css (requires node_modules/ionicons from `npm ci`)
 npm run check:icons   # verify ionicons.woff2, ionicons-subset.css, main.css, and base.html stay in sync
 npm run check:css     # verify static/themes/modern/css/main.css is up to date
 npm run build:css     # after editing static/themes/modern/css/tailwind-input.css, ion-* icons, or Tailwind classes in templates/JS
+npm run build:js      # after editing static/themes/modern/js/*.js (minifies into static/themes/modern/dist/js/*.min.js)
+npm run check:js      # verify static/themes/modern/dist/js/*.min.js freshness, size reduction, and LibreJS headers and footers
 npm run sync:static   # after bumping packages in package.json
 npm run check:static  # verify vendored static/ assets match node_modules
 
