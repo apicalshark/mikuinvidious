@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 14:14+0000\n"
+"POT-Creation-Date: 2026-12-23 14:30+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -41,131 +41,131 @@ msgstr "番剧加载失败"
 msgid "Bilibili returned empty result (-404)"
 msgstr "B站返回空结果 (-404)"
 
-#: python/miku/ui/i18n_strings.py:25
+#: python/miku/ui/i18n_strings.py:26
 msgid "Failed to fetch the live list. Please try again later."
 msgstr "无法获取直播列表，请稍后重试。"
 
-#: python/miku/ui/i18n_strings.py:26
+#: python/miku/ui/i18n_strings.py:27
 msgid "Failed to fetch this user's profile. Please try again later."
 msgstr "无法获取该用户的信息，请稍后重试。"
 
-#: python/miku/ui/i18n_strings.py:27
+#: python/miku/ui/i18n_strings.py:28
 msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr "无法加载番剧信息，请检查网络或稍后重试。"
 
-#: python/miku/ui/i18n_strings.py:28
+#: python/miku/ui/i18n_strings.py:29
 msgid "Failed to load the live room. Please check your network or try again later."
 msgstr "无法加载直播间，请检查网络或稍后重试。"
 
-#: python/miku/ui/i18n_strings.py:29
+#: python/miku/ui/i18n_strings.py:31
 msgid "Failed to resolve the redirect target."
 msgstr "无法获取重定向地址。"
 
-#: python/miku/ui/i18n_strings.py:30
+#: python/miku/ui/i18n_strings.py:33
 msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
 msgstr "无法解析短链接，请检查网络连接或代理设置。"
 
-#: python/miku/ui/i18n_strings.py:31
+#: python/miku/ui/i18n_strings.py:35
 msgid "Internal server error. Please try again later or contact the administrator."
 msgstr "服务器内部错误，请稍后重试或联系管理员。"
 
-#: python/miku/ui/i18n_strings.py:32
+#: python/miku/ui/i18n_strings.py:39
 msgid "Invalid request parameters. Please check and try again."
 msgstr "请求参数无效，请检查后重试。"
 
-#: python/miku/ui/i18n_strings.py:33
+#: python/miku/ui/i18n_strings.py:41
 msgid "Live list load failed"
 msgstr "直播列表加载失败"
 
-#: python/miku/ui/i18n_strings.py:34
+#: python/miku/ui/i18n_strings.py:42
 msgid "Live load failed"
 msgstr "直播加载失败"
 
-#: python/miku/ui/i18n_strings.py:35
+#: python/miku/ui/i18n_strings.py:44
 msgid "Network error"
 msgstr "网络错误"
 
-#: python/miku/ui/i18n_strings.py:36
+#: python/miku/ui/i18n_strings.py:45
 msgid "No search keyword provided."
 msgstr "没有发送搜索关键字。"
 
-#: python/miku/ui/i18n_strings.py:37
+#: python/miku/ui/i18n_strings.py:46
 msgid "No songs found"
 msgstr "没有找到歌曲"
 
-#: python/miku/ui/i18n_strings.py:38
+#: python/miku/ui/i18n_strings.py:49
 msgid "Page not found (404)"
 msgstr "未找到页面 (404)"
 
-#: python/miku/ui/i18n_strings.py:39
+#: python/miku/ui/i18n_strings.py:50
 msgid "Parse error"
 msgstr "解析错误"
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:51
 msgid "Playlist empty"
 msgstr "歌单为空"
 
-#: python/miku/ui/i18n_strings.py:41
+#: python/miku/ui/i18n_strings.py:52
 msgid "Please check the URL."
 msgstr "请检查 URL 是否正确。"
 
-#: python/miku/ui/i18n_strings.py:42
+#: python/miku/ui/i18n_strings.py:57
 msgid "Please check your network connection or proxy settings."
 msgstr "请检查网络连接或代理设置。"
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:58
 msgid "Please check your network or try again later."
 msgstr "请检查网络或稍后重试。"
 
-#: python/miku/ui/i18n_strings.py:44
+#: python/miku/ui/i18n_strings.py:59
 msgid "Please check your request and try again."
 msgstr "请检查您的请求并重试。"
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:60
 msgid "Please enter a search keyword and try again."
 msgstr "请设置搜索关键字后重试。"
 
-#: python/miku/ui/i18n_strings.py:46
+#: python/miku/ui/i18n_strings.py:62
 msgid "Please try refreshing the page, or check the server network connection."
 msgstr "请尝试刷新页面，或检查服务器网络连接。"
 
-#: python/miku/ui/i18n_strings.py:47
+#: python/miku/ui/i18n_strings.py:65
 msgid "Search failed"
 msgstr "无法搜索"
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:66
 msgid "Server error"
 msgstr "服务器错误"
 
-#: python/miku/ui/i18n_strings.py:49
+#: python/miku/ui/i18n_strings.py:67
 msgid "Space load failed"
 msgstr "空间加载失败"
 
-#: python/miku/ui/i18n_strings.py:50
+#: python/miku/ui/i18n_strings.py:68
 msgid "The article you requested most likely does not exist. Please check your request."
 msgstr "这很可能说明您访问的文章不存在，请检查您的请求。"
 
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:70
 msgid "The requested page does not exist."
 msgstr "您请求的页面不存在。"
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:71
 msgid "The requested resource does not exist."
 msgstr "您请求的资源不存在。"
 
-#: python/miku/ui/i18n_strings.py:54
+#: python/miku/ui/i18n_strings.py:78
 msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
 msgstr "这通常是因为该内容在您所在的地区不可用，或已被 B 站下架。如持续发生请稍后再试。"
 
-#: python/miku/ui/i18n_strings.py:57
+#: python/miku/ui/i18n_strings.py:81
 msgid "This content may be region-restricted or removed."
 msgstr "该内容可能受到地区限制或已被下架。"
 
-#: python/miku/ui/i18n_strings.py:58
+#: python/miku/ui/i18n_strings.py:82
 msgid "This video may have been deleted, is under review, or is region-restricted."
 msgstr "该影片可能已被删除、审核中，或是受到地区限制。"
 
-#: python/miku/ui/i18n_strings.py:59
+#: python/miku/ui/i18n_strings.py:89
 msgid "Video load failed"
 msgstr "视频加载出错"
 
@@ -195,6 +195,8 @@ msgid "Volume"
 msgstr "音量"
 
 #: templates/macros.html:452 templates/macros.html:456
+#: templates/themes/modern/components/m3_components.html:110
+#: templates/themes/modern/video.html:166
 msgid "LIVE"
 msgstr "直播"
 
@@ -211,7 +213,7 @@ msgstr "这个人很懒，什么都没有写。"
 msgid "Bilibili Space"
 msgstr "哔哩哔哩空间"
 
-#: templates/themes/modern/components/creator_profile.html:93
+#: templates/themes/modern/components/creator_profile.html:91
 #: templates/themes/modern/search.html:19
 #: templates/themes/modern/search_article.html:17
 #: templates/themes/modern/search_user.html:17
@@ -220,20 +222,20 @@ msgid "Videos"
 msgstr "视频"
 
 #: templates/themes/modern/author.html:10
-#: templates/themes/modern/components/creator_profile.html:82
+#: templates/themes/modern/components/creator_profile.html:81
 #: templates/themes/modern/read.html:14 templates/themes/modern/search.html:25
 #: templates/themes/modern/search_article.html:23
 #: templates/themes/modern/search_user.html:23
 msgid "Articles"
 msgstr "专栏"
 
-#: templates/themes/modern/author.html:49
-#: templates/themes/modern/author.html:50 templates/themes/modern/read.html:75
+#: templates/themes/modern/components/m3_components.html:292
+#: templates/themes/modern/components/m3_components.html:293
+#: templates/themes/modern/read.html:75
 msgid "Read on Bilibili"
 msgstr "在哔哩哔哩上阅读"
 
-#: templates/themes/modern/author.html:59
-#: templates/themes/modern/search_article.html:85
+#: templates/themes/modern/components/m3_components.html:306
 msgid "reads"
 msgstr "次阅读"
 
@@ -247,7 +249,7 @@ msgstr "上一页"
 msgid "Next page"
 msgstr "下一页"
 
-#: templates/themes/modern/author.html:72
+#: templates/themes/modern/author.html:36
 msgid "This user has no articles yet."
 msgstr "这个用户还没有专栏。"
 
@@ -439,7 +441,7 @@ msgstr "打开"
 msgid "Copied!"
 msgstr "已复制！"
 
-#: static/themes/modern/js/convert.js:117
+#: python/miku/ui/i18n_strings.py:34 static/themes/modern/js/convert.js:117
 msgid "Failed to resolve URL"
 msgstr "解析链接失败"
 
@@ -481,32 +483,12 @@ msgstr "MikuInvidious 是自由的哔哩哔哩前端。"
 msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
 msgstr "此为 MikuInvidious Fork，支持将哔哩哔哩链接直接粘贴到搜索框。"
 
-#: templates/themes/modern/home.html:19
-msgid "To convert a Bilibili link to MikuInvidious, replace"
-msgstr "要把哔哩哔哩链接转换成 MikuInvidious 链接，请把"
-
-#: templates/themes/modern/home.html:19
-msgid "with this MikuInvidious instance’s domain."
-msgstr "替换成此 MikuInvidious 实例的域名。"
-
-#: templates/themes/modern/home.html:22
-msgid "For user spaces, paste the number after"
-msgstr "个人空间需要把"
-
-#: templates/themes/modern/home.html:22
-msgid "after the instance domain +"
-msgstr "后的数字粘贴到实例域名 +"
-
-#: templates/themes/modern/home.html:22
-msgid "suffix."
-msgstr "后面。"
-
 #: static/themes/modern/js/comments.js:184
 #: static/themes/modern/js/player.js:1937 templates/macros.html:30
 #: templates/themes/modern/components/m3_components.html:142
 #: templates/themes/modern/components/m3_components.html:143
-#: templates/themes/modern/video.html:272
-#: templates/themes/modern/video.html:275
+#: templates/themes/modern/video.html:271
+#: templates/themes/modern/video.html:274
 msgid "Watch on Bilibili"
 msgstr "在哔哩哔哩上观看"
 
@@ -517,10 +499,10 @@ msgstr "在哔哩哔哩上观看"
 msgid "Audio mode"
 msgstr "音频模式"
 
-#: static/themes/modern/js/subscriptions.js:760
+#: static/themes/modern/js/subscriptions.js:753
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:179
-#: templates/themes/modern/video.html:634
+#: templates/themes/modern/video.html:633
 msgid "views"
 msgstr "次播放"
 
@@ -641,18 +623,18 @@ msgstr "最多收藏"
 msgid "Most comments"
 msgstr "最多评论"
 
-#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:46 templates/themes/modern/space.html:77
 msgid "No results found"
 msgstr "没有搜索到相关内容"
 
-#: templates/themes/modern/search.html:49
-#: templates/themes/modern/search_article.html:45
-#: templates/themes/modern/search_user.html:45
+#: templates/themes/modern/search.html:46
+#: templates/themes/modern/search_article.html:42
+#: templates/themes/modern/search_user.html:42
 msgid "Try another keyword?"
 msgstr "换个关键词试试？"
 
 #: templates/themes/modern/components/m3_components.html:205
-#: templates/themes/modern/search.html:59
+#: templates/themes/modern/search.html:55
 msgid "watching"
 msgstr "人观看"
 
@@ -660,7 +642,7 @@ msgstr "人观看"
 msgid "Most likes"
 msgstr "最多喜欢"
 
-#: templates/themes/modern/search_article.html:44
+#: templates/themes/modern/search_article.html:42
 msgid "No articles found"
 msgstr "没有搜索到相关专栏"
 
@@ -672,7 +654,7 @@ msgstr "最多粉丝"
 msgid "Highest level"
 msgstr "最高等级"
 
-#: templates/themes/modern/search_user.html:44
+#: templates/themes/modern/search_user.html:42
 msgid "No users found"
 msgstr "没有搜索到相关用户"
 
@@ -724,48 +706,48 @@ msgstr "分享"
 #: static/themes/modern/js/download.js:242
 #: static/themes/modern/js/download.js:430
 #: static/themes/modern/js/download.js:841
-#: templates/themes/modern/video.html:301
+#: templates/themes/modern/video.html:300
 msgid "Download"
 msgstr "下载"
 
 #: static/themes/modern/js/comments.js:347
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:346
+#: templates/themes/modern/video.html:345
 msgid "Comments"
 msgstr "评论"
 
-#: templates/themes/modern/video.html:352
+#: templates/themes/modern/video.html:351
 msgid "Loading comments..."
 msgstr "正在加载评论..."
 
 #: templates/macros.html:591 templates/macros.html:592
 #: templates/macros.html:1024 templates/macros.html:1031
-#: templates/themes/modern/video.html:372
-#: templates/themes/modern/video.html:375
+#: templates/themes/modern/video.html:371
+#: templates/themes/modern/video.html:374
 msgid "Live chat"
 msgstr "实时聊天"
 
-#: templates/themes/modern/video.html:399
+#: templates/themes/modern/video.html:398
 msgid "Connecting to chat..."
 msgstr "正在连接到聊天室..."
 
 #: templates/macros.html:591 templates/macros.html:592
 #: templates/macros.html:1024 templates/macros.html:1031
-#: templates/themes/modern/video.html:464
-#: templates/themes/modern/video.html:484
-#: templates/themes/modern/video.html:486
-#: templates/themes/modern/video.html:563
+#: templates/themes/modern/video.html:463
+#: templates/themes/modern/video.html:483
+#: templates/themes/modern/video.html:485
+#: templates/themes/modern/video.html:562
 msgid "Episodes"
 msgstr "选集"
 
-#: templates/themes/modern/video.html:493
-#: templates/themes/modern/video.html:533
-#: templates/themes/modern/video.html:570
+#: templates/themes/modern/video.html:492
+#: templates/themes/modern/video.html:532
+#: templates/themes/modern/video.html:569
 msgid "Autoplay next"
 msgstr "自动连播"
 
 #: static/themes/modern/js/download.js:673
-#: templates/themes/modern/video.html:602
+#: templates/themes/modern/video.html:601
 msgid "Recommended"
 msgstr "推荐视频"
 
@@ -802,7 +784,7 @@ msgid "Video mode"
 msgstr "视频模式"
 
 #: static/themes/modern/js/download.js:861
-#: templates/themes/modern/video.html:301
+#: templates/themes/modern/video.html:300
 msgid "Download audio"
 msgstr "下载音频"
 
@@ -853,10 +835,12 @@ msgstr "下载视频"
 #: static/themes/modern/js/comments.js:668
 #: static/themes/modern/js/download.js:251
 #: static/themes/modern/js/download.js:254
-#: static/themes/modern/js/download.js:464 static/themes/modern/js/share.js:128
-#: templates/macros.html:725 templates/macros.html:776
-#: templates/macros.html:1035 templates/macros.html:1036
-#: templates/macros.html:1074 templates/themes/modern/space.html:35
+#: static/themes/modern/js/download.js:464
+#: static/themes/modern/js/player_ui.js:5866
+#: static/themes/modern/js/share.js:128 templates/macros.html:725
+#: templates/macros.html:776 templates/macros.html:1035
+#: templates/macros.html:1036 templates/macros.html:1074
+#: templates/themes/modern/space.html:35
 msgid "Close"
 msgstr "关闭"
 
@@ -930,7 +914,8 @@ msgid "Audio"
 msgstr "音频"
 
 #: static/themes/modern/js/player_ui.js:2755
-#: static/themes/modern/js/player_ui.js:3256 templates/macros.html:539
+#: static/themes/modern/js/player_ui.js:3256
+#: static/themes/modern/js/player_ui.js:5889 templates/macros.html:539
 #: templates/macros.html:540 templates/macros.html:889
 #: templates/macros.html:1146
 msgid "Playback speed"
@@ -984,9 +969,9 @@ msgstr "热门"
 msgid "Search videos..."
 msgstr "搜索视频..."
 
-#: templates/themes/modern/video.html:475
-#: templates/themes/modern/video.html:519
-#: templates/themes/modern/video.html:524
+#: templates/themes/modern/video.html:474
+#: templates/themes/modern/video.html:518
+#: templates/themes/modern/video.html:523
 msgid "Collection"
 msgstr "合集"
 
@@ -997,8 +982,8 @@ msgstr "置顶"
 #: static/themes/modern/js/comments.js:32
 #: static/themes/modern/js/player_ui.js:6652
 #: static/themes/modern/js/player_ui.js:6689
-#: templates/themes/modern/video.html:324
-#: templates/themes/modern/video.html:327
+#: templates/themes/modern/video.html:323
+#: templates/themes/modern/video.html:326
 msgid "Show more"
 msgstr "展开"
 
@@ -1047,7 +1032,7 @@ msgstr "重播"
 
 #: static/themes/modern/js/live_chat.js:22
 #: static/themes/modern/js/player_ui.js:1263
-#: templates/themes/modern/video.html:382
+#: templates/themes/modern/video.html:381
 msgid "Pause"
 msgstr "暂停"
 
@@ -1247,7 +1232,7 @@ msgstr "搜索结果"
 msgid "Pagination"
 msgstr "分页"
 
-#: templates/themes/modern/bangumi_index.html:84
+#: templates/themes/modern/bangumi_index.html:83
 msgid "Apply"
 msgstr "应用"
 
@@ -1255,7 +1240,7 @@ msgstr "应用"
 msgid "Views"
 msgstr "播放量"
 
-#: templates/themes/modern/video.html:313
+#: templates/themes/modern/video.html:312
 msgid "Video description"
 msgstr "视频简介"
 
@@ -1264,7 +1249,7 @@ msgstr "视频简介"
 msgid "View %(name)s profile"
 msgstr "查看 %(name)s 的主页"
 
-#: templates/themes/modern/video.html:394
+#: templates/themes/modern/video.html:393
 msgid "Live chat messages"
 msgstr "直播弹幕消息"
 
@@ -1341,7 +1326,7 @@ msgstr "直播弹幕已恢复"
 
 #: static/themes/modern/js/player_ui.js:6651
 #: static/themes/modern/js/player_ui.js:6688
-#: templates/themes/modern/video.html:325
+#: templates/themes/modern/video.html:324
 msgid "Show less"
 msgstr "收起"
 
@@ -1375,7 +1360,8 @@ msgid "Next part"
 msgstr "下一分P"
 
 #: static/themes/modern/js/player_ui.js:2356
-#: static/themes/modern/js/player_ui.js:3275 templates/macros.html:496
+#: static/themes/modern/js/player_ui.js:3275
+#: static/themes/modern/js/player_ui.js:5885 templates/macros.html:496
 #: templates/macros.html:497 templates/macros.html:930
 #: templates/macros.html:1296 templates/macros.html:1302
 msgid "Loop"
@@ -1469,7 +1455,9 @@ msgstr "添加关键词..."
 msgid "Add"
 msgstr "添加"
 
-#: templates/macros.html:854 templates/macros.html:978
+#: static/themes/modern/js/player_ui.js:5845
+#: static/themes/modern/js/player_ui.js:5860 templates/macros.html:854
+#: templates/macros.html:978
 msgid "Keyboard shortcuts"
 msgstr "键盘快捷键"
 
@@ -1485,7 +1473,7 @@ msgstr "关闭键盘快捷键"
 msgid "Playback"
 msgstr "播放"
 
-#: templates/macros.html:882
+#: static/themes/modern/js/player_ui.js:5882 templates/macros.html:882
 msgid "Play / Pause"
 msgstr "播放 / 暂停"
 
@@ -1740,14 +1728,14 @@ msgstr "暂无屏蔽关键词。"
 msgid "Export JSON"
 msgstr "导出 JSON"
 
-#: static/themes/modern/js/subscriptions.js:298
+#: static/themes/modern/js/subscriptions.js:291
 #: templates/themes/modern/components/creator_profile.html:68
-#: templates/themes/modern/video.html:267
+#: templates/themes/modern/video.html:266
 msgid "Subscribe"
 msgstr "订阅"
 
 #: templates/themes/modern/components/creator_profile.html:20
-#: templates/themes/modern/components/creator_profile.html:87
+#: templates/themes/modern/components/creator_profile.html:86
 msgid "JSON Feed"
 msgstr "JSON 订阅源"
 
@@ -2023,64 +2011,64 @@ msgstr "JSON 文件中未找到订阅记录。"
 msgid "The selected file is empty."
 msgstr "所选文件为空。"
 
-#: static/themes/modern/js/subscriptions.js:288
+#: static/themes/modern/js/subscriptions.js:286
 msgid "Subscribed"
 msgstr "已订阅"
 
-#: static/themes/modern/js/subscriptions.js:344
+#: static/themes/modern/js/subscriptions.js:337
 msgid "No subscriptions to export."
 msgstr "没有可导出的订阅。"
 
-#: static/themes/modern/js/subscriptions.js:352
+#: static/themes/modern/js/subscriptions.js:345
 msgid "Exported JSON subscriptions."
 msgstr "已导出 JSON 订阅列表。"
 
-#: static/themes/modern/js/subscriptions.js:368
+#: static/themes/modern/js/subscriptions.js:361
 msgid "Import file is too large (max 5 MB)."
 msgstr "导入文件过大（最大 5 MB）。"
 
-#: static/themes/modern/js/subscriptions.js:379
+#: static/themes/modern/js/subscriptions.js:372
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "文件中未找到有效的 Bilibili UP 主订阅。"
 
-#: static/themes/modern/js/subscriptions.js:385
+#: static/themes/modern/js/subscriptions.js:378
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "已新导入 %(added)s 位 UP 主（共 %(total)s 位）。"
 
-#: static/themes/modern/js/subscriptions.js:394
+#: static/themes/modern/js/subscriptions.js:387
 msgid "Failed to read import file."
 msgstr "读取导入文件失败。"
 
-#: static/themes/modern/js/subscriptions.js:496
+#: static/themes/modern/js/subscriptions.js:489
 msgid "1 creator"
 msgstr "1 位 UP 主"
 
-#: static/themes/modern/js/subscriptions.js:496
+#: static/themes/modern/js/subscriptions.js:489
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s 位 UP 主"
 
-#: static/themes/modern/js/subscriptions.js:519
+#: static/themes/modern/js/subscriptions.js:512
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 位 UP 主暂时受到 Bilibili 频率限制，当前显示缓存投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:525
+#: static/themes/modern/js/subscriptions.js:518
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s 位 UP 主暂时受到 Bilibili 频率限制，当前显示缓存投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:586
+#: static/themes/modern/js/subscriptions.js:579
 msgid "All creators"
 msgstr "全部 UP 主"
 
-#: static/themes/modern/js/subscriptions.js:635
-#: static/themes/modern/js/subscriptions.js:636
+#: static/themes/modern/js/subscriptions.js:628
+#: static/themes/modern/js/subscriptions.js:629
 msgid "Unsubscribe"
 msgstr "取消订阅"
 
-#: static/themes/modern/js/subscriptions.js:842
+#: static/themes/modern/js/subscriptions.js:835
 msgid "No recent uploads available for the selected creator."
 msgstr "所选 UP 主暂无近期投稿。"
 
@@ -2153,7 +2141,7 @@ msgstr "章节"
 msgid "Up Next"
 msgstr "即将播放"
 
-#: templates/macros.html:203 templates/themes/modern/video.html:419
+#: templates/macros.html:203 templates/themes/modern/video.html:418
 msgid "Autoplay"
 msgstr "自动播放"
 
@@ -2210,25 +2198,25 @@ msgstr "上一章节"
 msgid "Next chapter"
 msgstr "下一章节"
 
-#: templates/themes/modern/video.html:409
-#: templates/themes/modern/video.html:413
+#: templates/themes/modern/video.html:408
+#: templates/themes/modern/video.html:412
 msgid "Watch Queue"
 msgstr "播放队列"
 
-#: templates/themes/modern/video.html:433
+#: templates/themes/modern/video.html:432
 msgid "Clear"
 msgstr "清空"
 
 #: static/themes/modern/js/watch_queue.js:252
-#: templates/themes/modern/video.html:439
+#: templates/themes/modern/video.html:438
 msgid "Queue is empty"
 msgstr "队列为空"
 
 #: static/themes/modern/js/watch_queue.js:215
 #: templates/themes/modern/components/m3_components.html:158
 #: templates/themes/modern/components/m3_components.html:159
+#: templates/themes/modern/video.html:645
 #: templates/themes/modern/video.html:646
-#: templates/themes/modern/video.html:647
 msgid "Add to queue"
 msgstr "添加到队列"
 
@@ -2289,19 +2277,192 @@ msgstr "已在队列中下移"
 msgid "Queue cleared"
 msgstr "已清空队列"
 
-#: templates/themes/modern/video.html:256
+#: python/miku/app.py:543
+#, python-format
+msgid "Upstream error (%(status)s)"
+msgstr "上游服务器错误 (%(status)s)"
+
+#: python/miku/app.py:558
+#, python-format
+msgid "Upstream network error (%(status)s)"
+msgstr "上游网络错误 (%(status)s)"
+
+#: python/miku/ui/i18n_strings.py:25
+msgid "Failed to export article"
+msgstr "导出文章失败"
+
+#: python/miku/ui/i18n_strings.py:30
+msgid "Failed to reach b23.tv. Please try again later."
+msgstr "无法连接到 b23.tv，请稍后重试。"
+
+#: python/miku/ui/i18n_strings.py:32
+msgid "Failed to resolve the short link."
+msgstr "解析短链接失败。"
+
+#: python/miku/ui/i18n_strings.py:36
+msgid "Invalid article ID"
+msgstr "无效的文章 ID"
+
+#: python/miku/ui/i18n_strings.py:37
+msgid "Invalid format"
+msgstr "无效的格式"
+
+#: python/miku/ui/i18n_strings.py:38
+msgid "Invalid opus ID"
+msgstr "无效的动态专栏 ID"
+
+#: python/miku/ui/i18n_strings.py:40
+msgid "Invalid user ID."
+msgstr "无效的用户 ID。"
+
+#: python/miku/ui/i18n_strings.py:43
+msgid "Missing or invalid 'url' parameter"
+msgstr "缺少或无效的 'url' 参数"
+
+#: python/miku/ui/i18n_strings.py:47
+msgid "No valid b23.tv or Bilibili URL found in input"
+msgstr "输入中未找到有效的 b23.tv 或 Bilibili 链接"
+
+#: python/miku/ui/i18n_strings.py:48
+msgid "Not found"
+msgstr "未找到"
+
+#: python/miku/ui/i18n_strings.py:53
+msgid "Please check the article URL and try again."
+msgstr "请检查文章链接后重试。"
+
+#: python/miku/ui/i18n_strings.py:54
+msgid "Please check the author URL and try again."
+msgstr "请检查作者链接后重试。"
+
+#: python/miku/ui/i18n_strings.py:55
+msgid "Please check the opus URL and try again."
+msgstr "请检查动态专栏链接后重试。"
+
+#: python/miku/ui/i18n_strings.py:56
+msgid "Please check the space URL and try again."
+msgstr "请检查空间链接后重试。"
+
+#: python/miku/ui/i18n_strings.py:61
+msgid "Please provide a Bilibili or b23.tv link"
+msgstr "请输入 Bilibili 或 b23.tv 链接"
+
+#: python/miku/ui/i18n_strings.py:63
+msgid "Redirect response missing Location header"
+msgstr "重定向响应缺少 Location 请求头"
+
+#: python/miku/ui/i18n_strings.py:64
+msgid "Resolution error"
+msgstr "解析错误"
+
+#: python/miku/ui/i18n_strings.py:69
+msgid "The requested page could not be found."
+msgstr "未找到请求的页面。"
+
+#: python/miku/ui/i18n_strings.py:73
+msgid ""
+"The video/article you requested most likely does not exist. Please check "
+"your request. If you believe this is a site issue, please contact the "
+"administrator."
+msgstr "您访问的视频或文章很可能不存在，请检查您的请求。如果您认为这是站点问题，请联系管理员。"
+
+#: python/miku/ui/i18n_strings.py:83
+msgid "Too many redirects resolving b23.tv shortlink"
+msgstr "解析 b23.tv 短链接时重定向次数过多"
+
+#: python/miku/ui/i18n_strings.py:84
+msgid "Unsupported export format"
+msgstr "不支持的导出格式"
+
+#: python/miku/ui/i18n_strings.py:85
+msgid "Upstream server rejected or failed the request."
+msgstr "上游服务器拒绝了请求或处理失败。"
+
+#: python/miku/ui/i18n_strings.py:86
+msgid ""
+"Upstream server timed out while processing the request. Please try again "
+"shortly."
+msgstr "上游服务器处理请求超时，请稍后重试。"
+
+#: python/miku/ui/i18n_strings.py:87
+msgid "Upstream timeout (504)"
+msgstr "上游超时 (504)"
+
+#: python/miku/ui/i18n_strings.py:88
+msgid "User not found"
+msgstr "未找到用户"
+
+#: templates/themes/modern/home.html:28
+#, python-format
+msgid ""
+"To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
+" MikuInvidious instance’s domain."
+msgstr "要将 Bilibili 链接转换为 MikuInvidious 链接，请将 %(domain)s 替换为当前 MikuInvidious 实例的域名。"
+
+#: templates/themes/modern/home.html:31
+#, python-format
+msgid ""
+"For user spaces, paste the number after %(space_domain)s after the "
+"instance domain + %(suffix)s suffix."
+msgstr "对于用户空间，请将 %(space_domain)s 后面的数字粘贴到实例域名 + %(suffix)s 后缀之后。"
+
+#: static/themes/modern/js/player_ui.js:5883
+msgid "Seek ±5s"
+msgstr "快进 / 快退 5 秒"
+
+#: static/themes/modern/js/player_ui.js:5884
+msgid "Seek ±10s"
+msgstr "快进 / 快退 10 秒"
+
+#: static/themes/modern/js/player_ui.js:5886
+msgid "Frame step (paused)"
+msgstr "逐帧步进（暂停时）"
+
+#: static/themes/modern/js/player_ui.js:5887
+msgid "Start / End"
+msgstr "开头 / 结尾"
+
+#: static/themes/modern/js/player_ui.js:5888
+msgid "Jump to 0% – 90%"
+msgstr "跳转到 0% – 90%"
+
+#: static/themes/modern/js/player_ui.js:5890
+msgid "Volume (focused)"
+msgstr "音量（聚焦时）"
+
+#: static/themes/modern/js/player_ui.js:5891
+msgid "Mute / Unmute"
+msgstr "静音 / 取消静音"
+
+#: static/themes/modern/js/player_ui.js:5892
+msgid "Fullscreen / Theater / PiP"
+msgstr "全屏 / 宽屏 / 画中画"
+
+#: static/themes/modern/js/player_ui.js:5893
+msgid "Captions / Danmaku"
+msgstr "字幕 / 弹幕"
+
+#: static/themes/modern/js/player_ui.js:5894
+msgid "Next / Previous"
+msgstr "下一个 / 上一个"
+
+#: static/themes/modern/js/player_ui.js:5895
+msgid "Toggle shortcuts"
+msgstr "切换快捷键面板"
+
+#: templates/themes/modern/video.html:255
 msgid "Season overview"
 msgstr "番剧详情"
 
-#: templates/themes/modern/video.html:576
+#: templates/themes/modern/video.html:575
 msgid "Main episodes"
 msgstr "正片"
 
-#: templates/themes/modern/video.html:576
+#: templates/themes/modern/video.html:575
 msgid "Extras"
 msgstr "番外与花絮"
 
-#: templates/themes/modern/video.html:585
+#: templates/themes/modern/video.html:584
 msgid "Playing now"
 msgstr "正在播放"
 
@@ -2475,3 +2636,18 @@ msgstr "正在播放"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s 天前"
+
+#~ msgid "To convert a Bilibili link to MikuInvidious, replace"
+#~ msgstr "要把哔哩哔哩链接转换成 MikuInvidious 链接，请把"
+
+#~ msgid "with this MikuInvidious instance’s domain."
+#~ msgstr "替换成此 MikuInvidious 实例的域名。"
+
+#~ msgid "For user spaces, paste the number after"
+#~ msgstr "个人空间需要把"
+
+#~ msgid "after the instance domain +"
+#~ msgstr "后的数字粘贴到实例域名 +"
+
+#~ msgid "suffix."
+#~ msgstr "后面。"

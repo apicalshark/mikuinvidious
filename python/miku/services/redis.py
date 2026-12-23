@@ -11,6 +11,8 @@ import redis.asyncio as redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
+from miku.services.cache import configure_cache_cooldown
+
 # Invariant: Redis calls must fail fast (1.0s timeout, 0 retries) to prevent
 # stalling streaming/playback pipelines when Redis is unresponsive.
 REDIS_SOCKET_TIMEOUT = 1.0
@@ -41,13 +43,17 @@ def create_redis_client(conf: dict[str, Any] | None = None) -> redis.Redis:
         pool.connection_kwargs["socket_timeout"] = REDIS_SOCKET_TIMEOUT
         pool.connection_kwargs["socket_connect_timeout"] = REDIS_SOCKET_TIMEOUT
         pool.connection_kwargs["retry"] = REDIS_RETRY
-        return redis.Redis(connection_pool=pool)
+        client = redis.Redis(connection_pool=pool)
+    else:
+        pool = redis.BlockingConnectionPool(
+            host=redis_conf.get("host", "localhost"),
+            port=redis_conf.get("port", 6379),
+            username=redis_conf.get("username"),
+            password=redis_conf.get("password") or os.environ.get("REDIS_PASSWORD"),
+            **pool_kwargs,
+        )
+        client = redis.Redis(connection_pool=pool)
 
-    pool = redis.BlockingConnectionPool(
-        host=redis_conf.get("host", "localhost"),
-        port=redis_conf.get("port", 6379),
-        username=redis_conf.get("username"),
-        password=redis_conf.get("password") or os.environ.get("REDIS_PASSWORD"),
-        **pool_kwargs,
-    )
-    return redis.Redis(connection_pool=pool)
+    if "cache_cooldown_seconds" in redis_conf and redis_conf["cache_cooldown_seconds"] is not None:
+        configure_cache_cooldown(client, redis_conf["cache_cooldown_seconds"])
+    return client
