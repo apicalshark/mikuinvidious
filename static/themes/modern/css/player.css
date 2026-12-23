@@ -168,6 +168,51 @@ audio#player {
   );
 }
 
+.miku-audio-chapter-pill {
+  background: color-mix(in srgb, var(--md-sys-color-primary-container, #ffd8e4) 64%, transparent);
+  color: var(--md-sys-color-on-primary-container, #3b0724);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary, #a85383) 26%, transparent);
+}
+
+.miku-audio-chapter-pill:hover {
+  background: color-mix(in srgb, var(--md-sys-color-primary-container, #ffd8e4) 90%, transparent);
+}
+
+.dark .miku-audio-chapter-pill {
+  background: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 14%,
+    rgb(255 255 255 / 0.06)
+  );
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
+  border-color: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 36%,
+    rgb(255 255 255 / 0.12)
+  );
+}
+
+.dark .miku-audio-chapter-pill:hover {
+  background: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 22%,
+    rgb(255 255 255 / 0.08)
+  );
+}
+
+.miku-chapter-pill[aria-expanded="true"] {
+  border-color: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 55%,
+    transparent
+  );
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
+}
+
+.miku-chapter-pill[aria-expanded="true"] [data-chapter-pill-chevron] {
+  transform: rotate(180deg);
+}
+
 .miku-audio-play-btn {
   background: linear-gradient(
     135deg,
@@ -506,7 +551,8 @@ audio#player {
 }
 
 #quality-menu,
-#captions-menu {
+#captions-menu,
+#chapters-menu {
   background: rgb(24 24 24 / 0.94);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
   overflow-x: hidden;
@@ -519,10 +565,25 @@ audio#player {
 
 .dark #quality-menu,
 .dark #captions-menu,
+.dark #chapters-menu,
 .dark [data-shortcuts-panel] {
   background: #000;
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.9);
+}
+
+.miku-chapter-row.active {
+  background: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 20%,
+    transparent
+  );
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
+  font-weight: 600;
+}
+
+.miku-chapter-row.active [data-chapter-row-time] {
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
 [data-shortcuts-modal] kbd {
@@ -759,6 +820,11 @@ html[data-miku-css-fullscreen="true"] {
   overflow-y: visible;
 }
 [data-mobile-sheet-panel] > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+#chapters-list > *,
+[data-mobile-chapters-list] > * {
   flex-shrink: 0;
   min-width: 0;
 }
