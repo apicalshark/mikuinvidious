@@ -3,6 +3,7 @@
 
 import asyncio
 import time
+from dataclasses import dataclass
 from urllib.parse import urlparse
 
 from quart import Response, request
@@ -28,12 +29,15 @@ from miku.dash.common import (
     _build_dash_cdn_headers,
     _dash_host_pool,
     _expected_resume_start,
+    _get_dash_cdn_config_snapshot,
     _get_dash_cdn_region,
     _get_dash_hedge_delay,
     _get_dash_overlap_verify_bytes,
     _get_dash_warmup_enabled,
+    _host_lock_key,
     _interleave_by_pool,
     _is_dead_dash_url,
+    _is_host_lock_key_active,
     _is_mcdn_url,
     _is_rewritable_bilivideo_host,
     _is_safe_dash_url,
@@ -61,6 +65,9 @@ from miku.dash.common import (
     dash_proxy_bp,
 )
 from miku.dash.fetch import (
+    _CompiledDashEntry,
+    _dash_cache_key,
+    _dash_mem_get_entry_for_data,
     _load_dash_data,
     _lookup_track,
     _playurl_url_expiry,
@@ -177,6 +184,86 @@ def _dash_candidate_urls(track: dict) -> list:
         tier2_urls = _interleave_by_pool(tier2_urls)
 
     return [*tier1_direct, *tier1_other, *tier2_urls, *dead_urls, *mcdn_urls]
+
+
+@dataclass(slots=True, frozen=True)
+class _StaticCandidatePlan:
+    config_key: tuple[str, tuple[str, ...]]
+    host_lock_key: str
+    host_locked: bool
+    upstream_urls: frozenset[str]
+    candidate_pairs: tuple[tuple[str, str], ...]
+    url_hosts: dict[str, str]
+
+
+_DEFAULT_LOOKUP_TRACK = _lookup_track
+_DEFAULT_DASH_CANDIDATE_URLS = _dash_candidate_urls
+
+
+def _find_track_host_lock_key(track: dict) -> str:
+    primary = track.get("base_url") or track.get("baseUrl")
+    backups = track.get("backup_url") or track.get("backupUrl") or []
+    if isinstance(backups, str):
+        backups = [backups]
+    if not isinstance(backups, list):
+        backups = []
+    raw_urls = []
+    stable = _pick_stable_dash_url(primary, backups)
+    if stable:
+        raw_urls.append(stable)
+    for url in [primary, *backups]:
+        if isinstance(url, str) and url and url not in raw_urls:
+            raw_urls.append(url)
+    for url in raw_urls:
+        if (
+            _is_rewritable_bilivideo_host(urlparse(url).hostname)
+            and not _is_mcdn_url(url)
+            and not _is_dead_dash_url(url)
+            and _is_safe_dash_url(url)
+        ):
+            return _host_lock_key(url)
+    return ""
+
+
+def _build_static_candidate_plan(
+    track: dict,
+    *,
+    config_key: tuple[str, tuple[str, ...]],
+) -> _StaticCandidatePlan:
+    upstream_urls = _dash_upstream_urls(track)
+    candidates = _dash_candidate_urls(track)
+    candidate_pairs = tuple((u, urlparse(u).hostname or "") for u in candidates)
+    url_hosts = dict(candidate_pairs)
+    lock_key = _find_track_host_lock_key(track)
+    return _StaticCandidatePlan(
+        config_key=config_key,
+        host_lock_key=lock_key,
+        host_locked=_is_host_lock_key_active(lock_key),
+        upstream_urls=upstream_urls,
+        candidate_pairs=candidate_pairs,
+        url_hosts=url_hosts,
+    )
+
+
+def _get_or_build_candidate_plan(
+    entry: _CompiledDashEntry,
+    media_type: str,
+    qn: int,
+    cid: int,
+    track: dict,
+) -> _StaticCandidatePlan:
+    plan_key = (media_type, str(qn), str(cid))
+    config_key = _get_dash_cdn_config_snapshot()
+    cached = entry.candidate_plans.get(plan_key)
+    if (
+        isinstance(cached, _StaticCandidatePlan)
+        and cached.config_key == config_key
+        and _is_host_lock_key_active(cached.host_lock_key) == cached.host_locked
+    ):
+        return cached
+    plan = _build_static_candidate_plan(track, config_key=config_key)
+    entry.candidate_plans[plan_key] = plan
+    return plan
 
 
 # ---------------------------------------------------------------------------
@@ -1654,7 +1741,11 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         dash_data = await _load_dash_data(vid, idx)
         if not dash_data:
             return Response("Not Found", status=404)
-        track = _lookup_track(dash_data, media_type, qn, cid)
+        compiled_entry = _dash_mem_get_entry_for_data(_dash_cache_key(vid, idx), dash_data)
+        if compiled_entry is not None and _lookup_track is _DEFAULT_LOOKUP_TRACK:
+            track = compiled_entry.lookup_track(media_type, qn, cid)
+        else:
+            track = _lookup_track(dash_data, media_type, qn, cid)
         if not track:
             return Response("Not Found", status=404)
 
@@ -1678,18 +1769,36 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 warm_resp.headers["X-Dash-Warmup"] = "HIT"
                 return warm_resp
 
-        upstream_urls = _dash_upstream_urls(track)
-        urls = _dash_candidate_urls(track)
-        if not urls:
-            return Response("Not Found: track has no URL", status=404)
+        plan: _StaticCandidatePlan | None = None
+        if compiled_entry is not None and _dash_candidate_urls is _DEFAULT_DASH_CANDIDATE_URLS:
+            plan = _get_or_build_candidate_plan(compiled_entry, media_type, qn, cid, track)
+            upstream_urls = plan.upstream_urls
+            if not plan.candidate_pairs:
+                return Response("Not Found: track has no URL", status=404)
+            ordered_candidates = _order_urls_by_health(plan.candidate_pairs)
+        else:
+            upstream_urls = _dash_upstream_urls(track)
+            raw_candidates = _dash_candidate_urls(track)
+            if not raw_candidates:
+                return Response("Not Found: track has no URL", status=404)
+            ordered_candidates = _order_urls_by_health(raw_candidates)
 
-        # Order healthy/non-range-shy candidates before slicing the eager SSRF
-        # check batch so Tier 2 DNS lookups never block the first fragment.
-        urls = _order_urls_by_health(urls)
         want = parsed_range[0]
-        urls = [u for u in urls if not _mirror_range_shy_at(urlparse(u).hostname or "", want)] + [
-            u for u in urls if _mirror_range_shy_at(urlparse(u).hostname or "", want)
-        ]
+        non_shy: list[str] = []
+        shy: list[str] = []
+        if ordered_candidates and isinstance(ordered_candidates[0], tuple):
+            for u, cand_host in ordered_candidates:
+                if _mirror_range_shy_at(cand_host, want):
+                    shy.append(u)
+                else:
+                    non_shy.append(u)
+        else:
+            for u in ordered_candidates:
+                if _mirror_range_shy_at(urlparse(u).hostname or "", want):
+                    shy.append(u)
+                else:
+                    non_shy.append(u)
+        urls = non_shy + shy
         urls, verified_safe_urls = await _filter_eager_safe_dash_urls(urls, upstream_urls=upstream_urls)
         if not urls:
             return Response("Forbidden: Invalid proxy target", status=403)
@@ -1763,7 +1872,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 return Response("Upstream error", status=502)
             (conn, resp_headers, used_url, content_length, content_range), urls, track = retry
 
-        host = urlparse(used_url).hostname or "-"
+        host = (plan.url_hosts.get(used_url) if plan is not None else None) or urlparse(used_url).hostname or "-"
         pending = [u for u in urls if u != used_url]
         if resp_headers.status_code == 200:
             orig_range = None
