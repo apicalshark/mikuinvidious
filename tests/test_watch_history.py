@@ -58,9 +58,11 @@ class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('id="toggle_watch_history"', html)
         self.assertIn('id="toggle_auto_resume"', html)
         self.assertIn('role="switch"', html)
-        self.assertIn('id="select_history_retention"', html)
+        self.assertIn('id="history_retention_dropdown"', html)
+        self.assertIn('btn_id="select_history_retention_btn"', html)
+        self.assertIn('option_attr="data-history-retention-value"', html)
         for val in ("1h", "6h", "12h", "24h", "3d", "7d", "14d", "30d", "60d", "never"):
-            self.assertIn(f'data-history-retention-value="{val}"', html)
+            self.assertIn(f'("{val}",', html)
 
     def test_video_html_exposes_video_meta_and_loads_watch_history_js(self):
         html = VIDEO_HTML.read_text(encoding="utf-8")

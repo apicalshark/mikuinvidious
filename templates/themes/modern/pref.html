@@ -1,4 +1,5 @@
 {% extends "themes/modern/base.html" %}
+{% from 'macros.html' import m3_dropdown with context %}
 {% block head %}<title>{{ _("Preferences") }} - MikuInvidious</title>{% endblock %}
 {% block content %}
     <div class="min-h-[70vh] flex items-center justify-center px-4 py-8">
@@ -191,69 +192,79 @@
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
-                <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
-                    <div class="text-left pr-3">
-                        <label for="select_preferred_codec"
-                               class="block font-bold text-sm text-on-surface">{{ _("Preferred video codec") }}</label>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left sm:pr-3">
+                        <div id="label_preferred_codec"
+                             class="font-bold text-sm text-on-surface">{{ _("Preferred video codec") }}</div>
                         <div id="desc_preferred_codec"
                              class="text-xs text-on-surface-variant mt-0.5">{{ _("Preferred codec for playback and downloads (falls back automatically if unavailable)") }}</div>
                     </div>
-                    <div id="preferred_codec_dropdown" class="relative shrink-0">
-                        <select id="select_preferred_codec"
-                                aria-describedby="desc_preferred_codec"
-                                class="appearance-none min-w-44 max-w-56 truncate rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface pl-4 pr-10 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer">
-                            <option value="auto">{{ _("Auto (AV1 → HEVC → AVC)") }}</option>
-                            <option value="av1">AV1</option>
-                            <option value="hevc">HEVC (H.265)</option>
-                            <option value="avc">AVC (H.264)</option>
-                        </select>
-                        <i aria-hidden="true"
-                           class="icon ion-ios-arrow-down pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant"></i>
-                    </div>
+                    {{ m3_dropdown(id="preferred_codec_dropdown",
+                        btn_id="select_preferred_codec_btn",
+                        label_id="select_preferred_codec_label",
+                        chevron_id="select_preferred_codec_chevron",
+                        menu_id="select_preferred_codec_menu",
+                        option_attr="data-codec-value",
+                        aria_labelledby="label_preferred_codec",
+                        aria_describedby="desc_preferred_codec",
+                        selected="auto",
+                        options=[
+                            ("auto", _("Auto (AV1 → HEVC → AVC)")),
+                            ("av1", "AV1"),
+                            ("hevc", "HEVC (H.265)"),
+                            ("avc", "AVC (H.264)")
+                        ],
+                        btn_cls="w-full sm:w-auto") }}
                 </div>
 
-                <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
-                    <div class="text-left pr-3">
-                        <label for="select_live_backend"
-                               class="block font-bold text-sm text-on-surface">{{ _("Live player backend") }}</label>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left sm:pr-3">
+                        <div id="label_live_backend"
+                             class="font-bold text-sm text-on-surface">{{ _("Live player backend") }}</div>
                         <div id="desc_live_backend" class="text-xs text-on-surface-variant mt-0.5">{{ _("Player engine used for live streams (falls back automatically if unavailable)") }}</div>
                     </div>
-                    <div id="live_backend_dropdown" class="relative shrink-0">
-                        <select id="select_live_backend"
-                                aria-describedby="desc_live_backend"
-                                class="appearance-none min-w-44 max-w-56 truncate rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface pl-4 pr-10 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer">
-                            <option value="auto">{{ _("Auto (default: %(backend)s)")|format(backend=default_live_backend) }}</option>
-                            <option value="mpegts">mpegts.js (FLV)</option>
-                            <option value="hls">hls.js (HLS)</option>
-                        </select>
-                        <i aria-hidden="true"
-                           class="icon ion-ios-arrow-down pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant"></i>
-                    </div>
+                    {{ m3_dropdown(id="live_backend_dropdown",
+                        btn_id="select_live_backend_btn",
+                        label_id="select_live_backend_label",
+                        chevron_id="select_live_backend_chevron",
+                        menu_id="select_live_backend_menu",
+                        option_attr="data-live-backend-value",
+                        aria_labelledby="label_live_backend",
+                        aria_describedby="desc_live_backend",
+                        selected="auto",
+                        options=[
+                            ("auto", _("Auto (default: %(backend)s)")|format(backend=default_live_backend)),
+                            ("mpegts", "mpegts.js (FLV)"),
+                            ("hls", "hls.js (HLS)")
+                        ],
+                        btn_cls="w-full sm:w-auto") }}
                 </div>
 
                 {% if bili_locale_enabled %}
-                    <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
-                        <div class="text-left pr-3">
-                            <label for="select_bili_locale"
-                                   class="block font-bold text-sm text-on-surface">{{ _("Bilibili content translation") }}</label>
+                    {% set bili_locale_ns = namespace(options=[("off", _("Off (Original)"))]) %}
+                    {% for code, label, _lang, _script in bili_locales %}
+                        {% set _ = bili_locale_ns.options.append((code|lower, label ~ " (" ~ code ~ ")")) %}
+                    {% endfor %}
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
+                        <div class="text-left sm:pr-3">
+                            <div id="label_bili_locale"
+                                 class="font-bold text-sm text-on-surface">{{ _("Bilibili content translation") }}</div>
                             <div id="desc_bili_locale"
                                  class="text-xs text-on-surface-variant mt-0.5">{{ _("Request Bilibili's translated titles and descriptions") }}</div>
                         </div>
-                        <div id="bili_locale_dropdown"
-                             data-default-bili-locale="{{ default_bili_locale|lower if default_bili_locale else 'off' }}"
-                             class="relative shrink-0">
-                            <select id="select_bili_locale"
-                                    aria-describedby="desc_bili_locale"
-                                    class="appearance-none min-w-44 max-w-56 truncate rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface pl-4 pr-10 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer">
-                                <option value="off" data-bili-locale-value="off">{{ _("Off (Original)") }}</option>
-                                {% for code, label, _lang, _script in bili_locales %}
-                                    <option value="{{ code|lower }}"
-                                            data-bili-locale-value="{{ code|lower }}">{{ label }} ({{ code }})</option>
-                                {% endfor %}
-                            </select>
-                            <i aria-hidden="true"
-                               class="icon ion-ios-arrow-down pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant"></i>
-                        </div>
+                        {{ m3_dropdown(id="bili_locale_dropdown",
+                            btn_id="select_bili_locale_btn",
+                            label_id="select_bili_locale_label",
+                            chevron_id="select_bili_locale_chevron",
+                            menu_id="select_bili_locale_menu",
+                            option_attr="data-bili-locale-value",
+                            aria_labelledby="label_bili_locale",
+                            aria_describedby="desc_bili_locale",
+                            selected=(default_bili_locale|lower if default_bili_locale else "off"),
+                            scrollable=True,
+                            data_attrs={"default-bili-locale": (default_bili_locale|lower if default_bili_locale else "off")},
+                            options=bili_locale_ns.options,
+                            btn_cls="w-full sm:w-auto") }}
                     </div>
                 {% endif %}
             </div>
@@ -304,31 +315,36 @@
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
                 </div>
 
-                <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
-                    <div class="text-left pr-3">
-                        <label for="select_history_retention"
-                               class="block font-bold text-sm text-on-surface">{{ _("Auto-delete watch history") }}</label>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container">
+                    <div class="text-left sm:pr-3">
+                        <div id="label_history_retention"
+                             class="font-bold text-sm text-on-surface">{{ _("Auto-delete watch history") }}</div>
                         <div id="desc_history_retention"
                              class="text-xs text-on-surface-variant mt-0.5">{{ _("Automatically remove local entries older than the selected window") }}</div>
                     </div>
-                    <div id="history_retention_dropdown" class="relative shrink-0">
-                        <select id="select_history_retention"
-                                aria-describedby="desc_history_retention"
-                                class="appearance-none min-w-44 max-w-56 truncate rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface pl-4 pr-10 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer">
-                            <option value="1h" data-history-retention-value="1h">{{ _("1 hour") }}</option>
-                            <option value="6h" data-history-retention-value="6h">{{ _("6 hours") }}</option>
-                            <option value="12h" data-history-retention-value="12h">{{ _("12 hours") }}</option>
-                            <option value="24h" data-history-retention-value="24h">{{ _("24 hours") }}</option>
-                            <option value="3d" data-history-retention-value="3d">{{ _("3 days") }}</option>
-                            <option value="7d" data-history-retention-value="7d">{{ _("7 days") }}</option>
-                            <option value="14d" data-history-retention-value="14d">{{ _("14 days") }}</option>
-                            <option value="30d" data-history-retention-value="30d">{{ _("30 days") }}</option>
-                            <option value="60d" data-history-retention-value="60d">{{ _("2 months") }}</option>
-                            <option value="never" data-history-retention-value="never">{{ _("Never") }}</option>
-                        </select>
-                        <i aria-hidden="true"
-                           class="icon ion-ios-arrow-down pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant"></i>
-                    </div>
+                    {{ m3_dropdown(id="history_retention_dropdown",
+                        btn_id="select_history_retention_btn",
+                        label_id="select_history_retention_label",
+                        chevron_id="select_history_retention_chevron",
+                        menu_id="select_history_retention_menu",
+                        option_attr="data-history-retention-value",
+                        aria_labelledby="label_history_retention",
+                        aria_describedby="desc_history_retention",
+                        selected="never",
+                        scrollable=True,
+                        options=[
+                            ("1h", _("1 hour")),
+                            ("6h", _("6 hours")),
+                            ("12h", _("12 hours")),
+                            ("24h", _("24 hours")),
+                            ("3d", _("3 days")),
+                            ("7d", _("7 days")),
+                            ("14d", _("14 days")),
+                            ("30d", _("30 days")),
+                            ("60d", _("2 months")),
+                            ("never", _("Never"))
+                        ],
+                        btn_cls="w-full sm:w-auto") }}
                 </div>
             </div>
 

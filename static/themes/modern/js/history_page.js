@@ -149,6 +149,7 @@
     const emptyDesc = document.getElementById("history-empty-desc");
     const filterInput = document.getElementById("history-filter-input");
     const unfinishedToggle = document.getElementById("history-unfinished-toggle");
+    const sortDropdown = document.getElementById("history-sort-dropdown");
     const sortSelect = document.getElementById("history-sort-select");
     const exportBtn = document.getElementById("history-export-btn");
     const importBtn = document.getElementById("history-import-btn");
@@ -434,7 +435,19 @@
       });
     }
 
-    if (sortSelect) {
+    if (sortDropdown && window.helpers && typeof window.helpers.initM3Dropdown === "function") {
+      window.helpers.initM3Dropdown({
+        dropdown: sortDropdown,
+        btn: sortSelect,
+        allowedValues: ["recent", "oldest", "title", "progress"],
+        defaultValue: "recent",
+        initialValue: sortMode,
+        onChange: (val) => {
+          sortMode = val || "recent";
+          render();
+        },
+      });
+    } else if (sortSelect) {
       sortSelect.value = sortMode;
       sortSelect.addEventListener("change", () => {
         sortMode = sortSelect.value || "recent";

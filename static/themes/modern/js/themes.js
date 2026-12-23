@@ -251,15 +251,19 @@ function initPreferences() {
   const btnLockVideo = document.getElementById("toggle_lock_video");
   syncToggleButton(btnLockVideo, lockVideoPref === "1");
 
-  function initPrefSelect({
-    selectId,
+  function initPrefDropdown({
+    dropdownId,
+    btnId,
+    labelId,
+    chevronId,
+    menuId,
+    optionAttr,
     storageKey,
     allowedValues,
     defaultValue,
     localOnly = false,
   }) {
-    const select = document.getElementById(selectId);
-    if (!select) return;
+    if (!window.helpers || typeof window.helpers.initM3Dropdown !== "function") return;
 
     function readRawLocal(key) {
       try {
@@ -305,30 +309,47 @@ function initPreferences() {
       }
     }
 
-    select.value = currentValue;
-
-    select.addEventListener("change", function () {
-      const raw = (select.value || "").toLowerCase();
-      const val = allowedValues.includes(raw) ? raw : defaultValue;
-      select.value = val;
-      if (localOnly) {
-        writeRawLocal(storageKey, val);
-      } else {
-        helpers.storage.set(storageKey, val);
-        writePreferenceCookie(val);
-      }
+    window.helpers.initM3Dropdown({
+      dropdownId,
+      btnId,
+      labelId,
+      chevronId,
+      menuId,
+      optionAttr,
+      allowedValues,
+      defaultValue,
+      initialValue: currentValue,
+      caseInsensitive: true,
+      onChange: function (val) {
+        if (localOnly) {
+          writeRawLocal(storageKey, val);
+        } else {
+          helpers.storage.set(storageKey, val);
+          writePreferenceCookie(val);
+        }
+      },
     });
   }
 
-  initPrefSelect({
-    selectId: "select_preferred_codec",
+  initPrefDropdown({
+    dropdownId: "preferred_codec_dropdown",
+    btnId: "select_preferred_codec_btn",
+    labelId: "select_preferred_codec_label",
+    chevronId: "select_preferred_codec_chevron",
+    menuId: "select_preferred_codec_menu",
+    optionAttr: "data-codec-value",
     storageKey: "preferred_codec",
     allowedValues: ["auto", "av1", "hevc", "avc"],
     defaultValue: "auto",
   });
 
-  initPrefSelect({
-    selectId: "select_live_backend",
+  initPrefDropdown({
+    dropdownId: "live_backend_dropdown",
+    btnId: "select_live_backend_btn",
+    labelId: "select_live_backend_label",
+    chevronId: "select_live_backend_chevron",
+    menuId: "select_live_backend_menu",
+    optionAttr: "data-live-backend-value",
     storageKey: "live_backend",
     allowedValues: ["auto", "mpegts", "hls"],
     defaultValue: "auto",
@@ -358,8 +379,13 @@ function initPreferences() {
     ? rawDefaultBiliLocale
     : "off";
 
-  initPrefSelect({
-    selectId: "select_bili_locale",
+  initPrefDropdown({
+    dropdownId: "bili_locale_dropdown",
+    btnId: "select_bili_locale_btn",
+    labelId: "select_bili_locale_label",
+    chevronId: "select_bili_locale_chevron",
+    menuId: "select_bili_locale_menu",
+    optionAttr: "data-bili-locale-value",
     storageKey: "bili_locale",
     allowedValues: biliLocaleAllowed,
     defaultValue: defaultBiliLocale,
@@ -398,13 +424,22 @@ function initPreferences() {
   initLocalToggle("toggle_watch_history", "miku_watch_history_enabled", true);
   initLocalToggle("toggle_auto_resume", "miku_watch_history_auto_resume", true);
 
-  initPrefSelect({
-    selectId: "select_history_retention",
+  initPrefDropdown({
+    dropdownId: "history_retention_dropdown",
+    btnId: "select_history_retention_btn",
+    labelId: "select_history_retention_label",
+    chevronId: "select_history_retention_chevron",
+    menuId: "select_history_retention_menu",
+    optionAttr: "data-history-retention-value",
     storageKey: "miku_watch_history_retention",
     allowedValues: ["1h", "6h", "12h", "24h", "3d", "7d", "14d", "30d", "60d", "never"],
     defaultValue: "never",
     localOnly: true,
   });
+
+  if (window.helpers && typeof window.helpers.initAutoM3Dropdowns === "function") {
+    window.helpers.initAutoM3Dropdowns();
+  }
 
   // Material You Palette Picker
   const seedPicker = document.getElementById("m3-seed-picker");

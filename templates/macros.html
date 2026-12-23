@@ -1100,3 +1100,72 @@
         <circle cx="22" cy="22" r="20.2" />
     </svg>
 {% endmacro %}
+{% macro m3_dropdown(id, options, selected='', btn_id='', label_id='', chevron_id='', menu_id='', option_attr='data-value', name='', aria_label='', aria_labelledby='', aria_describedby='', placeholder='', scrollable=False, full_width=False, align='right', btn_cls='', menu_cls='', wrapper_cls='', data_attrs=None, auto_init=False) %}
+    {% set _btn_id = btn_id or (id ~ '_btn') %}
+    {% set _label_id = label_id or (id ~ '_label') %}
+    {% set _chevron_id = chevron_id or (id ~ '_chevron') %}
+    {% set _menu_id = menu_id or (id ~ '_menu') %}
+    {% set ns = namespace(active_value='', active_label=placeholder, found=False) %}
+    {% for opt in options %}
+        {% set opt_val = opt['value'] if opt is mapping else opt[0] %}
+        {% set opt_label = opt['label'] if opt is mapping else opt[1] %}
+        {% if loop.first and not ns.found %}
+            {% set ns.active_value = opt_val|string %}
+            {% if not ns.active_label %}
+                {% set ns.active_label = opt_label %}
+            {% endif %}
+        {% endif %}
+        {% if selected|string != "" and opt_val|string == selected|string %}
+            {% set ns.active_value = opt_val|string %}
+            {% set ns.active_label = opt_label %}
+            {% set ns.found = True %}
+        {% endif %}
+    {% endfor %}
+    <div id="{{ id }}" data-m3-dropdown="1" {% if auto_init %}data-m3-dropdown-auto="1"{% endif %} data-m3-option-attr="{{ option_attr }}" {% if data_attrs %}{% for k, v in data_attrs.items() %}data-{{ k }}="{{ v }}"{% endfor %}{% endif %} class="relative {{ 'w-full' if full_width else 'shrink-0' }}{% if wrapper_cls %} {{ wrapper_cls }}{% endif %}">
+        {% if name %}
+            <input type="hidden"
+                   name="{{ name }}"
+                   value="{{ ns.active_value }}"
+                   data-m3-dropdown-input />
+        {% endif %}
+        <button type="button"
+                id="{{ _btn_id }}"
+                data-m3-dropdown-trigger
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                aria-controls="{{ _menu_id }}"
+                {% if aria_labelledby %}aria-labelledby="{{ aria_labelledby }}"{% elif aria_label %}aria-label="{{ aria_label }}"{% endif %}
+                {% if aria_describedby %}aria-describedby="{{ aria_describedby }}"{% endif %}
+                class="inline-flex items-center justify-between gap-2.5 {{ 'w-full' if full_width else 'min-w-44 max-w-56' }} rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer{% if btn_cls %} {{ btn_cls }}{% endif %}">
+            <span id="{{ _label_id }}" data-m3-dropdown-label class="truncate">{{ ns.active_label }}</span>
+            <i id="{{ _chevron_id }}"
+               data-m3-dropdown-chevron
+               aria-hidden="true"
+               class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"></i>
+        </button>
+        <div id="{{ _menu_id }}"
+             data-m3-dropdown-menu
+             role="listbox"
+             tabindex="-1"
+             {% if aria_labelledby %}aria-labelledby="{{ aria_labelledby }}"{% elif aria_label %}aria-label="{{ aria_label }}"{% endif %}
+             class="hidden absolute {{ 'left-0 right-0 min-w-full' if full_width else (('left-0' if align == 'left' else 'right-0') ~ ' min-w-56') }} top-full mt-2 z-30 max-w-[calc(100vw-2rem)]{{ ' max-h-64 overflow-y-auto custom-scrollbar' if scrollable else '' }} rounded-2xl bg-surface-container-high p-1.5 shadow-xl border border-outline-variant/20 space-y-0.5{% if menu_cls %} {{ menu_cls }}{% endif %}">
+            {% for opt in options %}
+                {% set opt_val = opt['value'] if opt is mapping else opt[0] %}
+                {% set opt_label = opt['label'] if opt is mapping else opt[1] %}
+                {% set is_active = opt_val|string == ns.active_value %}
+                <button type="button"
+                        id="{{ _menu_id }}-opt-{{ loop.index0 }}"
+                        role="option"
+                        tabindex="-1"
+                        aria-selected="{{ 'true' if is_active else 'false' }}"
+                        {{ option_attr }}="{{ opt_val }}"
+                        data-m3-option-value="{{ opt_val }}"
+                        class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary {{ 'bg-primary/15 text-primary' if is_active else 'text-on-surface hover:bg-surface-container-highest' }}">
+                    <span data-m3-option-label class="truncate">{{ opt_label }}</span>
+                    <i aria-hidden="true"
+                       class="icon ion-md-checkmark text-primary shrink-0{{ '' if is_active else ' hidden' }}"></i>
+                </button>
+            {% endfor %}
+        </div>
+    </div>
+{% endmacro %}

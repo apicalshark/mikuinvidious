@@ -263,12 +263,16 @@
 
     function createDropdownField(id, iconClass, labelText) {
       var wrap = document.createElement("div");
-      wrap.className = "space-y-1.5";
+      wrap.className = "relative space-y-1.5";
+      wrap.dataset.dlDropdown = "1";
+
+      var labelId = id + "-label";
+      var menuId = id + "-menu";
 
       var head = document.createElement("div");
       head.className = "flex items-center justify-between gap-2 px-1";
-      var label = document.createElement("label");
-      label.setAttribute("for", id);
+      var label = document.createElement("div");
+      label.id = labelId;
       label.className = "flex items-center gap-1.5 text-xs font-semibold text-on-surface";
       var headIcon = document.createElement("i");
       headIcon.className = "icon " + iconClass + " text-primary";
@@ -281,33 +285,51 @@
       countBadge.className = "text-[11px] text-on-surface-variant tabular-nums";
       head.append(label, countBadge);
 
-      var selectWrap = document.createElement("div");
-      selectWrap.className = "relative";
+      var trigger = document.createElement("button");
+      trigger.type = "button";
+      trigger.id = id;
+      trigger.setAttribute("aria-haspopup", "listbox");
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.setAttribute("aria-controls", menuId);
+      trigger.setAttribute("aria-labelledby", labelId);
+      trigger.className =
+        "w-full flex items-center justify-between gap-3 rounded-2xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer";
 
-      var select = document.createElement("select");
-      select.id = id;
-      select.className =
-        "w-full appearance-none rounded-2xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface pl-4 pr-10 py-3 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer truncate";
+      var textCol = document.createElement("div");
+      textCol.className = "min-w-0 flex-1";
+      var primaryText = document.createElement("div");
+      primaryText.className = "text-sm font-semibold truncate";
+      var subText = document.createElement("div");
+      subText.className = "text-xs text-on-surface-variant truncate hidden";
+      textCol.append(primaryText, subText);
 
       var chevron = document.createElement("i");
       chevron.setAttribute("aria-hidden", "true");
       chevron.className =
-        "icon ion-ios-arrow-down pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant";
+        "icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0";
+      trigger.append(textCol, chevron);
 
-      selectWrap.append(select, chevron);
-      wrap.append(head, selectWrap);
+      var menu = document.createElement("div");
+      menu.id = menuId;
+      menu.setAttribute("role", "listbox");
+      menu.setAttribute("tabindex", "-1");
+      menu.setAttribute("aria-labelledby", labelId);
+      menu.className =
+        "hidden absolute left-0 right-0 top-full mt-2 z-30 max-w-[calc(100vw-2rem)] rounded-2xl bg-surface-container-high p-1.5 shadow-xl border border-outline-variant/20 max-h-60 overflow-y-auto custom-scrollbar space-y-0.5";
 
-      var field = {
+      wrap.append(head, trigger, menu);
+      return {
+        id: id,
         wrap: wrap,
         headLabel: headLabel,
         count: countBadge,
-        select: select,
-        onSelect: null,
+        trigger: trigger,
+        primaryText: primaryText,
+        subText: subText,
+        chevron: chevron,
+        menu: menu,
+        activeIndex: 0,
       };
-      select.addEventListener("change", function () {
-        if (field.onSelect) field.onSelect(select.value);
-      });
-      return field;
     }
 
     var videoField = createDropdownField(
@@ -486,14 +508,87 @@
     startBtn.addEventListener("click", function () {
       startSelectedDownload();
     });
+    function bindDropdownEvents(field) {
+      field.trigger.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        toggleDropdownField(field);
+      });
+      field.trigger.addEventListener("keydown", function (ev) {
+        var options = getDropdownOptions(field);
+        if (!options.length) return;
+        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+          ev.preventDefault();
+          openDropdownField(field, getSelectedDropdownIndex(options));
+        } else if (ev.key === "Home") {
+          ev.preventDefault();
+          openDropdownField(field, 0);
+        } else if (ev.key === "End") {
+          ev.preventDefault();
+          openDropdownField(field, options.length - 1);
+        } else if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          if (field.menu.classList.contains("hidden")) {
+            openDropdownField(field, getSelectedDropdownIndex(options));
+          } else {
+            setDropdownOpen(field, false, true);
+          }
+        } else if (ev.key === "Escape" && !field.menu.classList.contains("hidden")) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          setDropdownOpen(field, false, true);
+        }
+      });
+      field.menu.addEventListener("keydown", function (ev) {
+        var options = getDropdownOptions(field);
+        if (!options.length) return;
+        var focusedIdx = options.indexOf(document.activeElement);
+        if (focusedIdx < 0) focusedIdx = field.activeIndex || 0;
+        if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          focusDropdownOption(field, Math.min(focusedIdx + 1, options.length - 1));
+        } else if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          focusDropdownOption(field, Math.max(focusedIdx - 1, 0));
+        } else if (ev.key === "Home") {
+          ev.preventDefault();
+          focusDropdownOption(field, 0);
+        } else if (ev.key === "End") {
+          ev.preventDefault();
+          focusDropdownOption(field, options.length - 1);
+        } else if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          if (options[focusedIdx]) options[focusedIdx].click();
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          setDropdownOpen(field, false, true);
+        } else if (ev.key === "Tab") {
+          setDropdownOpen(field, false, false);
+        }
+      });
+    }
+    bindDropdownEvents(videoField);
+    bindDropdownEvents(audioField);
+    dialog.addEventListener("click", function (ev) {
+      if (!ev.target.closest("[data-dl-dropdown]")) {
+        closeAllDropdowns();
+      }
+    });
     backdrop.addEventListener("click", function (ev) {
       if (ev.target === backdrop) {
+        closeAllDropdowns();
         onCloseButton();
       }
     });
     refs.keydownHandler = function (event) {
       if (refs.backdrop.classList.contains("hidden")) return;
       if (event.key === "Escape") {
+        var openField = getOpenDropdownField();
+        if (openField) {
+          event.preventDefault();
+          setDropdownOpen(openField, false, true);
+          return;
+        }
         event.preventDefault();
         onCloseButton();
         return;
@@ -506,7 +601,11 @@
             'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         ),
         function (control) {
-          return !control.closest(".hidden") && control.offsetParent !== null;
+          return (
+            !control.closest(".hidden") &&
+            control.getAttribute("role") !== "option" &&
+            control.offsetParent !== null
+          );
         }
       );
       if (!controls.length) {
@@ -534,6 +633,91 @@
   function ensureSheet() {
     if (!sheet) sheet = buildSheet();
     return sheet;
+  }
+
+  function getDropdownOptions(field) {
+    return Array.from(field.menu.querySelectorAll('[role="option"]'));
+  }
+
+  function getSelectedDropdownIndex(options) {
+    for (var i = 0; i < options.length; i++) {
+      if (options[i].getAttribute("aria-selected") === "true") return i;
+    }
+    return 0;
+  }
+
+  function focusDropdownOption(field, idx) {
+    var options = getDropdownOptions(field);
+    if (!options.length) return;
+    field.activeIndex = Math.max(0, Math.min(idx, options.length - 1));
+    var target = options[field.activeIndex];
+    if (target && target.id) {
+      field.menu.setAttribute("aria-activedescendant", target.id);
+    }
+    if (target && typeof target.focus === "function") {
+      try {
+        target.focus({ preventScroll: true });
+      } catch {
+        target.focus();
+      }
+    }
+    if (target && typeof target.scrollIntoView === "function") {
+      try {
+        target.scrollIntoView({ block: "nearest" });
+      } catch {}
+    }
+  }
+
+  function setDropdownOpen(field, open, returnFocus) {
+    field.menu.classList.toggle("hidden", !open);
+    field.trigger.setAttribute("aria-expanded", open ? "true" : "false");
+    field.chevron.classList.toggle("rotate-180", open);
+    if (open) {
+      if (window.helpers && typeof window.helpers.positionM3DropdownMenu === "function") {
+        window.helpers.positionM3DropdownMenu(field.trigger, field.menu);
+      }
+    } else {
+      field.menu.removeAttribute("aria-activedescendant");
+      if (window.helpers && typeof window.helpers.resetM3DropdownMenuPosition === "function") {
+        window.helpers.resetM3DropdownMenuPosition(field.menu);
+      }
+      if (returnFocus && typeof field.trigger.focus === "function") {
+        field.trigger.focus();
+      }
+    }
+  }
+
+  function closeAllDropdowns(exceptField) {
+    if (!sheet) return;
+    [sheet.videoField, sheet.audioField].forEach(function (field) {
+      if (field && field !== exceptField) {
+        setDropdownOpen(field, false, false);
+      }
+    });
+  }
+
+  function getOpenDropdownField() {
+    if (!sheet) return null;
+    if (!sheet.videoField.menu.classList.contains("hidden")) return sheet.videoField;
+    if (!sheet.audioField.menu.classList.contains("hidden")) return sheet.audioField;
+    return null;
+  }
+
+  function openDropdownField(field, focusIdx) {
+    closeAllDropdowns(field);
+    setDropdownOpen(field, true, false);
+    var options = getDropdownOptions(field);
+    var idx = typeof focusIdx === "number" ? focusIdx : getSelectedDropdownIndex(options);
+    focusDropdownOption(field, idx);
+  }
+
+  function toggleDropdownField(field) {
+    var opening = field.menu.classList.contains("hidden");
+    if (opening) {
+      openDropdownField(field);
+    } else {
+      setDropdownOpen(field, false, false);
+    }
   }
 
   function updateSummary() {
@@ -612,39 +796,80 @@
     }
   }
 
-  function formatOptionText(item) {
-    var parts = [item.label];
-    if (item.subtext) parts.push(item.subtext);
-    var text = parts.join(" · ");
-    if (item.recommended) text += " (" + I18n.t("Recommended") + ")";
-    return text;
-  }
-
   function renderDropdownOptions(field, items, selectedValue, onSelect) {
     var selectedItem =
       items.find(function (item) {
         return item.value === selectedValue;
       }) || items[0];
 
-    field.onSelect = onSelect;
-    var select = field.select;
-
-    items.forEach(function (item, idx) {
-      var text = formatOptionText(item);
-      var opt = select.options[idx];
-      if (!opt) {
-        opt = document.createElement("option");
-        select.appendChild(opt);
+    if (selectedItem) {
+      field.primaryText.textContent = selectedItem.label;
+      if (selectedItem.subtext) {
+        field.subText.textContent = selectedItem.subtext;
+        field.subText.classList.remove("hidden");
+      } else {
+        field.subText.textContent = "";
+        field.subText.classList.add("hidden");
       }
-      if (opt.value !== item.value) opt.value = item.value;
-      if (opt.textContent !== text) opt.textContent = text;
+    }
+
+    field.menu.innerHTML = "";
+    items.forEach(function (item, idx) {
+      var activeItem = Boolean(selectedItem && item.value === selectedItem.value);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = field.id + "-opt-" + idx;
+      btn.setAttribute("role", "option");
+      btn.setAttribute("tabindex", "-1");
+      btn.setAttribute("aria-selected", activeItem ? "true" : "false");
+      btn.className =
+        "w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary " +
+        (activeItem
+          ? "bg-primary/15 text-primary"
+          : "text-on-surface hover:bg-surface-container-highest");
+
+      var left = document.createElement("div");
+      left.className = "min-w-0 flex-1";
+      var top = document.createElement("div");
+      top.className = "flex items-center gap-2";
+      var labelSpan = document.createElement("span");
+      labelSpan.className = "text-xs font-semibold truncate";
+      labelSpan.textContent = item.label;
+      top.appendChild(labelSpan);
+
+      if (item.recommended) {
+        var badge = document.createElement("span");
+        badge.className =
+          "rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary shrink-0";
+        badge.textContent = I18n.t("Recommended");
+        top.appendChild(badge);
+      }
+      left.appendChild(top);
+
+      if (item.subtext) {
+        var sub = document.createElement("div");
+        sub.className =
+          "mt-0.5 text-[11px] truncate " +
+          (activeItem ? "text-primary/80" : "text-on-surface-variant");
+        sub.textContent = item.subtext;
+        left.appendChild(sub);
+      }
+
+      btn.appendChild(left);
+      if (activeItem) {
+        var check = document.createElement("i");
+        check.setAttribute("aria-hidden", "true");
+        check.className = "icon ion-md-checkmark text-primary shrink-0";
+        btn.appendChild(check);
+      }
+
+      btn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        setDropdownOpen(field, false, true);
+        onSelect(item.value);
+      });
+      field.menu.appendChild(btn);
     });
-    while (select.options.length > items.length) {
-      select.remove(select.options.length - 1);
-    }
-    if (selectedItem && select.value !== selectedItem.value) {
-      select.value = selectedItem.value;
-    }
   }
 
   function renderPicker() {
@@ -801,6 +1026,7 @@
 
   function showProgressPane(mode, selectedLabel) {
     var d = ensureSheet();
+    closeAllDropdowns();
     d.lastAnnouncedState = null;
     d.lastAnnouncedLabel = "";
     d.lastAnnouncedBucket = 0;
@@ -861,6 +1087,7 @@
 
   function hideDialog() {
     if (!sheet) return;
+    closeAllDropdowns();
     var previousFocus = sheet.previousFocus;
     sheet.previousFocus = null;
     document.removeEventListener("keydown", sheet.keydownHandler);

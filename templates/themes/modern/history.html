@@ -1,5 +1,5 @@
 {% extends "themes/modern/base.html" %}
-{% from 'macros.html' import m3_spinner with context %}
+{% from 'macros.html' import m3_spinner, m3_dropdown with context %}
 {% set initial_tab = active_tab|default('history') %}
 {% block head %}
     <title>{{ _("Subscriptions") if initial_tab == 'subscriptions' else _("Watch History") }} - MikuInvidious</title>
@@ -116,19 +116,22 @@
                            class="w-full bg-surface-container-low text-on-surface placeholder-on-surface-variant/75 text-sm rounded-full pl-10 pr-4 py-2.5 border-0 focus:bg-surface-container-high focus:ring-1 focus:ring-primary/50 transition-all duration-200" />
                 </div>
                 <div class="flex items-center gap-2.5 flex-wrap">
-                    <div class="relative shrink-0">
-                        <label for="history-sort-select" class="sr-only">{{ _("Sort by") }}</label>
-                        <select id="history-sort-select"
-                                aria-label="{{ _('Sort by') }}"
-                                class="appearance-none rounded-full bg-surface-container-low hover:bg-surface-container-high text-on-surface pl-4 pr-10 py-2 text-sm font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer">
-                            <option value="recent">{{ _("Recently watched") }}</option>
-                            <option value="oldest">{{ _("Oldest first") }}</option>
-                            <option value="title">{{ _("Title (A–Z)") }}</option>
-                            <option value="progress">{{ _("Progress") }}</option>
-                        </select>
-                        <i aria-hidden="true"
-                           class="icon ion-ios-arrow-down pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant"></i>
-                    </div>
+                    {{ m3_dropdown(id="history-sort-dropdown",
+                        btn_id="history-sort-select",
+                        label_id="history-sort-select-label",
+                        chevron_id="history-sort-select-chevron",
+                        menu_id="history-sort-select-menu",
+                        option_attr="data-sort-value",
+                        aria_label=_("Sort by"),
+                        selected="recent",
+                        align="left",
+                        btn_cls="min-w-40! bg-surface-container-low! hover:bg-surface-container-high!",
+                        options=[
+                            ("recent", _("Recently watched")),
+                            ("oldest", _("Oldest first")),
+                            ("title", _("Title (A–Z)")),
+                            ("progress", _("Progress"))
+                        ]) }}
                     <button id="history-unfinished-toggle"
                             type="button"
                             aria-pressed="false"

@@ -1,4 +1,5 @@
 {% extends "themes/modern/base.html" %}
+{% from 'macros.html' import m3_dropdown with context %}
 {% from 'themes/modern/components/m3_components.html' import m3_pagination with context %}
 {% block head %}
     <title>{{ _("Bangumi index") }} - MikuInvidious</title>
@@ -23,49 +24,63 @@
               class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 p-4 bg-surface-container rounded-3xl">
             <input type="hidden" name="type" value="{{ current_type }}" />
             {% for f in filter_meta %}
+                {% set f_ns = namespace(options=[]) %}
+                {% for opt in f['list'] %}
+                    {% set _ = f_ns.options.append((opt['value']|string, opt['name'])) %}
+                {% endfor %}
                 <div class="flex flex-col gap-1.5 relative">
-                    <label for="bangumi-filter-{{ f['key'] }}"
-                           class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant">{{ f['title'] }}</label>
-                    <select id="bangumi-filter-{{ f['key'] }}"
-                            name="{{ f['key'] }}"
-                            class="w-full bg-surface-variant/30 dark:bg-black/40 hover:bg-surface-variant/50 rounded-xl text-xs font-bold text-on-surface dark:text-white py-2.5 px-3 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary appearance-none">
-                        {% for opt in f['list'] %}
-                            <option value="{{ opt['value'] }}"
-                                    {{ 'selected' if current_filters[f['key']]|string == opt['value']|string }}
-                                    class="bg-surface dark:bg-[#1d1d1d] text-on-surface dark:text-white">
-                                {{ opt['name'] }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                    <div class="absolute bottom-3 right-3 pointer-events-none text-on-surface-variant">
-                        <i class="icon ion-ios-arrow-down text-sm" aria-hidden="true"></i>
+                    <div id="bangumi-filter-{{ f['key'] }}-label"
+                         class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant">
+                        {{ f['title'] }}
                     </div>
+                    {{ m3_dropdown(id="bangumi-filter-" ~ f['key'] ~ "-dropdown",
+                        btn_id="bangumi-filter-" ~ f['key'],
+                        label_id="bangumi-filter-" ~ f['key'] ~ "-value-label",
+                        chevron_id="bangumi-filter-" ~ f['key'] ~ "-chevron",
+                        menu_id="bangumi-filter-" ~ f['key'] ~ "-menu",
+                        option_attr="data-filter-value",
+                        name=f['key'],
+                        aria_labelledby="bangumi-filter-" ~ f['key'] ~ "-label",
+                        selected=current_filters[f['key']]|string,
+                        scrollable=True,
+                        full_width=True,
+                        align="left",
+                        auto_init=True,
+                        btn_cls="text-xs! font-bold! py-2.5! px-3.5!",
+                        options=f_ns.options) }}
                 </div>
             {% endfor %}
 
             <!-- Sort Filter -->
+            {% set order_ns = namespace(options=[]) %}
+            {% for o in order_meta %}
+                {% set _ = order_ns.options.append((o['key']|string, o['title'])) %}
+            {% endfor %}
             <div class="flex flex-col gap-1.5 relative">
-                <label for="bangumi-filter-order"
-                       class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant">{{ _("Sort") }}</label>
-                <select id="bangumi-filter-order"
-                        name="order"
-                        class="w-full bg-surface-variant/30 dark:bg-black/40 hover:bg-surface-variant/50 rounded-xl text-xs font-bold text-on-surface dark:text-white py-2.5 px-3 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary appearance-none">
-                    {% for o in order_meta %}
-                        <option value="{{ o['key'] }}"
-                                {{ 'selected' if current_order == o['key'] }}
-                                class="bg-surface dark:bg-[#1d1d1d] text-on-surface dark:text-white">
-                            {{ o['title'] }}
-                        </option>
-                    {% endfor %}
-                </select>
-                <div class="absolute bottom-3 right-3 pointer-events-none text-on-surface-variant">
-                    <i class="icon ion-ios-arrow-down text-sm" aria-hidden="true"></i>
+                <div id="bangumi-filter-order-label"
+                     class="px-2 text-[11px] font-black uppercase tracking-widest text-on-surface-variant">
+                    {{ _("Sort") }}
                 </div>
+                {{ m3_dropdown(id="bangumi-filter-order-dropdown",
+                    btn_id="bangumi-filter-order",
+                    label_id="bangumi-filter-order-value-label",
+                    chevron_id="bangumi-filter-order-chevron",
+                    menu_id="bangumi-filter-order-menu",
+                    option_attr="data-order-value",
+                    name="order",
+                    aria_labelledby="bangumi-filter-order-label",
+                    selected=current_order|string,
+                    scrollable=True,
+                    full_width=True,
+                    align="left",
+                    auto_init=True,
+                    btn_cls="text-xs! font-bold! py-2.5! px-3.5!",
+                    options=order_ns.options) }}
             </div>
 
             <div class="flex flex-col justify-end">
                 <button type="submit"
-                        class="md3-button md3-button-filled rounded-xl! w-full h-[38px]! text-xs! px-4!">
+                        class="md3-button md3-button-filled rounded-full! w-full h-[38px]! text-xs! px-4!">
                     {{ _("Apply") }}
                 </button>
             </div>
