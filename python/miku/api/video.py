@@ -177,7 +177,7 @@ class Video:
             else:
                 self._info_waiters[task] = remaining
 
-    async def _get_info_cached(self) -> dict:
+    async def get_info_cached(self) -> dict:
         if self._info is not None:
             return self._info
         return await self.get_info()
@@ -219,7 +219,7 @@ class Video:
     async def _get_cid_by_index(self, page_index: int) -> int:
         if isinstance(page_index, bool) or not isinstance(page_index, int) or page_index < 0:
             raise ArgsException("Page index must be a non-negative integer.")
-        info = await self._get_info_cached()
+        info = await self.get_info_cached()
         pages = info.get("pages") or []
         if not pages:
             raise ArgsException("No part data in video info.")
