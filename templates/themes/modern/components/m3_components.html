@@ -107,7 +107,7 @@
             </div>
             {% if is_live %}
                 <span class="absolute bottom-2 right-2 bg-red-600/90 backdrop-blur-md text-white text-xs px-2.5 py-0.5 rounded-lg font-bold shadow-xs uppercase tracking-wider animate-pulse motion-reduce:animate-none">
-                    LIVE
+                    {{ _("LIVE") }}
                 </span>
             {% elif duration %}
                 <span class="absolute bottom-2 right-2 bg-black/75 backdrop-blur-md text-white text-xs px-2 py-0.5 rounded-lg font-medium shadow-xs">
@@ -145,7 +145,7 @@
                                    target="_blank"
                                    rel="noopener noreferrer"
                                    class="md3-icon-button-small w-7 h-7 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors">
-                                    <i class="icon ion-logo-youtube text-sm" aria-hidden="true"></i>
+                                    <i class="icon ion-md-open text-sm" aria-hidden="true"></i>
                                 </a>
                                 {% if not is_live %}
                                     <button type="button"
@@ -228,4 +228,84 @@
             {% endif %}
         </nav>
     {% endif %}
+{% endmacro %}
+
+{# --- M3 Count Badge Macro --- #}
+{% macro m3_count_badge(count, cls='') %}
+    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs bg-primary/10 text-primary font-bold tabular-nums {{ cls }}">{{ count }}</span>
+{% endmacro %}
+
+{# --- M3 Empty State Macro --- #}
+{% macro m3_empty_state(title, description='', icon='ion-ios-search', cls='') %}
+    <div class="flex flex-col items-center justify-center py-20 bg-surface-container-low rounded-3xl border border-outline-variant/30 text-center px-4 {{ cls }}">
+        {% if icon %}
+            <i class="icon {{ icon }} text-6xl text-on-surface-variant/40 mb-3"
+               aria-hidden="true"></i>
+        {% endif %}
+        <h2 class="text-xl font-bold text-on-surface">{{ title }}</h2>
+        {% if description %}<p class="text-sm text-on-surface-variant/80 mt-1">{{ description }}</p>{% endif %}
+    </div>
+{% endmacro %}
+
+{# --- M3 Elevated Article Card Macro --- #}
+{% macro m3_article_card(title, url, pic, author='', author_id='', published='', views='', external_url='', cls='', loading='lazy', fetchpriority='') %}
+    <div class="group bg-surface-container-low dark:bg-surface-container-low rounded-2xl overflow-hidden hover:bg-surface-container hover:shadow-lg dark:hover:shadow-[0_4px_20px_rgba(0,0,0,0.4)] hover:-translate-y-1 flex flex-col transition-all duration-300 {{ cls }}">
+        <!-- Thumbnail -->
+        <a href="{{ url }}"
+           aria-label="{{ title }}"
+           class="relative block aspect-video overflow-hidden bg-black/10">
+            <img {% if loading %}loading="{{ loading }}"{% endif %}
+                 {% if fetchpriority %}fetchpriority="{{ fetchpriority }}"{% endif %}
+                 decoding="async"
+                 class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                 src="{{ (pic ~ '@320w')|pic }}"
+                 alt="" />
+            <div class="absolute inset-0 bg-linear-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+            </div>
+        </a>
+        <!-- Content -->
+        <div class="p-4 flex flex-col grow">
+            <a href="{{ url }}" class="block mb-2.5">
+                <p dir="auto"
+                   class="font-bold text-sm md:text-base text-on-surface line-clamp-2 leading-snug group-hover:text-primary transition-colors">
+                    {{ title }}
+                </p>
+            </a>
+            <div class="mt-auto space-y-2.5 pt-1">
+                {% if author or external_url %}
+                    <div class="flex justify-between items-center text-xs text-on-surface-variant">
+                        {% if author %}
+                            {% if author_id %}
+                                <a href="/space/{{ author_id }}"
+                                   class="hover:text-primary truncate max-w-[70%] inline-flex items-center min-h-6 gap-1.5 transition-colors">
+                                    <div class="w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center shrink-0">
+                                        <i class="icon ion-ios-person text-xs" aria-hidden="true"></i>
+                                    </div>
+                                    <span dir="auto" class="font-medium truncate">{{ author }}</span>
+                                </a>
+                            {% else %}
+                                <span class="font-medium truncate">{{ author }}</span>
+                            {% endif %}
+                        {% endif %}
+                        {% if external_url %}
+                            <div class="flex gap-1 shrink-0">
+                                <a title="{{ _('Read on Bilibili') }}"
+                                   aria-label="{{ _('Read on Bilibili') }}"
+                                   href="{{ external_url }}"
+                                   target="_blank"
+                                   rel="noopener noreferrer"
+                                   class="md3-icon-button-small w-7 h-7 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors">
+                                    <i class="icon ion-md-open text-sm" aria-hidden="true"></i>
+                                </a>
+                            </div>
+                        {% endif %}
+                    </div>
+                {% endif %}
+                <div class="flex justify-between items-center text-xs text-on-surface-variant/75 pt-2.5 border-t border-outline-variant/20">
+                    <p dir="auto">{% if published %}{{ published|date }}{% endif %}</p>
+                    <p dir="auto">{% if views is not none and views != "" %}{{ views|intsep }} {{ _("reads") }}{% endif %}</p>
+                </div>
+            </div>
+        </div>
+    </div>
 {% endmacro %}

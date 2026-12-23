@@ -159,7 +159,7 @@
                                        aria-hidden="true"></i>
                                 </a>
                             {% elif is_live %}
-                                <span class="inline-block px-3 py-1 rounded-full bg-red-600 text-white text-sm font-bold animate-pulse motion-reduce:animate-none uppercase tracking-wider">LIVE</span>
+                                <span class="inline-block px-3 py-1 rounded-full bg-red-600 text-white text-sm font-bold animate-pulse motion-reduce:animate-none uppercase tracking-wider">{{ _("LIVE") }}</span>
                             {% endif %}
                         </div>
 
@@ -237,7 +237,7 @@
                                target="_blank"
                                aria-label="{{ _('Watch on Bilibili') }}"
                                class="md3-button md3-button-tonal">
-                                <i class="icon ion-logo-youtube" aria-hidden="true"></i>
+                                <i class="icon ion-md-open" aria-hidden="true"></i>
                                 <span class="hidden sm:inline">{{ _("Watch on Bilibili") }}</span>
                             </a>
 

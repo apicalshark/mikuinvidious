@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 14:12+0000\n"
+"POT-Creation-Date: 2026-12-23 14:33+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_TW\n"
@@ -41,131 +41,131 @@ msgstr "番劇載入失敗"
 msgid "Bilibili returned empty result (-404)"
 msgstr "嗶哩嗶哩回傳空結果 (-404)"
 
-#: python/miku/ui/i18n_strings.py:25
+#: python/miku/ui/i18n_strings.py:26
 msgid "Failed to fetch the live list. Please try again later."
 msgstr "無法取得直播列表，請稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:26
+#: python/miku/ui/i18n_strings.py:27
 msgid "Failed to fetch this user's profile. Please try again later."
 msgstr "無法取得這位使用者的資料，請稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:27
+#: python/miku/ui/i18n_strings.py:28
 msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr "無法載入番劇資訊，請檢查網路或稍後重試。"
 
-#: python/miku/ui/i18n_strings.py:28
+#: python/miku/ui/i18n_strings.py:29
 msgid "Failed to load the live room. Please check your network or try again later."
 msgstr "無法載入直播間，請檢查網路或稍後重試。"
 
-#: python/miku/ui/i18n_strings.py:29
+#: python/miku/ui/i18n_strings.py:31
 msgid "Failed to resolve the redirect target."
 msgstr "無法取得重新導向網址。"
 
-#: python/miku/ui/i18n_strings.py:30
+#: python/miku/ui/i18n_strings.py:33
 msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
 msgstr "無法解析短網址，請檢查網路連線或代理設定。"
 
-#: python/miku/ui/i18n_strings.py:31
+#: python/miku/ui/i18n_strings.py:35
 msgid "Internal server error. Please try again later or contact the administrator."
 msgstr "伺服器內部錯誤，請稍後重試或聯繫管理員。"
 
-#: python/miku/ui/i18n_strings.py:32
+#: python/miku/ui/i18n_strings.py:39
 msgid "Invalid request parameters. Please check and try again."
 msgstr "請求參數無效，請檢查後重試。"
 
-#: python/miku/ui/i18n_strings.py:33
+#: python/miku/ui/i18n_strings.py:41
 msgid "Live list load failed"
 msgstr "直播列表載入失敗"
 
-#: python/miku/ui/i18n_strings.py:34
+#: python/miku/ui/i18n_strings.py:42
 msgid "Live load failed"
 msgstr "直播載入失敗"
 
-#: python/miku/ui/i18n_strings.py:35
+#: python/miku/ui/i18n_strings.py:44
 msgid "Network error"
 msgstr "網路錯誤"
 
-#: python/miku/ui/i18n_strings.py:36
+#: python/miku/ui/i18n_strings.py:45
 msgid "No search keyword provided."
 msgstr "尚未輸入搜尋關鍵字。"
 
-#: python/miku/ui/i18n_strings.py:37
+#: python/miku/ui/i18n_strings.py:46
 msgid "No songs found"
 msgstr "找不到歌曲"
 
-#: python/miku/ui/i18n_strings.py:38
+#: python/miku/ui/i18n_strings.py:49
 msgid "Page not found (404)"
 msgstr "找不到頁面 (404)"
 
-#: python/miku/ui/i18n_strings.py:39
+#: python/miku/ui/i18n_strings.py:50
 msgid "Parse error"
 msgstr "解析錯誤"
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:51
 msgid "Playlist empty"
 msgstr "歌單為空"
 
-#: python/miku/ui/i18n_strings.py:41
+#: python/miku/ui/i18n_strings.py:52
 msgid "Please check the URL."
 msgstr "請檢查 URL 是否正確。"
 
-#: python/miku/ui/i18n_strings.py:42
+#: python/miku/ui/i18n_strings.py:57
 msgid "Please check your network connection or proxy settings."
 msgstr "請檢查網路連線或代理設定。"
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:58
 msgid "Please check your network or try again later."
 msgstr "請檢查網路或稍後重試。"
 
-#: python/miku/ui/i18n_strings.py:44
+#: python/miku/ui/i18n_strings.py:59
 msgid "Please check your request and try again."
 msgstr "請檢查您的請求並重試。"
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:60
 msgid "Please enter a search keyword and try again."
 msgstr "請輸入搜尋關鍵字後重試。"
 
-#: python/miku/ui/i18n_strings.py:46
+#: python/miku/ui/i18n_strings.py:62
 msgid "Please try refreshing the page, or check the server network connection."
 msgstr "請重新整理頁面，或檢查伺服器網路連線。"
 
-#: python/miku/ui/i18n_strings.py:47
+#: python/miku/ui/i18n_strings.py:65
 msgid "Search failed"
 msgstr "搜尋失敗"
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:66
 msgid "Server error"
 msgstr "伺服器錯誤"
 
-#: python/miku/ui/i18n_strings.py:49
+#: python/miku/ui/i18n_strings.py:67
 msgid "Space load failed"
 msgstr "空間載入失敗"
 
-#: python/miku/ui/i18n_strings.py:50
+#: python/miku/ui/i18n_strings.py:68
 msgid "The article you requested most likely does not exist. Please check your request."
 msgstr "您要查看的文章很可能不存在，請檢查您的請求。"
 
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:70
 msgid "The requested page does not exist."
 msgstr "您請求的頁面不存在。"
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:71
 msgid "The requested resource does not exist."
 msgstr "您請求的資源不存在。"
 
-#: python/miku/ui/i18n_strings.py:54
+#: python/miku/ui/i18n_strings.py:78
 msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
 msgstr "這通常表示該內容在您所在的地區無法觀看，或已從嗶哩嗶哩下架，請稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:57
+#: python/miku/ui/i18n_strings.py:81
 msgid "This content may be region-restricted or removed."
 msgstr "該內容可能受到地區限制或已被下架。"
 
-#: python/miku/ui/i18n_strings.py:58
+#: python/miku/ui/i18n_strings.py:82
 msgid "This video may have been deleted, is under review, or is region-restricted."
 msgstr "該影片可能已被刪除、審核中，或是受到地區限制。"
 
-#: python/miku/ui/i18n_strings.py:59
+#: python/miku/ui/i18n_strings.py:89
 msgid "Video load failed"
 msgstr "影片載入失敗"
 
@@ -195,6 +195,8 @@ msgid "Volume"
 msgstr "音量"
 
 #: templates/macros.html:452 templates/macros.html:456
+#: templates/themes/modern/components/m3_components.html:110
+#: templates/themes/modern/video.html:162
 msgid "LIVE"
 msgstr "直播"
 
@@ -211,7 +213,7 @@ msgstr "這個人很懶，什麼都沒有寫。"
 msgid "Bilibili Space"
 msgstr "嗶哩嗶哩空間"
 
-#: templates/themes/modern/components/creator_profile.html:93
+#: templates/themes/modern/components/creator_profile.html:91
 #: templates/themes/modern/search.html:19
 #: templates/themes/modern/search_article.html:17
 #: templates/themes/modern/search_user.html:17
@@ -220,20 +222,20 @@ msgid "Videos"
 msgstr "影片"
 
 #: templates/themes/modern/author.html:10
-#: templates/themes/modern/components/creator_profile.html:82
+#: templates/themes/modern/components/creator_profile.html:81
 #: templates/themes/modern/read.html:14 templates/themes/modern/search.html:25
 #: templates/themes/modern/search_article.html:23
 #: templates/themes/modern/search_user.html:23
 msgid "Articles"
 msgstr "專欄"
 
-#: templates/themes/modern/author.html:49
-#: templates/themes/modern/author.html:50 templates/themes/modern/read.html:75
+#: templates/themes/modern/components/m3_components.html:292
+#: templates/themes/modern/components/m3_components.html:293
+#: templates/themes/modern/read.html:75
 msgid "Read on Bilibili"
 msgstr "在嗶哩嗶哩上閱讀"
 
-#: templates/themes/modern/author.html:59
-#: templates/themes/modern/search_article.html:85
+#: templates/themes/modern/components/m3_components.html:306
 msgid "reads"
 msgstr "次閱讀"
 
@@ -247,7 +249,7 @@ msgstr "上一頁"
 msgid "Next page"
 msgstr "下一頁"
 
-#: templates/themes/modern/author.html:72
+#: templates/themes/modern/author.html:36
 msgid "This user has no articles yet."
 msgstr "這個使用者還沒有專欄。"
 
@@ -435,7 +437,7 @@ msgstr "開啟"
 msgid "Copied!"
 msgstr "已複製！"
 
-#: static/themes/modern/js/convert.js:117
+#: python/miku/ui/i18n_strings.py:34 static/themes/modern/js/convert.js:117
 msgid "Failed to resolve URL"
 msgstr "解析連結失敗"
 
@@ -477,26 +479,6 @@ msgstr "MikuInvidious 是自由的嗶哩嗶哩前端。"
 msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
 msgstr "此為 MikuInvidious 分支版本，支援將嗶哩嗶哩連結直接貼到搜尋框。"
 
-#: templates/themes/modern/home.html:19
-msgid "To convert a Bilibili link to MikuInvidious, replace"
-msgstr "要把嗶哩嗶哩連結轉換成 MikuInvidious，請把"
-
-#: templates/themes/modern/home.html:19
-msgid "with this MikuInvidious instance’s domain."
-msgstr "取代為此 MikuInvidious 實例的網域。"
-
-#: templates/themes/modern/home.html:22
-msgid "For user spaces, paste the number after"
-msgstr "個人空間則將"
-
-#: templates/themes/modern/home.html:22
-msgid "after the instance domain +"
-msgstr "之後的數字接在實例網域 +"
-
-#: templates/themes/modern/home.html:22
-msgid "suffix."
-msgstr "後綴。"
-
 #: static/themes/modern/js/comments.js:184
 #: static/themes/modern/js/player.js:1937 templates/macros.html:30
 #: templates/themes/modern/components/m3_components.html:142
@@ -513,7 +495,7 @@ msgstr "在嗶哩嗶哩上觀看"
 msgid "Audio mode"
 msgstr "音訊模式"
 
-#: static/themes/modern/js/subscriptions.js:760
+#: static/themes/modern/js/subscriptions.js:753
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -637,18 +619,18 @@ msgstr "最多收藏"
 msgid "Most comments"
 msgstr "最多留言"
 
-#: templates/themes/modern/search.html:54 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:52 templates/themes/modern/space.html:77
 msgid "No results found"
 msgstr "找不到相關內容"
 
-#: templates/themes/modern/search.html:55
-#: templates/themes/modern/search_article.html:45
-#: templates/themes/modern/search_user.html:45
+#: templates/themes/modern/search.html:52
+#: templates/themes/modern/search_article.html:42
+#: templates/themes/modern/search_user.html:42
 msgid "Try another keyword?"
 msgstr "換個關鍵字試試？"
 
 #: templates/themes/modern/components/m3_components.html:205
-#: templates/themes/modern/search.html:65
+#: templates/themes/modern/search.html:61
 msgid "watching"
 msgstr "人觀看"
 
@@ -656,7 +638,7 @@ msgstr "人觀看"
 msgid "Most likes"
 msgstr "最多按讚"
 
-#: templates/themes/modern/search_article.html:44
+#: templates/themes/modern/search_article.html:42
 msgid "No articles found"
 msgstr "找不到相關專欄"
 
@@ -668,7 +650,7 @@ msgstr "最多粉絲"
 msgid "Highest level"
 msgstr "最高等級"
 
-#: templates/themes/modern/search_user.html:44
+#: templates/themes/modern/search_user.html:42
 msgid "No users found"
 msgstr "找不到相關使用者"
 
@@ -848,10 +830,12 @@ msgstr "下載影片"
 #: static/themes/modern/js/comments.js:668
 #: static/themes/modern/js/download.js:251
 #: static/themes/modern/js/download.js:254
-#: static/themes/modern/js/download.js:464 static/themes/modern/js/share.js:128
-#: templates/macros.html:725 templates/macros.html:776
-#: templates/macros.html:1035 templates/macros.html:1036
-#: templates/macros.html:1074 templates/themes/modern/space.html:35
+#: static/themes/modern/js/download.js:464
+#: static/themes/modern/js/player_ui.js:5866
+#: static/themes/modern/js/share.js:128 templates/macros.html:725
+#: templates/macros.html:776 templates/macros.html:1035
+#: templates/macros.html:1036 templates/macros.html:1074
+#: templates/themes/modern/space.html:35
 msgid "Close"
 msgstr "關閉"
 
@@ -925,7 +909,8 @@ msgid "Audio"
 msgstr "音訊"
 
 #: static/themes/modern/js/player_ui.js:2755
-#: static/themes/modern/js/player_ui.js:3256 templates/macros.html:539
+#: static/themes/modern/js/player_ui.js:3256
+#: static/themes/modern/js/player_ui.js:5889 templates/macros.html:539
 #: templates/macros.html:540 templates/macros.html:889
 #: templates/macros.html:1146
 msgid "Playback speed"
@@ -1242,7 +1227,7 @@ msgstr "搜尋結果"
 msgid "Pagination"
 msgstr "分頁"
 
-#: templates/themes/modern/bangumi_index.html:84
+#: templates/themes/modern/bangumi_index.html:83
 msgid "Apply"
 msgstr "套用"
 
@@ -1370,7 +1355,8 @@ msgid "Next part"
 msgstr "下一分P"
 
 #: static/themes/modern/js/player_ui.js:2356
-#: static/themes/modern/js/player_ui.js:3275 templates/macros.html:496
+#: static/themes/modern/js/player_ui.js:3275
+#: static/themes/modern/js/player_ui.js:5885 templates/macros.html:496
 #: templates/macros.html:497 templates/macros.html:930
 #: templates/macros.html:1296 templates/macros.html:1302
 msgid "Loop"
@@ -1464,7 +1450,9 @@ msgstr "新增關鍵字..."
 msgid "Add"
 msgstr "新增"
 
-#: templates/macros.html:854 templates/macros.html:978
+#: static/themes/modern/js/player_ui.js:5845
+#: static/themes/modern/js/player_ui.js:5860 templates/macros.html:854
+#: templates/macros.html:978
 msgid "Keyboard shortcuts"
 msgstr "鍵盤快捷鍵"
 
@@ -1480,7 +1468,7 @@ msgstr "關閉鍵盤快捷鍵"
 msgid "Playback"
 msgstr "播放"
 
-#: templates/macros.html:882
+#: static/themes/modern/js/player_ui.js:5882 templates/macros.html:882
 msgid "Play / Pause"
 msgstr "播放 / 暫停"
 
@@ -1735,14 +1723,14 @@ msgstr "尚無封鎖關鍵字。"
 msgid "Export JSON"
 msgstr "匯出 JSON"
 
-#: static/themes/modern/js/subscriptions.js:298
+#: static/themes/modern/js/subscriptions.js:291
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
 msgstr "訂閱"
 
 #: templates/themes/modern/components/creator_profile.html:20
-#: templates/themes/modern/components/creator_profile.html:87
+#: templates/themes/modern/components/creator_profile.html:86
 msgid "JSON Feed"
 msgstr "JSON 訂閱源"
 
@@ -2018,64 +2006,64 @@ msgstr "JSON 檔案中找不到訂閱紀錄。"
 msgid "The selected file is empty."
 msgstr "所選檔案為空。"
 
-#: static/themes/modern/js/subscriptions.js:288
+#: static/themes/modern/js/subscriptions.js:286
 msgid "Subscribed"
 msgstr "已訂閱"
 
-#: static/themes/modern/js/subscriptions.js:344
+#: static/themes/modern/js/subscriptions.js:337
 msgid "No subscriptions to export."
 msgstr "沒有可匯出的訂閱。"
 
-#: static/themes/modern/js/subscriptions.js:352
+#: static/themes/modern/js/subscriptions.js:345
 msgid "Exported JSON subscriptions."
 msgstr "已匯出 JSON 訂閱清單。"
 
-#: static/themes/modern/js/subscriptions.js:368
+#: static/themes/modern/js/subscriptions.js:361
 msgid "Import file is too large (max 5 MB)."
 msgstr "匯入檔案過大（上限 5 MB）。"
 
-#: static/themes/modern/js/subscriptions.js:379
+#: static/themes/modern/js/subscriptions.js:372
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "檔案中找不到有效的 Bilibili 創作者訂閱。"
 
-#: static/themes/modern/js/subscriptions.js:385
+#: static/themes/modern/js/subscriptions.js:378
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "已新匯入 %(added)s 位創作者（共 %(total)s 位）。"
 
-#: static/themes/modern/js/subscriptions.js:394
+#: static/themes/modern/js/subscriptions.js:387
 msgid "Failed to read import file."
 msgstr "讀取匯入檔案失敗。"
 
-#: static/themes/modern/js/subscriptions.js:496
+#: static/themes/modern/js/subscriptions.js:489
 msgid "1 creator"
 msgstr "1 位創作者"
 
-#: static/themes/modern/js/subscriptions.js:496
+#: static/themes/modern/js/subscriptions.js:489
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s 位創作者"
 
-#: static/themes/modern/js/subscriptions.js:519
+#: static/themes/modern/js/subscriptions.js:512
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 位創作者暫時受到 Bilibili 頻率限制，目前顯示快取投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:525
+#: static/themes/modern/js/subscriptions.js:518
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s 位創作者暫時受到 Bilibili 頻率限制，目前顯示快取投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:586
+#: static/themes/modern/js/subscriptions.js:579
 msgid "All creators"
 msgstr "全部創作者"
 
-#: static/themes/modern/js/subscriptions.js:635
-#: static/themes/modern/js/subscriptions.js:636
+#: static/themes/modern/js/subscriptions.js:628
+#: static/themes/modern/js/subscriptions.js:629
 msgid "Unsubscribe"
 msgstr "取消訂閱"
 
-#: static/themes/modern/js/subscriptions.js:842
+#: static/themes/modern/js/subscriptions.js:835
 msgid "No recent uploads available for the selected creator."
 msgstr "所選創作者尚無近期投稿。"
 
@@ -2284,6 +2272,179 @@ msgstr "已在佇列中下移"
 msgid "Queue cleared"
 msgstr "已清空佇列"
 
+#: python/miku/app.py:543
+#, python-format
+msgid "Upstream error (%(status)s)"
+msgstr "上游伺服器錯誤 (%(status)s)"
+
+#: python/miku/app.py:558
+#, python-format
+msgid "Upstream network error (%(status)s)"
+msgstr "上游網路錯誤 (%(status)s)"
+
+#: python/miku/ui/i18n_strings.py:25
+msgid "Failed to export article"
+msgstr "匯出文章失敗"
+
+#: python/miku/ui/i18n_strings.py:30
+msgid "Failed to reach b23.tv. Please try again later."
+msgstr "無法連線至 b23.tv，請稍後重試。"
+
+#: python/miku/ui/i18n_strings.py:32
+msgid "Failed to resolve the short link."
+msgstr "解析短連結失敗。"
+
+#: python/miku/ui/i18n_strings.py:36
+msgid "Invalid article ID"
+msgstr "無效的文章 ID"
+
+#: python/miku/ui/i18n_strings.py:37
+msgid "Invalid format"
+msgstr "無效的格式"
+
+#: python/miku/ui/i18n_strings.py:38
+msgid "Invalid opus ID"
+msgstr "無效的動態專欄 ID"
+
+#: python/miku/ui/i18n_strings.py:40
+msgid "Invalid user ID."
+msgstr "無效的使用者 ID。"
+
+#: python/miku/ui/i18n_strings.py:43
+msgid "Missing or invalid 'url' parameter"
+msgstr "缺少或無效的 'url' 參數"
+
+#: python/miku/ui/i18n_strings.py:47
+msgid "No valid b23.tv or Bilibili URL found in input"
+msgstr "輸入中找不到有效的 b23.tv 或 Bilibili 連結"
+
+#: python/miku/ui/i18n_strings.py:48
+msgid "Not found"
+msgstr "找不到"
+
+#: python/miku/ui/i18n_strings.py:53
+msgid "Please check the article URL and try again."
+msgstr "請檢查文章連結後重試。"
+
+#: python/miku/ui/i18n_strings.py:54
+msgid "Please check the author URL and try again."
+msgstr "請檢查作者連結後重試。"
+
+#: python/miku/ui/i18n_strings.py:55
+msgid "Please check the opus URL and try again."
+msgstr "請檢查動態專欄連結後重試。"
+
+#: python/miku/ui/i18n_strings.py:56
+msgid "Please check the space URL and try again."
+msgstr "請檢查空間連結後重試。"
+
+#: python/miku/ui/i18n_strings.py:61
+msgid "Please provide a Bilibili or b23.tv link"
+msgstr "請輸入 Bilibili 或 b23.tv 連結"
+
+#: python/miku/ui/i18n_strings.py:63
+msgid "Redirect response missing Location header"
+msgstr "重新導向回應缺少 Location 標頭"
+
+#: python/miku/ui/i18n_strings.py:64
+msgid "Resolution error"
+msgstr "解析錯誤"
+
+#: python/miku/ui/i18n_strings.py:69
+msgid "The requested page could not be found."
+msgstr "找不到請求的頁面。"
+
+#: python/miku/ui/i18n_strings.py:73
+msgid ""
+"The video/article you requested most likely does not exist. Please check "
+"your request. If you believe this is a site issue, please contact the "
+"administrator."
+msgstr "您查看的影片或文章很可能不存在，請檢查您的請求。如果您認為這是站點問題，請聯繫管理員。"
+
+#: python/miku/ui/i18n_strings.py:83
+msgid "Too many redirects resolving b23.tv shortlink"
+msgstr "解析 b23.tv 短連結時重新導向次數過多"
+
+#: python/miku/ui/i18n_strings.py:84
+msgid "Unsupported export format"
+msgstr "不支援的匯出格式"
+
+#: python/miku/ui/i18n_strings.py:85
+msgid "Upstream server rejected or failed the request."
+msgstr "上游伺服器拒絕了請求或處理失敗。"
+
+#: python/miku/ui/i18n_strings.py:86
+msgid ""
+"Upstream server timed out while processing the request. Please try again "
+"shortly."
+msgstr "上游伺服器處理請求逾時，請稍後重試。"
+
+#: python/miku/ui/i18n_strings.py:87
+msgid "Upstream timeout (504)"
+msgstr "上游逾時 (504)"
+
+#: python/miku/ui/i18n_strings.py:88
+msgid "User not found"
+msgstr "找不到使用者"
+
+#: templates/themes/modern/home.html:28
+#, python-format
+msgid ""
+"To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
+" MikuInvidious instance’s domain."
+msgstr "要將 Bilibili 連結轉換為 MikuInvidious 連結，請將 %(domain)s 替換為此 MikuInvidious 實例的網域。"
+
+#: templates/themes/modern/home.html:31
+#, python-format
+msgid ""
+"For user spaces, paste the number after %(space_domain)s after the "
+"instance domain + %(suffix)s suffix."
+msgstr "對於使用者空間，請將 %(space_domain)s 後面的數字貼到實例網域 + %(suffix)s 後綴之後。"
+
+#: static/themes/modern/js/player_ui.js:5883
+msgid "Seek ±5s"
+msgstr "快轉 / 倒轉 5 秒"
+
+#: static/themes/modern/js/player_ui.js:5884
+msgid "Seek ±10s"
+msgstr "快轉 / 倒轉 10 秒"
+
+#: static/themes/modern/js/player_ui.js:5886
+msgid "Frame step (paused)"
+msgstr "逐格步進（暫停時）"
+
+#: static/themes/modern/js/player_ui.js:5887
+msgid "Start / End"
+msgstr "開頭 / 結尾"
+
+#: static/themes/modern/js/player_ui.js:5888
+msgid "Jump to 0% – 90%"
+msgstr "跳轉至 0% – 90%"
+
+#: static/themes/modern/js/player_ui.js:5890
+msgid "Volume (focused)"
+msgstr "音量（聚焦時）"
+
+#: static/themes/modern/js/player_ui.js:5891
+msgid "Mute / Unmute"
+msgstr "靜音 / 取消靜音"
+
+#: static/themes/modern/js/player_ui.js:5892
+msgid "Fullscreen / Theater / PiP"
+msgstr "全螢幕 / 寬螢幕 / 子母畫面"
+
+#: static/themes/modern/js/player_ui.js:5893
+msgid "Captions / Danmaku"
+msgstr "字幕 / 彈幕"
+
+#: static/themes/modern/js/player_ui.js:5894
+msgid "Next / Previous"
+msgstr "下一個 / 上一個"
+
+#: static/themes/modern/js/player_ui.js:5895
+msgid "Toggle shortcuts"
+msgstr "切換快捷鍵面板"
+
 #: templates/themes/modern/base.html:223
 msgid "Search or paste a Bilibili / b23.tv link..."
 msgstr "搜尋或貼上嗶哩嗶哩 / b23.tv 連結..."
@@ -2462,6 +2623,21 @@ msgstr "最新開播"
 
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s 天前"
+
+#~ msgid "To convert a Bilibili link to MikuInvidious, replace"
+#~ msgstr "要把嗶哩嗶哩連結轉換成 MikuInvidious，請把"
+
+#~ msgid "with this MikuInvidious instance’s domain."
+#~ msgstr "取代為此 MikuInvidious 實例的網域。"
+
+#~ msgid "For user spaces, paste the number after"
+#~ msgstr "個人空間則將"
+
+#~ msgid "after the instance domain +"
+#~ msgstr "之後的數字接在實例網域 +"
+
+#~ msgid "suffix."
+#~ msgstr "後綴。"
 
 #~ msgid "Search for something?"
 #~ msgstr "想要搜尋點什麼？"

@@ -15,11 +15,20 @@
             <p>
                 {{ _("This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box.") }}
             </p>
+            {% set bili_domain_code %}
+                <code class="bg-surface-container-high px-1.5 py-0.5 rounded-md text-sm font-mono text-primary font-semibold">www.bilibili.com</code>
+            {% endset %}
+            {% set space_domain_code %}
+                <code class="bg-surface-container-high px-1.5 py-0.5 rounded-md text-sm font-mono text-primary font-semibold">space.bilibili.com</code>
+            {% endset %}
+            {% set space_suffix_code %}
+                <code class="bg-surface-container-high px-1.5 py-0.5 rounded-md text-sm font-mono text-primary font-semibold">/space/</code>
+            {% endset %}
             <p>
-                {{ _("To convert a Bilibili link to MikuInvidious, replace") }} <code class="bg-surface-container-high px-1.5 py-0.5 rounded-md text-sm font-mono text-primary font-semibold">www.bilibili.com</code> {{ _("with this MikuInvidious instance’s domain.") }}
+                {{ _("To convert a Bilibili link to MikuInvidious, replace %(domain)s with this MikuInvidious instance’s domain.")|e|format(domain=bili_domain_code|trim) }}
             </p>
             <p>
-                {{ _("For user spaces, paste the number after") }} <code class="bg-surface-container-high px-1.5 py-0.5 rounded-md text-sm font-mono text-primary font-semibold">space.bilibili.com</code> {{ _("after the instance domain +") }} <code class="bg-surface-container-high px-1.5 py-0.5 rounded-md text-sm font-mono text-primary font-semibold">/space/</code> {{ _("suffix.") }}
+                {{ _("For user spaces, paste the number after %(space_domain)s after the instance domain + %(suffix)s suffix.")|e|format(space_domain=space_domain_code|trim, suffix=space_suffix_code|trim) }}
             </p>
         </div>
     </div>
