@@ -288,45 +288,10 @@
                             </h2>
 
                             <div class="space-y-6">
-                                {% if vcomments["replies"] %}
-                                    {% from "themes/modern/components/user_meta.html" import avatar_with_pendant, level_badge, pinned_badge with context %}
-                                    {% from "themes/modern/components/comment_pictures.html" import reply_pictures with context %}
-                                    {% for rep in vcomments['replies'] %}
-                                        <div class="flex gap-5 group">
-                                            {% set mvip = rep['member'].get('vip') %}
-                                            <a href="/space/{{ rep['member']['mid'] }}"
-                                               aria-label="{{ _('View %(name)s profile')|format(name=rep['member']['uname']) }}"
-                                               class="shrink-0 group-hover:opacity-90 transition-opacity">
-                                                {{ avatar_with_pendant(rep['member']['avatar'], rep['member'].get('pendant'), vip=mvip, size_class="w-10 h-10", img_suffix="@48w_48h.webp", compact_pendant=true, decorative_vip=true) }}
-                                            </a>
-                                            <div class="grow space-y-1">
-                                                {% set is_vip = mvip is mapping and mvip.get('vipStatus') == 1 and mvip.get('nickname_color') %}
-                                                <div class="flex items-center gap-1.5 flex-wrap">
-                                                    <a href="/space/{{ rep['member']['mid'] }}"
-                                                       class="font-bold text-sm {{ 'bili-vip-name' if is_vip else 'text-on-surface' }} hover:text-primary transition-colors">{{ rep['member']['uname'] }}</a>
-                                                    {{ level_badge(rep['member'].get('level_info', {}).get('current_level'), rep['member'].get('is_senior_member')) }}
-                                                    {{ pinned_badge(rep) }}
-                                                </div>
-                                                <p class="comment-text text-sm text-on-surface leading-relaxed wrap-break-word whitespace-pre-line">{{ rep['content']|reply_content }}</p>
-                                                {{ reply_pictures(rep['content']) }}
-                                                <div class="flex items-center flex-wrap gap-x-4 gap-y-1 text-xs text-on-surface-variant/70 pt-1">
-                                                    {% set cdate = rep.get('ctime')|date %}
-                                                    {% set tdesc = rep.get('reply_control', {}).get('time_desc') %}
-                                                    {% if cdate or tdesc %}<span>{{ cdate or tdesc }}</span>{% endif %}
-                                                    {% if rep.get("reply_control", {}).get("location") %}
-                                                        <span>{{ rep['reply_control']['location'] }}</span>
-                                                    {% endif %}
-                                                    <span class="flex items-center gap-1 hover:text-primary transition-colors cursor-default"><i class="icon ion-ios-thumbs-up" aria-hidden="true"></i><span class="sr-only">{{ _("Likes") }}: </span>{{ rep['like']|intsep }}</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    {% endfor %}
-                                {% else %}
-                                    <div class="flex flex-col items-center justify-center py-8 space-y-4">
-                                        {{ m3_spinner("md") }}
-                                        <p class="text-on-surface-variant">{{ _("Loading comments...") }}</p>
-                                    </div>
-                                {% endif %}
+                                <div class="flex flex-col items-center justify-center py-8 space-y-4">
+                                    {{ m3_spinner("md") }}
+                                    <p class="text-on-surface-variant">{{ _("Loading comments...") }}</p>
+                                </div>
                             </div>
                         </div>
                     {% endif %}

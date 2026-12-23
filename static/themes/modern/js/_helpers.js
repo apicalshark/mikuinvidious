@@ -5,27 +5,8 @@
 // May be included and executed unlimited number of times without any consequences
 
 // Monstrous global variable for handy code
-// Includes: clamp, xhr, storage.{get,set,remove}
+// Includes: xhr, storage.{get,set,remove}
 window.helpers = window.helpers || {
-  /**
-   * https://en.wikipedia.org/wiki/Clamping_(graphics)
-   * @param {Number} num Source number
-   * @param {Number} min Low border
-   * @param {Number} max High border
-   * @returns {Number} Clamped value
-   */
-  clamp: function (num, min, max) {
-    if (max < min) {
-      var t = max;
-      max = min;
-      min = t; // swap max and min
-    }
-
-    if (max < num) return max;
-    if (min > num) return min;
-    return num;
-  },
-
   /** @private */
   _xhr: async function (method, url, options, callbacks) {
     const fetchOptions = {
