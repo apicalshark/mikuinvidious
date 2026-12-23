@@ -5842,7 +5842,7 @@
       overlay.setAttribute("data-shortcuts-dialog", "");
       overlay.setAttribute("role", "dialog");
       overlay.setAttribute("aria-modal", "true");
-      overlay.setAttribute("aria-label", "Keyboard shortcuts");
+      overlay.setAttribute("aria-label", I18n.t("Keyboard shortcuts"));
       overlay.className = "absolute inset-0 z-40 flex items-center justify-center p-4";
       overlay.style.background = "rgba(0, 0, 0, 0.65)";
 
@@ -5857,13 +5857,13 @@
       header.style.borderBottom = "1px solid rgba(255, 255, 255, 0.12)";
       const title = document.createElement("span");
       title.className = "text-sm font-semibold text-white";
-      title.textContent = "Keyboard shortcuts";
+      title.textContent = I18n.t("Keyboard shortcuts");
       header.appendChild(title);
 
       const closeBtn = document.createElement("button");
       closeBtn.type = "button";
       closeBtn.setAttribute("data-shortcuts-close", "");
-      closeBtn.setAttribute("aria-label", "Close");
+      closeBtn.setAttribute("aria-label", I18n.t("Close"));
       closeBtn.className =
         "inline-flex size-7 items-center justify-center rounded-lg text-white/75 hover:bg-white/12 hover:text-white transition-colors";
       closeBtn.textContent = "×";
@@ -5879,20 +5879,20 @@
       card.appendChild(header);
 
       const shortcuts = [
-        ["Space / K", "Play / Pause"],
-        ["← / →", "Seek ±5s"],
-        ["J / L", "Seek ±10s"],
-        ["Shift+L", "Loop"],
-        [", / .", "Frame step (paused)"],
-        ["Home / End", "Start / End"],
-        ["0 – 9", "Jump to 0% – 90%"],
-        ["< / >", "Playback speed"],
-        ["↑ / ↓", "Volume (focused)"],
-        ["M", "Mute / Unmute"],
-        ["F / T / I", "Fullscreen / Theater / PiP"],
-        ["C / D", "Captions / Danmaku"],
-        ["Shift+N / P", "Next / Previous"],
-        ["?", "Toggle shortcuts"],
+        ["Space / K", I18n.t("Play / Pause")],
+        ["← / →", I18n.t("Seek ±5s")],
+        ["J / L", I18n.t("Seek ±10s")],
+        ["Shift+L", I18n.t("Loop")],
+        [", / .", I18n.t("Frame step (paused)")],
+        ["Home / End", I18n.t("Start / End")],
+        ["0 – 9", I18n.t("Jump to 0% – 90%")],
+        ["< / >", I18n.t("Playback speed")],
+        ["↑ / ↓", I18n.t("Volume (focused)")],
+        ["M", I18n.t("Mute / Unmute")],
+        ["F / T / I", I18n.t("Fullscreen / Theater / PiP")],
+        ["C / D", I18n.t("Captions / Danmaku")],
+        ["Shift+N / P", I18n.t("Next / Previous")],
+        ["?", I18n.t("Toggle shortcuts")],
       ];
 
       const list = document.createElement("div");

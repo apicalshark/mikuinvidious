@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 14:16+0000\n"
+"POT-Creation-Date: 2026-12-23 14:35+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -26,264 +26,335 @@ msgid "Audio mode load failed"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:20
-msgid "Bad request"
+msgid "Backend server sent an invalid response"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:21
-msgid "Bangumi load failed"
+msgid "Bad request"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:22
-msgid "Bilibili could not complete this request right now."
+msgid "Bangumi load failed"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:23
-msgid "Bilibili took too long to respond."
+msgid "Bilibili could not complete this request right now."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:24
-msgid "Connection problem"
+msgid "Bilibili took too long to respond."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:25
-msgid "Content unavailable"
+msgid "Connection problem"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:26
-msgid "Could not connect to Bilibili right now."
+msgid "Content unavailable"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:27
-msgid "Could not export this article right now."
+msgid "Could not connect to Bilibili right now."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:28
-msgid "Could not load article"
+msgid "Could not export this article right now."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:29
-msgid "Could not load content"
+msgid "Could not load article"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:30
-msgid "Could not load creator feed"
+msgid "Could not load content"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:31
-msgid "Could not load this article right now."
+msgid "Could not load creator feed"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:32
-msgid "Could not load this creator's uploads right now. Please try again later."
+msgid "Could not load this article right now."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:33
-msgid "Could not load this video right now."
+msgid "Could not load this creator's uploads right now. Please try again later."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:34
-msgid "Creator not found"
+msgid "Could not load this video right now."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:35
-msgid "Export failed"
+msgid "Creator not found"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:36
-msgid "Failed to fetch the live list. Please try again later."
+msgid "Export failed"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:37
-msgid "Failed to fetch this user's profile. Please try again later."
+msgid "Failed to fetch the live list. Please try again later."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:38
-msgid "Failed to load bangumi info. Please check your network or try again later."
+msgid "Failed to fetch this user's profile. Please try again later."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:39
+msgid "Failed to load bangumi info. Please check your network or try again later."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:40
 msgid ""
 "Failed to load the live room. Please check your network or try again "
 "later."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:41
+msgid "Failed to reach b23.tv. Please try again later."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:42
 msgid "Failed to resolve the redirect target."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:41
+#: python/miku/ui/i18n_strings.py:43
+msgid "Failed to resolve the short link."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:44
 msgid ""
 "Failed to resolve the short link. Please check your network connection or"
 " proxy settings."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:42
+#: python/miku/ui/i18n_strings.py:45 static/themes/modern/js/convert.js:117
+msgid "Failed to resolve URL"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:46
 msgid ""
 "Internal server error. Please try again later or contact the "
 "administrator."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:47
 msgid "Invalid creator ID."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:44
+#: python/miku/ui/i18n_strings.py:48
 msgid "Invalid format"
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:49
 msgid "Invalid request parameters. Please check and try again."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:46
+#: python/miku/ui/i18n_strings.py:50
+msgid "Invalid user ID."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:51
 msgid ""
 "It may have been removed or the link may be incorrect. Please check the "
 "link and try again."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:53
 msgid ""
 "It may have been removed, set to private, or restricted in your region. "
 "Please check the link or try again later."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:56
 msgid "Live list load failed"
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:57
 msgid "Live load failed"
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:53
-msgid "Network error"
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:54
-msgid "No search keyword provided."
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:55
-msgid "No songs found"
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:56
-msgid "Page not found (404)"
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:57
-msgid "Parse error"
-msgstr ""
-
 #: python/miku/ui/i18n_strings.py:58
-msgid "Playlist empty"
+msgid "Missing or invalid 'url' parameter"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:59
-msgid "Please check the link and try again."
+msgid "Network error"
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:60
+msgid "No search keyword provided."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:61
+msgid "No songs found"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:62
+msgid "No valid b23.tv or Bilibili URL found in input"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:63
+msgid "Not found"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:64
+msgid "Page not found (404)"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:65
+msgid "Parse error"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:66
+msgid "Playlist empty"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:67
+msgid "Please check the author URL and try again."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:68
+msgid "Please check the link and try again."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:69
 msgid ""
 "Please check the link and try again. If the content was removed, it may "
 "no longer be accessible."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:61
-msgid "Please check the URL."
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:62
-msgid "Please check your connection or try again in a moment."
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:63
-msgid "Please check your network connection or proxy settings."
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:64
-msgid "Please check your network or try again later."
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:65
-msgid "Please check your request and try again."
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:66
-msgid "Please enter a search keyword and try again."
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:67
-msgid "Please try again in a moment."
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:68
-msgid "Please try refreshing the page or try again in a moment."
-msgstr ""
-
-#: python/miku/ui/i18n_strings.py:69
-msgid "Please wait a moment and try again."
-msgstr ""
-
 #: python/miku/ui/i18n_strings.py:70
-msgid "Request timed out"
+msgid "Please check the space URL and try again."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:71
-msgid "Search failed"
+msgid "Please check the URL."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:72
-msgid "Server error"
+msgid "Please check your connection or try again in a moment."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:73
-msgid "Space load failed"
+msgid "Please check your network connection or proxy settings."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:74
-msgid "The requested page does not exist."
+msgid "Please check your network or try again later."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:75
-msgid "The requested resource does not exist."
+msgid "Please check your request and try again."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:76
-msgid "This article is unavailable or could not be displayed."
+msgid "Please enter a search keyword and try again."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:77
-msgid "This article link is not valid."
+msgid "Please provide a Bilibili or b23.tv link"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:78
+msgid "Please try again in a moment."
 msgstr ""
 
 #: python/miku/ui/i18n_strings.py:79
+msgid "Please try refreshing the page or try again in a moment."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:80
+msgid "Please wait a moment and try again."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:81
+msgid "Redirect response missing Location header"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:82
+msgid "Request timed out"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:83
+msgid "Resolution error"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:84
+msgid "Search failed"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:85
+msgid "Server error"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:86
+msgid "Space load failed"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:87
+msgid "The requested page could not be found."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:88
+msgid "The requested page does not exist."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:89
+msgid "The requested resource does not exist."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:91
+msgid ""
+"The video/article you requested most likely does not exist. Please check "
+"your request. If you believe this is a site issue, please contact the "
+"administrator."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:95
+msgid "This article is unavailable or could not be displayed."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:96
+msgid "This article link is not valid."
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:98
 msgid ""
 "This content is usually unavailable in your region or has been removed by"
 " Bilibili. Please try again later."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:82
+#: python/miku/ui/i18n_strings.py:101
 msgid "This content is unavailable or could not be found."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:83
+#: python/miku/ui/i18n_strings.py:102
 msgid "This content may be region-restricted or removed."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:84
+#: python/miku/ui/i18n_strings.py:103
 msgid "This video could not be found or is no longer available."
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:85
+#: python/miku/ui/i18n_strings.py:104
+msgid "Too many redirects resolving b23.tv shortlink"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:105
 msgid "Unsupported export format"
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:86
+#: python/miku/ui/i18n_strings.py:106
+msgid "User not found"
+msgstr ""
+
+#: python/miku/ui/i18n_strings.py:107
 msgid "Video load failed"
 msgstr ""
 
-#: python/miku/ui/i18n_strings.py:87
+#: python/miku/ui/i18n_strings.py:108
 msgid "Video unavailable"
 msgstr ""
 
@@ -384,11 +455,14 @@ msgid "Volume"
 msgstr ""
 
 #: templates/macros.html:452 templates/macros.html:456
+#: templates/themes/modern/components/m3_components.html:110
+#: templates/themes/modern/video.html:162
 msgid "LIVE"
 msgstr ""
 
 #: static/themes/modern/js/player_ui.js:2356
-#: static/themes/modern/js/player_ui.js:3275 templates/macros.html:496
+#: static/themes/modern/js/player_ui.js:3275
+#: static/themes/modern/js/player_ui.js:5885 templates/macros.html:496
 #: templates/macros.html:497 templates/macros.html:930
 #: templates/macros.html:1296 templates/macros.html:1302
 msgid "Loop"
@@ -400,7 +474,8 @@ msgid "Toggle danmaku"
 msgstr ""
 
 #: static/themes/modern/js/player_ui.js:2755
-#: static/themes/modern/js/player_ui.js:3256 templates/macros.html:539
+#: static/themes/modern/js/player_ui.js:3256
+#: static/themes/modern/js/player_ui.js:5889 templates/macros.html:539
 #: templates/macros.html:540 templates/macros.html:889
 #: templates/macros.html:1146
 msgid "Playback speed"
@@ -450,10 +525,12 @@ msgstr ""
 #: static/themes/modern/js/comments.js:668
 #: static/themes/modern/js/download.js:251
 #: static/themes/modern/js/download.js:254
-#: static/themes/modern/js/download.js:464 static/themes/modern/js/share.js:128
-#: templates/macros.html:725 templates/macros.html:776
-#: templates/macros.html:1035 templates/macros.html:1036
-#: templates/macros.html:1074 templates/themes/modern/space.html:35
+#: static/themes/modern/js/download.js:464
+#: static/themes/modern/js/player_ui.js:5866
+#: static/themes/modern/js/share.js:128 templates/macros.html:725
+#: templates/macros.html:776 templates/macros.html:1035
+#: templates/macros.html:1036 templates/macros.html:1074
+#: templates/themes/modern/space.html:35
 msgid "Close"
 msgstr ""
 
@@ -514,7 +591,9 @@ msgstr ""
 msgid "Reconnects"
 msgstr ""
 
-#: templates/macros.html:854 templates/macros.html:978
+#: static/themes/modern/js/player_ui.js:5845
+#: static/themes/modern/js/player_ui.js:5860 templates/macros.html:854
+#: templates/macros.html:978
 msgid "Keyboard shortcuts"
 msgstr ""
 
@@ -530,7 +609,7 @@ msgstr ""
 msgid "Playback"
 msgstr ""
 
-#: templates/macros.html:882
+#: static/themes/modern/js/player_ui.js:5882 templates/macros.html:882
 msgid "Play / Pause"
 msgstr ""
 
@@ -628,24 +707,14 @@ msgid "Browser blocked autoplay"
 msgstr ""
 
 #: templates/themes/modern/author.html:10
-#: templates/themes/modern/components/creator_profile.html:82
+#: templates/themes/modern/components/creator_profile.html:81
 #: templates/themes/modern/read.html:14 templates/themes/modern/search.html:25
 #: templates/themes/modern/search_article.html:23
 #: templates/themes/modern/search_user.html:23
 msgid "Articles"
 msgstr ""
 
-#: templates/themes/modern/author.html:49
-#: templates/themes/modern/author.html:50 templates/themes/modern/read.html:75
-msgid "Read on Bilibili"
-msgstr ""
-
-#: templates/themes/modern/author.html:59
-#: templates/themes/modern/search_article.html:85
-msgid "reads"
-msgstr ""
-
-#: templates/themes/modern/author.html:72
+#: templates/themes/modern/author.html:36
 msgid "This user has no articles yet."
 msgstr ""
 
@@ -682,7 +751,7 @@ msgstr ""
 msgid "Sort"
 msgstr ""
 
-#: templates/themes/modern/bangumi_index.html:84
+#: templates/themes/modern/bangumi_index.html:83
 msgid "Apply"
 msgstr ""
 
@@ -1049,24 +1118,18 @@ msgid ""
 "directly into the search box."
 msgstr ""
 
-#: templates/themes/modern/home.html:19
-msgid "To convert a Bilibili link to MikuInvidious, replace"
+#: templates/themes/modern/home.html:28
+#, python-format
+msgid ""
+"To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
+" MikuInvidious instance’s domain."
 msgstr ""
 
-#: templates/themes/modern/home.html:19
-msgid "with this MikuInvidious instance’s domain."
-msgstr ""
-
-#: templates/themes/modern/home.html:22
-msgid "For user spaces, paste the number after"
-msgstr ""
-
-#: templates/themes/modern/home.html:22
-msgid "after the instance domain +"
-msgstr ""
-
-#: templates/themes/modern/home.html:22
-msgid "suffix."
+#: templates/themes/modern/home.html:31
+#, python-format
+msgid ""
+"For user spaces, paste the number after %(space_domain)s after the "
+"instance domain + %(suffix)s suffix."
 msgstr ""
 
 #: templates/themes/modern/licenses.html:2
@@ -1369,6 +1432,12 @@ msgstr ""
 msgid "Share"
 msgstr ""
 
+#: templates/themes/modern/components/m3_components.html:292
+#: templates/themes/modern/components/m3_components.html:293
+#: templates/themes/modern/read.html:75
+msgid "Read on Bilibili"
+msgstr ""
+
 #: templates/themes/modern/search.html:11
 #: templates/themes/modern/search_article.html:9
 #: templates/themes/modern/search_user.html:9
@@ -1381,7 +1450,7 @@ msgstr ""
 msgid "Search category:"
 msgstr ""
 
-#: templates/themes/modern/components/creator_profile.html:93
+#: templates/themes/modern/components/creator_profile.html:91
 #: templates/themes/modern/search.html:19
 #: templates/themes/modern/search_article.html:17
 #: templates/themes/modern/search_user.html:17
@@ -1436,18 +1505,18 @@ msgstr ""
 msgid "Most comments"
 msgstr ""
 
-#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:46 templates/themes/modern/space.html:77
 msgid "No results found"
 msgstr ""
 
-#: templates/themes/modern/search.html:49
-#: templates/themes/modern/search_article.html:45
-#: templates/themes/modern/search_user.html:45
+#: templates/themes/modern/search.html:46
+#: templates/themes/modern/search_article.html:42
+#: templates/themes/modern/search_user.html:42
 msgid "Try another keyword?"
 msgstr ""
 
 #: templates/themes/modern/components/m3_components.html:205
-#: templates/themes/modern/search.html:59
+#: templates/themes/modern/search.html:55
 msgid "watching"
 msgstr ""
 
@@ -1455,7 +1524,7 @@ msgstr ""
 msgid "Most likes"
 msgstr ""
 
-#: templates/themes/modern/search_article.html:44
+#: templates/themes/modern/search_article.html:42
 msgid "No articles found"
 msgstr ""
 
@@ -1467,13 +1536,13 @@ msgstr ""
 msgid "Highest level"
 msgstr ""
 
-#: templates/themes/modern/search_user.html:44
+#: templates/themes/modern/search_user.html:42
 msgid "No users found"
 msgstr ""
 
 #: static/themes/modern/js/subscriptions.js:29
 #: templates/themes/modern/components/creator_profile.html:53
-#: templates/themes/modern/search_user.html:58
+#: templates/themes/modern/search_user.html:54
 #, python-format
 msgid "Creator ID: %(id)s"
 msgstr ""
@@ -1517,14 +1586,14 @@ msgstr ""
 msgid "Online"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:771
+#: static/themes/modern/js/subscriptions.js:764
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
 msgid "views"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:307
+#: static/themes/modern/js/subscriptions.js:300
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -1643,7 +1712,7 @@ msgid "Open image %(index)s of %(total)s"
 msgstr ""
 
 #: templates/themes/modern/components/creator_profile.html:20
-#: templates/themes/modern/components/creator_profile.html:87
+#: templates/themes/modern/components/creator_profile.html:86
 msgid "JSON Feed"
 msgstr ""
 
@@ -1667,6 +1736,10 @@ msgstr ""
 #: static/themes/modern/js/comments.js:682
 #: templates/themes/modern/components/m3_components.html:226
 msgid "Next page"
+msgstr ""
+
+#: templates/themes/modern/components/m3_components.html:306
+msgid "reads"
 msgstr ""
 
 #: templates/themes/modern/components/meta_part.html:18
@@ -1807,10 +1880,6 @@ msgstr ""
 
 #: static/themes/modern/js/convert.js:30
 msgid "Copied!"
-msgstr ""
-
-#: static/themes/modern/js/convert.js:117
-msgid "Failed to resolve URL"
 msgstr ""
 
 #: static/themes/modern/js/convert.js:138
@@ -2261,6 +2330,50 @@ msgstr ""
 msgid "Exit theater mode"
 msgstr ""
 
+#: static/themes/modern/js/player_ui.js:5883
+msgid "Seek ±5s"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:5884
+msgid "Seek ±10s"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:5886
+msgid "Frame step (paused)"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:5887
+msgid "Start / End"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:5888
+msgid "Jump to 0% – 90%"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:5890
+msgid "Volume (focused)"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:5891
+msgid "Mute / Unmute"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:5892
+msgid "Fullscreen / Theater / PiP"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:5893
+msgid "Captions / Danmaku"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:5894
+msgid "Next / Previous"
+msgstr ""
+
+#: static/themes/modern/js/player_ui.js:5895
+msgid "Toggle shortcuts"
+msgstr ""
+
 #: static/themes/modern/js/player_ui.js:6177
 #, python-format
 msgid "Resumed at %(time)s"
@@ -2310,68 +2423,68 @@ msgstr ""
 msgid "The selected file is empty."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:297
+#: static/themes/modern/js/subscriptions.js:295
 msgid "Subscribed"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:353
+#: static/themes/modern/js/subscriptions.js:346
 msgid "No subscriptions to export."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:361
+#: static/themes/modern/js/subscriptions.js:354
 msgid "Exported JSON subscriptions."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:377
+#: static/themes/modern/js/subscriptions.js:370
 msgid "Import file is too large (max 5 MB)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:388
+#: static/themes/modern/js/subscriptions.js:381
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:394
+#: static/themes/modern/js/subscriptions.js:387
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:403
+#: static/themes/modern/js/subscriptions.js:396
 msgid "Failed to read import file."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:505
+#: static/themes/modern/js/subscriptions.js:498
 msgid "1 creator"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:505
+#: static/themes/modern/js/subscriptions.js:498
 #, python-format
 msgid "%(count)s creators"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:528
+#: static/themes/modern/js/subscriptions.js:521
 #, python-format
 msgid ""
 "1 creator temporarily rate-limited by Bilibili; showing cached uploads "
 "(%(names)s)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:534
+#: static/themes/modern/js/subscriptions.js:527
 #, python-format
 msgid ""
 "%(count)s creators temporarily rate-limited by Bilibili; showing cached "
 "uploads (%(names)s)."
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:588
 msgid "All creators"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:646
-#: static/themes/modern/js/subscriptions.js:647
+#: static/themes/modern/js/subscriptions.js:639
+#: static/themes/modern/js/subscriptions.js:640
 msgid "Unsubscribe"
 msgstr ""
 
-#: static/themes/modern/js/subscriptions.js:853
+#: static/themes/modern/js/subscriptions.js:846
 msgid "No recent uploads available for the selected creator."
 msgstr ""
 

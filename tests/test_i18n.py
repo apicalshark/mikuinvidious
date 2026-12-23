@@ -2,11 +2,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Unit tests for i18n locale choice caching and CLDR plural helpers."""
 
+import ast
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import babel
 from miku.ui import i18n
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+
+from po2json import parse_entry, parse_header_forms, parse_po_entries  # noqa: E402
 
 EXPECTED_SHIPPED_CHOICES = [
     ("de", "Deutsch"),
@@ -202,6 +211,208 @@ class I18nPluralTests(unittest.TestCase):
 
         i18n.set_supported_locales("en,de")
         self.assertIs(i18n.get_json_catalog("uk"), i18n.get_json_catalog("en"))
+
+
+_TRANSLATED_RENDER_KWARGS = frozenset({"status", "desc", "suggest", "message", "error"})
+
+
+def _extract_static_string_literals(node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value:
+        return [node.value]
+    if isinstance(node, ast.IfExp):
+        return _extract_static_string_literals(node.body) + _extract_static_string_literals(node.orelse)
+    return []
+
+
+def _load_pot_msgids(pot_path: Path) -> set[str]:
+    _header, blocks, _obsolete = parse_po_entries(pot_path)
+    msgids: set[str] = set()
+    for block in blocks:
+        entry = parse_entry(block, pot_path)
+        if entry["msgid"]:
+            msgids.add(entry["msgid"])
+    return msgids
+
+
+class I18nCatalogCoverageTests(unittest.TestCase):
+    def test_render_template_with_theme_static_literals_exist_in_pot(self):
+        pot_msgids = _load_pot_msgids(ROOT / "locales" / "messages.pot")
+        missing: list[str] = []
+
+        for py_path in sorted((ROOT / "python").rglob("*.py")):
+            tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                func_name = (
+                    func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else None)
+                )
+                if func_name != "render_template_with_theme":
+                    continue
+                for kw in node.keywords:
+                    if kw.arg not in _TRANSLATED_RENDER_KWARGS:
+                        continue
+                    for literal in _extract_static_string_literals(kw.value):
+                        if literal not in pot_msgids:
+                            rel = py_path.relative_to(ROOT)
+                            missing.append(f"{rel}:{kw.lineno} {kw.arg}={literal!r}")
+
+        self.assertEqual(missing, [], f"Static render_template_with_theme strings missing from messages.pot: {missing}")
+
+    def test_non_english_po_catalogs_have_no_empty_or_fuzzy_active_entries(self):
+        po_files = sorted(
+            po for po in (ROOT / "locales").glob("*/LC_MESSAGES/messages.po") if po.parent.parent.name != "en"
+        )
+        self.assertEqual(
+            [po.parent.parent.name for po in po_files],
+            ["de", "ja", "ko", "uk", "zh_CN", "zh_TW"],
+        )
+
+        failures: list[str] = []
+        for po_path in po_files:
+            locale_name = po_path.parent.parent.name
+            header, live_blocks, _obsolete = parse_po_entries(po_path)
+            nplurals, _expr = parse_header_forms(header)
+            nplurals = max(1, nplurals)
+
+            for block in live_blocks:
+                entry = parse_entry(block, po_path)
+                msgid = entry["msgid"]
+                if not msgid:
+                    continue
+                flags = {
+                    flag.strip()
+                    for comment in entry["comments"]
+                    if comment.startswith("#,")
+                    for flag in comment[2:].split(",")
+                    if flag.strip()
+                }
+                if "fuzzy" in flags:
+                    failures.append(f"{locale_name}: fuzzy entry {msgid!r}")
+                if entry["msgid_plural"] is not None:
+                    for idx in range(nplurals):
+                        if not entry["msgstr_plural"].get(idx):
+                            failures.append(f"{locale_name}: empty msgstr[{idx}] for {msgid!r}")
+                elif not entry["msgstr"]:
+                    failures.append(f"{locale_name}: empty msgstr for {msgid!r}")
+
+        self.assertEqual(failures, [], f"Incomplete non-English .po entries: {failures}")
+
+    def test_player_shortcuts_modal_strings_extracted_and_translated(self):
+        shortcut_msgids = (
+            "Keyboard shortcuts",
+            "Close",
+            "Play / Pause",
+            "Seek ±5s",
+            "Seek ±10s",
+            "Loop",
+            "Frame step (paused)",
+            "Start / End",
+            "Jump to 0% – 90%",
+            "Playback speed",
+            "Volume (focused)",
+            "Mute / Unmute",
+            "Fullscreen / Theater / PiP",
+            "Captions / Danmaku",
+            "Next / Previous",
+            "Toggle shortcuts",
+        )
+        pot_msgids = _load_pot_msgids(ROOT / "locales" / "messages.pot")
+        for msgid in shortcut_msgids:
+            self.assertIn(msgid, pot_msgids)
+        for locale in ("de", "ja", "ko", "uk", "zh-CN", "zh-TW"):
+            catalog = i18n.get_json_catalog(locale)
+            for msgid in shortcut_msgids:
+                with self.subTest(locale=locale, msgid=msgid):
+                    self.assertTrue(catalog.get(msgid), f"Missing {msgid!r} in {locale} catalog")
+
+
+class I18nRuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
+    async def test_render_template_with_theme_translates_error_kwarg(self):
+        from miku.app import app
+        from miku.ui.renderer import render_template_with_theme
+
+        async with app.test_request_context("/convert?lang=ja"):
+            html = await render_template_with_theme(
+                "convert.html",
+                csrf_token="test-token",
+                url="",
+                result=None,
+                error="Please provide a Bilibili or b23.tv link",
+            )
+        self.assertIn("Bilibili または b23.tv のリンクを入力してください", html)
+
+    async def test_convert_error_strings_in_catalogs_and_js_wired(self):
+        convert_js = (ROOT / "static" / "themes" / "modern" / "js" / "convert.js").read_text(encoding="utf-8")
+        self.assertIn("I18n.t(resObj.data.error)", convert_js)
+
+        converter_msgids = (
+            "Please provide a Bilibili or b23.tv link",
+            "Failed to resolve URL",
+            "Missing or invalid 'url' parameter",
+            "No valid b23.tv or Bilibili URL found in input",
+            "Redirect response missing Location header",
+            "Too many redirects resolving b23.tv shortlink",
+            "Failed to reach b23.tv. Please try again later.",
+        )
+        for locale in ("de", "ja", "ko", "uk", "zh-CN", "zh-TW"):
+            catalog = i18n.get_json_catalog(locale)
+            for msgid in converter_msgids:
+                with self.subTest(locale=locale, msgid=msgid):
+                    self.assertTrue(catalog.get(msgid), f"Missing {msgid!r} in {locale} catalog")
+
+    async def test_home_instructions_render_complete_sentences_and_escape_html(self):
+        from miku.app import app
+        from miku.ui.renderer import render_template_with_theme
+
+        async with app.test_request_context("/?lang=ja"):
+            html = await render_template_with_theme("home.html", videos=[])
+            self.assertIn("Bilibili のリンクを MikuInvidious 用に変換するには、", html)
+            self.assertIn(">www.bilibili.com</code>", html)
+            self.assertIn(">space.bilibili.com</code>", html)
+            self.assertIn(">/space/</code>", html)
+
+            tpl = app.jinja_env.get_template("themes/modern/home.html")
+            rendered = await tpl.render_async(
+                videos=[],
+                locale="ja",
+                asset_version="1",
+                app_version="1",
+                git_commit="abc",
+                commit_url="https://example.com",
+                default_accent="#a85383",
+                user_accent=None,
+                proxy_status={},
+                site_allow_download=False,
+                privacy_enabled=False,
+                i18n_catalog={},
+                _=lambda s: "<script>alert(1)</script> %(domain)s" if "%(domain)s" in s else s,
+                gettext=lambda s: s,
+                ngettext=lambda s, p, n: s if n == 1 else p,
+            )
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", rendered)
+        self.assertNotIn("<script>alert(1)</script>", rendered)
+        self.assertIn(">www.bilibili.com</code>", rendered)
+
+    async def test_live_badge_translated_in_card_macro(self):
+        from miku.app import app
+        from miku.ui.renderer import render_template_with_theme
+
+        live_video = {
+            "title": "Live Stream",
+            "pic": "https://i0.hdslb.com/bfs/live/test.jpg",
+            "duration": "LIVE",
+            "author": "Streamer",
+            "author_id": "123",
+            "views": "100",
+            "published": "",
+            "room_id": "999",
+            "bvid": "",
+        }
+        async with app.test_request_context("/?lang=ja"):
+            html = await render_template_with_theme("home.html", videos=[live_video])
+        self.assertIn("ライブ", html)
 
 
 if __name__ == "__main__":

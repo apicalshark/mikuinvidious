@@ -113,7 +113,7 @@
           if (!resObj.ok || resObj.data.status !== "ok") {
             var msg =
               resObj.data && resObj.data.error
-                ? resObj.data.error
+                ? I18n.t(resObj.data.error)
                 : I18n.t("Failed to resolve URL");
             errText.textContent = msg;
             errBox.classList.remove("hidden");

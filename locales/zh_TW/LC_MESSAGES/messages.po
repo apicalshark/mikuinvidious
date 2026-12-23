@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 14:16+0000\n"
+"POT-Creation-Date: 2026-12-23 14:35+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_TW\n"
@@ -22,126 +22,138 @@ msgid "Audio mode load failed"
 msgstr "音訊模式載入失敗"
 
 #: python/miku/ui/i18n_strings.py:20
+msgid "Backend server sent an invalid response"
+msgstr "後端伺服器傳回無效的回應"
+
+#: python/miku/ui/i18n_strings.py:21
 msgid "Bad request"
 msgstr "請求錯誤"
 
-#: python/miku/ui/i18n_strings.py:21
+#: python/miku/ui/i18n_strings.py:22
 msgid "Bangumi load failed"
 msgstr "番劇載入失敗"
 
-#: python/miku/ui/i18n_strings.py:36
+#: python/miku/ui/i18n_strings.py:37
 msgid "Failed to fetch the live list. Please try again later."
 msgstr "無法取得直播列表，請稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:37
+#: python/miku/ui/i18n_strings.py:38
 msgid "Failed to fetch this user's profile. Please try again later."
 msgstr "無法取得這位使用者的資料，請稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:38
+#: python/miku/ui/i18n_strings.py:39
 msgid "Failed to load bangumi info. Please check your network or try again later."
 msgstr "無法載入番劇資訊，請檢查網路或稍後重試。"
 
-#: python/miku/ui/i18n_strings.py:39
-msgid "Failed to load the live room. Please check your network or try again later."
+#: python/miku/ui/i18n_strings.py:40
+msgid ""
+"Failed to load the live room. Please check your network or try again "
+"later."
 msgstr "無法載入直播間，請檢查網路或稍後重試。"
 
-#: python/miku/ui/i18n_strings.py:40
+#: python/miku/ui/i18n_strings.py:42
 msgid "Failed to resolve the redirect target."
 msgstr "無法取得重新導向網址。"
 
-#: python/miku/ui/i18n_strings.py:41
-msgid "Failed to resolve the short link. Please check your network connection or proxy settings."
+#: python/miku/ui/i18n_strings.py:44
+msgid ""
+"Failed to resolve the short link. Please check your network connection or"
+" proxy settings."
 msgstr "無法解析短網址，請檢查網路連線或代理設定。"
 
-#: python/miku/ui/i18n_strings.py:42
-msgid "Internal server error. Please try again later or contact the administrator."
+#: python/miku/ui/i18n_strings.py:46
+msgid ""
+"Internal server error. Please try again later or contact the "
+"administrator."
 msgstr "伺服器內部錯誤，請稍後重試或聯繫管理員。"
 
-#: python/miku/ui/i18n_strings.py:45
+#: python/miku/ui/i18n_strings.py:49
 msgid "Invalid request parameters. Please check and try again."
 msgstr "請求參數無效，請檢查後重試。"
 
-#: python/miku/ui/i18n_strings.py:51
+#: python/miku/ui/i18n_strings.py:56
 msgid "Live list load failed"
 msgstr "直播列表載入失敗"
 
-#: python/miku/ui/i18n_strings.py:52
+#: python/miku/ui/i18n_strings.py:57
 msgid "Live load failed"
 msgstr "直播載入失敗"
 
-#: python/miku/ui/i18n_strings.py:53
+#: python/miku/ui/i18n_strings.py:59
 msgid "Network error"
 msgstr "網路錯誤"
 
-#: python/miku/ui/i18n_strings.py:54
+#: python/miku/ui/i18n_strings.py:60
 msgid "No search keyword provided."
 msgstr "尚未輸入搜尋關鍵字。"
 
-#: python/miku/ui/i18n_strings.py:55
+#: python/miku/ui/i18n_strings.py:61
 msgid "No songs found"
 msgstr "找不到歌曲"
 
-#: python/miku/ui/i18n_strings.py:56
+#: python/miku/ui/i18n_strings.py:64
 msgid "Page not found (404)"
 msgstr "找不到頁面 (404)"
 
-#: python/miku/ui/i18n_strings.py:57
+#: python/miku/ui/i18n_strings.py:65
 msgid "Parse error"
 msgstr "解析錯誤"
 
-#: python/miku/ui/i18n_strings.py:58
+#: python/miku/ui/i18n_strings.py:66
 msgid "Playlist empty"
 msgstr "歌單為空"
 
-#: python/miku/ui/i18n_strings.py:61
+#: python/miku/ui/i18n_strings.py:71
 msgid "Please check the URL."
 msgstr "請檢查 URL 是否正確。"
 
-#: python/miku/ui/i18n_strings.py:63
+#: python/miku/ui/i18n_strings.py:73
 msgid "Please check your network connection or proxy settings."
 msgstr "請檢查網路連線或代理設定。"
 
-#: python/miku/ui/i18n_strings.py:64
+#: python/miku/ui/i18n_strings.py:74
 msgid "Please check your network or try again later."
 msgstr "請檢查網路或稍後重試。"
 
-#: python/miku/ui/i18n_strings.py:65
+#: python/miku/ui/i18n_strings.py:75
 msgid "Please check your request and try again."
 msgstr "請檢查您的請求並重試。"
 
-#: python/miku/ui/i18n_strings.py:66
+#: python/miku/ui/i18n_strings.py:76
 msgid "Please enter a search keyword and try again."
 msgstr "請輸入搜尋關鍵字後重試。"
 
-#: python/miku/ui/i18n_strings.py:71
+#: python/miku/ui/i18n_strings.py:84
 msgid "Search failed"
 msgstr "搜尋失敗"
 
-#: python/miku/ui/i18n_strings.py:72
+#: python/miku/ui/i18n_strings.py:85
 msgid "Server error"
 msgstr "伺服器錯誤"
 
-#: python/miku/ui/i18n_strings.py:73
+#: python/miku/ui/i18n_strings.py:86
 msgid "Space load failed"
 msgstr "空間載入失敗"
 
-#: python/miku/ui/i18n_strings.py:74
+#: python/miku/ui/i18n_strings.py:88
 msgid "The requested page does not exist."
 msgstr "您請求的頁面不存在。"
 
-#: python/miku/ui/i18n_strings.py:75
+#: python/miku/ui/i18n_strings.py:89
 msgid "The requested resource does not exist."
 msgstr "您請求的資源不存在。"
 
-#: python/miku/ui/i18n_strings.py:79
-msgid "This content is usually unavailable in your region or has been removed by Bilibili. Please try again later."
+#: python/miku/ui/i18n_strings.py:98
+msgid ""
+"This content is usually unavailable in your region or has been removed by"
+" Bilibili. Please try again later."
 msgstr "這通常表示該內容在您所在的地區無法觀看，或已從嗶哩嗶哩下架，請稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:83
+#: python/miku/ui/i18n_strings.py:102
 msgid "This content may be region-restricted or removed."
 msgstr "該內容可能受到地區限制或已被下架。"
 
-#: python/miku/ui/i18n_strings.py:86
+#: python/miku/ui/i18n_strings.py:107
 msgid "Video load failed"
 msgstr "影片載入失敗"
 
@@ -171,6 +183,8 @@ msgid "Volume"
 msgstr "音量"
 
 #: templates/macros.html:452 templates/macros.html:456
+#: templates/themes/modern/components/m3_components.html:110
+#: templates/themes/modern/video.html:162
 msgid "LIVE"
 msgstr "直播"
 
@@ -187,7 +201,7 @@ msgstr "這個人很懶，什麼都沒有寫。"
 msgid "Bilibili Space"
 msgstr "嗶哩嗶哩空間"
 
-#: templates/themes/modern/components/creator_profile.html:93
+#: templates/themes/modern/components/creator_profile.html:91
 #: templates/themes/modern/search.html:19
 #: templates/themes/modern/search_article.html:17
 #: templates/themes/modern/search_user.html:17
@@ -196,20 +210,20 @@ msgid "Videos"
 msgstr "影片"
 
 #: templates/themes/modern/author.html:10
-#: templates/themes/modern/components/creator_profile.html:82
+#: templates/themes/modern/components/creator_profile.html:81
 #: templates/themes/modern/read.html:14 templates/themes/modern/search.html:25
 #: templates/themes/modern/search_article.html:23
 #: templates/themes/modern/search_user.html:23
 msgid "Articles"
 msgstr "專欄"
 
-#: templates/themes/modern/author.html:49
-#: templates/themes/modern/author.html:50 templates/themes/modern/read.html:75
+#: templates/themes/modern/components/m3_components.html:292
+#: templates/themes/modern/components/m3_components.html:293
+#: templates/themes/modern/read.html:75
 msgid "Read on Bilibili"
 msgstr "在嗶哩嗶哩上閱讀"
 
-#: templates/themes/modern/author.html:59
-#: templates/themes/modern/search_article.html:85
+#: templates/themes/modern/components/m3_components.html:306
 msgid "reads"
 msgstr "次閱讀"
 
@@ -223,7 +237,7 @@ msgstr "上一頁"
 msgid "Next page"
 msgstr "下一頁"
 
-#: templates/themes/modern/author.html:72
+#: templates/themes/modern/author.html:36
 msgid "This user has no articles yet."
 msgstr "這個使用者還沒有專欄。"
 
@@ -358,7 +372,9 @@ msgid "Link Converter"
 msgstr "連結轉換器"
 
 #: templates/themes/modern/convert.html:12
-msgid "Convert b23.tv shortlinks and Bilibili URLs into clean, tracking-free links and MikuInvidious pages."
+msgid ""
+"Convert b23.tv shortlinks and Bilibili URLs into clean, tracking-free "
+"links and MikuInvidious pages."
 msgstr "將 b23.tv 短連結與嗶哩嗶哩連結轉換為無追蹤的乾淨連結與 MikuInvidious 頁面。"
 
 #: templates/themes/modern/convert.html:22
@@ -415,7 +431,7 @@ msgstr "開啟"
 msgid "Copied!"
 msgstr "已複製！"
 
-#: static/themes/modern/js/convert.js:117
+#: python/miku/ui/i18n_strings.py:45 static/themes/modern/js/convert.js:117
 msgid "Failed to resolve URL"
 msgstr "解析連結失敗"
 
@@ -429,8 +445,9 @@ msgstr "錯誤"
 
 #: templates/themes/modern/error.html:14
 msgid ""
-"Check your request. If you believe this is a site issue, contact the administrator. If you are the administrator, "
-"consider reporting it via the source code link below."
+"Check your request. If you believe this is a site issue, contact the "
+"administrator. If you are the administrator, consider reporting it via "
+"the source code link below."
 msgstr "請檢查您的請求。如果您認為這是網站問題，請聯繫管理員。如果您是管理員，請考慮透過下面的程式碼連結回報。"
 
 #: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:431
@@ -454,28 +471,10 @@ msgid "MikuInvidious is a free Bilibili frontend."
 msgstr "MikuInvidious 是自由的嗶哩嗶哩前端。"
 
 #: templates/themes/modern/home.html:16
-msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
+msgid ""
+"This is a MikuInvidious fork that supports pasting Bilibili links "
+"directly into the search box."
 msgstr "此為 MikuInvidious 分支版本，支援將嗶哩嗶哩連結直接貼到搜尋框。"
-
-#: templates/themes/modern/home.html:19
-msgid "To convert a Bilibili link to MikuInvidious, replace"
-msgstr "要把嗶哩嗶哩連結轉換成 MikuInvidious，請把"
-
-#: templates/themes/modern/home.html:19
-msgid "with this MikuInvidious instance’s domain."
-msgstr "取代為此 MikuInvidious 實例的網域。"
-
-#: templates/themes/modern/home.html:22
-msgid "For user spaces, paste the number after"
-msgstr "個人空間則將"
-
-#: templates/themes/modern/home.html:22
-msgid "after the instance domain +"
-msgstr "之後的數字接在實例網域 +"
-
-#: templates/themes/modern/home.html:22
-msgid "suffix."
-msgstr "後綴。"
 
 #: static/themes/modern/js/comments.js:184
 #: static/themes/modern/js/player.js:1937 templates/macros.html:30
@@ -493,7 +492,7 @@ msgstr "在嗶哩嗶哩上觀看"
 msgid "Audio mode"
 msgstr "音訊模式"
 
-#: static/themes/modern/js/subscriptions.js:771
+#: static/themes/modern/js/subscriptions.js:764
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
 #: templates/themes/modern/video.html:562
@@ -510,7 +509,9 @@ msgid "JavaScript license information"
 msgstr "JavaScript 授權資訊"
 
 #: templates/themes/modern/licenses.html:7
-msgid "License information for the free JavaScript software used on this site is listed below."
+msgid ""
+"License information for the free JavaScript software used on this site is"
+" listed below."
 msgstr "本站所使用的自由 JavaScript 軟體授權資訊如下。"
 
 #: templates/themes/modern/licenses.html:14
@@ -545,7 +546,9 @@ msgid "Pin best audio quality"
 msgstr "鎖定最佳音質"
 
 #: templates/themes/modern/pref.html:168
-msgid "Always play the highest available audio track instead of following video quality"
+msgid ""
+"Always play the highest available audio track instead of following video "
+"quality"
 msgstr "始終播放最高可用音軌，而不跟隨影片畫質"
 
 #: templates/themes/modern/pref.html:182
@@ -553,7 +556,9 @@ msgid "Lock video resolution"
 msgstr "鎖定視訊解析度"
 
 #: templates/themes/modern/pref.html:183
-msgid "Always play the highest available video track instead of auto-switching quality"
+msgid ""
+"Always play the highest available video track instead of auto-switching "
+"quality"
 msgstr "始終播放最高可用畫質，而非自動切換畫質"
 
 #: templates/themes/modern/read.html:12
@@ -613,18 +618,18 @@ msgstr "最多收藏"
 msgid "Most comments"
 msgstr "最多留言"
 
-#: templates/themes/modern/search.html:48 templates/themes/modern/space.html:77
+#: templates/themes/modern/search.html:46 templates/themes/modern/space.html:77
 msgid "No results found"
 msgstr "找不到相關內容"
 
-#: templates/themes/modern/search.html:49
-#: templates/themes/modern/search_article.html:45
-#: templates/themes/modern/search_user.html:45
+#: templates/themes/modern/search.html:46
+#: templates/themes/modern/search_article.html:42
+#: templates/themes/modern/search_user.html:42
 msgid "Try another keyword?"
 msgstr "換個關鍵字試試？"
 
 #: templates/themes/modern/components/m3_components.html:205
-#: templates/themes/modern/search.html:59
+#: templates/themes/modern/search.html:55
 msgid "watching"
 msgstr "人觀看"
 
@@ -632,7 +637,7 @@ msgstr "人觀看"
 msgid "Most likes"
 msgstr "最多按讚"
 
-#: templates/themes/modern/search_article.html:44
+#: templates/themes/modern/search_article.html:42
 msgid "No articles found"
 msgstr "找不到相關專欄"
 
@@ -644,18 +649,20 @@ msgstr "最多粉絲"
 msgid "Highest level"
 msgstr "最高等級"
 
-#: templates/themes/modern/search_user.html:44
+#: templates/themes/modern/search_user.html:42
 msgid "No users found"
 msgstr "找不到相關使用者"
 
 #: templates/themes/modern/space.html:45
 msgid ""
-"Video list temporarily unavailable — Bilibili rate-limited this instance. Profile shown; videos should return in a "
-"few minutes."
+"Video list temporarily unavailable — Bilibili rate-limited this instance."
+" Profile shown; videos should return in a few minutes."
 msgstr "影片列表暫時無法取得——Bilibili 已限制此站台的請求頻率。個人空間仍有顯示；影片應於幾分鐘後恢復。"
 
 #: templates/themes/modern/space.html:49
-msgid "Video list could not be loaded due to a network error. Profile shown; please retry shortly."
+msgid ""
+"Video list could not be loaded due to a network error. Profile shown; "
+"please retry shortly."
 msgstr "因網路錯誤，無法載入影片列表。個人空間仍有顯示；請稍後再試。"
 
 #: templates/themes/modern/space.html:73
@@ -823,10 +830,12 @@ msgstr "下載影片"
 #: static/themes/modern/js/comments.js:668
 #: static/themes/modern/js/download.js:251
 #: static/themes/modern/js/download.js:254
-#: static/themes/modern/js/download.js:464 static/themes/modern/js/share.js:128
-#: templates/macros.html:725 templates/macros.html:776
-#: templates/macros.html:1035 templates/macros.html:1036
-#: templates/macros.html:1074 templates/themes/modern/space.html:35
+#: static/themes/modern/js/download.js:464
+#: static/themes/modern/js/player_ui.js:5866
+#: static/themes/modern/js/share.js:128 templates/macros.html:725
+#: templates/macros.html:776 templates/macros.html:1035
+#: templates/macros.html:1036 templates/macros.html:1074
+#: templates/themes/modern/space.html:35
 msgid "Close"
 msgstr "關閉"
 
@@ -900,7 +909,8 @@ msgid "Audio"
 msgstr "音訊"
 
 #: static/themes/modern/js/player_ui.js:2755
-#: static/themes/modern/js/player_ui.js:3256 templates/macros.html:539
+#: static/themes/modern/js/player_ui.js:3256
+#: static/themes/modern/js/player_ui.js:5889 templates/macros.html:539
 #: templates/macros.html:540 templates/macros.html:889
 #: templates/macros.html:1146
 msgid "Playback speed"
@@ -1148,7 +1158,9 @@ msgid "Preferred video codec"
 msgstr "偏好視訊編碼"
 
 #: templates/themes/modern/pref.html:199
-msgid "Preferred codec for playback and downloads (falls back automatically if unavailable)"
+msgid ""
+"Preferred codec for playback and downloads (falls back automatically if "
+"unavailable)"
 msgstr "播放與下載時優先選用的視訊編碼（不支援時自動切換備援格式）"
 
 #: templates/themes/modern/pref.html:211
@@ -1209,7 +1221,7 @@ msgstr "搜尋結果"
 msgid "Pagination"
 msgstr "分頁"
 
-#: templates/themes/modern/bangumi_index.html:84
+#: templates/themes/modern/bangumi_index.html:83
 msgid "Apply"
 msgstr "套用"
 
@@ -1337,7 +1349,8 @@ msgid "Next part"
 msgstr "下一分P"
 
 #: static/themes/modern/js/player_ui.js:2356
-#: static/themes/modern/js/player_ui.js:3275 templates/macros.html:496
+#: static/themes/modern/js/player_ui.js:3275
+#: static/themes/modern/js/player_ui.js:5885 templates/macros.html:496
 #: templates/macros.html:497 templates/macros.html:930
 #: templates/macros.html:1296 templates/macros.html:1302
 msgid "Loop"
@@ -1431,7 +1444,9 @@ msgstr "新增關鍵字..."
 msgid "Add"
 msgstr "新增"
 
-#: templates/macros.html:854 templates/macros.html:978
+#: static/themes/modern/js/player_ui.js:5845
+#: static/themes/modern/js/player_ui.js:5860 templates/macros.html:854
+#: templates/macros.html:978
 msgid "Keyboard shortcuts"
 msgstr "鍵盤快捷鍵"
 
@@ -1447,7 +1462,7 @@ msgstr "關閉鍵盤快捷鍵"
 msgid "Playback"
 msgstr "播放"
 
-#: templates/macros.html:882
+#: static/themes/modern/js/player_ui.js:5882 templates/macros.html:882
 msgid "Play / Pause"
 msgstr "播放 / 暫停"
 
@@ -1588,7 +1603,9 @@ msgid "Clear watch history?"
 msgstr "清除觀看紀錄？"
 
 #: templates/themes/modern/history.html:183
-msgid "This removes all locally saved watch history and resume positions from this browser. This action cannot be undone."
+msgid ""
+"This removes all locally saved watch history and resume positions from "
+"this browser. This action cannot be undone."
 msgstr "這將清除此瀏覽器中所有本機儲存的觀看紀錄與續播進度，且無法復原。"
 
 #: templates/themes/modern/pref.html:276
@@ -1678,7 +1695,9 @@ msgid "Danmaku Filters"
 msgstr "彈幕過濾"
 
 #: templates/themes/modern/pref.html:361
-msgid "Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive)."
+msgid ""
+"Hide danmaku comments containing any of these keywords across videos and "
+"live streams (case-insensitive)."
 msgstr "在影片與直播中隱藏包含以下任一關鍵字的彈幕（不分大小寫）。"
 
 #: templates/themes/modern/pref.html:372
@@ -1698,14 +1717,14 @@ msgstr "尚無封鎖關鍵字。"
 msgid "Export JSON"
 msgstr "匯出 JSON"
 
-#: static/themes/modern/js/subscriptions.js:307
+#: static/themes/modern/js/subscriptions.js:300
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
 msgstr "訂閱"
 
 #: templates/themes/modern/components/creator_profile.html:20
-#: templates/themes/modern/components/creator_profile.html:87
+#: templates/themes/modern/components/creator_profile.html:86
 msgid "JSON Feed"
 msgstr "JSON 訂閱源"
 
@@ -1944,8 +1963,8 @@ msgstr "排序方式"
 
 #: templates/themes/modern/history.html:251
 msgid ""
-"Click Subscribe on any creator's channel or video page to follow their uploads locally in your browser, or import a "
-"JSON subscription list."
+"Click Subscribe on any creator's channel or video page to follow their "
+"uploads locally in your browser, or import a JSON subscription list."
 msgstr "在任一創作者的頻道或影片頁面點擊「訂閱」，即可在瀏覽器本機追蹤其投稿，或匯入 JSON 訂閱清單。"
 
 #: templates/themes/modern/history.html:263
@@ -1977,64 +1996,68 @@ msgstr "JSON 檔案中找不到訂閱紀錄。"
 msgid "The selected file is empty."
 msgstr "所選檔案為空。"
 
-#: static/themes/modern/js/subscriptions.js:297
+#: static/themes/modern/js/subscriptions.js:295
 msgid "Subscribed"
 msgstr "已訂閱"
 
-#: static/themes/modern/js/subscriptions.js:353
+#: static/themes/modern/js/subscriptions.js:346
 msgid "No subscriptions to export."
 msgstr "沒有可匯出的訂閱。"
 
-#: static/themes/modern/js/subscriptions.js:361
+#: static/themes/modern/js/subscriptions.js:354
 msgid "Exported JSON subscriptions."
 msgstr "已匯出 JSON 訂閱清單。"
 
-#: static/themes/modern/js/subscriptions.js:377
+#: static/themes/modern/js/subscriptions.js:370
 msgid "Import file is too large (max 5 MB)."
 msgstr "匯入檔案過大（上限 5 MB）。"
 
-#: static/themes/modern/js/subscriptions.js:388
+#: static/themes/modern/js/subscriptions.js:381
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "檔案中找不到有效的 Bilibili 創作者訂閱。"
 
-#: static/themes/modern/js/subscriptions.js:394
+#: static/themes/modern/js/subscriptions.js:387
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "已新匯入 %(added)s 位創作者（共 %(total)s 位）。"
 
-#: static/themes/modern/js/subscriptions.js:403
+#: static/themes/modern/js/subscriptions.js:396
 msgid "Failed to read import file."
 msgstr "讀取匯入檔案失敗。"
 
-#: static/themes/modern/js/subscriptions.js:505
+#: static/themes/modern/js/subscriptions.js:498
 msgid "1 creator"
 msgstr "1 位創作者"
 
-#: static/themes/modern/js/subscriptions.js:505
+#: static/themes/modern/js/subscriptions.js:498
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s 位創作者"
 
-#: static/themes/modern/js/subscriptions.js:528
+#: static/themes/modern/js/subscriptions.js:521
 #, python-format
-msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
+msgid ""
+"1 creator temporarily rate-limited by Bilibili; showing cached uploads "
+"(%(names)s)."
 msgstr "1 位創作者暫時受到 Bilibili 頻率限制，目前顯示快取投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:534
+#: static/themes/modern/js/subscriptions.js:527
 #, python-format
-msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
+msgid ""
+"%(count)s creators temporarily rate-limited by Bilibili; showing cached "
+"uploads (%(names)s)."
 msgstr "%(count)s 位創作者暫時受到 Bilibili 頻率限制，目前顯示快取投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:588
 msgid "All creators"
 msgstr "全部創作者"
 
-#: static/themes/modern/js/subscriptions.js:646
-#: static/themes/modern/js/subscriptions.js:647
+#: static/themes/modern/js/subscriptions.js:639
+#: static/themes/modern/js/subscriptions.js:640
 msgid "Unsubscribe"
 msgstr "取消訂閱"
 
-#: static/themes/modern/js/subscriptions.js:853
+#: static/themes/modern/js/subscriptions.js:846
 msgid "No recent uploads available for the selected creator."
 msgstr "所選創作者尚無近期投稿。"
 
@@ -2243,129 +2266,254 @@ msgstr "已在佇列中下移"
 msgid "Queue cleared"
 msgstr "已清空佇列"
 
-#: python/miku/ui/i18n_strings.py:22
+#: python/miku/ui/i18n_strings.py:41
+msgid "Failed to reach b23.tv. Please try again later."
+msgstr "無法連線至 b23.tv，請稍後重試。"
+
+#: python/miku/ui/i18n_strings.py:43
+msgid "Failed to resolve the short link."
+msgstr "解析短連結失敗。"
+
+#: python/miku/ui/i18n_strings.py:48
+msgid "Invalid format"
+msgstr "無效的格式"
+
+#: python/miku/ui/i18n_strings.py:50
+msgid "Invalid user ID."
+msgstr "無效的使用者 ID。"
+
+#: python/miku/ui/i18n_strings.py:58
+msgid "Missing or invalid 'url' parameter"
+msgstr "缺少或無效的 'url' 參數"
+
+#: python/miku/ui/i18n_strings.py:62
+msgid "No valid b23.tv or Bilibili URL found in input"
+msgstr "輸入中找不到有效的 b23.tv 或 Bilibili 連結"
+
+#: python/miku/ui/i18n_strings.py:63
+msgid "Not found"
+msgstr "找不到"
+
+#: python/miku/ui/i18n_strings.py:67
+msgid "Please check the author URL and try again."
+msgstr "請檢查作者連結後重試。"
+
+#: python/miku/ui/i18n_strings.py:70
+msgid "Please check the space URL and try again."
+msgstr "請檢查空間連結後重試。"
+
+#: python/miku/ui/i18n_strings.py:77
+msgid "Please provide a Bilibili or b23.tv link"
+msgstr "請輸入 Bilibili 或 b23.tv 連結"
+
+#: python/miku/ui/i18n_strings.py:81
+msgid "Redirect response missing Location header"
+msgstr "重新導向回應缺少 Location 標頭"
+
+#: python/miku/ui/i18n_strings.py:83
+msgid "Resolution error"
+msgstr "解析錯誤"
+
+#: python/miku/ui/i18n_strings.py:87
+msgid "The requested page could not be found."
+msgstr "找不到請求的頁面。"
+
+#: python/miku/ui/i18n_strings.py:91
+msgid ""
+"The video/article you requested most likely does not exist. Please check "
+"your request. If you believe this is a site issue, please contact the "
+"administrator."
+msgstr "您查看的影片或文章很可能不存在，請檢查您的請求。如果您認為這是站點問題，請聯繫管理員。"
+
+#: python/miku/ui/i18n_strings.py:104
+msgid "Too many redirects resolving b23.tv shortlink"
+msgstr "解析 b23.tv 短連結時重新導向次數過多"
+
+#: python/miku/ui/i18n_strings.py:105
+msgid "Unsupported export format"
+msgstr "不支援的匯出格式"
+
+#: python/miku/ui/i18n_strings.py:106
+msgid "User not found"
+msgstr "找不到使用者"
+
+#: templates/themes/modern/home.html:28
+#, python-format
+msgid ""
+"To convert a Bilibili link to MikuInvidious, replace %(domain)s with this"
+" MikuInvidious instance’s domain."
+msgstr "要將 Bilibili 連結轉換為 MikuInvidious 連結，請將 %(domain)s 替換為此 MikuInvidious 實例的網域。"
+
+#: templates/themes/modern/home.html:31
+#, python-format
+msgid ""
+"For user spaces, paste the number after %(space_domain)s after the "
+"instance domain + %(suffix)s suffix."
+msgstr "對於使用者空間，請將 %(space_domain)s 後面的數字貼到實例網域 + %(suffix)s 後綴之後。"
+
+#: static/themes/modern/js/player_ui.js:5883
+msgid "Seek ±5s"
+msgstr "快轉 / 倒轉 5 秒"
+
+#: static/themes/modern/js/player_ui.js:5884
+msgid "Seek ±10s"
+msgstr "快轉 / 倒轉 10 秒"
+
+#: static/themes/modern/js/player_ui.js:5886
+msgid "Frame step (paused)"
+msgstr "逐格步進（暫停時）"
+
+#: static/themes/modern/js/player_ui.js:5887
+msgid "Start / End"
+msgstr "開頭 / 結尾"
+
+#: static/themes/modern/js/player_ui.js:5888
+msgid "Jump to 0% – 90%"
+msgstr "跳轉至 0% – 90%"
+
+#: static/themes/modern/js/player_ui.js:5890
+msgid "Volume (focused)"
+msgstr "音量（聚焦時）"
+
+#: static/themes/modern/js/player_ui.js:5891
+msgid "Mute / Unmute"
+msgstr "靜音 / 取消靜音"
+
+#: static/themes/modern/js/player_ui.js:5892
+msgid "Fullscreen / Theater / PiP"
+msgstr "全螢幕 / 寬螢幕 / 子母畫面"
+
+#: static/themes/modern/js/player_ui.js:5893
+msgid "Captions / Danmaku"
+msgstr "字幕 / 彈幕"
+
+#: static/themes/modern/js/player_ui.js:5894
+msgid "Next / Previous"
+msgstr "下一個 / 上一個"
+
+#: static/themes/modern/js/player_ui.js:5895
+msgid "Toggle shortcuts"
+msgstr "切換快捷鍵面板"
+
+#: python/miku/ui/i18n_strings.py:23
 msgid "Bilibili could not complete this request right now."
 msgstr "Bilibili 暫時無法完成此請求。"
 
-#: python/miku/ui/i18n_strings.py:23
+#: python/miku/ui/i18n_strings.py:24
 msgid "Bilibili took too long to respond."
 msgstr "Bilibili 回應逾時。"
 
-#: python/miku/ui/i18n_strings.py:24
+#: python/miku/ui/i18n_strings.py:25
 msgid "Connection problem"
 msgstr "連線問題"
 
-#: python/miku/ui/i18n_strings.py:25
+#: python/miku/ui/i18n_strings.py:26
 msgid "Content unavailable"
 msgstr "內容無法使用"
 
-#: python/miku/ui/i18n_strings.py:26
+#: python/miku/ui/i18n_strings.py:27
 msgid "Could not connect to Bilibili right now."
 msgstr "暫時無法連線至 Bilibili。"
 
-#: python/miku/ui/i18n_strings.py:27
+#: python/miku/ui/i18n_strings.py:28
 msgid "Could not export this article right now."
 msgstr "暫時無法匯出此專欄文章。"
 
-#: python/miku/ui/i18n_strings.py:28
+#: python/miku/ui/i18n_strings.py:29
 msgid "Could not load article"
 msgstr "無法載入專欄文章"
 
-#: python/miku/ui/i18n_strings.py:29
+#: python/miku/ui/i18n_strings.py:30
 msgid "Could not load content"
 msgstr "無法載入內容"
 
-#: python/miku/ui/i18n_strings.py:30
+#: python/miku/ui/i18n_strings.py:31
 msgid "Could not load creator feed"
 msgstr "無法載入創作者動態"
 
-#: python/miku/ui/i18n_strings.py:31
+#: python/miku/ui/i18n_strings.py:32
 msgid "Could not load this article right now."
 msgstr "暫時無法載入此專欄文章。"
 
-#: python/miku/ui/i18n_strings.py:32
+#: python/miku/ui/i18n_strings.py:33
 msgid "Could not load this creator's uploads right now. Please try again later."
 msgstr "暫時無法載入該創作者的投稿清單，請稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:33
+#: python/miku/ui/i18n_strings.py:34
 msgid "Could not load this video right now."
 msgstr "暫時無法載入此影片。"
 
-#: python/miku/ui/i18n_strings.py:34
+#: python/miku/ui/i18n_strings.py:35
 msgid "Creator not found"
 msgstr "找不到創作者"
 
-#: python/miku/ui/i18n_strings.py:35
+#: python/miku/ui/i18n_strings.py:36
 msgid "Export failed"
 msgstr "匯出失敗"
 
-#: python/miku/ui/i18n_strings.py:43
+#: python/miku/ui/i18n_strings.py:47
 msgid "Invalid creator ID."
 msgstr "無效的創作者 ID。"
 
-#: python/miku/ui/i18n_strings.py:46
+#: python/miku/ui/i18n_strings.py:51
 msgid ""
 "It may have been removed or the link may be incorrect. Please check the "
 "link and try again."
 msgstr "內容可能已被移除，或連結有誤。請檢查連結後再試。"
 
-#: python/miku/ui/i18n_strings.py:48
+#: python/miku/ui/i18n_strings.py:53
 msgid ""
 "It may have been removed, set to private, or restricted in your region. "
 "Please check the link or try again later."
 msgstr "此影片可能已被移除、設為私人或在您所在地區受到限制。請檢查連結或稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:59
+#: python/miku/ui/i18n_strings.py:68
 msgid "Please check the link and try again."
 msgstr "請檢查連結後再試。"
 
-#: python/miku/ui/i18n_strings.py:60
+#: python/miku/ui/i18n_strings.py:69
 msgid ""
 "Please check the link and try again. If the content was removed, it may "
 "no longer be accessible."
 msgstr "請檢查連結後再試。如果內容已被移除，可能已無法存取。"
 
-#: python/miku/ui/i18n_strings.py:62
+#: python/miku/ui/i18n_strings.py:72
 msgid "Please check your connection or try again in a moment."
 msgstr "請檢查網路連線或稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:67
+#: python/miku/ui/i18n_strings.py:78
 msgid "Please try again in a moment."
 msgstr "請稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:68
+#: python/miku/ui/i18n_strings.py:79
 msgid "Please try refreshing the page or try again in a moment."
 msgstr "請嘗試重新整理頁面或稍後再試。"
 
-#: python/miku/ui/i18n_strings.py:69
+#: python/miku/ui/i18n_strings.py:80
 msgid "Please wait a moment and try again."
 msgstr "請稍候片刻再試。"
 
-#: python/miku/ui/i18n_strings.py:70
+#: python/miku/ui/i18n_strings.py:82
 msgid "Request timed out"
 msgstr "請求逾時"
 
-#: python/miku/ui/i18n_strings.py:76
+#: python/miku/ui/i18n_strings.py:95
 msgid "This article is unavailable or could not be displayed."
 msgstr "此專欄文章無法使用或無法顯示。"
 
-#: python/miku/ui/i18n_strings.py:77
+#: python/miku/ui/i18n_strings.py:96
 msgid "This article link is not valid."
 msgstr "此專欄文章連結無效。"
 
-#: python/miku/ui/i18n_strings.py:82
+#: python/miku/ui/i18n_strings.py:101
 msgid "This content is unavailable or could not be found."
 msgstr "此內容無法使用或找不到。"
 
-#: python/miku/ui/i18n_strings.py:84
+#: python/miku/ui/i18n_strings.py:103
 msgid "This video could not be found or is no longer available."
 msgstr "找不到此影片或該影片已無法使用。"
 
-#: python/miku/ui/i18n_strings.py:85
-msgid "Unsupported export format"
-msgstr "不支援的匯出格式"
-
-#: python/miku/ui/i18n_strings.py:87
+#: python/miku/ui/i18n_strings.py:108
 msgid "Video unavailable"
 msgstr "影片無法使用"
 
@@ -2399,7 +2547,7 @@ msgstr "在瀏覽器本機儲存已觀看的影片與播放進度"
 
 #: static/themes/modern/js/subscriptions.js:29
 #: templates/themes/modern/components/creator_profile.html:53
-#: templates/themes/modern/search_user.html:58
+#: templates/themes/modern/search_user.html:54
 #, python-format
 msgid "Creator ID: %(id)s"
 msgstr "創作者 ID：%(id)s"
@@ -2409,10 +2557,6 @@ msgid ""
 "Local browser storage is unavailable (for example, in private browsing "
 "mode)."
 msgstr "瀏覽器本機儲存空間無法使用（例如處於無痕瀏覽模式）。"
-
-#: python/miku/ui/i18n_strings.py:44
-msgid "Invalid format"
-msgstr "無效的格式"
 
 #~ msgid "Personalization settings"
 #~ msgstr "個性化設置"
@@ -2585,41 +2729,17 @@ msgstr "無效的格式"
 #~ msgid "%(n)s d ago"
 #~ msgstr "%(n)s 天前"
 
-#~ msgid "Article does not exist or parse error"
-#~ msgstr "文章不存在或解析錯誤"
+#~ msgid "To convert a Bilibili link to MikuInvidious, replace"
+#~ msgstr "要把嗶哩嗶哩連結轉換成 MikuInvidious，請把"
 
-#~ msgid "Backend server sent an invalid response"
-#~ msgstr "後端伺服器傳回無效的回應"
+#~ msgid "with this MikuInvidious instance’s domain."
+#~ msgstr "取代為此 MikuInvidious 實例的網域。"
 
-#~ msgid "Bilibili returned empty result (-404)"
-#~ msgstr "嗶哩嗶哩回傳空結果 (-404)"
+#~ msgid "For user spaces, paste the number after"
+#~ msgstr "個人空間則將"
 
-#~ msgid "Please try refreshing the page, or check the server network connection."
-#~ msgstr "請重新整理頁面，或檢查伺服器網路連線。"
+#~ msgid "after the instance domain +"
+#~ msgstr "之後的數字接在實例網域 +"
 
-#~ msgid "The article you requested most likely does not exist. Please check your request."
-#~ msgstr "您要查看的文章很可能不存在，請檢查您的請求。"
-
-#~ msgid "This video may have been deleted, is under review, or is region-restricted."
-#~ msgstr "該影片可能已被刪除、審核中，或是受到地區限制。"
-
-#~ msgid "Convert content to Traditional Chinese with OpenCC"
-#~ msgstr "使用 OpenCC 將內容轉換為繁體中文"
-
-#~ msgid "Live player backend"
-#~ msgstr "直播播放器後端"
-
-#~ msgid "Player engine used for live streams (falls back automatically if unavailable)"
-#~ msgstr "用於播放直播串流的播放器引擎（不支援時自動切換備援方案）"
-
-#~ msgid "Record watched videos and playback positions locally in IndexedDB"
-#~ msgstr "在本機 IndexedDB 中記錄觀看過的影片與播放進度"
-
-#~ msgid "Browser IndexedDB storage is unavailable (for example, in private browsing mode)."
-#~ msgstr "瀏覽器 IndexedDB 儲存空間無法使用（例如處於無痕瀏覽模式）。"
-
-#~ msgid "Please choose a different format and try again."
-#~ msgstr "請選擇其他格式後再試。"
-
-#~ msgid "The requested export format is not supported."
-#~ msgstr "不支援所請求的匯出格式。"
+#~ msgid "suffix."
+#~ msgstr "後綴。"
