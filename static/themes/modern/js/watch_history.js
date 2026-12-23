@@ -3,6 +3,9 @@
 (function () {
   "use strict";
 
+  if (typeof window !== "undefined" && window.MikuWatchHistory) {
+    return;
+  }
   const DB_NAME = "miku_watch_history";
   const DB_VERSION = 1;
   const STORE_NAME = "history";
@@ -320,6 +323,44 @@
     return entry ? normalizeRecord(entry) : null;
   }
 
+  async function getEntriesByVids(vids) {
+    const result = new Map();
+    if (!Array.isArray(vids) || vids.length === 0) return result;
+    const uniqueVids = [];
+    const seen = new Set();
+    for (const raw of vids) {
+      const vid = typeof raw === "string" ? raw.trim() : "";
+      if (!vid || seen.has(vid) || !VALID_VID_RE.test(vid)) continue;
+      seen.add(vid);
+      uniqueVids.push(vid);
+    }
+    if (uniqueVids.length === 0) return result;
+    const db = await openDb();
+    if (!db) return result;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const store = tx.objectStore(STORE_NAME);
+        for (const vid of uniqueVids) {
+          const req = store.get(makeKey(vid, 0));
+          req.onsuccess = () => {
+            if (req.result) {
+              const normalized = normalizeRecord(req.result);
+              if (normalized) {
+                result.set(vid, normalized);
+              }
+            }
+          };
+        }
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => resolve(result);
+        tx.onabort = () => resolve(result);
+      } catch {
+        resolve(result);
+      }
+    });
+  }
+
   async function listEntries() {
     const all = await runTx("readonly", (store) => store.getAll());
     if (!Array.isArray(all)) return [];
@@ -521,6 +562,7 @@
     openDb,
     saveProgress,
     getEntry,
+    getEntriesByVids,
     listEntries,
     removeEntry,
     clearAll,

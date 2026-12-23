@@ -1,11 +1,10 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
+
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
@@ -17,15 +16,6 @@ WATCH_HISTORY_JS = ROOT / "static" / "themes" / "modern" / "js" / "watch_history
 HISTORY_PAGE_JS = ROOT / "static" / "themes" / "modern" / "js" / "history_page.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
-
-
-def _find_node() -> str | None:
-    node_bin = shutil.which("node") or shutil.which("nodejs")
-    if not node_bin:
-        brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-        if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-            node_bin = brew_node
-    return node_bin
 
 
 class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
@@ -76,10 +66,6 @@ class WatchHistoryRouteAndTemplateTests(unittest.IsolatedAsyncioTestCase):
 
 class WatchHistoryBehaviorTests(unittest.TestCase):
     def test_watch_history_store_resume_retention_import_and_fallback(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 
@@ -413,62 +399,13 @@ const H = window.MikuWatchHistory;
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_player_ui_throttled_progress_and_resume_toast(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.style = {{}};
-    this.textContent = "";
-    this.children = [];
-    this.parentNode = null;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  appendChild(child) {{
-    child.parentNode = this;
-    this.children.push(child);
-    return child;
-  }}
-  remove() {{
-    if (this.parentNode) {{
-      this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
-      this.parentNode = null;
-    }}
-  }}
-  querySelector() {{ return null; }}
-  querySelectorAll() {{ return []; }}
-  contains() {{ return false; }}
-}}
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const root = new MockEl("div");
 const doc = new EventTarget();
@@ -538,63 +475,13 @@ if (root.children.some((c) => c.getAttribute("data-resume-toast") === "1")) {{
 
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_history_page_renders_zero_img_tags_and_no_proxy_pic(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.textContent = "";
-    this.className = "";
-    this.children = [];
-    this.parentNode = null;
-    this.hidden = false;
-    this.value = "";
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  set innerHTML(val) {{
-    if (val === "") this.children = [];
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  appendChild(child) {{
-    if (child && child._isFragment) {{
-      child.children.forEach((c) => this.appendChild(c));
-      child.children = [];
-      return child;
-    }}
-    child.parentNode = this;
-    this.children.push(child);
-    return child;
-  }}
-}}
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const elements = {{
   "history-grid": new MockEl("div"),
@@ -688,16 +575,12 @@ eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_history_page_debounce_sort_cache_pagination_and_indexed_purge(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 const {{ EventTarget }} = globalThis;
 
 function createIndexedMockDB(initialEntries) {{
@@ -787,64 +670,6 @@ function createIndexedMockDB(initialEntries) {{
       return req;
     }},
   }};
-}}
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.textContent = "";
-    this.className = "";
-    this.children = [];
-    this.parentNode = null;
-    this.hidden = false;
-    this.value = "";
-    this.files = [];
-    this._innerHtmlClears = 0;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  set innerHTML(val) {{
-    if (val === "") {{
-      this._innerHtmlClears += 1;
-      this.children = [];
-    }}
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  appendChild(child) {{
-    if (child && child._isFragment) {{
-      child.children.forEach((c) => this.appendChild(c));
-      child.children = [];
-      return child;
-    }}
-    child.parentNode = this;
-    this.children.push(child);
-    return child;
-  }}
-  remove() {{}}
-  click() {{ this.dispatchEvent(new Event("click")); }}
-  close() {{}}
-  closest(sel) {{
-    if (sel === "[data-remove-key]" && this.dataset && this.dataset.removeKey) return this;
-    return this.parentNode ? this.parentNode.closest(sel) : null;
-  }}
 }}
 
 const now = 1700000000000;
@@ -1109,5 +934,4 @@ eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)

@@ -10,9 +10,7 @@ from miku.core.rate_limit import RateLimiter
 class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
     async def test_is_allowed_uses_in_memory_fallback_on_redis_timeout(self):
         mock_redis = MagicMock()
-        mock_pipe = MagicMock()
-        mock_pipe.execute = AsyncMock(side_effect=TimeoutError("Timeout reading from redis:6379"))
-        mock_redis.pipeline.return_value = mock_pipe
+        mock_redis.register_script.return_value = AsyncMock(side_effect=TimeoutError("Timeout reading from redis:6379"))
 
         limiter = RateLimiter(mock_redis)
         allowed, info = await limiter.is_allowed("127.0.0.1:/test", limit=60, window=60)
@@ -24,9 +22,7 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
 
     async def test_is_allowed_enforces_limit_in_fallback_on_redis_connection_error(self):
         mock_redis = MagicMock()
-        mock_pipe = MagicMock()
-        mock_pipe.execute = AsyncMock(side_effect=ConnectionError("Cannot connect to redis"))
-        mock_redis.pipeline.return_value = mock_pipe
+        mock_redis.register_script.return_value = AsyncMock(side_effect=ConnectionError("Cannot connect to redis"))
 
         limiter = RateLimiter(mock_redis)
         for idx in range(3):
@@ -41,9 +37,7 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
 
     async def test_fallback_evicts_oldest_keys_when_bounded(self):
         mock_redis = MagicMock()
-        mock_pipe = MagicMock()
-        mock_pipe.execute = AsyncMock(side_effect=ConnectionError("Cannot connect to redis"))
-        mock_redis.pipeline.return_value = mock_pipe
+        mock_redis.register_script.return_value = AsyncMock(side_effect=ConnectionError("Cannot connect to redis"))
 
         limiter = RateLimiter(mock_redis, fallback_max_keys=2)
         await limiter.is_allowed("ip1:/a", limit=5, window=60)
@@ -55,8 +49,7 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
 
     async def test_get_current_usage_uses_fallback(self):
         mock_redis = MagicMock()
-        mock_redis.zremrangebyscore = AsyncMock(side_effect=TimeoutError("Redis timeout"))
-        mock_redis.zcard = AsyncMock()
+        mock_redis.register_script.return_value = AsyncMock(side_effect=TimeoutError("Redis timeout"))
         mock_pipe = MagicMock()
         mock_pipe.execute = AsyncMock(side_effect=TimeoutError("Redis timeout"))
         mock_redis.pipeline.return_value = mock_pipe
@@ -68,9 +61,7 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
 
     async def test_non_positive_limit_does_not_grow_fallback_store(self):
         mock_redis = MagicMock()
-        mock_pipe = MagicMock()
-        mock_pipe.execute = AsyncMock(side_effect=ConnectionError("Redis down"))
-        mock_redis.pipeline.return_value = mock_pipe
+        mock_redis.register_script.return_value = AsyncMock(side_effect=ConnectionError("Redis down"))
 
         limiter = RateLimiter(mock_redis, fallback_max_keys=2)
         for i in range(5):
@@ -93,9 +84,7 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
             return item_id
 
         mock_redis = MagicMock()
-        mock_pipe = MagicMock()
-        mock_pipe.execute = AsyncMock(side_effect=ConnectionError("Redis down"))
-        mock_redis.pipeline.return_value = mock_pipe
+        mock_redis.register_script.return_value = AsyncMock(side_effect=ConnectionError("Redis down"))
         limiter = RateLimiter(mock_redis, fallback_max_keys=16)
 
         with (
@@ -117,14 +106,13 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
         from redis.exceptions import MaxConnectionsError
 
         mock_redis = MagicMock()
-        mock_pipe = MagicMock()
-        mock_pipe.execute = AsyncMock(
+        mock_script = AsyncMock(
             side_effect=[
                 MaxConnectionsError("Too many connections"),
-                [1, 0, 1, True],
+                [1, 1, 4, 1000, 5, 0],
             ]
         )
-        mock_redis.pipeline.return_value = mock_pipe
+        mock_redis.register_script.return_value = mock_script
 
         limiter = RateLimiter(mock_redis, redis_cooldown=30.0)
         with patch("miku.core.rate_limit.time.monotonic", side_effect=[100.0, 110.0, 130.0]):
@@ -138,8 +126,8 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info1["remaining"], 4)
         self.assertEqual(info2["remaining"], 3)
         self.assertEqual(info3["remaining"], 4)
-        self.assertEqual(mock_pipe.execute.await_count, 2)
-        mock_redis.pipeline.assert_called_with()
+        self.assertEqual(mock_script.await_count, 2)
+        mock_redis.register_script.assert_called_once()
 
     async def test_late_redis_success_does_not_clear_active_cooldown(self):
         import asyncio
@@ -149,17 +137,19 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
         mock_redis = MagicMock()
         in_flight_started = asyncio.Event()
         allow_in_flight_finish = asyncio.Event()
+        call_num = 0
 
-        async def slow_execute():
-            in_flight_started.set()
-            await allow_in_flight_finish.wait()
-            return [1, 0, 1, True]
+        async def script_side_effect(*args, **kwargs):
+            nonlocal call_num
+            call_num += 1
+            if call_num == 1:
+                in_flight_started.set()
+                await allow_in_flight_finish.wait()
+                return [1, 1, 4, 1000, 5, 0]
+            raise ConnectionError("Redis down")
 
-        slow_pipe = MagicMock()
-        slow_pipe.execute = AsyncMock(side_effect=slow_execute)
-        fail_pipe = MagicMock()
-        fail_pipe.execute = AsyncMock(side_effect=ConnectionError("Redis down"))
-        mock_redis.pipeline.side_effect = [slow_pipe, fail_pipe]
+        mock_script = AsyncMock(side_effect=script_side_effect)
+        mock_redis.register_script.return_value = mock_script
 
         limiter = RateLimiter(mock_redis, redis_cooldown=30.0)
         base = time.monotonic()
@@ -182,7 +172,7 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
             allowed_after, _ = await limiter.is_allowed("127.0.0.1:/after", limit=5, window=60)
             self.assertTrue(allowed_after)
 
-        self.assertEqual(mock_redis.pipeline.call_count, 2)
+        self.assertEqual(mock_script.await_count, 2)
 
     async def test_in_memory_mode_enforces_limits_without_redis(self):
         limiter = RateLimiter(None)

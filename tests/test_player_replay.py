@@ -6,11 +6,10 @@
 Run with PYTHONPATH=python uv run python -m unittest discover -s tests.
 """
 
-import os
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
+
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
@@ -34,13 +33,6 @@ class PlayerReplayTests(unittest.TestCase):
         self.assertIn("window.MikuPlayerUI", self.ui_src)
 
     def test_js_node_execution(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
         test_script = """
 const protoDesc = {
   get() { return this._currentTime != null ? this._currentTime : 0; },
@@ -120,58 +112,20 @@ if (video.currentTime !== 45) {
   throw new Error("Normal mid-playback play should preserve currentTime (45), got: " + video.currentTime);
 }
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_deferred_seek_present_and_defers_until_pointerup(self):
         self.assertIn("setPointerCapture", self.ui_src)
         self.assertIn("pendingSeekTime", self.ui_src)
         self.assertIn("finishScrub", self.ui_src)
 
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor() {{
-    super();
-    this.attrs = new Map();
-    this.style = {{}};
-    this.textContent = "";
-    this.offsetWidth = 40;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  getBoundingClientRect() {{ return {{ left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20 }}; }}
-  setPointerCapture() {{}}
-  releasePointerCapture() {{}}
-  hasPointerCapture() {{ return false; }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const MockEl = function (tag = "div") {{
+  return new BaseMockEl(tag, {{ offsetWidth: 40 }});
+}};
 
 const scrubber = new MockEl();
 const fill = new MockEl();
@@ -201,7 +155,7 @@ doc.getElementById = () => null;
 doc.fullscreenElement = null;
 doc.pictureInPictureEnabled = false;
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
@@ -320,22 +274,13 @@ if (spinner.classList.contains("flex")) throw new Error("Expected pause to hide 
 
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_dash_buffered_seek_realign_and_gap_settings(self):
         self.assertIn("jumpLargeGaps: false", self.src)
         self.assertIn("_realignBufferedSeek", self.src)
         self.assertIn("bufferTimeDefault", self.src)
         self.assertNotIn("stableBufferTime", self.src)
-
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
 
         start_idx = self.src.index("  _realignBufferedSeek(seekTime) {")
         end_idx = self.src.index("\n  destroy(isFinal = true) {", start_idx)
@@ -440,8 +385,7 @@ class Harness {{
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_settings_menu_danmaku_size_and_clickable_remaining_time(self):
         self.assertIn("setupVodMenu", self.ui_src)
@@ -449,122 +393,16 @@ class Harness {{
         self.assertIn("toggleTimeDisplayMode", self.ui_src)
         self.assertNotIn("ion-ios-arrow-forward", self.src)
 
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.textContent = "";
-    this.innerHTML = "";
-    this.hidden = false;
-    this.children = [];
-    this.parentNode = null;
-    this.offsetWidth = 100;
-    this.offsetHeight = 100;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  get innerHTML() {{ return this._innerHTML || ""; }}
-  set innerHTML(v) {{
-    this._innerHTML = String(v);
-    if (v === "") this.children = [];
-  }}
-  setAttribute(k, v) {{
-    this.attrs.set(k, String(v));
-    if (k.startsWith("data-")) {{
-      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
-      this.dataset[camel] = String(v);
-    }}
-  }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  focus() {{ document.activeElement = this; }}
-  contains(el) {{ return el === this || this._all().includes(el); }}
-  closest(sel) {{
-    return sel.includes("a, button") && this.tagName === "BUTTON" ? this : null;
-  }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  appendChild(child) {{
-    if (child && child.isFragment) {{
-      child.children.forEach((c) => {{
-        c.parentNode = this;
-        this.children.push(c);
-      }});
-    }} else if (child) {{
-      child.parentNode = this;
-      this.children.push(child);
-    }}
-    return child;
-  }}
-  removeChild(child) {{
-    const idx = this.children.indexOf(child);
-    if (idx >= 0) this.children.splice(idx, 1);
-    if (child) child.parentNode = null;
-    return child;
-  }}
-  getBoundingClientRect() {{ return {{ left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20 }}; }}
-  _all() {{
-    const out = [];
-    const walk = (node) => {{
-      for (const ch of node.children || []) {{
-        out.push(ch);
-        walk(ch);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
-  querySelectorAll(sel) {{
-    return this._all().filter((el) => {{
-      if (sel === "[data-menu-view]") return el.dataset && el.dataset.menuView != null;
-      if (sel === "[data-menu-view]:not([hidden])") return el.dataset.menuView != null && !el.hidden;
-      if (sel === "[data-danmaku-settings-body]") return el.dataset && el.dataset.danmakuSettingsBody != null;
-      if (sel === "[data-danmaku-settings-value]") return el.hasAttribute("data-danmaku-settings-value");
-      if (sel === "[data-danmaku-enabled-switch]") return el.hasAttribute("data-danmaku-enabled-switch");
-      if (sel === "[data-danmaku-opacity-slider]") return el.hasAttribute("data-danmaku-opacity-slider");
-      if (sel === "[data-danmaku-opacity-value]") return el.hasAttribute("data-danmaku-opacity-value");
-      if (sel === "[data-danmaku-keyword-chips]") return el.hasAttribute("data-danmaku-keyword-chips");
-      if (sel === "button:not(:disabled)") return el.tagName === "BUTTON" && !el.disabled;
-      if (sel === "[data-resolution-value]") return el.hasAttribute("data-resolution-value");
-      if (sel === "[data-speed-value]") return el.hasAttribute("data-speed-value");
-      if (sel === "button[data-danmaku-size]") return el.tagName === "BUTTON" && el.dataset.danmakuSize != null;
-      if (sel === "button[data-dm-size]") return el.tagName === "BUTTON" && el.dataset.dmSize != null;
-      if (sel === "button[data-video-qn]") return el.tagName === "BUTTON" && el.dataset.videoQn != null;
-      if (sel === "button[data-video-qn].active") return el.tagName === "BUTTON" && el.dataset.videoQn != null && el.classList.contains("active");
-      if (sel === "button[data-speed-rate]") return el.tagName === "BUTTON" && el.dataset.speedRate != null;
-      if (sel === "span") return el.tagName === "SPAN";
-      return false;
-    }});
-  }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const menuOpts = {{
+  offsetWidth: 100,
+  offsetHeight: 100,
+  rect: {{ left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20 }},
+}};
+const MockEl = function (tag = "div") {{ return new BaseMockEl(tag, menuOpts); }};
 
 const timeCurrent = new MockEl("span");
 const timeDuration = new MockEl("span");
@@ -606,7 +444,7 @@ doc.getElementById = () => null;
 doc.createElement = (tag) => new MockEl(tag);
 doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.NodeList = {{ prototype: {{}} }};
 globalThis.window = {{
   HTMLDetailsElement: function () {{}},
@@ -788,133 +626,15 @@ if (settingsBtn.classList.contains("hidden") || !settingsList.querySelector("[da
 }}
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_danmaku_popover_persistence_area_speed_and_filters(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.textContent = "";
-    this.value = "";
-    this.innerHTML = "";
-    this.hidden = false;
-    this.inert = false;
-    this.children = [];
-    this.parentNode = null;
-    this.offsetWidth = 320;
-    this.offsetHeight = 360;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  get innerHTML() {{ return this._innerHTML || ""; }}
-  set innerHTML(v) {{
-    this._innerHTML = String(v);
-    if (v === "") this.children = [];
-  }}
-  setAttribute(k, v) {{
-    this.attrs.set(k, String(v));
-    if (k.startsWith("data-")) {{
-      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
-      this.dataset[camel] = String(v);
-    }}
-  }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  focus() {{ document.activeElement = this; }}
-  contains(el) {{ return el === this || this._all().includes(el); }}
-  closest(sel) {{
-    if (sel.includes("input") && this.tagName === "INPUT") return this;
-    if (sel.includes("button[data-danmaku-keyword-remove]") && this.tagName === "BUTTON" && this.dataset.danmakuKeywordRemove != null) return this;
-    if (sel.includes("[role='switch']") && this.getAttribute("role") === "switch") return this;
-    if (sel.includes("a, button") && this.tagName === "BUTTON") return this;
-    return null;
-  }}
-  appendChild(child) {{
-    if (child && child.isFragment) {{
-      child.children.forEach((c) => {{
-        c.parentNode = this;
-        this.children.push(c);
-      }});
-    }} else if (child) {{
-      child.parentNode = this;
-      this.children.push(child);
-    }}
-    return child;
-  }}
-  removeChild(child) {{
-    const idx = this.children.indexOf(child);
-    if (idx >= 0) this.children.splice(idx, 1);
-    if (child) child.parentNode = null;
-    return child;
-  }}
-  getBoundingClientRect() {{ return {{ left: 0, right: 640, top: 0, bottom: 360, width: 640, height: 360 }}; }}
-  _all() {{
-    const out = [];
-    const walk = (node) => {{
-      for (const ch of node.children || []) {{
-        out.push(ch);
-        walk(ch);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
-  querySelectorAll(sel) {{
-    return this._all().filter((el) => {{
-      if (sel === "[data-danmaku-settings-body]") return el.dataset.danmakuSettingsBody != null;
-      if (sel === "[data-danmaku-settings-value]") return el.hasAttribute("data-danmaku-settings-value");
-      if (sel === "[data-danmaku-reset]") return el.hasAttribute("data-danmaku-reset");
-      if (sel === "[data-danmaku-enabled-switch]") return el.hasAttribute("data-danmaku-enabled-switch");
-      if (sel === "[data-danmaku-opacity-slider]") return el.hasAttribute("data-danmaku-opacity-slider");
-      if (sel === "[data-danmaku-opacity-value]") return el.hasAttribute("data-danmaku-opacity-value");
-      if (sel === "[data-danmaku-keyword-input]") return el.hasAttribute("data-danmaku-keyword-input");
-      if (sel === "[data-danmaku-keyword-add]") return el.hasAttribute("data-danmaku-keyword-add");
-      if (sel === "[data-danmaku-keyword-chips]") return el.hasAttribute("data-danmaku-keyword-chips");
-      if (sel === "button[data-danmaku-area]") return el.tagName === "BUTTON" && el.dataset.danmakuArea != null;
-      if (sel === "button[data-dm-area]") return el.tagName === "BUTTON" && el.dataset.dmArea != null;
-      if (sel === "button[data-danmaku-size]") return el.tagName === "BUTTON" && el.dataset.danmakuSize != null;
-      if (sel === "button[data-dm-size]") return el.tagName === "BUTTON" && el.dataset.dmSize != null;
-      if (sel === "button[data-danmaku-speed]") return el.tagName === "BUTTON" && el.dataset.danmakuSpeed != null;
-      if (sel === "button[data-dm-speed]") return el.tagName === "BUTTON" && el.dataset.dmSpeed != null;
-      if (sel === "button[data-danmaku-type]") return el.tagName === "BUTTON" && el.dataset.danmakuType != null;
-      if (sel === "button[data-dm-type]") return el.tagName === "BUTTON" && el.dataset.dmType != null;
-      if (sel === "button[data-danmaku-keyword-remove]") return el.tagName === "BUTTON" && el.dataset.danmakuKeywordRemove != null;
-      return false;
-    }});
-  }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const dmOpts = {{ offsetWidth: 320, offsetHeight: 360, rect: {{ left: 0, right: 640, top: 0, bottom: 360, width: 640, height: 360 }} }};
+const MockEl = function (tag = "div") {{ return new BaseMockEl(tag, dmOpts); }};
 
 const root = new MockEl("div");
 const dmContainer = new MockEl("div");
@@ -946,7 +666,7 @@ doc.getElementById = (id) => (id === "danmaku-container" ? dmContainer : null);
 doc.createElement = (tag) => new MockEl(tag);
 doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.window = {{ I18n: {{ t: (k) => k }}, getComputedStyle: () => ({{ paddingTop: "6px", paddingBottom: "6px" }}) }};
 
 const video = new MockEl("video");
@@ -1088,13 +808,9 @@ if (dmToggle.getAttribute("aria-pressed") !== "true" || window.dm.speed !== 144 
 }}
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_lock_video_prefers_higher_qn_over_higher_bandwidth(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
         test_script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -1160,20 +876,11 @@ if (!removed) {{
   throw new Error("Expected destroy() to remove [data-dash-retry-overlay]");
 }}
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_danmaku_teardown_abort_and_listener_cleanup(self):
         self.assertIn("function destroyDanmaku()", self.src)
         self.assertIn("destroyDanmaku();", self.src)
-
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
 
         test_script = f"""
 const fs = require("fs");
@@ -1383,13 +1090,9 @@ vm.runInNewContext(
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_seek_caps_restored_on_quality_codec_near_eof_and_ended(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
         test_script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -1591,18 +1294,9 @@ for (const evName of ["playing", "seeking", "timeupdate", "ended"]) {{
   assert(!set || set.size === 0, "Expected destroy() to remove " + evName + " listener");
 }}
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_dash_resign_fetches_player_component_endpoint(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -1798,129 +1492,16 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_document_shortcuts_speed_persistence_frame_step_and_help_overlay(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.textContent = "";
-    this.innerHTML = "";
-    this.hidden = false;
-    this.isContentEditable = false;
-    this.children = [];
-    this.parentNode = null;
-    this.offsetWidth = 100;
-    this.offsetHeight = 100;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  get innerHTML() {{ return this._innerHTML || ""; }}
-  set innerHTML(v) {{
-    this._innerHTML = String(v);
-    if (v === "") this.children = [];
-  }}
-  setAttribute(k, v) {{
-    this.attrs.set(k, String(v));
-    if (k.startsWith("data-")) {{
-      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
-      this.dataset[camel] = String(v);
-    }}
-  }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  focus() {{ document.activeElement = this; }}
-  contains(el) {{ return el === this || this._all().includes(el); }}
-  closest(sel) {{
-    let cur = this;
-    while (cur) {{
-      const tag = cur.tagName.toLowerCase();
-      if (sel.includes("input") && ["input", "textarea", "select"].includes(tag)) return cur;
-      if (sel.includes("contenteditable") && (cur.getAttribute("contenteditable") === "" || cur.getAttribute("contenteditable") === "true")) return cur;
-      if (sel.includes("a, button") && ["a", "button", "summary"].includes(tag)) return cur;
-      if (sel.includes("[role='menu']") && ["menu", "menuitem"].includes(cur.getAttribute("role"))) return cur;
-      cur = cur.parentNode;
-    }}
-    return null;
-  }}
-  appendChild(child) {{
-    if (child && child.isFragment) {{
-      child.children.forEach((c) => {{
-        c.parentNode = this;
-        this.children.push(c);
-      }});
-    }} else if (child) {{
-      child.parentNode = this;
-      this.children.push(child);
-    }}
-    return child;
-  }}
-  removeChild(child) {{
-    const idx = this.children.indexOf(child);
-    if (idx >= 0) {{
-      this.children.splice(idx, 1);
-      child.parentNode = null;
-    }}
-    return child;
-  }}
-  remove() {{
-    if (this.parentNode) this.parentNode.removeChild(this);
-  }}
-  getBoundingClientRect() {{ return {{ left: 0, right: 600, top: 0, bottom: 340, width: 600, height: 340 }}; }}
-  _all() {{
-    const out = [];
-    const walk = (node) => {{
-      for (const ch of node.children || []) {{
-        out.push(ch);
-        walk(ch);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
-  querySelectorAll(sel) {{
-    return this._all().filter((el) => {{
-      if (sel === "[data-shortcuts-dialog]") return el.hasAttribute("data-shortcuts-dialog");
-      if (sel === "[data-speed-value]") return el.hasAttribute("data-speed-value");
-      if (sel === "button[data-speed-rate]") return el.tagName === "BUTTON" && el.dataset.speedRate != null;
-      if (sel === "[data-playlist-panel]") return el.hasAttribute("data-playlist-panel");
-      if (sel === "a") return el.tagName === "A";
-      return false;
-    }});
-  }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const scRect = {{ left: 0, right: 600, top: 0, bottom: 340, width: 600, height: 340 }};
+const MockEl = function (tag = "div") {{ return new BaseMockEl(tag, {{ rect: scRect }}); }};
+Object.setPrototypeOf(MockEl.prototype, BaseMockEl.prototype);
 
 const root = new MockEl("div");
 const hudPill = new MockEl("div");
@@ -1970,7 +1551,7 @@ doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChi
 doc.querySelectorAll = (sel) => (sel === "[data-playlist-panel]" ? panels : []);
 doc.fullscreenElement = null;
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.NodeList = {{ prototype: {{}} }};
 globalThis.window = {{
   HTMLDetailsElement: function () {{}},
@@ -2192,8 +1773,7 @@ if (keydown(outsideBody, ">", {{ shiftKey: true }}) || liveVideo.playbackRate !=
 }}
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_speed_frame_step_playlist_and_cheatsheet_shortcuts(self):
         self.assertIn("PLAYBACK_SPEEDS", self.ui_src)
@@ -2202,111 +1782,12 @@ window.MikuPlayerUI.destroy();
         self.assertIn("navigatePlaylist", self.ui_src)
         self.assertIn("data-shortcuts-modal", self.ui_src)
 
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.textContent = "";
-    this._innerHTML = "";
-    this.hidden = false;
-    this.inert = false;
-    this.checked = false;
-    this.children = [];
-    this.parent = null;
-    this.offsetWidth = 100;
-    this.offsetHeight = 100;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  get innerHTML() {{ return this._innerHTML; }}
-  set innerHTML(v) {{
-    this._innerHTML = String(v);
-    if (v === "") this.children = [];
-  }}
-  setAttribute(k, v) {{
-    this.attrs.set(k, String(v));
-    if (k.startsWith("data-")) {{
-      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
-      this.dataset[camel] = String(v);
-    }}
-  }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  focus() {{ document.activeElement = this; }}
-  contains(el) {{ return el === this || this._all().includes(el); }}
-  closest(sel) {{
-    let cur = this;
-    while (cur) {{
-      if (sel.includes("[role='menu']") && cur.getAttribute("role") === "menu") return cur;
-      if (sel.includes("input") && cur.tagName === "INPUT") return cur;
-      if (sel.includes("a, button") && (cur.tagName === "BUTTON" || cur.tagName === "A")) return cur;
-      cur = cur.parent;
-    }}
-    return null;
-  }}
-  appendChild(child) {{
-    if (child && child.isFragment) {{
-      child.children.forEach((c) => {{ c.parent = this; this.children.push(c); }});
-    }} else if (child) {{
-      child.parent = this;
-      this.children.push(child);
-    }}
-    return child;
-  }}
-  getBoundingClientRect() {{ return {{ left: 0, right: 600, top: 0, bottom: 340, width: 600, height: 340 }}; }}
-  _all() {{
-    const out = [];
-    const walk = (node) => {{
-      for (const ch of node.children || []) {{
-        out.push(ch);
-        walk(ch);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
-  querySelectorAll(sel) {{
-    return this._all().filter((el) => {{
-      if (sel === "[data-menu-view]") return el.dataset && el.dataset.menuView != null;
-      if (sel === "[data-menu-view]:not([hidden])") return el.dataset.menuView != null && !el.hidden;
-      if (sel === "button:not(:disabled)") return el.tagName === "BUTTON" && !el.disabled;
-      if (sel === "[data-speed-value]") return el.hasAttribute("data-speed-value");
-      if (sel === "button[data-speed-rate]") return el.tagName === "BUTTON" && el.dataset.speedRate != null;
-      if (sel === "[data-playlist-item]") return el.hasAttribute("data-playlist-item");
-      return false;
-    }});
-  }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const modalRect = {{ left: 0, right: 600, top: 0, bottom: 340, width: 600, height: 340 }};
+const MockEl = function (tag = "div") {{ return new BaseMockEl(tag, {{ rect: modalRect }}); }};
 
 const root = new MockEl("div");
 const hudPill = new MockEl("div");
@@ -2413,7 +1894,7 @@ globalThis.clearTimeout = (id) => {{
 }};
 
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.NodeList = {{ prototype: {{}} }};
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
 globalThis.window = {{
@@ -2602,120 +2083,15 @@ if (video.playbackRate !== 1 || video.currentTime !== 20 || window.location.href
 
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_captions_popover_styling_and_persistence(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{
-      _props: new Map(),
-      setProperty(k, v) {{ this._props.set(k, String(v)); this[k] = String(v); }},
-      getPropertyValue(k) {{ return this._props.get(k) || ""; }},
-    }};
-    this.textContent = "";
-    this.hidden = false;
-    this.inert = false;
-    this.children = [];
-    this.offsetWidth = 240;
-    this.offsetHeight = 160;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  get innerHTML() {{ return this._innerHTML || ""; }}
-  set innerHTML(v) {{
-    this._innerHTML = String(v);
-    if (v === "") this.children = [];
-  }}
-  setAttribute(k, v) {{
-    this.attrs.set(k, String(v));
-    if (k.startsWith("data-")) {{
-      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
-      this.dataset[camel] = String(v);
-    }}
-  }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  focus() {{ document.activeElement = this; }}
-  contains(el) {{ return el === this || this._all().includes(el); }}
-  closest(sel) {{
-    let cur = this;
-    while (cur) {{
-      if (sel.includes(".hidden") && cur.classList.contains("hidden")) return cur;
-      if (sel.includes("[role='menu']") && cur.getAttribute("role") === "menu") return cur;
-      if (sel.includes("a, button") && cur.tagName === "BUTTON") return cur;
-      cur = cur.parentNode || null;
-    }}
-    return null;
-  }}
-  appendChild(child) {{
-    if (child && child.isFragment) {{
-      child.children.forEach((c) => {{ c.parentNode = this; this.children.push(c); }});
-    }} else if (child) {{
-      child.parentNode = this;
-      this.children.push(child);
-    }}
-    return child;
-  }}
-  getBoundingClientRect() {{ return {{ left: 0, right: 640, top: 0, bottom: 360, width: 640, height: 360 }}; }}
-  _all() {{
-    const out = [];
-    const walk = (node) => {{
-      for (const ch of node.children || []) {{
-        out.push(ch);
-        walk(ch);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
-  querySelectorAll(sel) {{
-    return this._all().filter((el) => {{
-      if (sel === "[data-menu-view]") return el.dataset.menuView != null;
-      if (sel === "[data-menu-view]:not([hidden])") return el.dataset.menuView != null && !el.hidden;
-      if (sel === "button:not(:disabled)") return el.tagName === "BUTTON" && !el.disabled;
-      if (sel === "button[data-caption-track]") return el.tagName === "BUTTON" && el.dataset.captionTrack != null;
-      if (sel === "button[data-caption-font-size]") return el.tagName === "BUTTON" && el.dataset.captionFontSize != null;
-      if (sel === "button[data-caption-bg-opacity]") return el.tagName === "BUTTON" && el.dataset.captionBgOpacity != null;
-      if (sel === "button[data-caption-position]") return el.tagName === "BUTTON" && el.dataset.captionPosition != null;
-      if (sel === "[data-caption-settings-nav]") return el.dataset.captionSettingsNav != null;
-      if (sel === "[data-caption-reset]") return el.dataset.captionReset != null;
-      if (sel === "span") return el.tagName === "SPAN";
-      return false;
-    }});
-  }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const capOpts = {{ offsetWidth: 240, offsetHeight: 160, rect: {{ left: 0, right: 640, top: 0, bottom: 360, width: 640, height: 360 }} }};
+const MockEl = function (tag = "div") {{ return new BaseMockEl(tag, capOpts); }};
 
 const store = new Map();
 globalThis.localStorage = {{
@@ -2728,7 +2104,7 @@ doc.getElementById = () => null;
 doc.createElement = (tag) => new MockEl(tag);
 doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.window = {{
   I18n: {{ t: (k) => k }},
   getComputedStyle: () => ({{ paddingTop: "6px", paddingBottom: "6px" }}),
@@ -2946,17 +2322,12 @@ if (h2.captionsBtn.getAttribute("aria-expanded") !== "false") {{
 
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_mediasession_registration_handlers_and_loop_autonext_guard(self):
         self.assertIn("navigator.mediaSession", self.src)
         self.assertIn("setPositionState", self.src)
         self.assertIn("if (video.loop)", self.src)
-
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
 
         test_script = f"""
 const fs = require("fs");
@@ -3139,82 +2510,15 @@ if (ctx.window.location.href !== "/video/BV1abc:1?listen=1&ato=1") {{
 ctx.navigator = {{}};
 ctx.setupMediaSession(new MockVideo());
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_listen_mode_repeat_sync_and_always_visible_controls(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.textContent = "";
-    this.children = [];
-    this.hidden = false;
-    this.classList = {{
-      _set: new Set(),
-      add(...c) {{ c.forEach((x) => this._set.add(x)); }},
-      remove(...c) {{ c.forEach((x) => this._set.delete(x)); }},
-      toggle(c, force) {{
-        if (force === undefined) {{
-          if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
-        }} else if (force) {{
-          this._set.add(c);
-        }} else {{
-          this._set.delete(c);
-        }}
-      }},
-      contains(c) {{ return this._set.has(c); }},
-    }};
-  }}
-  get innerHTML() {{ return this._innerHTML || ""; }}
-  set innerHTML(v) {{
-    this._innerHTML = String(v);
-    if (v === "") this.children = [];
-  }}
-  setAttribute(k, v) {{
-    this.attrs.set(k, String(v));
-    if (k.startsWith("data-")) {{
-      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
-      this.dataset[camel] = String(v);
-    }}
-  }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  removeAttribute(k) {{ this.attrs.delete(k); }}
-  hasAttribute(k) {{ return this.attrs.has(k); }}
-  appendChild(child) {{
-    if (child && child.isFragment) child.children.forEach((c) => this.children.push(c));
-    else if (child) this.children.push(child);
-    return child;
-  }}
-  _all() {{
-    const out = [];
-    const walk = (n) => {{ for (const ch of n.children || []) {{ out.push(ch); walk(ch); }} }};
-    walk(this);
-    return out;
-  }}
-  querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}
-  querySelectorAll(sel) {{
-    return this._all().filter((el) => {{
-      if (sel === "[data-loop-toggle]") return el.hasAttribute("data-loop-toggle");
-      if (sel === "[data-loop-value]") return el.hasAttribute("data-loop-value");
-      if (sel === "[data-speed-value]") return el.hasAttribute("data-speed-value");
-      if (sel === "button[data-speed-rate]") return el.tagName === "BUTTON" && el.dataset.speedRate != null;
-      return false;
-    }});
-  }}
-  getBoundingClientRect() {{ return {{ left: 0, right: 360, top: 0, bottom: 200, width: 360, height: 200 }}; }}
-}}
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+const loopRect = {{ left: 0, right: 360, top: 0, bottom: 200, width: 360, height: 200 }};
+const MockEl = function (tag = "div") {{ return new BaseMockEl(tag, {{ rect: loopRect }}); }};
 
 const bottomBar = new MockEl("div");
 bottomBar.setAttribute("data-visible", "");
@@ -3243,7 +2547,7 @@ doc.getElementById = () => null;
 doc.createElement = (tag) => new MockEl(tag);
 doc.createDocumentFragment = () => ({{ isFragment: true, children: [], appendChild(c) {{ this.children.push(c); }} }});
 globalThis.document = doc;
-globalThis.Element = MockEl;
+globalThis.Element = BaseMockEl;
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
@@ -3299,14 +2603,9 @@ if (video.playbackRate !== 1.25 || speedBtn.textContent !== "1.25x") {{
 
 window.MikuPlayerUI.destroy();
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_player_autoplay_override_audio_retry_link_and_manager_reinit_cleanup(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -3404,18 +2703,9 @@ if (!src.includes("window.dashManager.destroy?.()") || !src.includes("window.vod
   throw new Error("Expected prior dashManager and vodManager to be destroyed on re-init");
 }}
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_dash_media_err_decode_circuit_breaker_and_retry(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -3554,18 +2844,9 @@ if (video.src !== "") {{
   throw new Error("Expected final destroy() to clear blob: src, got: " + video.src);
 }}
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_bfcache_pagehide_teardown_and_pageshow_restore(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         test_script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -3700,18 +2981,9 @@ if (endedListenerCount !== 3) {{
   throw new Error("Expected setupAutoNext ended listener not to duplicate (1 autoNext + 2 DashPlayerManager = 3), got " + endedListenerCount);
 }}
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
 
     def test_comments_player_fetch_bfcache_abort_and_restore(self):
-        node_bin = shutil.which("node") or shutil.which("nodejs")
-        if not node_bin:
-            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-                node_bin = brew_node
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         comments_js = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
         test_script = f"""
 const fs = require("fs");
@@ -3838,8 +3110,359 @@ setTimeout(() => {{
   }}
 }}, 20);
 """
-        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, test_script)
+
+    def test_on_demand_dash_script_loading_dedupe_error_fallback_and_teardown(self):
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+
+function runCase(fn) {{
+  const scripts = [];
+  const dashCreated = [];
+  const windowListeners = new Map();
+  let fallbackCalls = 0;
+
+  const video = {{
+    src: "/proxy/video/BV1test_0_80.mp4",
+    currentSrc: "/proxy/video/BV1test_0_80.mp4",
+    currentTime: 0,
+    duration: 120,
+    paused: true,
+    ended: false,
+    isConnected: true,
+    dataset: {{}},
+    addEventListener() {{}},
+    removeEventListener() {{}},
+    removeAttribute(attr) {{ if (attr === "src") this.src = ""; }},
+    load() {{}},
+    pause() {{ this.paused = true; }},
+    play() {{ this.paused = false; return Promise.resolve(); }},
+    closest() {{ return null; }},
+  }};
+
+  const fakeDoc = {{
+    head: {{
+      appendChild(el) {{
+        scripts.push(el);
+      }},
+    }},
+    createElement(tag) {{
+      return {{
+        tagName: tag.toUpperCase(),
+        src: "",
+        async: false,
+        nonce: "",
+        removed: false,
+        remove() {{ this.removed = true; }},
+      }};
+    }},
+    getElementById(id) {{
+      if (id === "player") return video;
+      return null;
+    }},
+    querySelector(sel) {{
+      if (sel === 'meta[name="csp-nonce"]') return {{ getAttribute: () => "nonce-123" }};
+      if (sel === 'meta[name="asset-version"]') return {{ getAttribute: () => "v42" }};
+      return null;
+    }},
+    querySelectorAll() {{ return []; }},
+    addEventListener() {{}},
+  }};
+
+  const fakeWindow = {{
+    location: {{ href: "http://localhost:8000/video/BV1test", search: "", hash: "" }},
+    current_vid: "BV1test",
+    idx: 0,
+    total_pages: 1,
+    is_live: false,
+    is_audio: true,
+    is_dash: false,
+    dash_url: "",
+    asset_version: "v42",
+    supported_src: [{{ quality: 80, new_description: "1080P", ext: ".mp4" }}],
+    addEventListener(type, listener) {{
+      const list = windowListeners.get(type) || [];
+      list.push(listener);
+      windowListeners.set(type, list);
+    }},
+    removeEventListener() {{}},
+  }};
+
+  const fakeDashjs = {{
+    MediaPlayer: Object.assign(
+      () => ({{
+        create() {{
+          const inst = {{
+            initialize() {{}},
+            updateSettings() {{}},
+            on() {{}},
+            off() {{}},
+            reset() {{}},
+          }};
+          dashCreated.push(inst);
+          return inst;
+        }},
+      }}),
+      {{
+        events: {{
+          ERROR: "error",
+          STREAM_INITIALIZED: "streamInitialized",
+          QUALITY_CHANGE_RENDERED: "qualityChangeRendered",
+          TRACK_CHANGE_RENDERED: "trackChangeRendered",
+        }},
+      }}
+    ),
+  }};
+
+  const ctx = {{
+    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    URL,
+    URLSearchParams,
+    Date,
+    Map,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval() {{}},
+    document: fakeDoc,
+    window: fakeWindow,
+    HTMLMediaElement: {{ prototype: {{}} }},
+  }};
+  vm.runInNewContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+  const origFallback = ctx.DashPlayerManager.prototype.fallbackToNative;
+  ctx.DashPlayerManager.prototype.fallbackToNative = function () {{
+    fallbackCalls += 1;
+    return origFallback.apply(this, arguments);
+  }};
+  return fn({{ ctx, fakeWindow, scripts, dashCreated, fakeDashjs, windowListeners, getFallbackCalls: () => fallbackCalls }});
+}}
+
+(async () => {{
+  await runCase(async ({{ fakeWindow, scripts }}) => {{
+    fakeWindow.initMikuPlayer();
+    if (scripts.length !== 0) {{
+      throw new Error("Progressive MP4 should not request dash.min.js, got " + scripts.length);
+    }}
+  }});
+
+  await runCase(async ({{ ctx, fakeWindow, scripts, dashCreated, fakeDashjs }}) => {{
+    fakeWindow.is_dash = true;
+    fakeWindow.dash_url = "/video/dash/BV1test/0/manifest.mpd";
+    fakeWindow.initMikuPlayer();
+    fakeWindow.initMikuPlayer();
+    if (scripts.length !== 1) {{
+      throw new Error("Expected deduplicated single dash.min.js script tag, got " + scripts.length);
+    }}
+    if (scripts[0].src !== "/static/vjs/dash.min.js?v=v42" || scripts[0].nonce !== "nonce-123" || !scripts[0].async) {{
+      throw new Error("Unexpected script attributes: " + JSON.stringify(scripts[0]));
+    }}
+    ctx.dashjs = fakeDashjs;
+    scripts[0].onload();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (dashCreated.length !== 1) {{
+      throw new Error("Expected exactly 1 DashPlayerManager initialized after deduped re-init, got " + dashCreated.length);
+    }}
+  }});
+
+  await runCase(async ({{ ctx, fakeWindow, scripts, dashCreated, fakeDashjs, getFallbackCalls }}) => {{
+    fakeWindow.is_dash = true;
+    fakeWindow.dash_url = "/video/dash/BV1test/0/manifest.mpd";
+    fakeWindow.initMikuPlayer();
+    scripts[0].onerror(new Error("network failure"));
+    await Promise.resolve();
+    await Promise.resolve();
+    if (getFallbackCalls() !== 1 || !scripts[0].removed) {{
+      throw new Error("Expected fallbackToNative() and failed script removal on error");
+    }}
+    fakeWindow.initMikuPlayer();
+    if (scripts.length !== 2) {{
+      throw new Error("Expected retry after script load error to inject new script, got " + scripts.length);
+    }}
+    ctx.dashjs = fakeDashjs;
+    scripts[1].onload();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (dashCreated.length !== 1) {{
+      throw new Error("Expected retry to initialize DashPlayerManager once, got " + dashCreated.length);
+    }}
+  }});
+
+  await runCase(async ({{ ctx, fakeWindow, scripts, dashCreated, fakeDashjs, windowListeners }}) => {{
+    fakeWindow.is_dash = true;
+    fakeWindow.dash_url = "/video/dash/BV1test/0/manifest.mpd";
+    fakeWindow.initMikuPlayer();
+    for (const fn of windowListeners.get("pagehide") || []) fn({{ persisted: true }});
+    ctx.dashjs = fakeDashjs;
+    scripts[0].onload();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (dashCreated.length !== 0) {{
+      throw new Error("Expected pagehide teardown to block stale DashPlayerManager init, got " + dashCreated.length);
+    }}
+  }});
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)
+
+    def test_on_demand_hls_script_loading_dedupe_fallback_and_teardown(self):
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+
+function runCase(fn) {{
+  const scripts = [];
+  const hlsCreated = [];
+  const windowListeners = new Map();
+
+  const video = {{
+    src: "",
+    currentSrc: "",
+    paused: true,
+    isConnected: true,
+    dataset: {{}},
+    canPlayType(mime) {{ return mime === "application/vnd.apple.mpegurl" ? "maybe" : ""; }},
+    addEventListener() {{}},
+    removeEventListener() {{}},
+    removeAttribute(attr) {{ if (attr === "src") this.src = ""; }},
+    load() {{}},
+    pause() {{ this.paused = true; }},
+    play() {{ this.paused = false; return Promise.resolve(); }},
+    closest() {{ return null; }},
+  }};
+
+  const fakeDoc = {{
+    head: {{
+      appendChild(el) {{
+        scripts.push(el);
+      }},
+    }},
+    createElement(tag) {{
+      return {{
+        tagName: tag.toUpperCase(),
+        src: "",
+        async: false,
+        nonce: "",
+        removed: false,
+        remove() {{ this.removed = true; }},
+      }};
+    }},
+    getElementById(id) {{
+      if (id === "player") return video;
+      return null;
+    }},
+    querySelector(sel) {{
+      if (sel === 'meta[name="csp-nonce"]') return {{ getAttribute: () => "nonce-hls" }};
+      if (sel === 'meta[name="asset-version"]') return {{ getAttribute: () => "v99" }};
+      return null;
+    }},
+    querySelectorAll() {{ return []; }},
+    addEventListener() {{}},
+  }};
+
+  const fakeWindow = {{
+    location: {{ href: "http://localhost:8000/live/1001", search: "", hash: "" }},
+    current_vid: "1001",
+    idx: 0,
+    total_pages: 1,
+    is_live: true,
+    is_audio: true,
+    live_format: "hls",
+    asset_version: "v99",
+    supported_src: [{{ quality: 10000, new_description: "Original", url: "/proxy/live/1001.m3u8" }}],
+    addEventListener(type, listener) {{
+      const list = windowListeners.get(type) || [];
+      list.push(listener);
+      windowListeners.set(type, list);
+    }},
+    removeEventListener() {{}},
+  }};
+
+  class FakeHls {{
+    constructor(cfg) {{
+      this.cfg = cfg;
+      this.loadedUrl = null;
+      hlsCreated.push(this);
+    }}
+    loadSource(url) {{ this.loadedUrl = url; }}
+    attachMedia() {{}}
+    on() {{}}
+    destroy() {{ this.destroyed = true; }}
+  }}
+  FakeHls.isSupported = () => true;
+  FakeHls.Events = {{ MANIFEST_PARSED: "mp", ERROR: "err", LEVEL_SWITCHED: "ls" }};
+  FakeHls.ErrorTypes = {{ NETWORK_ERROR: "net", MEDIA_ERROR: "media" }};
+
+  const ctx = {{
+    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    URL,
+    URLSearchParams,
+    Date,
+    Map,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    document: fakeDoc,
+    window: fakeWindow,
+    HTMLMediaElement: {{ prototype: {{}} }},
+  }};
+  vm.runInNewContext(src, ctx);
+  return fn({{ ctx, fakeWindow, video, scripts, hlsCreated, FakeHls, windowListeners }});
+}}
+
+(async () => {{
+  await runCase(async ({{ ctx, fakeWindow, scripts, hlsCreated, FakeHls }}) => {{
+    fakeWindow.initMikuPlayer();
+    fakeWindow.initMikuPlayer();
+    if (scripts.length !== 1) {{
+      throw new Error("Expected deduplicated single hls.min.js script tag, got " + scripts.length);
+    }}
+    if (scripts[0].src !== "/static/vjs/hls.min.js?v=v99" || scripts[0].nonce !== "nonce-hls") {{
+      throw new Error("Unexpected hls script attributes: " + JSON.stringify(scripts[0]));
+    }}
+    ctx.Hls = FakeHls;
+    scripts[0].onload();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (hlsCreated.length !== 1) {{
+      throw new Error("Expected exactly 1 Hls instance after deduped re-init, got " + hlsCreated.length);
+    }}
+  }});
+
+  await runCase(async ({{ ctx, fakeWindow, scripts, hlsCreated, FakeHls, windowListeners }}) => {{
+    fakeWindow.initMikuPlayer();
+    for (const fn of windowListeners.get("pagehide") || []) fn({{ persisted: true }});
+    ctx.Hls = FakeHls;
+    scripts[0].onload();
+    await Promise.resolve();
+    await Promise.resolve();
+    if (hlsCreated.length !== 0) {{
+      throw new Error("Expected pagehide teardown to block stale Hls mount, got " + hlsCreated.length);
+    }}
+  }});
+
+  await runCase(async ({{ fakeWindow, video, scripts }}) => {{
+    fakeWindow.initMikuPlayer();
+    scripts[0].onerror(new Error("hls script load failed"));
+    await Promise.resolve();
+    await Promise.resolve();
+    if (!video.src.includes("format=hls")) {{
+      throw new Error("Expected native HLS fallback on script load error, got src=" + video.src);
+    }}
+  }});
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)
 
 
 if __name__ == "__main__":

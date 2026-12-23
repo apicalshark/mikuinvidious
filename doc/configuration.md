@@ -155,12 +155,14 @@ TTLs in minutes for Redis-backed page data. Set any TTL to `0` to disable cachin
 | :--- | :--- | :--- | :--- |
 | `space_minutes` | `SPACE_CACHE_MINUTES` | `5` | `/space/<mid>` page 1 payload. Shared with JSON feed. |
 | `space_json_minutes` | `SPACE_JSON_CACHE_MINUTES` | `5` | `/space/<mid>/json` feed payload. Shared with HTML space page. |
-| `video_minutes` | `VIDEO_CACHE_MINUTES` | `15` | `/video/<vid>` metadata payload (info/tags/related/pages). Comments stay live. |
+| `video_minutes` | `VIDEO_CACHE_MINUTES` | `15` | `/video/<vid>` metadata payload (info/tags/related/pages). |
+| `comment_minutes` | `COMMENT_CACHE_MINUTES` | `5` | Structured top-level and sub-comment payloads across video, audio, and article views. Set to `0` to disable Redis comment caching while keeping singleflight coalescing active. |
 | `bangumi_minutes` | `BANGUMI_CACHE_MINUTES` | `60` | `/bangumi/view/<ssid>` season metadata payload. |
 | `author_minutes` | `AUTHOR_CACHE_MINUTES` | `30` | `/author/<mid>` user overview payload. |
 | `article_minutes` | `ARTICLE_CACHE_MINUTES` | `30` | `/read/<cid>` and `/opus/<cid>` parsed article payloads. |
 | `audio_minutes` | `AUDIO_CACHE_MINUTES` | `30` | `/audio/<auid>` and `/audio_list/<amid>` metadata payloads. |
 | `home_minutes` | `HOME_CACHE_MINUTES` | `30` | `/` homepage feed payload. |
+| `search_minutes` | `SEARCH_CACHE_MINUTES` | `5` | `/search` upstream search result payload. |
 
 All cached pages emit `X-Cache: HIT` or `X-Cache: MISS`.
 

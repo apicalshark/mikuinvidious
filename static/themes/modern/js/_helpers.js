@@ -5,139 +5,8 @@
 // May be included and executed unlimited number of times without any consequences
 
 // Monstrous global variable for handy code
-// Includes: clamp, xhr, storage.{get,set,remove}
+// Includes: storage.{get,set,remove}
 window.helpers = window.helpers || {
-  /**
-   * https://en.wikipedia.org/wiki/Clamping_(graphics)
-   * @param {Number} num Source number
-   * @param {Number} min Low border
-   * @param {Number} max High border
-   * @returns {Number} Clamped value
-   */
-  clamp: function (num, min, max) {
-    if (max < min) {
-      var t = max;
-      max = min;
-      min = t; // swap max and min
-    }
-
-    if (max < num) return max;
-    if (min > num) return min;
-    return num;
-  },
-
-  /** @private */
-  _xhr: async function (method, url, options, callbacks) {
-    const fetchOptions = {
-      method: method,
-      headers: {},
-    };
-
-    if (method === "POST") {
-      fetchOptions.headers["Content-Type"] = "application/x-www-form-urlencoded";
-    }
-
-    if (options.payload) {
-      fetchOptions.body = options.payload;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), options.timeout || 10000);
-    fetchOptions.signal = controller.signal;
-
-    try {
-      const response = await fetch(url, fetchOptions);
-      clearTimeout(timeoutId);
-
-      if (response.ok) {
-        if (callbacks.on200) {
-          const data = await (options.responseType === "text" ? response.text() : response.json());
-          callbacks.on200(data);
-        }
-      } else {
-        if (callbacks.onNon200) {
-          callbacks.onNon200({ status: response.status, statusText: response.statusText });
-        }
-      }
-    } catch (error) {
-      clearTimeout(timeoutId);
-      if (error.name === "AbortError") {
-        if (callbacks.onTimeout) callbacks.onTimeout(error);
-      } else {
-        if (callbacks.onError) callbacks.onError(error);
-      }
-    }
-  },
-  /** @private */
-  _xhrRetry: function (method, url, options, callbacks) {
-    if (options.retries <= 0) {
-      console.warn("Failed to pull", options.entity_name);
-      if (callbacks.onTotalFail) callbacks.onTotalFail();
-      return;
-    }
-    helpers._xhr(method, url, options, callbacks);
-  },
-  /**
-   * @callback callbackXhrOn200
-   * @param {Object} response - xhr.response
-   */
-  /**
-   * @callback callbackXhrError
-   * @param {XMLHttpRequest} xhr
-   */
-  /**
-   * @param {'GET'|'POST'} method - 'GET' or 'POST'
-   * @param {String} url - URL to send request to
-   * @param {Object} options - other XHR options
-   * @param {XMLHttpRequestBodyInit} [options.payload=null] - payload for POST-requests
-   * @param {'arraybuffer'|'blob'|'document'|'json'|'text'} [options.responseType=json]
-   * @param {Number} [options.timeout=10000]
-   * @param {Number} [options.retries=1]
-   * @param {String} [options.entity_name='unknown'] - string to log
-   * @param {Number} [options.retry_timeout=1000]
-   * @param {Object} callbacks - functions to execute on events fired
-   * @param {callbackXhrOn200} [callbacks.on200]
-   * @param {callbackXhrError} [callbacks.onNon200]
-   * @param {callbackXhrError} [callbacks.onTimeout]
-   * @param {callbackXhrError} [callbacks.onError]
-   * @param {callbackXhrError} [callbacks.onTotalFail] - if failed after all retries
-   */
-  xhr: function (method, url, options, callbacks) {
-    if (!options.retries || options.retries <= 1) {
-      helpers._xhr(method, url, options, callbacks);
-      return;
-    }
-
-    if (!options.entity_name) options.entity_name = "unknown";
-    if (!options.retry_timeout) options.retry_timeout = 1000;
-    const retries_total = options.retries;
-    let currentTry = 1;
-
-    const retry = function () {
-      console.warn(
-        "Pulling " + options.entity_name + " failed... " + currentTry++ + "/" + retries_total
-      );
-      setTimeout(function () {
-        options.retries--;
-        helpers._xhrRetry(method, url, options, callbacks);
-      }, options.retry_timeout);
-    };
-
-    // Pack retry() call into error handlers
-    callbacks._onError = callbacks.onError;
-    callbacks.onError = function (error) {
-      if (callbacks._onError) callbacks._onError(error);
-      retry();
-    };
-    callbacks._onTimeout = callbacks.onTimeout;
-    callbacks.onTimeout = function (error) {
-      if (callbacks._onTimeout) callbacks._onTimeout(error);
-      retry();
-    };
-
-    helpers._xhrRetry(method, url, options, callbacks);
-  },
-
   /**
    * @typedef {Object} invidiousStorage
    * @property {(key:String) => Object} get
@@ -209,7 +78,7 @@ window.helpers = window.helpers || {
           "=" +
           cookie_data +
           "; expires=" +
-          date.toGMTString() +
+          date.toUTCString() +
           "; SameSite=Lax" +
           secureFlag;
       },
@@ -686,6 +555,102 @@ window.helpers = window.helpers || {
     scope.querySelectorAll('[data-m3-dropdown-auto="1"]').forEach(function (el) {
       window.helpers.initM3Dropdown({ dropdown: el });
     });
+  },
+
+  getFocusableElements: function (container) {
+    if (!container || typeof container.querySelectorAll !== "function") return [];
+    var nodes = container.querySelectorAll(
+      "a[href], button:not([disabled]), input:not([disabled]), " +
+        'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    );
+    return Array.prototype.filter.call(nodes, function (el) {
+      if (el.hidden || el.offsetParent === null) return false;
+      if (typeof el.closest === "function" && el.closest(".hidden")) return false;
+      if (typeof el.getAttribute === "function" && el.getAttribute("role") === "option") {
+        return false;
+      }
+      return true;
+    });
+  },
+
+  bindModalDialog: function (config) {
+    if (!config || !config.backdrop || !config.dialog) return null;
+    var backdrop = config.backdrop;
+    var dialog = config.dialog;
+    var isOpen =
+      typeof config.isOpen === "function"
+        ? config.isOpen
+        : function () {
+            return !backdrop.classList.contains("hidden");
+          };
+    var onClose = typeof config.onClose === "function" ? config.onClose : function () {};
+    var onBeforeEscape = typeof config.onBeforeEscape === "function" ? config.onBeforeEscape : null;
+    var stopKeydownPropagation = Boolean(config.stopKeydownPropagation);
+
+    function handleBackdropClick(event) {
+      if (event.target === backdrop) {
+        onClose();
+      }
+    }
+
+    function handleKeydown(event) {
+      if (!isOpen()) return;
+      if (event.key === "Escape") {
+        if (onBeforeEscape && onBeforeEscape(event) === true) {
+          event.preventDefault();
+          return;
+        }
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      var controls = window.helpers.getFocusableElements(dialog);
+      if (!controls.length) {
+        event.preventDefault();
+        if (typeof dialog.focus === "function") {
+          dialog.focus();
+        }
+        return;
+      }
+      var first = controls[0];
+      var last = controls[controls.length - 1];
+      if (!dialog.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    function handleDialogKeydown(event) {
+      if (!isOpen()) return;
+      if (typeof event.stopPropagation === "function") {
+        event.stopPropagation();
+      }
+      handleKeydown(event);
+    }
+
+    backdrop.addEventListener("click", handleBackdropClick);
+    if (stopKeydownPropagation) {
+      dialog.addEventListener("keydown", handleDialogKeydown);
+    }
+    document.addEventListener("keydown", handleKeydown);
+
+    return {
+      destroy: function () {
+        backdrop.removeEventListener("click", handleBackdropClick);
+        if (stopKeydownPropagation) {
+          dialog.removeEventListener("keydown", handleDialogKeydown);
+        }
+        document.removeEventListener("keydown", handleKeydown);
+      },
+    };
   },
 
   formatDuration: function (value, options) {

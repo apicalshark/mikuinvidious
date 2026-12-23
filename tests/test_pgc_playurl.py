@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import miku.api.client as bili_client
 import miku.dash.fetch as dash_fetch
 import miku.views.video as views_video
+from fake_api import FakeApi
 from miku.api.client import Api
 from miku.api.credential import Credential
 from miku.app import app
@@ -518,43 +519,32 @@ class TestCachedVideoMetadataInDashHelpers(unittest.IsolatedAsyncioTestCase):
         view_calls = 0
         saved_ctx = {}
 
-        class FakeApi:
-            def __init__(self, url, *args, **kwargs):
-                self.url = url
-
-            def update_params(self, **kwargs):
-                return self
-
-            @property
-            def result(self):
-                async def run():
-                    nonlocal view_calls
-                    if "wbi/view" in self.url:
-                        view_calls += 1
-                        return {
-                            "bvid": "BV17x411w7KC",
-                            "pages": [{"page": 1, "cid": 4242}],
-                            "redirect_url": "https://www.bilibili.com/bangumi/play/ep453031",
-                        }
-                    if "wbi/playurl" in self.url:
-                        return {
-                            "code": 0,
-                            "dash": {"video": [{"id": 80, "SegmentBase": {"indexRange": "0-10"}}], "audio": []},
-                            "durl": [],
-                            "support_formats": [{"quality": 80}],
-                            "quality": 80,
-                            "accept_quality": [80],
-                        }
-                    raise AssertionError(f"Unexpected URL: {self.url}")
-
-                return run()
+        async def handle_api(api):
+            nonlocal view_calls
+            if "wbi/view" in api.url:
+                view_calls += 1
+                return {
+                    "bvid": "BV17x411w7KC",
+                    "pages": [{"page": 1, "cid": 4242}],
+                    "redirect_url": "https://www.bilibili.com/bangumi/play/ep453031",
+                }
+            if "wbi/playurl" in api.url:
+                return {
+                    "code": 0,
+                    "dash": {"video": [{"id": 80, "SegmentBase": {"indexRange": "0-10"}}], "audio": []},
+                    "durl": [],
+                    "support_formats": [{"quality": 80}],
+                    "quality": 80,
+                    "accept_quality": [80],
+                }
+            raise AssertionError(f"Unexpected URL: {api.url}")
 
         async def fake_save_ctx(bvid, idx, *, ep_id=None, cid=None):
             saved_ctx.update({"bvid": bvid, "idx": idx, "ep_id": ep_id, "cid": cid})
 
         v = bili_video.Video(bvid="BV17x411w7KC")
         with (
-            patch.object(bili_video, "Api", FakeApi),
+            patch.object(bili_video, "Api", FakeApi.factory(handler=handle_api)),
             patch.object(dash_fetch, "_save_dash_pgc_context", side_effect=fake_save_ctx),
             patch.object(dash_fetch.shared, "appcred", None),
             patch.object(dash_fetch, "is_cred_active", return_value=False),
@@ -571,32 +561,21 @@ class TestCachedVideoMetadataInDashHelpers(unittest.IsolatedAsyncioTestCase):
         view_calls = 0
         saved_ctx = {}
 
-        class FakeApi:
-            def __init__(self, url, *args, **kwargs):
-                self.url = url
-
-            def update_params(self, **kwargs):
-                return self
-
-            @property
-            def result(self):
-                async def run():
-                    nonlocal view_calls
-                    if "wbi/view" in self.url:
-                        view_calls += 1
-                        raise AssertionError("wbi/view must not be called when Video._info is already loaded")
-                    if "wbi/playurl" in self.url:
-                        return {
-                            "code": 0,
-                            "dash": {"video": [{"id": 80, "SegmentBase": {"indexRange": "0-10"}}], "audio": []},
-                            "durl": [],
-                            "support_formats": [{"quality": 80}],
-                            "quality": 80,
-                            "accept_quality": [80],
-                        }
-                    raise AssertionError(f"Unexpected URL: {self.url}")
-
-                return run()
+        async def handle_api(api):
+            nonlocal view_calls
+            if "wbi/view" in api.url:
+                view_calls += 1
+                raise AssertionError("wbi/view must not be called when Video._info is already loaded")
+            if "wbi/playurl" in api.url:
+                return {
+                    "code": 0,
+                    "dash": {"video": [{"id": 80, "SegmentBase": {"indexRange": "0-10"}}], "audio": []},
+                    "durl": [],
+                    "support_formats": [{"quality": 80}],
+                    "quality": 80,
+                    "accept_quality": [80],
+                }
+            raise AssertionError(f"Unexpected URL: {api.url}")
 
         async def fake_save_ctx(bvid, idx, *, ep_id=None, cid=None):
             saved_ctx.update({"bvid": bvid, "idx": idx, "ep_id": ep_id, "cid": cid})
@@ -608,7 +587,7 @@ class TestCachedVideoMetadataInDashHelpers(unittest.IsolatedAsyncioTestCase):
             "redirect_url": "https://www.bilibili.com/bangumi/play/ep998877",
         }
         with (
-            patch.object(bili_video, "Api", FakeApi),
+            patch.object(bili_video, "Api", FakeApi.factory(handler=handle_api)),
             patch.object(dash_fetch, "_save_dash_pgc_context", side_effect=fake_save_ctx),
             patch.object(dash_fetch.shared, "appcred", None),
             patch.object(dash_fetch, "is_cred_active", return_value=False),
@@ -625,21 +604,10 @@ class TestCachedVideoMetadataInDashHelpers(unittest.IsolatedAsyncioTestCase):
         view_calls = 0
         captured = {}
 
-        class FailViewApi:
-            def __init__(self, url, *args, **kwargs):
-                self.url = url
-
-            def update_params(self, **kwargs):
-                return self
-
-            @property
-            def result(self):
-                async def run():
-                    nonlocal view_calls
-                    view_calls += 1
-                    raise AssertionError("wbi/view must not be called when Video._info is already loaded")
-
-                return run()
+        async def fail_view(_api):
+            nonlocal view_calls
+            view_calls += 1
+            raise AssertionError("wbi/view must not be called when Video._info is already loaded")
 
         async def fake_pgc_playurl(params, credential=None):
             captured["params"] = dict(params)
@@ -659,7 +627,7 @@ class TestCachedVideoMetadataInDashHelpers(unittest.IsolatedAsyncioTestCase):
         v._info = {"redirect_url": "https://www.bilibili.com/bangumi/play/ep416234"}
 
         with (
-            patch.object(bili_video, "Api", FailViewApi),
+            patch.object(bili_video, "Api", FakeApi.factory(handler=fail_view)),
             patch.object(dash_fetch, "_fetch_pgc_playurl", side_effect=fake_pgc_playurl),
         ):
             parsed = await dash_fetch._fetch_single_durl_pgc(v, {"avid": 170001, "cid": 555, "qn": 64})

@@ -93,15 +93,6 @@
     return url.toString();
   }
 
-  function getFocusableElements(container) {
-    var nodes = container.querySelectorAll(
-      'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    );
-    return Array.prototype.filter.call(nodes, function (el) {
-      return !el.hidden && el.offsetParent !== null;
-    });
-  }
-
   function createShareModal() {
     var isLive = Boolean(window.is_live);
     var destination = "miku";
@@ -397,43 +388,12 @@
 
     closeBtn.addEventListener("click", close);
 
-    backdrop.addEventListener("click", function (e) {
-      if (e.target === backdrop) {
-        close();
-      }
-    });
-
-    dialog.addEventListener("keydown", function (e) {
-      e.stopPropagation();
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close();
-        return;
-      }
-      if (e.key === "Tab") {
-        var focusables = getFocusableElements(dialog);
-        if (!focusables.length) return;
-        var first = focusables[0];
-        var last = focusables[focusables.length - 1];
-        if (e.shiftKey) {
-          if (document.activeElement === first || !dialog.contains(document.activeElement)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else {
-          if (document.activeElement === last || !dialog.contains(document.activeElement)) {
-            e.preventDefault();
-            first.focus();
-          }
-        }
-      }
-    });
-
-    document.addEventListener("keydown", function (e) {
-      if (isOpen() && e.key === "Escape") {
-        e.preventDefault();
-        close();
-      }
+    window.helpers.bindModalDialog({
+      backdrop: backdrop,
+      dialog: dialog,
+      isOpen: isOpen,
+      onClose: close,
+      stopKeydownPropagation: true,
     });
 
     return {

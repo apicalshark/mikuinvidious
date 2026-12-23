@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import miku.api.client as api_client
 import miku.views.space as views_space
+from fake_api import FakeApi
 from miku.api import user
 from miku.api.exceptions import ResponseCodeException
 from miku.core.url_signing import sign_pic_target
@@ -45,22 +46,10 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(name=name):
                 user.reset_risk_cooldowns()
                 fetch = AsyncMock(side_effect=responses)
-
-                class FakeApi:
-                    def __init__(self, *args, **kwargs):
-                        pass
-
-                    def update_params(self, **kwargs):
-                        return self
-
-                    @property
-                    def result(self, fetch=fetch):
-                        return fetch()
-
                 render = AsyncMock(return_value="space page")
 
                 with (
-                    patch.object(user, "Api", FakeApi),
+                    patch.object(user, "Api", FakeApi.factory(handler=lambda _api, fetch=fetch: fetch())),
                     patch.object(user.User, "get_user_info", AsyncMock(return_value={"name": "Test"})),
                     patch.object(views_space, "cache_minutes", return_value=0),
                     patch.object(views_space, "render_template_with_theme", render),
@@ -121,22 +110,8 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                 fallback_res = {"list": {"vlist": [{"bvid": "BVfallback"}]}, "page": {"count": 1, "pn": 1, "ps": 30}}
                 fallback_mock = AsyncMock(return_value=fallback_res)
 
-                class FailingApi:
-                    def __init__(self, *args, **kwargs):
-                        pass
-
-                    def update_params(self, **kwargs):
-                        return self
-
-                    @property
-                    def result(self):
-                        async def _fail():
-                            raise ResponseCodeException(-352, "risk")
-
-                        return _fail()
-
                 with (
-                    patch.object(user, "Api", FailingApi),
+                    patch.object(user, "Api", FakeApi.factory(response=ResponseCodeException(-352, "risk"))),
                     patch.object(u, "get_videos_app_cursor", cursor_mock),
                     patch.object(u, "get_videos_fallback", fallback_mock),
                 ):
@@ -173,27 +148,11 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                 for i in range(20)
             ],
         }
-        seen_params = []
-        responses = iter([hop1, hop2])
-
-        class FakeApi:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            def update_params(self, **kwargs):
-                seen_params.append(dict(kwargs))
-                return self
-
-            @property
-            def result(self):
-                async def _ok():
-                    return next(responses)
-
-                return _ok()
-
-        with patch.object(user, "Api", FakeApi):
+        fake_api = FakeApi.factory(responses=[hop1, hop2])
+        with patch.object(user, "Api", fake_api):
             res = await user.User(uid=12345).get_videos_app_cursor(ps=30)
 
+        seen_params = [call.params for call in fake_api.calls]
         self.assertIsNotNone(res)
         self.assertEqual(len(seen_params), 2)
         self.assertNotIn("aid", seen_params[0])
@@ -221,29 +180,13 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                 for i in range(28)
             ],
         }
-        call_index = 0
-
-        class FakeApi:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            def update_params(self, **kwargs):
-                return self
-
-            @property
-            def result(self):
-                async def _step():
-                    nonlocal call_index
-                    idx = call_index
-                    call_index += 1
-                    if idx == 0:
-                        raise ResponseCodeException(-352, "risk")
-                    if idx == 1:
-                        return hop1
-                    raise TimeoutError("second cursor hop failed")
-
-                return _step()
-
+        fake_api = FakeApi.factory(
+            responses=[
+                ResponseCodeException(-352, "risk"),
+                hop1,
+                TimeoutError("second cursor hop failed"),
+            ]
+        )
         stored_cache = {}
 
         async def fake_cache_get(key, max_age):
@@ -254,7 +197,7 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
 
         uinfo = {"mid": 12345, "name": "TestCreator", "sign": "", "face": ""}
         with (
-            patch.object(user, "Api", FakeApi),
+            patch.object(user, "Api", fake_api),
             patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
             patch.object(views_space, "cache_minutes", return_value=5),
             patch.object(views_space, "cache_get", side_effect=fake_cache_get),
@@ -804,33 +747,17 @@ class SpaceSearchTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(user.reset_risk_cooldowns)
 
     async def test_space_search_bypasses_unfiltered_cache_and_forwards_keyword(self):
-        captured_params = []
-
-        class FakeApi:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            def update_params(self, **kwargs):
-                captured_params.append(kwargs)
-                return self
-
-            @property
-            def result(self):
-                async def _empty():
-                    return {"archives": [{"bvid": "BVmatch", "title": "Miku Live"}], "page": {"total": 40}}
-
-                if len(captured_params) == 1:
-
-                    async def _primary_empty():
-                        return {"list": {"vlist": []}}
-
-                    return _primary_empty()
-                return _empty()
+        fake_api = FakeApi.factory(
+            responses=[
+                {"list": {"vlist": []}},
+                {"archives": [{"bvid": "BVmatch", "title": "Miku Live"}], "page": {"total": 40}},
+            ]
+        )
 
         cache_get_mock = AsyncMock(side_effect=AssertionError("unfiltered cache should not be read"))
         cache_set_mock = AsyncMock(side_effect=AssertionError("search results should not overwrite unfiltered cache"))
         with (
-            patch.object(user, "Api", FakeApi),
+            patch.object(user, "Api", fake_api),
             patch.object(
                 user.User,
                 "get_user_info",
@@ -847,6 +774,7 @@ class SpaceSearchTests(unittest.IsolatedAsyncioTestCase):
         body = (await resp.get_data()).decode("utf-8")
         self.assertIn("BVmatch", body)
         self.assertIn("?i=2&amp;q=Miku", body)
+        captured_params = [call.params for call in fake_api.calls]
         self.assertEqual(captured_params[0].get("keyword"), "Miku")
         self.assertEqual(captured_params[1].get("keywords"), "Miku")
 

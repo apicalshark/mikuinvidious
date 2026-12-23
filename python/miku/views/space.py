@@ -30,6 +30,7 @@ from miku.media.extra import (
     opus_detail_to_arinfo,
     opus_modules_to_html,
 )
+from miku.services.comments import empty_comments_payload, get_comments_cached
 from miku.state import (
     Network,
     app,
@@ -557,7 +558,9 @@ async def author_view(mid):
     return html
 
 
-async def _fetch_article_comments(arinfo: dict, cvid: str, is_opus: bool) -> tuple[dict, str, int, bool]:
+async def _fetch_article_comments(
+    arinfo: dict, cvid: str, is_opus: bool, *, bili_locale: str | None = None
+) -> tuple[dict, str, int, bool]:
     comment_oid = str(arinfo.get("comment_id") or cvid)
     default_type = (
         comment.CommentResourceType.DYNAMIC_DRAW.value if is_opus else comment.CommentResourceType.ARTICLE.value
@@ -566,11 +569,19 @@ async def _fetch_article_comments(arinfo: dict, cvid: str, is_opus: bool) -> tup
     comments_closed = False
     raw = None
     try:
-        raw = await comment.get_comments(comment_oid, comment_type, 1, comment.OrderType.LIKE, timeout=3.5)
+        res = await get_comments_cached(
+            comment_oid,
+            comment_type,
+            1,
+            comment.OrderType.LIKE,
+            timeout=3.5,
+            bili_locale=bili_locale,
+        )
+        raw = res.data
+        comments_closed = res.comments_closed
     except Exception as exc:
         comments_closed = getattr(exc, "code", None) in comment.COMMENTS_CLOSED_CODES
-    empty = {"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True}
-    vcomments = raw if isinstance(raw, dict) else empty
+    vcomments = raw if isinstance(raw, dict) else empty_comments_payload()
     return vcomments, comment_oid, comment_type, comments_closed
 
 
@@ -1017,7 +1028,9 @@ async def read_view(cid):
         article_html = resign_pic_urls_in_html(article_html)
     resolved_opus_id = outcome.get("resolved_opus_id")
     opus_id_out = (arinfo_out.get("opus_id") or resolved_opus_id) if cache_hit else resolved_opus_id
-    vcomments, comment_oid, comment_type, comments_closed = await _fetch_article_comments(arinfo_out, cvid, is_opus)
+    vcomments, comment_oid, comment_type, comments_closed = await _fetch_article_comments(
+        arinfo_out, cvid, is_opus, bili_locale=get_request_bili_locale(request.cookies)
+    )
     html = await render_template_with_theme(
         "read.html",
         cid=cid,

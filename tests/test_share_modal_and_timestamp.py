@@ -1,27 +1,16 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
-import shutil
-import subprocess
 import unittest
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 SHARE_JS = ROOT / "static" / "themes" / "modern" / "js" / "share.js"
-
-
-def _find_node():
-    node_bin = shutil.which("node") or shutil.which("nodejs")
-    if not node_bin:
-        brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
-        if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
-            node_bin = brew_node
-    return node_bin
 
 
 class TestShareChipAndTemplate(unittest.TestCase):
@@ -97,10 +86,6 @@ class TestShareChipAndTemplate(unittest.TestCase):
 
 class TestTimestampDeepLinkingJS(unittest.TestCase):
     def test_timestamp_parsing_clamping_and_one_time_seek_across_modes(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = f"""
 const fs = require("fs");
 const vm = require("vm");
@@ -229,87 +214,16 @@ assertEq(dashSeeks[0], 90, "DASH sought to 90");
 dashHandlers.streamInitialized();
 assertEq(dashSeeks.length, 1, "DASH does not re-seek on reconnect/re-init");
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)
 
 
 class TestShareModalJS(unittest.TestCase):
     def test_share_url_builder_and_modal_interactions(self):
-        node_bin = _find_node()
-        if not node_bin:
-            raise unittest.SkipTest("node executable not found")
-
         script = f"""
 const fs = require("fs");
 const vm = require("vm");
 const {{ EventTarget }} = globalThis;
-
-class MockEl extends EventTarget {{
-  constructor(tag = "div") {{
-    super();
-    this.tagName = tag.toUpperCase();
-    this.attrs = new Map();
-    this.dataset = {{}};
-    this.style = {{}};
-    this.children = [];
-    this.parentNode = null;
-    this.value = "";
-    this.checked = false;
-    this.readOnly = false;
-    this.disabled = false;
-    this.hidden = false;
-    this.textContent = "";
-    this.className = "";
-    this.selected = false;
-    this.offsetParent = {{}};
-    this.classList = {{
-      _el: this,
-      _tokens() {{ return new Set(String(this._el.className || "").split(/\\s+/).filter(Boolean)); }},
-      _write(s) {{ this._el.className = Array.from(s).join(" "); }},
-      add(...cs) {{ const s = this._tokens(); cs.forEach((c) => s.add(c)); this._write(s); }},
-      remove(...cs) {{ const s = this._tokens(); cs.forEach((c) => s.delete(c)); this._write(s); }},
-      toggle(c, force) {{
-        const s = this._tokens();
-        if (force === undefined) {{ if (s.has(c)) s.delete(c); else s.add(c); }}
-        else if (force) s.add(c); else s.delete(c);
-        this._write(s);
-      }},
-      contains(c) {{ return this._tokens().has(c); }},
-    }};
-  }}
-  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
-  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
-  appendChild(ch) {{ ch.parentNode = this; this.children.push(ch); return ch; }}
-  append(...chs) {{ chs.forEach((c) => this.appendChild(c)); }}
-  removeChild(ch) {{
-    const i = this.children.indexOf(ch);
-    if (i >= 0) this.children.splice(i, 1);
-    ch.parentNode = null;
-  }}
-  focus() {{ doc.activeElement = this; }}
-  select() {{ this.selected = true; }}
-  contains(node) {{ return node === this || this._all().includes(node); }}
-  _all() {{
-    const out = [];
-    const walk = (n) => {{
-      for (const ch of n.children || []) {{
-        out.push(ch);
-        walk(ch);
-      }}
-    }};
-    walk(this);
-    return out;
-  }}
-  querySelectorAll(sel) {{
-    if (sel.includes("button:not([disabled])")) {{
-      return this._all().filter((el) => {{
-        if (el.disabled || el.hidden) return false;
-        return el.tagName === "BUTTON" || el.tagName === "INPUT";
-      }});
-    }}
-    return [];
-  }}
-}}
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const body = new MockEl("body");
 const shareBtn = new MockEl("button");
@@ -320,7 +234,9 @@ videoEl.currentTime = 134.8;
 body.append(shareBtn, videoEl);
 
 const doc = new EventTarget();
+globalThis.document = doc;
 doc.body = body;
+doc.cookie = "";
 doc.activeElement = shareBtn;
 doc.createElement = (tag) => new MockEl(tag);
 doc.getElementById = (id) => {{
@@ -369,9 +285,11 @@ const ctx = {{
       origin: "https://miku.example",
       pathname: "/video/BV1xx411c7mD:1",
       search: "?listen=1&spm_id_from=track",
+      protocol: "https:",
     }},
   }},
 }};
+ctx.location = ctx.window.location;
 ctx.globalThis = ctx;
 
 const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
@@ -497,6 +415,29 @@ assertEq(
   assertEq(fallbackOk, true, "fallback copy returns true");
   assertEq(execCommandCalls, 1, "execCommand copy invoked in non-secure context");
 
+  // Tab and Shift+Tab focus trapping via shared modal helper
+  const hiddenBtn = new MockEl("button");
+  hiddenBtn.classList.add("hidden");
+  modal.elements.dialog.appendChild(hiddenBtn);
+  const focusables = ctx.window.helpers.getFocusableElements(modal.elements.dialog);
+  assertEq(focusables.includes(hiddenBtn), false, "hidden control excluded from Tab cycle");
+  focusables[focusables.length - 1].focus();
+  let stopped = false;
+  const tabFwd = new Event("keydown", {{ cancelable: true }});
+  tabFwd.key = "Tab";
+  tabFwd.shiftKey = false;
+  tabFwd.stopPropagation = () => {{ stopped = true; }};
+  modal.elements.dialog.dispatchEvent(tabFwd);
+  assertEq(stopped, true, "dialog keydown stops propagation");
+  assertEq(doc.activeElement, focusables[0], "Tab wraps from last to first focusable");
+
+  const tabBack = new Event("keydown", {{ cancelable: true }});
+  tabBack.key = "Tab";
+  tabBack.shiftKey = true;
+  tabBack.stopPropagation = () => {{}};
+  modal.elements.dialog.dispatchEvent(tabBack);
+  assertEq(doc.activeElement, focusables[focusables.length - 1], "Shift+Tab wraps from first to last");
+
   // Escape closes modal and restores focus
   const esc = new Event("keydown", {{ cancelable: true }});
   esc.key = "Escape";
@@ -504,6 +445,16 @@ assertEq(
   modal.elements.dialog.dispatchEvent(esc);
   assertEq(modal.isOpen(), false, "Escape closes modal");
   assertEq(doc.activeElement, shareBtn, "Escape restores focus to trigger");
+
+  // Document-level Escape dismissal when focus is outside dialog
+  shareBtn.dispatchEvent(new Event("click"));
+  assertEq(modal.isOpen(), true, "re-opens modal for document Escape test");
+  doc.activeElement = doc.body;
+  const docEsc = new Event("keydown", {{ cancelable: true }});
+  docEsc.key = "Escape";
+  doc.dispatchEvent(docEsc);
+  assertEq(modal.isOpen(), false, "document Escape closes modal");
+  assertEq(doc.activeElement, shareBtn, "document Escape restores focus to trigger");
 
   // Backdrop click dismissal
   shareBtn.dispatchEvent(new Event("click"));
@@ -525,5 +476,4 @@ assertEq(
   process.exit(1);
 }});
 """
-        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        assert_node_script(self, script)

@@ -298,7 +298,7 @@
 
   function initSubscribeButtons() {
     const buttons = document.querySelectorAll("[data-subscribe-btn]");
-    if (!buttons.length) return;
+    if (!buttons.length) return 0;
     buttons.forEach(function (btn) {
       updateSubscribeButton(btn);
       btn.addEventListener("click", function () {
@@ -308,6 +308,7 @@
         syncAllSubscribeButtons();
       });
     });
+    return buttons.length;
   }
 
   function bindImportExportControls(onChanged) {
@@ -925,17 +926,19 @@
   };
 
   function boot() {
-    initSubscribeButtons();
+    const hasSubscribeButtons = initSubscribeButtons() > 0;
     if (document.getElementById("subscriptions-page")) {
       initSubscriptionsPage();
     } else {
       bindImportExportControls();
     }
-    window.addEventListener("storage", function (e) {
-      if (e.key === STORAGE_KEY) {
-        syncAllSubscribeButtons();
-      }
-    });
+    if (hasSubscribeButtons) {
+      window.addEventListener("storage", function (e) {
+        if (e.key === STORAGE_KEY) {
+          syncAllSubscribeButtons();
+        }
+      });
+    }
   }
 
   if (document.readyState === "loading") {

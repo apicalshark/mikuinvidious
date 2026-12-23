@@ -7,8 +7,10 @@ import asyncio
 from quart import Response, request
 
 from miku.api import ResponseCodeException, audio, comment
+from miku.core.bili_locale import get_request_bili_locale
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
+from miku.services.comments import get_comments_cached
 from miku.state import (
     app,
     appcred,
@@ -43,9 +45,16 @@ return 0
 """
 
 
-async def _fetch_audio_comments_safe(auid_int: int) -> dict:
+async def _fetch_audio_comments_safe(auid_int: int, *, bili_locale: str | None = None) -> dict:
     try:
-        return await comment.get_comments(auid_int, comment.CommentResourceType.AUDIO, 1, comment.OrderType.LIKE)
+        res = await get_comments_cached(
+            auid_int,
+            comment.CommentResourceType.AUDIO,
+            1,
+            comment.OrderType.LIKE,
+            bili_locale=bili_locale,
+        )
+        return res.data
     except Exception:
         return {"page": {"count": 0}, "replies": []}
 
@@ -71,8 +80,9 @@ async def audio_view(auid):
         if isinstance(data, dict) and isinstance(data.get("ainfo"), dict) and data.get("ainfo"):
             ainfo = data["ainfo"]
             cache_hit = True
+    bili_locale = get_request_bili_locale(request.cookies)
     if cache_hit:
-        acomments = await _fetch_audio_comments_safe(auid_int)
+        acomments = await _fetch_audio_comments_safe(auid_int, bili_locale=bili_locale)
     else:
 
         async def _load_audio():
@@ -115,7 +125,7 @@ async def audio_view(auid):
 
         audio_res, acomments = await asyncio.gather(
             _audio_sf.do(str(auid), _load_audio),
-            _fetch_audio_comments_safe(auid_int),
+            _fetch_audio_comments_safe(auid_int, bili_locale=bili_locale),
             return_exceptions=True,
         )
         if isinstance(audio_res, BaseException):
@@ -199,11 +209,12 @@ async def audio_list_view(amid, idx=0):
         ):
             songs, ainfo, list_info = cached_songs, data["ainfo"], data["list_info"]
             cache_hit = True
+    bili_locale = get_request_bili_locale(request.cookies)
     if cache_hit:
         if idx >= len(songs):
             return await render_template_with_theme("error.html", status="Playlist empty", desc="No songs found"), 404
         current_song = songs[idx]
-        acomments = await _fetch_audio_comments_safe(current_song["id"])
+        acomments = await _fetch_audio_comments_safe(current_song["id"], bili_locale=bili_locale)
         auid = f"au{current_song['id']}"
     else:
 
@@ -305,7 +316,7 @@ async def audio_list_view(amid, idx=0):
 
         track_res, acomments = await asyncio.gather(
             _audiolist_sf.do(f"{amid}:{idx}:{song_id}", _load_audiolist),
-            _fetch_audio_comments_safe(song_id),
+            _fetch_audio_comments_safe(song_id, bili_locale=bili_locale),
             return_exceptions=True,
         )
         if isinstance(track_res, BaseException):

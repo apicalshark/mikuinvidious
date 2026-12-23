@@ -174,18 +174,6 @@ def _refresh_privacy_enabled(raw_path: str, ttl: float) -> bool:
     return enabled
 
 
-def is_privacy_enabled(conf: dict[str, Any], *, ttl: float = PRIVACY_STATUS_TTL_SECONDS) -> bool:
-    raw_setting = _privacy_custom_file_setting(conf)
-    if not raw_setting:
-        return False
-    now = monotonic()
-    with _privacy_cache_lock:
-        entry = _privacy_status_cache.get(raw_setting)
-        if entry is not None and now < entry[0]:
-            return entry[1]
-    return _refresh_privacy_enabled(raw_setting, ttl)
-
-
 async def is_privacy_enabled_async(conf: dict[str, Any], *, ttl: float = PRIVACY_STATUS_TTL_SECONDS) -> bool:
     raw_setting = _privacy_custom_file_setting(conf)
     if not raw_setting:
@@ -339,11 +327,13 @@ def get_default_config() -> dict[str, Any]:
             "space_minutes": _int_env("SPACE_CACHE_MINUTES", 5),
             "space_json_minutes": _int_env("SPACE_JSON_CACHE_MINUTES", 5),
             "video_minutes": _int_env("VIDEO_CACHE_MINUTES", 15),
+            "comment_minutes": _int_env("COMMENT_CACHE_MINUTES", 5),
             "bangumi_minutes": _int_env("BANGUMI_CACHE_MINUTES", 60),
             "author_minutes": _int_env("AUTHOR_CACHE_MINUTES", 30),
             "article_minutes": _int_env("ARTICLE_CACHE_MINUTES", 30),
             "audio_minutes": _int_env("AUDIO_CACHE_MINUTES", 30),
             "home_minutes": _int_env("HOME_CACHE_MINUTES", 30),
+            "search_minutes": _int_env("SEARCH_CACHE_MINUTES", 5),
         },
         "privacy": {
             "custom_file": os.environ.get("PRIVACY_CUSTOM_FILE", "").strip(),
