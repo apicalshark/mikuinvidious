@@ -1439,3 +1439,181 @@ window.MikuPlayerUI.destroy();
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_listen_mode_settings_gear_does_not_squeeze_and_uses_gradient_styles(self):
+        css_src = (ROOT / "static/themes/modern/css/player.css").read_text(encoding="utf-8")
+        macros_src = (ROOT / "templates/macros.html").read_text(encoding="utf-8")
+        js_src = (ROOT / "static/themes/modern/js/player_ui.js").read_text(encoding="utf-8")
+
+        self.assertIn(".miku-audio-card {", css_src)
+        self.assertIn(".dark .miku-audio-card {", css_src)
+        self.assertIn(".miku-audio-scrim {", css_src)
+        self.assertIn(".dark .miku-audio-scrim {", css_src)
+        self.assertIn("linear-gradient(", css_src.split(".miku-audio-card {")[1].split("}")[0])
+        self.assertIn("linear-gradient(", css_src.split(".dark .miku-audio-card {")[1].split("}")[0])
+        self.assertIn("miku-audio-backdrop", macros_src)
+        self.assertIn("miku-audio-scrim", macros_src)
+        self.assertIn("miku-audio-ctrl-btn", macros_src)
+        self.assertIn("preventScroll: true", js_src)
+        self.assertIn("[data-audio-mode='true'], .miku-audio-card", js_src)
+
+        video_block = css_src.split("video#player {")[1].split("}")[0]
+        self.assertNotIn("filter:", video_block)
+
+    def test_mobile_listen_mode_sheet_clears_inline_height_and_hydrates_theme_nav_in_node(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockClassList {{
+  constructor(initial = []) {{ this._set = new Set(initial); }}
+  add(...names) {{ names.forEach((n) => this._set.add(n)); }}
+  remove(...names) {{ names.forEach((n) => this._set.delete(n)); }}
+  toggle(name, force) {{
+    if (force === undefined) {{
+      if (this._set.has(name)) {{ this._set.delete(name); return false; }}
+      this._set.add(name); return true;
+    }}
+    if (force) this._set.add(name); else this._set.delete(name);
+    return Boolean(force);
+  }}
+  contains(name) {{ return this._set.has(name); }}
+}}
+
+class MockElement extends EventTarget {{
+  constructor(tag = "div", classes = []) {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.classList = new MockClassList(classes);
+    this.style = {{}};
+    this.dataset = {{}};
+    this.attributes = {{}};
+    this.children = [];
+    this.parentNode = null;
+    this.inert = false;
+    this.textContent = "";
+    this._innerHTML = "";
+    this._rect = {{ left: 0, right: 375, top: 82, bottom: 318, width: 375, height: 236 }};
+    this._focusOptions = null;
+  }}
+  get className() {{ return [...this.classList._set].join(" "); }}
+  set className(val) {{ this.classList = new MockClassList(String(val).split(/\\s+/).filter(Boolean)); }}
+  get innerHTML() {{ return this._innerHTML; }}
+  set innerHTML(val) {{ this._innerHTML = String(val); }}
+  setAttribute(k, v) {{ this.attributes[k] = String(v); }}
+  getAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null; }}
+  removeAttribute(k) {{ delete this.attributes[k]; }}
+  hasAttribute(k) {{ return Object.prototype.hasOwnProperty.call(this.attributes, k); }}
+  getBoundingClientRect() {{ return this._rect; }}
+  appendChild(child) {{ child.parentNode = this; this.children.push(child); return child; }}
+  insertBefore(child, ref) {{
+    child.parentNode = this;
+    const idx = this.children.indexOf(ref);
+    if (idx === -1) this.children.push(child); else this.children.splice(idx, 0, child);
+    return child;
+  }}
+  focus(opts) {{ this._focusOptions = opts || null; }}
+  click() {{ this.dispatchEvent(new Event("click", {{ bubbles: true, cancelable: true }})); }}
+  querySelector() {{ return null; }}
+  querySelectorAll() {{ return []; }}
+  closest(sel) {{
+    if (sel.includes("data-audio-mode")) return this._isAudioHost ? this : null;
+    return null;
+  }}
+}}
+
+const root = new MockElement("div");
+root._isAudioHost = true;
+const video = new MockElement("video");
+video.duration = 200;
+video.currentTime = 0;
+video.volume = 1;
+video.muted = false;
+video.paused = true;
+video.playbackRate = 1;
+video.play = () => Promise.resolve();
+video.pause = () => {{}};
+
+const transportPill = new MockElement("span");
+const playBtn = new MockElement("button");
+transportPill.appendChild(playBtn);
+const settingsBtn = new MockElement("button");
+const settingsMenu = new MockElement("div", ["opacity-0", "pointer-events-none", "scale-95"]);
+const settingsList = new MockElement("div");
+settingsMenu.appendChild(settingsList);
+const mobileSheet = new MockElement("div", ["fixed", "inset-0", "hidden"]);
+mobileSheet.inert = true;
+const mobileSheetPanel = new MockElement("div");
+mobileSheetPanel.style.height = "520px";
+mobileSheetPanel.style.maxHeight = "520px";
+mobileSheet.appendChild(mobileSheetPanel);
+const detailsCol = new MockElement("div");
+detailsCol._rect = {{ left: 0, right: 375, top: 340, bottom: 780, width: 375, height: 440 }};
+
+const selectorMap = {{
+  "[data-transport-pill]": transportPill,
+  "[data-play-btn]": playBtn,
+  "#quality-btn": settingsBtn,
+  "#quality-menu": settingsMenu,
+  "#quality-list": settingsList,
+  "[data-mobile-sheet]": mobileSheet,
+  "[data-mobile-sheet-panel]": mobileSheetPanel,
+}};
+root.querySelector = (sel) => selectorMap[sel] || null;
+root.querySelectorAll = () => [];
+
+const doc = new EventTarget();
+doc.documentElement = new MockElement("html");
+doc.body = new MockElement("body");
+doc.getElementById = (id) => (id === "video-details-col" ? detailsCol : null);
+doc.createElement = (tag) => new MockElement(tag);
+doc.createTextNode = (txt) => ({{ textContent: String(txt) }});
+doc.fullscreenElement = null;
+doc.activeElement = null;
+
+const win = new EventTarget();
+win.innerWidth = 375;
+win.innerHeight = 812;
+win.matchMedia = (q) => ({{ matches: q.includes("767.98") }});
+win.getComputedStyle = () => ({{ paddingLeft: "6px", paddingRight: "6px", paddingTop: "6px", paddingBottom: "6px" }});
+win.requestAnimationFrame = (cb) => cb();
+win.player_nav = {{ prevUrl: "/video/BV1prev?listen=1", nextUrl: "/video/BV1next?listen=1" }};
+
+globalThis.window = win;
+globalThis.document = doc;
+globalThis.Element = MockElement;
+globalThis.HTMLElement = MockElement;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }};
+
+const uiSrc = fs.readFileSync({str(ROOT / "static/themes/modern/js/player_ui.js")!r}, "utf8");
+new Function("window", "document", uiSrc)(win, doc);
+
+// Mount WITHOUT explicit opts.isAudio to verify DOM fallback detection
+win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+const hydratedPrev = transportPill.children.find((c) => c.hasAttribute("data-prev-part"));
+const hydratedNext = transportPill.children.find((c) => c.hasAttribute("data-next-part"));
+if (!hydratedPrev || !hydratedNext) {{
+  throw new Error("Expected hydrated prev/next part links");
+}}
+if (!hydratedPrev.classList.contains("miku-audio-ctrl-btn") || !hydratedPrev.classList.contains("text-on-surface")) {{
+  throw new Error("Expected listen-mode light/dark theme classes on hydrated prev link: " + hydratedPrev.className);
+}}
+
+// Clicking settings gear in mobile listen mode opens sheet and clears inline height instead of squeezing/stretching
+settingsBtn.click();
+if (mobileSheet.classList.contains("hidden") || !mobileSheet.classList.contains("flex")) {{
+  throw new Error("Expected mobile sheet open on settings gear click in listen mode");
+}}
+if (mobileSheetPanel.style.height !== "" || mobileSheetPanel.style.maxHeight !== "") {{
+  throw new Error("Expected inline height/maxHeight cleared in listen mode, got: " + mobileSheetPanel.style.height);
+}}
+
+win.MikuPlayerUI.destroy();
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)

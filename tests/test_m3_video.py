@@ -267,17 +267,22 @@ class TestM3Video(unittest.TestCase):
         rendered_listen = template.render(**ctx)
         self.assertIn("miku-audio-card", rendered_listen)
         self.assertIn('data-audio-mode="true"', rendered_listen)
+        self.assertIn("miku-audio-backdrop", rendered_listen)
         self.assertIn("P2: Acoustic", rendered_listen)
         self.assertIn("window.media_meta =", rendered_listen)
         self.assertIn("data-repeat-btn", rendered_listen)
         self.assertIn("data-speed-btn", rendered_listen)
         self.assertIn('id="avswitch"', rendered_listen)
+        stage_listen = rendered_listen.split('id="video-stage"')[1].split('id="player-placeholder-wrapper"')[0]
+        self.assertNotIn("overflow-hidden", stage_listen)
 
         vod_ctx = dict(ctx, is_audio=False)
         rendered_vod = template.render(**vod_ctx)
         self.assertIn("aspect-video", rendered_vod)
         self.assertIn("data-repeat-btn", rendered_vod)
         self.assertIn("window.media_meta =", rendered_vod)
+        stage_vod = rendered_vod.split('id="video-stage"')[1].split('id="player-placeholder-wrapper"')[0]
+        self.assertIn("overflow-hidden", stage_vod)
 
         live_ctx = dict(ctx, is_audio=False, is_live=True)
         rendered_live = template.render(**live_ctx)

@@ -77,26 +77,31 @@
 
         <!-- Player Stage -->
         <div id="video-stage" class="lg:col-span-3">
-            <div class="-mx-4 md:mx-0 bg-surface-container-low text-on-surface md:rounded-3xl rounded-none overflow-hidden shadow-xs">
+            <div class="-mx-4 md:mx-0 bg-surface-container-low text-on-surface md:rounded-3xl rounded-none {% if not is_audio %}overflow-hidden {% endif %}shadow-xs">
                 <!-- Player Wrapper: Force Dark Background -->
                 <div id="player-placeholder-wrapper">
                     {% if not is_live and not is_progressive_audio and not supported_src %}
                         <div id="player-wrapper"
                              {% if is_audio %}data-audio-mode="true"{% endif %}
-                             class="{% if is_audio %}miku-audio-card relative w-full bg-[#24272a] text-white md:rounded-xl rounded-none shadow-lg min-h-48{% else %}relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video max-h-[85vh]{% endif %}">
+                             class="{% if is_audio %}miku-audio-card relative w-full text-on-surface dark:text-white md:rounded-3xl rounded-none min-h-48{% else %}relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video max-h-[85vh]{% endif %}">
                             {% if is_audio %}
+                                <div class="miku-audio-backdrop pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+                                    <div class="miku-audio-scrim absolute inset-0"></div>
+                                </div>
                                 <h1 data-audio-title class="sr-only">{{ vinfo['title'] }}</h1>
                                 <a title="{{ _('Video mode') }}"
                                    aria-label="{{ _('Video mode') }}"
                                    href="/video/{{ vid }}{{ ':' ~ idx if idx else '' }}?listen=0{{ '&ato=1' if ato else '' }}"
-                                   class="md3-icon-button absolute top-3 right-3 z-60 text-white">
+                                   class="md3-icon-button absolute top-3 right-3 z-60 text-on-surface dark:text-white">
                                     <i class="icon ion-md-videocam" aria-hidden="true"></i>
                                 </a>
                             {% endif %}
-                            <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 bg-black/80 rounded-[inherit]"
+                            <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 {{ 'bg-surface/65 dark:bg-black/75' if is_audio else 'bg-black/80' }} rounded-[inherit]"
                                  role="status">
                                 {{ m3_spinner() }}
-                                <p class="text-white/50 text-sm tracking-widest uppercase">{{ _("Resolving video URL...") }}</p>
+                                <p class="{{ 'text-on-surface-variant dark:text-white/60' if is_audio else 'text-white/50' }} text-sm tracking-widest uppercase">
+                                    {{ _("Resolving video URL...") }}
+                                </p>
                             </div>
                         </div>
                     {% else %}

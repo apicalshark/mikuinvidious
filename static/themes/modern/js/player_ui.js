@@ -569,7 +569,11 @@
 
   function createController(root, video, opts) {
     const isLive = Boolean(opts && opts.isLive);
-    const isAudio = Boolean(opts && opts.isAudio);
+    const isAudio = Boolean(
+      (opts && opts.isAudio) ||
+      (typeof root.closest === "function" &&
+        root.closest("[data-audio-mode='true'], .miku-audio-card"))
+    );
     const ac = new AbortController();
     const signal = ac.signal;
 
@@ -757,8 +761,9 @@
     function hydratePartNav() {
       if (isLive || !transportPill || !window.player_nav) return;
       const nav = window.player_nav;
-      const linkClass =
-        "relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white";
+      const linkClass = isAudio
+        ? "miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white"
+        : "relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white";
       if (nav.prevUrl && !root.querySelector("[data-prev-part]")) {
         const a = document.createElement("a");
         a.href = nav.prevUrl;
@@ -1598,7 +1603,11 @@
         const invoker = getInvoker();
         const next = dir === "back" && items.includes(invoker) ? invoker : items[0];
         if (dir === "back") clearInvoker();
-        next?.focus();
+        try {
+          next?.focus({ preventScroll: true });
+        } catch {
+          next?.focus();
+        }
       }
     }
 

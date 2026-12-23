@@ -54,6 +54,90 @@ audio#player {
   color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
+.miku-audio-card {
+  background: linear-gradient(
+    135deg,
+    color-mix(
+        in srgb,
+        var(--md-sys-color-primary-container, #ffd8e4) 72%,
+        var(--md-sys-color-surface-container-lowest, #ffffff)
+      )
+      0%,
+    var(--md-sys-color-surface-container-low, #fdf8fa) 52%,
+    color-mix(
+        in srgb,
+        var(--md-sys-color-tertiary-container, #e8ddff) 60%,
+        var(--md-sys-color-surface-container, #f7f1f4)
+      )
+      100%
+  );
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--md-sys-color-primary, #a85383) 18%,
+      var(--md-sys-color-outline-variant, #e5dce0)
+    );
+  box-shadow:
+    0 12px 32px -14px
+      color-mix(in srgb, var(--md-sys-color-primary, #a85383) 20%, rgb(0 0 0 / 0.14)),
+    inset 0 1px 0 rgb(255 255 255 / 0.72);
+}
+
+.dark .miku-audio-card {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 18%, #050507) 0%,
+    #040406 50%,
+    color-mix(in srgb, var(--md-sys-color-tertiary, #8ab4f8) 15%, #000000) 100%
+  );
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow:
+    0 16px 40px -16px rgb(0 0 0 / 0.92),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+.miku-audio-bg-art {
+  opacity: 0.14;
+}
+
+.dark .miku-audio-bg-art {
+  opacity: 0.22;
+}
+
+.miku-audio-scrim {
+  background:
+    radial-gradient(
+      circle at 12% 16%,
+      color-mix(in srgb, var(--md-sys-color-primary, #a85383) 14%, transparent) 0%,
+      transparent 55%
+    ),
+    radial-gradient(
+      circle at 88% 88%,
+      color-mix(in srgb, var(--md-sys-color-tertiary, #7c5295) 12%, transparent) 0%,
+      transparent 55%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--md-sys-color-surface, #ffffff) 48%, transparent) 0%,
+      color-mix(in srgb, var(--md-sys-color-surface-container-low, #fdf8fa) 76%, transparent) 100%
+    );
+}
+
+.dark .miku-audio-scrim {
+  background:
+    radial-gradient(
+      circle at 12% 16%,
+      color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 18%, transparent) 0%,
+      transparent 52%
+    ),
+    radial-gradient(
+      circle at 88% 88%,
+      color-mix(in srgb, var(--md-sys-color-tertiary, #8ab4f8) 14%, transparent) 0%,
+      transparent 52%
+    ),
+    linear-gradient(180deg, rgb(0 0 0 / 0.42) 0%, rgb(0 0 0 / 0.78) 65%, rgb(0 0 0 / 0.92) 100%);
+}
+
 .miku-audio-card #miku-player {
   background: transparent;
 }
@@ -64,16 +148,167 @@ audio#player {
   pointer-events: none;
 }
 
+.miku-audio-part-badge {
+  background: color-mix(in srgb, var(--md-sys-color-primary-container, #ffd8e4) 78%, transparent);
+  color: var(--md-sys-color-on-primary-container, #3b0724);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary, #a85383) 22%, transparent);
+}
+
+.dark .miku-audio-part-badge {
+  background: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 16%,
+    rgb(255 255 255 / 0.06)
+  );
+  color: rgb(255 255 255 / 0.92);
+  border-color: color-mix(
+    in srgb,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 28%,
+    rgb(255 255 255 / 0.12)
+  );
+}
+
 .miku-audio-play-btn {
-  background-color: var(--player-primary, var(--theme-primary, #ff97b5));
-  color: var(--player-on-primary, #000);
+  background: linear-gradient(
+    135deg,
+    var(--md-sys-color-primary, #a85383) 0%,
+    color-mix(
+        in srgb,
+        var(--md-sys-color-primary, #a85383) 80%,
+        var(--md-sys-color-tertiary, #7c5295)
+      )
+      100%
+  );
+  color: var(--md-sys-color-on-primary, #ffffff);
+  box-shadow: 0 4px 14px -2px
+    color-mix(in srgb, var(--md-sys-color-primary, #a85383) 42%, transparent);
+}
+
+.dark .miku-audio-play-btn {
+  background: linear-gradient(
+    135deg,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 0%,
+    color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 82%, #ffffff) 100%
+  );
+  color: var(--player-on-primary, #000000);
+  box-shadow: 0 4px 16px -2px
+    color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 38%, transparent);
 }
 
 .miku-audio-play-btn:hover {
   filter: brightness(1.06);
 }
 
+.miku-audio-ctrl-btn:hover {
+  background-color: color-mix(in srgb, var(--md-sys-color-primary, #a85383) 12%, transparent);
+}
+
+.dark .miku-audio-ctrl-btn:hover {
+  background-color: rgb(255 255 255 / 0.12);
+}
+
+.miku-audio-volume-pill {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 8%, transparent);
+}
+
+.miku-audio-volume-pill:hover {
+  background: color-mix(in srgb, var(--md-sys-color-primary, #a85383) 10%, transparent);
+}
+
+.dark .miku-audio-volume-pill {
+  background: rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.1);
+}
+
+.dark .miku-audio-volume-pill:hover {
+  background: rgb(255 255 255 / 0.11);
+}
+
+.miku-audio-track {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 14%, transparent);
+}
+
+.dark .miku-audio-track {
+  background: rgb(255 255 255 / 0.18);
+}
+
+.miku-audio-buffer {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 24%, transparent);
+}
+
+.dark .miku-audio-buffer {
+  background: rgb(255 255 255 / 0.34);
+}
+
+.miku-audio-fill {
+  background: linear-gradient(
+    90deg,
+    var(--md-sys-color-primary, #a85383) 0%,
+    color-mix(
+        in srgb,
+        var(--md-sys-color-primary, #a85383) 76%,
+        var(--md-sys-color-tertiary, #7c5295)
+      )
+      100%
+  );
+}
+
+.dark .miku-audio-fill {
+  background: linear-gradient(
+    90deg,
+    var(--player-primary, var(--theme-primary, #ff97b5)) 0%,
+    color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 78%, #ffffff) 100%
+  );
+}
+
+.miku-audio-thumb {
+  background: var(--md-sys-color-primary, #a85383);
+  box-shadow:
+    0 0 0 2px var(--md-sys-color-surface, #ffffff),
+    0 2px 6px rgb(0 0 0 / 0.2);
+}
+
+.dark .miku-audio-thumb {
+  background: var(--player-primary, var(--theme-primary, #ff97b5));
+  box-shadow:
+    0 0 0 2px #000000,
+    0 2px 6px rgb(0 0 0 / 0.55);
+}
+
+.miku-audio-vol-track {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 20%, transparent);
+}
+
+.dark .miku-audio-vol-track {
+  background: rgb(255 255 255 / 0.25);
+}
+
+.miku-audio-vol-fill,
+.miku-audio-vol-thumb {
+  background: var(--md-sys-color-primary, #a85383);
+}
+
+.dark .miku-audio-vol-fill,
+.dark .miku-audio-vol-thumb {
+  background: #ffffff;
+}
+
+.miku-audio-card .miku-bar-btn[aria-pressed="true"],
+.miku-audio-card .miku-bar-btn[aria-expanded="true"] {
+  color: var(--md-sys-color-primary, #a85383);
+}
+
+.dark .miku-audio-card .miku-bar-btn[aria-pressed="true"],
+.dark .miku-audio-card .miku-bar-btn[aria-expanded="true"] {
+  color: var(--player-primary, var(--theme-primary, #ff97b5));
+}
+
 .miku-audio-card [data-repeat-btn][aria-pressed="true"] {
+  background-color: color-mix(in srgb, var(--md-sys-color-primary, #a85383) 16%, transparent);
+}
+
+.dark .miku-audio-card [data-repeat-btn][aria-pressed="true"] {
   background-color: color-mix(
     in srgb,
     var(--player-primary, var(--theme-primary, #ff97b5)) 22%,

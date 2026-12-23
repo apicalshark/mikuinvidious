@@ -6,16 +6,16 @@
     {% set _cover_pic = (vinfo['pic']|pic) if (vinfo is mapping and vinfo.get('pic')) else '' %}
     <div id="player-wrapper"
          {% if is_audio %}data-audio-mode="true"{% endif %}
-         class="{% if is_audio %}miku-audio-card relative w-full bg-[#24272a] text-white md:rounded-xl rounded-none shadow-lg{% else %}relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video max-h-[85vh]{% endif %}">
+         class="{% if is_audio %}miku-audio-card relative w-full text-on-surface dark:text-white md:rounded-3xl rounded-none{% else %}relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video max-h-[85vh]{% endif %}">
         {% if is_audio %}
-            <div class="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+            <div class="miku-audio-backdrop pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
                 {% if _cover_pic %}
                     <img src="{{ _cover_pic }}"
                          alt=""
                          aria-hidden="true"
-                         class="h-full w-full object-cover opacity-25 blur-2xl scale-125" />
+                         class="miku-audio-bg-art h-full w-full object-cover blur-2xl scale-125" />
                 {% endif %}
-                <div class="absolute inset-0 bg-[#24272a]/75"></div>
+                <div class="miku-audio-scrim absolute inset-0"></div>
             </div>
         {% endif %}
         {% if paywall and not is_live %}
@@ -39,10 +39,10 @@
         {% endif %}
         <div id="miku-player"
              tabindex="0"
-             class="{% if is_audio %}relative z-10 w-full p-4 md:p-5 text-white select-none outline-none flex flex-col gap-3.5 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-white{% else %}relative w-full h-full bg-black text-white select-none outline-none overflow-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-white{% endif %}">
+             class="{% if is_audio %}relative w-full p-4 md:p-5 text-on-surface dark:text-white select-none outline-none flex flex-col gap-3.5 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:outline-white{% else %}relative w-full h-full bg-black text-white select-none outline-none overflow-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-white{% endif %}">
             {% if is_audio %}
                 <div class="relative z-10 flex items-start gap-3.5 md:gap-4">
-                    <div class="size-20 sm:size-24 rounded-lg overflow-hidden shrink-0 shadow-md bg-white/10">
+                    <div class="miku-audio-cover size-20 sm:size-24 rounded-xl overflow-hidden shrink-0 shadow-md ring-1 ring-black/10 dark:ring-white/15 bg-black/5 dark:bg-white/10">
                         {% if _cover_pic %}
                             <img src="{{ _cover_pic }}"
                                  alt="{{ _track_title }}"
@@ -52,7 +52,7 @@
                     <div class="flex-1 min-w-0">
                         <div class="flex items-start justify-between gap-2">
                             <h1 data-audio-title
-                                class="text-base sm:text-lg font-bold text-white leading-snug wrap-break-word line-clamp-2">
+                                class="text-base sm:text-lg font-bold text-on-surface dark:text-white leading-snug wrap-break-word line-clamp-2">
                                 {{ _track_title }}
                             </h1>
                             {% if not is_live and not is_progressive_audio %}
@@ -60,14 +60,15 @@
                                    title="{{ _('Video mode') }}"
                                    aria-label="{{ _('Video mode') }}"
                                    href="/video/{{ vid }}{{ ':' ~ idx if idx else '' }}?listen=0{{ '&ato=1' if ato else '' }}"
-                                   class="inline-flex size-10 -mt-1 -mr-1 shrink-0 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                                   class="miku-audio-ctrl-btn inline-flex size-10 -mt-1 -mr-1 shrink-0 items-center justify-center rounded-full text-on-surface-variant dark:text-white/80 hover:text-on-surface dark:hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white">
                                     <i class="icon ion-md-videocam text-xl" aria-hidden="true"></i>
                                 </a>
                             {% endif %}
                         </div>
-                        <p data-audio-artist class="text-sm text-white/70 truncate mt-0.5">{{ _owner_name }}</p>
+                        <p data-audio-artist
+                           class="text-sm text-on-surface-variant dark:text-white/75 truncate mt-0.5">{{ _owner_name }}</p>
                         <div data-audio-part
-                             class="{{ '' if _part_label else 'hidden ' }}mt-1.5 inline-flex max-w-full items-center px-2.5 py-0.5 rounded-full bg-white/12 text-xs font-medium text-white/90 truncate">
+                             class="{{ '' if _part_label else 'hidden ' }}miku-audio-part-badge mt-1.5 inline-flex max-w-full items-center px-2.5 py-0.5 rounded-full text-xs font-medium truncate">
                             {{ _part_label }}
                         </div>
                     </div>
@@ -166,9 +167,9 @@
                  data-visible
                  class="{% if is_audio %}@container relative z-30 flex flex-col gap-2.5{% else %}@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/75 via-black/35 to-transparent px-2 pt-4 pb-1.5 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden{% endif %}">
                 {% if not is_live %}
-                    <div class="flex items-center gap-3 {{ 'px-0' if is_audio else 'px-2' }} text-white text-xs tabular-nums">
+                    <div class="flex items-center gap-3 {{ 'px-0 text-on-surface-variant dark:text-white/75' if is_audio else 'px-2 text-white' }} text-xs tabular-nums">
                         <span data-time-current-compact
-                              class="{{ 'inline text-white/70' if is_audio else 'hidden @max-lg:inline' }} shrink-0">0:00</span>
+                              class="{{ 'inline text-on-surface-variant dark:text-white/75 font-medium' if is_audio else 'hidden @max-lg:inline' }} shrink-0">0:00</span>
                         <div class="min-w-0 flex-1">
                             <div data-scrubber
                                  role="slider"
@@ -179,16 +180,17 @@
                                  aria-valuenow="0"
                                  class="group/slider relative flex {{ 'h-11' if is_audio else 'h-5 before:absolute before:-top-5 before:-bottom-1 before:inset-x-0' }} w-full cursor-pointer touch-none items-center outline-none">
                                 <div data-scrubber-track
-                                     class="relative {{ 'h-1.5' if is_audio else 'h-1' }} w-full origin-center overflow-hidden rounded-full bg-white/25 transition-transform duration-150 ease-out motion-reduce:transition-none group-data-[pointing]/slider:scale-y-150 group-data-[dragging]/slider:scale-y-150">
+                                     class="relative {{ 'miku-audio-track h-1.5' if is_audio else 'h-1 bg-white/25' }} w-full origin-center overflow-hidden rounded-full transition-transform duration-150 ease-out motion-reduce:transition-none group-data-[pointing]/slider:scale-y-150 group-data-[dragging]/slider:scale-y-150">
                                     <div data-scrubber-buffer
-                                         class="absolute inset-y-0 left-0 w-0 bg-white/40"></div>
+                                         class="absolute inset-y-0 left-0 w-0 {{ 'miku-audio-buffer' if is_audio else 'bg-white/40' }}">
+                                    </div>
                                     <div data-scrubber-fill
-                                         class="absolute inset-y-0 left-0 w-0 bg-[var(--player-primary,#ff97b5)]">
+                                         class="absolute inset-y-0 left-0 w-0 {{ 'miku-audio-fill' if is_audio else 'bg-[var(--player-primary,#ff97b5)]' }}">
                                     </div>
                                     <div data-scrubber-chapters class="pointer-events-none absolute inset-0"></div>
                                 </div>
                                 <div data-scrubber-thumb
-                                     class="absolute left-0 size-3.5 -translate-x-1/2 rounded-full bg-[var(--player-primary,#ff97b5)] outline-none transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'scale-100 opacity-100 shadow-sm group-hover/slider:scale-125' if is_audio else 'scale-50 opacity-0 @max-md:scale-100 @max-md:opacity-100 group-focus-visible/slider:scale-100 group-focus-visible/slider:opacity-100 group-focus-visible/slider:ring-2 group-focus-visible/slider:ring-white/70 group-data-[pointing]/slider:scale-100 group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:scale-125 group-data-[dragging]/slider:opacity-100' }}">
+                                     class="absolute left-0 size-3.5 -translate-x-1/2 rounded-full outline-none transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'miku-audio-thumb scale-100 opacity-100 shadow-sm group-hover/slider:scale-125' if is_audio else 'bg-[var(--player-primary,#ff97b5)] scale-50 opacity-0 @max-md:scale-100 @max-md:opacity-100 group-focus-visible/slider:scale-100 group-focus-visible/slider:opacity-100 group-focus-visible/slider:ring-2 group-focus-visible/slider:ring-white/70 group-data-[pointing]/slider:scale-100 group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:scale-125 group-data-[dragging]/slider:opacity-100' }}">
                                 </div>
                                 <div data-scrubber-tooltip
                                      class="pointer-events-none absolute bottom-full left-0 {{ 'mb-2' if is_audio else 'mb-1.5' }} -translate-x-1/2 rounded bg-black/85 px-2 py-0.5 text-xs text-white tabular-nums opacity-0 transition-opacity duration-100 motion-reduce:transition-none group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:opacity-100">
@@ -204,7 +206,7 @@
                         <button type="button"
                                 data-time-toggle
                                 data-time-duration-compact
-                                class="{{ 'inline-flex text-white/70' if is_audio else 'hidden @max-lg:inline-flex text-white' }} shrink-0 cursor-pointer items-center min-h-6 rounded px-1 py-0.5 text-xs tabular-nums outline-none transition-colors hover:text-white focus-visible:ring-2 focus-visible:ring-white">
+                                class="{{ 'inline-flex text-on-surface-variant dark:text-white/75 font-medium hover:text-on-surface dark:hover:text-white focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'hidden @max-lg:inline-flex text-white hover:text-white focus-visible:ring-white' }} shrink-0 cursor-pointer items-center min-h-6 rounded px-1 py-0.5 text-xs tabular-nums outline-none transition-colors focus-visible:ring-2">
                             0:00
                         </button>
                     </div>
@@ -218,7 +220,7 @@
                                    data-prev-part
                                    aria-label="{{ _('Previous part') }}"
                                    title="{{ _('Previous part') }}"
-                                   class="relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                   class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                     <svg class="size-5"
                                          viewBox="0 0 24 24"
                                          fill="none"
@@ -236,7 +238,7 @@
                                     data-play-btn
                                     aria-label="{{ _('Play') }}"
                                     title="{{ _('Play') }}"
-                                    class="{{ 'miku-audio-play-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 shadow-sm focus-visible:ring-2 focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
+                                    class="{{ 'miku-audio-play-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 shadow-sm focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 <svg data-icon-play
                                      class="size-5 fill-current"
                                      viewBox="0 0 24 24"
@@ -267,7 +269,7 @@
                                    data-next-part
                                    aria-label="{{ _('Next part') }}"
                                    title="{{ _('Next part') }}"
-                                   class="relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                   class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                     <svg class="size-5"
                                          viewBox="0 0 24 24"
                                          fill="none"
@@ -283,12 +285,12 @@
                             {% endif %}
                         </span>
                         <div data-volume-group
-                             class="group/volume flex h-10 items-center rounded-full {{ 'bg-white/5 hover:bg-white/10' if is_audio else '@max-md:hidden bg-black/30' }} transition-[padding,background-color] duration-200 ease-out @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
+                             class="group/volume flex h-10 @max-md:h-9 items-center rounded-full {{ 'miku-audio-volume-pill' if is_audio else '@max-md:hidden bg-black/30' }} transition-[padding,background-color] duration-200 ease-out @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
                             <button type="button"
                                     data-mute-btn
                                     aria-label="{{ _('Mute') }}"
                                     title="{{ _('Mute') }}"
-                                    class="relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 <svg data-icon-vol-high
                                      class="size-5"
                                      viewBox="0 0 24 24"
@@ -337,12 +339,13 @@
                                  aria-valuenow="100"
                                  class="relative flex h-10 w-0 @max-md:hidden cursor-pointer touch-none items-center overflow-hidden opacity-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white focus-visible:shadow-none transition-[width,opacity] duration-200 ease-out group-focus-within/volume:w-16 group-focus-within/volume:opacity-100 group-hover/volume:w-16 group-hover/volume:opacity-100 motion-reduce:transition-none">
                                 <div class="relative mx-1.5 flex h-full flex-1 items-center">
-                                    <div class="relative h-0.5 w-full rounded-full bg-white/25">
+                                    <div class="relative h-0.5 w-full rounded-full {{ 'miku-audio-vol-track' if is_audio else 'bg-white/25' }}">
                                         <div data-volume-fill
-                                             class="absolute inset-y-0 left-0 w-full rounded-full bg-white"></div>
+                                             class="absolute inset-y-0 left-0 w-full rounded-full {{ 'miku-audio-vol-fill' if is_audio else 'bg-white' }}">
+                                        </div>
                                     </div>
                                     <div data-volume-thumb
-                                         class="absolute left-full size-3 -translate-x-1/2 rounded-full bg-white">
+                                         class="absolute left-full size-3 -translate-x-1/2 rounded-full {{ 'miku-audio-vol-thumb' if is_audio else 'bg-white' }}">
                                     </div>
                                 </div>
                             </div>
@@ -367,7 +370,7 @@
                         {% endif %}
                     </div>
                     <div aria-hidden="true" class="flex-1"></div>
-                    <div class="flex h-10 shrink-0 items-center {{ 'gap-1' if is_audio else '@max-md:h-9 rounded-full bg-black/30 px-1 @max-md:px-0.5' }}">
+                    <div class="flex h-10 @max-md:h-9 shrink-0 items-center {{ 'gap-1 @max-md:gap-0.5' if is_audio else 'rounded-full bg-black/30 px-1 @max-md:px-0.5' }}">
                         {% if not is_live %}
                             <button type="button"
                                     data-loop-btn
@@ -375,7 +378,7 @@
                                     aria-label="{{ _('Loop') }}"
                                     title="{{ _('Loop') }}"
                                     aria-pressed="false"
-                                    class="miku-bar-btn relative inline-flex {{ '' if is_audio else '@max-md:hidden' }} size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="{{ 'miku-bar-btn miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'miku-bar-btn relative inline-flex @max-md:hidden size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 <svg class="size-5"
                                      viewBox="0 0 24 24"
                                      fill="none"
@@ -417,7 +420,7 @@
                                     data-speed-btn
                                     aria-label="{{ _('Playback speed') }}"
                                     title="{{ _('Playback speed') }}"
-                                    class="inline-flex h-10 px-2.5 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-xs font-medium text-white/90 tabular-nums outline-none transition-colors hover:bg-white/10 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="miku-audio-ctrl-btn inline-flex h-10 @max-md:h-9 px-2.5 @max-md:px-2 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-xs font-semibold text-on-surface dark:text-white/90 tabular-nums outline-none transition-colors active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white">
                                 1.0x
                             </button>
                         {% endif %}
@@ -430,7 +433,7 @@
                                     aria-expanded="false"
                                     aria-pressed="false"
                                     aria-controls="captions-menu"
-                                    class="miku-bar-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="{{ 'miku-bar-btn miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'miku-bar-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 <svg class="size-5"
                                      viewBox="0 0 24 24"
                                      fill="none"
@@ -451,7 +454,7 @@
                                 aria-haspopup="menu"
                                 aria-controls="quality-menu"
                                 aria-expanded="false"
-                                class="relative inline-flex size-10 {{ '' if is_audio else '@max-md:size-9' }} shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                             <svg class="size-5"
                                  viewBox="0 0 24 24"
                                  fill="none"
