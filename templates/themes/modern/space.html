@@ -1,5 +1,5 @@
 {% extends "themes/modern/base.html" %}
-{% from 'themes/modern/components/m3_components.html' import m3_card, m3_pagination with context %}
+{% from 'themes/modern/components/m3_components.html' import m3_card, m3_count_badge, m3_pagination with context %}
 {% from 'themes/modern/components/creator_profile.html' import creator_head_meta, creator_profile_header with context %}
 
 {% block head %}
@@ -12,7 +12,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div class="flex items-center gap-3">
             <h2 class="text-xl font-bold text-on-surface">{{ _("Videos") }}</h2>
-            <span class="px-2.5 py-0.5 rounded-full text-xs bg-primary/10 text-primary font-bold">{{ uvids['page']['count'] }}</span>
+            {{ m3_count_badge(uvids['page']['count']) }}
         </div>
         <form action="/space/{{ uinfo['mid'] }}"
               method="get"
