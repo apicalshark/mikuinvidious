@@ -11,6 +11,7 @@ subset this project uses.
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import random
 import threading
 import time
@@ -19,12 +20,14 @@ from typing import Any
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 from weakref import WeakKeyDictionary
 
+from curl_cffi import CurlOpt
 from curl_cffi.requests import AsyncSession
 from curl_cffi.requests import exceptions as curl_exceptions
 
 from miku.api.wbi import _WBI_FALLBACK_TTL, OE, encode_wbi_query
 from miku.api.wbi import enc_wbi as _enc_wbi
 from miku.api.wbi import mixin_from_keys as _mixin_from_keys
+from miku.core import dns_cache
 from miku.core.fingerprints import (
     CDN_CHROME_UA,
     CURL_IMPERSONATE,
@@ -248,6 +251,9 @@ def _is_client_closed(client: AsyncSession) -> bool:
 def _build_bili_session(
     proxy: str | None,
     loop: asyncio.AbstractEventLoop | None = None,
+    *,
+    curl_options: dict[CurlOpt, Any] | None = None,
+    max_clients: int = 50,
 ) -> AsyncSession:
     return AsyncSession(
         impersonate=CURL_IMPERSONATE,
@@ -257,9 +263,95 @@ def _build_bili_session(
         timeout=(15.0, 30.0),
         allow_redirects=False,
         discard_cookies=True,
-        max_clients=50,
+        max_clients=max_clients,
+        curl_options=curl_options,
         loop=loop,
     )
+
+
+def _parse_resolve_target(url: str) -> tuple[str, int] | None:
+    """Return ``(hostname, port)`` for direct HTTP(S) URLs, or ``None`` if not resolvable."""
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if not host:
+        return None
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return None
+    if port is None:
+        if scheme == "https":
+            port = 443
+        elif scheme == "http":
+            port = 80
+        else:
+            return None
+    return host, port
+
+
+def _format_curl_resolve_entry(host: str, port: int, addr_infos: list[Any]) -> str | None:
+    """Build a libcurl ``CURLOPT_RESOLVE`` ``host:port:addr[,addr]`` entry from ``getaddrinfo`` results."""
+    ips: list[str] = []
+    seen: set[str] = set()
+    for info in addr_infos or ():
+        sockaddr = info[4] if len(info) > 4 else None
+        if not sockaddr or not isinstance(sockaddr[0], str):
+            continue
+        raw_ip = sockaddr[0].split("%", 1)[0].strip()
+        if not raw_ip:
+            continue
+        try:
+            ip_obj = ipaddress.ip_address(raw_ip)
+        except ValueError:
+            continue
+        norm_ip = str(ip_obj)
+        if norm_ip in seen:
+            continue
+        seen.add(norm_ip)
+        ips.append(dns_cache.format_host_literal(norm_ip))
+    if not ips:
+        return None
+    return f"{host}:{port}:{','.join(ips)}"
+
+
+async def _request_with_dns_fallback(
+    client: AsyncSession,
+    method: str,
+    url: str,
+    **kwargs: Any,
+):
+    """Execute a ``curl_cffi`` request, falling back to system DNS + ``CURLOPT_RESOLVE`` on direct ``DNSError``."""
+    try:
+        return await client.request(method=method, url=url, **kwargs)
+    except curl_exceptions.DNSError:
+        if request_settings.get_proxy():
+            raise
+        target = _parse_resolve_target(url)
+        if target is None:
+            raise
+        host, port = target
+        try:
+            addr_infos = await dns_cache.resolve_host(host)
+        except Exception:
+            addr_infos = None
+        resolve_entry = _format_curl_resolve_entry(host, port, addr_infos)
+        if resolve_entry is None:
+            raise
+        loop = asyncio.get_running_loop()
+        async with _build_bili_session(
+            None,
+            loop=loop,
+            curl_options={CurlOpt.RESOLVE: [resolve_entry]},
+            max_clients=1,
+        ) as fallback_client:
+            return await fallback_client.request(method=method, url=url, **kwargs)
 
 
 async def get_bili_client() -> AsyncSession:
@@ -322,7 +414,9 @@ async def _get_mixin_key(credential: Credential = None) -> str:
     cookie_str = _build_cookie_header(cookies)
     if cookie_str:
         headers["Cookie"] = cookie_str
-    resp = await client.get(
+    resp = await _request_with_dns_fallback(
+        client,
+        "GET",
         _NAV_URL,
         headers=headers,
     )
@@ -408,7 +502,9 @@ async def _get_bili_ticket(credential: Credential = None) -> tuple[str, int]:
     cookie_str = _build_cookie_header(credential.get_cookies())
     if cookie_str:
         headers["Cookie"] = cookie_str
-    resp = await client.post(
+    resp = await _request_with_dns_fallback(
+        client,
+        "POST",
         _TICKET_URL,
         params=params,
         headers=headers,
@@ -491,7 +587,7 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
 
     # Step 1: Fetch buvid3/buvid4 from /x/frontend/finger/spi
     try:
-        resp = await client.get(_SPI_URL, headers=HEADERS)
+        resp = await _request_with_dns_fallback(client, "GET", _SPI_URL, headers=HEADERS)
         spi = resp.json().get("data") or {}
         cookies["buvid3"] = spi.get("b_3", "")
         cookies["buvid4"] = spi.get("b_4", "")
@@ -528,7 +624,9 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
     try:
         ts = int(now)
         hex_sign = _hmac_sha256("XgwSnGZ1p", f"ts{ts}")
-        resp = await client.post(
+        resp = await _request_with_dns_fallback(
+            client,
+            "POST",
             _TICKET_URL,
             params={
                 "key_id": "ec02",
@@ -718,8 +816,6 @@ class Api:
 
             client = await get_bili_client()
             request_kwargs: dict[str, Any] = {
-                "method": self.method,
-                "url": request_url,
                 "params": wire_params,
                 "data": request_data or None,
                 "json": json_content,
@@ -732,7 +828,7 @@ class Api:
                 request_kwargs["timeout"] = self.timeout
             while True:
                 try:
-                    resp = await client.request(**request_kwargs)
+                    resp = await _request_with_dns_fallback(client, self.method, request_url, **request_kwargs)
                     break
                 except _TRANSIENT_TRANSPORT_ERRORS:
                     if transport_retries_left <= 0:

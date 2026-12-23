@@ -151,6 +151,113 @@ class TestUpstreamExceptionHandlers(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(kwargs["status"], str(exc))
                 self.assertIn(str(exc), kwargs["desc"])
 
+    async def test_upstream_network_view_sanitization_and_502(self):
+        import curl_cffi.requests.exceptions as curl_exceptions
+        import httpx
+
+        render_mock = AsyncMock(return_value="net-err")
+        cases = (
+            curl_exceptions.DNSError(
+                "Failed to perform, curl: (6) Could not resolve host: api.bilibili.com (DNS server returned general failure)"
+            ),
+            curl_exceptions.ConnectionError("Failed to perform, curl: (7) Failed to connect to api.bilibili.com"),
+            httpx.ConnectError("All connection attempts failed"),
+        )
+        with (
+            patch.object(miku_app, "render_template_with_theme", render_mock),
+            patch.dict(miku_app.appconf["site"], {"site_show_unsafe_error_response": False}),
+            patch("builtins.print") as print_mock,
+        ):
+            for exc in cases:
+                render_mock.reset_mock()
+                print_mock.reset_mock()
+                async with miku_app.app.test_request_context("/search?q=test"):
+                    body, status_code = await miku_app.upstream_network_view(exc)
+                self.assertEqual(body, "net-err")
+                self.assertEqual(status_code, 502)
+                kwargs = render_mock.await_args.kwargs
+                self.assertEqual(kwargs["status"], "Connection problem")
+                self.assertNotIn("curl:", kwargs["status"])
+                self.assertNotIn("curl:", kwargs["desc"])
+                self.assertNotIn("api.bilibili.com", kwargs["desc"])
+                self.assertNotIn("All connection attempts failed", kwargs["desc"])
+                print_mock.assert_called_once()
+                self.assertIn("[Network] upstream_network (502):", print_mock.call_args.args[0])
+
+            # JSON request also sanitizes raw curl error strings
+            async with miku_app.app.test_request_context(
+                "/api/convert",
+                headers={"Accept": "application/json"},
+            ):
+                resp = await miku_app.upstream_network_view(cases[0])
+            self.assertEqual(resp.status_code, 502)
+            payload = await resp.get_json()
+            self.assertNotIn("curl: (6)", payload["error"])
+            self.assertNotIn("api.bilibili.com", payload["error"])
+
+            # Media proxy paths return concise plain text
+            async with miku_app.app.test_request_context("/proxy/pic/example"):
+                resp = await miku_app.upstream_network_view(cases[0])
+            self.assertEqual(resp.status_code, 502)
+            self.assertEqual(await resp.get_data(as_text=True), "Upstream network error (502)")
+
+        with (
+            patch.object(miku_app, "render_template_with_theme", render_mock),
+            patch.dict(miku_app.appconf["site"], {"site_show_unsafe_error_response": True}),
+        ):
+            for exc in cases:
+                render_mock.reset_mock()
+                async with miku_app.app.test_request_context("/search?q=test"):
+                    _, status_code = await miku_app.upstream_network_view(exc)
+                self.assertEqual(status_code, 502)
+                kwargs = render_mock.await_args.kwargs
+                self.assertEqual(kwargs["status"], str(exc))
+                self.assertIn(str(exc), kwargs["desc"])
+
+    async def test_search_view_network_and_dns_errors_return_502_while_timeout_returns_504(self):
+        import curl_cffi.requests.exceptions as curl_exceptions
+        import httpx
+
+        client = miku_app.app.test_client()
+        network_cases = (
+            (
+                curl_exceptions.DNSError(
+                    "Failed to perform, curl: (6) Could not resolve host: api.bilibili.com (DNS server returned general failure)"
+                ),
+                "curl: (6)",
+            ),
+            (
+                curl_exceptions.ConnectionError("Failed to perform, curl: (7) Failed to connect"),
+                "curl: (7)",
+            ),
+            (
+                httpx.ConnectError("All connection attempts failed"),
+                "All connection attempts failed",
+            ),
+        )
+        with patch.dict(miku_app.appconf["site"], {"site_show_unsafe_error_response": False}):
+            for exc, leaked_token in network_cases:
+                with patch(
+                    "miku.views.home.search.search_by_type",
+                    AsyncMock(side_effect=exc),
+                ):
+                    resp = await client.get("/search", query_string={"q": "miku"})
+                self.assertEqual(resp.status_code, 502)
+                body = await resp.get_data(as_text=True)
+                self.assertNotIn(leaked_token, body)
+
+            # Timeout exceptions must still route to 504 (not shadowed by ConnectionError / NetworkError)
+            for exc in (
+                curl_exceptions.Timeout("curl: (28) Operation timed out"),
+                httpx.ReadTimeout("read timed out"),
+            ):
+                with patch(
+                    "miku.views.home.search.search_by_type",
+                    AsyncMock(side_effect=exc),
+                ):
+                    resp = await client.get("/search", query_string={"q": "miku"})
+                self.assertEqual(resp.status_code, 504)
+
     async def test_search_view_timeout_returns_504_instead_of_500(self):
         import curl_cffi.requests.exceptions as curl_exceptions
         import httpx
