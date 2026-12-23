@@ -129,6 +129,10 @@
     lock: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
     unlock:
       '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>',
+    chapterPrev:
+      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="5" x2="5" y2="19"/></svg>',
+    chapterNext:
+      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
   };
 
   const PART_NAV_ICONS = {
@@ -630,6 +634,13 @@
     const scrubberChapter = root.querySelector("[data-scrubber-chapter]");
     const scrubberTime = root.querySelector("[data-scrubber-time]");
     const loopBtn = root.querySelector("[data-loop-btn]");
+    const chaptersBtn =
+      root.querySelector("#chapters-btn") || root.querySelector("[data-chapter-pill]");
+    const chaptersBtnLabel = chaptersBtn?.querySelector("[data-chapter-pill-label]") || null;
+    const chaptersMenu = root.querySelector("#chapters-menu");
+    const chaptersHeading = chaptersMenu?.querySelector("[data-chapters-heading]") || null;
+    const chaptersCloseBtn = chaptersMenu?.querySelector("[data-chapters-close]") || null;
+    const chaptersList = root.querySelector("#chapters-list");
     const danmakuBtn = root.querySelector("#danmaku-toggle");
     const captionsBtn = root.querySelector("#captions-btn");
     const captionsMenu = root.querySelector("#captions-menu");
@@ -754,6 +765,11 @@
       "[data-mobile-caption-settings-chevron]"
     );
     const mobileCaptionSettingsPanel = root.querySelector("[data-mobile-caption-settings-panel]");
+    const mobileChaptersSection = root.querySelector("[data-mobile-chapters-section]");
+    const mobileChaptersRow = root.querySelector("[data-mobile-chapters-row]");
+    const mobileChaptersValue = root.querySelector("[data-mobile-chapters-value]");
+    const mobileChaptersChevron = root.querySelector("[data-mobile-chapters-chevron]");
+    const mobileChaptersList = root.querySelector("[data-mobile-chapters-list]");
 
     let idleTimer = null;
     let stallTimer = null;
@@ -785,6 +801,8 @@
     let reparentedEl = null;
     let reparentHomeEl = null;
     let timelineData = { storyboard: null, chapters: [] };
+    let activeChapterIdx = -1;
+    let chaptersOpen = false;
     let mobileSheetOpen = false;
     let mobileSheetMode = "settings";
     let menuInvoker = null;
@@ -1042,6 +1060,7 @@
         settingsOpen ||
         shortcutsOpen ||
         captionsOpen ||
+        chaptersOpen ||
         drawerOpen ||
         mobileSheetOpen ||
         scrubPointerId !== null ||
@@ -1070,6 +1089,7 @@
         settingsOpen ||
         shortcutsOpen ||
         captionsOpen ||
+        chaptersOpen ||
         drawerOpen ||
         mobileSheetOpen ||
         scrubPointerId !== null ||
@@ -1278,9 +1298,9 @@
       return ratioFromRect(el.getBoundingClientRect(), clientX);
     }
 
-    function findChapterAt(time) {
+    function findChapterIndexAt(time) {
       const chapters = timelineData.chapters;
-      if (!Array.isArray(chapters) || !chapters.length) return null;
+      if (!Array.isArray(chapters) || !chapters.length || !Number.isFinite(time)) return -1;
       let lo = 0;
       let hi = chapters.length - 1;
       let idx = -1;
@@ -1293,12 +1313,17 @@
           hi = mid - 1;
         }
       }
-      if (idx === -1) return null;
+      if (idx === -1) return -1;
       const ch = chapters[idx];
       if (time >= ch.from && (time < ch.to || (idx === chapters.length - 1 && time <= ch.to))) {
-        return ch;
+        return idx;
       }
-      return null;
+      return -1;
+    }
+
+    function findChapterAt(time) {
+      const idx = findChapterIndexAt(time);
+      return idx >= 0 ? timelineData.chapters[idx] : null;
     }
 
     function findStoryboardFrame(time) {
@@ -1357,6 +1382,191 @@
       }
     }
 
+    function makeChapterRowButton(chapter, index, variant) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.chapterIndex = String(index);
+      btn.setAttribute("role", variant === "desktop" ? "menuitemradio" : "button");
+      btn.setAttribute("aria-checked", "false");
+      btn.className =
+        variant === "desktop"
+          ? "miku-chapter-row w-full min-w-0 flex items-center gap-3 rounded-xl px-2.5 py-2 text-left text-white/80 hover:bg-white/10 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70 cursor-pointer"
+          : "miku-chapter-row w-full min-w-0 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-white/80 hover:bg-white/10 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70 cursor-pointer";
+      const timeSpan = document.createElement("span");
+      timeSpan.setAttribute("data-chapter-row-time", "");
+      timeSpan.className = "tabular-nums text-xs text-white/50 w-12 shrink-0";
+      timeSpan.textContent = formatTime(Number(chapter.from));
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "text-xs truncate min-w-0 flex-1";
+      titleSpan.textContent = String(chapter.title ?? "");
+      btn.appendChild(timeSpan);
+      btn.appendChild(titleSpan);
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        seekToChapter(index, {
+          closeDesktop: variant === "desktop",
+          closeMobile: variant === "mobile",
+          withHud: false,
+        });
+      });
+      return btn;
+    }
+
+    function applyActiveChapterUI(idx) {
+      const chapters = timelineData.chapters;
+      const hasChapters = Array.isArray(chapters) && chapters.length > 0;
+      const activeChapter = hasChapters && idx >= 0 && idx < chapters.length ? chapters[idx] : null;
+      const fallbackLabel = t("Chapters");
+      const labelText = activeChapter ? String(activeChapter.title ?? "") : fallbackLabel;
+      if (chaptersBtnLabel) {
+        chaptersBtnLabel.textContent = labelText;
+      }
+      if (chaptersBtn && hasChapters) {
+        chaptersBtn.setAttribute("title", labelText);
+      }
+      if (mobileChaptersValue) {
+        mobileChaptersValue.textContent = labelText;
+      }
+      const updateContainer = (container) => {
+        if (!container) return;
+        const rows = container.querySelectorAll("button[data-chapter-index]");
+        rows.forEach((row) => {
+          const rowIdx = Number(row.dataset.chapterIndex);
+          const isCurrent = rowIdx === idx;
+          row.classList.toggle("active", isCurrent);
+          row.setAttribute("aria-checked", isCurrent ? "true" : "false");
+          if (isCurrent) {
+            row.setAttribute("aria-current", "true");
+          } else {
+            row.removeAttribute("aria-current");
+          }
+        });
+      };
+      updateContainer(chaptersList);
+      updateContainer(mobileChaptersList);
+    }
+
+    function syncActiveChapter(timeOverride, force) {
+      const chapters = timelineData.chapters;
+      if (!Array.isArray(chapters) || !chapters.length) {
+        if (activeChapterIdx !== -1) {
+          activeChapterIdx = -1;
+        }
+        return;
+      }
+      const time =
+        typeof timeOverride === "number" && Number.isFinite(timeOverride)
+          ? timeOverride
+          : Number(video.currentTime) || 0;
+      const nextIdx = findChapterIndexAt(time);
+      if (!force && nextIdx === activeChapterIdx) return;
+      activeChapterIdx = nextIdx;
+      applyActiveChapterUI(activeChapterIdx);
+    }
+
+    function renderChapterLists() {
+      const chapters = timelineData.chapters;
+      const hasChapters = !isLive && Array.isArray(chapters) && chapters.length > 0;
+      if (!hasChapters && chaptersOpen) {
+        closeChapters(false);
+      }
+      if (chaptersBtn) {
+        chaptersBtn.classList.toggle("hidden", !hasChapters);
+        chaptersBtn.classList.toggle("inline-flex", hasChapters);
+      }
+      if (mobileChaptersSection) {
+        mobileChaptersSection.classList.toggle("hidden", !hasChapters);
+        mobileChaptersSection.classList.toggle("flex", hasChapters);
+      }
+      if (chaptersHeading) {
+        const chaptersTitle = t("Chapters");
+        chaptersHeading.textContent = hasChapters
+          ? `${chaptersTitle} (${chapters.length})`
+          : chaptersTitle;
+      }
+      if (chaptersList) {
+        chaptersList.innerHTML = "";
+        if (hasChapters) {
+          chapters.forEach((chapter, idx) => {
+            chaptersList.appendChild(makeChapterRowButton(chapter, idx, "desktop"));
+          });
+        }
+      }
+      if (mobileChaptersList) {
+        mobileChaptersList.innerHTML = "";
+        if (hasChapters) {
+          chapters.forEach((chapter, idx) => {
+            mobileChaptersList.appendChild(makeChapterRowButton(chapter, idx, "mobile"));
+          });
+        }
+      }
+      activeChapterIdx = -1;
+      if (hasChapters) {
+        syncActiveChapter(video.currentTime, true);
+      }
+    }
+
+    function seekToChapter(index, options) {
+      const chapters = timelineData.chapters;
+      if (!Array.isArray(chapters) || index < 0 || index >= chapters.length) return false;
+      const chapter = chapters[index];
+      const rawTarget = Number(chapter.from);
+      if (!Number.isFinite(rawTarget)) return false;
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      const target = dur > 0 ? clamp(rawTarget, 0, dur) : Math.max(0, rawTarget);
+      video.currentTime = target;
+      if (dur > 0) {
+        updateScrubberVisual(target, dur);
+      }
+      activeChapterIdx = index;
+      applyActiveChapterUI(activeChapterIdx);
+      if (options?.closeDesktop && chaptersOpen) {
+        closeChapters(true);
+      }
+      if (options?.closeMobile && mobileSheetOpen) {
+        closeMobileSheet();
+      }
+      if (options?.withHud) {
+        showHud(options.hudIcon || "chapterNext", String(chapter.title ?? ""));
+      }
+      showControls(true);
+      return true;
+    }
+
+    function jumpChapter(delta) {
+      const chapters = timelineData.chapters;
+      if (!canSeek() || !Array.isArray(chapters) || !chapters.length) return false;
+      const curTime = Number(video.currentTime) || 0;
+      const curIdx = findChapterIndexAt(curTime);
+      let targetIdx = -1;
+      if (delta > 0) {
+        if (curIdx >= 0) {
+          targetIdx = curIdx + 1;
+        } else {
+          targetIdx = chapters.findIndex((ch) => Number(ch.from) > curTime);
+        }
+        if (targetIdx < 0 || targetIdx >= chapters.length) return false;
+        return seekToChapter(targetIdx, { withHud: true, hudIcon: "chapterNext" });
+      }
+      if (curIdx >= 0) {
+        const elapsed = curTime - Number(chapters[curIdx].from);
+        if (elapsed > 3) {
+          targetIdx = curIdx;
+        } else {
+          targetIdx = curIdx > 0 ? curIdx - 1 : 0;
+        }
+      } else {
+        for (let i = chapters.length - 1; i >= 0; i--) {
+          if (Number(chapters[i].from) < curTime) {
+            targetIdx = i;
+            break;
+          }
+        }
+        if (targetIdx < 0) targetIdx = 0;
+      }
+      return seekToChapter(targetIdx, { withHud: true, hudIcon: "chapterPrev" });
+    }
+
     function setTimelineData(data) {
       timelineData = {
         storyboard: data && typeof data.storyboard === "object" ? data.storyboard : null,
@@ -1365,6 +1575,7 @@
       lastPreviewFrame = null;
       tooltipWidthDirty = true;
       renderChapterMarkers();
+      renderChapterLists();
     }
 
     function updateScrubberTooltip(ratio, trackWidthOverride) {
@@ -3401,10 +3612,28 @@
       if (chevron) chevron.classList.remove("rotate-90");
     }
 
-    function openMobileSheet(mode) {
+    function setMobileChaptersExpanded(expanded) {
+      if (!mobileChaptersRow || !mobileChaptersList) return;
+      const next = Boolean(expanded);
+      mobileChaptersRow.setAttribute("aria-expanded", next ? "true" : "false");
+      mobileChaptersList.classList.toggle("hidden", !next);
+      mobileChaptersList.classList.toggle("flex", next);
+      if (mobileChaptersChevron) {
+        mobileChaptersChevron.classList.toggle("rotate-90", next);
+      }
+      if (next) {
+        const activeRow = mobileChaptersList.querySelector("button.active");
+        activeRow?.scrollIntoView?.({ block: "nearest" });
+      }
+    }
+
+    function openMobileSheet(modeOrOpts) {
       if (!mobileSheet) return;
+      const sheetOpts = modeOrOpts && typeof modeOrOpts === "object" ? modeOrOpts : null;
+      const mode = typeof modeOrOpts === "string" ? modeOrOpts : sheetOpts?.mode;
       const nextMode = mode === "captions" ? "captions" : "settings";
       if (shortcutsOpen) closeShortcuts(false);
+      if (chaptersOpen) closeChapters(false);
       if (nextMode === "settings" && captionsOpen && !mobileSheetOpen) closeCaptions();
       if (nextMode === "captions" && settingsOpen && !mobileSheetOpen) closeSettings();
       mobileSheetMode = nextMode;
@@ -3440,6 +3669,10 @@
         syncMobileQualityOptions();
         syncDanmakuSettingsPanels();
         setDanmakuActive(window.dm_status !== false);
+        syncActiveChapter(video.currentTime, false);
+        if (sheetOpts?.expandChapters && timelineData.chapters.length > 0) {
+          setMobileChaptersExpanded(true);
+        }
         settingsOpen = true;
         captionsOpen = false;
         if (settingsBtn) settingsBtn.setAttribute("aria-expanded", "true");
@@ -3464,6 +3697,7 @@
       mobileSheetMode = "settings";
       settingsOpen = false;
       captionsOpen = false;
+      setMobileChaptersExpanded(false);
       collapseMobileAccordion(mobileQualityRow, mobileQualityOptions, mobileQualityChevron);
       collapseMobileAccordion(mobileCodecRow, mobileCodecOptions, mobileCodecChevron);
       collapseMobileAccordion(mobileAudioRow, mobileAudioOptions, mobileAudioChevron);
@@ -3765,6 +3999,77 @@
       }
     }
 
+    function positionChaptersMenu() {
+      if (!chaptersMenu || !chaptersBtn) return;
+      const brect = chaptersBtn.getBoundingClientRect();
+      const crect = root.getBoundingClientRect();
+      const menuWidth = Math.max(chaptersMenu.offsetWidth || 0, 320);
+      const containerWidth = crect.width || crect.right || 0;
+      const maxLeft = Math.max(8, containerWidth - menuWidth - 8);
+      chaptersMenu.style.left = clamp(brect.left - crect.left, 8, maxLeft) + "px";
+      chaptersMenu.style.right = "auto";
+      if (isAudio) {
+        chaptersMenu.style.bottom = "auto";
+        chaptersMenu.style.top = Math.max(48, brect.bottom - crect.top + 8) + "px";
+        if (chaptersList) {
+          chaptersList.style.maxHeight = "260px";
+        }
+        return;
+      }
+      chaptersMenu.style.top = "";
+      const bottom = Math.max(48, crect.bottom - brect.top + 10);
+      chaptersMenu.style.bottom = bottom + "px";
+      if (chaptersList && crect.height > 0) {
+        const available = crect.height - bottom - 56;
+        chaptersList.style.maxHeight = Math.max(80, Math.min(available, 260)) + "px";
+      }
+    }
+
+    function openChapters() {
+      if (!timelineData.chapters.length) return;
+      if (isMobileViewport() && mobileSheet) {
+        openMobileSheet({ expandChapters: true });
+        return;
+      }
+      if (!chaptersMenu || !chaptersBtn) return;
+      if (settingsOpen) closeSettings();
+      if (captionsOpen) closeCaptions();
+      if (shortcutsOpen) closeShortcuts(false);
+      showControls(false);
+      syncActiveChapter(video.currentTime, false);
+      chaptersMenu.classList.remove("hidden");
+      chaptersMenu.inert = false;
+      chaptersBtn.setAttribute("aria-expanded", "true");
+      chaptersOpen = true;
+      positionChaptersMenu();
+      const targetRow =
+        chaptersList?.querySelector("button.active") ||
+        chaptersList?.querySelector("button[data-chapter-index]");
+      targetRow?.scrollIntoView?.({ block: "nearest" });
+      targetRow?.focus?.();
+    }
+
+    function closeChapters(restoreFocus) {
+      if (!chaptersMenu || !chaptersBtn) return;
+      const shouldRestore =
+        restoreFocus ||
+        (typeof chaptersMenu.contains === "function" &&
+          chaptersMenu.contains(document.activeElement));
+      chaptersMenu.classList.add("hidden");
+      chaptersMenu.inert = true;
+      chaptersBtn.setAttribute("aria-expanded", "false");
+      chaptersOpen = false;
+      if (shouldRestore) {
+        chaptersBtn.focus?.();
+      }
+      scheduleIdle();
+    }
+
+    function toggleChaptersMenu() {
+      if (chaptersOpen) closeChapters(true);
+      else openChapters();
+    }
+
     function openCaptions() {
       if (isMobileViewport() && mobileSheet) {
         openMobileSheet("captions");
@@ -3772,6 +4077,7 @@
       }
       if (!captionsMenu || !captionsBtn) return;
       if (settingsOpen) closeSettings();
+      if (chaptersOpen) closeChapters(false);
       captionsMenuInvoker = null;
       showControls(false);
       syncCaptionsState();
@@ -3817,6 +4123,7 @@
       if (!settingsMenu || !settingsBtn) return;
       if (shortcutsOpen) closeShortcuts(false);
       if (captionsOpen) closeCaptions();
+      if (chaptersOpen) closeChapters(false);
       ensureDefaultSettingsMenu();
       menuInvoker = null;
       showControls(false);
@@ -3865,6 +4172,7 @@
       if (shortcutsOpen) return;
       shortcutsOpen = true;
       if (settingsOpen) closeSettings();
+      if (chaptersOpen) closeChapters(false);
       shortcutsInvoker = document.activeElement instanceof Element ? document.activeElement : null;
       showControls(false);
       scheduleIdle();
@@ -4000,6 +4308,7 @@
     function openDrawer() {
       if (!drawer || !drawerToggleBtn) return;
       if (settingsOpen) closeSettings();
+      if (chaptersOpen) closeChapters(false);
       mountDrawerContent();
       drawer.classList.remove("hidden");
       drawer.classList.add("flex");
@@ -4305,6 +4614,17 @@
           );
         });
       }
+      if (mobileChaptersRow && mobileChaptersList) {
+        mobileChaptersRow.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            const expanded = mobileChaptersRow.getAttribute("aria-expanded") === "true";
+            setMobileChaptersExpanded(!expanded);
+          },
+          { signal }
+        );
+      }
       const bindMobileAccordion = (row, panel, chevron, onExpand) => {
         if (!row || !panel) return;
         row.addEventListener(
@@ -4473,6 +4793,13 @@
       }
       if (captionsOpen && !mobileSheetOpen) {
         positionCaptionsMenu();
+      }
+      if (chaptersOpen) {
+        if (isMobileViewport()) {
+          closeChapters(false);
+        } else {
+          positionChaptersMenu();
+        }
       }
       invalidateScrubberGeometry();
     };
@@ -4788,6 +5115,64 @@
         () => {
           const selected = renderedSubtitles[captionsSelect.selectedIndex - 1] || null;
           selectSubtitleTrack(selected, true);
+        },
+        { signal }
+      );
+    }
+
+    if (chaptersBtn && chaptersMenu) {
+      chaptersBtn.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          toggleChaptersMenu();
+        },
+        { signal }
+      );
+      if (chaptersCloseBtn) {
+        chaptersCloseBtn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            closeChapters(true);
+          },
+          { signal }
+        );
+      }
+      chaptersMenu.addEventListener(
+        "keydown",
+        (e) => {
+          if (!chaptersOpen || e.altKey || e.ctrlKey || e.metaKey) return;
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            closeChapters(true);
+            return;
+          }
+          const items = chaptersList
+            ? Array.from(chaptersList.querySelectorAll("button[data-chapter-index]"))
+            : [];
+          if (!items.length) return;
+          const index = items.indexOf(document.activeElement);
+          let next;
+          if (e.key === "ArrowDown") next = (index + 1) % items.length;
+          else if (e.key === "ArrowUp") next = (index <= 0 ? items.length : index) - 1;
+          else if (e.key === "Home") next = 0;
+          else if (e.key === "End") next = items.length - 1;
+          else return;
+          e.preventDefault();
+          items[next].focus?.();
+          items[next].scrollIntoView?.({ block: "nearest" });
+        },
+        { signal }
+      );
+      document.addEventListener(
+        "click",
+        (e) => {
+          if (!chaptersOpen) return;
+          if (!chaptersBtn.contains(e.target) && !chaptersMenu.contains(e.target)) {
+            closeChapters(false);
+          }
         },
         { signal }
       );
@@ -5235,6 +5620,10 @@
             closeCaptions();
             return;
           }
+          if (chaptersOpen) {
+            closeChapters(false);
+            return;
+          }
           if (e.pointerType === "touch") {
             const wasLongPress = longPressActive;
             const wasSwipe = swipeMode !== null;
@@ -5447,6 +5836,11 @@
           closeCaptions();
           return;
         }
+        if (e.key === "Escape" && chaptersOpen) {
+          e.preventDefault();
+          closeChapters(true);
+          return;
+        }
         if (e.key === "Escape" && cssFullscreen) {
           e.preventDefault();
           exitCssFullscreen();
@@ -5491,6 +5885,10 @@
           if (navigatePlaylist(-1)) e.preventDefault();
         } else if (key === "]" || (e.shiftKey && (key === "N" || key === "n"))) {
           if (navigatePlaylist(1)) e.preventDefault();
+        } else if (e.shiftKey && key === "ArrowLeft") {
+          if (jumpChapter(-1)) e.preventDefault();
+        } else if (e.shiftKey && key === "ArrowRight") {
+          if (jumpChapter(1)) e.preventDefault();
         } else if (key === "ArrowLeft") {
           if (!canSeek()) return;
           e.preventDefault();
@@ -5674,6 +6072,7 @@
           enforceSingleSubtitle();
         }
         renderChapterMarkers();
+        syncActiveChapter(video.currentTime, false);
       },
       { signal }
     );
@@ -5683,6 +6082,7 @@
         if (scrubPointerId === null) updateScrubberVisual(video.currentTime, video.duration);
         syncBufferBar();
         renderChapterMarkers();
+        syncActiveChapter(video.currentTime, false);
       },
       { signal }
     );
@@ -5692,8 +6092,16 @@
         if (scrubPointerId === null) {
           updateScrubberVisual(video.currentTime, video.duration);
         }
+        syncActiveChapter(video.currentTime, false);
         syncBufferBar();
         reportProgress(false, false);
+      },
+      { signal }
+    );
+    video.addEventListener(
+      "seeked",
+      () => {
+        syncActiveChapter(video.currentTime, false);
       },
       { signal }
     );
@@ -5816,6 +6224,8 @@
         if (shortcutsOpen) closeShortcuts(false);
         shortcutsOpen = false;
         closeStats();
+        if (chaptersOpen) closeChapters(false);
+        chaptersOpen = false;
         if (lockHideTimer) clearTimeout(lockHideTimer);
         if (longPressTimer) clearTimeout(longPressTimer);
         if (longPressActive) {
@@ -5841,6 +6251,9 @@
       openCaptions,
       closeCaptions,
       toggleCaptionsMenu,
+      openChapters,
+      closeChapters,
+      toggleChaptersMenu,
       syncDanmakuControls,
       openDrawer,
       closeDrawer,

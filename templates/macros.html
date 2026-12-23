@@ -67,9 +67,35 @@
                         </div>
                         <p data-audio-artist
                            class="text-sm text-on-surface-variant dark:text-white/75 truncate mt-0.5">{{ _owner_name }}</p>
-                        <div data-audio-part
-                             class="{{ '' if _part_label else 'hidden ' }}miku-audio-part-badge mt-1.5 inline-flex max-w-full items-center px-2.5 py-0.5 rounded-full text-xs font-medium truncate">
-                            {{ _part_label }}
+                        <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <div data-audio-part
+                                 class="{{ '' if _part_label else 'hidden ' }}miku-audio-part-badge inline-flex max-w-full items-center px-2.5 py-0.5 rounded-full text-xs font-medium truncate">
+                                {{ _part_label }}
+                            </div>
+                            {% if not is_live %}
+                                <button type="button"
+                                        id="audio-chapters-btn"
+                                        data-chapter-pill
+                                        aria-label="{{ _('Chapters') }}"
+                                        title="{{ _('Chapters') }}"
+                                        aria-haspopup="dialog"
+                                        aria-expanded="false"
+                                        aria-controls="chapters-menu"
+                                        class="hidden miku-chapter-pill miku-audio-chapter-pill max-w-full cursor-pointer touch-manipulation items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium outline-none transition-colors active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white">
+                                    <span data-chapter-pill-label class="truncate"></span>
+                                    <svg data-chapter-pill-chevron
+                                         class="size-3.5 shrink-0 transition-transform duration-150"
+                                         viewBox="0 0 24 24"
+                                         fill="none"
+                                         stroke="currentColor"
+                                         stroke-width="2"
+                                         stroke-linecap="round"
+                                         stroke-linejoin="round"
+                                         aria-hidden="true">
+                                        <path d="m6 9 6 6 6-6" />
+                                    </svg>
+                                </button>
+                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -367,6 +393,28 @@
                                 <span class="text-white/50">/</span>
                                 <span data-time-duration>0:00</span>
                             </button>
+                            <button type="button"
+                                    id="chapters-btn"
+                                    data-chapter-pill
+                                    aria-label="{{ _('Chapters') }}"
+                                    title="{{ _('Chapters') }}"
+                                    aria-haspopup="dialog"
+                                    aria-expanded="false"
+                                    aria-controls="chapters-menu"
+                                    class="hidden miku-chapter-pill h-10 @max-md:h-9 max-w-28 sm:max-w-44 md:max-w-52 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 @max-md:px-2.5 text-xs font-medium text-white/95 outline-none transition-colors hover:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                <span data-chapter-pill-label class="truncate"></span>
+                                <svg data-chapter-pill-chevron
+                                     class="size-3.5 shrink-0 text-white/75 transition-transform duration-150"
+                                     viewBox="0 0 24 24"
+                                     fill="none"
+                                     stroke="currentColor"
+                                     stroke-width="2"
+                                     stroke-linecap="round"
+                                     stroke-linejoin="round"
+                                     aria-hidden="true">
+                                    <path d="m6 9 6 6 6-6" />
+                                </svg>
+                            </button>
                         {% endif %}
                     </div>
                     <div aria-hidden="true" class="flex-1"></div>
@@ -590,6 +638,42 @@
                     </div>
                 </div>
             </div>
+            {% if not is_live %}
+                <div id="chapters-menu"
+                     inert
+                     role="dialog"
+                     aria-label="{{ _('Chapters') }}"
+                     class="hidden absolute z-35 w-80 max-w-[calc(100%-1rem)] overflow-x-hidden rounded-2xl shadow-2xl ring-1 ring-white/10 dark:ring-white/15 bg-[rgb(24_24_24/0.94)] dark:bg-black text-sm text-white">
+                    <div class="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2.5">
+                        <div class="flex min-w-0 items-center gap-2">
+                            <span data-chapters-heading
+                                  class="truncate text-sm font-semibold text-white">{{ _("Chapters") }}</span>
+                            <span class="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[11px] font-medium text-white/55 tabular-nums">Shift+← / →</span>
+                        </div>
+                        <button type="button"
+                                data-chapters-close
+                                aria-label="{{ _('Close') }}"
+                                class="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/10 hover:text-white outline-none focus-visible:ring-2 focus-visible:ring-white">
+                            <svg class="size-3.5"
+                                 viewBox="0 0 24 24"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 stroke-width="2"
+                                 stroke-linecap="round"
+                                 stroke-linejoin="round"
+                                 aria-hidden="true">
+                                <line x1="18" y1="6" x2="6" y2="18" />
+                                <line x1="6" y1="6" x2="18" y2="18" />
+                            </svg>
+                        </button>
+                    </div>
+                    <div id="chapters-list"
+                         role="menu"
+                         aria-label="{{ _('Chapters') }}"
+                         class="flex flex-col gap-0.5 max-h-60 overflow-y-auto overscroll-contain custom-scrollbar p-1.5">
+                    </div>
+                </div>
+            {% endif %}
             {% if not is_live and subtitles %}
                 <div id="captions-menu"
                      inert
@@ -843,6 +927,18 @@
                                         <span class="flex items-center gap-1 shrink-0">
                                             <kbd>]</kbd>
                                             <kbd>Shift+N</kbd>
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Previous chapter") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>Shift+←</kbd>
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 py-0.5">
+                                        <span>{{ _("Next chapter") }}</span>
+                                        <span class="flex items-center gap-1 shrink-0">
+                                            <kbd>Shift+→</kbd>
                                         </span>
                                     </div>
                                 </div>
@@ -1267,6 +1363,54 @@
                                 </button>
                             </div>
                         </div>
+                        {% if not is_live %}
+                            <div data-mobile-chapters-section
+                                 class="hidden min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+                                <button type="button"
+                                        data-mobile-chapters-row
+                                        aria-expanded="false"
+                                        aria-controls="mobile-chapters-list"
+                                        class="flex min-h-10 w-full min-w-0 items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-white/[0.06]">
+                                    <span class="flex min-w-0 flex-1 items-center gap-2.5">
+                                        <svg class="size-4 shrink-0 text-white/75"
+                                             viewBox="0 0 24 24"
+                                             fill="none"
+                                             stroke="currentColor"
+                                             stroke-width="2"
+                                             stroke-linecap="round"
+                                             stroke-linejoin="round"
+                                             aria-hidden="true">
+                                            <line x1="8" y1="6" x2="21" y2="6" />
+                                            <line x1="8" y1="12" x2="21" y2="12" />
+                                            <line x1="8" y1="18" x2="21" y2="18" />
+                                            <line x1="3" y1="6" x2="3.01" y2="6" />
+                                            <line x1="3" y1="12" x2="3.01" y2="12" />
+                                            <line x1="3" y1="18" x2="3.01" y2="18" />
+                                        </svg>
+                                        <span class="truncate text-[13px] font-medium text-white">{{ _("Chapters") }}</span>
+                                    </span>
+                                    <span class="flex shrink-0 items-center gap-1.5 text-xs text-white/65">
+                                        <span data-mobile-chapters-value
+                                              class="max-w-28 truncate rounded-md bg-white/[0.08] px-1.5 py-0.5 text-[11px] font-medium text-white/85"></span>
+                                        <svg data-mobile-chapters-chevron
+                                             class="size-4 shrink-0 transition-transform duration-200"
+                                             viewBox="0 0 24 24"
+                                             fill="none"
+                                             stroke="currentColor"
+                                             stroke-width="2"
+                                             stroke-linecap="round"
+                                             stroke-linejoin="round"
+                                             aria-hidden="true">
+                                            <path d="m9 18 6-6-6-6" />
+                                        </svg>
+                                    </span>
+                                </button>
+                                <div id="mobile-chapters-list"
+                                     data-mobile-chapters-list
+                                     class="hidden min-w-0 flex-col gap-0.5 max-h-56 overflow-y-auto overscroll-contain custom-scrollbar border-t border-white/[0.08] p-1.5">
+                                </div>
+                            </div>
+                        {% endif %}
                     </div>
                     <div data-mobile-sheet-captions
                          class="hidden min-w-0 shrink-0 flex-col gap-2.5">
