@@ -84,14 +84,14 @@ class TestShareChipAndTemplate(unittest.TestCase):
         vod_html = template.render(**base_ctx)
         self.assertIn('id="share-btn"', vod_html)
         self.assertIn("<button", vod_html)
-        self.assertIn('src="/static/themes/modern/js/share.js?v=1"', vod_html)
+        self.assertIn('src="/static/themes/modern/dist/js/share.min.js?v=1"', vod_html)
 
         live_ctx = dict(base_ctx, vid="12345", is_live=True)
         live_ctx["vinfo"] = dict(base_ctx["vinfo"], bvid="12345")
         live_html = template.render(**live_ctx)
         self.assertIn('id="share-btn"', live_html)
         self.assertIn('aria-haspopup="dialog"', live_html)
-        self.assertIn('src="/static/themes/modern/js/share.js?v=1"', live_html)
+        self.assertIn('src="/static/themes/modern/dist/js/share.min.js?v=1"', live_html)
 
 
 class TestTimestampDeepLinkingJS(unittest.TestCase):

@@ -70,21 +70,21 @@ class TestM3Theme(unittest.IsolatedAsyncioTestCase):
     def test_m3_theme_js_deferred_in_head_and_runs_immediately(self):
         html = BASE_HTML.read_text(encoding="utf-8")
         head_section = html[: html.index("</head>")]
-        self.assertIn("m3_theme.js", head_section)
+        self.assertIn("m3_theme.min.js", head_section)
         m3_tag_match = re.search(
-            r"<script\b[^>]*src=\"[^\"]*m3_theme\.js[^\"]*\"[^>]*>",
+            r"<script\b[^>]*src=\"[^\"]*m3_theme\.min\.js[^\"]*\"[^>]*>",
             head_section,
             re.DOTALL,
         )
-        self.assertIsNotNone(m3_tag_match, "m3_theme.js script tag not found in <head>")
+        self.assertIsNotNone(m3_tag_match, "m3_theme.min.js script tag not found in <head>")
         self.assertRegex(
             m3_tag_match.group(0),
             r"\bdefer\b",
-            "m3_theme.js script tag in <head> must include defer",
+            "m3_theme.min.js script tag in <head> must include defer",
         )
-        # Preserve defer execution order: m3_theme.js -> _helpers.js -> themes.js
-        self.assertLess(head_section.index("m3_theme.js"), head_section.index("_helpers.js"))
-        self.assertLess(html.index("m3_theme.js"), html.index("themes.js"))
+        # Preserve defer execution order: m3_theme.min.js -> _helpers.min.js -> themes.min.js
+        self.assertLess(head_section.index("m3_theme.min.js"), head_section.index("_helpers.min.js"))
+        self.assertLess(html.index("m3_theme.min.js"), html.index("themes.min.js"))
         # Zero render-blocking external <script src=...> tags in base.html
         external_scripts = re.findall(r"<script\b[^>]*\bsrc=[^>]*>", html, re.DOTALL)
         self.assertGreater(len(external_scripts), 0)
@@ -92,7 +92,7 @@ class TestM3Theme(unittest.IsolatedAsyncioTestCase):
             self.assertRegex(tag, r"\b(?:defer|async)\b", f"Render-blocking script found: {tag}")
         # Should not be placed in <body>
         body_section = html[html.index("</head>") :]
-        self.assertNotIn("m3_theme.js", body_section)
+        self.assertNotIn("m3_theme.min.js", body_section)
 
         js = M3_THEME_JS.read_text(encoding="utf-8")
         # Must execute init() directly without waiting for DOMContentLoaded

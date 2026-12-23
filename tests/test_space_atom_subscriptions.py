@@ -265,7 +265,7 @@ class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
         base_html = (TEMPLATES / "base.html").read_text(encoding="utf-8")
         self.assertNotIn('href="/subscriptions"', base_html)
         self.assertGreaterEqual(base_html.count('href="/history"'), 2)
-        self.assertIn("/static/themes/modern/js/subscriptions.js", base_html)
+        self.assertIn("/static/themes/modern/dist/js/subscriptions.min.js", base_html)
 
         video_html = (TEMPLATES / "video.html").read_text(encoding="utf-8")
         self.assertNotIn('type="application/atom+xml"', video_html)
