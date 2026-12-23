@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-22 16:00+0000\n"
+"POT-Creation-Date: 2026-12-23 03:35+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko\n"
@@ -181,7 +181,7 @@ msgstr "이 영상은 삭제되었거나 심사 중이거나 지역 제한되었
 msgid "Video load failed"
 msgstr "영상을 불러오지 못했습니다"
 
-#: templates/macros.html:37 templates/themes/modern/video.html:98
+#: templates/macros.html:37 templates/themes/modern/video.html:99
 msgid "Resolving video URL..."
 msgstr "영상 URL을 해석하는 중..."
 
@@ -248,12 +248,12 @@ msgstr "Bilibili에서 읽기"
 msgid "reads"
 msgstr "조회"
 
-#: static/themes/modern/js/comments.js:435
+#: static/themes/modern/js/comments.js:436
 #: templates/themes/modern/components/m3_components.html:176
 msgid "Previous page"
 msgstr "이전 페이지"
 
-#: static/themes/modern/js/comments.js:442
+#: static/themes/modern/js/comments.js:443
 #: templates/themes/modern/components/m3_components.html:182
 msgid "Next page"
 msgstr "다음 페이지"
@@ -320,7 +320,7 @@ msgstr "에피소드 "
 msgid "Searching Nyaa..."
 msgstr "Nyaa에서 검색 중..."
 
-#: static/themes/modern/js/bangumi.js:21 static/themes/modern/js/bangumi.js:115
+#: static/themes/modern/js/bangumi.js:21 static/themes/modern/js/bangumi.js:120
 msgid "Failed to load Nyaa resources"
 msgstr "Nyaa 리소스를 불러오지 못했습니다"
 
@@ -515,26 +515,26 @@ msgstr "인스턴스 도메인 뒤에 +"
 msgid "suffix."
 msgstr "접미사를 붙이세요."
 
-#: static/themes/modern/js/comments.js:164
-#: static/themes/modern/js/player.js:1591 templates/macros.html:30
+#: static/themes/modern/js/comments.js:165
+#: static/themes/modern/js/player.js:1593 templates/macros.html:30
 #: templates/themes/modern/components/m3_components.html:139
 #: templates/themes/modern/components/m3_components.html:140
-#: templates/themes/modern/video.html:206
-#: templates/themes/modern/video.html:209
+#: templates/themes/modern/video.html:207
+#: templates/themes/modern/video.html:210
 msgid "Watch on Bilibili"
 msgstr "Bilibili에서 보기"
 
 #: templates/themes/modern/components/m3_components.html:148
 #: templates/themes/modern/components/m3_components.html:149
-#: templates/themes/modern/video.html:122
 #: templates/themes/modern/video.html:123
+#: templates/themes/modern/video.html:124
 msgid "Audio mode"
 msgstr "오디오 모드"
 
-#: static/themes/modern/js/subscriptions.js:740
+#: static/themes/modern/js/subscriptions.js:743
 #: templates/themes/modern/components/m3_components.html:161
-#: templates/themes/modern/video.html:143
-#: templates/themes/modern/video.html:544
+#: templates/themes/modern/video.html:144
+#: templates/themes/modern/video.html:545
 msgid "views"
 msgstr "조회수"
 
@@ -721,27 +721,27 @@ msgstr "현재 표시할 내용이 없습니다——불러오기에 실패했�
 msgid "This user has no videos yet."
 msgstr "이 사용자는 아직 영상이 없습니다."
 
-#: templates/themes/modern/video.html:143
+#: templates/themes/modern/video.html:144
 msgid "Online"
 msgstr "온라인"
 
 #: templates/themes/modern/components/comment_items.html:32
 #: templates/themes/modern/components/sub_comments.html:34
-#: templates/themes/modern/read.html:57 templates/themes/modern/video.html:145
-#: templates/themes/modern/video.html:312
+#: templates/themes/modern/read.html:57 templates/themes/modern/video.html:146
+#: templates/themes/modern/video.html:313
 msgid "Likes"
 msgstr "좋아요"
 
-#: templates/themes/modern/read.html:60 templates/themes/modern/video.html:146
+#: templates/themes/modern/read.html:60 templates/themes/modern/video.html:147
 msgid "Coins"
 msgstr "코인"
 
-#: templates/themes/modern/read.html:63 templates/themes/modern/video.html:147
+#: templates/themes/modern/read.html:63 templates/themes/modern/video.html:148
 msgid "Favorites"
 msgstr "즐겨찾기"
 
-#: templates/themes/modern/read.html:66 templates/themes/modern/video.html:148
-#: templates/themes/modern/video.html:150
+#: templates/themes/modern/read.html:66 templates/themes/modern/video.html:149
+#: templates/themes/modern/video.html:151
 msgid "Share"
 msgstr "공유"
 
@@ -749,46 +749,46 @@ msgstr "공유"
 #: static/themes/modern/js/download.js:242
 #: static/themes/modern/js/download.js:394
 #: static/themes/modern/js/download.js:789
-#: templates/themes/modern/video.html:235
+#: templates/themes/modern/video.html:236
 msgid "Download"
 msgstr "다운로드"
 
-#: static/themes/modern/js/comments.js:209
+#: static/themes/modern/js/comments.js:210
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:280
+#: templates/themes/modern/video.html:281
 msgid "Comments"
 msgstr "댓글"
 
-#: templates/themes/modern/video.html:320
+#: templates/themes/modern/video.html:321
 msgid "Loading comments..."
 msgstr "댓글을 불러오는 중..."
 
 #: templates/macros.html:470 templates/macros.html:471
 #: templates/macros.html:779 templates/macros.html:786
-#: templates/themes/modern/video.html:341
-#: templates/themes/modern/video.html:344
+#: templates/themes/modern/video.html:342
+#: templates/themes/modern/video.html:345
 msgid "Live chat"
 msgstr "생방송 채팅"
 
-#: templates/themes/modern/video.html:368
+#: templates/themes/modern/video.html:369
 msgid "Connecting to chat..."
 msgstr "채팅에 연결하는 중..."
 
 #: templates/macros.html:470 templates/macros.html:471
 #: templates/macros.html:779 templates/macros.html:786
-#: templates/themes/modern/video.html:394
-#: templates/themes/modern/video.html:414
-#: templates/themes/modern/video.html:416
+#: templates/themes/modern/video.html:395
+#: templates/themes/modern/video.html:415
+#: templates/themes/modern/video.html:417
 msgid "Episodes"
 msgstr "회차"
 
-#: templates/themes/modern/video.html:423
-#: templates/themes/modern/video.html:476
+#: templates/themes/modern/video.html:424
+#: templates/themes/modern/video.html:477
 msgid "Autoplay next"
 msgstr "다음 자동 재생"
 
 #: static/themes/modern/js/download.js:619
-#: templates/themes/modern/video.html:523
+#: templates/themes/modern/video.html:524
 msgid "Recommended"
 msgstr "추천"
 
@@ -810,20 +810,20 @@ msgstr "답글 더 보기"
 msgid "Load more comments"
 msgstr "댓글 더 보기"
 
-#: static/themes/modern/js/comments.js:35 static/themes/modern/js/player.js:891
-#: static/themes/modern/js/player.js:1558
+#: static/themes/modern/js/comments.js:35 static/themes/modern/js/player.js:892
+#: static/themes/modern/js/player.js:1559
 msgid "Load failed"
 msgstr "불러오기 실패"
 
 #: templates/macros.html:60 templates/macros.html:61
-#: templates/themes/modern/video.html:88 templates/themes/modern/video.html:89
-#: templates/themes/modern/video.html:122
+#: templates/themes/modern/video.html:89 templates/themes/modern/video.html:90
 #: templates/themes/modern/video.html:123
+#: templates/themes/modern/video.html:124
 msgid "Video mode"
 msgstr "영상 모드"
 
 #: static/themes/modern/js/download.js:808
-#: templates/themes/modern/video.html:235
+#: templates/themes/modern/video.html:236
 msgid "Download audio"
 msgstr "오디오 다운로드"
 
@@ -870,7 +870,7 @@ msgstr "모음 리소스를 찾을 수 없습니다"
 msgid "Download video"
 msgstr "영상 다운로드"
 
-#: static/themes/modern/js/comments.js:428
+#: static/themes/modern/js/comments.js:429
 #: static/themes/modern/js/download.js:251
 #: static/themes/modern/js/download.js:254
 #: static/themes/modern/js/download.js:428 static/themes/modern/js/share.js:189
@@ -933,12 +933,12 @@ msgstr "스트림 종료"
 msgid "Live stream has ended"
 msgstr "생방송이 종료되었습니다"
 
-#: static/themes/modern/js/player.js:2546
+#: static/themes/modern/js/player.js:2565
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "자동 (%(height)sp)"
 
-#: static/themes/modern/js/player.js:2600
+#: static/themes/modern/js/player.js:2619 templates/macros.html:934
 msgid "Auto"
 msgstr "자동"
 
@@ -957,7 +957,7 @@ msgstr "재생 속도"
 #: static/themes/modern/js/player_ui.js:1558
 #: static/themes/modern/js/player_ui.js:1831
 #: static/themes/modern/js/player_ui.js:1858
-#: static/themes/modern/js/player_ui.js:4766
+#: static/themes/modern/js/player_ui.js:4774
 #: static/themes/modern/js/themes.js:236 static/themes/modern/js/themes.js:384
 msgid "On"
 msgstr "켬"
@@ -967,7 +967,7 @@ msgstr "켬"
 #: static/themes/modern/js/player_ui.js:1858
 #: static/themes/modern/js/player_ui.js:1999
 #: static/themes/modern/js/player_ui.js:2883
-#: static/themes/modern/js/player_ui.js:4766
+#: static/themes/modern/js/player_ui.js:4774
 #: static/themes/modern/js/themes.js:236 static/themes/modern/js/themes.js:384
 msgid "Off"
 msgstr "끔"
@@ -989,7 +989,7 @@ msgstr "사용자 지정 색상"
 msgid "%(count)s replies"
 msgstr "%(count)s개의 답글"
 
-#: static/themes/modern/js/comments.js:210
+#: static/themes/modern/js/comments.js:211
 msgid "Failed to load comments, please try again later"
 msgstr "댓글을 불러오지 못했습니다. 나중에 다시 시도해 주세요"
 
@@ -1002,9 +1002,9 @@ msgstr "인기순"
 msgid "Search videos..."
 msgstr "동영상 검색..."
 
-#: templates/themes/modern/video.html:405
-#: templates/themes/modern/video.html:462
-#: templates/themes/modern/video.html:467
+#: templates/themes/modern/video.html:406
+#: templates/themes/modern/video.html:463
+#: templates/themes/modern/video.html:468
 msgid "Collection"
 msgstr "컬렉션"
 
@@ -1013,14 +1013,14 @@ msgid "Pinned"
 msgstr "고정됨"
 
 #: static/themes/modern/js/comments.js:32
-#: static/themes/modern/js/player_ui.js:5232
-#: static/themes/modern/js/player_ui.js:5269
-#: templates/themes/modern/video.html:258
-#: templates/themes/modern/video.html:261
+#: static/themes/modern/js/player_ui.js:5240
+#: static/themes/modern/js/player_ui.js:5277
+#: templates/themes/modern/video.html:259
+#: templates/themes/modern/video.html:262
 msgid "Show more"
 msgstr "더 보기"
 
-#: static/themes/modern/js/comments.js:422
+#: static/themes/modern/js/comments.js:423
 msgid "Comment images"
 msgstr "댓글 이미지"
 
@@ -1065,7 +1065,7 @@ msgstr "다시 재생"
 
 #: static/themes/modern/js/live_chat.js:22
 #: static/themes/modern/js/player_ui.js:1025
-#: templates/themes/modern/video.html:351
+#: templates/themes/modern/video.html:352
 msgid "Pause"
 msgstr "일시정지"
 
@@ -1222,8 +1222,8 @@ msgstr "자동 (기본값: %(backend)s)"
 msgid "Use video title as filename"
 msgstr "동영상 제목을 파일 이름으로 사용"
 
-#: static/themes/modern/js/comments.js:148
-#: static/themes/modern/js/player.js:895 static/themes/modern/js/player.js:1570
+#: static/themes/modern/js/comments.js:149
+#: static/themes/modern/js/player.js:896 static/themes/modern/js/player.js:1571
 #: templates/themes/modern/error.html:21
 msgid "Retry"
 msgstr "다시 시도"
@@ -1274,18 +1274,18 @@ msgstr "적용"
 msgid "Views"
 msgstr "조회수"
 
-#: templates/themes/modern/video.html:247
+#: templates/themes/modern/video.html:248
 msgid "Video description"
 msgstr "동영상 설명"
 
 #: templates/themes/modern/components/comment_items.html:11
 #: templates/themes/modern/components/sub_comments.html:12
-#: templates/themes/modern/video.html:291
+#: templates/themes/modern/video.html:292
 #, python-format
 msgid "View %(name)s profile"
 msgstr "%(name)s 프로필 보기"
 
-#: templates/themes/modern/video.html:363
+#: templates/themes/modern/video.html:364
 msgid "Live chat messages"
 msgstr "실시간 채팅 메시지"
 
@@ -1302,26 +1302,26 @@ msgstr "리처"
 msgid "Magnet link for %(title)s"
 msgstr "%(title)s 마그넷 링크"
 
-#: static/themes/modern/js/comments.js:288
+#: static/themes/modern/js/comments.js:289
 #, python-format
 msgid "Loaded %(count)s more replies"
 msgstr "답글 %(count)s개 더 불러옴"
 
-#: static/themes/modern/js/comments.js:371
+#: static/themes/modern/js/comments.js:372
 #, python-format
 msgid "Loaded %(count)s more comments"
 msgstr "댓글 %(count)s개 더 불러옴"
 
-#: static/themes/modern/js/comments.js:466
+#: static/themes/modern/js/comments.js:467
 #, python-format
 msgid "Comment image %(current)s of %(total)s"
 msgstr "댓글 이미지 %(current)s / %(total)s"
 
-#: static/themes/modern/js/comments.js:470
+#: static/themes/modern/js/comments.js:471
 msgid "Comment image"
 msgstr "댓글 이미지"
 
-#: static/themes/modern/js/comments.js:477
+#: static/themes/modern/js/comments.js:478
 #, python-format
 msgid "Image %(current)s of %(total)s"
 msgstr "이미지 %(current)s / %(total)s"
@@ -1360,9 +1360,9 @@ msgstr "실시간 채팅 일시정지됨"
 msgid "Live chat resumed"
 msgstr "실시간 채팅 재개됨"
 
-#: static/themes/modern/js/player_ui.js:5231
-#: static/themes/modern/js/player_ui.js:5268
-#: templates/themes/modern/video.html:259
+#: static/themes/modern/js/player_ui.js:5239
+#: static/themes/modern/js/player_ui.js:5276
+#: templates/themes/modern/video.html:260
 msgid "Show less"
 msgstr "간략히 보기"
 
@@ -1558,7 +1558,7 @@ msgstr "화질"
 msgid "Danmaku"
 msgstr "단막"
 
-#: static/themes/modern/js/history_page.js:91
+#: static/themes/modern/js/history_page.js:90
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:57
@@ -1566,7 +1566,7 @@ msgstr "단막"
 msgid "Subscriptions"
 msgstr "구독"
 
-#: static/themes/modern/js/history_page.js:91
+#: static/themes/modern/js/history_page.js:90
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:44
@@ -1577,7 +1577,7 @@ msgstr "시청 기록"
 msgid "Go back"
 msgstr "뒤로 가기"
 
-#: static/themes/modern/js/history_page.js:201
+#: static/themes/modern/js/history_page.js:202
 #: templates/themes/modern/history.html:20
 msgid "Stored locally in this browser only"
 msgstr "이 브라우저에만 로컬로 저장됩니다"
@@ -1630,12 +1630,12 @@ msgstr "진행률"
 msgid "Unfinished only"
 msgstr "미완료만 보기"
 
-#: static/themes/modern/js/history_page.js:384
+#: static/themes/modern/js/history_page.js:385
 #: templates/themes/modern/history.html:157
 msgid "No watch history"
 msgstr "시청 기록이 없습니다"
 
-#: static/themes/modern/js/history_page.js:386
+#: static/themes/modern/js/history_page.js:387
 #: templates/themes/modern/history.html:160
 msgid "Videos you watch will appear here, stored privately in your browser."
 msgstr "시청한 동영상이 여기에 표시되며 브라우저에 비공개로 저장됩니다."
@@ -1764,11 +1764,11 @@ msgid "Export JSON"
 msgstr "JSON 내보내기"
 
 #: static/themes/modern/js/subscriptions.js:315
-#: templates/themes/modern/space.html:70 templates/themes/modern/video.html:201
+#: templates/themes/modern/space.html:70 templates/themes/modern/video.html:202
 msgid "Subscribe"
 msgstr "구독"
 
-#: templates/themes/modern/space.html:87
+#: templates/themes/modern/space.html:22 templates/themes/modern/space.html:87
 msgid "JSON Feed"
 msgstr "JSON 피드"
 
@@ -1819,72 +1819,72 @@ msgstr "어제"
 msgid "%(count)s days ago"
 msgstr "%(count)s일 전"
 
-#: static/themes/modern/js/history_page.js:204
+#: static/themes/modern/js/history_page.js:205
 msgid "Auto-delete: Never"
 msgstr "자동 삭제: 사용 안 함"
 
-#: static/themes/modern/js/history_page.js:205
+#: static/themes/modern/js/history_page.js:206
 #, python-format
 msgid "Auto-delete: %(window)s"
 msgstr "자동 삭제: %(window)s"
 
-#: static/themes/modern/js/history_page.js:276
 #: static/themes/modern/js/history_page.js:277
+#: static/themes/modern/js/history_page.js:278
 msgid "Remove from history"
 msgstr "기록에서 삭제"
 
-#: static/themes/modern/js/history_page.js:323
+#: static/themes/modern/js/history_page.js:324
 msgid "Watched"
 msgstr "시청 완료"
 
-#: static/themes/modern/js/history_page.js:325
+#: static/themes/modern/js/history_page.js:326
 #, python-format
 msgid "Resume at %(time)s"
 msgstr "%(time)s부터 이어보기"
 
-#: static/themes/modern/js/history_page.js:327
+#: static/themes/modern/js/history_page.js:328
 msgid "Started"
 msgstr "시청 시작"
 
-#: static/themes/modern/js/history_page.js:377
+#: static/themes/modern/js/history_page.js:378
 msgid "No matching videos"
 msgstr "일치하는 동영상이 없습니다"
 
-#: static/themes/modern/js/history_page.js:379
+#: static/themes/modern/js/history_page.js:380
 msgid "Try adjusting your search filter or turning off Unfinished only."
 msgstr "검색 필터를 조정하거나 '미완료만 보기'를 꺼 보세요."
 
-#: static/themes/modern/js/history_page.js:410
+#: static/themes/modern/js/history_page.js:411
 msgid ""
 "Browser IndexedDB storage is unavailable (for example, in private "
 "browsing mode)."
 msgstr "브라우저 IndexedDB 저장소를 사용할 수 없습니다(예: 시크릿 브라우징 모드)."
 
-#: static/themes/modern/js/history_page.js:460
+#: static/themes/modern/js/history_page.js:461
 msgid "Clear all locally saved watch history?"
 msgstr "로컬에 저장된 모든 시청 기록을 지우시겠습니까?"
 
-#: static/themes/modern/js/history_page.js:464
-#: static/themes/modern/js/history_page.js:475
+#: static/themes/modern/js/history_page.js:465
+#: static/themes/modern/js/history_page.js:476
 msgid "Watch history cleared."
 msgstr "시청 기록이 지워졌습니다."
 
-#: static/themes/modern/js/history_page.js:493
+#: static/themes/modern/js/history_page.js:494
 #, python-format
 msgid "Exported %(count)s watch history entries."
 msgstr "시청 기록 %(count)s개를 내보냈습니다."
 
-#: static/themes/modern/js/history_page.js:512
+#: static/themes/modern/js/history_page.js:513
 #, python-format
 msgid "Import failed: %(reason)s"
 msgstr "가져오기 실패: %(reason)s"
 
-#: static/themes/modern/js/history_page.js:516
+#: static/themes/modern/js/history_page.js:517
 #, python-format
 msgid "Imported %(count)s entries."
 msgstr "%(count)s개 항목을 가져왔습니다."
 
-#: static/themes/modern/js/history_page.js:518
+#: static/themes/modern/js/history_page.js:519
 msgid "Import failed: could not read file."
 msgstr "가져오기 실패: 파일을 읽을 수 없습니다."
 
@@ -1933,12 +1933,12 @@ msgstr "위치"
 msgid "Reset to defaults"
 msgstr "기본값으로 재설정"
 
-#: static/themes/modern/js/player_ui.js:4811
+#: static/themes/modern/js/player_ui.js:4819
 #, python-format
 msgid "Resumed at %(time)s"
 msgstr "%(time)s부터 이어 재생됨"
 
-#: static/themes/modern/js/player_ui.js:4820
+#: static/themes/modern/js/player_ui.js:4828
 msgid "Start over"
 msgstr "처음부터 보기"
 
@@ -2024,7 +2024,7 @@ msgstr "JSON 가져오기"
 msgid "Import or export your browser-local creator subscriptions as JSON."
 msgstr "브라우저에 로컬로 저장된 크리에이터 구독 목록을 JSON으로 가져오거나 내보냅니다."
 
-#: static/themes/modern/js/history_page.js:206
+#: static/themes/modern/js/history_page.js:207
 msgid "Tracking paused"
 msgstr "기록 일시정지됨"
 
@@ -2120,13 +2120,61 @@ msgstr "모든 크리에이터"
 msgid "Unsubscribe"
 msgstr "구독 취소"
 
-#: static/themes/modern/js/subscriptions.js:660
+#: static/themes/modern/js/subscriptions.js:663
 msgid "No recent uploads available for the selected creator."
 msgstr "선택한 크리에이터의 최근 업로드가 없습니다."
 
 #: templates/themes/modern/base.html:188 templates/themes/modern/base.html:189
 msgid "More options"
 msgstr "더보기 옵션"
+
+#: templates/themes/modern/pref.html:37 templates/themes/modern/pref.html:40
+msgid "Sakura Pink"
+msgstr "사쿠라 핑크"
+
+#: templates/themes/modern/pref.html:48 templates/themes/modern/pref.html:51
+msgid "Bilibili Pink"
+msgstr "Bilibili 핑크"
+
+#: templates/themes/modern/pref.html:59 templates/themes/modern/pref.html:62
+msgid "Bilibili Cyan"
+msgstr "Bilibili 시안"
+
+#: templates/themes/modern/pref.html:70 templates/themes/modern/pref.html:73
+msgid "Miku Cyan"
+msgstr "미쿠 시안"
+
+#: templates/themes/modern/pref.html:81 templates/themes/modern/pref.html:84
+msgid "Orange"
+msgstr "오렌지"
+
+#: templates/themes/modern/pref.html:92 templates/themes/modern/pref.html:95
+msgid "Lavender"
+msgstr "라벤더"
+
+#: templates/themes/modern/pref.html:103 templates/themes/modern/pref.html:106
+msgid "Ocean Blue"
+msgstr "오션 블루"
+
+#: static/themes/modern/js/watch_history.js:378
+msgid "Empty file"
+msgstr "빈 파일입니다"
+
+#: static/themes/modern/js/watch_history.js:384
+msgid "Invalid JSON syntax"
+msgstr "잘못된 JSON 구문입니다"
+
+#: static/themes/modern/js/watch_history.js:392
+msgid "Missing entries array"
+msgstr "항목 배열이 없습니다"
+
+#: static/themes/modern/js/watch_history.js:421
+msgid "No valid watch history entries found"
+msgstr "유효한 시청 기록 항목을 찾을 수 없습니다"
+
+#: static/themes/modern/js/watch_history.js:433
+msgid "Browser storage is unavailable"
+msgstr "브라우저 저장소를 사용할 수 없습니다"
 
 #~ msgid "No articles yet"
 #~ msgstr "아직 기사가 없습니다"

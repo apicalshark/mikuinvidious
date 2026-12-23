@@ -19,7 +19,7 @@
     <link rel="alternate" href="https://space.bilibili.com/{{ uinfo['mid'] }}" />
     <link rel="alternate"
           type="application/feed+json"
-          title="{{ uinfo['name'] }} (JSON Feed)"
+          title="{{ uinfo['name'] }} ({{ _('JSON Feed') }})"
           href="{{ site_url }}/space/{{ uinfo['mid'] }}/json" />
 {% endblock %}
 
@@ -66,7 +66,7 @@
                             data-name="{{ uinfo['name'] }}"
                             aria-pressed="false"
                             class="px-4 py-2 rounded-full bg-primary text-on-primary hover:opacity-95 transition-all text-sm font-medium flex items-center gap-2 shadow-xs">
-                        <i data-sub-icon class="icon ion-ios-notifications"></i>
+                        <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
                         <span data-sub-label>{{ _("Subscribe") }}</span>
                     </button>
                     <a href="https://space.bilibili.com/{{ uinfo['mid'] }}"
@@ -83,7 +83,7 @@
                     </a>
                     <a href="/space/{{ uinfo['mid'] }}/json"
                        class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
-                        <i class="icon ion-ios-code text-on-surface-variant"></i>
+                        <i class="icon ion-ios-code text-on-surface-variant" aria-hidden="true"></i>
                         <span>{{ _("JSON Feed") }}</span>
                     </a>
                 </div>

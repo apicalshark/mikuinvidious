@@ -44,6 +44,7 @@ from miku.media.stream import (
     CdnTimeoutError,
     finalize_stream_generator,
     quiet_close_conn,
+    schedule_discarded_conn_close,
 )
 from miku.services.credential import apply_cdn_cred_headers, get_web_api_cookies
 from miku.state import (
@@ -116,7 +117,7 @@ def _hls_conn_is_live(conn) -> bool:
     if writer is not None and writer.is_closing():
         return False
     reader = getattr(conn, "_reader", None)
-    if reader is not None and reader.at_eof():
+    if reader is not None and (reader.at_eof() or bool(getattr(reader, "_buffer", None))):
         return False
     return True
 
@@ -134,6 +135,9 @@ def _hls_conn_reusable(conn, resp_headers) -> bool:
     conn_hdr = str(hdrs.get("connection", "")).lower()
     if any(tok.strip() == "close" for tok in conn_hdr.split(",")):
         return False
+    status_code = getattr(resp_headers, "status_code", 0)
+    if status_code in (204, 304):
+        return True
     has_cl = _has_declared_content_length(hdrs)
     is_chunked = str(hdrs.get("transfer-encoding", "")).lower().strip() == "chunked"
     return has_cl or is_chunked
@@ -160,15 +164,38 @@ class _HlsKeepAlivePool:
         self._ttl = ttl
         self._pools: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, _HlsLoopPool] = weakref.WeakKeyDictionary()
 
-    def _get_loop_pool(self, *, create: bool) -> _HlsLoopPool | None:
+    def _prune_closed_loops(self) -> None:
         for lp in [k for k in list(self._pools) if k.is_closed()]:
-            self._pools.pop(lp, None)
+            stale_pool = self._pools.pop(lp, None)
+            if stale_pool is not None:
+                stale_pool.closed = True
+                conns = [conn for bucket in stale_pool.entries.values() for _, conn in bucket]
+                stale_pool.entries.clear()
+                for conn in conns:
+                    schedule_discarded_conn_close(lp, conn)
+
+    def _get_loop_pool(self, *, create: bool) -> _HlsLoopPool | None:
+        self._prune_closed_loops()
         loop = asyncio.get_running_loop()
         pool = self._pools.get(loop)
         if pool is None and create:
             pool = _HlsLoopPool()
             self._pools[loop] = pool
         return pool
+
+    async def _close_conns_safely(self, conns: list[object], loop: asyncio.AbstractEventLoop) -> None:
+        idx = 0
+        try:
+            while idx < len(conns):
+                conn = conns[idx]
+                idx += 1
+                await quiet_close_conn(conn)
+        except BaseException:
+            # Schedule any remaining connections (including the interrupted one)
+            # so task cancellation never leaks open sockets.
+            for remaining in conns[max(0, idx - 1) :]:
+                schedule_discarded_conn_close(loop, remaining)
+            raise
 
     async def take(self, url: str, proxy_url: str | None):
         origin = _hls_pool_origin_key(url, proxy_url)
@@ -192,18 +219,25 @@ class _HlsKeepAlivePool:
             break
         if not bucket:
             pool.entries.pop(origin, None)
-        for old_conn in stale:
-            await quiet_close_conn(old_conn)
+        if stale:
+            loop = asyncio.get_running_loop()
+            try:
+                await self._close_conns_safely(stale, loop)
+            except BaseException:
+                if chosen is not None:
+                    schedule_discarded_conn_close(loop, chosen)
+                raise
         return chosen
 
     async def give(self, url: str, proxy_url: str | None, conn) -> None:
+        loop = asyncio.get_running_loop()
         origin = _hls_pool_origin_key(url, proxy_url)
         if origin is None or self._max_total <= 0 or self._max_per_origin <= 0 or not _hls_conn_is_live(conn):
-            await quiet_close_conn(conn)
+            await self._close_conns_safely([conn], loop)
             return
         pool = self._get_loop_pool(create=True)
         if pool is None or pool.closed:
-            await quiet_close_conn(conn)
+            await self._close_conns_safely([conn], loop)
             return
 
         to_close: list[object] = []
@@ -222,12 +256,13 @@ class _HlsKeepAlivePool:
             total -= 1
 
         if pool.reaper is None or pool.reaper.done():
-            pool.reaper = asyncio.get_running_loop().create_task(self._reap(pool))
+            pool.reaper = loop.create_task(self._reap(pool))
 
-        for old_conn in to_close:
-            await quiet_close_conn(old_conn)
+        if to_close:
+            await self._close_conns_safely(to_close, loop)
 
     async def _reap(self, pool: _HlsLoopPool) -> None:
+        loop = asyncio.get_running_loop()
         while pool.entries and not pool.closed:
             try:
                 await asyncio.sleep(self._ttl)
@@ -247,12 +282,14 @@ class _HlsKeepAlivePool:
                     pool.entries[origin] = kept
                 else:
                     pool.entries.pop(origin, None)
-            for old_conn in expired:
-                await quiet_close_conn(old_conn)
+            if expired:
+                try:
+                    await self._close_conns_safely(expired, loop)
+                except asyncio.CancelledError:
+                    return
 
     async def close_all(self) -> None:
-        for lp in [k for k in list(self._pools) if k.is_closed()]:
-            self._pools.pop(lp, None)
+        self._prune_closed_loops()
         loop = asyncio.get_running_loop()
         pool = self._pools.pop(loop, None)
         if pool is None:
@@ -266,8 +303,8 @@ class _HlsKeepAlivePool:
                 await reaper
         conns = [conn for bucket in pool.entries.values() for _, conn in bucket]
         pool.entries.clear()
-        for conn in conns:
-            await quiet_close_conn(conn)
+        if conns:
+            await self._close_conns_safely(conns, loop)
 
 
 hls_keepalive_pool = _HlsKeepAlivePool()
@@ -295,6 +332,7 @@ async def _build_hls_playlist_response(
     try:
         playlist_text = await _read_hls_playlist(conn)
         completed = True
+        rewritten = await _rewrite_hls_playlist(playlist_text, target_url)
     except ValueError:
         return Response("Upstream playlist too large", status=502)
     finally:
@@ -302,7 +340,6 @@ async def _build_hls_playlist_response(
             await reuse_pool.give(target_url, proxy_url, conn)
         else:
             await conn.close()
-    rewritten = await _rewrite_hls_playlist(playlist_text, target_url)
     return Response(
         rewritten,
         status=200,
@@ -1551,7 +1588,7 @@ async def _load_live_backup_urls(bak_key: str | None, primary_url: str) -> list[
 
 
 def _is_hls_retryable_status(status_code: int) -> bool:
-    return status_code in (400, 403, 404, 412, 514) or status_code >= 500
+    return status_code in (400, 403, 404, 408, 412, 514) or status_code >= 500
 
 
 async def _hls_handshake_with_pool(
@@ -1568,7 +1605,9 @@ async def _hls_handshake_with_pool(
         if pooled is not None:
             try:
                 rh = await pooled.next_request(headers, path=_url_request_path(target_url))
-                return pooled, rh
+                if not _is_hls_retryable_status(rh.status_code):
+                    return pooled, rh
+                await quiet_close_conn(pooled)
             except Exception:
                 await quiet_close_conn(pooled)
     if establish:
@@ -1699,16 +1738,20 @@ async def proxy_live_hls():
 
         try:
             if resp_headers.status_code == 200 and _is_hls_playlist_response(target_url, resp_headers):
+                playlist_conn = conn
+                conn = None
                 return await _build_hls_playlist_response(
-                    conn,
+                    playlist_conn,
                     target_url,
                     resp_headers=resp_headers,
                     proxy_url=proxy_url,
                     reuse_pool=hls_keepalive_pool,
                 )
 
+            stream_conn = conn
+            conn = None
             proxy_resp = _build_streaming_proxy_response(
-                conn,
+                stream_conn,
                 resp_headers,
                 slot,
                 allowed_headers=_HLS_SUB_ALLOWED_HEADERS,
@@ -1720,7 +1763,8 @@ async def proxy_live_hls():
             handed_off = True
             return proxy_resp
         except Exception:
-            await conn.close()
+            if conn is not None:
+                await conn.close()
             return Response("Upstream error", status=502)
     finally:
         if not handed_off:

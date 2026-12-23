@@ -108,7 +108,8 @@
       const initialPlaceholderHtml = playerWrapper.innerHTML;
       const ep = encodeURIComponent(window.ep_id || "");
       const audioParam = window.is_audio ? "&audio_only=1" : "";
-      const playerUrl = `/api/component/player/${window.current_vid}/${window.idx}?ep_id=${ep}${audioParam}`;
+      const atoParam = window.ato ? "&ato=1" : "";
+      const playerUrl = `/api/component/player/${window.current_vid}/${window.idx}?ep_id=${ep}${audioParam}${atoParam}`;
 
       function renderPlayerLoadError() {
         playerWrapper.innerHTML = "";

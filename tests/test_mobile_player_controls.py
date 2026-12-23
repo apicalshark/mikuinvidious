@@ -1237,3 +1237,205 @@ window.MikuPlayerUI.destroy();
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_mobile_sheet_internal_clicks_do_not_close_sheet_in_node(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockClassList {{
+  constructor(init = []) {{ this._set = new Set(init); }}
+  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
+  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
+  toggle(c, force) {{
+    if (force === undefined) {{
+      if (this._set.has(c)) this._set.delete(c); else this._set.add(c);
+    }} else if (force) {{
+      this._set.add(c);
+    }} else {{
+      this._set.delete(c);
+    }}
+  }}
+  contains(c) {{ return this._set.has(c); }}
+}}
+
+class MockEl extends EventTarget {{
+  constructor(tag = "DIV", classes = []) {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.classList = new MockClassList(classes);
+    this.style = {{ setProperty() {{}}, removeProperty() {{}} }};
+    this.dataset = {{}};
+    this.attrs = new Map();
+    this.children = [];
+    this.parentElement = null;
+    this.inert = false;
+    this.id = "";
+    this.value = "";
+  }}
+  appendChild(c) {{ c.parentElement = this; this.children.push(c); return c; }}
+  append(...nodes) {{ nodes.forEach((n) => this.appendChild(n)); }}
+  setAttribute(k, v) {{
+    this.attrs.set(k, String(v));
+    if (k === "id") this.id = String(v);
+  }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+  removeAttribute(k) {{ this.attrs.delete(k); }}
+  contains(node) {{
+    let cur = node;
+    while (cur) {{
+      if (cur === this) return true;
+      cur = cur.parentElement;
+    }}
+    return false;
+  }}
+  querySelector(sel) {{
+    if (sel.startsWith("#")) {{
+      const targetId = sel.slice(1);
+      for (const c of this.children) {{
+        if (c.id === targetId) return c;
+        const found = c.querySelector(sel);
+        if (found) return found;
+      }}
+    }}
+    return null;
+  }}
+  querySelectorAll() {{ return []; }}
+  getBoundingClientRect() {{ return {{ left: 0, top: 0, width: 390, height: 220, right: 390, bottom: 220 }}; }}
+  focus() {{}}
+}}
+
+const doc = new EventTarget();
+doc.createElement = (tag) => new MockEl(tag);
+doc.activeElement = null;
+doc.fullscreenElement = null;
+
+const root = new MockEl("DIV");
+root.id = "miku-player";
+const video = new MockEl("VIDEO");
+video.id = "player";
+video.paused = false;
+video.duration = 120;
+video.currentTime = 10;
+video.volume = 0.8;
+video.muted = false;
+video.playbackRate = 1;
+video.play = () => Promise.resolve();
+video.pause = () => {{}};
+
+const settingsBtn = new MockEl("BUTTON");
+settingsBtn.id = "settings-btn";
+const settingsMenu = new MockEl("DIV");
+settingsMenu.id = "quality-menu";
+const mobileSheet = new MockEl("DIV", ["hidden"]);
+mobileSheet.inert = true;
+const mobileSheetBackdrop = new MockEl("DIV");
+const mobileSheetPanel = new MockEl("DIV");
+const mobileVolumeSlider = new MockEl("DIV");
+const mobileLabel = new MockEl("LABEL");
+const mobileDmSettingsRow = new MockEl("BUTTON");
+const mobileDmSettingsPanel = new MockEl("DIV", ["hidden"]);
+const mobileDmKeywordInput = new MockEl("INPUT");
+mobileDmKeywordInput.id = "mobile-danmaku-keyword-input";
+
+mobileSheetPanel.append(mobileVolumeSlider, mobileLabel, mobileDmSettingsRow, mobileDmSettingsPanel);
+mobileDmSettingsPanel.append(mobileDmKeywordInput);
+mobileSheet.append(mobileSheetBackdrop, mobileSheetPanel);
+root.append(video, settingsBtn, settingsMenu, mobileSheet);
+
+const map = {{
+  "#quality-btn": settingsBtn,
+  "#quality-menu": settingsMenu,
+  "[data-mobile-sheet]": mobileSheet,
+  "[data-mobile-sheet-backdrop]": mobileSheetBackdrop,
+  "[data-mobile-sheet-panel]": mobileSheetPanel,
+  "[data-mobile-volume-slider]": mobileVolumeSlider,
+  "[data-mobile-danmaku-settings-row]": mobileDmSettingsRow,
+  "[data-mobile-danmaku-settings-panel]": mobileDmSettingsPanel,
+}};
+root.querySelector = (sel) => map[sel] || null;
+doc.getElementById = (id) => {{
+  if (id === "miku-player") return root;
+  if (id === "player") return video;
+  if (id === "settings-btn") return settingsBtn;
+  if (id === "quality-menu") return settingsMenu;
+  if (id === "mobile-danmaku-keyword-input") return mobileDmKeywordInput;
+  return null;
+}};
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+
+globalThis.document = doc;
+globalThis.Element = MockEl;
+globalThis.window = Object.assign(new EventTarget(), {{
+  innerWidth: 390,
+  innerHeight: 844,
+  matchMedia: () => ({{ matches: true, addEventListener() {{}}, removeEventListener() {{}} }}),
+  I18n: {{ t: (k) => k }},
+  is_live: false,
+  is_audio: false,
+}});
+globalThis.I18n = globalThis.window.I18n;
+globalThis.localStorage = {{ getItem: () => null, setItem() {{}} }};
+globalThis.navigator = {{ userAgent: "Mozilla/5.0" }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+function clickBubblingToDocument(target) {{
+  let stopped = false;
+  const ev = new Event("click");
+  Object.defineProperty(ev, "target", {{ value: target }});
+  ev.stopPropagation = () => {{ stopped = true; }};
+  target.dispatchEvent(ev);
+  if (!stopped) {{
+    doc.dispatchEvent(ev);
+  }}
+}}
+
+// Open mobile sheet via settingsBtn
+clickBubblingToDocument(settingsBtn);
+if (mobileSheet.classList.contains("hidden")) {{
+  throw new Error("Expected mobile sheet open after clicking settingsBtn");
+}}
+
+// Clicking slider, #mobile-danmaku-keyword-input, <label>, and panel background must NOT close the sheet
+for (const [name, el] of [
+  ["slider", mobileVolumeSlider],
+  ["#mobile-danmaku-keyword-input", mobileDmKeywordInput],
+  ["<label>", mobileLabel],
+  ["panel background", mobileSheetPanel],
+]) {{
+  clickBubblingToDocument(el);
+  if (mobileSheet.classList.contains("hidden")) {{
+    throw new Error(`Mobile sheet prematurely closed on internal click: ${{name}}`);
+  }}
+}}
+
+// Backdrop click MUST dismiss the sheet
+clickBubblingToDocument(mobileSheetBackdrop);
+if (!mobileSheet.classList.contains("hidden")) {{
+  throw new Error("Expected backdrop click to dismiss mobile sheet");
+}}
+
+// Re-open and verify Escape key MUST dismiss the sheet
+clickBubblingToDocument(settingsBtn);
+if (mobileSheet.classList.contains("hidden")) {{
+  throw new Error("Expected mobile sheet re-opened");
+}}
+const esc = new Event("keydown");
+esc.key = "Escape";
+Object.defineProperty(esc, "target", {{ value: mobileDmKeywordInput }});
+doc.dispatchEvent(esc);
+if (!mobileSheet.classList.contains("hidden")) {{
+  throw new Error("Expected Escape key to dismiss mobile sheet");
+}}
+
+window.MikuPlayerUI.destroy();
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)

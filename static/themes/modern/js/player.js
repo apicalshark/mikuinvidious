@@ -818,7 +818,8 @@ class DashPlayerManager {
     const idx = encodeURIComponent(window.idx);
     const ep = encodeURIComponent(window.ep_id || "");
     const audioParam = window.is_audio ? "&audio_only=1" : "";
-    return `/api/component/player/${vid}/${idx}?ep_id=${ep}${audioParam}`;
+    const atoParam = window.ato ? "&ato=1" : "";
+    return `/api/component/player/${vid}/${idx}?ep_id=${ep}${audioParam}${atoParam}`;
   }
 
   _resignMpdUrlAndReconnect(wantFresh = false) {
@@ -1579,7 +1580,8 @@ function showNativeRetryOverlay(video) {
 
   if (window.current_vid && !window.is_live) {
     const originLink = document.createElement("a");
-    originLink.href = `https://www.bilibili.com/video/${encodeURIComponent(window.current_vid)}`;
+    const originPath = window.is_progressive_audio ? "audio" : "video";
+    originLink.href = `https://www.bilibili.com/${originPath}/${encodeURIComponent(window.current_vid)}`;
     originLink.target = "_blank";
     originLink.rel = "noopener noreferrer";
     originLink.className = "md3-button md3-button-tonal";
@@ -2107,6 +2109,23 @@ async function initMikuPlayer() {
     const currentSrc = video.src;
     const flvSrc = window.supported_src?.find((s) => s.ext === ".flv");
     const initialStartTime = getInitialStartTime(window.location);
+
+    if (window.dashManager) {
+      try {
+        window.dashManager.destroy?.();
+      } catch {
+        /* ignore */
+      }
+      window.dashManager = null;
+    }
+    if (window.vodManager) {
+      try {
+        window.vodManager.destroy?.();
+      } catch {
+        /* ignore */
+      }
+      window.vodManager = null;
+    }
 
     if (window.is_dash && window.dash_url) {
       window.dashManager = new DashPlayerManager(video, window.dash_url, initialStartTime);
@@ -2977,12 +2996,11 @@ function setupAutoNext(video) {
     colContinueCb.dataset.atoInit = "1";
     colContinueCb.addEventListener("change", () => onAutoplayChange(colContinueCb.checked));
   }
-  if (continueCb || colContinueCb) {
-    syncAutoplayLinks(initialAutoplay);
-  }
-  if (continueCb?.checked || colContinueCb?.checked || window.ato) {
-    syncAutoplayLinks(true);
-  }
+  const effectiveAutoplay =
+    continueCb || colContinueCb
+      ? Boolean(continueCb?.checked || colContinueCb?.checked)
+      : initialAutoplay;
+  syncAutoplayLinks(effectiveAutoplay);
   video.addEventListener("ended", function () {
     if (video.loop) {
       video.currentTime = 0;

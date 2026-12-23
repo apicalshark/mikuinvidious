@@ -154,10 +154,11 @@ def parse_po(path: Path) -> dict[str, str]:
 
 def parse_header_forms(header: str) -> tuple[int, str]:
     """Extract (nplurals, plural_expr) from a PO header block."""
-    m = re.search(r"Plural-Forms:\s*nplurals\s*=\s*(\d+)\s*;\s*plural\s*=\s*(.*?)\s*;", header, re.S)
+    unwrapped = parse_entry(header)["msgstr"] or header
+    m = re.search(r"Plural-Forms:\s*nplurals\s*=\s*(\d+)\s*;\s*plural\s*=\s*(.*?)\s*;", unwrapped, re.S)
     if not m:
         return 2, "(n != 1)"
-    return int(m.group(1)), m.group(2).replace("\\n", "").strip()
+    return int(m.group(1)), m.group(2).replace("\n", "").replace("\\n", "").strip()
 
 
 # --- Gettext Plural-Forms C-expression evaluator (build time only) ---

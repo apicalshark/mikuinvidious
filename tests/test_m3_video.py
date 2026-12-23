@@ -327,6 +327,12 @@ class TestM3Video(unittest.TestCase):
         self.assertNotIn("data-skin-bottom", rendered)
         self.assertNotIn('id="danmaku-container"', rendered)
 
+        audio_async_ctx = dict(base_ctx, is_audio=True, supported_src=[])
+        rendered_audio_async = template.render(**audio_async_ctx)
+        self.assertIn("<h1", rendered_audio_async)
+        self.assertIn("Async VOD Test", rendered_audio_async)
+        self.assertIn('data-audio-mode="true"', rendered_audio_async)
+
         live_ctx = dict(
             base_ctx,
             vid="777",

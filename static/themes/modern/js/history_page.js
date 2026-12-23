@@ -87,10 +87,11 @@
         panelSubs.hidden = !isSubs;
         if (historySubtitle) historySubtitle.classList.toggle("hidden", isSubs);
         if (subsSubtitle) subsSubtitle.classList.toggle("hidden", !isSubs);
+        const pageTitle = isSubs ? t("Subscriptions") : t("Watch History");
         if (pageHeading) {
-          pageHeading.textContent = isSubs ? t("Subscriptions") : t("Watch History");
+          pageHeading.textContent = pageTitle;
         }
-        document.title = `${isSubs ? t("Subscriptions") : t("Watch History")} - MikuInvidious`;
+        document.title = `${pageTitle} - MikuInvidious`;
 
         if (updateUrl && window.history && typeof window.history.replaceState === "function") {
           const nextUrl = isSubs ? "/history?tab=subscriptions" : "/history";

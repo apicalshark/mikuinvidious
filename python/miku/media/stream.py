@@ -303,6 +303,10 @@ class CdnConnection:
         return resp
 
     async def iter_chunks(self):
+        status = self._response.status_code
+        if (100 <= status < 200) or status in (204, 304):
+            return
+
         content_length = self._response.headers.get("content-length")
 
         if content_length is not None and str(content_length).strip() != "":
@@ -343,7 +347,9 @@ class CdnConnection:
                     while True:
                         async with asyncio.timeout(self._read_timeout):
                             trailer = await _read_line(self._reader)
-                        if trailer in (b"", b"\r\n", b"\n"):
+                        if trailer == b"":
+                            raise CdnProtocolError("Connection closed prematurely while reading chunked trailers")
+                        if trailer in (b"\r\n", b"\n"):
                             break
                     break
                 remaining = chunk_size
@@ -414,7 +420,13 @@ def schedule_discarded_conn_close(loop: asyncio.AbstractEventLoop, conn) -> None
     if conn is None:
         return
     if loop.is_closed():
-        writer = getattr(conn, "writer", None)
+        if isinstance(conn, CdnConnection):
+            writer = conn._writer
+        else:
+            conn_dict = getattr(conn, "__dict__", None)
+            writer = (conn_dict.get("_writer") or conn_dict.get("writer")) if isinstance(conn_dict, dict) else None
+            if writer is None:
+                writer = getattr(conn, "_writer", None) or getattr(conn, "writer", None)
         if writer is not None:
             try:
                 writer.close()

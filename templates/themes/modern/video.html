@@ -85,6 +85,7 @@
                              {% if is_audio %}data-audio-mode="true"{% endif %}
                              class="{% if is_audio %}miku-audio-card relative w-full bg-[#24272a] text-white md:rounded-xl rounded-none shadow-lg min-h-48{% else %}relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video max-h-[85vh]{% endif %}">
                             {% if is_audio %}
+                                <h1 data-audio-title class="sr-only">{{ vinfo['title'] }}</h1>
                                 <a title="{{ _('Video mode') }}"
                                    aria-label="{{ _('Video mode') }}"
                                    href="/video/{{ vid }}{{ ':' ~ idx if idx else '' }}?listen=0{{ '&ato=1' if ato else '' }}"
@@ -197,7 +198,7 @@
                                         data-name="{{ vinfo['owner']['name'] }}"
                                         aria-pressed="false"
                                         class="md3-button md3-button-filled">
-                                    <i data-sub-icon class="icon ion-ios-notifications"></i>
+                                    <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
                                     <span data-sub-label>{{ _("Subscribe") }}</span>
                                 </button>
                             {% endif %}

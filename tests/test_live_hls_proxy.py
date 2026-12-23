@@ -924,3 +924,207 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             async for _ in proxy_resp.response:
                 pass
         self.assertTrue(released)
+
+    async def test_cdn_connection_iter_chunks_bodiless_statuses_return_immediately(self):
+        import asyncio
+
+        from miku.media.stream import CdnConnection, CdnResponse
+
+        for status_code in (100, 103, 204, 304):
+            with self.subTest(status_code=status_code):
+                conn = CdnConnection("https://example.bilivideo.com/v.mp4", read_timeout=30.0)
+                conn._reader = asyncio.StreamReader()  # Never fed EOF -> would hang 30s if read
+                resp = CdnResponse()
+                resp.status_code = status_code
+                resp.http_version = "HTTP/1.1"
+                resp.headers = {}
+                conn._response = resp
+                chunks = []
+                async with asyncio.timeout(0.5):
+                    async for chunk in conn.iter_chunks():
+                        chunks.append(chunk)
+                self.assertEqual(chunks, [])
+
+    async def test_cdn_connection_chunked_trailer_premature_eof_raises_protocol_error(self):
+        import asyncio
+
+        from miku.media.stream import CdnConnection, CdnProtocolError, CdnResponse
+
+        conn = CdnConnection("https://example.bilivideo.com/v.ts", read_timeout=2.0)
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"5\r\nhello\r\n0\r\n")
+        reader.feed_eof()  # EOF before terminating CRLF of trailers
+        conn._reader = reader
+        resp = CdnResponse()
+        resp.status_code = 200
+        resp.http_version = "HTTP/1.1"
+        resp.headers = {"transfer-encoding": "chunked"}
+        conn._response = resp
+        seen = []
+        with self.assertRaises(CdnProtocolError):
+            async for chunk in conn.iter_chunks():
+                seen.append(chunk)
+        self.assertEqual(seen, [b"hello"])
+
+    def test_schedule_discarded_conn_close_closes_private_writer_on_closed_loop(self):
+        from unittest.mock import MagicMock
+
+        from miku.media.stream import schedule_discarded_conn_close
+
+        closed_loop = MagicMock()
+        closed_loop.is_closed.return_value = True
+        writer = MagicMock()
+        conn = SimpleNamespace(_writer=writer)
+        schedule_discarded_conn_close(closed_loop, conn)
+        writer.close.assert_called_once()
+
+    async def test_hls_conn_is_live_rejects_buffered_bytes_and_pooled_408_retries_fresh(self):
+        import asyncio
+
+        from miku.media.proxy import _connect_hls_with_failover, _hls_conn_is_live, hls_keepalive_pool
+
+        await hls_keepalive_pool.close_all()
+        reader_with_bytes = asyncio.StreamReader()
+        reader_with_bytes.feed_data(b"HTTP/1.1 408 Request Timeout\r\n\r\n")
+        dirty_conn = SimpleNamespace(_connected=True, _writer=None, _reader=reader_with_bytes)
+        self.assertFalse(_hls_conn_is_live(dirty_conn))
+
+        primary_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-408.m4s"
+        backup_url = "https://d1--ov-gotcha208.bilivideo.com/live-bvc/525756/seg-408.m4s"
+
+        class _Pooled408Conn:
+            def __init__(self):
+                self._connected = True
+                self._writer = None
+                self._reader = asyncio.StreamReader()
+                self.closed = False
+
+            async def next_request(self, headers, *, path=None):
+                return SimpleNamespace(status_code=408, http_version="HTTP/1.1", headers={})
+
+            async def close(self):
+                self._connected = False
+                self.closed = True
+
+        fresh_conn = SimpleNamespace(closed=False)
+        fresh_rh = SimpleNamespace(status_code=200, http_version="HTTP/1.1", headers={"content-length": "4"})
+        establish_urls = []
+
+        async def fake_establish(url, headers, proxy_url):
+            establish_urls.append(url)
+            return fresh_conn, fresh_rh
+
+        pooled_408 = _Pooled408Conn()
+        try:
+            await hls_keepalive_pool.give(primary_url, None, pooled_408)
+            with patch("miku.media.proxy._establish_cdn_connection", side_effect=fake_establish):
+                conn, rh, final_url, err = await _connect_hls_with_failover(
+                    primary_url, [backup_url], {}, None, use_pool=True
+                )
+            self.assertIsNone(err)
+            self.assertIs(conn, fresh_conn)
+            self.assertEqual(rh.status_code, 200)
+            self.assertEqual(final_url, primary_url)
+            self.assertTrue(pooled_408.closed)
+            self.assertEqual(establish_urls, [primary_url])
+        finally:
+            await hls_keepalive_pool.close_all()
+
+    async def test_hls_keepalive_pool_closes_remaining_sockets_on_cancellation(self):
+        import asyncio
+
+        from miku.media.proxy import _HlsKeepAlivePool
+
+        pool = _HlsKeepAlivePool(max_per_origin=4, max_total=8, ttl=0.05)
+        url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-cancel.m4s"
+        first_close_started = asyncio.Event()
+        release_first_close = asyncio.Event()
+
+        class _SlowCloseConn:
+            def __init__(self, *, slow: bool = False):
+                self._connected = True
+                self._writer = None
+                self._reader = None
+                self.slow = slow
+                self.close_calls = 0
+
+            async def close(self):
+                self.close_calls += 1
+                if self.slow and self.close_calls == 1:
+                    first_close_started.set()
+                    await release_first_close.wait()
+                self._connected = False
+
+        c1 = _SlowCloseConn(slow=True)
+        c2 = _SlowCloseConn(slow=False)
+        c3 = _SlowCloseConn(slow=False)
+
+        await pool.give(url, None, c1)
+        await pool.give(url, None, c2)
+        await pool.give(url, None, c3)
+        # Mark c1 and c2 dead so take() puts them into stale while choosing c3
+        c1._connected = False
+        c2._connected = False
+        # Reorder bucket so take() pops c1 (dead), c2 (dead), then c3 (live)
+        lp = pool._get_loop_pool(create=False)
+        origin = next(iter(lp.entries))
+        lp.entries[origin] = [(0.0, c3), (0.0, c2), (0.0, c1)]
+
+        take_task = asyncio.create_task(pool.take(url, None))
+        await first_close_started.wait()
+        take_task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await take_task
+        release_first_close.set()
+        await asyncio.sleep(0.05)
+
+        self.assertGreaterEqual(c1.close_calls, 1)
+        self.assertGreaterEqual(c2.close_calls, 1)
+        self.assertGreaterEqual(c3.close_calls, 1)
+        await pool.close_all()
+
+    async def test_hls_playlist_rewrite_exception_does_not_close_already_pooled_socket(self):
+        from miku.media.proxy import _build_hls_playlist_response, hls_keepalive_pool
+
+        await hls_keepalive_pool.close_all()
+        target_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+
+        class _PlaylistConn:
+            def __init__(self):
+                self._connected = True
+                self._writer = None
+                self._reader = None
+                self.closed = False
+
+            async def iter_chunks(self):
+                yield b"#EXTM3U\n#EXTINF:2.0,\nseg1.m4s\n"
+
+            async def next_request(self, headers, *, path=None):
+                return None
+
+            async def close(self):
+                self._connected = False
+                self.closed = True
+
+        conn = _PlaylistConn()
+        resp_headers = SimpleNamespace(
+            status_code=200,
+            http_version="HTTP/1.1",
+            headers={"content-type": "application/vnd.apple.mpegurl", "content-length": "30"},
+        )
+        try:
+            with patch("miku.media.proxy._rewrite_hls_playlist", side_effect=RuntimeError("boom")):
+                with self.assertRaises(RuntimeError):
+                    await _build_hls_playlist_response(
+                        conn,
+                        target_url,
+                        resp_headers=resp_headers,
+                        proxy_url=None,
+                        reuse_pool=hls_keepalive_pool,
+                    )
+            # Socket was pooled cleanly after reading, and NOT closed afterwards
+            self.assertFalse(conn.closed)
+            taken = await hls_keepalive_pool.take(target_url, None)
+            self.assertIs(taken, conn)
+        finally:
+            await hls_keepalive_pool.close_all()

@@ -34,10 +34,10 @@
                         <button type="button"
                                 role="radio"
                                 aria-checked="false"
-                                aria-label="Sakura Pink"
+                                aria-label="{{ _('Sakura Pink') }}"
                                 tabindex="0"
                                 data-seed="#a85383"
-                                title="Sakura Pink"
+                                title="{{ _('Sakura Pink') }}"
                                 class="m3-seed-swatch bg-[#a85383] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                             <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
                                aria-hidden="true"></i>
@@ -45,10 +45,10 @@
                         <button type="button"
                                 role="radio"
                                 aria-checked="false"
-                                aria-label="Bilibili Pink"
+                                aria-label="{{ _('Bilibili Pink') }}"
                                 tabindex="-1"
                                 data-seed="#fb7299"
-                                title="Bilibili Pink"
+                                title="{{ _('Bilibili Pink') }}"
                                 class="m3-seed-swatch bg-[#fb7299] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                             <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
                                aria-hidden="true"></i>
@@ -56,10 +56,10 @@
                         <button type="button"
                                 role="radio"
                                 aria-checked="false"
-                                aria-label="Bilibili Cyan"
+                                aria-label="{{ _('Bilibili Cyan') }}"
                                 tabindex="-1"
                                 data-seed="#00aeec"
-                                title="Bilibili Cyan"
+                                title="{{ _('Bilibili Cyan') }}"
                                 class="m3-seed-swatch bg-[#00aeec] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                             <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
                                aria-hidden="true"></i>
@@ -67,10 +67,10 @@
                         <button type="button"
                                 role="radio"
                                 aria-checked="false"
-                                aria-label="Miku Cyan"
+                                aria-label="{{ _('Miku Cyan') }}"
                                 tabindex="-1"
                                 data-seed="#39c5bb"
-                                title="Miku Cyan"
+                                title="{{ _('Miku Cyan') }}"
                                 class="m3-seed-swatch bg-[#39c5bb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                             <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
                                aria-hidden="true"></i>
@@ -78,10 +78,10 @@
                         <button type="button"
                                 role="radio"
                                 aria-checked="false"
-                                aria-label="Orange"
+                                aria-label="{{ _('Orange') }}"
                                 tabindex="-1"
                                 data-seed="#ff7a00"
-                                title="Orange"
+                                title="{{ _('Orange') }}"
                                 class="m3-seed-swatch bg-[#ff7a00] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                             <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
                                aria-hidden="true"></i>
@@ -89,10 +89,10 @@
                         <button type="button"
                                 role="radio"
                                 aria-checked="false"
-                                aria-label="Lavender"
+                                aria-label="{{ _('Lavender') }}"
                                 tabindex="-1"
                                 data-seed="#795290"
-                                title="Lavender"
+                                title="{{ _('Lavender') }}"
                                 class="m3-seed-swatch bg-[#795290] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                             <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
                                aria-hidden="true"></i>
@@ -100,10 +100,10 @@
                         <button type="button"
                                 role="radio"
                                 aria-checked="false"
-                                aria-label="Ocean Blue"
+                                aria-label="{{ _('Ocean Blue') }}"
                                 tabindex="-1"
                                 data-seed="#2563eb"
-                                title="Ocean Blue"
+                                title="{{ _('Ocean Blue') }}"
                                 class="m3-seed-swatch bg-[#2563eb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                             <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
                                aria-hidden="true"></i>
@@ -339,7 +339,7 @@
                     <div class="text-left">
                         <h2 id="danmaku-blocklist-heading"
                             class="font-bold text-on-surface text-base flex items-center gap-2 m-0">
-                            <i class="icon ion-md-funnel text-primary text-lg"></i>
+                            <i class="icon ion-md-funnel text-primary text-lg" aria-hidden="true"></i>
                             {{ _("Danmaku Filters") }}
                         </h2>
                         <p class="text-xs text-on-surface-variant mt-1">
@@ -360,7 +360,7 @@
                            maxlength="100"
                            autocomplete="off"
                            placeholder="{{ _('Add blocked keyword...') }}"
-                           class="min-w-0 flex-1 h-10 rounded-full bg-surface-container-high text-on-surface placeholder:text-on-surface-variant/60 px-4 text-sm border border-outline-variant/40 focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors" />
+                           class="min-w-0 flex-1 h-10 rounded-full bg-surface-container-high text-on-surface placeholder:text-on-surface-variant/60 px-4 text-sm border border-outline-variant/40 focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors" />
                     <button type="submit"
                             id="danmaku-keyword-add"
                             class="md3-button md3-button-filled h-10! px-5! text-sm! shrink-0">{{ _("Add") }}</button>

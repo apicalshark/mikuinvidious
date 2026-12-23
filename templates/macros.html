@@ -61,7 +61,7 @@
                                    aria-label="{{ _('Video mode') }}"
                                    href="/video/{{ vid }}{{ ':' ~ idx if idx else '' }}?listen=0{{ '&ato=1' if ato else '' }}"
                                    class="inline-flex size-10 -mt-1 -mr-1 shrink-0 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
-                                    <i class="icon ion-md-videocam text-xl"></i>
+                                    <i class="icon ion-md-videocam text-xl" aria-hidden="true"></i>
                                 </a>
                             {% endif %}
                         </div>
@@ -931,7 +931,7 @@
                                     </span>
                                     <span class="flex shrink-0 items-center gap-1.5 text-xs text-white/65">
                                         <span data-mobile-quality-value
-                                              class="max-w-28 truncate rounded-md bg-white/[0.08] px-1.5 py-0.5 text-[11px] font-medium text-white/85">Auto</span>
+                                              class="max-w-28 truncate rounded-md bg-white/[0.08] px-1.5 py-0.5 text-[11px] font-medium text-white/85">{{ _("Auto") }}</span>
                                         <svg data-mobile-quality-chevron
                                              class="size-4 shrink-0 transition-transform duration-200"
                                              viewBox="0 0 24 24"
@@ -1076,7 +1076,7 @@
                 <button type="button"
                         id="autoplay-unlock-btn"
                         class="md3-button md3-button-filled h-14! px-8! rounded-2xl! shadow-2xl">
-                    <i class="icon ion-md-play text-xl"></i>
+                    <i class="icon ion-md-play text-xl" aria-hidden="true"></i>
                     <div class="text-left">
                         <p class="font-bold text-sm leading-tight">{{ _("Click to play") }}</p>
                         <p class="text-[10px] opacity-80 mt-1">{{ _("Browser blocked autoplay") }}</p>

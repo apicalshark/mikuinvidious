@@ -382,17 +382,21 @@ class TestPgcPlayurlApiTransport(unittest.IsolatedAsyncioTestCase):
         fake_video = MagicMock()
         fake_video.get_info = AsyncMock(return_value={"pic": "", "title": "AV Title"})
         fake_video.get_pages = AsyncMock(return_value=[{"cid": 12345}])
+        fake_video.get_cid = AsyncMock(return_value=12345)
         fake_video.get_pbp = AsyncMock(return_value={})
         fake_video.get_videoshot = AsyncMock(return_value={})
+        fake_video.get_view_points = AsyncMock(return_value=[])
         fake_video.get_player_info = AsyncMock(return_value={})
 
         with (
             patch.object(views_video.video, "make_video", return_value=fake_video) as mock_make_video,
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", AsyncMock()),
             patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value={})),
             patch.object(views_video, "_get_subtitles", AsyncMock(return_value=[])),
-            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="ok")),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="ok")) as mock_render,
         ):
-            async with app.test_request_context("/api/component/player/av170001/0"):
+            async with app.test_request_context("/api/component/player/av170001/0?audio_only=1&ato=1"):
                 player_resp = await views_video.api_component_player("av170001", 0)
             async with app.test_request_context("/api/component/timeline/av170001/0"):
                 timeline_resp = await views_video.api_component_timeline("av170001", 0)
@@ -402,6 +406,106 @@ class TestPgcPlayurlApiTransport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mock_make_video.call_count, 2)
         for call in mock_make_video.call_args_list:
             self.assertEqual(call.args[0], "av170001")
+        self.assertTrue(mock_render.call_args.kwargs.get("ato"))
+        self.assertTrue(mock_render.call_args.kwargs.get("is_audio"))
+
+    async def test_api_component_timeline_singleflight_and_av2bv_normalization(self):
+        import asyncio
+
+        from miku.api.bvid import av2bv
+
+        bvid = av2bv(170001)
+        gate = asyncio.Event()
+        cid_calls = 0
+
+        async def slow_get_cid(page_index=0):
+            nonlocal cid_calls
+            cid_calls += 1
+            await gate.wait()
+            return 99999
+
+        fake_video = MagicMock()
+        fake_video.get_cid = slow_get_cid
+        fake_video.get_videoshot = AsyncMock(return_value={})
+        fake_video.get_view_points = AsyncMock(return_value=[{"content": "Intro", "from": 0, "to": 10}])
+
+        cache_keys_seen = []
+
+        async def fake_cache_get(key, ttl):
+            cache_keys_seen.append(key)
+            return None
+
+        cache_set_mock = AsyncMock()
+
+        async def call_timeline(vid):
+            async with app.test_request_context(f"/api/component/timeline/{vid}/0"):
+                return await views_video.api_component_timeline(vid, 0)
+
+        with (
+            patch.object(views_video.video, "make_video", return_value=fake_video),
+            patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+            patch.object(views_video, "cache_set", cache_set_mock),
+        ):
+            t1 = asyncio.create_task(call_timeline("av170001"))
+            t2 = asyncio.create_task(call_timeline(bvid))
+            await asyncio.sleep(0.02)
+            gate.set()
+            r1, r2 = await asyncio.gather(t1, t2)
+
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(cid_calls, 1)
+        self.assertEqual(cache_keys_seen, [f"video:timeline:{bvid}:0", f"video:timeline:{bvid}:0"])
+        self.assertEqual(cache_set_mock.call_args.args[0], f"video:timeline:{bvid}:0")
+
+    async def test_video_get_info_coalesces_concurrent_and_cancels_on_lone_timeout_retry(self):
+        import asyncio
+
+        from miku.api.video import Video
+
+        v = Video(bvid="BV1xx411c7mD")
+        calls = 0
+        cancelled_first = False
+        first_started = asyncio.Event()
+        release_second = asyncio.Event()
+
+        async def fake_fetch_info(*, bili_locale=None):
+            nonlocal calls, cancelled_first
+            calls += 1
+            attempt = calls
+            try:
+                if attempt == 1:
+                    first_started.set()
+                    await asyncio.sleep(10)
+                await release_second.wait()
+                return {"title": f"attempt-{attempt}"}
+            except asyncio.CancelledError:
+                if attempt == 1:
+                    cancelled_first = True
+                raise
+            finally:
+                if v._info_task is asyncio.current_task():
+                    v._info_task = None
+
+        with patch.object(v, "_fetch_info", side_effect=fake_fetch_info):
+            # 1. Lone caller times out -> cancels stalled attempt 1 and clears _info_task
+            with self.assertRaises(TimeoutError):
+                async with asyncio.timeout(0.05):
+                    await v.get_info()
+            await asyncio.sleep(0.02)
+            self.assertTrue(cancelled_first)
+            self.assertIsNone(v._info_task)
+
+            # 2. Retry starts a fresh attempt 2, and two concurrent callers coalesce onto it
+            t1 = asyncio.create_task(v.get_info())
+            t2 = asyncio.create_task(v.get_info())
+            await asyncio.sleep(0.02)
+            release_second.set()
+            r1, r2 = await asyncio.gather(t1, t2)
+
+        self.assertEqual(calls, 2)
+        self.assertEqual(r1, {"title": "attempt-2"})
+        self.assertEqual(r2, {"title": "attempt-2"})
 
 
 if __name__ == "__main__":

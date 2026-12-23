@@ -321,9 +321,9 @@ async def space_tab_redirect(mid, tab):
 def _iso_utc_from_ts(ts) -> str:
     try:
         numeric = float(ts) if ts not in (None, "") else 0.0
-    except TypeError, ValueError:
-        numeric = 0.0
-    return datetime.datetime.fromtimestamp(numeric, tz=datetime.UTC).isoformat()
+        return datetime.datetime.fromtimestamp(numeric, tz=datetime.UTC).isoformat()
+    except TypeError, ValueError, OverflowError, OSError:
+        return datetime.datetime.fromtimestamp(0.0, tz=datetime.UTC).isoformat()
 
 
 async def _fetch_space_feed_data(mid: str):

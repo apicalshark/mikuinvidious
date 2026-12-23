@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-22 16:00+0000\n"
+"POT-Creation-Date: 2026-12-23 03:35+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ja\n"
@@ -181,7 +181,7 @@ msgstr "この動画は削除されたか、審査中であるか、地域制限
 msgid "Video load failed"
 msgstr "動画の読み込みエラー"
 
-#: templates/macros.html:37 templates/themes/modern/video.html:98
+#: templates/macros.html:37 templates/themes/modern/video.html:99
 msgid "Resolving video URL..."
 msgstr "動画URLを解決中..."
 
@@ -248,12 +248,12 @@ msgstr "Bilibiliで読む"
 msgid "reads"
 msgstr "回閲覧"
 
-#: static/themes/modern/js/comments.js:435
+#: static/themes/modern/js/comments.js:436
 #: templates/themes/modern/components/m3_components.html:176
 msgid "Previous page"
 msgstr "前のページ"
 
-#: static/themes/modern/js/comments.js:442
+#: static/themes/modern/js/comments.js:443
 #: templates/themes/modern/components/m3_components.html:182
 msgid "Next page"
 msgstr "次のページ"
@@ -320,7 +320,7 @@ msgstr "第"
 msgid "Searching Nyaa..."
 msgstr "Nyaaを検索中..."
 
-#: static/themes/modern/js/bangumi.js:21 static/themes/modern/js/bangumi.js:115
+#: static/themes/modern/js/bangumi.js:21 static/themes/modern/js/bangumi.js:120
 msgid "Failed to load Nyaa resources"
 msgstr "Nyaaリソースの読み込みに失敗"
 
@@ -515,26 +515,26 @@ msgstr "の後の数字を、インスタンスのドメイン +"
 msgid "suffix."
 msgstr "の後に貼り付けてください。"
 
-#: static/themes/modern/js/comments.js:164
-#: static/themes/modern/js/player.js:1591 templates/macros.html:30
+#: static/themes/modern/js/comments.js:165
+#: static/themes/modern/js/player.js:1593 templates/macros.html:30
 #: templates/themes/modern/components/m3_components.html:139
 #: templates/themes/modern/components/m3_components.html:140
-#: templates/themes/modern/video.html:206
-#: templates/themes/modern/video.html:209
+#: templates/themes/modern/video.html:207
+#: templates/themes/modern/video.html:210
 msgid "Watch on Bilibili"
 msgstr "Bilibiliで見る"
 
 #: templates/themes/modern/components/m3_components.html:148
 #: templates/themes/modern/components/m3_components.html:149
-#: templates/themes/modern/video.html:122
 #: templates/themes/modern/video.html:123
+#: templates/themes/modern/video.html:124
 msgid "Audio mode"
 msgstr "オーディオモード"
 
-#: static/themes/modern/js/subscriptions.js:740
+#: static/themes/modern/js/subscriptions.js:743
 #: templates/themes/modern/components/m3_components.html:161
-#: templates/themes/modern/video.html:143
-#: templates/themes/modern/video.html:544
+#: templates/themes/modern/video.html:144
+#: templates/themes/modern/video.html:545
 msgid "views"
 msgstr "回再生"
 
@@ -721,27 +721,27 @@ msgstr "現在表示できる内容がありません——読み込みに失敗
 msgid "This user has no videos yet."
 msgstr "このユーザーはまだ動画を投稿していません。"
 
-#: templates/themes/modern/video.html:143
+#: templates/themes/modern/video.html:144
 msgid "Online"
 msgstr "オンライン"
 
 #: templates/themes/modern/components/comment_items.html:32
 #: templates/themes/modern/components/sub_comments.html:34
-#: templates/themes/modern/read.html:57 templates/themes/modern/video.html:145
-#: templates/themes/modern/video.html:312
+#: templates/themes/modern/read.html:57 templates/themes/modern/video.html:146
+#: templates/themes/modern/video.html:313
 msgid "Likes"
 msgstr "いいね"
 
-#: templates/themes/modern/read.html:60 templates/themes/modern/video.html:146
+#: templates/themes/modern/read.html:60 templates/themes/modern/video.html:147
 msgid "Coins"
 msgstr "コイン"
 
-#: templates/themes/modern/read.html:63 templates/themes/modern/video.html:147
+#: templates/themes/modern/read.html:63 templates/themes/modern/video.html:148
 msgid "Favorites"
 msgstr "お気に入り"
 
-#: templates/themes/modern/read.html:66 templates/themes/modern/video.html:148
-#: templates/themes/modern/video.html:150
+#: templates/themes/modern/read.html:66 templates/themes/modern/video.html:149
+#: templates/themes/modern/video.html:151
 msgid "Share"
 msgstr "共有"
 
@@ -749,46 +749,46 @@ msgstr "共有"
 #: static/themes/modern/js/download.js:242
 #: static/themes/modern/js/download.js:394
 #: static/themes/modern/js/download.js:789
-#: templates/themes/modern/video.html:235
+#: templates/themes/modern/video.html:236
 msgid "Download"
 msgstr "ダウンロード"
 
-#: static/themes/modern/js/comments.js:209
+#: static/themes/modern/js/comments.js:210
 #: templates/themes/modern/components/meta_part.html:8
-#: templates/themes/modern/video.html:280
+#: templates/themes/modern/video.html:281
 msgid "Comments"
 msgstr "コメント"
 
-#: templates/themes/modern/video.html:320
+#: templates/themes/modern/video.html:321
 msgid "Loading comments..."
 msgstr "コメントを読み込み中..."
 
 #: templates/macros.html:470 templates/macros.html:471
 #: templates/macros.html:779 templates/macros.html:786
-#: templates/themes/modern/video.html:341
-#: templates/themes/modern/video.html:344
+#: templates/themes/modern/video.html:342
+#: templates/themes/modern/video.html:345
 msgid "Live chat"
 msgstr "ライブチャット"
 
-#: templates/themes/modern/video.html:368
+#: templates/themes/modern/video.html:369
 msgid "Connecting to chat..."
 msgstr "チャットに接続中..."
 
 #: templates/macros.html:470 templates/macros.html:471
 #: templates/macros.html:779 templates/macros.html:786
-#: templates/themes/modern/video.html:394
-#: templates/themes/modern/video.html:414
-#: templates/themes/modern/video.html:416
+#: templates/themes/modern/video.html:395
+#: templates/themes/modern/video.html:415
+#: templates/themes/modern/video.html:417
 msgid "Episodes"
 msgstr "エピソード"
 
-#: templates/themes/modern/video.html:423
-#: templates/themes/modern/video.html:476
+#: templates/themes/modern/video.html:424
+#: templates/themes/modern/video.html:477
 msgid "Autoplay next"
 msgstr "自動連続再生"
 
 #: static/themes/modern/js/download.js:619
-#: templates/themes/modern/video.html:523
+#: templates/themes/modern/video.html:524
 msgid "Recommended"
 msgstr "おすすめ動画"
 
@@ -810,20 +810,20 @@ msgstr "返信をさらに表示"
 msgid "Load more comments"
 msgstr "さらにコメントを読み込む"
 
-#: static/themes/modern/js/comments.js:35 static/themes/modern/js/player.js:891
-#: static/themes/modern/js/player.js:1558
+#: static/themes/modern/js/comments.js:35 static/themes/modern/js/player.js:892
+#: static/themes/modern/js/player.js:1559
 msgid "Load failed"
 msgstr "読み込み失敗"
 
 #: templates/macros.html:60 templates/macros.html:61
-#: templates/themes/modern/video.html:88 templates/themes/modern/video.html:89
-#: templates/themes/modern/video.html:122
+#: templates/themes/modern/video.html:89 templates/themes/modern/video.html:90
 #: templates/themes/modern/video.html:123
+#: templates/themes/modern/video.html:124
 msgid "Video mode"
 msgstr "ビデオモード"
 
 #: static/themes/modern/js/download.js:808
-#: templates/themes/modern/video.html:235
+#: templates/themes/modern/video.html:236
 msgid "Download audio"
 msgstr "音声をダウンロード"
 
@@ -870,7 +870,7 @@ msgstr "コレクションリソースが見つかりません"
 msgid "Download video"
 msgstr "動画をダウンロード"
 
-#: static/themes/modern/js/comments.js:428
+#: static/themes/modern/js/comments.js:429
 #: static/themes/modern/js/download.js:251
 #: static/themes/modern/js/download.js:254
 #: static/themes/modern/js/download.js:428 static/themes/modern/js/share.js:189
@@ -933,12 +933,12 @@ msgstr "配信が終了しました"
 msgid "Live stream has ended"
 msgstr "ライブ配信が終了しました"
 
-#: static/themes/modern/js/player.js:2546
+#: static/themes/modern/js/player.js:2565
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "自動 (%(height)sp)"
 
-#: static/themes/modern/js/player.js:2600
+#: static/themes/modern/js/player.js:2619 templates/macros.html:934
 msgid "Auto"
 msgstr "自動"
 
@@ -957,7 +957,7 @@ msgstr "再生速度"
 #: static/themes/modern/js/player_ui.js:1558
 #: static/themes/modern/js/player_ui.js:1831
 #: static/themes/modern/js/player_ui.js:1858
-#: static/themes/modern/js/player_ui.js:4766
+#: static/themes/modern/js/player_ui.js:4774
 #: static/themes/modern/js/themes.js:236 static/themes/modern/js/themes.js:384
 msgid "On"
 msgstr "オン"
@@ -967,7 +967,7 @@ msgstr "オン"
 #: static/themes/modern/js/player_ui.js:1858
 #: static/themes/modern/js/player_ui.js:1999
 #: static/themes/modern/js/player_ui.js:2883
-#: static/themes/modern/js/player_ui.js:4766
+#: static/themes/modern/js/player_ui.js:4774
 #: static/themes/modern/js/themes.js:236 static/themes/modern/js/themes.js:384
 msgid "Off"
 msgstr "オフ"
@@ -989,7 +989,7 @@ msgstr "カスタムカラー"
 msgid "%(count)s replies"
 msgstr "%(count)s 件の返信"
 
-#: static/themes/modern/js/comments.js:210
+#: static/themes/modern/js/comments.js:211
 msgid "Failed to load comments, please try again later"
 msgstr "コメントの読み込みに失敗しました。後でもう一度お試しください"
 
@@ -1002,9 +1002,9 @@ msgstr "人気順"
 msgid "Search videos..."
 msgstr "動画を検索..."
 
-#: templates/themes/modern/video.html:405
-#: templates/themes/modern/video.html:462
-#: templates/themes/modern/video.html:467
+#: templates/themes/modern/video.html:406
+#: templates/themes/modern/video.html:463
+#: templates/themes/modern/video.html:468
 msgid "Collection"
 msgstr "コレクション"
 
@@ -1013,14 +1013,14 @@ msgid "Pinned"
 msgstr "固定"
 
 #: static/themes/modern/js/comments.js:32
-#: static/themes/modern/js/player_ui.js:5232
-#: static/themes/modern/js/player_ui.js:5269
-#: templates/themes/modern/video.html:258
-#: templates/themes/modern/video.html:261
+#: static/themes/modern/js/player_ui.js:5240
+#: static/themes/modern/js/player_ui.js:5277
+#: templates/themes/modern/video.html:259
+#: templates/themes/modern/video.html:262
 msgid "Show more"
 msgstr "もっと見る"
 
-#: static/themes/modern/js/comments.js:422
+#: static/themes/modern/js/comments.js:423
 msgid "Comment images"
 msgstr "コメントの画像"
 
@@ -1065,7 +1065,7 @@ msgstr "もう一度再生"
 
 #: static/themes/modern/js/live_chat.js:22
 #: static/themes/modern/js/player_ui.js:1025
-#: templates/themes/modern/video.html:351
+#: templates/themes/modern/video.html:352
 msgid "Pause"
 msgstr "一時停止"
 
@@ -1222,8 +1222,8 @@ msgstr "自動（デフォルト: %(backend)s）"
 msgid "Use video title as filename"
 msgstr "動画タイトルをファイル名にする"
 
-#: static/themes/modern/js/comments.js:148
-#: static/themes/modern/js/player.js:895 static/themes/modern/js/player.js:1570
+#: static/themes/modern/js/comments.js:149
+#: static/themes/modern/js/player.js:896 static/themes/modern/js/player.js:1571
 #: templates/themes/modern/error.html:21
 msgid "Retry"
 msgstr "再試行"
@@ -1274,18 +1274,18 @@ msgstr "適用"
 msgid "Views"
 msgstr "再生数"
 
-#: templates/themes/modern/video.html:247
+#: templates/themes/modern/video.html:248
 msgid "Video description"
 msgstr "動画の説明"
 
 #: templates/themes/modern/components/comment_items.html:11
 #: templates/themes/modern/components/sub_comments.html:12
-#: templates/themes/modern/video.html:291
+#: templates/themes/modern/video.html:292
 #, python-format
 msgid "View %(name)s profile"
 msgstr "%(name)s のプロフィールを表示"
 
-#: templates/themes/modern/video.html:363
+#: templates/themes/modern/video.html:364
 msgid "Live chat messages"
 msgstr "ライブチャットメッセージ"
 
@@ -1302,26 +1302,26 @@ msgstr "リーチャー"
 msgid "Magnet link for %(title)s"
 msgstr "%(title)s のマグネットリンク"
 
-#: static/themes/modern/js/comments.js:288
+#: static/themes/modern/js/comments.js:289
 #, python-format
 msgid "Loaded %(count)s more replies"
 msgstr "さらに %(count)s 件の返信を読み込みました"
 
-#: static/themes/modern/js/comments.js:371
+#: static/themes/modern/js/comments.js:372
 #, python-format
 msgid "Loaded %(count)s more comments"
 msgstr "さらに %(count)s 件のコメントを読み込みました"
 
-#: static/themes/modern/js/comments.js:466
+#: static/themes/modern/js/comments.js:467
 #, python-format
 msgid "Comment image %(current)s of %(total)s"
 msgstr "コメント画像 %(current)s / %(total)s"
 
-#: static/themes/modern/js/comments.js:470
+#: static/themes/modern/js/comments.js:471
 msgid "Comment image"
 msgstr "コメント画像"
 
-#: static/themes/modern/js/comments.js:477
+#: static/themes/modern/js/comments.js:478
 #, python-format
 msgid "Image %(current)s of %(total)s"
 msgstr "画像 %(current)s / %(total)s"
@@ -1360,9 +1360,9 @@ msgstr "ライブチャットを一時停止しました"
 msgid "Live chat resumed"
 msgstr "ライブチャットを再開しました"
 
-#: static/themes/modern/js/player_ui.js:5231
-#: static/themes/modern/js/player_ui.js:5268
-#: templates/themes/modern/video.html:259
+#: static/themes/modern/js/player_ui.js:5239
+#: static/themes/modern/js/player_ui.js:5276
+#: templates/themes/modern/video.html:260
 msgid "Show less"
 msgstr "一部を表示"
 
@@ -1558,7 +1558,7 @@ msgstr "画質"
 msgid "Danmaku"
 msgstr "弾幕"
 
-#: static/themes/modern/js/history_page.js:91
+#: static/themes/modern/js/history_page.js:90
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:57
@@ -1566,7 +1566,7 @@ msgstr "弾幕"
 msgid "Subscriptions"
 msgstr "登録チャンネル"
 
-#: static/themes/modern/js/history_page.js:91
+#: static/themes/modern/js/history_page.js:90
 #: templates/themes/modern/history.html:5
 #: templates/themes/modern/history.html:16
 #: templates/themes/modern/history.html:44
@@ -1577,7 +1577,7 @@ msgstr "視聴履歴"
 msgid "Go back"
 msgstr "戻る"
 
-#: static/themes/modern/js/history_page.js:201
+#: static/themes/modern/js/history_page.js:202
 #: templates/themes/modern/history.html:20
 msgid "Stored locally in this browser only"
 msgstr "このブラウザ内にのみローカル保存されます"
@@ -1630,12 +1630,12 @@ msgstr "視聴進捗"
 msgid "Unfinished only"
 msgstr "未完了のみ"
 
-#: static/themes/modern/js/history_page.js:384
+#: static/themes/modern/js/history_page.js:385
 #: templates/themes/modern/history.html:157
 msgid "No watch history"
 msgstr "視聴履歴はありません"
 
-#: static/themes/modern/js/history_page.js:386
+#: static/themes/modern/js/history_page.js:387
 #: templates/themes/modern/history.html:160
 msgid "Videos you watch will appear here, stored privately in your browser."
 msgstr "視聴した動画はここに表示され、ブラウザ内にプライベート保存されます。"
@@ -1764,11 +1764,11 @@ msgid "Export JSON"
 msgstr "JSON エクスポート"
 
 #: static/themes/modern/js/subscriptions.js:315
-#: templates/themes/modern/space.html:70 templates/themes/modern/video.html:201
+#: templates/themes/modern/space.html:70 templates/themes/modern/video.html:202
 msgid "Subscribe"
 msgstr "登録"
 
-#: templates/themes/modern/space.html:87
+#: templates/themes/modern/space.html:22 templates/themes/modern/space.html:87
 msgid "JSON Feed"
 msgstr "JSON フィード"
 
@@ -1819,72 +1819,72 @@ msgstr "昨日"
 msgid "%(count)s days ago"
 msgstr "%(count)s日前"
 
-#: static/themes/modern/js/history_page.js:204
+#: static/themes/modern/js/history_page.js:205
 msgid "Auto-delete: Never"
 msgstr "自動削除: しない"
 
-#: static/themes/modern/js/history_page.js:205
+#: static/themes/modern/js/history_page.js:206
 #, python-format
 msgid "Auto-delete: %(window)s"
 msgstr "自動削除: %(window)s"
 
-#: static/themes/modern/js/history_page.js:276
 #: static/themes/modern/js/history_page.js:277
+#: static/themes/modern/js/history_page.js:278
 msgid "Remove from history"
 msgstr "履歴から削除"
 
-#: static/themes/modern/js/history_page.js:323
+#: static/themes/modern/js/history_page.js:324
 msgid "Watched"
 msgstr "視聴済み"
 
-#: static/themes/modern/js/history_page.js:325
+#: static/themes/modern/js/history_page.js:326
 #, python-format
 msgid "Resume at %(time)s"
 msgstr "%(time)s から再開"
 
-#: static/themes/modern/js/history_page.js:327
+#: static/themes/modern/js/history_page.js:328
 msgid "Started"
 msgstr "視聴開始"
 
-#: static/themes/modern/js/history_page.js:377
+#: static/themes/modern/js/history_page.js:378
 msgid "No matching videos"
 msgstr "一致する動画がありません"
 
-#: static/themes/modern/js/history_page.js:379
+#: static/themes/modern/js/history_page.js:380
 msgid "Try adjusting your search filter or turning off Unfinished only."
 msgstr "検索条件を変更するか、「未完了のみ」をオフにしてみてください。"
 
-#: static/themes/modern/js/history_page.js:410
+#: static/themes/modern/js/history_page.js:411
 msgid ""
 "Browser IndexedDB storage is unavailable (for example, in private "
 "browsing mode)."
 msgstr "ブラウザの IndexedDB ストレージが利用できません（プライベートブラウジングモードなど）。"
 
-#: static/themes/modern/js/history_page.js:460
+#: static/themes/modern/js/history_page.js:461
 msgid "Clear all locally saved watch history?"
 msgstr "ローカル保存された視聴履歴をすべて消去しますか？"
 
-#: static/themes/modern/js/history_page.js:464
-#: static/themes/modern/js/history_page.js:475
+#: static/themes/modern/js/history_page.js:465
+#: static/themes/modern/js/history_page.js:476
 msgid "Watch history cleared."
 msgstr "視聴履歴を消去しました。"
 
-#: static/themes/modern/js/history_page.js:493
+#: static/themes/modern/js/history_page.js:494
 #, python-format
 msgid "Exported %(count)s watch history entries."
 msgstr "%(count)s 件の視聴履歴をエクスポートしました。"
 
-#: static/themes/modern/js/history_page.js:512
+#: static/themes/modern/js/history_page.js:513
 #, python-format
 msgid "Import failed: %(reason)s"
 msgstr "インポートに失敗しました: %(reason)s"
 
-#: static/themes/modern/js/history_page.js:516
+#: static/themes/modern/js/history_page.js:517
 #, python-format
 msgid "Imported %(count)s entries."
 msgstr "%(count)s 件のエントリをインポートしました。"
 
-#: static/themes/modern/js/history_page.js:518
+#: static/themes/modern/js/history_page.js:519
 msgid "Import failed: could not read file."
 msgstr "インポートに失敗しました: ファイルを読み込めませんでした。"
 
@@ -1933,12 +1933,12 @@ msgstr "位置"
 msgid "Reset to defaults"
 msgstr "デフォルトに戻す"
 
-#: static/themes/modern/js/player_ui.js:4811
+#: static/themes/modern/js/player_ui.js:4819
 #, python-format
 msgid "Resumed at %(time)s"
 msgstr "%(time)s から再開しました"
 
-#: static/themes/modern/js/player_ui.js:4820
+#: static/themes/modern/js/player_ui.js:4828
 msgid "Start over"
 msgstr "最初から再生"
 
@@ -2024,7 +2024,7 @@ msgstr "JSON インポート"
 msgid "Import or export your browser-local creator subscriptions as JSON."
 msgstr "ブラウザにローカル保存された登録チャンネルを JSON 形式でインポート・エクスポートします。"
 
-#: static/themes/modern/js/history_page.js:206
+#: static/themes/modern/js/history_page.js:207
 msgid "Tracking paused"
 msgstr "記録を一時停止中"
 
@@ -2120,13 +2120,61 @@ msgstr "すべての投稿者"
 msgid "Unsubscribe"
 msgstr "登録解除"
 
-#: static/themes/modern/js/subscriptions.js:660
+#: static/themes/modern/js/subscriptions.js:663
 msgid "No recent uploads available for the selected creator."
 msgstr "選択した投稿者の最近の動画はありません。"
 
 #: templates/themes/modern/base.html:188 templates/themes/modern/base.html:189
 msgid "More options"
 msgstr "その他のオプション"
+
+#: templates/themes/modern/pref.html:37 templates/themes/modern/pref.html:40
+msgid "Sakura Pink"
+msgstr "サクラピンク"
+
+#: templates/themes/modern/pref.html:48 templates/themes/modern/pref.html:51
+msgid "Bilibili Pink"
+msgstr "Bilibiliピンク"
+
+#: templates/themes/modern/pref.html:59 templates/themes/modern/pref.html:62
+msgid "Bilibili Cyan"
+msgstr "Bilibiliシアン"
+
+#: templates/themes/modern/pref.html:70 templates/themes/modern/pref.html:73
+msgid "Miku Cyan"
+msgstr "ミクシアン"
+
+#: templates/themes/modern/pref.html:81 templates/themes/modern/pref.html:84
+msgid "Orange"
+msgstr "オレンジ"
+
+#: templates/themes/modern/pref.html:92 templates/themes/modern/pref.html:95
+msgid "Lavender"
+msgstr "ラベンダー"
+
+#: templates/themes/modern/pref.html:103 templates/themes/modern/pref.html:106
+msgid "Ocean Blue"
+msgstr "オーシャンブルー"
+
+#: static/themes/modern/js/watch_history.js:378
+msgid "Empty file"
+msgstr "空のファイルです"
+
+#: static/themes/modern/js/watch_history.js:384
+msgid "Invalid JSON syntax"
+msgstr "無効なJSON構文です"
+
+#: static/themes/modern/js/watch_history.js:392
+msgid "Missing entries array"
+msgstr "エントリ配列が見つかりません"
+
+#: static/themes/modern/js/watch_history.js:421
+msgid "No valid watch history entries found"
+msgstr "有効な視聴履歴エントリが見つかりませんでした"
+
+#: static/themes/modern/js/watch_history.js:433
+msgid "Browser storage is unavailable"
+msgstr "ブラウザのストレージが利用できません"
 
 #~ msgid "Personalization settings"
 #~ msgstr "個人設定"

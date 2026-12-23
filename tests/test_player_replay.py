@@ -3285,6 +3285,111 @@ window.MikuPlayerUI.destroy();
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_player_autoplay_override_audio_retry_link_and_manager_reinit_cleanup(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const {{ EventTarget }} = globalThis;
+
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+
+// 1. setupAutoNext respects ?ato=0 and miku_player_autoplay === "0" even when window.ato is truthy
+const setupStart = src.indexOf("function setupAutoNext(");
+const setupEnd = src.indexOf("\\nwindow.initMikuPlayer", setupStart + 1);
+const setupSrc = setupEnd > setupStart ? src.slice(setupStart, setupEnd) : src.slice(setupStart);
+
+function runAutoNextCase(search, storedVal, windowAto) {{
+  let avHref = "/video/BV1test?listen=1&ato=1";
+  const avswitch = {{
+    getAttribute: (k) => (k === "href" ? avHref : null),
+    setAttribute: (k, v) => {{ if (k === "href") avHref = v; }},
+  }};
+  const continueCb = {{ checked: true, dataset: {{}}, addEventListener() {{}} }};
+  const video = new EventTarget();
+  const ctx = {{
+    URL,
+    URLSearchParams,
+    AUTOPLAY_STORAGE_KEY: "miku_player_autoplay",
+    playerStorageGet: () => storedVal,
+    playerStorageSet: () => {{}},
+    document: {{
+      getElementById: (id) => (id === "avswitch" ? avswitch : id === "continue" ? continueCb : null),
+      querySelectorAll: () => [],
+    }},
+    window: {{
+      ato: windowAto,
+      location: {{ origin: "https://miku.example", search }},
+    }},
+  }};
+  vm.runInNewContext(setupSrc + "\\nsetupAutoNext(video);", Object.assign(ctx, {{ video }}));
+  return {{ avHref, checked: continueCb.checked }};
+}}
+
+const resQueryZero = runAutoNextCase("?ato=0", "1", true);
+if (resQueryZero.checked !== false || resQueryZero.avHref.includes("ato=1")) {{
+  throw new Error("Expected ?ato=0 to disable autoplay links, got: " + JSON.stringify(resQueryZero));
+}}
+const resStoredZero = runAutoNextCase("", "0", true);
+if (resStoredZero.checked !== false || resStoredZero.avHref.includes("ato=1")) {{
+  throw new Error("Expected stored miku_player_autoplay=0 to disable autoplay links, got: " + JSON.stringify(resStoredZero));
+}}
+
+// 2. showNativeRetryOverlay uses /audio/ for progressive audio and /video/ otherwise
+const retryStart = src.indexOf("function showNativeRetryOverlay(");
+const retryEnd = src.indexOf("\\nasync function triggerNativeRecovery(", retryStart);
+const retrySrc = src.slice(retryStart, retryEnd);
+
+function runRetryOverlay(isProgressiveAudio, vid) {{
+  const created = [];
+  class El {{
+    constructor(tag) {{
+      this.tagName = tag.toUpperCase();
+      this.dataset = {{}};
+      this.children = [];
+      this.href = "";
+      created.push(this);
+    }}
+    setAttribute() {{}}
+    appendChild(c) {{ this.children.push(c); return c; }}
+    append(...cs) {{ cs.forEach((c) => this.appendChild(c)); }}
+    addEventListener() {{}}
+    remove() {{}}
+  }}
+  const container = new El("div");
+  container.querySelector = () => null;
+  const video = {{ closest: () => container }};
+  const ctx = {{
+    encodeURIComponent,
+    document: {{ createElement: (t) => new El(t) }},
+    window: {{ current_vid: vid, is_live: false, is_progressive_audio: isProgressiveAudio }},
+    triggerNativeRecovery: () => {{}},
+  }};
+  vm.runInNewContext(retrySrc + "\\nshowNativeRetryOverlay(video);", Object.assign(ctx, {{ video }}));
+  const link = created.find((e) => e.tagName === "A");
+  return link ? link.href : null;
+}}
+
+const audioHref = runRetryOverlay(true, "au12345");
+if (audioHref !== "https://www.bilibili.com/audio/au12345") {{
+  throw new Error("Expected /audio/ retry overlay link, got: " + audioHref);
+}}
+const videoHref = runRetryOverlay(false, "BV1xx411c7mD");
+if (videoHref !== "https://www.bilibili.com/video/BV1xx411c7mD") {{
+  throw new Error("Expected /video/ retry overlay link, got: " + videoHref);
+}}
+
+// 3. Prior dashManager / vodManager are destroyed before re-init
+if (!src.includes("window.dashManager.destroy?.()") || !src.includes("window.vodManager.destroy?.()")) {{
+  throw new Error("Expected prior dashManager and vodManager to be destroyed on re-init");
+}}
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

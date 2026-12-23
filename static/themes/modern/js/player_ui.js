@@ -4093,8 +4093,16 @@
       document.addEventListener(
         "click",
         (e) => {
-          if (!settingsOpen) return;
-          if (!settingsBtn.contains(e.target) && !settingsMenu.contains(e.target)) {
+          if (!settingsOpen || mobileSheetOpen) return;
+          if (
+            !settingsBtn.contains(e.target) &&
+            !settingsMenu.contains(e.target) &&
+            !(
+              mobileSheet &&
+              typeof mobileSheet.contains === "function" &&
+              mobileSheet.contains(e.target)
+            )
+          ) {
             closeSettings();
           }
         },

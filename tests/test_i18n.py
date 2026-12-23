@@ -96,16 +96,16 @@ class I18nPluralTests(unittest.TestCase):
 
     def test_ngettext_msg_cldr_plural_selection_uk_en_de(self):
         uk_cases = [
-            (0, "%(count)s відповіді"),
+            (0, "%(count)s відповідей"),
             (1, "%(count)s відповідь"),
-            (2, "%(count)s відповідей"),
-            (3, "%(count)s відповідей"),
-            (4, "%(count)s відповідей"),
-            (5, "%(count)s відповіді"),
-            (11, "%(count)s відповіді"),
+            (2, "%(count)s відповіді"),
+            (3, "%(count)s відповіді"),
+            (4, "%(count)s відповіді"),
+            (5, "%(count)s відповідей"),
+            (11, "%(count)s відповідей"),
             (21, "%(count)s відповідь"),
-            (22, "%(count)s відповідей"),
-            (25, "%(count)s відповіді"),
+            (22, "%(count)s відповіді"),
+            (25, "%(count)s відповідей"),
         ]
         for n, expected in uk_cases:
             with self.subTest(locale="uk", n=n):

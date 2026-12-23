@@ -104,6 +104,7 @@ class Video:
         self.credential = credential if credential is not None else Credential()
         self._info = None
         self._info_task: asyncio.Task | None = None
+        self._info_waiters: dict[asyncio.Task, int] = {}
 
     def set_bvid(self, bvid: str) -> None:
         if not isinstance(bvid, str) or not re.fullmatch(r"BV[a-zA-Z0-9]{10}", bvid):
@@ -158,8 +159,23 @@ class Video:
         if task is None or task.done():
             task = asyncio.create_task(self._fetch_info(bili_locale=bili_locale))
             self._info_task = task
-            task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
-        return await asyncio.shield(task)
+            self._info_waiters[task] = 0
+            task.add_done_callback(
+                lambda t: (self._info_waiters.pop(t, None), None if t.cancelled() else t.exception())
+            )
+        self._info_waiters[task] = self._info_waiters.get(task, 0) + 1
+        try:
+            return await asyncio.shield(task)
+        finally:
+            remaining = self._info_waiters.get(task, 0) - 1
+            if remaining <= 0:
+                self._info_waiters.pop(task, None)
+                if not task.done():
+                    if self._info_task is task:
+                        self._info_task = None
+                    task.cancel()
+            else:
+                self._info_waiters[task] = remaining
 
     async def _get_info_cached(self) -> dict:
         if self._info is not None:

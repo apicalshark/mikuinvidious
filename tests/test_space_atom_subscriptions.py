@@ -478,6 +478,140 @@ eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
         proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_iso_utc_from_ts_handles_out_of_range_timestamps(self):
+        from miku.views.space import _iso_utc_from_ts
+
+        self.assertEqual(_iso_utc_from_ts(1e20), "1970-01-01T00:00:00+00:00")
+        self.assertEqual(_iso_utc_from_ts(-1e20), "1970-01-01T00:00:00+00:00")
+        self.assertEqual(_iso_utc_from_ts("not-a-number"), "1970-01-01T00:00:00+00:00")
+
+    def test_unsubscribe_during_inflight_load_feeds_does_not_readd_channel_in_node(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+
+class MockClassList {{
+  constructor(init = []) {{ this._set = new Set(init); }}
+  add(...c) {{ c.forEach((x) => this._set.add(x)); }}
+  remove(...c) {{ c.forEach((x) => this._set.delete(x)); }}
+  contains(c) {{ return this._set.has(c); }}
+}}
+
+class MockEl extends EventTarget {{
+  constructor(tag = "DIV") {{
+    super();
+    this.tagName = tag.toUpperCase();
+    this.classList = new MockClassList();
+    this.dataset = {{}};
+    this.children = [];
+    this.attrs = new Map();
+    this.disabled = false;
+    this.textContent = "";
+  }}
+  appendChild(c) {{ this.children.push(c); return c; }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k) ?? null; }}
+}}
+
+const lsMap = new Map();
+lsMap.set("miku_subscriptions_v1", JSON.stringify([{{ mid: "11111", name: "UID 11111", addedAt: 1 }}]));
+const ssMap = new Map();
+
+const elements = {{
+  "subscriptions-page": new MockEl("DIV"),
+  "panel-subscriptions": new MockEl("DIV"),
+  "subs-creator-strip": new MockEl("DIV"),
+  "subs-video-grid": new MockEl("DIV"),
+  "subs-empty-state": new MockEl("DIV"),
+  "subs-loading": new MockEl("DIV"),
+  "subs-degraded-banner": new MockEl("DIV"),
+  "subs-degraded-text": new MockEl("SPAN"),
+  "subs-refresh-btn": new MockEl("BUTTON"),
+  "subs-creator-count": new MockEl("SPAN"),
+  "subs-tab-count": new MockEl("SPAN"),
+}};
+elements["panel-subscriptions"].hidden = false;
+
+const doc = new EventTarget();
+doc.readyState = "complete";
+doc.createElement = (tag) => new MockEl(tag);
+doc.getElementById = (id) => elements[id] || null;
+doc.querySelector = (sel) => (sel === "[data-subscriptions-page]" ? elements["subs-page"] : null);
+doc.querySelectorAll = () => [];
+
+let resolveFetch;
+globalThis.document = doc;
+globalThis.window = Object.assign(new EventTarget(), {{
+  I18n: {{ t: (k) => k }},
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+  sessionStorage: {{
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k),
+  }},
+}});
+globalThis.I18n = globalThis.window.I18n;
+globalThis.localStorage = globalThis.window.localStorage;
+globalThis.sessionStorage = globalThis.window.sessionStorage;
+globalThis.fetch = () =>
+  new Promise((resolve) => {{
+    resolveFetch = () =>
+      resolve({{
+        ok: true,
+        status: 200,
+        json: async () => ({{
+          title: "Resolved Creator",
+          items: [{{ id: "BV1race000001", title: "Race Video", _created: 1700000000 }}],
+        }}),
+      }});
+  }});
+
+eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+
+(async () => {{
+  // Wait for loadFeeds() to start and render creator strip with removeBtn
+  await new Promise((r) => setTimeout(r, 15));
+  const buttons = [];
+  function walk(n) {{
+    if (n.tagName === "BUTTON") buttons.push(n);
+    (n.children || []).forEach(walk);
+  }}
+  walk(elements["subs-creator-strip"]);
+  const removeBtn = buttons.find((b) => b.getAttribute("aria-label") === "Unsubscribe");
+  if (!removeBtn) throw new Error("Expected Unsubscribe button in creator strip");
+
+  // Unsubscribe while fetch is still in-flight
+  const clickEv = new Event("click");
+  clickEv.stopPropagation = () => {{}};
+  removeBtn.dispatchEvent(clickEv);
+
+  // Now resolve the in-flight fetch
+  resolveFetch();
+  await new Promise((r) => setTimeout(r, 25));
+
+  const stored = window.MikuSubscriptions.load();
+  if (stored.length !== 0) {{
+    throw new Error("In-flight loadFeeds() re-added unsubscribed channel: " + JSON.stringify(stored));
+  }}
+  if (elements["subs-video-grid"].children.length !== 0) {{
+    throw new Error("In-flight loadFeeds() rendered videos for unsubscribed channel");
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

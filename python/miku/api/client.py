@@ -724,6 +724,7 @@ class Api:
                 "data": request_data or None,
                 "json": json_content,
                 "headers": headers,
+                "allow_redirects": False,
             }
             if self.wbi:
                 request_kwargs["quote"] = False

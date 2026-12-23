@@ -34,8 +34,13 @@
           if (!drawer || !contentPlaceholder || !torrents.length) return;
 
           drawer.classList.remove("hidden");
+          var epTargetId = "ep-torrents-" + epNum;
+          var escapedEpTarget =
+            typeof CSS !== "undefined" && typeof CSS.escape === "function"
+              ? CSS.escape(epTargetId)
+              : epTargetId.replace(/["\\]/g, "\\$&");
           var toggleBtn = document.querySelector(
-            '[data-ep-drawer-toggle][aria-controls="ep-torrents-' + epNum + '"]'
+            '[data-ep-drawer-toggle][aria-controls="' + escapedEpTarget + '"]'
           );
           if (toggleBtn) {
             toggleBtn.classList.remove("hidden");

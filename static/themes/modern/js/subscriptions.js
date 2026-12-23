@@ -622,12 +622,15 @@
         removeBtn.appendChild(closeIcon);
         removeBtn.addEventListener("click", function (e) {
           e.stopPropagation();
+          loadGeneration++;
           removeSubscription(ch.mid);
           if (selectedCreator === ch.mid) selectedCreator = "all";
           allVideos = allVideos.filter(function (v) {
             return v.mid !== ch.mid;
           });
           const remaining = loadSubscriptions();
+          if (loadingEl) loadingEl.classList.add("hidden");
+          if (refreshBtn) refreshBtn.disabled = false;
           updateCreatorCount(remaining);
           renderCreatorStrip(remaining);
           renderVideoGrid();
@@ -894,13 +897,39 @@
 
       if (gen !== loadGeneration) return;
       writeSessionFeedCache(sessionCache);
+      const currentSubs = loadSubscriptions();
+      const activeMids = new Set(
+        currentSubs.map(function (c) {
+          return c.mid;
+        })
+      );
       if (metadataUpdated) {
-        saveSubscriptions(channels);
+        const updatedNames = new Map(
+          channels.map(function (c) {
+            return [c.mid, c.name];
+          })
+        );
+        let subsChanged = false;
+        const mergedSubs = currentSubs.map(function (c) {
+          const nextName = updatedNames.get(c.mid);
+          if (nextName && nextName !== c.name && c.name === "UID " + c.mid) {
+            subsChanged = true;
+            return Object.assign({}, c, { name: nextName });
+          }
+          return c;
+        });
+        if (subsChanged) {
+          saveSubscriptions(mergedSubs);
+        }
       }
 
-      allVideos = Array.from(mergedMap.values()).sort(function (a, b) {
-        return b.sortTs - a.sortTs;
-      });
+      allVideos = Array.from(mergedMap.values())
+        .filter(function (v) {
+          return activeMids.has(v.mid);
+        })
+        .sort(function (a, b) {
+          return b.sortTs - a.sortTs;
+        });
       degradedCreators = degradedList;
 
       if (loadingEl) loadingEl.classList.add("hidden");

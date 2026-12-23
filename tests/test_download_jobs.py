@@ -251,7 +251,13 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         class _FakeBiliSession:
             async def request(self, method, url, params=None, data=None, json=None, headers=None, **kwargs):
                 seen_calls.append(
-                    {"method": method, "url": url, "params": dict(params or {}), "headers": dict(headers or {})}
+                    {
+                        "method": method,
+                        "url": url,
+                        "params": dict(params or {}),
+                        "headers": dict(headers or {}),
+                        "allow_redirects": kwargs.get("allow_redirects"),
+                    }
                 )
                 resp = MagicMock()
                 resp.status_code = 200
@@ -287,6 +293,7 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(data["support_formats"]), 1)
         self.assertEqual(len(seen_calls), 1)
         self.assertEqual(seen_calls[0]["url"], "https://api.bilibili.com/pgc/player/web/v2/playurl")
+        self.assertIs(seen_calls[0]["allow_redirects"], False)
         self.assertNotIn("platform", seen_calls[0]["params"])
         self.assertNotIn("high_quality", seen_calls[0]["params"])
         self.assertIn("x-bili-device-req-json", seen_calls[0]["headers"])

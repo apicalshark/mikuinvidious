@@ -28,6 +28,7 @@ from miku.state import (
 
 _background_tasks = set()
 _video_sf = SingleflightGroup()
+_timeline_sf = SingleflightGroup()
 _VIDEO_INFO_TRANSIENT_ERRORS = (TimeoutError, curl_exceptions.Timeout, curl_exceptions.ConnectionError)
 _VIDEO_INFO_RETRY_BACKOFF = 0.15
 
@@ -296,6 +297,7 @@ async def api_component_player(vid, idx):
         supported_src = await _resolve_progressive_sources(v, vid, idx, dash_data, ep_id, paywall, cid=pgc_cid)
         download_options = {"videos": [], "audios": [], "progressive": supported_src}
 
+    ato = request.args.get("ato") == "1"
     return await render_template_with_theme(
         "components/player_part.html",
         vid=vid,
@@ -309,6 +311,7 @@ async def api_component_player(vid, idx):
         paywall=paywall,
         is_audio=audio_only,
         download_options=download_options,
+        ato=ato,
     )
 
 
@@ -422,7 +425,8 @@ def _resign_timeline_payload(payload: dict) -> dict:
 async def api_component_timeline(vid, idx):
     if not _is_valid_vid(vid):
         return _bad_vid_response()
-    cache_key = f"video:timeline:{vid}:{idx}"
+    canonical_vid = av2bv(int(vid[2:])) if vid.lower().startswith("av") and vid[2:].isdigit() else vid
+    cache_key = f"video:timeline:{canonical_vid}:{idx}"
     ttl = max(cache_minutes("video_minutes"), 30) * 60
     cached = await cache_get(cache_key, ttl)
     if isinstance(cached, dict) and "chapters" in cached:
@@ -434,40 +438,45 @@ async def api_component_timeline(vid, idx):
             headers={"Cache-Control": "private, max-age=300", "X-Cache": "HIT"},
         )
 
-    v = video.make_video(vid, credential=appcred)
-    cid = None
-    try:
-        async with asyncio.timeout(4.0):
-            cid = await v.get_cid(page_index=idx)
-    except Exception:
+    async def _fetch_timeline():
+        v = video.make_video(vid, credential=appcred)
         cid = None
+        try:
+            async with asyncio.timeout(4.0):
+                cid = await v.get_cid(page_index=idx)
+        except Exception:
+            cid = None
 
-    if not cid:
-        empty = {"storyboard": None, "chapters": []}
+        if not cid:
+            return {"storyboard": None, "chapters": []}, False
+
+        async def _safe_fetch(coro):
+            try:
+                async with asyncio.timeout(4.0):
+                    return await coro
+            except Exception:
+                return None
+
+        raw_shot, raw_points = await asyncio.gather(
+            _safe_fetch(v.get_videoshot(cid=cid)),
+            _safe_fetch(v.get_view_points(cid=cid)),
+        )
+        payload = {
+            "storyboard": _normalize_storyboard(raw_shot),
+            "chapters": _normalize_chapters(raw_points),
+        }
+        if payload["storyboard"] is not None or payload["chapters"]:
+            await cache_set(cache_key, payload, ttl)
+        return payload, True
+
+    payload, has_cid = await _timeline_sf.do(cache_key, _fetch_timeline)
+    if not has_cid:
         return Response(
-            pydantic_core.to_json(empty),
+            pydantic_core.to_json(payload),
             status=200,
             content_type="application/json",
             headers={"Cache-Control": "private, max-age=60"},
         )
-
-    async def _safe_fetch(coro):
-        try:
-            async with asyncio.timeout(4.0):
-                return await coro
-        except Exception:
-            return None
-
-    raw_shot, raw_points = await asyncio.gather(
-        _safe_fetch(v.get_videoshot(cid=cid)),
-        _safe_fetch(v.get_view_points(cid=cid)),
-    )
-    payload = {
-        "storyboard": _normalize_storyboard(raw_shot),
-        "chapters": _normalize_chapters(raw_points),
-    }
-    if payload["storyboard"] is not None or payload["chapters"]:
-        await cache_set(cache_key, payload, ttl)
     return Response(
         pydantic_core.to_json(payload),
         status=200,
