@@ -7,6 +7,7 @@ from pathlib import Path
 from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
 BANGUMI_JS = ROOT / "static" / "themes" / "modern" / "js" / "bangumi.js"
@@ -296,6 +297,9 @@ video.buffered = {{ length: 0 }};
 video.play = () => {{ video.paused = false; return Promise.resolve(); }};
 video.pause = () => {{ video.paused = true; }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -506,6 +510,8 @@ globalThis.document = doc;
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 globalThis.I18n = globalThis.window.I18n;
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(BANGUMI_JS)!r}, "utf8"));
 doc.dispatchEvent(new Event("DOMContentLoaded"));
@@ -612,6 +618,9 @@ video.loop = false;
 video.playbackRate = 1;
 video.buffered = {{ length: 0 }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{
   isLive: false,
@@ -851,6 +860,9 @@ globalThis.document = Object.assign(docTarget, {{
   querySelectorAll: () => [],
 }});
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -1054,6 +1066,9 @@ globalThis.I18n = globalThis.window.I18n;
 globalThis.localStorage = {{ getItem: () => null, setItem() {{}} }};
 globalThis.navigator = {{ userAgent: "Mozilla/5.0" }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -1210,6 +1225,10 @@ globalThis.Element = BaseMockEl;
 globalThis.HTMLElement = BaseMockEl;
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }};
 
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+new Function("window", "document", helpersSrc)(win, doc);
+globalThis.helpers = win.helpers;
+globalThis.I18n = win.I18n;
 const uiSrc = fs.readFileSync({str(ROOT / "static/themes/modern/js/player_ui.js")!r}, "utf8");
 new Function("window", "document", uiSrc)(win, doc);
 

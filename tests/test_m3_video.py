@@ -19,6 +19,7 @@ from node_test_helpers import DOM_MOCK_PATH, run_node_script
 ROOT = Path(__file__).resolve().parent.parent
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
 PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 
 
@@ -555,6 +556,8 @@ const pressKey = (key) => {
   return prevented;
 };
 
+eval(fs.readFileSync(process.argv[3], "utf8"));
+globalThis.helpers = globalThis.window.helpers;
 eval(src);
 window.MikuPlayerUI.mount(root, video, { isLive: false, isAudio: false });
 flushTimers();
@@ -602,7 +605,7 @@ window.MikuPlayerUI.mount(root, video, { isLive: false, isAudio: true });
 if (layout.getAttribute("data-theater") !== null) throw new Error("Expected audio mode excluded from theater");
 if (pressKey("t")) throw new Error("Expected T ignored in audio mode");
 """
-        proc = run_node_script(script, str(PLAYER_UI_JS), str(DOM_MOCK_PATH))
+        proc = run_node_script(script, str(PLAYER_UI_JS), str(DOM_MOCK_PATH), str(HELPERS_JS))
         self.assertEqual(proc.returncode, 0, msg=f"Node theater test failed:\n{proc.stderr}\n{proc.stdout}")
 
 

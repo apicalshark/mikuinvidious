@@ -11,6 +11,7 @@ BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
 PREF_HTML = ROOT / "templates" / "themes" / "modern" / "pref.html"
 HISTORY_HTML = ROOT / "templates" / "themes" / "modern" / "history.html"
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 WATCH_HISTORY_JS = ROOT / "static" / "themes" / "modern" / "js" / "watch_history.js"
 HISTORY_PAGE_JS = ROOT / "static" / "themes" / "modern" / "js" / "history_page.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
@@ -151,6 +152,9 @@ globalThis.window = {{
 globalThis.localStorage = globalThis.window.localStorage;
 globalThis.indexedDB = createMockIndexedDB();
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
 const H = window.MikuWatchHistory;
 
@@ -423,6 +427,9 @@ video.volume = 1;
 video.muted = false;
 video.buffered = {{ length: 0 }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const calls = [];
@@ -524,6 +531,9 @@ globalThis.window = {{
   }},
 }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
 
 (async () => {{
@@ -753,6 +763,9 @@ globalThis.window = {{
   confirm: () => true,
 }};
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
 

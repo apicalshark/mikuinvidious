@@ -3,9 +3,6 @@
 (function () {
   "use strict";
 
-  const t = (msg, params) =>
-    typeof I18n !== "undefined" && I18n && typeof I18n.t === "function" ? I18n.t(msg, params) : msg;
-
   const DB_NAME = "miku_watch_history";
   const DB_VERSION = 1;
   const STORE_NAME = "history";
@@ -428,13 +425,13 @@
 
   function validateImportPayload(rawText) {
     if (typeof rawText !== "string" || !rawText.trim()) {
-      return { ok: false, error: t("Empty file") };
+      return { ok: false, error: I18n.t("Empty file") };
     }
     let parsed;
     try {
       parsed = JSON.parse(rawText);
     } catch {
-      return { ok: false, error: t("Invalid JSON syntax") };
+      return { ok: false, error: I18n.t("Invalid JSON syntax") };
     }
     let items;
     if (Array.isArray(parsed)) {
@@ -442,7 +439,7 @@
     } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.entries)) {
       items = parsed.entries;
     } else {
-      return { ok: false, error: t("Missing entries array") };
+      return { ok: false, error: I18n.t("Missing entries array") };
     }
     const valid = [];
     let skipped = 0;
@@ -471,7 +468,7 @@
       valid.push(normalized);
     }
     if (items.length > 0 && valid.length === 0) {
-      return { ok: false, error: t("No valid watch history entries found") };
+      return { ok: false, error: I18n.t("No valid watch history entries found") };
     }
     return { ok: true, entries: valid, skipped };
   }
@@ -483,7 +480,7 @@
     }
     const db = await openDb();
     if (!db) {
-      return { ok: false, error: t("Browser storage is unavailable") };
+      return { ok: false, error: I18n.t("Browser storage is unavailable") };
     }
     await runTx("readwrite", (store) => {
       validation.entries.forEach((entry) => store.put(entry));
@@ -493,20 +490,6 @@
       imported: validation.entries.length,
       skipped: validation.skipped,
     };
-  }
-
-  function formatDuration(seconds) {
-    if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-    const total = Math.floor(seconds);
-    const hrs = Math.floor(total / 3600);
-    const mins = Math.floor((total % 3600) / 60);
-    const secs = total % 60;
-    const paddedSecs = secs < 10 ? "0" + secs : String(secs);
-    if (hrs > 0) {
-      const paddedMins = mins < 10 ? "0" + mins : String(mins);
-      return `${hrs}:${paddedMins}:${paddedSecs}`;
-    }
-    return `${mins}:${paddedSecs}`;
   }
 
   function _resetForTests() {
@@ -545,7 +528,7 @@
     exportJson,
     validateImportPayload,
     importJson,
-    formatDuration,
+    formatDuration: (seconds) => window.helpers.formatDuration(seconds),
     _resetForTests,
   };
 })();

@@ -653,6 +653,129 @@ window.helpers = window.helpers || {
       },
     };
   },
+
+  formatDuration: function (value, options) {
+    var opts = options || {};
+    var padHours = Boolean(opts.padHours);
+    var padMinutes = Boolean(opts.padMinutes);
+    var invalidFallback =
+      typeof opts.invalidFallback === "string"
+        ? opts.invalidFallback
+        : padMinutes
+          ? "00:00"
+          : "0:00";
+    if (value === null || value === undefined || value === "" || typeof value === "boolean") {
+      return invalidFallback;
+    }
+    if (typeof value === "string" && value.indexOf(":") !== -1) {
+      return value;
+    }
+    var num = typeof value === "number" ? value : Number(value);
+    if (!Number.isFinite(num) || num < 0 || (opts.allowZero === false && num === 0)) {
+      return invalidFallback;
+    }
+    var total = Math.floor(num);
+    var hrs = Math.floor(total / 3600);
+    var mins = Math.floor((total % 3600) / 60);
+    var secs = total % 60;
+    var paddedSecs = secs < 10 ? "0" + secs : String(secs);
+    if (hrs > 0) {
+      var hrsStr = padHours && hrs < 10 ? "0" + hrs : String(hrs);
+      var minsStr = mins < 10 ? "0" + mins : String(mins);
+      return hrsStr + ":" + minsStr + ":" + paddedSecs;
+    }
+    var minOut = padMinutes && mins < 10 ? "0" + mins : String(mins);
+    return minOut + ":" + paddedSecs;
+  },
+
+  formatRelativeTime: function (input, options) {
+    var opts = options || {};
+    var ms = 0;
+    if (input instanceof Date) {
+      ms = input.getTime();
+    } else if (typeof input === "number") {
+      if (Number.isFinite(input) && input > 0) {
+        if (opts.unit === "seconds") {
+          ms = input * 1000;
+        } else if (opts.unit === "ms") {
+          ms = input;
+        } else {
+          ms = input < 1e11 ? input * 1000 : input;
+        }
+      }
+    } else if (typeof input === "string" && input.trim()) {
+      var parsed = Date.parse(input);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        ms = parsed;
+      }
+    }
+    if (!Number.isFinite(ms) || ms <= 0) return "";
+    var now = typeof opts.now === "number" && Number.isFinite(opts.now) ? opts.now : Date.now();
+    var diffSec = Math.max(0, Math.floor((now - ms) / 1000));
+    if (diffSec < 60) return window.I18n.t("Just now");
+    var diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return window.I18n.t("%(count)s min ago", { count: diffMin });
+    var diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return window.I18n.t("%(count)s hr ago", { count: diffHr });
+    var diffDay = Math.floor(diffHr / 24);
+    if (diffDay === 1) return window.I18n.t("Yesterday");
+    if (diffDay < 30) return window.I18n.t("%(count)s days ago", { count: diffDay });
+    try {
+      return new Date(ms).toLocaleDateString();
+    } catch {
+      return "";
+    }
+  },
+
+  getInitial: function (label) {
+    var trimmed = String(label || "").trim();
+    if (!trimmed) return "?";
+    var first = Array.from(trimmed)[0] || "?";
+    return first.toUpperCase();
+  },
+
+  copyToClipboard: function (text) {
+    function fallbackCopy(value) {
+      var ta = null;
+      try {
+        ta = document.createElement("textarea");
+        ta.value = value;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        ta.style.left = "-9999px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        var ok = typeof document.execCommand === "function" && document.execCommand("copy");
+        return Boolean(ok);
+      } catch {
+        return false;
+      } finally {
+        if (ta && ta.parentNode) {
+          ta.parentNode.removeChild(ta);
+        }
+      }
+    }
+
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === "function" &&
+      (typeof window === "undefined" || window.isSecureContext !== false)
+    ) {
+      return navigator.clipboard.writeText(text).then(
+        function () {
+          return true;
+        },
+        function () {
+          return fallbackCopy(text);
+        }
+      );
+    }
+    return Promise.resolve(fallbackCopy(text));
+  },
 };
 
 // Minimal gettext-style lookup against the server-injected catalog

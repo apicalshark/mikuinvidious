@@ -9,9 +9,6 @@
     "%(count)s Antwort",
     "%(count)s Antworten"
   ],
-  "%(n)s d ago": "vor %(n)s T.",
-  "%(n)s hr ago": "vor %(n)s Std.",
-  "%(n)s min ago": "vor %(n)s Min.",
   "1 creator": "1 Creator",
   "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s).": "1 Creator vorübergehend von Bilibili rate-limitiert; zwischengespeicherte Uploads werden angezeigt (%(names)s).",
   "1 hour": "1 Stunde",

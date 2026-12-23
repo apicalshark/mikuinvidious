@@ -8,9 +8,6 @@
   "%(count)s reply": [
     "%(count)s 則回覆"
   ],
-  "%(n)s d ago": "%(n)s 天前",
-  "%(n)s hr ago": "%(n)s 小時前",
-  "%(n)s min ago": "%(n)s 分鐘前",
   "1 creator": "1 位創作者",
   "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s).": "1 位創作者暫時受到 Bilibili 頻率限制，目前顯示快取投稿（%(names)s）。",
   "1 hour": "1 小時",

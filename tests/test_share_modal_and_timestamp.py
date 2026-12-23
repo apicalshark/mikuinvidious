@@ -292,9 +292,8 @@ ctx.location = ctx.window.location;
 ctx.globalThis = ctx;
 
 const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
-vm.runInNewContext(helpersSrc, ctx);
 const src = fs.readFileSync({str(SHARE_JS)!r}, "utf8");
-vm.runInNewContext(src, ctx);
+vm.runInNewContext(helpersSrc + "\\n" + src, ctx);
 
 const {{ formatTimestamp, parseTimestamp, buildShareUrl, initShareModal, copyToClipboard }} = ctx.window.MikuShare;
 

@@ -54,9 +54,9 @@
   };
 
   function getCaptionPositionLabel(key) {
-    if (key === "raised") return t("Raised");
-    if (key === "high") return t("High");
-    return t("Default");
+    if (key === "raised") return I18n.t("Raised");
+    if (key === "high") return I18n.t("High");
+    return I18n.t("Default");
   }
 
   function loadCaptionStyle() {
@@ -98,9 +98,9 @@
   let cachedDanmakuSettings = null;
 
   function getDanmakuSizeLabel(key) {
-    if (key === "0.8") return t("Small");
-    if (key === "1.25") return t("Large");
-    return t("Medium");
+    if (key === "0.8") return I18n.t("Small");
+    if (key === "1.25") return I18n.t("Large");
+    return I18n.t("Medium");
   }
 
   const HUD_ICONS = {
@@ -155,27 +155,6 @@
     check:
       '<svg class="size-4 shrink-0 opacity-0 transition-opacity group-[.active]:opacity-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
   };
-
-  function t(key, params) {
-    if (typeof window.I18n !== "undefined" && typeof window.I18n.t === "function") {
-      return window.I18n.t(key, params);
-    }
-    return key;
-  }
-
-  function formatTime(seconds) {
-    if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-    const total = Math.floor(seconds);
-    const hrs = Math.floor(total / 3600);
-    const mins = Math.floor((total % 3600) / 60);
-    const secs = total % 60;
-    const paddedSecs = secs < 10 ? "0" + secs : String(secs);
-    if (hrs > 0) {
-      const paddedMins = mins < 10 ? "0" + mins : String(mins);
-      return hrs + ":" + paddedMins + ":" + paddedSecs;
-    }
-    return mins + ":" + paddedSecs;
-  }
 
   function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
@@ -777,8 +756,8 @@
         const a = document.createElement("a");
         a.href = nav.prevUrl;
         a.setAttribute("data-prev-part", "");
-        a.setAttribute("aria-label", t("Previous part"));
-        a.setAttribute("title", t("Previous part"));
+        a.setAttribute("aria-label", I18n.t("Previous part"));
+        a.setAttribute("title", I18n.t("Previous part"));
         a.className = linkClass;
         a.innerHTML = PART_NAV_ICONS.prev;
         if (playBtn && playBtn.parentNode === transportPill) {
@@ -791,8 +770,8 @@
         const a = document.createElement("a");
         a.href = nav.nextUrl;
         a.setAttribute("data-next-part", "");
-        a.setAttribute("aria-label", t("Next part"));
-        a.setAttribute("title", t("Next part"));
+        a.setAttribute("aria-label", I18n.t("Next part"));
+        a.setAttribute("title", I18n.t("Next part"));
         a.className = linkClass;
         a.innerHTML = PART_NAV_ICONS.next;
         transportPill.appendChild(a);
@@ -918,7 +897,7 @@
       }
       if (lockBtn) {
         lockBtn.setAttribute("aria-pressed", screenLocked ? "true" : "false");
-        setBtnLabel(lockBtn, screenLocked ? t("Unlock screen") : t("Lock screen"));
+        setBtnLabel(lockBtn, screenLocked ? I18n.t("Unlock screen") : I18n.t("Lock screen"));
       }
       if (iconLocked) iconLocked.classList.toggle("hidden", !screenLocked);
       if (iconUnlocked) iconUnlocked.classList.toggle("hidden", screenLocked);
@@ -932,14 +911,14 @@
         closeSettings();
         if (bottomBar) bottomBar.removeAttribute("data-visible");
         showLockButtonBriefly();
-        showHud("lock", t("Screen locked"));
+        showHud("lock", I18n.t("Screen locked"));
       } else {
         if (lockHideTimer) {
           clearTimeout(lockHideTimer);
           lockHideTimer = null;
         }
         showControls(true);
-        showHud("unlock", t("Screen unlocked"));
+        showHud("unlock", I18n.t("Screen unlocked"));
       }
     }
 
@@ -1036,7 +1015,7 @@
       if (iconPlay) iconPlay.classList.toggle("hidden", ended || !paused);
       if (iconPause) iconPause.classList.toggle("hidden", ended || paused);
       if (iconReplay) iconReplay.classList.toggle("hidden", !ended);
-      setBtnLabel(playBtn, ended ? t("Replay") : paused ? t("Play") : t("Pause"));
+      setBtnLabel(playBtn, ended ? I18n.t("Replay") : paused ? I18n.t("Play") : I18n.t("Pause"));
       if (paused || ended) {
         showControls(false);
       } else {
@@ -1061,7 +1040,7 @@
       if (iconVolMuted) iconVolMuted.classList.toggle("hidden", effective > 0);
       if (iconVolLow) iconVolLow.classList.toggle("hidden", effective === 0 || effective >= 0.5);
       if (iconVolHigh) iconVolHigh.classList.toggle("hidden", effective < 0.5);
-      setBtnLabel(muteBtn, effective === 0 ? t("Unmute") : t("Mute"));
+      setBtnLabel(muteBtn, effective === 0 ? I18n.t("Unmute") : I18n.t("Mute"));
       if (volumeFill) volumeFill.style.width = pct + "%";
       if (volumeThumb) volumeThumb.style.left = pct + "%";
       if (volumeSlider) {
@@ -1070,7 +1049,7 @@
       }
       if (mobileIconVolMuted) mobileIconVolMuted.classList.toggle("hidden", effective > 0);
       if (mobileIconVolHigh) mobileIconVolHigh.classList.toggle("hidden", effective === 0);
-      setBtnLabel(mobileMuteBtn, effective === 0 ? t("Unmute") : t("Mute"));
+      setBtnLabel(mobileMuteBtn, effective === 0 ? I18n.t("Unmute") : I18n.t("Mute"));
       if (mobileVolumeFill) mobileVolumeFill.style.width = pct + "%";
       if (mobileVolumeThumb) mobileVolumeThumb.style.left = pct + "%";
       if (mobileVolumeReadout) mobileVolumeReadout.textContent = pct + "%";
@@ -1123,9 +1102,9 @@
       const pct = safeDur > 0 ? (safeTime / safeDur) * 100 : 0;
       if (scrubberFill) scrubberFill.style.width = pct + "%";
       if (scrubberThumb) scrubberThumb.style.left = pct + "%";
-      const curStr = formatTime(safeTime);
-      const totalStr = formatTime(safeDur);
-      const remStr = "-" + formatTime(Math.max(0, safeDur - safeTime));
+      const curStr = window.helpers.formatDuration(safeTime);
+      const totalStr = window.helpers.formatDuration(safeDur);
+      const remStr = "-" + window.helpers.formatDuration(Math.max(0, safeDur - safeTime));
       const rightStr = showRemainingTime ? remStr : totalStr;
       if (timeCurrent) timeCurrent.textContent = curStr;
       if (timeCurrentCompact) timeCurrentCompact.textContent = curStr;
@@ -1313,7 +1292,7 @@
       if (!scrubberTooltip || !scrubber) return;
       const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
       const targetTime = ratio * dur;
-      const formatted = formatTime(targetTime);
+      const formatted = window.helpers.formatDuration(targetTime);
       const frame = findStoryboardFrame(targetTime);
       const chapter = findChapterAt(targetTime);
       const isRich = Boolean(frame || chapter);
@@ -1674,7 +1653,7 @@
       const entry = subtitleEntries.find((item) => item.track === preferredTrack);
       showHud(
         "captions",
-        preferredTrack ? entry?.label || preferredTrack.label || t("On") : t("Off")
+        preferredTrack ? entry?.label || preferredTrack.label || I18n.t("On") : I18n.t("Off")
       );
     }
 
@@ -1848,7 +1827,7 @@
       btn.type = "button";
       btn.dataset.menuBack = "1";
       btn.setAttribute("role", "menuitem");
-      const backLabel = t("Back");
+      const backLabel = I18n.t("Back");
       btn.setAttribute("aria-label", `${backLabel}: ${titleText}`);
       btn.className =
         "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
@@ -1936,7 +1915,7 @@
       loopEnabled = active;
       if (loopBtn) {
         loopBtn.setAttribute("aria-pressed", active ? "true" : "false");
-        setBtnLabel(loopBtn, active ? t("Loop: On") : t("Loop"));
+        setBtnLabel(loopBtn, active ? I18n.t("Loop: On") : I18n.t("Loop"));
       }
       if (repeatBtn && repeatBtn !== loopBtn) {
         repeatBtn.setAttribute("aria-pressed", active ? "true" : "false");
@@ -1951,7 +1930,7 @@
         }
         const lv = settingsList.querySelector("[data-loop-value]");
         if (lv) {
-          lv.textContent = active ? t("On") : t("Off");
+          lv.textContent = active ? I18n.t("On") : I18n.t("Off");
           lv.style.color = active ? "var(--player-primary, var(--theme-primary, #ff97b5))" : "";
         }
       }
@@ -1978,7 +1957,7 @@
       storageSet(LOOP_STORAGE_KEY, loopEnabled ? "1" : "0");
       syncLoopState();
       if (withHud) {
-        showHud("loop", loopEnabled ? t("On") : t("Off"));
+        showHud("loop", loopEnabled ? I18n.t("On") : I18n.t("Off"));
       }
     }
 
@@ -2028,7 +2007,7 @@
       view.dataset.menuView = "speed";
       view.className = "flex flex-col gap-0.5";
       view.hidden = true;
-      view.appendChild(makeSubmenuHeader(t("Playback speed"), "main"));
+      view.appendChild(makeSubmenuHeader(I18n.t("Playback speed"), "main"));
       for (const rate of [...PLAYBACK_SPEEDS].reverse()) {
         const btn = makeOptionButton(rate + "x", { speedRate: rate }, () => {
           setPlaybackRate(rate, false);
@@ -2086,7 +2065,7 @@
       if (!container) return;
       container.innerHTML = "";
       const list = Array.isArray(cfg.keywords) ? cfg.keywords : [];
-      const removeLabel = t("Remove");
+      const removeLabel = I18n.t("Remove");
       list.forEach((kw) => {
         const chip = document.createElement("span");
         chip.className =
@@ -2119,7 +2098,7 @@
       applyDanmakuContainerStyle(cfg, danmakuContainer);
       const summaryVal = settingsList?.querySelector("[data-danmaku-settings-value]");
       if (summaryVal) {
-        summaryVal.textContent = cfg.enabled === false ? t("Off") : cfg.opacity + "%";
+        summaryVal.textContent = cfg.enabled === false ? I18n.t("Off") : cfg.opacity + "%";
       }
       getDanmakuSettingsPanels().forEach((panel) => {
         const enabledSwitch = panel.querySelector("[data-danmaku-enabled-switch]");
@@ -2211,17 +2190,17 @@
         enableMeta.className = "flex flex-col";
         const enableLabel = document.createElement("span");
         enableLabel.className = "text-xs font-medium text-white";
-        enableLabel.textContent = t("Show danmaku");
+        enableLabel.textContent = I18n.t("Show danmaku");
         const enableHint = document.createElement("span");
         enableHint.className = "text-[11px] text-white/55";
-        enableHint.textContent = t("Preference saved");
+        enableHint.textContent = I18n.t("Preference saved");
         enableMeta.appendChild(enableLabel);
         enableMeta.appendChild(enableHint);
         const enableSwitch = document.createElement("button");
         enableSwitch.type = "button";
         enableSwitch.setAttribute("role", "switch");
         enableSwitch.setAttribute("aria-checked", "true");
-        enableSwitch.setAttribute("aria-label", t("Show danmaku"));
+        enableSwitch.setAttribute("aria-label", I18n.t("Show danmaku"));
         enableSwitch.setAttribute("data-danmaku-enabled-switch", "");
         enableSwitch.className =
           "miku-dm-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
@@ -2246,7 +2225,7 @@
       const opacityLabel = document.createElement("label");
       opacityLabel.setAttribute("for", opacityId);
       opacityLabel.className = "font-medium text-white/75";
-      opacityLabel.textContent = t("Opacity");
+      opacityLabel.textContent = I18n.t("Opacity");
       const opacityVal = document.createElement("span");
       opacityVal.id = opacityValId;
       opacityVal.setAttribute("data-danmaku-opacity-value", "");
@@ -2262,7 +2241,7 @@
       opacitySlider.max = "100";
       opacitySlider.step = "1";
       opacitySlider.value = "100";
-      opacitySlider.setAttribute("aria-label", t("Opacity"));
+      opacitySlider.setAttribute("aria-label", I18n.t("Opacity"));
       opacitySlider.className =
         "danmaku-range miku-dm-slider w-full outline-none focus-visible:ring-2 focus-visible:ring-white/70";
       opacitySlider.addEventListener("input", (e) => {
@@ -2305,7 +2284,7 @@
 
       body.appendChild(
         makeSegGroup(
-          t("Display area"),
+          I18n.t("Display area"),
           "grid-cols-4",
           [25, 50, 75, 100].map((v) => ({
             label: `${v}%`,
@@ -2318,12 +2297,12 @@
 
       body.appendChild(
         makeSegGroup(
-          t("Font size"),
+          I18n.t("Font size"),
           "grid-cols-3",
           [
-            { label: t("Small"), value: "0.8" },
-            { label: t("Medium"), value: "1" },
-            { label: t("Large"), value: "1.25" },
+            { label: I18n.t("Small"), value: "0.8" },
+            { label: I18n.t("Medium"), value: "1" },
+            { label: I18n.t("Large"), value: "1.25" },
           ].map((item) => ({
             label: item.label,
             value: item.value,
@@ -2335,12 +2314,12 @@
 
       body.appendChild(
         makeSegGroup(
-          t("Scroll speed"),
+          I18n.t("Scroll speed"),
           "grid-cols-3",
           [
-            { label: t("Slow"), value: "slow" },
-            { label: t("Normal"), value: "normal" },
-            { label: t("Fast"), value: "fast" },
+            { label: I18n.t("Slow"), value: "slow" },
+            { label: I18n.t("Normal"), value: "normal" },
+            { label: I18n.t("Fast"), value: "fast" },
           ].map((item) => ({
             label: item.label,
             value: item.value,
@@ -2358,16 +2337,16 @@
       typesWrap.className = "flex flex-col gap-1.5";
       const typesHeading = document.createElement("span");
       typesHeading.className = "text-xs font-medium text-white/75";
-      typesHeading.textContent = t("Filter types");
+      typesHeading.textContent = I18n.t("Filter types");
       const typesGroup = document.createElement("div");
       typesGroup.className = "flex flex-wrap items-center gap-1.5";
       typesGroup.setAttribute("role", "group");
-      typesGroup.setAttribute("aria-label", t("Filter types"));
+      typesGroup.setAttribute("aria-label", I18n.t("Filter types"));
       [
-        { key: "scrolling", legacy: "scroll", label: t("Scrolling") },
-        { key: "top", legacy: "top", label: t("Top") },
-        { key: "bottom", legacy: "bottom", label: t("Bottom") },
-        { key: "colored", legacy: "colored", label: t("Colored") },
+        { key: "scrolling", legacy: "scroll", label: I18n.t("Scrolling") },
+        { key: "top", legacy: "top", label: I18n.t("Top") },
+        { key: "bottom", legacy: "bottom", label: I18n.t("Bottom") },
+        { key: "colored", legacy: "colored", label: I18n.t("Colored") },
       ].forEach((item) => {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -2396,12 +2375,12 @@
       const kwLabel = document.createElement("label");
       kwLabel.setAttribute("for", kwInputId);
       kwLabel.className = "min-w-0 text-xs font-medium text-white/75";
-      kwLabel.textContent = t("Keyword blocklist");
+      kwLabel.textContent = I18n.t("Keyword blocklist");
       const kwLink = document.createElement("a");
       kwLink.href = "/preferences#danmaku-blocklist";
       kwLink.className =
         "danmaku-pref-link shrink-0 text-[11px] font-medium hover:underline outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded";
-      kwLink.textContent = t("Manage on Preferences →");
+      kwLink.textContent = I18n.t("Manage on Preferences →");
       kwHeader.appendChild(kwLabel);
       kwHeader.appendChild(kwLink);
 
@@ -2412,7 +2391,7 @@
       kwInput.setAttribute("data-danmaku-keyword-input", "");
       kwInput.type = "text";
       kwInput.autocomplete = "off";
-      kwInput.placeholder = t("Add keyword...");
+      kwInput.placeholder = I18n.t("Add keyword...");
       kwInput.className =
         "min-w-0 flex-1 rounded-lg border border-white/15 bg-black/45 dark:bg-white/[0.06] px-2.5 py-1.5 text-xs text-white placeholder:text-white/45 outline-none focus:border-white/45 focus:ring-1 focus:ring-white/45";
       const kwAddBtn = document.createElement("button");
@@ -2420,7 +2399,7 @@
       kwAddBtn.setAttribute("data-danmaku-keyword-add", "");
       kwAddBtn.className =
         "shrink-0 cursor-pointer rounded-lg border border-white/15 bg-white/12 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-      kwAddBtn.textContent = t("Add");
+      kwAddBtn.textContent = I18n.t("Add");
       const addKeyword = () => {
         const val = String(kwInput.value || "").trim();
         if (!val) return;
@@ -2459,7 +2438,7 @@
       resetBtn.setAttribute("data-danmaku-reset", "");
       resetBtn.className =
         "cursor-pointer rounded px-2 py-1 text-xs font-medium text-white/65 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-      resetBtn.textContent = t("Reset defaults");
+      resetBtn.textContent = I18n.t("Reset defaults");
       resetBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         const defaults = normalizeDanmakuSettings({}, DEFAULT_DANMAKU_SIZE_KEY);
@@ -2477,7 +2456,7 @@
       view.dataset.menuView = "danmaku-settings";
       view.className = "flex flex-col gap-1";
       view.hidden = true;
-      view.appendChild(makeSubmenuHeader(t("Danmaku settings"), "main"));
+      view.appendChild(makeSubmenuHeader(I18n.t("Danmaku settings"), "main"));
       view.appendChild(buildDanmakuSettingsBody(""));
       return view;
     }
@@ -2490,7 +2469,7 @@
       main.appendChild(
         makeMenuNavRow(
           "danmaku",
-          t("Danmaku settings"),
+          I18n.t("Danmaku settings"),
           "data-danmaku-settings-value",
           "danmaku-settings",
           syncDanmakuSettingsPanels
@@ -2520,20 +2499,26 @@
       main.className = "flex flex-col gap-0.5";
       if (!audioOnly) {
         main.appendChild(
-          makeMenuNavRow("resolution", t("Resolution"), "data-resolution-value", "video")
+          makeMenuNavRow("resolution", I18n.t("Resolution"), "data-resolution-value", "video")
         );
       }
       if (isDash) {
-        main.appendChild(makeMenuNavRow("audio", t("Audio"), "data-audio-value", "audio"));
+        main.appendChild(makeMenuNavRow("audio", I18n.t("Audio"), "data-audio-value", "audio"));
       }
       main.appendChild(
-        makeMenuNavRow("speed", t("Playback speed"), "data-speed-value", "speed", syncSpeedMenu)
+        makeMenuNavRow(
+          "speed",
+          I18n.t("Playback speed"),
+          "data-speed-value",
+          "speed",
+          syncSpeedMenu
+        )
       );
       if (!audioOnly) {
         main.appendChild(
           makeMenuNavRow(
             "danmaku",
-            t("Danmaku settings"),
+            I18n.t("Danmaku settings"),
             "data-danmaku-settings-value",
             "danmaku-settings",
             syncDanmakuSettingsPanels
@@ -2542,7 +2527,7 @@
       }
       const loopRow = makeMenuToggleRow(
         "loop",
-        t("Loop"),
+        I18n.t("Loop"),
         "data-loop-toggle",
         "data-loop-value",
         () => {
@@ -2558,12 +2543,12 @@
         videoView.dataset.menuView = "video";
         videoView.className = "flex flex-col gap-0.5";
         videoView.hidden = true;
-        videoView.appendChild(makeSubmenuHeader(t("Resolution"), "main"));
+        videoView.appendChild(makeSubmenuHeader(I18n.t("Resolution"), "main"));
         const codecRowWrap = document.createElement("div");
         codecRowWrap.dataset.videoCodecRow = "1";
         codecRowWrap.className = "hidden";
         codecRowWrap.appendChild(
-          makeMenuNavRow("resolution", t("Codec"), "data-codec-value", "video-codec")
+          makeMenuNavRow("resolution", I18n.t("Codec"), "data-codec-value", "video-codec")
         );
         const codecSep = document.createElement("div");
         codecSep.setAttribute("role", "separator");
@@ -2609,7 +2594,7 @@
           videoCodecView.dataset.menuView = "video-codec";
           videoCodecView.className = "flex flex-col gap-0.5";
           videoCodecView.hidden = true;
-          videoCodecView.appendChild(makeSubmenuHeader(t("Codec"), "video"));
+          videoCodecView.appendChild(makeSubmenuHeader(I18n.t("Codec"), "video"));
           const codecOpts = document.createElement("div");
           codecOpts.dataset.videoCodecOptions = "1";
           codecOpts.className = "flex flex-col gap-0.5";
@@ -2623,7 +2608,7 @@
         audioView.dataset.menuView = "audio";
         audioView.className = "flex flex-col gap-0.5";
         audioView.hidden = true;
-        audioView.appendChild(makeSubmenuHeader(t("Audio"), "main"));
+        audioView.appendChild(makeSubmenuHeader(I18n.t("Audio"), "main"));
         const audioOpts = document.createElement("div");
         audioOpts.dataset.audioOptions = "1";
         audioOpts.className = "flex flex-col gap-0.5";
@@ -2787,14 +2772,14 @@
       main.className = "flex flex-col gap-0.5";
       if (items.length > 0) {
         main.appendChild(
-          makeMenuNavRow("resolution", t("Resolution"), "data-resolution-value", "video")
+          makeMenuNavRow("resolution", I18n.t("Resolution"), "data-resolution-value", "video")
         );
       }
       if (!isAudio) {
         main.appendChild(
           makeMenuNavRow(
             "danmaku",
-            t("Danmaku settings"),
+            I18n.t("Danmaku settings"),
             "data-danmaku-settings-value",
             "danmaku-settings",
             syncDanmakuSettingsPanels
@@ -2808,7 +2793,7 @@
         videoView.dataset.menuView = "video";
         videoView.className = "flex flex-col gap-0.5";
         videoView.hidden = true;
-        videoView.appendChild(makeSubmenuHeader(t("Resolution"), "main"));
+        videoView.appendChild(makeSubmenuHeader(I18n.t("Resolution"), "main"));
 
         items.forEach((item) => {
           const btn = makeOptionButton(item.label, { liveQn: item.value }, (clickedBtn) => {
@@ -3003,7 +2988,7 @@
       main.dataset.menuView = "main";
       main.className = "flex flex-col gap-0.5";
 
-      const offBtn = makeOptionButton(t("Off"), { captionTrack: "off" }, () => {
+      const offBtn = makeOptionButton(I18n.t("Off"), { captionTrack: "off" }, () => {
         selectSubtitleTrack(null, true);
         closeCaptions();
       });
@@ -3038,7 +3023,7 @@
       navIcon.innerHTML = MENU_ICONS.captionsSettings;
       navLeft.appendChild(navIcon);
       const navLabel = document.createElement("span");
-      navLabel.textContent = t("Caption settings");
+      navLabel.textContent = I18n.t("Caption settings");
       navLeft.appendChild(navLabel);
       settingsNav.appendChild(navLeft);
       const navChev = document.createElement("span");
@@ -3069,7 +3054,7 @@
       backChev.innerHTML = MENU_ICONS.chevronLeft;
       backBtn.appendChild(backChev);
       const backTxt = document.createElement("span");
-      backTxt.textContent = t("Caption settings");
+      backTxt.textContent = I18n.t("Caption settings");
       backBtn.appendChild(backTxt);
       backBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -3116,7 +3101,7 @@
 
       body.appendChild(
         makeStyleSection(
-          t("Font size"),
+          I18n.t("Font size"),
           "font-size",
           "grid grid-cols-4 gap-1.5",
           CAPTION_FONT_SIZES.map((size) => ({
@@ -3129,7 +3114,7 @@
 
       body.appendChild(
         makeStyleSection(
-          t("Background opacity"),
+          I18n.t("Background opacity"),
           "bg-opacity",
           "grid grid-cols-4 gap-1.5",
           CAPTION_BG_OPACITIES.map((item) => ({
@@ -3142,7 +3127,7 @@
 
       body.appendChild(
         makeStyleSection(
-          t("Position"),
+          I18n.t("Position"),
           "position",
           "grid grid-cols-3 gap-1.5",
           CAPTION_POSITIONS.map((item) => ({
@@ -3165,7 +3150,7 @@
       resetBtn.dataset.captionReset = "1";
       resetBtn.className =
         "w-full rounded-xl px-3 py-2 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-      resetBtn.textContent = t("Reset to defaults");
+      resetBtn.textContent = I18n.t("Reset to defaults");
       resetBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         resetCaptionStyle();
@@ -3475,7 +3460,7 @@
       }
       if (iconFsEnter) iconFsEnter.classList.toggle("hidden", isFs);
       if (iconFsExit) iconFsExit.classList.toggle("hidden", !isFs);
-      setBtnLabel(fullscreenBtn, isFs ? t("Exit fullscreen") : t("Fullscreen"));
+      setBtnLabel(fullscreenBtn, isFs ? I18n.t("Exit fullscreen") : I18n.t("Fullscreen"));
       const hasDrawerContent = Boolean(reparentedEl || findDrawerSource());
       if (drawerToggleBtn) {
         drawerToggleBtn.classList.toggle("hidden", !(isFs && hasDrawerContent));
@@ -3518,7 +3503,7 @@
       const supported = Boolean(document.pictureInPictureEnabled && !video.disablePictureInPicture);
       pipBtn.classList.toggle("hidden", !supported);
       const active = document.pictureInPictureElement === video;
-      setBtnLabel(pipBtn, t("Picture-in-Picture"));
+      setBtnLabel(pipBtn, I18n.t("Picture-in-Picture"));
       pipBtn.setAttribute("aria-pressed", active ? "true" : "false");
     }
 
@@ -3557,7 +3542,7 @@
       }
       if (theaterBtn) {
         theaterBtn.setAttribute("aria-pressed", active ? "true" : "false");
-        setBtnLabel(theaterBtn, active ? t("Exit theater mode") : t("Theater mode"));
+        setBtnLabel(theaterBtn, active ? I18n.t("Exit theater mode") : I18n.t("Theater mode"));
       }
       if (iconTheaterEnter) iconTheaterEnter.classList.toggle("hidden", active);
       if (iconTheaterExit) iconTheaterExit.classList.toggle("hidden", !active);
@@ -4584,7 +4569,7 @@
             const sign = diff >= 0 ? "+" : "";
             showPersistentHud(
               diff < 0 ? "seekBack" : "seekForward",
-              `${formatTime(pendingSwipeSeekTime)} / ${formatTime(dur)} (${sign}${diff}s)`
+              `${window.helpers.formatDuration(pendingSwipeSeekTime)} / ${window.helpers.formatDuration(dur)} (${sign}${diff}s)`
             );
           } else if (swipeMode === "brightness") {
             const height = rect.height || 300;
@@ -4967,7 +4952,7 @@
           if (window.dm && typeof window.toggleDanmaku === "function") {
             e.preventDefault();
             window.toggleDanmaku();
-            showHud("danmaku", window.dm_status ? t("On") : t("Off"));
+            showHud("danmaku", window.dm_status ? I18n.t("On") : I18n.t("Off"));
           }
         } else if (key >= "0" && key <= "9") {
           if (canSeek()) {
@@ -5012,7 +4997,9 @@
         "absolute left-3 bottom-16 z-35 inline-flex items-center gap-2.5 rounded-full bg-black/80 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-white shadow-lg border border-white/10";
       const labelSpan = document.createElement("span");
       labelSpan.className = "tabular-nums";
-      labelSpan.textContent = t("Resumed at %(time)s", { time: formatTime(positionSeconds) });
+      labelSpan.textContent = I18n.t("Resumed at %(time)s", {
+        time: window.helpers.formatDuration(positionSeconds),
+      });
       toast.appendChild(labelSpan);
 
       if (typeof onRestart === "function") {
@@ -5021,7 +5008,7 @@
         restartBtn.setAttribute("data-resume-restart", "1");
         restartBtn.className =
           "text-[var(--player-primary,#ff97b5)] hover:underline font-semibold cursor-pointer";
-        restartBtn.textContent = t("Start over");
+        restartBtn.textContent = I18n.t("Start over");
         restartBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           hideResumeToast();
@@ -5443,8 +5430,8 @@
         btn.setAttribute("aria-expanded", expanded ? "true" : "false");
         if (labelEl) {
           labelEl.textContent = expanded
-            ? btn.dataset.labelLess || t("Show less")
-            : btn.dataset.labelMore || t("Show more");
+            ? btn.dataset.labelLess || I18n.t("Show less")
+            : btn.dataset.labelMore || I18n.t("Show more");
         }
         if (iconEl) {
           iconEl.classList.toggle("rotate-180", expanded);
@@ -5480,8 +5467,8 @@
         const labelEl = btn.querySelector("[data-desc-toggle-label]");
         if (labelEl) {
           labelEl.textContent = next
-            ? btn.dataset.labelLess || t("Show less")
-            : btn.dataset.labelMore || t("Show more");
+            ? btn.dataset.labelLess || I18n.t("Show less")
+            : btn.dataset.labelMore || I18n.t("Show more");
         }
         const chevron = btn.querySelector("[data-desc-chevron]");
         if (chevron) chevron.classList.toggle("rotate-180", next);

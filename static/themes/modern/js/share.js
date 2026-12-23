@@ -3,20 +3,6 @@
 (function () {
   "use strict";
 
-  function formatTimestamp(totalSeconds) {
-    var sec = Math.floor(Number(totalSeconds));
-    if (!Number.isFinite(sec) || sec < 0) sec = 0;
-    var hours = Math.floor(sec / 3600);
-    var minutes = Math.floor((sec % 3600) / 60);
-    var seconds = sec % 60;
-    var mm = String(minutes).padStart(2, "0");
-    var ss = String(seconds).padStart(2, "0");
-    if (hours > 0) {
-      return String(hours).padStart(2, "0") + ":" + mm + ":" + ss;
-    }
-    return mm + ":" + ss;
-  }
-
   function parseTimestamp(raw) {
     if (raw == null) return null;
     var str = String(raw).trim();
@@ -105,44 +91,6 @@
       url.searchParams.set("t", String(startSeconds));
     }
     return url.toString();
-  }
-
-  function copyToClipboard(text) {
-    if (
-      typeof navigator !== "undefined" &&
-      navigator.clipboard &&
-      typeof navigator.clipboard.writeText === "function" &&
-      (typeof window === "undefined" || window.isSecureContext !== false)
-    ) {
-      return navigator.clipboard.writeText(text).then(
-        function () {
-          return true;
-        },
-        function () {
-          return fallbackCopy(text);
-        }
-      );
-    }
-    return Promise.resolve(fallbackCopy(text));
-  }
-
-  function fallbackCopy(text) {
-    try {
-      var ta = document.createElement("textarea");
-      ta.value = text;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.top = "-9999px";
-      ta.style.left = "-9999px";
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      var ok = typeof document.execCommand === "function" && document.execCommand("copy");
-      document.body.removeChild(ta);
-      return Boolean(ok);
-    } catch {
-      return false;
-    }
   }
 
   function createShareModal() {
@@ -381,7 +329,11 @@
         var rawTime =
           video && Number.isFinite(video.currentTime) ? Math.floor(video.currentTime) : 0;
         var currentSec = rawTime > 0 ? rawTime : 0;
-        startInput.value = formatTimestamp(currentSec);
+        startInput.value = window.helpers.formatDuration(currentSec, {
+          padHours: true,
+          padMinutes: true,
+          invalidFallback: "00:00",
+        });
         startCheckbox.checked = currentSec > 0;
         syncCheckVisual();
       }
@@ -405,7 +357,7 @@
 
     copyBtn.addEventListener("click", function () {
       var link = urlInput.value;
-      copyToClipboard(link).then(function (ok) {
+      window.helpers.copyToClipboard(link).then(function (ok) {
         if (ok) {
           copyBtn.textContent = I18n.t("Copied");
           if (copyBtnTimer) clearTimeout(copyBtnTimer);
@@ -477,10 +429,18 @@
   }
 
   window.MikuShare = {
-    formatTimestamp: formatTimestamp,
+    formatTimestamp: function (totalSeconds) {
+      return window.helpers.formatDuration(totalSeconds, {
+        padHours: true,
+        padMinutes: true,
+        invalidFallback: "00:00",
+      });
+    },
     parseTimestamp: parseTimestamp,
     buildShareUrl: buildShareUrl,
-    copyToClipboard: copyToClipboard,
+    copyToClipboard: function (text) {
+      return window.helpers.copyToClipboard(text);
+    },
     initShareModal: initShareModal,
   };
 
