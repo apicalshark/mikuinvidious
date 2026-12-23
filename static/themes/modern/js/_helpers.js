@@ -557,6 +557,102 @@ window.helpers = window.helpers || {
       window.helpers.initM3Dropdown({ dropdown: el });
     });
   },
+
+  getFocusableElements: function (container) {
+    if (!container || typeof container.querySelectorAll !== "function") return [];
+    var nodes = container.querySelectorAll(
+      "a[href], button:not([disabled]), input:not([disabled]), " +
+        'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    );
+    return Array.prototype.filter.call(nodes, function (el) {
+      if (el.hidden || el.offsetParent === null) return false;
+      if (typeof el.closest === "function" && el.closest(".hidden")) return false;
+      if (typeof el.getAttribute === "function" && el.getAttribute("role") === "option") {
+        return false;
+      }
+      return true;
+    });
+  },
+
+  bindModalDialog: function (config) {
+    if (!config || !config.backdrop || !config.dialog) return null;
+    var backdrop = config.backdrop;
+    var dialog = config.dialog;
+    var isOpen =
+      typeof config.isOpen === "function"
+        ? config.isOpen
+        : function () {
+            return !backdrop.classList.contains("hidden");
+          };
+    var onClose = typeof config.onClose === "function" ? config.onClose : function () {};
+    var onBeforeEscape = typeof config.onBeforeEscape === "function" ? config.onBeforeEscape : null;
+    var stopKeydownPropagation = Boolean(config.stopKeydownPropagation);
+
+    function handleBackdropClick(event) {
+      if (event.target === backdrop) {
+        onClose();
+      }
+    }
+
+    function handleKeydown(event) {
+      if (!isOpen()) return;
+      if (event.key === "Escape") {
+        if (onBeforeEscape && onBeforeEscape(event) === true) {
+          event.preventDefault();
+          return;
+        }
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      var controls = window.helpers.getFocusableElements(dialog);
+      if (!controls.length) {
+        event.preventDefault();
+        if (typeof dialog.focus === "function") {
+          dialog.focus();
+        }
+        return;
+      }
+      var first = controls[0];
+      var last = controls[controls.length - 1];
+      if (!dialog.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    function handleDialogKeydown(event) {
+      if (!isOpen()) return;
+      if (typeof event.stopPropagation === "function") {
+        event.stopPropagation();
+      }
+      handleKeydown(event);
+    }
+
+    backdrop.addEventListener("click", handleBackdropClick);
+    if (stopKeydownPropagation) {
+      dialog.addEventListener("keydown", handleDialogKeydown);
+    }
+    document.addEventListener("keydown", handleKeydown);
+
+    return {
+      destroy: function () {
+        backdrop.removeEventListener("click", handleBackdropClick);
+        if (stopKeydownPropagation) {
+          dialog.removeEventListener("keydown", handleDialogKeydown);
+        }
+        document.removeEventListener("keydown", handleKeydown);
+      },
+    };
+  },
 };
 
 // Minimal gettext-style lookup against the server-injected catalog
