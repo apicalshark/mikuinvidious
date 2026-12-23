@@ -23,7 +23,8 @@ class TestM3Home(unittest.TestCase):
         self.assertIn('id="home_tip_bar"', html)
         self.assertIn('id="home_tip_dismiss"', html)
         self.assertIn('href="/convert"', html)
-        self.assertNotIn("Hey, this is MikuInvidious!", html)
+        self.assertIn("Hey, this is MikuInvidious!", html)
+        self.assertIn("MikuInvidious is a free Bilibili frontend.", html)
         self.assertNotIn("www.bilibili.com", html)
         self.assertNotIn("space.bilibili.com", html)
 

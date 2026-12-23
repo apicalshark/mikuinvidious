@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 14:49+0000\n"
+"POT-Creation-Date: 2026-12-23 15:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: uk\n"
@@ -333,7 +333,7 @@ msgstr "Сирцевий код"
 msgid "Documentation"
 msgstr "Документація"
 
-#: templates/themes/modern/base.html:522 templates/themes/modern/home.html:24
+#: templates/themes/modern/base.html:522 templates/themes/modern/home.html:26
 msgid "Link converter"
 msgstr "Конвертер посилань"
 
@@ -435,7 +435,7 @@ msgid ""
 "consider reporting it via the source code link below."
 msgstr "Перевірте свій запит. Якщо вважаєте, що це проблема сайту, зверніться до адміністратора. Якщо ви адміністратор, повідомте про це за посиланням на сирцевий код нижче."
 
-#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:454
+#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:453
 msgid "Back to home"
 msgstr "На головну"
 
@@ -497,17 +497,17 @@ msgid "Traditional Chinese conversion"
 msgstr "Перетворення на традиційну китайську"
 
 #: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:158
-#: templates/themes/modern/pref.html:173 templates/themes/modern/pref.html:249
-#: templates/themes/modern/pref.html:265 templates/themes/modern/pref.html:326
-#: templates/themes/modern/pref.html:342
+#: templates/themes/modern/pref.html:173 templates/themes/modern/pref.html:248
+#: templates/themes/modern/pref.html:264 templates/themes/modern/pref.html:325
+#: templates/themes/modern/pref.html:341
 msgid "Loading..."
 msgstr "Завантаження..."
 
-#: templates/themes/modern/pref.html:255
+#: templates/themes/modern/pref.html:254
 msgid "Auto-convert search to Simplified Chinese"
 msgstr "Автоперетворення пошуку на спрощену китайську"
 
-#: templates/themes/modern/pref.html:257
+#: templates/themes/modern/pref.html:256
 msgid "Automatically convert keywords to Simplified Chinese when searching"
 msgstr "Автоматично перетворювати ключові слова на спрощену китайську під час пошуку"
 
@@ -1149,15 +1149,15 @@ msgstr "Використовувати назву відео як ім'я фай
 msgid "Retry"
 msgstr "Повторити"
 
-#: templates/themes/modern/pref.html:276
+#: templates/themes/modern/pref.html:275
 msgid "Bilibili content translation"
 msgstr "Переклад контенту Bilibili"
 
-#: templates/themes/modern/pref.html:269
+#: templates/themes/modern/pref.html:268
 msgid "Off (Original)"
 msgstr "Вимк. (Оригінал)"
 
-#: templates/themes/modern/pref.html:278
+#: templates/themes/modern/pref.html:277
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "Запитувати перекладені назви та описи від Bilibili"
 
@@ -1173,7 +1173,7 @@ msgstr "Мобільна навігація"
 msgid "Primary navigation"
 msgstr "Основна навігація"
 
-#: templates/themes/modern/home.html:5 templates/themes/modern/home.html:10
+#: templates/themes/modern/home.html:5
 msgid "Home"
 msgstr "Головна"
 
@@ -1406,7 +1406,7 @@ msgid "Add keyword..."
 msgstr "Додати ключове слово..."
 
 #: static/themes/modern/js/player_ui.js:3140
-#: templates/themes/modern/pref.html:409
+#: templates/themes/modern/pref.html:408
 msgid "Add"
 msgstr "Додати"
 
@@ -1520,7 +1520,7 @@ msgstr "Імпорт"
 
 #: templates/themes/modern/history.html:89
 #: templates/themes/modern/history.html:191
-#: templates/themes/modern/pref.html:395
+#: templates/themes/modern/pref.html:394
 msgid "Clear all"
 msgstr "Очистити все"
 
@@ -1571,105 +1571,105 @@ msgstr "Очистити історію переглядів?"
 msgid "This removes all locally saved watch history and resume positions from this browser. This action cannot be undone."
 msgstr "Це видалить усю локально збережену історію переглядів і позиції відтворення з цього браузера. Цю дію неможливо скасувати."
 
-#: templates/themes/modern/pref.html:304
+#: templates/themes/modern/pref.html:303
 msgid "Watch History (Local)"
 msgstr "Історія переглядів (Локальна)"
 
-#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/pref.html:306
 msgid "View history"
 msgstr "Переглянути історію"
 
-#: templates/themes/modern/pref.html:310
+#: templates/themes/modern/pref.html:309
 msgid "Stored only in your browser. Never sent to the server or saved in cookies."
 msgstr "Зберігається лише у вашому браузері. Ніколи не надсилається на сервер і не зберігається в cookie."
 
-#: templates/themes/modern/pref.html:316
+#: templates/themes/modern/pref.html:315
 msgid "Save watch history"
 msgstr "Зберігати історію переглядів"
 
-#: templates/themes/modern/pref.html:332
+#: templates/themes/modern/pref.html:331
 msgid "Automatic resume"
 msgstr "Автоматичне продовження"
 
-#: templates/themes/modern/pref.html:334
+#: templates/themes/modern/pref.html:333
 msgid "Resume unfinished videos automatically where you left off (below 90%)"
 msgstr "Автоматично продовжувати незавершені відео з місця зупинки (менше 90%)"
 
-#: templates/themes/modern/pref.html:348
+#: templates/themes/modern/pref.html:347
 msgid "Auto-delete watch history"
 msgstr "Автовидалення історії переглядів"
 
-#: templates/themes/modern/pref.html:350
+#: templates/themes/modern/pref.html:349
 msgid "Automatically remove local entries older than the selected window"
 msgstr "Автоматично видаляти локальні записи, старіші за вибраний період"
 
 #: static/themes/modern/js/history_page.js:17
-#: templates/themes/modern/pref.html:372
+#: templates/themes/modern/pref.html:371
 msgid "Never"
 msgstr "Ніколи"
 
 #: static/themes/modern/js/history_page.js:8
-#: templates/themes/modern/pref.html:363
+#: templates/themes/modern/pref.html:362
 msgid "1 hour"
 msgstr "1 година"
 
 #: static/themes/modern/js/history_page.js:9
-#: templates/themes/modern/pref.html:364
+#: templates/themes/modern/pref.html:363
 msgid "6 hours"
 msgstr "6 годин"
 
 #: static/themes/modern/js/history_page.js:10
-#: templates/themes/modern/pref.html:365
+#: templates/themes/modern/pref.html:364
 msgid "12 hours"
 msgstr "12 годин"
 
 #: static/themes/modern/js/history_page.js:11
-#: templates/themes/modern/pref.html:366
+#: templates/themes/modern/pref.html:365
 msgid "24 hours"
 msgstr "24 години"
 
 #: static/themes/modern/js/history_page.js:12
-#: templates/themes/modern/pref.html:367
+#: templates/themes/modern/pref.html:366
 msgid "3 days"
 msgstr "3 дні"
 
 #: static/themes/modern/js/history_page.js:13
-#: templates/themes/modern/pref.html:368
+#: templates/themes/modern/pref.html:367
 msgid "7 days"
 msgstr "7 днів"
 
 #: static/themes/modern/js/history_page.js:14
-#: templates/themes/modern/pref.html:369
+#: templates/themes/modern/pref.html:368
 msgid "14 days"
 msgstr "14 днів"
 
 #: static/themes/modern/js/history_page.js:15
-#: templates/themes/modern/pref.html:370
+#: templates/themes/modern/pref.html:369
 msgid "30 days"
 msgstr "30 днів"
 
 #: static/themes/modern/js/history_page.js:16
-#: templates/themes/modern/pref.html:371
+#: templates/themes/modern/pref.html:370
 msgid "2 months"
 msgstr "2 місяці"
 
-#: templates/themes/modern/pref.html:386
+#: templates/themes/modern/pref.html:385
 msgid "Danmaku Filters"
 msgstr "Фільтри данмаку"
 
-#: templates/themes/modern/pref.html:389
+#: templates/themes/modern/pref.html:388
 msgid "Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive)."
 msgstr "Приховувати коментарі данмаку, що містять будь-яке з цих ключових слів, у відео та прямих трансляціях (без урахування регістру)."
 
-#: templates/themes/modern/pref.html:400
+#: templates/themes/modern/pref.html:399
 msgid "Add blocked keyword"
 msgstr "Додати заблоковане слово"
 
-#: templates/themes/modern/pref.html:405
+#: templates/themes/modern/pref.html:404
 msgid "Add blocked keyword..."
 msgstr "Додати заблоковане слово..."
 
-#: templates/themes/modern/pref.html:421
+#: templates/themes/modern/pref.html:420
 msgid "No blocked keywords yet."
 msgstr "Заблокованих ключових слів ще немає."
 
@@ -2328,7 +2328,7 @@ msgstr "Наступне / Попереднє"
 msgid "Toggle shortcuts"
 msgstr "Показати / Сховати гарячі клавіші"
 
-#: templates/themes/modern/home.html:32 templates/themes/modern/home.html:33
+#: templates/themes/modern/home.html:34 templates/themes/modern/home.html:35
 msgid "Dismiss tip"
 msgstr "Приховати пораду"
 
@@ -2340,7 +2340,7 @@ msgstr "Зараз немає прямих трансляцій"
 msgid "Check back later or go back to the previous page."
 msgstr "Перевірте пізніше або поверніться на попередню сторінку."
 
-#: templates/themes/modern/home.html:27
+#: templates/themes/modern/home.html:29
 #, python-format
 msgid "Tip: Paste any Bilibili link into the search box, or open the %(link)s."
 msgstr "Порада: вставте будь-яке посилання Bilibili у поле пошуку або відкрийте %(link)s."
@@ -2569,31 +2569,31 @@ msgstr "Висока сумісність (HLS)"
 msgid "Language & Conversion"
 msgstr "Мова та конвертація"
 
-#: templates/themes/modern/pref.html:241
+#: templates/themes/modern/pref.html:240
 msgid ""
 "Automatically convert Simplified Chinese text on pages to Traditional "
 "Chinese"
 msgstr "Автоматично перетворювати текст спрощеною китайською на сторінках у традиційну китайську"
 
-#: templates/themes/modern/pref.html:318
+#: templates/themes/modern/pref.html:317
 msgid "Save watched videos and playback positions locally in your browser"
 msgstr "Зберігати переглянуті відео та позиції відтворення локально у вашому браузері"
 
-#: templates/themes/modern/pref.html:432
+#: templates/themes/modern/pref.html:431
 msgid "Local Data & Backups"
 msgstr "Локальні дані та резервні копії"
 
-#: templates/themes/modern/pref.html:435
+#: templates/themes/modern/pref.html:434
 msgid ""
 "Export or import local Watch History and Subscriptions on the unified "
 "History page."
 msgstr "Експортуйте або імпортуйте локальну історію переглядів і підписки на спільній сторінці історії."
 
-#: templates/themes/modern/pref.html:441
+#: templates/themes/modern/pref.html:440
 msgid "Manage Watch History"
 msgstr "Керувати історією переглядів"
 
-#: templates/themes/modern/pref.html:445
+#: templates/themes/modern/pref.html:444
 msgid "Manage Subscriptions"
 msgstr "Керувати підписками"
 
@@ -2734,6 +2734,14 @@ msgstr "Чергу відновлено"
 #: static/themes/modern/js/watch_queue.js:572
 msgid "Playing queue"
 msgstr "Відтворення черги"
+
+#: templates/themes/modern/home.html:11
+msgid "Hey, this is MikuInvidious!"
+msgstr "Привіт, це MikuInvidious!"
+
+#: templates/themes/modern/home.html:11
+msgid "MikuInvidious is a free Bilibili frontend."
+msgstr "MikuInvidious — вільний фронтенд Bilibili."
 
 #~ msgid "No articles yet"
 #~ msgstr "Статей поки немає"
@@ -2902,12 +2910,6 @@ msgstr "Відтворення черги"
 
 #~ msgid "suffix."
 #~ msgstr "суфікс."
-
-#~ msgid "Hey, this is MikuInvidious!"
-#~ msgstr "Привіт, це MikuInvidious!"
-
-#~ msgid "MikuInvidious is a free Bilibili frontend."
-#~ msgstr "MikuInvidious — вільний фронтенд Bilibili."
 
 #~ msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
 #~ msgstr "Це форк MikuInvidious, який підтримує вставлення посилань Bilibili прямо в поле пошуку."

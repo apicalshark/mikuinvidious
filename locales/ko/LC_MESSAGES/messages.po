@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 14:49+0000\n"
+"POT-Creation-Date: 2026-12-23 15:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko\n"
@@ -333,7 +333,7 @@ msgstr "소스 코드"
 msgid "Documentation"
 msgstr "문서"
 
-#: templates/themes/modern/base.html:522 templates/themes/modern/home.html:24
+#: templates/themes/modern/base.html:522 templates/themes/modern/home.html:26
 msgid "Link converter"
 msgstr "링크 변환기"
 
@@ -435,7 +435,7 @@ msgid ""
 "consider reporting it via the source code link below."
 msgstr "요청을 확인해 주세요. 사이트 문제라고 생각되면 관리자에게 문의하세요. 관리자인 경우 아래 소스 코드 링크를 통해 보고해 주세요."
 
-#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:454
+#: templates/themes/modern/error.html:31 templates/themes/modern/pref.html:453
 msgid "Back to home"
 msgstr "홈으로 돌아가기"
 
@@ -497,17 +497,17 @@ msgid "Traditional Chinese conversion"
 msgstr "번체자 변환"
 
 #: static/themes/modern/js/comments.js:34 templates/themes/modern/pref.html:158
-#: templates/themes/modern/pref.html:173 templates/themes/modern/pref.html:249
-#: templates/themes/modern/pref.html:265 templates/themes/modern/pref.html:326
-#: templates/themes/modern/pref.html:342
+#: templates/themes/modern/pref.html:173 templates/themes/modern/pref.html:248
+#: templates/themes/modern/pref.html:264 templates/themes/modern/pref.html:325
+#: templates/themes/modern/pref.html:341
 msgid "Loading..."
 msgstr "불러오는 중..."
 
-#: templates/themes/modern/pref.html:255
+#: templates/themes/modern/pref.html:254
 msgid "Auto-convert search to Simplified Chinese"
 msgstr "검색어를 간체자로 자동 변환"
 
-#: templates/themes/modern/pref.html:257
+#: templates/themes/modern/pref.html:256
 msgid "Automatically convert keywords to Simplified Chinese when searching"
 msgstr "검색 시 키워드를 간체자로 자동 변환합니다"
 
@@ -1147,15 +1147,15 @@ msgstr "동영상 제목을 파일 이름으로 사용"
 msgid "Retry"
 msgstr "다시 시도"
 
-#: templates/themes/modern/pref.html:276
+#: templates/themes/modern/pref.html:275
 msgid "Bilibili content translation"
 msgstr "Bilibili 콘텐츠 번역"
 
-#: templates/themes/modern/pref.html:269
+#: templates/themes/modern/pref.html:268
 msgid "Off (Original)"
 msgstr "끄기 (원문)"
 
-#: templates/themes/modern/pref.html:278
+#: templates/themes/modern/pref.html:277
 msgid "Request Bilibili's translated titles and descriptions"
 msgstr "Bilibili의 번역된 제목 및 설명 요청"
 
@@ -1171,7 +1171,7 @@ msgstr "모바일 탐색"
 msgid "Primary navigation"
 msgstr "기본 탐색"
 
-#: templates/themes/modern/home.html:5 templates/themes/modern/home.html:10
+#: templates/themes/modern/home.html:5
 msgid "Home"
 msgstr "홈"
 
@@ -1404,7 +1404,7 @@ msgid "Add keyword..."
 msgstr "키워드 추가..."
 
 #: static/themes/modern/js/player_ui.js:3140
-#: templates/themes/modern/pref.html:409
+#: templates/themes/modern/pref.html:408
 msgid "Add"
 msgstr "추가"
 
@@ -1518,7 +1518,7 @@ msgstr "가져오기"
 
 #: templates/themes/modern/history.html:89
 #: templates/themes/modern/history.html:191
-#: templates/themes/modern/pref.html:395
+#: templates/themes/modern/pref.html:394
 msgid "Clear all"
 msgstr "모두 지우기"
 
@@ -1569,105 +1569,105 @@ msgstr "시청 기록을 지우시겠습니까?"
 msgid "This removes all locally saved watch history and resume positions from this browser. This action cannot be undone."
 msgstr "이 브라우저에 로컬로 저장된 모든 시청 기록과 이어보기 위치가 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
 
-#: templates/themes/modern/pref.html:304
+#: templates/themes/modern/pref.html:303
 msgid "Watch History (Local)"
 msgstr "시청 기록 (로컬)"
 
-#: templates/themes/modern/pref.html:307
+#: templates/themes/modern/pref.html:306
 msgid "View history"
 msgstr "기록 보기"
 
-#: templates/themes/modern/pref.html:310
+#: templates/themes/modern/pref.html:309
 msgid "Stored only in your browser. Never sent to the server or saved in cookies."
 msgstr "브라우저에만 저장됩니다. 서버로 전송되거나 쿠키에 저장되지 않습니다."
 
-#: templates/themes/modern/pref.html:316
+#: templates/themes/modern/pref.html:315
 msgid "Save watch history"
 msgstr "시청 기록 저장"
 
-#: templates/themes/modern/pref.html:332
+#: templates/themes/modern/pref.html:331
 msgid "Automatic resume"
 msgstr "자동 이어보기"
 
-#: templates/themes/modern/pref.html:334
+#: templates/themes/modern/pref.html:333
 msgid "Resume unfinished videos automatically where you left off (below 90%)"
 msgstr "끝까지 보지 않은 동영상(90% 미만)을 마지막 위치에서 자동으로 이어 재생"
 
-#: templates/themes/modern/pref.html:348
+#: templates/themes/modern/pref.html:347
 msgid "Auto-delete watch history"
 msgstr "시청 기록 자동 삭제"
 
-#: templates/themes/modern/pref.html:350
+#: templates/themes/modern/pref.html:349
 msgid "Automatically remove local entries older than the selected window"
 msgstr "선택한 기간보다 오래된 로컬 기록을 자동으로 삭제"
 
 #: static/themes/modern/js/history_page.js:17
-#: templates/themes/modern/pref.html:372
+#: templates/themes/modern/pref.html:371
 msgid "Never"
 msgstr "사용 안 함"
 
 #: static/themes/modern/js/history_page.js:8
-#: templates/themes/modern/pref.html:363
+#: templates/themes/modern/pref.html:362
 msgid "1 hour"
 msgstr "1시간"
 
 #: static/themes/modern/js/history_page.js:9
-#: templates/themes/modern/pref.html:364
+#: templates/themes/modern/pref.html:363
 msgid "6 hours"
 msgstr "6시간"
 
 #: static/themes/modern/js/history_page.js:10
-#: templates/themes/modern/pref.html:365
+#: templates/themes/modern/pref.html:364
 msgid "12 hours"
 msgstr "12시간"
 
 #: static/themes/modern/js/history_page.js:11
-#: templates/themes/modern/pref.html:366
+#: templates/themes/modern/pref.html:365
 msgid "24 hours"
 msgstr "24시간"
 
 #: static/themes/modern/js/history_page.js:12
-#: templates/themes/modern/pref.html:367
+#: templates/themes/modern/pref.html:366
 msgid "3 days"
 msgstr "3일"
 
 #: static/themes/modern/js/history_page.js:13
-#: templates/themes/modern/pref.html:368
+#: templates/themes/modern/pref.html:367
 msgid "7 days"
 msgstr "7일"
 
 #: static/themes/modern/js/history_page.js:14
-#: templates/themes/modern/pref.html:369
+#: templates/themes/modern/pref.html:368
 msgid "14 days"
 msgstr "14일"
 
 #: static/themes/modern/js/history_page.js:15
-#: templates/themes/modern/pref.html:370
+#: templates/themes/modern/pref.html:369
 msgid "30 days"
 msgstr "30일"
 
 #: static/themes/modern/js/history_page.js:16
-#: templates/themes/modern/pref.html:371
+#: templates/themes/modern/pref.html:370
 msgid "2 months"
 msgstr "2개월"
 
-#: templates/themes/modern/pref.html:386
+#: templates/themes/modern/pref.html:385
 msgid "Danmaku Filters"
 msgstr "단막 필터"
 
-#: templates/themes/modern/pref.html:389
+#: templates/themes/modern/pref.html:388
 msgid "Hide danmaku comments containing any of these keywords across videos and live streams (case-insensitive)."
 msgstr "동영상과 라이브 스트림에서 아래 키워드가 포함된 단막 댓글을 숨깁니다(대소문자 구분 안 함)."
 
-#: templates/themes/modern/pref.html:400
+#: templates/themes/modern/pref.html:399
 msgid "Add blocked keyword"
 msgstr "차단 키워드 추가"
 
-#: templates/themes/modern/pref.html:405
+#: templates/themes/modern/pref.html:404
 msgid "Add blocked keyword..."
 msgstr "차단 키워드 추가..."
 
-#: templates/themes/modern/pref.html:421
+#: templates/themes/modern/pref.html:420
 msgid "No blocked keywords yet."
 msgstr "아직 차단된 키워드가 없습니다."
 
@@ -2326,7 +2326,7 @@ msgstr "다음 / 이전"
 msgid "Toggle shortcuts"
 msgstr "단축키 표시 전환"
 
-#: templates/themes/modern/home.html:32 templates/themes/modern/home.html:33
+#: templates/themes/modern/home.html:34 templates/themes/modern/home.html:35
 msgid "Dismiss tip"
 msgstr "팁 닫기"
 
@@ -2338,7 +2338,7 @@ msgstr "현재 진행 중인 라이브 스트림이 없습니다"
 msgid "Check back later or go back to the previous page."
 msgstr "나중에 다시 확인하거나 이전 페이지로 돌아가세요."
 
-#: templates/themes/modern/home.html:27
+#: templates/themes/modern/home.html:29
 #, python-format
 msgid "Tip: Paste any Bilibili link into the search box, or open the %(link)s."
 msgstr "팁: Bilibili 링크를 검색창에 붙여넣거나 %(link)s를 여세요."
@@ -2567,31 +2567,31 @@ msgstr "높은 호환성 (HLS)"
 msgid "Language & Conversion"
 msgstr "언어 및 변환"
 
-#: templates/themes/modern/pref.html:241
+#: templates/themes/modern/pref.html:240
 msgid ""
 "Automatically convert Simplified Chinese text on pages to Traditional "
 "Chinese"
 msgstr "페이지의 중국어 간체 텍스트를 중국어 번체로 자동 변환합니다"
 
-#: templates/themes/modern/pref.html:318
+#: templates/themes/modern/pref.html:317
 msgid "Save watched videos and playback positions locally in your browser"
 msgstr "시청한 동영상과 재생 위치를 브라우저에 로컬로 저장합니다"
 
-#: templates/themes/modern/pref.html:432
+#: templates/themes/modern/pref.html:431
 msgid "Local Data & Backups"
 msgstr "로컬 데이터 및 백업"
 
-#: templates/themes/modern/pref.html:435
+#: templates/themes/modern/pref.html:434
 msgid ""
 "Export or import local Watch History and Subscriptions on the unified "
 "History page."
 msgstr "통합 기록 페이지에서 로컬 시청 기록과 구독을 내보내거나 가져올 수 있습니다."
 
-#: templates/themes/modern/pref.html:441
+#: templates/themes/modern/pref.html:440
 msgid "Manage Watch History"
 msgstr "시청 기록 관리"
 
-#: templates/themes/modern/pref.html:445
+#: templates/themes/modern/pref.html:444
 msgid "Manage Subscriptions"
 msgstr "구독 관리"
 
@@ -2730,6 +2730,14 @@ msgstr "대기열이 복원되었습니다"
 #: static/themes/modern/js/watch_queue.js:572
 msgid "Playing queue"
 msgstr "대기열을 재생하는 중"
+
+#: templates/themes/modern/home.html:11
+msgid "Hey, this is MikuInvidious!"
+msgstr "안녕하세요, MikuInvidious입니다!"
+
+#: templates/themes/modern/home.html:11
+msgid "MikuInvidious is a free Bilibili frontend."
+msgstr "MikuInvidious는 자유로운 Bilibili 프론트엔드입니다."
 
 #~ msgid "No articles yet"
 #~ msgstr "아직 기사가 없습니다"
@@ -2898,12 +2906,6 @@ msgstr "대기열을 재생하는 중"
 
 #~ msgid "suffix."
 #~ msgstr "접미사를 붙이세요."
-
-#~ msgid "Hey, this is MikuInvidious!"
-#~ msgstr "안녕하세요, MikuInvidious입니다!"
-
-#~ msgid "MikuInvidious is a free Bilibili frontend."
-#~ msgstr "MikuInvidious는 자유로운 Bilibili 프론트엔드입니다."
 
 #~ msgid "This is a MikuInvidious fork that supports pasting Bilibili links directly into the search box."
 #~ msgstr "이 MikuInvidious 포크는 검색창에 Bilibili 링크를 직접 붙여넣을 수 있습니다."
