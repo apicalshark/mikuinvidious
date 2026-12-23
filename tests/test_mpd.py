@@ -647,6 +647,50 @@ class TestDashHardening(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("video_80_", mpd)
         self.assertIn("audio_30280_0", mpd)
 
+    async def test_manifest_sets_no_store_and_video_dash_404_is_plain_text(self):
+        from unittest.mock import AsyncMock, patch
+
+        from miku.app import app
+        from miku.core.url_signing import sign_dash_manifest_url
+        from miku.dash import mpd as dash_mpd
+
+        client = app.test_client()
+        sample_dash = {
+            "dash": {
+                "duration": 60,
+                "minBufferTime": 1.5,
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "bandwidth": 1500000,
+                        "codecs": "avc1.640028",
+                        "SegmentBase": {"Initialization": "0-999", "indexRange": "1000-1500"},
+                    }
+                ],
+                "audio": [],
+            }
+        }
+        signed_url = sign_dash_manifest_url("BV1JThqzwEGq", 0)
+        with (
+            patch.object(dash_mpd, "_load_dash_data", AsyncMock(return_value=sample_dash)),
+            patch.object(dash_mpd, "schedule_dash_warmup"),
+        ):
+            ok_resp = await client.get(signed_url)
+        self.assertEqual(ok_resp.status_code, 200)
+        self.assertEqual(ok_resp.headers.get("Cache-Control"), "no-store")
+
+        bad_sig_resp = await client.get("/video/dash/s/invalid_sig_0000000000/BV1JThqzwEGq/0/manifest.mpd")
+        self.assertEqual(bad_sig_resp.status_code, 403)
+        self.assertEqual(bad_sig_resp.headers.get("Cache-Control"), "no-store")
+
+        not_found_resp = await client.get("/video/dash/s/invalid/nonexistent")
+        self.assertEqual(not_found_resp.status_code, 404)
+        self.assertIn("text/plain", not_found_resp.headers.get("Content-Type", ""))
+        self.assertEqual(not_found_resp.headers.get("Cache-Control"), "no-store")
+        body = (await not_found_resp.get_data()).decode("utf-8", errors="ignore").lower()
+        self.assertNotIn("<!doctype", body)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -254,9 +254,9 @@ async def _video_dash_manifest_impl(vid, idx):
         else None
     )
     if not mpd_content:
-        return Response("Not Found", status=404)
+        return Response("Not Found", status=404, headers={"Cache-Control": "no-store"})
     schedule_dash_warmup(vid, idx, dash_data, audio_only=audio_only, preferred_codec=preferred_codec)
-    return Response(mpd_content, content_type="application/dash+xml")
+    return Response(mpd_content, content_type="application/dash+xml", headers={"Cache-Control": "no-store"})
 
 
 @app.route("/video/dash/s/<sig>/<vid>/<int:idx>/manifest.mpd")
@@ -271,5 +271,5 @@ async def video_dash_manifest_view(vid, idx, sig=None):
     ``?fresh=1`` hits cannot stampede the upstream playurl API.
     """
     if not verify_dash_manifest_sig(sig, vid, idx):
-        return Response("Forbidden", status=403)
+        return Response("Forbidden", status=403, headers={"Cache-Control": "no-store"})
     return await _video_dash_manifest_impl(vid, idx)
