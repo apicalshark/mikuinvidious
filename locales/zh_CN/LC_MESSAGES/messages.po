@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-23 11:08+0000\n"
+"POT-Creation-Date: 2026-12-23 14:14+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -517,10 +517,10 @@ msgstr "在哔哩哔哩上观看"
 msgid "Audio mode"
 msgstr "音频模式"
 
-#: static/themes/modern/js/subscriptions.js:679
+#: static/themes/modern/js/subscriptions.js:760
 #: templates/themes/modern/components/m3_components.html:205
 #: templates/themes/modern/video.html:175
-#: templates/themes/modern/video.html:562
+#: templates/themes/modern/video.html:578
 msgid "views"
 msgstr "次播放"
 
@@ -745,25 +745,25 @@ msgstr "正在加载评论..."
 msgid "Live chat"
 msgstr "实时聊天"
 
-#: templates/themes/modern/video.html:365
+#: templates/themes/modern/video.html:381
 msgid "Connecting to chat..."
 msgstr "正在连接到聊天室..."
 
 #: templates/macros.html:591 templates/macros.html:592
 #: templates/macros.html:1024 templates/macros.html:1031
-#: templates/themes/modern/video.html:429
-#: templates/themes/modern/video.html:449
-#: templates/themes/modern/video.html:451
+#: templates/themes/modern/video.html:445
+#: templates/themes/modern/video.html:465
+#: templates/themes/modern/video.html:467
 msgid "Episodes"
 msgstr "选集"
 
-#: templates/themes/modern/video.html:458
-#: templates/themes/modern/video.html:498
+#: templates/themes/modern/video.html:474
+#: templates/themes/modern/video.html:514
 msgid "Autoplay next"
 msgstr "自动连播"
 
 #: static/themes/modern/js/download.js:673
-#: templates/themes/modern/video.html:530
+#: templates/themes/modern/video.html:546
 msgid "Recommended"
 msgstr "推荐视频"
 
@@ -982,9 +982,9 @@ msgstr "热门"
 msgid "Search videos..."
 msgstr "搜索视频..."
 
-#: templates/themes/modern/video.html:440
-#: templates/themes/modern/video.html:484
-#: templates/themes/modern/video.html:489
+#: templates/themes/modern/video.html:456
+#: templates/themes/modern/video.html:500
+#: templates/themes/modern/video.html:505
 msgid "Collection"
 msgstr "合集"
 
@@ -1043,7 +1043,7 @@ msgstr "全屏"
 msgid "Replay"
 msgstr "重播"
 
-#: static/themes/modern/js/live_chat.js:22
+#: static/themes/modern/js/live_chat.js:136
 #: static/themes/modern/js/player_ui.js:1263
 #: templates/themes/modern/video.html:348
 msgid "Pause"
@@ -1262,7 +1262,7 @@ msgstr "视频简介"
 msgid "View %(name)s profile"
 msgstr "查看 %(name)s 的主页"
 
-#: templates/themes/modern/video.html:360
+#: templates/themes/modern/video.html:375
 msgid "Live chat messages"
 msgstr "直播弹幕消息"
 
@@ -1325,15 +1325,15 @@ msgstr "进行中"
 msgid "Downloading %(percent)s%"
 msgstr "正在下载 %(percent)s%"
 
-#: static/themes/modern/js/live_chat.js:22
+#: static/themes/modern/js/live_chat.js:136
 msgid "Resume"
 msgstr "继续观看"
 
-#: static/themes/modern/js/live_chat.js:29
+#: static/themes/modern/js/live_chat.js:144
 msgid "Live chat paused"
 msgstr "直播弹幕已暂停"
 
-#: static/themes/modern/js/live_chat.js:29
+#: static/themes/modern/js/live_chat.js:144
 msgid "Live chat resumed"
 msgstr "直播弹幕已恢复"
 
@@ -1738,7 +1738,7 @@ msgstr "暂无屏蔽关键词。"
 msgid "Export JSON"
 msgstr "导出 JSON"
 
-#: static/themes/modern/js/subscriptions.js:291
+#: static/themes/modern/js/subscriptions.js:298
 #: templates/themes/modern/components/creator_profile.html:68
 #: templates/themes/modern/video.html:233
 msgid "Subscribe"
@@ -2009,76 +2009,76 @@ msgstr "已暂停记录"
 msgid "Remove"
 msgstr "移除"
 
-#: static/themes/modern/js/subscriptions.js:169
+#: static/themes/modern/js/subscriptions.js:171
 msgid "Invalid JSON file."
 msgstr "无效的 JSON 文件。"
 
-#: static/themes/modern/js/subscriptions.js:179
+#: static/themes/modern/js/subscriptions.js:181
 msgid "No subscriptions found in JSON file."
 msgstr "JSON 文件中未找到订阅记录。"
 
-#: static/themes/modern/js/subscriptions.js:204
+#: static/themes/modern/js/subscriptions.js:206
 msgid "The selected file is empty."
 msgstr "所选文件为空。"
 
-#: static/themes/modern/js/subscriptions.js:281
+#: static/themes/modern/js/subscriptions.js:288
 msgid "Subscribed"
 msgstr "已订阅"
 
-#: static/themes/modern/js/subscriptions.js:331
+#: static/themes/modern/js/subscriptions.js:344
 msgid "No subscriptions to export."
 msgstr "没有可导出的订阅。"
 
-#: static/themes/modern/js/subscriptions.js:339
+#: static/themes/modern/js/subscriptions.js:352
 msgid "Exported JSON subscriptions."
 msgstr "已导出 JSON 订阅列表。"
 
-#: static/themes/modern/js/subscriptions.js:355
+#: static/themes/modern/js/subscriptions.js:368
 msgid "Import file is too large (max 5 MB)."
 msgstr "导入文件过大（最大 5 MB）。"
 
-#: static/themes/modern/js/subscriptions.js:366
+#: static/themes/modern/js/subscriptions.js:379
 msgid "No valid Bilibili creator subscriptions found in file."
 msgstr "文件中未找到有效的 Bilibili UP 主订阅。"
 
-#: static/themes/modern/js/subscriptions.js:372
+#: static/themes/modern/js/subscriptions.js:385
 #, python-format
 msgid "Imported %(added)s new creator(s) (%(total)s total)."
 msgstr "已新导入 %(added)s 位 UP 主（共 %(total)s 位）。"
 
-#: static/themes/modern/js/subscriptions.js:381
+#: static/themes/modern/js/subscriptions.js:394
 msgid "Failed to read import file."
 msgstr "读取导入文件失败。"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 msgid "1 creator"
 msgstr "1 位 UP 主"
 
-#: static/themes/modern/js/subscriptions.js:444
+#: static/themes/modern/js/subscriptions.js:496
 #, python-format
 msgid "%(count)s creators"
 msgstr "%(count)s 位 UP 主"
 
-#: static/themes/modern/js/subscriptions.js:467
+#: static/themes/modern/js/subscriptions.js:519
 #, python-format
 msgid "1 creator temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "1 位 UP 主暂时受到 Bilibili 频率限制，当前显示缓存投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:473
+#: static/themes/modern/js/subscriptions.js:525
 #, python-format
 msgid "%(count)s creators temporarily rate-limited by Bilibili; showing cached uploads (%(names)s)."
 msgstr "%(count)s 位 UP 主暂时受到 Bilibili 频率限制，当前显示缓存投稿（%(names)s）。"
 
-#: static/themes/modern/js/subscriptions.js:497
+#: static/themes/modern/js/subscriptions.js:586
 msgid "All creators"
 msgstr "全部 UP 主"
 
-#: static/themes/modern/js/subscriptions.js:549
-#: static/themes/modern/js/subscriptions.js:550
+#: static/themes/modern/js/subscriptions.js:635
+#: static/themes/modern/js/subscriptions.js:636
 msgid "Unsubscribe"
 msgstr "取消订阅"
 
-#: static/themes/modern/js/subscriptions.js:595
+#: static/themes/modern/js/subscriptions.js:842
 msgid "No recent uploads available for the selected creator."
 msgstr "所选 UP 主暂无近期投稿。"
 
@@ -2135,6 +2135,7 @@ msgid "Browser storage is unavailable"
 msgstr "浏览器存储不可用"
 
 #: templates/themes/modern/history.html:153
+#: templates/themes/modern/history.html:278
 msgid "Load more"
 msgstr "加载更多"
 
@@ -2150,7 +2151,7 @@ msgstr "章节"
 msgid "Up Next"
 msgstr "即将播放"
 
-#: templates/macros.html:203 templates/themes/modern/video.html:385
+#: templates/macros.html:203 templates/themes/modern/video.html:401
 msgid "Autoplay"
 msgstr "自动播放"
 
@@ -2207,25 +2208,25 @@ msgstr "上一章节"
 msgid "Next chapter"
 msgstr "下一章节"
 
-#: templates/themes/modern/video.html:375
-#: templates/themes/modern/video.html:379
+#: templates/themes/modern/video.html:391
+#: templates/themes/modern/video.html:395
 msgid "Watch Queue"
 msgstr "播放队列"
 
-#: templates/themes/modern/video.html:399
+#: templates/themes/modern/video.html:415
 msgid "Clear"
 msgstr "清空"
 
 #: static/themes/modern/js/watch_queue.js:252
-#: templates/themes/modern/video.html:405
+#: templates/themes/modern/video.html:421
 msgid "Queue is empty"
 msgstr "队列为空"
 
 #: static/themes/modern/js/watch_queue.js:215
 #: templates/themes/modern/components/m3_components.html:158
 #: templates/themes/modern/components/m3_components.html:159
-#: templates/themes/modern/video.html:574
-#: templates/themes/modern/video.html:575
+#: templates/themes/modern/video.html:590
+#: templates/themes/modern/video.html:591
 msgid "Add to queue"
 msgstr "添加到队列"
 
@@ -2285,6 +2286,40 @@ msgstr "已在队列中下移"
 #: static/themes/modern/js/watch_queue.js:421
 msgid "Queue cleared"
 msgstr "已清空队列"
+
+#: templates/themes/modern/video.html:367
+msgid "Reconnect"
+msgstr "重新连接"
+
+#: static/themes/modern/js/live_chat.js:84
+#, python-format
+msgid "Connection lost. Reconnecting in %(seconds)ss..."
+msgstr "连接已断开，%(seconds)s 秒后重连..."
+
+#: static/themes/modern/js/live_chat.js:88
+msgid "Reconnecting..."
+msgstr "正在重新连接..."
+
+#: static/themes/modern/js/live_chat.js:103
+#: static/themes/modern/js/live_chat.js:121
+msgid "Chat disconnected"
+msgstr "聊天室已断开连接"
+
+#: static/themes/modern/js/live_chat.js:105
+msgid "You are offline"
+msgstr "当前处于离线状态"
+
+#: static/themes/modern/js/live_chat.js:117
+msgid "Live chat connected"
+msgstr "直播弹幕已连接"
+
+#: static/themes/modern/js/live_chat.js:119
+msgid "Live chat reconnecting"
+msgstr "正在重新连接直播弹幕"
+
+#: static/themes/modern/js/live_chat.js:229
+msgid "Connected. Waiting for messages..."
+msgstr "已连接，等待消息..."
 
 #~ msgid "Personalization settings"
 #~ msgstr "个性化设置"
