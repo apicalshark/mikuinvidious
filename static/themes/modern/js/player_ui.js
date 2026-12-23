@@ -148,6 +148,8 @@
     captionsSettings:
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
     loop: '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+    stats:
+      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
     chevronRight:
       '<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
     chevronLeft:
@@ -581,6 +583,7 @@
   }
 
   let activeInstance = null;
+  let statsProvider = null;
 
   function createController(root, video, opts) {
     const isLive = Boolean(opts && opts.isLive);
@@ -712,6 +715,24 @@
       "[data-mobile-danmaku-settings-chevron]"
     );
     const mobileDanmakuSettingsPanel = root.querySelector("[data-mobile-danmaku-settings-panel]");
+    const mobileStatsSwitch = root.querySelector("[data-mobile-stats-switch]");
+    const mobileStatsKnob = root.querySelector("[data-mobile-stats-knob]");
+    const mobileStatsCheck = root.querySelector("[data-mobile-stats-check]");
+    const statsOverlay = root.querySelector("[data-stats-overlay]");
+    const statsCopyBtn = root.querySelector("[data-stats-copy]");
+    const statsCloseBtn = root.querySelector("[data-stats-close]");
+    const statsEngineEl = root.querySelector("[data-stats-engine]");
+    const statsVideoCodecEl = root.querySelector("[data-stats-video-codec]");
+    const statsAudioCodecEl = root.querySelector("[data-stats-audio-codec]");
+    const statsResolutionEl = root.querySelector("[data-stats-resolution]");
+    const statsViewportEl = root.querySelector("[data-stats-viewport]");
+    const statsDroppedFramesEl = root.querySelector("[data-stats-dropped-frames]");
+    const statsBufferAheadEl = root.querySelector("[data-stats-buffer-ahead]");
+    const statsReconnectsEl = root.querySelector("[data-stats-reconnects]");
+
+    let statsOpen = false;
+    let statsTimer = null;
+    let statsCopyTimer = null;
 
     let idleTimer = null;
     let stallTimer = null;
@@ -2000,6 +2021,313 @@
     function toggleLoop(withHud) {
       setLoop(!video.loop, withHud);
     }
+
+    function sanitizeStatsValue(value, fallback) {
+      if (value == null) return fallback;
+      const text = String(value).trim();
+      if (!text) return fallback;
+      if (/\b(?:https?|blob|data):\/\//i.test(text) || /^blob:/i.test(text)) {
+        return fallback;
+      }
+      return text;
+    }
+
+    function computeBufferAheadSeconds() {
+      try {
+        const buffered = video.buffered;
+        const currentTime = Number(video.currentTime);
+        if (!buffered || buffered.length === 0 || !Number.isFinite(currentTime)) {
+          return 0;
+        }
+        for (let i = 0; i < buffered.length; i++) {
+          const start = buffered.start(i);
+          const end = buffered.end(i);
+          if (start <= currentTime + 0.5 && end >= currentTime) {
+            return Math.max(0, end - currentTime);
+          }
+        }
+        return 0;
+      } catch {
+        return null;
+      }
+    }
+
+    function formatDroppedFrames(naLabel) {
+      if (typeof video.getVideoPlaybackQuality !== "function") {
+        return naLabel;
+      }
+      try {
+        const quality = video.getVideoPlaybackQuality();
+        if (!quality) return naLabel;
+        const dropped = Number(quality.droppedVideoFrames);
+        const total = Number(quality.totalVideoFrames);
+        if (!Number.isFinite(dropped) || !Number.isFinite(total) || dropped < 0 || total < 0) {
+          return naLabel;
+        }
+        const pct = total > 0 ? ((dropped / total) * 100).toFixed(2) : "0.00";
+        return `${dropped.toLocaleString()} / ${total.toLocaleString()} (${pct}%)`;
+      } catch {
+        return naLabel;
+      }
+    }
+
+    function formatViewportSize(naLabel) {
+      try {
+        const rect =
+          typeof video.getBoundingClientRect === "function" ? video.getBoundingClientRect() : null;
+        const width = Math.round(rect?.width || video.clientWidth || 0);
+        const height = Math.round(rect?.height || video.clientHeight || 0);
+        if (width > 0 && height > 0) {
+          return `${width}x${height}`;
+        }
+      } catch {}
+      return naLabel;
+    }
+
+    function getStatsSnapshot() {
+      const naLabel = t("N/A");
+      let raw = null;
+      if (typeof statsProvider === "function") {
+        try {
+          raw = statsProvider();
+        } catch {
+          raw = null;
+        }
+      }
+      const engine = sanitizeStatsValue(raw?.engine, naLabel);
+      const videoCodec = sanitizeStatsValue(raw?.videoCodec, naLabel);
+      const audioCodec = sanitizeStatsValue(raw?.audioCodec, naLabel);
+
+      let resolution = sanitizeStatsValue(raw?.resolution, "");
+      if (!resolution) {
+        const vw = Number(video.videoWidth || raw?.width || 0);
+        const vh = Number(video.videoHeight || raw?.height || 0);
+        if (vw > 0 && vh > 0) {
+          const fps = Number(raw?.fps || 0);
+          resolution =
+            Number.isFinite(fps) && fps > 0 ? `${vw}x${vh} @ ${Math.round(fps)}fps` : `${vw}x${vh}`;
+        } else {
+          resolution = naLabel;
+        }
+      }
+
+      const viewport = formatViewportSize(naLabel);
+      const droppedFrames = formatDroppedFrames(naLabel);
+      const bufferAheadSec = computeBufferAheadSeconds();
+      const bufferAhead =
+        bufferAheadSec != null && Number.isFinite(bufferAheadSec)
+          ? `${bufferAheadSec.toFixed(1)} s`
+          : naLabel;
+      const reconnectNum = Number(raw?.reconnects);
+      const reconnects =
+        Number.isFinite(reconnectNum) && reconnectNum >= 0 ? String(Math.floor(reconnectNum)) : "0";
+
+      return {
+        engine,
+        videoCodec,
+        audioCodec,
+        resolution,
+        viewport,
+        droppedFrames,
+        bufferAhead,
+        reconnects,
+      };
+    }
+
+    function refreshStats() {
+      if (!statsOverlay) return;
+      const snap = getStatsSnapshot();
+      if (statsEngineEl) statsEngineEl.textContent = snap.engine;
+      if (statsVideoCodecEl) statsVideoCodecEl.textContent = snap.videoCodec;
+      if (statsAudioCodecEl) statsAudioCodecEl.textContent = snap.audioCodec;
+      if (statsResolutionEl) statsResolutionEl.textContent = snap.resolution;
+      if (statsViewportEl) statsViewportEl.textContent = snap.viewport;
+      if (statsDroppedFramesEl) statsDroppedFramesEl.textContent = snap.droppedFrames;
+      if (statsBufferAheadEl) statsBufferAheadEl.textContent = snap.bufferAhead;
+      if (statsReconnectsEl) statsReconnectsEl.textContent = snap.reconnects;
+    }
+
+    function formatStatsForClipboard() {
+      const snap = getStatsSnapshot();
+      const engineLabel = t("Engine");
+      const videoCodecLabel = t("Video codec");
+      const audioCodecLabel = t("Audio codec");
+      const resolutionLabel = t("Resolution");
+      const viewportLabel = t("Viewport");
+      const droppedFramesLabel = t("Dropped frames");
+      const bufferAheadLabel = t("Buffer ahead");
+      const reconnectsLabel = t("Reconnects");
+      return [
+        `${engineLabel}: ${snap.engine}`,
+        `${videoCodecLabel}: ${snap.videoCodec}`,
+        `${audioCodecLabel}: ${snap.audioCodec}`,
+        `${resolutionLabel}: ${snap.resolution}`,
+        `${viewportLabel}: ${snap.viewport}`,
+        `${droppedFramesLabel}: ${snap.droppedFrames}`,
+        `${bufferAheadLabel}: ${snap.bufferAhead}`,
+        `${reconnectsLabel}: ${snap.reconnects}`,
+      ].join("\n");
+    }
+
+    function syncStatsToggleState() {
+      const active = Boolean(statsOpen);
+      if (settingsList) {
+        const row = settingsList.querySelector("[data-stats-toggle]");
+        if (row) {
+          row.setAttribute("aria-checked", active ? "true" : "false");
+          row.classList.toggle("active", active);
+        }
+        const track = settingsList.querySelector("[data-stats-switch-track]");
+        if (track) {
+          track.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
+          track.classList.toggle("justify-end", active);
+          track.classList.toggle("bg-white/20", !active);
+          track.classList.toggle("justify-start", !active);
+        }
+        const knob = settingsList.querySelector("[data-stats-switch-knob]");
+        if (knob) {
+          knob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
+          knob.classList.toggle("bg-white/80", !active);
+        }
+      }
+      if (mobileStatsSwitch) {
+        mobileStatsSwitch.setAttribute("aria-checked", active ? "true" : "false");
+        mobileStatsSwitch.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
+        mobileStatsSwitch.classList.toggle("justify-end", active);
+        mobileStatsSwitch.classList.toggle("bg-white/20", !active);
+        mobileStatsSwitch.classList.toggle("justify-start", !active);
+      }
+      if (mobileStatsKnob) {
+        mobileStatsKnob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
+        mobileStatsKnob.classList.toggle("bg-white/70", !active);
+      }
+      if (mobileStatsCheck) {
+        mobileStatsCheck.classList.toggle("hidden", !active);
+      }
+    }
+
+    function openStats() {
+      if (!statsOverlay) return;
+      statsOpen = true;
+      statsOverlay.hidden = false;
+      statsOverlay.inert = false;
+      statsOverlay.removeAttribute("aria-hidden");
+      statsOverlay.classList.remove("hidden");
+      refreshStats();
+      if (statsTimer) clearInterval(statsTimer);
+      statsTimer = setInterval(refreshStats, 1000);
+      syncStatsToggleState();
+    }
+
+    function closeStats() {
+      statsOpen = false;
+      if (statsTimer) {
+        clearInterval(statsTimer);
+        statsTimer = null;
+      }
+      if (statsCopyTimer) {
+        clearTimeout(statsCopyTimer);
+        statsCopyTimer = null;
+      }
+      if (statsCopyBtn) {
+        statsCopyBtn.textContent = t("Copy");
+      }
+      if (statsOverlay) {
+        statsOverlay.hidden = true;
+        statsOverlay.inert = true;
+        statsOverlay.setAttribute("aria-hidden", "true");
+        statsOverlay.classList.add("hidden");
+      }
+      syncStatsToggleState();
+    }
+
+    function toggleStats() {
+      if (statsOpen) closeStats();
+      else openStats();
+    }
+
+    function copyStats() {
+      if (!statsCopyBtn) return;
+      const text = formatStatsForClipboard();
+      const showCopied = () => {
+        if (statsCopyTimer) clearTimeout(statsCopyTimer);
+        statsCopyBtn.textContent = t("Copied");
+        statsCopyTimer = setTimeout(() => {
+          statsCopyTimer = null;
+          if (statsCopyBtn) statsCopyBtn.textContent = t("Copy");
+        }, 1500);
+      };
+      const fallbackCopy = () => {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+          showCopied();
+        } catch {}
+      };
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(text).then(showCopied, fallbackCopy);
+      } else {
+        fallbackCopy();
+      }
+    }
+
+    function setStatsProvider(fn) {
+      statsProvider = typeof fn === "function" ? fn : null;
+      if (statsOpen) {
+        refreshStats();
+      }
+    }
+
+    function appendStatsMenuItem(container) {
+      if (!container || !statsOverlay) return;
+      const sep = document.createElement("div");
+      sep.setAttribute("role", "separator");
+      sep.className = "my-1 h-px bg-white/10";
+      container.appendChild(sep);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("role", "menuitemcheckbox");
+      btn.setAttribute("aria-checked", statsOpen ? "true" : "false");
+      btn.setAttribute("data-stats-toggle", "1");
+      btn.className =
+        "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+      const left = document.createElement("span");
+      left.className = "flex items-center gap-2.5 min-w-0";
+      const iconWrap = document.createElement("span");
+      iconWrap.className = "inline-flex items-center justify-center";
+      iconWrap.innerHTML = MENU_ICONS.stats;
+      left.appendChild(iconWrap);
+      const labelSpan = document.createElement("span");
+      labelSpan.className = "truncate";
+      labelSpan.textContent = t("Stats for nerds");
+      left.appendChild(labelSpan);
+      btn.appendChild(left);
+
+      const track = document.createElement("span");
+      track.setAttribute("data-stats-switch-track", "1");
+      track.setAttribute("aria-hidden", "true");
+      track.className =
+        "flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-white/20 p-0.5 transition-colors duration-200";
+      const knob = document.createElement("span");
+      knob.setAttribute("data-stats-switch-knob", "1");
+      knob.className = "block size-4 rounded-full bg-white/80 shadow-sm transition-transform";
+      track.appendChild(knob);
+      btn.appendChild(track);
+
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleStats();
+      });
+      container.appendChild(btn);
+    }
     function syncSpeedMenu() {
       const cur = video.playbackRate || 1;
       if (speedBtn) {
@@ -2509,8 +2837,10 @@
           syncDanmakuSettingsPanels
         )
       );
+      appendStatsMenuItem(main);
       settingsList.appendChild(main);
       settingsList.appendChild(buildDanmakuSettingsSubView());
+      syncStatsToggleState();
     }
 
     function setupVodMenu(options) {
@@ -2570,6 +2900,7 @@
       );
       loopRow.setAttribute("data-loop-menu-row", "1");
       main.appendChild(loopRow);
+      appendStatsMenuItem(main);
       settingsList.appendChild(main);
 
       if (!audioOnly) {
@@ -2657,6 +2988,7 @@
       }
       syncSpeedMenu();
       syncLoopState();
+      syncStatsToggleState();
 
       if (!audioOnly) {
         const activeVideoBtn =
@@ -2820,6 +3152,7 @@
           )
         );
       }
+      appendStatsMenuItem(main);
       settingsList.appendChild(main);
 
       if (items.length > 0) {
@@ -2866,6 +3199,7 @@
         if (rv && span) rv.textContent = span.textContent;
       }
       syncMobileQualityOptions();
+      syncStatsToggleState();
     }
 
     function syncLiveQuality(labelText) {
@@ -3808,6 +4142,41 @@
               mobileDanmakuSettingsChevron.classList.toggle("rotate-90", next);
             }
             if (next) syncDanmakuSettingsPanels();
+          },
+          { signal }
+        );
+      }
+      if (mobileStatsSwitch) {
+        mobileStatsSwitch.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            toggleStats();
+          },
+          { signal }
+        );
+      }
+      if (statsOverlay) {
+        statsOverlay.addEventListener("click", (e) => e.stopPropagation(), { signal });
+        statsOverlay.addEventListener("dblclick", (e) => e.stopPropagation(), { signal });
+        statsOverlay.addEventListener("pointerdown", (e) => e.stopPropagation(), { signal });
+      }
+      if (statsCloseBtn) {
+        statsCloseBtn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            closeStats();
+          },
+          { signal }
+        );
+      }
+      if (statsCopyBtn) {
+        statsCopyBtn.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            copyStats();
           },
           { signal }
         );
@@ -5227,6 +5596,7 @@
         }
         if (shortcutsOpen) closeShortcuts(false);
         shortcutsOpen = false;
+        closeStats();
         if (lockHideTimer) clearTimeout(lockHideTimer);
         if (longPressTimer) clearTimeout(longPressTimer);
         if (longPressActive) {
@@ -5272,6 +5642,10 @@
       syncVideoQuality,
       setupLiveMenu,
       syncLiveQuality,
+      openStats,
+      closeStats,
+      toggleStats,
+      setStatsProvider,
     };
   }
 
@@ -5397,6 +5771,19 @@
     },
     syncLiveQuality(labelText) {
       activeInstance?.syncLiveQuality(labelText);
+    },
+    openStats() {
+      activeInstance?.openStats();
+    },
+    closeStats() {
+      activeInstance?.closeStats();
+    },
+    toggleStats() {
+      activeInstance?.toggleStats();
+    },
+    setStatsProvider(fn) {
+      statsProvider = typeof fn === "function" ? fn : null;
+      activeInstance?.setStatsProvider(statsProvider);
     },
     applyDanmakuScale(dm) {
       return applyDanmakuScaleToInstance(dm);

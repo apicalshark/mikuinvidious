@@ -117,6 +117,90 @@ function selectSavedSource(sources, savedQn) {
   return best;
 }
 
+function formatDiagnosticsBitrate(bps) {
+  const num = Number(bps);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  if (num >= 1000000) {
+    return `${(num / 1000000).toFixed(1)} Mbps`;
+  }
+  return `${Math.round(num / 1000)} kbps`;
+}
+
+function formatDiagnosticsVideoCodec(raw) {
+  if (!raw) return "";
+  const lower = String(raw).toLowerCase();
+  if (lower.includes("av01")) return "AV1";
+  if (lower.includes("hev") || lower.includes("hvc")) return "HEVC";
+  if (lower.includes("avc") || lower.includes("h264")) return "AVC";
+  if (lower.includes("vp09") || lower.includes("vp9")) return "VP9";
+  const token = String(raw).split(/[.,\s]/)[0];
+  return token ? token.toUpperCase() : "";
+}
+
+function formatDiagnosticsAudioCodec(raw) {
+  if (!raw) return "";
+  const lower = String(raw).toLowerCase();
+  if (lower.includes("opus")) return "Opus";
+  if (lower.includes("40.5")) return "HE-AAC";
+  if (lower.includes("ec-3")) return "Dolby";
+  if (lower.includes("flac")) return "FLAC";
+  if (lower.includes("mp4a") || lower.includes("aac")) return "AAC";
+  const token = String(raw).split(/[.,\s]/)[0];
+  return token ? token.toUpperCase() : "";
+}
+
+function formatDiagnosticsCodecWithBitrate(codec, bps) {
+  if (!codec) return "";
+  const br = formatDiagnosticsBitrate(bps);
+  return br ? `${codec} (${br})` : codec;
+}
+
+function collectHlsDiagnostics(hls) {
+  const levelIndex = hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel;
+  const level = Array.isArray(hls.levels) && levelIndex >= 0 ? hls.levels[levelIndex] : null;
+  const videoCodecRaw = level?.videoCodec || (level?.codecSet ? level.codecSet.split(",")[0] : "");
+  const audioCodecRaw = level?.audioCodec || (level?.codecSet ? level.codecSet.split(",")[1] : "");
+  return {
+    engine: "HLS",
+    videoCodec: formatDiagnosticsCodecWithBitrate(
+      formatDiagnosticsVideoCodec(videoCodecRaw),
+      level?.bitrate
+    ),
+    audioCodec: formatDiagnosticsAudioCodec(audioCodecRaw),
+    width: Number(level?.width || 0) || null,
+    height: Number(level?.height || 0) || null,
+    fps: Number(level?.frameRate || 0) || null,
+    reconnects: Number(hls._mikuReconnectCount || 0),
+  };
+}
+
+function collectPlayerDiagnostics(video) {
+  if (window.dashManager && typeof window.dashManager.getDiagnostics === "function") {
+    return window.dashManager.getDiagnostics();
+  }
+  if (window.hls) {
+    return collectHlsDiagnostics(window.hls);
+  }
+  if (window.liveManager && typeof window.liveManager.getDiagnostics === "function") {
+    return window.liveManager.getDiagnostics();
+  }
+  if (window.vodManager && typeof window.vodManager.getDiagnostics === "function") {
+    return window.vodManager.getDiagnostics();
+  }
+  const src = String(video?.currentSrc || video?.src || "");
+  const isNativeHls =
+    window.is_live && (window.live_format === "hls" || src.includes("format=hls"));
+  return {
+    engine: isNativeHls ? "Native HLS" : "Native MP4",
+    videoCodec: "",
+    audioCodec: "",
+    width: Number(video?.videoWidth || 0) || null,
+    height: Number(video?.videoHeight || 0) || null,
+    fps: null,
+    reconnects: Number(window._mikuNativeReconnectCount || 0),
+  };
+}
+
 class LiveStreamManager {
   constructor(videoElement, streamUrl, qualityList, qualityLabel) {
     this.video = videoElement;
@@ -133,6 +217,8 @@ class LiveStreamManager {
     this.RECONNECT_THRESHOLD = 5; // Seconds
     this.destroyed = false;
     this.streamEnded = false;
+    this.reconnectCount = 0;
+    this.mediaInfo = null;
 
     // CONFIGURATION CONSTANTS
     this.MAX_LATENCY_THRESHOLD = 8.0;
@@ -292,6 +378,10 @@ class LiveStreamManager {
       this.reconnect();
     });
 
+    this.player.on(mpegts.Events.MEDIA_INFO, (info) => {
+      this.mediaInfo = info || null;
+    });
+
     // Detect stream ended signal from backend
     this.player.on(mpegts.Events.METADATA_RECEIVED, (metadata) => {
       if (metadata && metadata.__stream_ended__) {
@@ -325,6 +415,7 @@ class LiveStreamManager {
   reconnect() {
     if (this.isReconnecting || this.streamEnded) return;
     this.isReconnecting = true;
+    this.reconnectCount += 1;
 
     console.log("[LiveManager] Attempting to reconnect...");
     this.destroy();
@@ -449,6 +540,27 @@ class LiveStreamManager {
       this.player = null;
     }
   }
+
+  getDiagnostics() {
+    const info = this.mediaInfo || {};
+    const videoBps = Number(info.videoDataRate || 0) * 1000;
+    const audioBps = Number(info.audioDataRate || 0) * 1000;
+    return {
+      engine: "FLV",
+      videoCodec: formatDiagnosticsCodecWithBitrate(
+        formatDiagnosticsVideoCodec(info.videoCodec),
+        videoBps
+      ),
+      audioCodec: formatDiagnosticsCodecWithBitrate(
+        formatDiagnosticsAudioCodec(info.audioCodec),
+        audioBps
+      ),
+      width: Number(info.width || 0) || null,
+      height: Number(info.height || 0) || null,
+      fps: Number(info.fps || 0) || null,
+      reconnects: this.reconnectCount,
+    };
+  }
 }
 
 class VodStreamManager {
@@ -460,6 +572,8 @@ class VodStreamManager {
     this.isReconnecting = false;
     this.reconnectTimer = null;
     this.destroyed = false;
+    this.reconnectCount = 0;
+    this.mediaInfo = null;
   }
 
   init() {
@@ -499,6 +613,10 @@ class VodStreamManager {
   handleEvents() {
     if (!this.player) return;
 
+    this.player.on(mpegts.Events.MEDIA_INFO, (info) => {
+      this.mediaInfo = info || null;
+    });
+
     this.player.on(mpegts.Events.ERROR, (errorType, errorDetail) => {
       console.error("[VodManager] Stream Error:", errorType, errorDetail);
       // Attempt to recover by reloading at current time
@@ -509,6 +627,7 @@ class VodStreamManager {
   reconnect() {
     if (this.isReconnecting || this.destroyed) return;
     this.isReconnecting = true;
+    this.reconnectCount += 1;
 
     const currentTime = this.video.currentTime;
     console.log("[VodManager] Connection lost, recovering at:", currentTime.toFixed(2));
@@ -565,6 +684,27 @@ class VodStreamManager {
       this.player = null;
     }
   }
+
+  getDiagnostics() {
+    const info = this.mediaInfo || {};
+    const videoBps = Number(info.videoDataRate || 0) * 1000;
+    const audioBps = Number(info.audioDataRate || 0) * 1000;
+    return {
+      engine: "FLV",
+      videoCodec: formatDiagnosticsCodecWithBitrate(
+        formatDiagnosticsVideoCodec(info.videoCodec),
+        videoBps
+      ),
+      audioCodec: formatDiagnosticsCodecWithBitrate(
+        formatDiagnosticsAudioCodec(info.audioCodec),
+        audioBps
+      ),
+      width: Number(info.width || 0) || null,
+      height: Number(info.height || 0) || null,
+      fps: Number(info.fps || 0) || null,
+      reconnects: this.reconnectCount,
+    };
+  }
 }
 
 class DashPlayerManager {
@@ -578,6 +718,7 @@ class DashPlayerManager {
     this.isReconnecting = false;
     this.reconnectTimer = null;
     this.destroyed = false;
+    this.reconnectCount = 0;
     this._errorHandler = null;
     this._userAudioChoice = false;
     // Expired-signature recovery (mirrors the official player's
@@ -1070,6 +1211,7 @@ class DashPlayerManager {
       return;
     }
     this.isReconnecting = true;
+    this.reconnectCount += 1;
     const nowPos = this.video ? Number(this.video.currentTime) : 0;
     if (Number.isFinite(nowPos) && nowPos > 0) {
       this._resumeTargetTime = nowPos;
@@ -1452,6 +1594,38 @@ class DashPlayerManager {
     return "";
   }
 
+  getDiagnostics() {
+    let vRep = null;
+    let aRep = null;
+    let vTrack = null;
+    if (this.player) {
+      try {
+        vRep = this.player.getCurrentRepresentationForType("video");
+      } catch {}
+      try {
+        aRep = this.player.getCurrentRepresentationForType("audio");
+      } catch {}
+      try {
+        vTrack = this.player.getCurrentTrackFor("video");
+      } catch {}
+    }
+    const vCodecName =
+      this._videoCodecLabel(vRep) ||
+      formatDiagnosticsVideoCodec(vRep?.codecs) ||
+      (vTrack ? this._trackCodecLabel(vTrack) : "");
+    const aCodecName = formatDiagnosticsAudioCodec(aRep?.codecs);
+    const fps = this._parseFrameRate(vRep?.frameRate);
+    return {
+      engine: "DASH",
+      videoCodec: formatDiagnosticsCodecWithBitrate(vCodecName, vRep?.bandwidth),
+      audioCodec: formatDiagnosticsCodecWithBitrate(aCodecName, aRep?.bandwidth),
+      width: Number(vRep?.width || 0) || null,
+      height: Number(vRep?.height || 0) || null,
+      fps: fps > 0 ? fps : null,
+      reconnects: this.reconnectCount,
+    };
+  }
+
   _parseFrameRate(raw) {
     if (raw == null || raw === "") return 0;
     const str = String(raw).trim();
@@ -1791,6 +1965,7 @@ async function triggerNativeRecovery(video) {
 
   window.lastNativeRecoveryTime = now;
   window.isNativeRecovering = true;
+  window._mikuNativeReconnectCount = (window._mikuNativeReconnectCount || 0) + 1;
 
   const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
   const recoveryUrl = new URL(sourceUrl, window.location.href);
@@ -2186,12 +2361,14 @@ async function initMikuPlayer() {
     video._playReplayWrapped = true;
   }
 
+  window._mikuNativeReconnectCount = 0;
   if (controller && window.MikuPlayerUI && typeof window.MikuPlayerUI.mount === "function") {
     window.MikuPlayerUI.mount(controller, video, {
       isLive: Boolean(window.is_live),
       isAudio: Boolean(window.is_audio),
       onSaveProgress: (completed) => saveWatchProgress(video, completed),
     });
+    window.MikuPlayerUI.setStatsProvider?.(() => collectPlayerDiagnostics(video));
   }
 
   if (!window.is_live) {
@@ -2736,6 +2913,7 @@ function mountLiveHlsPlayer(video, hlsUrl, list, label) {
       liveSyncDuration: 3,
       liveMaxLatencyDuration: 6,
     });
+    hls._mikuReconnectCount = 0;
     hls.loadSource(hlsUrl);
     hls.attachMedia(video);
     window.hls = hls;
@@ -2750,10 +2928,12 @@ function mountLiveHlsPlayer(video, hlsUrl, list, label) {
         switch (data.type) {
           case Hls.ErrorTypes.NETWORK_ERROR:
             console.warn("[Player] Fatal HLS network error, attempting to recover...");
+            hls._mikuReconnectCount = (hls._mikuReconnectCount || 0) + 1;
             hls.startLoad();
             break;
           case Hls.ErrorTypes.MEDIA_ERROR:
             console.warn("[Player] Fatal HLS media error, attempting to recover...");
+            hls._mikuReconnectCount = (hls._mikuReconnectCount || 0) + 1;
             hls.recoverMediaError();
             break;
           default:
