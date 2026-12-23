@@ -751,6 +751,7 @@ async def live_room_view(room_id):
             ):
                 html = await render_template_with_theme(
                     "video.html",
+                    include_csrf=True,
                     vid=str(room_id),
                     vinfo=cached["vinfo"],
                     vcomments={"page": {"count": 0}, "replies": []},
@@ -773,6 +774,7 @@ async def live_room_view(room_id):
 
         return await render_template_with_theme(
             "video.html",
+            include_csrf=True,
             vid=str(room_id),
             vinfo=room_data["vinfo"],
             vcomments={"page": {"count": 0}, "replies": []},

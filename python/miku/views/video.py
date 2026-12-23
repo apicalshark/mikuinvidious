@@ -25,6 +25,7 @@ from miku.state import (
     cache_get_stale,
     cache_minutes,
     cache_set,
+    downloads_allowed,
     render_template_with_theme,
 )
 
@@ -979,6 +980,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
     owner_info = outcome["owner_info"] if "owner_info" in outcome else await _fetch_owner_meta(vinfo)
     html = await render_template_with_theme(
         "video.html",
+        include_csrf=downloads_allowed(),
         vid=vid,
         vinfo=vinfo,
         owner_info=owner_info,
