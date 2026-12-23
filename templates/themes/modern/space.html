@@ -1,97 +1,13 @@
 {% extends "themes/modern/base.html" %}
 {% from 'themes/modern/components/m3_components.html' import m3_card, m3_pagination with context %}
-{% from 'themes/modern/components/user_meta.html' import avatar_with_pendant, level_badge %}
+{% from 'themes/modern/components/creator_profile.html' import creator_head_meta, creator_profile_header with context %}
 
 {% block head %}
-    <title>{{ uinfo['name'] }} - MikuInvidious</title>
-    <meta name="referrer" content="never" />
-    <meta name="description" content="{{ uinfo['sign'] }}" />
-    <meta property="og:site_name" content="MikuInvidious" />
-    <meta property="og:url" content="{{ site_url }}/space/{{ uinfo['mid'] }}" />
-    <meta property="og:title" content="{{ uinfo['name'] }}" />
-    <meta property="og:image" content="{{ uinfo['face']|pic }}" />
-    <meta property="og:description" content="{{ uinfo['sign'] }}" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:url" content="{{ site_url }}/space/{{ uinfo['mid'] }}" />
-    <meta name="twitter:title" content="{{ uinfo['name'] }}" />
-    <meta name="twitter:description" content="{{ uinfo['sign'] }}" />
-    <meta name="twitter:image" content="{{ uinfo['face']|pic }}" />
-    <link rel="alternate" href="https://space.bilibili.com/{{ uinfo['mid'] }}" />
-    <link rel="alternate"
-          type="application/feed+json"
-          title="{{ uinfo['name'] }} ({{ _('JSON Feed') }})"
-          href="{{ site_url }}/space/{{ uinfo['mid'] }}/json" />
+    {{ creator_head_meta(uinfo, include_json_feed=true) }}
 {% endblock %}
 
 {% block content %}
-    <!-- Profile Header -->
-    <div class="bg-surface-container-low text-on-surface rounded-3xl p-6 md:p-10 mb-8 shadow-xs relative overflow-hidden">
-        <div class="relative flex flex-col md:flex-row items-center md:items-start gap-6 md:gap-8">
-            <!-- Avatar -->
-            <div class="shrink-0 p-3 md:p-4">
-                {{ avatar_with_pendant(
-                    uinfo['face'],
-                    uinfo.get('pendant'),
-                    vip=uinfo.get('vip'),
-                    size_class="w-28 h-28 md:w-36 md:h-36",
-                    img_suffix="@160w_160h.webp",
-                    alt=uinfo['name'],
-                    ring_class="ring-4 ring-outline-variant/30 shadow-md bg-surface-container",
-                    loading="eager",
-                    fetchpriority="high"
-                ) }}
-            </div>
-            <!-- Info -->
-            <div class="grow text-center md:text-left space-y-3.5 w-full">
-                <div class="space-y-1">
-                    {% set uvip = uinfo.get('vip') %}
-                    {% set is_vip = uvip is mapping and (uvip.get('status') == 1 or uvip.get('vipStatus') == 1) and uvip.get('nickname_color') %}
-                    <div class="flex items-center justify-center md:justify-start gap-2.5 flex-wrap">
-                        <h1 class="text-2xl md:text-3xl font-bold tracking-tight {{ 'bili-vip-name' if is_vip else 'text-on-surface' }}">
-                            {{ uinfo['name'] }}
-                        </h1>
-                        {% set ulevel = uinfo.get('level') if uinfo.get('level') is not none else uinfo.get('level_info', {}).get('current_level') %}
-                        {{ level_badge(ulevel, uinfo.get('is_senior_member')) }}
-                    </div>
-                    <div class="flex items-center justify-center md:justify-start gap-3 flex-wrap text-xs font-mono text-on-surface-variant opacity-75">
-                        <span>MID: {{ uinfo['mid'] }}</span>
-                        {% if uinfo.get("ip_location") %}<span>{{ uinfo['ip_location'] }}</span>{% endif %}
-                        {% if uinfo.get("birthday") %}<span>{{ uinfo['birthday'] }}</span>{% endif %}
-                    </div>
-                </div>
-                <div class="text-on-surface-variant text-sm leading-relaxed max-w-3xl whitespace-pre-line">{{ uinfo['sign'] or _("This user has no bio yet.") }}</div>
-                <!-- Actions -->
-                <div class="flex flex-wrap justify-center md:justify-start gap-2.5 pt-1">
-                    <button type="button"
-                            data-subscribe-btn
-                            data-mid="{{ uinfo['mid'] }}"
-                            data-name="{{ uinfo['name'] }}"
-                            aria-pressed="false"
-                            class="px-4 py-2 rounded-full bg-primary text-on-primary hover:opacity-95 transition-all text-sm font-medium flex items-center gap-2 shadow-xs">
-                        <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
-                        <span data-sub-label>{{ _("Subscribe") }}</span>
-                    </button>
-                    <a href="https://space.bilibili.com/{{ uinfo['mid'] }}"
-                       target="_blank"
-                       rel="noopener noreferrer"
-                       class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
-                        <i class="icon ion-logo-youtube text-red-500"></i>
-                        <span>{{ _("Bilibili Space") }}</span>
-                    </a>
-                    <a href="/author/{{ uinfo['mid'] }}"
-                       class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
-                        <i class="icon ion-ios-paper text-primary"></i>
-                        <span>{{ _("Articles") }}</span>
-                    </a>
-                    <a href="/space/{{ uinfo['mid'] }}/json"
-                       class="px-4 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors text-sm font-medium flex items-center gap-2">
-                        <i class="icon ion-ios-code text-on-surface-variant" aria-hidden="true"></i>
-                        <span>{{ _("JSON Feed") }}</span>
-                    </a>
-                </div>
-            </div>
-        </div>
-    </div>
+    {{ creator_profile_header(uinfo, mode="space") }}
 
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div class="flex items-center gap-3">
