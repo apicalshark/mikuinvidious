@@ -161,6 +161,7 @@ TTLs in minutes for Redis-backed page data. Set any TTL to `0` to disable cachin
 | `article_minutes` | `ARTICLE_CACHE_MINUTES` | `30` | `/read/<cid>` and `/opus/<cid>` parsed article payloads. |
 | `audio_minutes` | `AUDIO_CACHE_MINUTES` | `30` | `/audio/<auid>` and `/audio_list/<amid>` metadata payloads. |
 | `home_minutes` | `HOME_CACHE_MINUTES` | `30` | `/` homepage feed payload. |
+| `search_minutes` | `SEARCH_CACHE_MINUTES` | `5` | `/search` upstream search result payload. |
 
 All cached pages emit `X-Cache: HIT` or `X-Cache: MISS`.
 

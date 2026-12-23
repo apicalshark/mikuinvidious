@@ -189,6 +189,7 @@ author_minutes = 30
 article_minutes = 30
 audio_minutes = 30
 home_minutes = 30
+search_minutes = 5
 
 [redis]
 # Redis connection settings. Redis is used for caching, ticket storage, and rate

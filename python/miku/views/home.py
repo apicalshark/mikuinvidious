@@ -1,7 +1,8 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import asyncio
+import hashlib
+import json
 import re
 from urllib.parse import urlparse
 
@@ -21,12 +22,40 @@ from miku.state import (
     appconf,
     cache_get,
     cache_get_stale,
+    cache_mget,
     cache_minutes,
     cache_set,
     render_template_with_theme,
 )
 
 _home_sf = SingleflightGroup()
+_search_sf = SingleflightGroup()
+
+
+def _search_cache_key(
+    search_type: search.SearchObjectType,
+    q: str,
+    page: int,
+    order_type,
+    bili_locale: str,
+) -> str:
+    canonical = json.dumps(
+        [
+            search_type.value,
+            q.strip(),
+            page,
+            order_type.value if order_type is not None else "",
+            bili_locale or "",
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return f"search:data:{digest}"
+
+
+def _is_healthy_search_payload(payload) -> bool:
+    return isinstance(payload, dict) and "result" in payload and "page" in payload and "v_voucher" not in payload
 
 
 @app.route("/licenses")
@@ -234,25 +263,67 @@ async def search_view():
     else:
         search_type, tmpl = search.SearchObjectType.VIDEO, "search.html"
 
+    order_type = order_map.get(request.args.get("sort"))
     bili_locale = get_request_bili_locale(request.cookies)
-    try:
-        search_kwargs = {
-            "page": i,
-            "search_type": search_type,
-            "order_type": order_map.get(request.args.get("sort")),
-        }
-        if bili_locale:
-            search_kwargs["bili_locale"] = bili_locale
-        sinfo = await search.search_by_type(q, **search_kwargs)
-    except (NetworkException, ResponseCodeException) as exc:
-        if not is_risk_error(exc) and getattr(exc, "code", None) != 412:
-            raise
-        sinfo = None
+    cache_key = _search_cache_key(search_type, q, i, order_type, bili_locale)
+    cache_ttl = cache_minutes("search_minutes") * 60
+    cache_hit: bool | str = False
+    sinfo = None
+    if cache_ttl > 0:
+        data = await cache_get(cache_key, cache_ttl)
+        if isinstance(data, dict) and _is_healthy_search_payload(data.get("payload")):
+            sinfo = data["payload"]
+            cache_hit = True
+    if not cache_hit:
+
+        async def _try_stale():
+            if cache_ttl > 0:
+                stale_data, is_stale = await cache_get_stale(cache_key, cache_ttl)
+                if isinstance(stale_data, dict) and _is_healthy_search_payload(stale_data.get("payload")):
+                    return stale_data["payload"], ("STALE" if is_stale else True)
+            return None
+
+        async def _load_search():
+            if cache_ttl > 0:
+                cached = await cache_get(cache_key, cache_ttl)
+                if isinstance(cached, dict) and _is_healthy_search_payload(cached.get("payload")):
+                    return cached["payload"], True
+            search_kwargs = {
+                "page": i,
+                "search_type": search_type,
+                "order_type": order_type,
+            }
+            if bili_locale:
+                search_kwargs["bili_locale"] = bili_locale
+            try:
+                res = await search.search_by_type(q, **search_kwargs)
+            except (NetworkException, ResponseCodeException) as exc:
+                stale_fallback = await _try_stale()
+                if stale_fallback is not None:
+                    return stale_fallback
+                if not is_risk_error(exc) and getattr(exc, "code", None) != 412:
+                    raise
+                return None, False
+            except Exception:
+                stale_fallback = await _try_stale()
+                if stale_fallback is not None:
+                    return stale_fallback
+                raise
+            if _is_healthy_search_payload(res):
+                if cache_ttl > 0:
+                    await cache_set(cache_key, {"payload": res}, cache_ttl)
+                return res, False
+            stale_fallback = await _try_stale()
+            if stale_fallback is not None:
+                return stale_fallback
+            return res, False
+
+        sinfo, cache_hit = await _search_sf.do(cache_key, _load_search)
     # Bilibili's search endpoint is subject to risk control (HTTP 412 / v_voucher)
     # that can return `{'v_voucher': ...}` instead of a proper result dict. The
     # templates assume `page`/`numPages`/`numResults`/`result` exist, so normalise
     # any unexpected/empty payload to a safe shape to avoid a 500 error page.
-    if not isinstance(sinfo, dict) or "result" not in sinfo or "page" not in sinfo:
+    if not _is_healthy_search_payload(sinfo):
         _try_page = sinfo.get("page") if isinstance(sinfo, dict) else None
         sinfo = {
             "result": {"live_room": []} if search_type == search.SearchObjectType.LIVE else [],
@@ -283,9 +354,9 @@ async def search_view():
         if art_ttl > 0 and results:
             cards_with_id = [card for card in results if card.get("id")]
             if cards_with_id:
-                cached_maps = await asyncio.gather(
-                    *(cache_get(f"cv:opus:{card['id']}", art_ttl) for card in cards_with_id),
-                    return_exceptions=True,
+                cached_maps = await cache_mget(
+                    [f"cv:opus:{card['id']}" for card in cards_with_id],
+                    art_ttl,
                 )
                 for card, cached_map in zip(cards_with_id, cached_maps, strict=True):
                     mapped = cached_map.get("opus_id") if isinstance(cached_map, dict) else None
@@ -298,7 +369,15 @@ async def search_view():
                 results.append(card)
     else:
         results = sinfo.get("result", [])
-    return await render_template_with_theme(tmpl, q=q, sinfo=sinfo, rs=results, sort=request.args.get("sort"))
+    html = await render_template_with_theme(tmpl, q=q, sinfo=sinfo, rs=results, sort=request.args.get("sort"))
+    if cache_ttl > 0:
+        return Response(
+            html,
+            status=200,
+            content_type="text/html",
+            headers={"X-Cache": "STALE" if cache_hit == "STALE" else ("HIT" if cache_hit else "MISS")},
+        )
+    return html
 
 
 @app.route("/convert", methods=["GET", "POST"])

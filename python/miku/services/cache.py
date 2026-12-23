@@ -7,6 +7,7 @@ from __future__ import annotations
 import functools
 import re
 import time
+from collections.abc import Sequence
 from typing import Any
 
 import pydantic_core
@@ -58,6 +59,40 @@ async def cache_get(redis_client, key: str, max_age_seconds: float) -> dict[str,
     if age < 0 or age > max_age_seconds:
         return None
     return data
+
+
+async def cache_mget(
+    redis_client,
+    keys: Sequence[str],
+    max_age_seconds: float,
+) -> list[dict[str, Any] | None]:
+    """Return fresh cached payload dicts for keys in a single Redis MGET call."""
+    key_list = list(keys)
+    if not key_list:
+        return []
+    try:
+        raws = await redis_client.mget([versioned_key(k) for k in key_list])
+    except Exception:
+        return [None] * len(key_list)
+    if not isinstance(raws, (list, tuple)) or len(raws) != len(key_list):
+        return [None] * len(key_list)
+    now = time.time()
+    results: list[dict[str, Any] | None] = []
+    for raw in raws:
+        data = safe_json_loads(raw, default=None) if raw is not None else None
+        if not isinstance(data, dict):
+            results.append(None)
+            continue
+        try:
+            age = now - float(data.get("fetched_at", 0))
+        except TypeError, ValueError:
+            results.append(None)
+            continue
+        if not (0 <= age <= max_age_seconds):
+            results.append(None)
+            continue
+        results.append(data)
+    return results
 
 
 async def cache_get_stale(
