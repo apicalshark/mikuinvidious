@@ -75,8 +75,10 @@ def _linkify_video_ids(escaped_text: str) -> str:
     return _VIDEO_ID_RE.sub(_replace, escaped_text)
 
 
-def _linkify_plain_segment(escaped_text: str) -> str:
-    return _linkify_video_ids(_linkify_timestamps(escaped_text))
+def _linkify_plain_segment(escaped_text: str, *, linkify_timestamps: bool = True) -> str:
+    if linkify_timestamps:
+        escaped_text = _linkify_timestamps(escaped_text)
+    return _linkify_video_ids(escaped_text)
 
 
 def format_description(raw_desc):
@@ -366,7 +368,7 @@ def extract_reply_pictures(content):
     return pictures
 
 
-def _render_reply_content_py(message, emote):
+def _render_reply_content_py(message, emote, *, linkify_timestamps: bool = True):
     def _replace(match):
         token = match.group(0)
         entry = emote.get(token)
@@ -391,21 +393,21 @@ def _render_reply_content_py(message, emote):
     out = []
     pos = 0
     for m in _REPLY_EMOTE_TOKEN_RE.finditer(message):
-        out.append(_linkify_plain_segment(html.escape(message[pos : m.start()])))
+        out.append(_linkify_plain_segment(html.escape(message[pos : m.start()]), linkify_timestamps=linkify_timestamps))
         out.append(_replace(m))
         pos = m.end()
-    out.append(_linkify_plain_segment(html.escape(message[pos:])))
+    out.append(_linkify_plain_segment(html.escape(message[pos:]), linkify_timestamps=linkify_timestamps))
     return "".join(out)
 
 
-def render_reply_content(content):
+def render_reply_content(content, *, linkify_timestamps: bool = True):
     """Render a comment content dict to safe HTML with proxied emoji.
 
     Returns an escaped-text string with [...] emote placeholders replaced by
     same-origin <img> tags. Unknown/blocked placeholders stay as plain text.
     """
     if isinstance(content, str):
-        return _linkify_plain_segment(html.escape(content))
+        return _linkify_plain_segment(html.escape(content), linkify_timestamps=linkify_timestamps)
     if not isinstance(content, dict):
         return ""
     message = content.get("message") or ""
@@ -413,9 +415,9 @@ def render_reply_content(content):
         message = str(message)
     emote = content.get("emote")
     if not isinstance(emote, dict) or not emote:
-        return _linkify_plain_segment(html.escape(message))
+        return _linkify_plain_segment(html.escape(message), linkify_timestamps=linkify_timestamps)
 
-    return _render_reply_content_py(message, emote)
+    return _render_reply_content_py(message, emote, linkify_timestamps=linkify_timestamps)
 
 
 _UGC_SEASON_BVID_RE = re.compile(r"^BV[A-Za-z0-9]+$")

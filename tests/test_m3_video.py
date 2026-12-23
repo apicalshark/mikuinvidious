@@ -19,8 +19,10 @@ from jinja2 import Environment, FileSystemLoader
 
 ROOT = Path(__file__).resolve().parent.parent
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
+META_PART_HTML = ROOT / "templates" / "themes" / "modern" / "components" / "meta_part.html"
 PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+COMMENTS_JS = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
 
 
 class TestM3Video(unittest.TestCase):
@@ -31,7 +33,7 @@ class TestM3Video(unittest.TestCase):
         self.env.filters["date"] = lambda s: s
         self.env.filters["intsep"] = lambda s: str(s)
         self.env.filters["format_desc"] = lambda s: s
-        self.env.filters["reply_content"] = lambda s: s
+        self.env.filters["reply_content"] = lambda s, **_kw: s
         self.env.filters["reply_pictures"] = lambda s: []
         self.env.filters["ugc_season"] = lambda s: None
         self.env.filters["secdur"] = lambda s: str(s)
@@ -50,6 +52,12 @@ class TestM3Video(unittest.TestCase):
     def test_video_template_uses_m3_surface_container(self):
         html = VIDEO_HTML.read_text(encoding="utf-8")
         self.assertIn("bg-surface-container-low", html)
+
+    def test_meta_part_matches_m3_comments_card_surface(self):
+        html = META_PART_HTML.read_text(encoding="utf-8")
+        self.assertIn("bg-surface-container-low text-on-surface rounded-3xl p-5 md:p-6 shadow-xs mb-6", html)
+        self.assertNotIn("dark:bg-background", html)
+        self.assertNotIn("rounded-2xl", html)
 
     def test_video_template_proxies_og_and_twitter_image_meta_tags(self):
         self.env.filters["pic"] = lambda s: f"/proxy/pic/signed/{s.removeprefix('https://')}"
@@ -675,6 +683,245 @@ if (pressKey("t")) throw new Error("Expected T ignored in audio mode");
             check=False,
         )
         self.assertEqual(proc.returncode, 0, msg=f"Node theater test failed:\n{proc.stderr}\n{proc.stdout}")
+
+    def test_comments_js_retry_abort_and_orphan_timestamp_guard(self):
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        script = r"""
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[1], "utf8");
+
+function makeNode(tag) {
+  const attrs = new Map();
+  const listeners = new Map();
+  const node = {
+    tagName: tag.toUpperCase(),
+    children: [],
+    parentNode: null,
+    dataset: {},
+    className: "",
+    textContent: "",
+    type: "",
+    _innerHTML: "",
+    get innerHTML() {
+      return this._innerHTML;
+    },
+    set innerHTML(val) {
+      this._innerHTML = String(val);
+      this.children = [];
+    },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.has(k) ? attrs.get(k) : null;
+    },
+    hasAttribute(k) {
+      return attrs.has(k);
+    },
+    append(...items) {
+      for (const item of items) this.appendChild(item);
+    },
+    appendChild(child) {
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    },
+    replaceWith(replacement) {
+      if (!this.parentNode) return;
+      const idx = this.parentNode.children.indexOf(this);
+      if (idx !== -1) {
+        replacement.parentNode = this.parentNode;
+        this.parentNode.children[idx] = replacement;
+      }
+      this.parentNode = null;
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    dispatchEvent(evt) {
+      const set = listeners.get(evt.type);
+      if (set) {
+        for (const fn of [...set]) fn(evt);
+      }
+    },
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (el) => {
+        for (const child of el.children) {
+          if (sel === ".comment-timestamp" && child.className.split(/\s+/).includes("comment-timestamp")) {
+            out.push(child);
+          }
+          if (sel === "[data-comments-retry]" && child.dataset.commentsRetry === "1") {
+            out.push(child);
+          }
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    },
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    },
+  };
+  return node;
+}
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+}
+
+async function runScenario({ hasPlayerWrapper, fetchBehavior }) {
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const announcements = [];
+  const fetchCalls = [];
+
+  const commentsContainer = makeNode("div");
+  commentsContainer.id = "comments-loader-container";
+  commentsContainer.innerHTML = '<div class="loading-shell">Loading</div>';
+
+  const orphanRoot = makeNode("div");
+  const tsBtn = makeNode("button");
+  tsBtn.className = "comment-timestamp text-primary";
+  tsBtn.textContent = "01:23";
+  orphanRoot.appendChild(tsBtn);
+
+  const playerWrapperEl = hasPlayerWrapper ? makeNode("div") : null;
+
+  globalThis.I18n = { t: (s) => s };
+  globalThis.console = { ...console, error: () => {} };
+  globalThis.window = {
+    is_live: false,
+    is_progressive_audio: false,
+    current_vid: "BV1test",
+    idx: 0,
+    helpers: { announce: (msg, politeness) => announcements.push({ msg, politeness }) },
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, new Set());
+      winListeners.get(type).add(fn);
+    },
+  };
+  globalThis.document = {
+    createElement: (tag) => makeNode(tag),
+    getElementById: (id) => {
+      if (id === "comments-loader-container") return commentsContainer;
+      if (id === "player-wrapper") return playerWrapperEl;
+      return null;
+    },
+    querySelector: () => null,
+    querySelectorAll: (sel) => orphanRoot.querySelectorAll(sel),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+  };
+  globalThis.fetch = (url, opts) => {
+    fetchCalls.push({ url, signal: opts?.signal || null });
+    return fetchBehavior(fetchCalls.length, url, opts);
+  };
+
+  eval(src);
+  for (const fn of docListeners.get("DOMContentLoaded") || []) fn();
+  await flushMicrotasks();
+
+  return { commentsContainer, orphanRoot, fetchCalls, announcements, winListeners };
+}
+
+(async () => {
+  // 1. Initial failure -> M3 error card with Retry -> Retry restores shell, blocks overlap, hydrates on success
+  let resolveRetry;
+  const s1 = await runScenario({
+    hasPlayerWrapper: true,
+    fetchBehavior(callNum) {
+      if (callNum === 1) return Promise.resolve({ ok: false, status: 503, text: async () => "" });
+      return new Promise((resolve) => {
+        resolveRetry = () => resolve({ ok: true, status: 200, text: async () => '<div id="hydrated">ok</div>' });
+      });
+    },
+  });
+
+  if (s1.fetchCalls.length !== 1) throw new Error("Expected 1 initial fetch, got " + s1.fetchCalls.length);
+  const errorCard = s1.commentsContainer.children[0];
+  if (!errorCard || !errorCard.className.includes("bg-surface-container-low") || !errorCard.className.includes("rounded-3xl")) {
+    throw new Error("Expected M3 error card classes, got: " + (errorCard && errorCard.className));
+  }
+  const retryBtn = s1.commentsContainer.querySelector("[data-comments-retry]");
+  if (!retryBtn || !retryBtn.className.includes("md3-button-tonal")) {
+    throw new Error("Expected tonal Retry button");
+  }
+  if (s1.announcements.length !== 1 || s1.announcements[0].politeness !== "assertive") {
+    throw new Error("Expected assertive error announcement");
+  }
+
+  // Click Retry twice while in flight: should restore loading shell and only start 1 retry request
+  retryBtn.dispatchEvent({ type: "click" });
+  if (s1.commentsContainer.innerHTML !== '<div class="loading-shell">Loading</div>') {
+    throw new Error("Expected Retry to restore initial loading shell");
+  }
+  retryBtn.dispatchEvent({ type: "click" });
+  if (s1.fetchCalls.length !== 2) {
+    throw new Error("Expected overlapping Retry click to be blocked, got " + s1.fetchCalls.length);
+  }
+
+  resolveRetry();
+  await flushMicrotasks();
+  if (s1.commentsContainer.innerHTML !== '<div id="hydrated">ok</div>') {
+    throw new Error("Expected hydrated comments HTML after retry");
+  }
+
+  // Watch page with #player-wrapper preserves .comment-timestamp buttons
+  if (s1.orphanRoot.children[0].tagName !== "BUTTON") {
+    throw new Error("Expected .comment-timestamp button preserved when #player-wrapper exists");
+  }
+
+  // 2. Non-media page strips .comment-timestamp buttons to plain spans & pagehide aborts in-flight fetch
+  const s2 = await runScenario({
+    hasPlayerWrapper: false,
+    fetchBehavior(_callNum, _url, opts) {
+      return new Promise((_resolve, reject) => {
+        if (opts && opts.signal) {
+          opts.signal.addEventListener("abort", () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        }
+      });
+    },
+  });
+
+  if (s2.orphanRoot.children[0].tagName !== "SPAN" || s2.orphanRoot.children[0].textContent !== "01:23") {
+    throw new Error("Expected orphan .comment-timestamp button replaced with plain span");
+  }
+  for (const fn of s2.winListeners.get("pagehide") || []) fn();
+  await flushMicrotasks();
+  if (!s2.fetchCalls[0].signal || !s2.fetchCalls[0].signal.aborted) {
+    throw new Error("Expected pagehide to abort in-flight comments fetch");
+  }
+  if (s2.commentsContainer.children.length !== 0) {
+    throw new Error("Expected aborted fetch on pagehide not to render error card");
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"""
+        proc = subprocess.run(
+            [node_bin, "-e", script, str(COMMENTS_JS)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"Node comments.js test failed:\n{proc.stderr}\n{proc.stdout}")
 
 
 class TestAudioAndListenViews(unittest.IsolatedAsyncioTestCase):
