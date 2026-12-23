@@ -56,7 +56,7 @@ class TestM3Nav(unittest.TestCase):
         self.assertIn('popover="auto"', menu_attrs)
         self.assertIn("min-w-52", menu_attrs)
 
-        self.assertIn('href="/live"', menu_body)
+        self.assertNotIn('href="/live"', menu_body)
         self.assertIn('href="/bangumi"', menu_body)
         self.assertIn('href="/history"', menu_body)
         self.assertIn('aria-current="page"', menu_body)
@@ -88,7 +88,7 @@ class TestM3Nav(unittest.TestCase):
         self.assertIsNotNone(desktop_nav_match, "Primary navigation <nav> not found")
         desktop_nav = desktop_nav_match.group(1)
 
-        self.assertIn('href="/live"', desktop_nav)
+        self.assertNotIn('href="/live"', desktop_nav)
         self.assertIn('href="/bangumi"', desktop_nav)
         self.assertIn('href="/history"', desktop_nav)
         self.assertIn('id="toggle_theme"', desktop_nav)
@@ -153,7 +153,10 @@ class TestM3Nav(unittest.TestCase):
             r"#global-queue-popover\s*\{[^}]*position-anchor:\s*--desktop-queue-btn;",
         )
 
-    def test_live_nav_links_mark_aria_current_when_active(self):
+    def test_live_nav_links_are_not_rendered(self):
+        html = BASE_HTML.read_text(encoding="utf-8")
+        self.assertNotIn("is_live_page", html)
+
         env = Environment(loader=FileSystemLoader(str(ROOT / "templates")))
         env.globals["_"] = lambda s: s
         env.globals["locale"] = "en"
@@ -167,16 +170,7 @@ class TestM3Nav(unittest.TestCase):
 
         tmpl = env.get_template("themes/modern/base.html")
 
-        live_html = tmpl.render(request=SimpleNamespace(path="/live", args={}))
-        live_soup = BeautifulSoup(live_html, "html.parser")
-        live_links = live_soup.select('a[href="/live"]')
-        self.assertEqual(len(live_links), 2)
-        for link in live_links:
-            self.assertEqual(link.get("aria-current"), "page")
-
-        home_html = tmpl.render(request=SimpleNamespace(path="/", args={}))
-        home_soup = BeautifulSoup(home_html, "html.parser")
-        home_live_links = home_soup.select('a[href="/live"]')
-        self.assertEqual(len(home_live_links), 2)
-        for link in home_live_links:
-            self.assertIsNone(link.get("aria-current"))
+        for path in ("/live", "/"):
+            rendered = tmpl.render(request=SimpleNamespace(path=path, args={}))
+            soup = BeautifulSoup(rendered, "html.parser")
+            self.assertEqual(soup.select('a[href="/live"]'), [])

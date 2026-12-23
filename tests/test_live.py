@@ -107,10 +107,10 @@ class TestLiveRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 200)
         body = await resp.get_data(as_text=True)
         self.assertIn("<title>Live - MikuInvidious</title>", body)
-        self.assertNotIn('id="home_tip_bar"', body)
+        self.assertNotIn("Hey, this is MikuInvidious!", body)
         self.assertIn('href="/live?i=1"', body)
         self.assertIn('href="/live?i=3"', body)
-        self.assertIn('aria-current="page"', body)
+        self.assertNotIn('href="/live"', body)
 
     async def test_live_list_respects_has_more_zero(self):
         import miku.views.live as views_live

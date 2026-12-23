@@ -9,7 +9,7 @@
         <meta name="default-accent"
               content="{{ default_accent|default('#a85383') }}" />
         {% if user_accent %}<meta name="user-accent" content="{{ user_accent }}" />{% endif %}
-        <script nonce="{{ csp_nonce }}">try{var __m=localStorage.getItem("dark_mode");if(__m){try{__m=decodeURIComponent(__m);var __p=JSON.parse(__m);if(typeof __p==="string")__m=__p;}catch(__e){}if(__m.length>1&&__m.charAt(0)==='"')__m=__m.slice(1,-1);}else{__m=null;}if(__m!=="dark"&&__m!=="light"){__m=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}if(__m==="dark")document.documentElement.classList.add("dark");var __s=null;try{var __sc=document.cookie.match(/(?:^|;\s*)m3_seed=([^;]+)/);if(__sc)__s=decodeURIComponent(__sc[1]);else __s=localStorage.getItem("m3_seed");}catch(__e){}var __ua={{ (user_accent or '') | tojson }};if(!__s&&__ua){__s=__ua;}var __da={{ (default_accent or '#a85383') | tojson }};if(!__s&&__da&&__da!=="#a85383"){__s=__da;}if(__s){var __pMap={sakura:"#a85383",bili_pink:"#fb7299",bili_blue:"#00aeec",miku:"#39c5bb",orange:"#ff7a00",lavender:"#795290",ocean:"#2563eb"};if(__pMap[__s])__s=__pMap[__s];document.documentElement.dataset.m3Seed=__s;var __isD=(__m==="dark");var __isSak=(__s==="#a85383"||__s==="sakura"||__s==="#ff97b5");var __p=__isSak?(__isD?"#ff97b5":"#a85383"):__s;var __playerP=__isSak?"#ff97b5":__s;document.documentElement.style.setProperty("--theme-primary",__p);document.documentElement.style.setProperty("--md-sys-color-primary",__p);document.documentElement.style.setProperty("--player-primary",__playerP);}}catch(__e){}try{if(localStorage.getItem("miku_home_tip_dismissed")==="1")document.documentElement.classList.add("home-tip-dismissed");}catch(__e){}</script>
+        <script nonce="{{ csp_nonce }}">try{var __m=localStorage.getItem("dark_mode");if(__m){try{__m=decodeURIComponent(__m);var __p=JSON.parse(__m);if(typeof __p==="string")__m=__p;}catch(__e){}if(__m.length>1&&__m.charAt(0)==='"')__m=__m.slice(1,-1);}else{__m=null;}if(__m!=="dark"&&__m!=="light"){__m=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}if(__m==="dark")document.documentElement.classList.add("dark");var __s=null;try{var __sc=document.cookie.match(/(?:^|;\s*)m3_seed=([^;]+)/);if(__sc)__s=decodeURIComponent(__sc[1]);else __s=localStorage.getItem("m3_seed");}catch(__e){}var __ua={{ (user_accent or '') | tojson }};if(!__s&&__ua){__s=__ua;}var __da={{ (default_accent or '#a85383') | tojson }};if(!__s&&__da&&__da!=="#a85383"){__s=__da;}if(__s){var __pMap={sakura:"#a85383",bili_pink:"#fb7299",bili_blue:"#00aeec",miku:"#39c5bb",orange:"#ff7a00",lavender:"#795290",ocean:"#2563eb"};if(__pMap[__s])__s=__pMap[__s];document.documentElement.dataset.m3Seed=__s;var __isD=(__m==="dark");var __isSak=(__s==="#a85383"||__s==="sakura"||__s==="#ff97b5");var __p=__isSak?(__isD?"#ff97b5":"#a85383"):__s;var __playerP=__isSak?"#ff97b5":__s;document.documentElement.style.setProperty("--theme-primary",__p);document.documentElement.style.setProperty("--md-sys-color-primary",__p);document.documentElement.style.setProperty("--player-primary",__playerP);}}catch(__e){}</script>
         {% block head %}<title>MikuInvidious</title>{% endblock %}
         <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
         <link rel="icon"
@@ -180,7 +180,6 @@
         <header class="sticky top-0 z-50 w-full backdrop-blur-xl bg-background/65 transition-colors duration-200 border-b border-outline-variant/15">
             <div class="mx-auto w-full max-w-[1750px] px-4 md:px-6 py-2.5 flex flex-col md:flex-row items-center justify-between gap-2 md:gap-4">
                 {% set is_library_page = request is defined and (request.path == '/history' or request.path.startswith('/subscriptions')) %}
-                {% set is_live_page = request is defined and (request.path == '/live' or request.path.startswith('/live/')) %}
                 <!-- Brand & Mobile Action Buttons Row -->
                 <div class="w-full md:w-auto flex justify-between items-center">
                     <a href="/"
@@ -245,20 +244,6 @@
                 <!-- Desktop Action Buttons Row -->
                 <nav aria-label="{{ _('Primary navigation') }}"
                      class="hidden md:flex items-center gap-1 md:gap-2 user-field shrink-0">
-                    <a title="{{ _('Live') }}"
-                       aria-label="{{ _('Live') }}"
-                       href="/live"
-                       {% if is_live_page %}aria-current="page"{% endif %}
-                       class="md3-icon-button{% if is_live_page %} bg-secondary-container/50 text-primary{% endif %}">
-                        <svg xmlns="http://www.w3.org/2000/svg"
-                             width="22"
-                             height="22"
-                             viewBox="0 0 24 24"
-                             fill="currentColor"
-                             aria-hidden="true">
-                            <path d="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z" />
-                        </svg>
-                    </a>
                     <a title="{{ _('Bangumi') }}"
                        aria-label="{{ _('Bangumi') }}"
                        href="/bangumi"
@@ -344,20 +329,6 @@
                      popover="auto"
                      class="m3-popover bg-surface-container-high text-on-surface rounded-2xl shadow-2xl border border-outline-variant/20 p-2 min-w-52 max-w-[calc(100vw-1rem)] backdrop-blur-md">
                     <div class="flex flex-col gap-1">
-                        <a href="/live"
-                           {% if is_live_page %}aria-current="page"{% endif %}
-                           class="w-full text-left px-3.5 py-2.5 text-sm text-on-surface/90 hover:bg-surface-container-highest hover:text-on-surface transition-colors rounded-xl flex items-center gap-3{% if is_live_page %} bg-secondary-container/50 text-primary font-semibold{% endif %}">
-                            <svg xmlns="http://www.w3.org/2000/svg"
-                                 width="20"
-                                 height="20"
-                                 viewBox="0 0 24 24"
-                                 fill="currentColor"
-                                 class="w-5 shrink-0"
-                                 aria-hidden="true">
-                                <path d="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z" />
-                            </svg>
-                            <span>{{ _("Live") }}</span>
-                        </a>
                         <a href="/bangumi"
                            class="w-full text-left px-3.5 py-2.5 text-sm text-on-surface/90 hover:bg-surface-container-highest hover:text-on-surface transition-colors rounded-xl flex items-center gap-3">
                             <i class="icon ion-ios-film" aria-hidden="true"></i>
