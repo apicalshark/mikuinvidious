@@ -92,6 +92,25 @@
       }
     }
 
+    function hasMediaPlayerContext() {
+      return Boolean(
+        document.getElementById("player") ||
+        document.getElementById("video_player") ||
+        document.getElementById("player-wrapper") ||
+        document.querySelector("video, audio")
+      );
+    }
+
+    function stripOrphanTimestamps(root) {
+      if (!root || hasMediaPlayerContext()) return;
+      root.querySelectorAll(".comment-timestamp").forEach((el) => {
+        if (el.tagName !== "BUTTON") return;
+        const span = document.createElement("span");
+        span.textContent = el.textContent;
+        el.replaceWith(span);
+      });
+    }
+
     const dlForm = document.getElementById("download-form");
     if (dlForm && window.MikuDownload) {
       window.MikuDownload.attach(dlForm);
@@ -318,26 +337,122 @@
 
     const commentsContainer = document.getElementById("comments-loader-container");
     if (commentsContainer && window.current_vid && !window.is_progressive_audio) {
-      fetch(`/api/component/meta/${window.current_vid}/${window.idx}`, { headers })
-        .then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.text();
-        })
-        .then((html) => {
-          commentsContainer.innerHTML = html;
-          applyCommentClamping(commentsContainer);
-        })
-        .catch((err) => {
-          console.error("[comments] fetch failed:", err);
-          const commentsTitle = I18n.t("Comments");
-          const commentsFailed = I18n.t("Failed to load comments, please try again later");
-          commentsContainer.innerHTML =
-            '<div class="bg-surface dark:bg-background rounded-2xl p-4 md:p-6 shadow-xs">' +
-            `<h2 class="text-lg font-bold mb-4 text-on-surface flex items-center gap-2"><i class="icon ion-ios-chatbubbles"></i> ${commentsTitle}</h2>` +
-            `<p role="alert" aria-live="off" class="text-center text-on-surface-variant py-8">${commentsFailed}</p>` +
-            "</div>";
-          announce(commentsFailed, "assertive");
+      const initialCommentsHtml = commentsContainer.innerHTML;
+      const commentsUrl = `/api/component/meta/${window.current_vid}/${window.idx}`;
+      let commentsFetchController = null;
+      let commentsInitialLoading = false;
+      let isCommentsPageHidden = false;
+
+      function renderCommentsLoadError() {
+        const commentsTitle = I18n.t("Comments");
+        const commentsFailed = I18n.t("Failed to load comments, please try again later");
+        const retryText = I18n.t("Retry");
+
+        commentsContainer.innerHTML = "";
+        const card = document.createElement("div");
+        card.dataset.commentsLoadError = "1";
+        card.className =
+          "bg-surface-container-low text-on-surface rounded-3xl p-5 md:p-6 shadow-xs mb-6";
+
+        const heading = document.createElement("h2");
+        heading.className = "text-lg font-bold mb-4 text-on-surface flex items-center gap-2";
+        const chatIcon = document.createElement("i");
+        chatIcon.className = "icon ion-ios-chatbubbles";
+        chatIcon.setAttribute("aria-hidden", "true");
+        const headingText = document.createElement("span");
+        headingText.textContent = commentsTitle;
+        heading.append(chatIcon, headingText);
+
+        const body = document.createElement("div");
+        body.className = "flex flex-col items-center justify-center text-center py-10 px-4 gap-4";
+
+        const iconWrap = document.createElement("div");
+        iconWrap.className =
+          "w-12 h-12 rounded-full bg-surface-container-high flex items-center justify-center text-on-surface-variant";
+        const alertIcon = document.createElement("i");
+        alertIcon.className = "icon ion-md-alert text-2xl";
+        alertIcon.setAttribute("aria-hidden", "true");
+        iconWrap.appendChild(alertIcon);
+
+        const message = document.createElement("p");
+        message.setAttribute("role", "alert");
+        message.setAttribute("aria-live", "off");
+        message.className = "text-sm text-on-surface-variant max-w-md";
+        message.textContent = commentsFailed;
+
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.dataset.commentsRetry = "1";
+        retryBtn.className = "md3-button md3-button-tonal";
+        const retryIcon = document.createElement("i");
+        retryIcon.className = "icon ion-md-refresh";
+        retryIcon.setAttribute("aria-hidden", "true");
+        const retryLabel = document.createElement("span");
+        retryLabel.textContent = retryText;
+        retryBtn.append(retryIcon, retryLabel);
+        retryBtn.addEventListener("click", () => {
+          if (commentsInitialLoading || commentsFetchController) return;
+          commentsContainer.innerHTML = initialCommentsHtml;
+          loadComments();
         });
+
+        body.append(iconWrap, message, retryBtn);
+        card.append(heading, body);
+        commentsContainer.appendChild(card);
+        announce(commentsFailed, "assertive");
+      }
+
+      function loadComments() {
+        if (commentsInitialLoading || commentsFetchController) return;
+        commentsInitialLoading = true;
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        commentsFetchController = ctrl;
+        const fetchOpts = ctrl ? { headers, signal: ctrl.signal } : { headers };
+        fetch(commentsUrl, fetchOpts)
+          .then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.text();
+          })
+          .then((html) => {
+            if (commentsFetchController === ctrl) {
+              commentsFetchController = null;
+              commentsInitialLoading = false;
+            }
+            if (isCommentsPageHidden || ctrl?.signal?.aborted) return;
+            commentsContainer.innerHTML = html;
+            stripOrphanTimestamps(commentsContainer);
+            applyCommentClamping(commentsContainer);
+          })
+          .catch((err) => {
+            if (commentsFetchController === ctrl) {
+              commentsFetchController = null;
+              commentsInitialLoading = false;
+            }
+            if (isCommentsPageHidden || ctrl?.signal?.aborted || err?.name === "AbortError") return;
+            console.error("[comments] fetch failed:", err);
+            renderCommentsLoadError();
+          });
+      }
+
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("pagehide", () => {
+          isCommentsPageHidden = true;
+          if (commentsFetchController) {
+            try {
+              commentsFetchController.abort();
+            } catch {
+              /* ignore */
+            }
+            commentsFetchController = null;
+          }
+          commentsInitialLoading = false;
+        });
+        window.addEventListener("pageshow", () => {
+          isCommentsPageHidden = false;
+        });
+      }
+
+      loadComments();
     }
 
     function fetchSubPage(vid, root, page, commentType) {
@@ -378,6 +493,7 @@
       });
       const more = slot.querySelector(".sub-more-btn");
       slot.insertBefore(pageEl, more || null);
+      stripOrphanTimestamps(pageEl);
       if (!slot.classList.contains("hidden")) {
         applyCommentClamping(pageEl);
       }
@@ -488,6 +604,7 @@
             cursorEl.dataset.isEnd = newCursor.dataset.isEnd;
             if (newCursor.dataset.mode) cursorEl.dataset.mode = newCursor.dataset.mode;
           }
+          stripOrphanTimestamps(list);
           applyCommentClamping(list);
         }
         if (addedCount > 0) {
@@ -679,6 +796,7 @@
       return lightbox;
     }
 
+    stripOrphanTimestamps(document);
     applyCommentClamping(document);
 
     document.addEventListener("click", function (e) {
@@ -761,6 +879,7 @@
           })
           .then((html) => {
             list.innerHTML = html;
+            stripOrphanTimestamps(list);
             applyCommentClamping(list);
             const cursorEl = document.getElementById("comments-cursor");
             const activeMode = cursorEl?.dataset.mode || sortMode;

@@ -743,6 +743,7 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
                 await live.LiveRoom(12345).get_room_info()
             self.assertEqual(ctx2.exception.code, 412)
 
+            self.addCleanup(comment.reset_risk_cooldowns)
             with self.assertRaises(NetworkException) as ctx3:
                 await comment.get_comments(170001, comment.CommentResourceType.VIDEO)
             self.assertEqual(ctx3.exception.code, 412)

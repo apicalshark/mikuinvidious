@@ -1,57 +1,11 @@
 {% extends "themes/modern/base.html" %}
 {% from 'themes/modern/components/m3_components.html' import m3_pagination with context %}
+{% from 'themes/modern/components/creator_profile.html' import creator_head_meta, creator_profile_header with context %}
 {% block head %}
-    <title>{{ uinfo['name'] }} - MikuInvidious</title>
-    <meta name="referrer" content="never" />
-    <meta name="description" content="{{ uinfo['sign'] }}" />
-    <meta property="og:site_name" content="MikuInvidious" />
-    <meta property="og:url" content="{{ site_url }}/space/{{ uinfo['mid'] }}" />
-    <meta property="og:title" content="{{ uinfo['name'] }}" />
-    <meta property="og:image" content="{{ uinfo['face']|pic }}" />
-    <meta property="og:description" content="{{ uinfo['sign'] }}" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:url" content="{{ site_url }}/space/{{ uinfo['mid'] }}" />
-    <meta name="twitter:title" content="{{ uinfo['name'] }}" />
-    <meta name="twitter:description" content="{{ uinfo['sign'] }}" />
-    <meta name="twitter:image" content="{{ uinfo['face']|pic }}" />
-    <link rel="alternate" href="https://space.bilibili.com/{{ uinfo['mid'] }}" />
+    {{ creator_head_meta(uinfo) }}
 {% endblock %}
 {% block content %}
-    <!-- Profile Header -->
-    <div class="bg-surface dark:bg-surface-variant/20 rounded-3xl p-6 md:p-10 mb-8 shadow-xs relative overflow-hidden">
-        <div class="relative flex flex-col md:flex-row items-center md:items-start gap-6 md:gap-8">
-            <!-- Avatar -->
-            <div class="w-32 h-32 md:w-40 md:h-40 rounded-full border-4 border-surface shadow-md overflow-hidden shrink-0 bg-surface">
-                <img src="{{ (uinfo['face'] + "@160w_160h.webp")|pic }}"
-                     alt="{{ uinfo['name'] }}"
-                     class="w-full h-full object-cover" />
-            </div>
-            <!-- Info -->
-            <div class="grow text-center md:text-left space-y-4 w-full">
-                <div class="space-y-1">
-                    <h1 class="text-3xl font-bold text-on-surface">{{ uinfo['name'] }}</h1>
-                    <p class="text-sm font-mono text-on-surface-variant opacity-70">MID: {{ uinfo['mid'] }}</p>
-                </div>
-                <div class="text-on-surface-variant text-sm leading-relaxed max-w-3xl">
-                    {{ uinfo['sign'] or _("This user has no bio yet.") }}
-                </div>
-                <!-- Actions -->
-                <div class="flex flex-wrap justify-center md:justify-start gap-3 pt-2">
-                    <a href="https://space.bilibili.com/{{ uinfo['mid'] }}"
-                       target="_blank"
-                       class="px-4 py-2 rounded-full bg-surface-variant/30 hover:bg-primary hover:text-white text-on-surface transition-all text-sm font-medium flex items-center gap-2">
-                        <i class="icon ion-logo-youtube"></i>
-                        <span>{{ _("Bilibili Space") }}</span>
-                    </a>
-                    <a href="/space/{{ uinfo['mid'] }}"
-                       class="px-4 py-2 rounded-full bg-surface-variant/30 hover:bg-primary hover:text-white text-on-surface transition-all text-sm font-medium flex items-center gap-2">
-                        <i class="icon ion-md-videocam"></i>
-                        <span>{{ _("Videos") }}</span>
-                    </a>
-                </div>
-            </div>
-        </div>
-    </div>
+    {{ creator_profile_header(uinfo, mode="author") }}
     <div class="flex items-center gap-4 mb-6">
         <h2 class="text-xl font-bold text-on-surface">{{ _("Articles") }}</h2>
         <span class="px-2 py-0.5 rounded text-xs bg-primary/10 text-primary font-bold">{{ uarts['count'] }}</span>
@@ -59,12 +13,14 @@
     {% if uarts["articles"] %}
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {% for a in uarts['articles'] %}
-                <div class="group bg-surface dark:bg-surface-variant/20 rounded-2xl overflow-hidden hover:bg-surface-variant/30 flex flex-col transition-all duration-300 hover:shadow-[0_0_20px_rgba(156,65,116,0.15)] dark:hover:shadow-[0_0_20px_rgba(255,177,218,0.1)] hover:-translate-y-1">
+                <div class="group bg-surface-container-low rounded-2xl overflow-hidden hover:bg-surface-container flex flex-col transition-all duration-300 hover:shadow-[0_0_20px_rgba(156,65,116,0.15)] dark:hover:shadow-[0_0_20px_rgba(255,177,218,0.1)] hover:-translate-y-1">
                     <!-- Thumbnail -->
                     <a href="{{ '/opus/' ~ a['opus_id'] if a.get('opus_id') else '/read/cv' ~ a['id'] }}"
                        aria-label="{{ a['title'] }}"
                        class="relative block aspect-video overflow-hidden">
-                        <img loading="lazy"
+                        <img loading="{{ 'eager' if loop.index0 < 4 else 'lazy' }}"
+                             {% if loop.index0 == 0 %}fetchpriority="high"{% endif %}
+                             decoding="async"
                              class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                              src="{{ "{}@320w".format(a['image_urls'][0]) |pic }}"
                              alt="" />

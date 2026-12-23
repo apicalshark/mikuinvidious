@@ -160,6 +160,49 @@ class I18nPluralTests(unittest.TestCase):
 
         self.assertEqual(parse_calls, ["uk", "de"])
 
+    def test_get_translator_matches_gettext_and_ngettext_for_all_shipped_locales(self):
+        counts = (0, 1, 2, 3, 4, 5, 11, 21, 22, 25)
+        msgids = ("", "Likes", "Preferences", "Unknown string not in catalog")
+        for locale in (*i18n.supported_locales(), "xx-INVALID"):
+            translator = i18n.get_translator(locale)
+            for msgid in msgids:
+                with self.subTest(locale=locale, msgid=msgid):
+                    self.assertEqual(translator.gettext(msgid), i18n.gettext_msg(locale, msgid))
+            for n in counts:
+                with self.subTest(locale=locale, n=n):
+                    self.assertEqual(
+                        translator.ngettext("%(count)s reply", "%(count)s replies", n),
+                        i18n.ngettext_msg(locale, "%(count)s reply", "%(count)s replies", n),
+                    )
+            self.assertIs(translator.catalog, i18n.get_json_catalog(locale))
+
+    def test_set_supported_locales_clears_translator_cache(self):
+        ja_translator = i18n.get_translator("ja")
+        self.assertEqual(ja_translator.locale, "ja")
+
+        i18n.set_supported_locales("en,de")
+        fallback_translator = i18n.get_translator("ja")
+        self.assertEqual(fallback_translator.locale, "en")
+        self.assertIsNot(fallback_translator, ja_translator)
+
+    def test_canonical_cached_locale_fast_paths_without_normalize_supported(self):
+        uk_catalog = i18n.get_json_catalog("uk")
+        zh_catalog = i18n.get_json_catalog("zh-CN")
+        uk_translator = i18n.get_translator("uk")
+
+        with patch.object(i18n, "normalize_supported", side_effect=AssertionError("normalize_supported called")):
+            self.assertIs(i18n.get_json_catalog("uk"), uk_catalog)
+            self.assertIs(i18n.get_json_catalog("zh-CN"), zh_catalog)
+            self.assertIs(i18n.get_translator("uk"), uk_translator)
+            self.assertEqual(i18n.gettext_msg("uk", "Likes"), uk_translator.gettext("Likes"))
+            self.assertEqual(
+                i18n.ngettext_msg("uk", "%(count)s reply", "%(count)s replies", 2),
+                "%(count)s відповіді",
+            )
+
+        i18n.set_supported_locales("en,de")
+        self.assertIs(i18n.get_json_catalog("uk"), i18n.get_json_catalog("en"))
+
 
 if __name__ == "__main__":
     unittest.main()
