@@ -193,10 +193,19 @@ class TestM3Video(unittest.TestCase):
         }
         rendered_audio = template.render(**base_ctx)
         self.assertIn("window.is_audio = true;", rendered_audio)
+        self.assertIn('window.danmaku_url = "";', rendered_audio)
         self.assertIn("dash.min.js", rendered_audio)
         self.assertNotIn("danmaku.min.js", rendered_audio)
         self.assertIn('href="/video/BV1test?listen=0"', rendered_audio)
         self.assertIn('href="/video/BV1rel?listen=1"', rendered_audio)
+
+        vod_ctx = dict(base_ctx, is_audio=False, idx=2)
+        rendered_vod = template.render(**vod_ctx)
+        self.assertIn('window.danmaku_url = "/res/danmaku/s/test/BV1test:2";', rendered_vod)
+
+        live_ctx = dict(base_ctx, is_audio=False, is_live=True)
+        rendered_live = template.render(**live_ctx)
+        self.assertIn('window.danmaku_url = "";', rendered_live)
 
         prog_ctx = dict(base_ctx)
         prog_ctx.update(
@@ -210,6 +219,7 @@ class TestM3Video(unittest.TestCase):
         prog_ctx["vinfo"] = dict(base_ctx["vinfo"], bvid="au999")
         rendered_prog = template.render(**prog_ctx)
         self.assertIn("window.is_progressive_audio = true;", rendered_prog)
+        self.assertIn('window.danmaku_url = "";', rendered_prog)
         self.assertIn('data-direct-url="/proxy/video/au999_0_0?dl=1"', rendered_prog)
         self.assertIn('data-comment-type="14"', rendered_prog)
         self.assertNotIn("dash.min.js", rendered_prog)

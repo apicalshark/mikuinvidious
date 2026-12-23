@@ -2,14 +2,22 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import json
+import os
+import shutil
+import subprocess
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import miku.views.video as views_video
 from miku.api.video import Video
 from miku.core.url_signing import verify_signed_pic_subpath
 from miku.media.transformers import extract_ugc_season
+
+ROOT = Path(__file__).resolve().parent.parent
+COMMENTS_JS = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
+PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 
 
 class TestUgcSeasonPrevNext(unittest.TestCase):
@@ -419,6 +427,481 @@ class TestTimelineEndpoint(unittest.IsolatedAsyncioTestCase):
             resp3 = await client.get("/api/component/timeline/BV1xx411c7mD/0")
             self.assertEqual(resp3.status_code, 200)
             self.assertEqual(json.loads(await resp3.get_data(as_text=True)), {"storyboard": None, "chapters": []})
+
+
+class TestWatchPrefetchHandoff(unittest.TestCase):
+    def _find_node(self) -> str:
+        node_bin = shutil.which("node") or shutil.which("nodejs")
+        if not node_bin:
+            brew_node = "/home/linuxbrew/.linuxbrew/bin/node"
+            if os.path.exists(brew_node) and os.access(brew_node, os.X_OK):
+                node_bin = brew_node
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+        return node_bin
+
+    def test_parallel_prefetch_handoff_modes_abort_retry_and_generation_guard(self):
+        node_bin = self._find_node()
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+
+const commentsSrc = fs.readFileSync({str(COMMENTS_JS)!r}, "utf8");
+const playerSrc = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+
+let unhandledCount = 0;
+process.on("unhandledRejection", () => {{
+  unhandledCount += 1;
+}});
+
+function createDeferred() {{
+  let resolve, reject;
+  const promise = new Promise((res, rej) => {{
+    resolve = res;
+    reject = rej;
+  }});
+  return {{ promise, resolve, reject }};
+}}
+
+function makeEl(id) {{
+  const listeners = new Map();
+  return {{
+    id: id || "",
+    dataset: {{}},
+    style: {{}},
+    className: "",
+    innerHTML: "",
+    textContent: "",
+    children: [],
+    classList: {{
+      _s: new Set(),
+      add(...c) {{ c.forEach((x) => this._s.add(x)); }},
+      remove(...c) {{ c.forEach((x) => this._s.delete(x)); }},
+      contains(x) {{ return this._s.has(x); }},
+    }},
+    getBoundingClientRect() {{ return {{ width: 640, height: 360 }}; }},
+    setAttribute() {{}},
+    hasAttribute() {{ return false; }},
+    removeAttribute() {{}},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    addEventListener(type, fn) {{
+      const list = listeners.get(type) || [];
+      list.push(fn);
+      listeners.set(type, list);
+    }},
+    removeEventListener() {{}},
+    dispatch(type, evt) {{
+      for (const fn of listeners.get(type) || []) fn(evt || {{}});
+    }},
+    append(...cs) {{ this.children.push(...cs); }},
+    appendChild(c) {{ this.children.push(c); return c; }},
+  }};
+}}
+
+function runHarness(opts) {{
+  const docListeners = [];
+  const winListeners = new Map();
+  const fetches = [];
+  let mountedPlayer = false;
+  let timelineDelivered = null;
+  let danmakuMounted = [];
+  let retryBtn = null;
+
+  const playerWrapper = makeEl("player-placeholder-wrapper");
+  playerWrapper.innerHTML = "<div class='spinner'></div>";
+  playerWrapper.appendChild = (frag) => {{
+    if (frag && frag._isPlayerFragment) {{
+      mountedPlayer = true;
+      if (typeof fakeWindow.initMikuPlayer === "function") {{
+        fakeWindow.initMikuPlayer();
+      }}
+    }}
+    return frag;
+  }};
+
+  const videoEl = makeEl("player");
+  videoEl.src = "/proxy/video/BV1test_0_80.mp4";
+  videoEl.dataset.danmakuUrl = opts.danmakuUrl || "";
+  videoEl.play = () => Promise.resolve();
+  videoEl.pause = () => {{}};
+  videoEl.load = () => {{}};
+
+  const dmContainer = makeEl("danmaku-container");
+  const playerContainer = makeEl("miku-player");
+
+  const fakeDoc = {{
+    addEventListener(type, fn) {{
+      if (type === "DOMContentLoaded") docListeners.push(fn);
+    }},
+    removeEventListener() {{}},
+    getElementById(id) {{
+      if (id === "player-placeholder-wrapper") return playerWrapper;
+      if (mountedPlayer && id === "player") return videoEl;
+      if (mountedPlayer && id === "danmaku-container") return dmContainer;
+      if (mountedPlayer && id === "miku-player") return playerContainer;
+      return null;
+    }},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    createElement(tag) {{
+      const el = makeEl("");
+      if (tag === "button") {{
+        const origAdd = el.addEventListener.bind(el);
+        el.addEventListener = (type, fn) => {{
+          if (type === "click") retryBtn = el;
+          origAdd(type, fn);
+        }};
+      }}
+      return el;
+    }},
+    createRange() {{
+      return {{
+        createContextualFragment(html) {{
+          return {{ _isPlayerFragment: true, html }};
+        }},
+      }};
+    }},
+  }};
+
+  const fakeWindow = {{
+    current_vid: opts.vid || "BV1test",
+    idx: opts.idx ?? 0,
+    is_live: Boolean(opts.isLive),
+    is_audio: Boolean(opts.isAudio),
+    is_progressive_audio: Boolean(opts.isProgressiveAudio),
+    ep_id: "",
+    ato: false,
+    danmaku_url: opts.danmakuUrl || "",
+    location: {{ search: "", hash: "" }},
+    MikuPlayerUI: {{
+      setTimelineData(data) {{ timelineDelivered = data; }},
+      setDanmakuActive() {{}},
+      applyDanmakuScale() {{}},
+      getDanmakuSettings() {{
+        return {{
+          enabled: true,
+          opacity: 100,
+          area: 100,
+          speed: "normal",
+          size: "0.8",
+          types: {{ scrolling: true, top: true, bottom: true, colored: true }},
+          keywords: [],
+        }};
+      }},
+    }},
+    addEventListener(type, fn) {{
+      const list = winListeners.get(type) || [];
+      list.push(fn);
+      winListeners.set(type, list);
+    }},
+    removeEventListener() {{}},
+  }};
+
+  class FakeDanmaku {{
+    constructor(cfg) {{
+      this.cfg = cfg;
+      danmakuMounted.push(cfg.comments);
+    }}
+    resize() {{}}
+    show() {{}}
+    hide() {{}}
+    destroy() {{}}
+  }}
+
+  class FakeResizeObserver {{
+    observe() {{}}
+    disconnect() {{}}
+  }}
+
+  const ctx = {{
+    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    encodeURIComponent,
+    AbortController,
+    Map,
+    Set,
+    Promise,
+    Error,
+    Number,
+    String,
+    Array,
+    Object,
+    Boolean,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {{}},
+    requestAnimationFrame: (fn) => fn(),
+    ResizeObserver: FakeResizeObserver,
+    Danmaku: FakeDanmaku,
+    HTMLMediaElement: {{ prototype: {{}} }},
+    document: fakeDoc,
+    window: fakeWindow,
+    I18n: {{ t: (k) => k }},
+    fetch(url, fetchOpts) {{
+      const rec = {{ url: String(url), signal: fetchOpts?.signal || null }};
+      fetches.push(rec);
+      return opts.onFetch(rec);
+    }},
+  }};
+
+  const sharedCtx = vm.createContext(ctx);
+  vm.runInContext(playerSrc, sharedCtx);
+  vm.runInContext(commentsSrc, sharedCtx);
+
+  return {{
+    triggerDOMContentLoaded() {{
+      for (const fn of docListeners) fn();
+    }},
+    triggerPageHide() {{
+      for (const fn of winListeners.get("pagehide") || []) fn({{ persisted: true }});
+    }},
+    getRetryBtn() {{ return retryBtn; }},
+    fetches,
+    window: fakeWindow,
+    getTimelineDelivered() {{ return timelineDelivered; }},
+    getDanmakuMounted() {{ return danmakuMounted; }},
+    setMountedPlayer(v) {{ mountedPlayer = v; }},
+  }};
+}}
+
+async function flush() {{
+  for (let i = 0; i < 8; i++) {{
+    await new Promise((r) => setTimeout(r, 5));
+  }}
+}}
+
+(async () => {{
+  const dmUrl = "/res/danmaku/s/sig123/BV1test:1";
+  const tlUrl = "/api/component/timeline/BV1test/1";
+
+  // 1. Standard VOD load: parallel start before player resolves, zero duplicates after initMikuPlayer.
+  {{
+    const playerDef = createDeferred();
+    const tlDef = createDeferred();
+    const dmDef = createDeferred();
+    const h = runHarness({{
+      vid: "BV1test",
+      idx: 1,
+      danmakuUrl: dmUrl,
+      onFetch(rec) {{
+        if (rec.url.startsWith("/api/component/player/")) return playerDef.promise;
+        if (rec.url === tlUrl) return tlDef.promise;
+        if (rec.url === dmUrl) return dmDef.promise;
+        return Promise.reject(new Error("Unexpected fetch: " + rec.url));
+      }},
+    }});
+    h.triggerDOMContentLoaded();
+
+    const startedUrls = h.fetches.map((f) => f.url);
+    if (!startedUrls.some((u) => u.startsWith("/api/component/player/"))) {{
+      throw new Error("Expected player fetch to start on DOMContentLoaded");
+    }}
+    if (!startedUrls.includes(tlUrl)) {{
+      throw new Error("Expected timeline fetch to start in parallel before player resolves");
+    }}
+    if (!startedUrls.includes(dmUrl)) {{
+      throw new Error("Expected danmaku fetch to start in parallel before player resolves");
+    }}
+
+    tlDef.resolve({{ ok: true, json: async () => ({{ storyboard: {{ images: ["/p.jpg"] }}, chapters: [] }}) }});
+    dmDef.resolve({{ ok: true, json: async () => ([{{ text: "hello", mode: "rtl", time: 1 }}]) }});
+    await flush();
+
+    playerDef.resolve({{ ok: true, text: async () => "<video id='player'></video>" }});
+    await flush();
+
+    const tlCount = h.fetches.filter((f) => f.url === tlUrl).length;
+    const dmCount = h.fetches.filter((f) => f.url === dmUrl).length;
+    if (tlCount !== 1 || dmCount !== 1) {{
+      throw new Error(`Expected no duplicate fetches, got timeline=${{tlCount}}, danmaku=${{dmCount}}`);
+    }}
+    if (!h.getTimelineDelivered() || h.getTimelineDelivered().storyboard.images[0] !== "/p.jpg") {{
+      throw new Error("Expected prefetched timeline data to reach MikuPlayerUI.setTimelineData");
+    }}
+    const dmCalls = h.getDanmakuMounted();
+    if (dmCalls.length !== 1 || dmCalls[0].length !== 1 || dmCalls[0][0].text !== "hello") {{
+      throw new Error("Expected prefetched danmaku to mount Danmaku instance");
+    }}
+    if (h.window._mikuWatchPrefetch.timeline.size !== 0 || h.window._mikuWatchPrefetch.danmaku.size !== 0) {{
+      throw new Error("Expected prefetch registry entries to be cleared after consumption");
+    }}
+  }}
+
+  // 2. Mode guards: audio-only skips danmaku; progressive audio and live skip both.
+  {{
+    const audioH = runHarness({{
+      vid: "BV1aud",
+      idx: 0,
+      isAudio: true,
+      danmakuUrl: "",
+      onFetch() {{ return new Promise(() => {{}}); }},
+    }});
+    audioH.triggerDOMContentLoaded();
+    if (audioH.fetches.filter((f) => f.url === "/api/component/timeline/BV1aud/0").length !== 1) {{
+      throw new Error("Expected audio-only mode to prefetch timeline");
+    }}
+    if (audioH.fetches.some((f) => f.url.includes("/res/danmaku/"))) {{
+      throw new Error("Expected audio-only mode to skip danmaku prefetch");
+    }}
+
+    const progH = runHarness({{
+      vid: "au999",
+      idx: 0,
+      isAudio: true,
+      isProgressiveAudio: true,
+      danmakuUrl: "",
+      onFetch() {{ return new Promise(() => {{}}); }},
+    }});
+    progH.triggerDOMContentLoaded();
+    if (progH.fetches.length !== 0) {{
+      throw new Error("Expected progressive audio mode to skip all prefetches");
+    }}
+
+    const liveH = runHarness({{
+      vid: "12345",
+      idx: 0,
+      isLive: true,
+      danmakuUrl: "",
+      onFetch() {{ return new Promise(() => {{}}); }},
+    }});
+    liveH.triggerDOMContentLoaded();
+    if (liveH.fetches.length !== 0) {{
+      throw new Error("Expected live mode to skip all prefetches");
+    }}
+  }}
+
+  // 3. pagehide aborts pending prefetches and clears registry; subsequent initMikuPlayer falls back to fresh fetches.
+  {{
+    const h = runHarness({{
+      vid: "BV1test",
+      idx: 1,
+      danmakuUrl: dmUrl,
+      onFetch(rec) {{
+        if (rec.url === tlUrl && h.fetches.filter((f) => f.url === tlUrl).length === 2) {{
+          return Promise.resolve({{ ok: true, json: async () => ({{ storyboard: null, chapters: [{{ title: "Fresh" }}] }}) }});
+        }}
+        if (rec.url === dmUrl && h.fetches.filter((f) => f.url === dmUrl).length === 2) {{
+          return Promise.resolve({{ ok: true, json: async () => ([{{ text: "fresh", mode: "rtl", time: 2 }}]) }});
+        }}
+        return new Promise((_res, rej) => {{
+          rec.signal?.addEventListener("abort", () => {{
+            const e = new Error("Aborted");
+            e.name = "AbortError";
+            rej(e);
+          }});
+        }});
+      }},
+    }});
+    h.triggerDOMContentLoaded();
+    const initialTl = h.fetches.find((f) => f.url === tlUrl);
+    const initialDm = h.fetches.find((f) => f.url === dmUrl);
+    h.triggerPageHide();
+    if (!initialTl.signal.aborted || !initialDm.signal.aborted) {{
+      throw new Error("Expected pagehide to abort pending timeline and danmaku prefetches");
+    }}
+    if (h.window._mikuWatchPrefetch.timeline.size !== 0 || h.window._mikuWatchPrefetch.danmaku.size !== 0) {{
+      throw new Error("Expected pagehide to clear prefetch registry");
+    }}
+    h.setMountedPlayer(true);
+    h.window.initMikuPlayer();
+    await flush();
+    if (h.fetches.filter((f) => f.url === tlUrl).length !== 2 || h.fetches.filter((f) => f.url === dmUrl).length !== 2) {{
+      throw new Error("Expected initMikuPlayer after pagehide to fall back to fresh fetches");
+    }}
+  }}
+
+  // 4. Failed prefetches + failed player load -> zero unhandled rejections, Retry falls back to fresh fetches.
+  {{
+    let playerAttempts = 0;
+    const h = runHarness({{
+      vid: "BV1test",
+      idx: 1,
+      danmakuUrl: dmUrl,
+      onFetch(rec) {{
+        if (rec.url.startsWith("/api/component/player/")) {{
+          playerAttempts += 1;
+          if (playerAttempts === 1) return Promise.reject(new Error("player down"));
+          return Promise.resolve({{ ok: true, text: async () => "<video id='player'></video>" }});
+        }}
+        if (rec.url === tlUrl) {{
+          if (h.fetches.filter((f) => f.url === tlUrl).length === 1) {{
+            return Promise.reject(new Error("timeline down"));
+          }}
+          return Promise.resolve({{ ok: true, json: async () => ({{ storyboard: null, chapters: [{{ title: "Retry" }}] }}) }});
+        }}
+        if (rec.url === dmUrl) {{
+          if (h.fetches.filter((f) => f.url === dmUrl).length === 1) {{
+            return Promise.reject(new Error("danmaku down"));
+          }}
+          return Promise.resolve({{ ok: true, json: async () => ([{{ text: "retry", mode: "rtl", time: 3 }}]) }});
+        }}
+        return Promise.reject(new Error("Unexpected: " + rec.url));
+      }},
+    }});
+    h.triggerDOMContentLoaded();
+    await flush();
+    const retryBtn = h.getRetryBtn();
+    if (!retryBtn) {{
+      throw new Error("Expected retry button to render after player load error");
+    }}
+    retryBtn.dispatch("click");
+    await flush();
+    if (h.fetches.filter((f) => f.url === tlUrl).length !== 2 || h.fetches.filter((f) => f.url === dmUrl).length !== 2) {{
+      throw new Error("Expected Retry to fall back to fresh timeline and danmaku fetches");
+    }}
+    if (h.getTimelineDelivered()?.chapters?.[0]?.title !== "Retry") {{
+      throw new Error("Expected Retry fresh timeline payload to be delivered");
+    }}
+    if (h.getDanmakuMounted().at(-1)?.[0]?.text !== "retry") {{
+      throw new Error("Expected Retry fresh danmaku payload to mount");
+    }}
+  }}
+
+  // 5. danmakuGeneration guard prevents stale prefetched danmaku from mounting after destroyDanmaku().
+  {{
+    const playerDef = createDeferred();
+    const dmDef = createDeferred();
+    let dmSignal = null;
+    const h = runHarness({{
+      vid: "BV1test",
+      idx: 1,
+      danmakuUrl: dmUrl,
+      onFetch(rec) {{
+        if (rec.url.startsWith("/api/component/player/")) return playerDef.promise;
+        if (rec.url === tlUrl) return Promise.resolve({{ ok: true, json: async () => null }});
+        if (rec.url === dmUrl) {{
+          dmSignal = rec.signal;
+          return dmDef.promise;
+        }}
+        return Promise.reject(new Error("Unexpected: " + rec.url));
+      }},
+    }});
+    h.triggerDOMContentLoaded();
+    playerDef.resolve({{ ok: true, text: async () => "<video id='player'></video>" }});
+    await flush();
+    h.window.destroyDanmaku();
+    if (!dmSignal || !dmSignal.aborted) {{
+      throw new Error("Expected destroyDanmaku to abort claimed prefetched danmaku controller");
+    }}
+    dmDef.resolve({{ ok: true, json: async () => ([{{ text: "stale", mode: "rtl", time: 1 }}]) }});
+    await flush();
+    if (h.getDanmakuMounted().length !== 0) {{
+      throw new Error("Expected stale prefetched danmaku not to mount after destroyDanmaku");
+    }}
+  }}
+
+  await flush();
+  if (unhandledCount !== 0) {{
+    throw new Error("Expected zero unhandled promise rejections, got " + unhandledCount);
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 if __name__ == "__main__":

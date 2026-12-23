@@ -174,6 +174,84 @@
       let playerFetchController = null;
       let isPageHidden = false;
 
+      function getWatchPrefetchRegistry() {
+        if (
+          !window._mikuWatchPrefetch ||
+          !(window._mikuWatchPrefetch.timeline instanceof Map) ||
+          !(window._mikuWatchPrefetch.danmaku instanceof Map)
+        ) {
+          window._mikuWatchPrefetch = {
+            timeline: new Map(),
+            danmaku: new Map(),
+          };
+        }
+        return window._mikuWatchPrefetch;
+      }
+
+      function makePrefetchKey(vid, idx, url) {
+        return `${String(vid)}:${Number(idx) || 0}:${url}`;
+      }
+
+      function abortAndClearWatchPrefetches() {
+        const reg = window._mikuWatchPrefetch;
+        if (!reg) return;
+        for (const kind of ["timeline", "danmaku"]) {
+          const map = reg[kind];
+          if (!(map instanceof Map)) continue;
+          for (const entry of map.values()) {
+            if (entry && entry.controller) {
+              try {
+                entry.controller.abort();
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+          map.clear();
+        }
+      }
+
+      function startWatchPrefetches() {
+        if (typeof fetch !== "function") return;
+        abortAndClearWatchPrefetches();
+        const reg = getWatchPrefetchRegistry();
+        const vid = window.current_vid;
+        const idx = window.idx || 0;
+
+        const timelineUrl = `/api/component/timeline/${encodeURIComponent(vid)}/${idx}`;
+        const timelineCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timelineOpts = timelineCtrl ? { signal: timelineCtrl.signal } : undefined;
+        const timelinePromise = fetch(timelineUrl, timelineOpts).then((r) =>
+          r.ok ? r.json() : null
+        );
+        timelinePromise.catch(() => {});
+        reg.timeline.set(makePrefetchKey(vid, idx, timelineUrl), {
+          vid: String(vid),
+          idx: Number(idx) || 0,
+          url: timelineUrl,
+          controller: timelineCtrl,
+          promise: timelinePromise,
+        });
+
+        if (!window.is_audio && window.danmaku_url) {
+          const danmakuUrl = String(window.danmaku_url);
+          const danmakuCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const danmakuOpts = danmakuCtrl ? { signal: danmakuCtrl.signal } : undefined;
+          const danmakuPromise = fetch(danmakuUrl, danmakuOpts).then((r) => {
+            if (!r.ok) throw new Error("Danmaku HTTP " + r.status);
+            return r.json();
+          });
+          danmakuPromise.catch(() => {});
+          reg.danmaku.set(makePrefetchKey(vid, idx, danmakuUrl), {
+            vid: String(vid),
+            idx: Number(idx) || 0,
+            url: danmakuUrl,
+            controller: danmakuCtrl,
+            promise: danmakuPromise,
+          });
+        }
+      }
+
       function loadPlayer() {
         if (playerFetchController) {
           try {
@@ -202,6 +280,7 @@
           .catch((err) => {
             if (playerFetchController === ctrl) playerFetchController = null;
             if (isPageHidden || ctrl?.signal?.aborted || err?.name === "AbortError") return;
+            abortAndClearWatchPrefetches();
             console.error("[player] refresh failed:", err);
             renderPlayerLoadError();
           });
@@ -210,6 +289,7 @@
       if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
         window.addEventListener("pagehide", () => {
           isPageHidden = true;
+          abortAndClearWatchPrefetches();
           if (playerFetchController) {
             try {
               playerFetchController.abort();
@@ -232,6 +312,7 @@
         });
       }
 
+      startWatchPrefetches();
       loadPlayer();
     }
 

@@ -55,6 +55,7 @@
         window.comment_type = {{ comment_type | default(1) }};
         window.live_format = '{{ live_format if is_live else "" }}';
         window.ep_id = '{{ ep_id if ep_id else "" }}';
+        window.danmaku_url = {{ (((vid ~ ':' ~ idx) | danmaku_url) if (not is_live and not is_audio and vid) else '') | tojson }};
         window.video_meta = {{ {
             "title": vinfo.get("title", ""),
             "author": vinfo.get("owner", {}).get("name", ""),

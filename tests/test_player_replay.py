@@ -3703,7 +3703,8 @@ const src = fs.readFileSync({str(comments_js)!r}, "utf8");
 
 const docListeners = new Map();
 const winListeners = new Map();
-const fetchSignals = [];
+const playerFetchSignals = [];
+const timelineFetchSignals = [];
 let playerFetchCount = 0;
 let hasErrorOverlay = false;
 
@@ -3771,8 +3772,12 @@ const ctx = {{
   window: fakeWindow,
   I18n: {{ t: (k) => k }},
   fetch(url, opts) {{
-    playerFetchCount += 1;
-    fetchSignals.push(opts?.signal || null);
+    if (String(url).startsWith("/api/component/player/")) {{
+      playerFetchCount += 1;
+      playerFetchSignals.push(opts?.signal || null);
+    }} else if (String(url).startsWith("/api/component/timeline/")) {{
+      timelineFetchSignals.push(opts?.signal || null);
+    }}
     return new Promise((resolve, reject) => {{
       if (opts?.signal) {{
         opts.signal.addEventListener("abort", () => {{
@@ -3788,14 +3793,20 @@ const ctx = {{
 vm.runInNewContext(src, ctx);
 docListeners.get("DOMContentLoaded")();
 
-if (playerFetchCount !== 1 || !fetchSignals[0]) {{
+if (playerFetchCount !== 1 || !playerFetchSignals[0]) {{
   throw new Error("Expected initial player fetch with AbortSignal");
+}}
+if (timelineFetchSignals.length !== 1 || !timelineFetchSignals[0]) {{
+  throw new Error("Expected initial timeline prefetch with AbortSignal");
 }}
 
 for (const fn of winListeners.get("pagehide") || []) fn({{ persisted: true }});
 
-if (!fetchSignals[0].aborted) {{
+if (!playerFetchSignals[0].aborted) {{
   throw new Error("Expected pagehide to abort in-flight player fetch");
+}}
+if (!timelineFetchSignals[0].aborted) {{
+  throw new Error("Expected pagehide to abort in-flight timeline prefetch");
 }}
 
 setTimeout(() => {{
