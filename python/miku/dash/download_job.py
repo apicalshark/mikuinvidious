@@ -54,7 +54,7 @@ from miku.dash.fetch import (
     has_valid_dash_tracks,
     video_get_dash_for_qn,
 )
-from miku.dash.stream import _dash_candidate_urls
+from miku.dash.stream import _dash_candidate_urls, _filter_eager_safe_dash_urls
 from miku.services.credential import is_cred_active
 from miku.state import Network, appconf, appredis
 
@@ -152,8 +152,7 @@ async def _refresh_track_urls(
     except TypeError, ValueError:
         return None
     urls = _dash_candidate_urls(track)
-    checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in urls))
-    urls = [u for u, ok in zip(urls, checks, strict=False) if ok]
+    urls, _ = await _filter_eager_safe_dash_urls(urls, check_url=_is_safe_dash_url_async)
     return urls or None
 
 
@@ -207,12 +206,12 @@ async def proxy_download(vid, idx, qual):
         aurls = _dash_candidate_urls(audio)
         if not aurls:
             return Response("Not Found: track has no URL", status=404)
-        a_checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in aurls))
-        aurls = [u for u, ok in zip(aurls, a_checks, strict=False) if ok]
+        aurls, a_verified = await _filter_eager_safe_dash_urls(aurls, check_url=_is_safe_dash_url_async)
         if not aurls:
             return Response("Forbidden: Invalid proxy target", status=403)
         video = None
         vurls = []
+        v_verified: set[str] = set()
     elif mode == "video_only":
         video, _ = _pick_download_tracks(dash_data, max_qn, video_cid=v_cid)
         if not video:
@@ -220,12 +219,12 @@ async def proxy_download(vid, idx, qual):
         vurls = _dash_candidate_urls(video)
         if not vurls:
             return Response("Not Found: track has no URL", status=404)
-        v_checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in vurls))
-        vurls = [u for u, ok in zip(vurls, v_checks, strict=False) if ok]
+        vurls, v_verified = await _filter_eager_safe_dash_urls(vurls, check_url=_is_safe_dash_url_async)
         if not vurls:
             return Response("Forbidden: Invalid proxy target", status=403)
         audio = None
         aurls = []
+        a_verified: set[str] = set()
     else:
         video, audio = _pick_download_tracks(dash_data, max_qn, video_cid=v_cid, audio_qn=a_qn_req, audio_cid=a_cid_req)
         if not video or not audio:
@@ -234,10 +233,10 @@ async def proxy_download(vid, idx, qual):
         aurls = _dash_candidate_urls(audio)
         if not vurls or not aurls:
             return Response("Not Found: track has no URL", status=404)
-        v_checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in vurls))
-        a_checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in aurls))
-        vurls = [u for u, ok in zip(vurls, v_checks, strict=False) if ok]
-        aurls = [u for u, ok in zip(aurls, a_checks, strict=False) if ok]
+        (vurls, v_verified), (aurls, a_verified) = await asyncio.gather(
+            _filter_eager_safe_dash_urls(vurls, check_url=_is_safe_dash_url_async),
+            _filter_eager_safe_dash_urls(aurls, check_url=_is_safe_dash_url_async),
+        )
         if not vurls or not aurls:
             return Response("Forbidden: Invalid proxy target", status=403)
 
@@ -264,8 +263,46 @@ async def proxy_download(vid, idx, qual):
             out_ext, out_mime = ".mp4", "video/mp4"
         outpath = os.path.join(tmpdir, f"out{out_ext}")
         try:
-            vsize = await _peek_content_length(vurls, headers, proxy_url) if mode in ("video", "video_only") else 0
-            asize = await _peek_content_length(aurls, headers, proxy_url) if mode in ("video", "audio") else 0
+            if mode == "video":
+                peek_results = await asyncio.gather(
+                    _peek_content_length(
+                        vurls,
+                        headers,
+                        proxy_url,
+                        cancel_event=cancel_event,
+                        verified_safe_urls=v_verified,
+                    ),
+                    _peek_content_length(
+                        aurls,
+                        headers,
+                        proxy_url,
+                        cancel_event=cancel_event,
+                        verified_safe_urls=a_verified,
+                    ),
+                    return_exceptions=True,
+                )
+                for res in peek_results:
+                    if isinstance(res, BaseException):
+                        raise res
+                vsize, asize = peek_results
+            elif mode == "video_only":
+                vsize = await _peek_content_length(
+                    vurls,
+                    headers,
+                    proxy_url,
+                    cancel_event=cancel_event,
+                    verified_safe_urls=v_verified,
+                )
+                asize = 0
+            else:
+                vsize = 0
+                asize = await _peek_content_length(
+                    aurls,
+                    headers,
+                    proxy_url,
+                    cancel_event=cancel_event,
+                    verified_safe_urls=a_verified,
+                )
         except RuntimeError as exc:
             return Response(str(exc), status=413)
 
@@ -295,6 +332,7 @@ async def proxy_download(vid, idx, qual):
                     f"{vid}:{idx} audio",
                     cancel_event=cancel_event,
                     refresh_cb=_refresh_legacy_audio_urls,
+                    verified_safe_urls=a_verified,
                 )
                 if an < 0:
                     return Response("Upstream error (audio track)", status=502)
@@ -314,6 +352,7 @@ async def proxy_download(vid, idx, qual):
                     f"{vid}:{idx} video",
                     cancel_event=cancel_event,
                     refresh_cb=_refresh_legacy_video_urls,
+                    verified_safe_urls=v_verified,
                 )
                 if vn < 0:
                     return Response("Upstream error (video track)", status=502)
@@ -334,6 +373,7 @@ async def proxy_download(vid, idx, qual):
                         f"{vid}:{idx} video",
                         cancel_event=cancel_event,
                         refresh_cb=_refresh_legacy_video_urls,
+                        verified_safe_urls=v_verified,
                     ),
                     _download_track_file(
                         aurls,
@@ -344,6 +384,7 @@ async def proxy_download(vid, idx, qual):
                         f"{vid}:{idx} audio",
                         cancel_event=cancel_event,
                         refresh_cb=_refresh_legacy_audio_urls,
+                        verified_safe_urls=a_verified,
                     ),
                 )
                 if vn < 0:
@@ -771,8 +812,50 @@ async def cancel_download_job(job_id: str) -> dict | None:
     return job.to_status()
 
 
+async def _open_cdn_track_cancellable(url: str, headers: dict, proxy_url: str, cancel_event: asyncio.Event | None):
+    if cancel_event is None:
+        return await _open_cdn_track(url, headers, proxy_url)
+    if cancel_event.is_set():
+        return None
+    open_task = asyncio.ensure_future(_open_cdn_track(url, headers, proxy_url))
+    cancel_task = asyncio.ensure_future(cancel_event.wait())
+    try:
+        done, _ = await asyncio.wait({open_task, cancel_task}, return_when=asyncio.FIRST_COMPLETED)
+        if open_task not in done:
+            open_task.cancel()
+            try:
+                conn, _ = await open_task
+            except asyncio.CancelledError, Exception:
+                pass
+            else:
+                await conn.close()
+            return None
+        return await open_task
+    except asyncio.CancelledError:
+        open_task.cancel()
+        try:
+            conn, _ = await open_task
+        except asyncio.CancelledError, Exception:
+            pass
+        else:
+            await conn.close()
+        raise
+    finally:
+        if not cancel_task.done():
+            cancel_task.cancel()
+            try:
+                await cancel_task
+            except asyncio.CancelledError:
+                pass
+
+
 async def _peek_content_length(
-    url: str | list, headers: dict, proxy_url: str, cancel_event: asyncio.Event | None = None
+    url: str | list,
+    headers: dict,
+    proxy_url: str,
+    cancel_event: asyncio.Event | None = None,
+    *,
+    verified_safe_urls: set[str] | None = None,
 ) -> int:
     """Fetch only response headers to learn a track's size (0 if unknown).
 
@@ -791,12 +874,25 @@ async def _peek_content_length(
     req_headers = dict(headers)
     req_headers.setdefault("range", "bytes=0-0")
     for cand in candidates:
+        if cancel_event is not None and cancel_event.is_set():
+            return 0
+        if verified_safe_urls is not None and cand not in verified_safe_urls:
+            if not await _is_safe_dash_url_async(cand):
+                continue
+            verified_safe_urls.add(cand)
+        if cancel_event is not None and cancel_event.is_set():
+            return 0
         try:
-            conn, resp_headers = await _open_cdn_track(cand, req_headers, proxy_url)
+            opened = await _open_cdn_track_cancellable(cand, req_headers, proxy_url, cancel_event)
         except Exception as exc:
             last_exc = exc
             continue
+        if opened is None:
+            return 0
+        conn, resp_headers = opened
         try:
+            if cancel_event is not None and cancel_event.is_set():
+                return 0
             if resp_headers.status_code not in (200, 206):
                 last_exc = RuntimeError(f"HTTP {resp_headers.status_code}")
                 continue
@@ -831,6 +927,8 @@ async def _download_job_track(
     expected_size: int,
     label: str,
     refresh_cb,
+    *,
+    verified_safe_urls: set[str] | None = None,
 ) -> int:
     return await _download_track_file(
         urls,
@@ -844,6 +942,7 @@ async def _download_job_track(
         note_cb=job.set_note,
         rewind_cb=job.rewind_progress,
         refresh_cb=refresh_cb,
+        verified_safe_urls=verified_safe_urls,
     )
 
 
@@ -882,11 +981,11 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
         if not audio:
             raise RuntimeError("no suitable DASH audio track for download")
         vurls = []
+        v_verified: set[str] = set()
         aurls = _dash_candidate_urls(audio)
         if not aurls:
             raise RuntimeError("track has no URL")
-        a_checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in aurls))
-        aurls = [u for u, ok in zip(aurls, a_checks, strict=False) if ok]
+        aurls, a_verified = await _filter_eager_safe_dash_urls(aurls, check_url=_is_safe_dash_url_async)
         if not aurls:
             raise RuntimeError("invalid CDN target")
     elif job.mode == "video_only":
@@ -896,12 +995,12 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
         vurls = _dash_candidate_urls(video)
         if not vurls:
             raise RuntimeError("track has no URL")
-        v_checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in vurls))
-        vurls = [u for u, ok in zip(vurls, v_checks, strict=False) if ok]
+        vurls, v_verified = await _filter_eager_safe_dash_urls(vurls, check_url=_is_safe_dash_url_async)
         if not vurls:
             raise RuntimeError("invalid CDN target")
         audio = None
         aurls = []
+        a_verified: set[str] = set()
     else:
         video, audio = _pick_download_tracks(
             dash_data,
@@ -916,10 +1015,10 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
         aurls = _dash_candidate_urls(audio)
         if not vurls or not aurls:
             raise RuntimeError("track has no URL")
-        v_checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in vurls))
-        a_checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in aurls))
-        vurls = [u for u, ok in zip(vurls, v_checks, strict=False) if ok]
-        aurls = [u for u, ok in zip(aurls, a_checks, strict=False) if ok]
+        (vurls, v_verified), (aurls, a_verified) = await asyncio.gather(
+            _filter_eager_safe_dash_urls(vurls, check_url=_is_safe_dash_url_async),
+            _filter_eager_safe_dash_urls(aurls, check_url=_is_safe_dash_url_async),
+        )
         if not vurls or not aurls:
             raise RuntimeError("invalid CDN target")
 
@@ -951,7 +1050,13 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
             "container": out_ext.lstrip("."),
         }
         vsize = 0
-        asize = await _peek_content_length(aurls, headers, proxy_url)
+        asize = await _peek_content_length(
+            aurls,
+            headers,
+            proxy_url,
+            cancel_event=job.cancel_event,
+            verified_safe_urls=a_verified,
+        )
         job.throw_if_cancelled()
     elif job.mode == "video_only":
         outpath = os.path.join(tmpdir, "out.mp4")
@@ -973,7 +1078,13 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
             "codec": _video_codec_label(v_cid_resolved, str(video.get("codecs") or "")),
             "container": "mp4",
         }
-        vsize = await _peek_content_length(vurls, headers, proxy_url)
+        vsize = await _peek_content_length(
+            vurls,
+            headers,
+            proxy_url,
+            cancel_event=job.cancel_event,
+            verified_safe_urls=v_verified,
+        )
         job.throw_if_cancelled()
         asize = 0
     else:
@@ -999,10 +1110,28 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
             "audio_codec": audio_codec_label,
             "container": video_ext.lstrip("."),
         }
-        vsize = await _peek_content_length(vurls, headers, proxy_url)
+        peek_results = await asyncio.gather(
+            _peek_content_length(
+                vurls,
+                headers,
+                proxy_url,
+                cancel_event=job.cancel_event,
+                verified_safe_urls=v_verified,
+            ),
+            _peek_content_length(
+                aurls,
+                headers,
+                proxy_url,
+                cancel_event=job.cancel_event,
+                verified_safe_urls=a_verified,
+            ),
+            return_exceptions=True,
+        )
         job.throw_if_cancelled()
-        asize = await _peek_content_length(aurls, headers, proxy_url)
-        job.throw_if_cancelled()
+        for res in peek_results:
+            if isinstance(res, BaseException):
+                raise res
+        vsize, asize = peek_results
 
     job.total_bytes = vsize + asize
     job.state = "downloading"
@@ -1024,7 +1153,17 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
         return await _refresh_track_urls(job.vid, job.idx, "audio", a_qn, a_cid, max_qn, job_id=job.job_id)
 
     if job.mode == "audio":
-        an = await _download_job_track(job, aurls, headers, proxy_url, apath, asize, "audio", _refresh_audio_urls)
+        an = await _download_job_track(
+            job,
+            aurls,
+            headers,
+            proxy_url,
+            apath,
+            asize,
+            "audio",
+            _refresh_audio_urls,
+            verified_safe_urls=a_verified,
+        )
         _check_job_download_results(job, (an, "audio track"))
         await _mux_and_cleanup_job(
             job,
@@ -1032,7 +1171,17 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
             apath,
         )
     elif job.mode == "video_only":
-        vn = await _download_job_track(job, vurls, headers, proxy_url, vpath, vsize, "video", _refresh_video_urls)
+        vn = await _download_job_track(
+            job,
+            vurls,
+            headers,
+            proxy_url,
+            vpath,
+            vsize,
+            "video",
+            _refresh_video_urls,
+            verified_safe_urls=v_verified,
+        )
         _check_job_download_results(job, (vn, "video track"))
         await _mux_and_cleanup_job(
             job,
@@ -1046,8 +1195,28 @@ async def _run_dash_job(job: _DownloadJob, dash_data: dict):
         # interleave mid-update on the single event loop. Callees never raise
         # (they return byte counts / _DOWNLOAD_CANCELLED), so gather is safe.
         vn, an = await asyncio.gather(
-            _download_job_track(job, vurls, headers, proxy_url, vpath, vsize, "video", _refresh_video_urls),
-            _download_job_track(job, aurls, headers, proxy_url, apath, asize, "audio", _refresh_audio_urls),
+            _download_job_track(
+                job,
+                vurls,
+                headers,
+                proxy_url,
+                vpath,
+                vsize,
+                "video",
+                _refresh_video_urls,
+                verified_safe_urls=v_verified,
+            ),
+            _download_job_track(
+                job,
+                aurls,
+                headers,
+                proxy_url,
+                apath,
+                asize,
+                "audio",
+                _refresh_audio_urls,
+                verified_safe_urls=a_verified,
+            ),
         )
         _check_job_download_results(job, (vn, "video track"), (an, "audio track"))
         await _mux_and_cleanup_job(

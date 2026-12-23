@@ -19,6 +19,7 @@ from miku.dash.common import (
     _SLOW_WINDOW_KBPS,
     _SLOW_WINDOW_STRIKES,
     _TRACK_DOWNLOAD_RETRY_DELAYS,
+    _is_safe_dash_url_async,
     _JobCancelled,
     _max_download_track_bytes,
     _note_mirror_bad,
@@ -360,6 +361,8 @@ async def _download_track_to_file(
     cancel_event: asyncio.Event | None = None,
     note_cb=None,
     rewind_cb=None,
+    *,
+    verified_safe_urls: set[str] | None = None,
 ) -> int:
     """Download a full track body to ``dest`` via CdnConnection, resuming on cuts.
 
@@ -399,6 +402,14 @@ async def _download_track_to_file(
             if cancel_event is not None and cancel_event.is_set():
                 return _DOWNLOAD_CANCELLED
             current_url = candidates[mirror_idx % len(candidates)]
+            if verified_safe_urls is not None and current_url not in verified_safe_urls:
+                if not await _is_safe_dash_url_async(current_url):
+                    candidates.pop(mirror_idx % len(candidates))
+                    if not candidates:
+                        print("[DashProxy] track download error: no safe candidate URLs")
+                        return -1
+                    continue
+                verified_safe_urls.add(current_url)
             try:
                 total, file_obj, outcome = await _fetch_track_attempt(
                     current_url,
@@ -672,6 +683,8 @@ async def _download_track_segmented(
     note_cb=None,
     refresh_cb=None,
     max_refreshes: int | None = None,
+    *,
+    verified_safe_urls: set[str] | None = None,
 ) -> int:
     """Download a track as sequential player-sized Range segments to ``dest``.
 
@@ -786,7 +799,14 @@ async def _download_track_segmented(
                 if conn is None:
                     try:
                         conn, used, resp_headers = await _failover_dash_conn(
-                            pending, seg_headers, proxy_url, seg_label, orig_range, seg_done, span
+                            pending,
+                            seg_headers,
+                            proxy_url,
+                            seg_label,
+                            orig_range,
+                            seg_done,
+                            span,
+                            verified_safe_urls=verified_safe_urls,
                         )
                     except _DashUpstreamError as exc:
                         # Refresh means dead signatures, never "edge is slow": only
@@ -815,6 +835,8 @@ async def _download_track_segmented(
                                         f"(stamp {last_stamp} -> {new_stamp}), resuming"
                                     )
                                     candidates = new_urls
+                                    if verified_safe_urls is not None:
+                                        verified_safe_urls = set()
                                     last_stamp = new_stamp
                                     refreshes_used += 1
                                     seg_attempt = 0
@@ -1053,6 +1075,8 @@ async def _download_track_file(
     rewind_cb=None,
     refresh_cb=None,
     max_refreshes: int | None = None,
+    *,
+    verified_safe_urls: set[str] | None = None,
 ) -> int:
     """Download a track file, player-style when the size is known.
 
@@ -1076,6 +1100,7 @@ async def _download_track_file(
             note_cb=note_cb,
             refresh_cb=refresh_cb,
             max_refreshes=max_refreshes,
+            verified_safe_urls=verified_safe_urls,
         )
     return await _download_track_to_file(
         urls,
@@ -1087,4 +1112,5 @@ async def _download_track_file(
         cancel_event=cancel_event,
         note_cb=note_cb,
         rewind_cb=rewind_cb,
+        verified_safe_urls=verified_safe_urls,
     )

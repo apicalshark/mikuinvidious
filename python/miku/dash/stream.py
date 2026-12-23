@@ -576,6 +576,7 @@ async def _filter_eager_safe_dash_urls(
     *,
     upstream_urls: frozenset[str] = frozenset(),
     limit: int = _DASH_EAGER_SSRF_LIMIT,
+    check_url=None,
 ) -> tuple[list[str], set[str]]:
     """SSRF-check only the leading candidates (plus raw upstream URLs) upfront.
 
@@ -584,6 +585,7 @@ async def _filter_eager_safe_dash_urls(
     candidates stay in the list and are validated lazily inside
     ``_fetch_dash_track`` if all leading mirrors fail.
     """
+    checker = _is_safe_dash_url_async if check_url is None else check_url
     remaining = list(urls)
     verified_safe: set[str] = set()
     while remaining:
@@ -593,7 +595,7 @@ async def _filter_eager_safe_dash_urls(
             if u in upstream_urls and u not in batch_set:
                 batch.append(u)
                 batch_set.add(u)
-        verdicts = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in batch))
+        verdicts = await asyncio.gather(*(checker(u) for u in batch))
         rejected = {u for u, ok in zip(batch, verdicts, strict=False) if not ok}
         verified_safe.update(u for u, ok in zip(batch, verdicts, strict=False) if ok)
         if rejected:
