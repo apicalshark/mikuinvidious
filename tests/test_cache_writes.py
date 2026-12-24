@@ -516,11 +516,11 @@ class CacheCircuitBreaker(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(await cache_get(client, "video:1", max_age_seconds=60))
                 self.assertEqual(call_count, 1)
 
-                now_mono[0] = 115.0
+                now_mono[0] = 101.5
                 self.assertIsNone(await cache_get(client, "video:1", max_age_seconds=60))
                 self.assertEqual(call_count, 1)
 
-                now_mono[0] = 131.0
+                now_mono[0] = 103.5
                 probe_task = asyncio.create_task(cache_get(client, "video:1", max_age_seconds=60))
                 await probe_started.wait()
 
@@ -572,22 +572,22 @@ class CacheCircuitBreaker(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await cache_get(client, "k:1", max_age_seconds=60))
             self.assertEqual(client.get.await_count, 1)
 
-            now_mono[0] = 231.0
+            now_mono[0] = 204.0
             self.assertIsNone(await cache_get(client, "k:2", max_age_seconds=60))
             self.assertEqual(client.get.await_count, 2)
 
-            now_mono[0] = 240.0
+            now_mono[0] = 205.0
             self.assertIsNone(await cache_get(client, "k:3", max_age_seconds=60))
             self.assertEqual(client.get.await_count, 2)
 
-            now_mono[0] = 262.0
+            now_mono[0] = 208.0
             probe_task = asyncio.create_task(cache_get(client, "k:4", max_age_seconds=60))
             await probe_started.wait()
             probe_task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await probe_task
 
-            now_mono[0] = 270.0
+            now_mono[0] = 209.0
             self.assertIsNone(await cache_get(client, "k:5", max_age_seconds=60))
             self.assertEqual(client.get.await_count, 3)
 
@@ -624,9 +624,11 @@ class CacheCircuitBreaker(unittest.IsolatedAsyncioTestCase):
     async def test_cooldown_configuration_override_and_disable(self):
         import os
 
-        from miku.core.config import get_default_config
-        from miku.services.cache import cache_get
+        from miku.core.config import get_default_config, load_config
+        from miku.services.cache import DEFAULT_CACHE_COOLDOWN_SECONDS, cache_get
         from miku.services.redis import create_redis_client
+
+        self.assertEqual(DEFAULT_CACHE_COOLDOWN_SECONDS, 3.0)
 
         with patch.dict(os.environ, {"REDIS_CACHE_COOLDOWN_SECONDS": "0"}):
             self.assertEqual(get_default_config()["redis"]["cache_cooldown_seconds"], 0.0)
@@ -637,7 +639,10 @@ class CacheCircuitBreaker(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(disabled_client.get.await_count, 2)
 
         with patch.dict(os.environ, {"REDIS_CACHE_COOLDOWN_SECONDS": "not-a-number"}):
-            self.assertEqual(get_default_config()["redis"]["cache_cooldown_seconds"], 30.0)
+            self.assertEqual(get_default_config()["redis"]["cache_cooldown_seconds"], 3.0)
+            self.assertEqual(
+                load_config(config_path="/nonexistent/config.toml")["redis"]["cache_cooldown_seconds"], 3.0
+            )
             fallback_client = MagicMock()
             fallback_client.get = AsyncMock(side_effect=TimeoutError("slow"))
             await cache_get(fallback_client, "k:1", max_age_seconds=60)
@@ -685,7 +690,11 @@ class CacheCircuitBreaker(unittest.IsolatedAsyncioTestCase):
                 mock_to_json.assert_not_called()
             self.assertEqual(client.pipeline.call_count, 1)
 
-            now_mono[0] = 631.0
+            now_mono[0] = 602.0
+            await cache_mset(client, {"k:3b": {"v": 3}}, ttl_seconds=60)
+            self.assertEqual(client.pipeline.call_count, 1)
+
+            now_mono[0] = 604.0
             await cache_mset(client, {"k:4": {"v": 4}}, ttl_seconds=60)
             self.assertEqual(pipe.execute.await_count, 2)
             self.assertIs(breaker.state, CircuitState.CLOSED)

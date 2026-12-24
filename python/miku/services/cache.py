@@ -23,7 +23,7 @@ from miku.core.config import CACHE_SCHEMA_VERSION, CACHE_STALE_GRACE_SECONDS
 _log = logging.getLogger(__name__)
 _monotonic = time.monotonic
 
-DEFAULT_CACHE_COOLDOWN_SECONDS = 30.0
+DEFAULT_CACHE_COOLDOWN_SECONDS = 3.0
 
 _CONNECTIVITY_ERRORS: tuple[type[BaseException], ...] = (
     ConnectionError,
