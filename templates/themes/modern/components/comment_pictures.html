@@ -16,8 +16,13 @@
                          alt=""
                          loading="lazy"
                          decoding="async"
+                         fetchpriority="low"
                          {% if is_single and pic.width and pic.height %}width="{{ pic.width }}" height="{{ pic.height }}"{% endif %}
-                         class="{{ 'max-h-64 w-auto max-w-full object-contain' if is_single else 'w-full h-full object-cover' }} block transition-transform duration-200 group-hover/pic:scale-[1.02]" />
+                         class="{{ 'max-h-64 w-auto max-w-full object-contain' if is_single else 'w-full h-full object-cover' }}{% if is_single and not (pic.width and pic.height) %} min-h-24 min-w-24{% endif %} block transition-transform duration-200 group-hover/pic:scale-[1.02]" />
+                    {% if pic.is_gif %}
+                        <span aria-hidden="true"
+                              class="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">GIF</span>
+                    {% endif %}
                 </a>
             {% endfor %}
         </div>

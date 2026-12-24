@@ -374,7 +374,7 @@ def extract_reply_pictures(content):
         full_target = host + path
         src = sign_pic_target(full_target)
         is_gif = path.lower().endswith(".gif") or bool(entry.get("play_gif_thumbnail"))
-        if is_gif or "@" in path:
+        if "@" in path:
             thumb = src
         else:
             thumb = sign_pic_target(full_target + thumb_suffix)
