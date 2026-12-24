@@ -29,7 +29,7 @@ from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, add_rate_limit_headers, get_client_ip, rate_limit
 from miku.core.url_signing import sign_download_ticket
 from miku.dash.common import _is_valid_vid, dash_proxy_bp
-from miku.media.b23_resolver import B23_SHORT_ID_RE, resolve_b23_target
+from miku.media.b23_resolver import B23_SHORT_ID_RE, SHORTLINK_DOMAINS, resolve_b23_target
 from miku.media.proxy import proxy_bp
 from miku.state import (
     app,
@@ -204,8 +204,15 @@ async def add_security_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["X-DNS-Prefetch-Control"] = "off"
+    response.headers["Permissions-Policy"] = (
+        "accelerometer=(), browsing-topics=(), camera=(), geolocation=(), "
+        "gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+    )
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    if "Cross-Origin-Resource-Policy" not in response.headers:
+        acao = (response.headers.get("Access-Control-Allow-Origin") or "").strip()
+        response.headers["Cross-Origin-Resource-Policy"] = "cross-origin" if acao == "*" else "same-origin"
     if request.is_secure:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
 
@@ -297,10 +304,14 @@ async def b32tv_redirect(b32tvid):
     if not B23_SHORT_ID_RE.match(b32tvid):
         abort(404)
 
+    host = (request.args.get("host") or "b23.tv").strip().lower()
+    if host not in SHORTLINK_DOMAINS:
+        abort(404)
+
     try:
-        res = await resolve_b23_target(f"https://b23.tv/{b32tvid}")
+        res = await resolve_b23_target(f"https://{host}/{b32tvid}")
     except Exception as e:
-        print(f"[Redirect] Error redirecting b23.tv/{b32tvid}: {e}")
+        print(f"[Redirect] Error redirecting {host}/{b32tvid}: {e}")
         return await render_template_with_theme(
             "error.html",
             status="Network error",

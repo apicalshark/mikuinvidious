@@ -90,7 +90,8 @@
     if (!H || typeof H.isEnabled !== "function" || !H.isEnabled()) {
       return 0;
     }
-    if (typeof H.getEntriesByVids !== "function") {
+    const hasKeyApi = typeof H.getEntriesByKeys === "function" && typeof H.makeKey === "function";
+    if (!hasKeyApi && typeof H.getEntriesByVids !== "function") {
       return 0;
     }
 
@@ -104,22 +105,41 @@
       return 0;
     }
 
-    const vids = [];
-    for (const el of containers) {
-      const vid = (el.getAttribute("data-watch-vid") || "").trim();
-      if (vid) {
-        vids.push(vid);
-      }
-    }
-    if (vids.length === 0) {
-      return 0;
-    }
+    const useKeyLookup =
+      hasKeyApi && containers.some((el) => el.getAttribute("data-watch-idx") !== null);
 
     let entriesMap;
-    try {
-      entriesMap = await H.getEntriesByVids(vids);
-    } catch {
-      return 0;
+    if (useKeyLookup) {
+      const pairs = [];
+      for (const el of containers) {
+        const vid = (el.getAttribute("data-watch-vid") || "").trim();
+        if (!vid) continue;
+        const rawIdx = el.getAttribute("data-watch-idx");
+        const idx = rawIdx !== null && rawIdx !== "" ? Number(rawIdx) || 0 : 0;
+        pairs.push({ vid, idx });
+      }
+      if (pairs.length === 0) return 0;
+      try {
+        entriesMap = await H.getEntriesByKeys(pairs);
+      } catch {
+        return 0;
+      }
+    } else {
+      const vids = [];
+      for (const el of containers) {
+        const vid = (el.getAttribute("data-watch-vid") || "").trim();
+        if (vid) {
+          vids.push(vid);
+        }
+      }
+      if (vids.length === 0) {
+        return 0;
+      }
+      try {
+        entriesMap = await H.getEntriesByVids(vids);
+      } catch {
+        return 0;
+      }
     }
     if (!entriesMap || typeof entriesMap.get !== "function" || entriesMap.size === 0) {
       return 0;
@@ -129,7 +149,14 @@
     for (const el of containers) {
       const vid = (el.getAttribute("data-watch-vid") || "").trim();
       if (!vid) continue;
-      const entry = entriesMap.get(vid);
+      let entry;
+      if (useKeyLookup) {
+        const rawIdx = el.getAttribute("data-watch-idx");
+        const idx = rawIdx !== null && rawIdx !== "" ? Number(rawIdx) || 0 : 0;
+        entry = entriesMap.get(H.makeKey(vid, idx));
+      } else {
+        entry = entriesMap.get(vid);
+      }
       if (!entry) continue;
       if (!el.querySelector("[data-watch-progress]")) {
         applyCardProgress(el, entry, H);

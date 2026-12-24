@@ -752,7 +752,10 @@ globalThis.IntersectionObserver = class MockIntersectionObserver {{
   }}
 }};
 
-const lsMap = new Map([["miku_watch_history_retention", "7d"]]);
+const lsMap = new Map([
+  ["miku_watch_history_enabled", "1"],
+  ["miku_watch_history_retention", "7d"],
+]);
 const mockIdb = createIndexedMockDB(entries);
 globalThis.indexedDB = mockIdb;
 
@@ -789,6 +792,7 @@ doc.title = "";
 globalThis.document = doc;
 globalThis.URL = {{ createObjectURL: () => "blob:mock", revokeObjectURL: () => {{}} }};
 globalThis.Blob = class MockBlob {{ constructor(parts) {{ this.textContent = parts.join(""); }} }};
+const winTarget = new EventTarget();
 globalThis.window = {{
   localStorage: {{
     getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
@@ -796,7 +800,9 @@ globalThis.window = {{
   }},
   location: {{ search: "", hash: "", pathname: "/history", href: "http://localhost/history" }},
   history: {{ replaceState() {{}} }},
-  addEventListener() {{}},
+  addEventListener: winTarget.addEventListener.bind(winTarget),
+  removeEventListener: winTarget.removeEventListener.bind(winTarget),
+  dispatchEvent: winTarget.dispatchEvent.bind(winTarget),
   confirm: () => true,
 }};
 
@@ -950,6 +956,8 @@ eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
     throw new Error("Expected 0 sortEntries calls when removing a single card, got " + sortCalls);
   }}
 
+  window.dispatchEvent(new Event("pagehide"));
+  await new Promise((r) => setTimeout(r, 20));
   const exportedJson = await window.MikuWatchHistory.exportJson();
   elements["history-clear-confirm"].click();
   await new Promise((r) => setTimeout(r, 20));

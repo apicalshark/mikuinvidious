@@ -34,6 +34,7 @@ from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit, rate_limits
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url, verify_signed_pic_subpath
+from miku.dash.fetch import _durl_mem_delete, _durl_mem_get
 from miku.media.cdn import synthesize_bilivideo_mirrors
 from miku.media.image_cache import image_cache
 from miku.media.live_manager import (
@@ -416,12 +417,18 @@ async def _pooled_cdn_handshake(
     timeout: float | None = None,
 ):
     loop = asyncio.get_running_loop()
+    deadline: float | None = None
+    if timeout is not None:
+        if timeout <= 0:
+            print(f"[Proxy] {label} handshake timed out after {timeout:.1f}s")
+            return None, None
+        deadline = loop.time() + timeout
     if use_pool:
         pooled = await pool.take(target_url, proxy_url)
         if pooled is not None:
             try:
-                if timeout is not None:
-                    async with asyncio.timeout(timeout):
+                if deadline is not None:
+                    async with asyncio.timeout_at(deadline):
                         rh = await pooled.next_request(headers, path=_url_request_path(target_url))
                 else:
                     rh = await pooled.next_request(headers, path=_url_request_path(target_url))
@@ -431,11 +438,18 @@ async def _pooled_cdn_handshake(
             except asyncio.CancelledError:
                 await quiet_close_conn(pooled)
                 raise
+            except TimeoutError:
+                schedule_discarded_conn_close(loop, pooled)
+                print(f"[Proxy] {label} handshake timed out after {timeout:.1f}s")
+                return None, None
             except Exception:
                 schedule_discarded_conn_close(loop, pooled)
-    if timeout is not None:
+    if deadline is not None:
+        if loop.time() >= deadline:
+            print(f"[Proxy] {label} handshake timed out after {timeout:.1f}s")
+            return None, None
         try:
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout_at(deadline):
                 if establish:
                     return await _establish_cdn_connection(target_url, headers, proxy_url)
                 return await _cdn_handshake(target_url, headers, proxy_url, label)
@@ -490,9 +504,40 @@ async def _call_pooled_handshake_with_timeout(
         return None, None
 
 
-def _is_acceptable_progressive_status(status_code: int, req_headers: dict | None) -> bool:
-    if status_code in (200, 206):
+_FAILOVER_STRIP_HEADERS = frozenset({"if-range", "if-none-match", "if-modified-since"})
+
+
+def _sanitize_failover_headers(headers: dict[str, str]) -> dict[str, str]:
+    return {k: v for k, v in headers.items() if k.lower() not in _FAILOVER_STRIP_HEADERS}
+
+
+def _is_midstream_range_request(req_headers: dict | None) -> bool:
+    if not req_headers:
+        return False
+    range_val = ""
+    for k, v in req_headers.items():
+        if k.lower() == "range" and v:
+            range_val = str(v).strip()
+            break
+    if not range_val:
+        return False
+    if not range_val.lower().startswith("bytes="):
         return True
+    spec = range_val[6:].strip()
+    if not spec or "," in spec or spec.startswith("-"):
+        return True
+    start_str = spec.split("-", 1)[0].strip()
+    try:
+        return int(start_str) != 0
+    except ValueError:
+        return True
+
+
+def _is_acceptable_progressive_status(status_code: int, req_headers: dict | None) -> bool:
+    if status_code == 206:
+        return True
+    if status_code == 200:
+        return not _is_midstream_range_request(req_headers)
     if status_code == 304 and req_headers:
         return any(k.lower() in ("if-modified-since", "if-none-match") and v for k, v in req_headers.items())
     return False
@@ -526,6 +571,7 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
 
     label_by_url = dict(candidates)
     ordered_urls = _order_proxy_candidates_by_health([u for u, _ in candidates])
+    failover_headers = _sanitize_failover_headers(headers)
     loop = asyncio.get_running_loop()
     for cand_url in ordered_urls:
         remaining = deadline - time.monotonic()
@@ -538,7 +584,7 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
         with pinned_dns_context(cand_host, cand_ips):
             conn, rh = await _call_pooled_handshake_with_timeout(
                 cand_url,
-                headers,
+                failover_headers,
                 proxy_url,
                 label_by_url[cand_url],
                 pool=progressive_keepalive_pool,
@@ -549,7 +595,7 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
             )
         host_key = _proxy_url_host(cand_url)
         if conn is not None:
-            if _is_acceptable_progressive_status(rh.status_code, headers):
+            if _is_acceptable_progressive_status(rh.status_code, failover_headers):
                 _note_proxy_host_ok(host_key)
                 return conn, rh, cand_url
             _note_proxy_host_bad(host_key)
@@ -1476,11 +1522,23 @@ _MAX_HLS_PLAYLIST_BYTES = 2 * 1024 * 1024
 _HLS_URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 
 
+_HLS_BINARY_SEGMENT_EXTS = _HLS_SEGMENT_EXTS + (".key",)
+
+
 def _is_hls_playlist_response(final_url: str, resp_headers) -> bool:
-    if ".m3u8" in urlparse(final_url).path.lower():
+    path = urlparse(final_url).path.lower()
+    if ".m3u8" in path:
         return True
-    ct = (resp_headers.headers.get("content-type") or "").lower()
-    return "mpegurl" in ct
+    ct = (resp_headers.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    if "mpegurl" in ct:
+        return True
+    if not _is_hls_playlist_url(final_url):
+        return False
+    if path.endswith(_HLS_BINARY_SEGMENT_EXTS) or ".flv" in path:
+        return False
+    if ct and (ct.startswith(("video/", "audio/", "image/")) or ct == "application/json"):
+        return False
+    return True
 
 
 async def _follow_hls_redirects(conn, resp_headers, current_url: str, headers: dict[str, str], proxy_url: str | None):
@@ -1528,10 +1586,13 @@ _HLS_CRITICAL_URI_TAG_PREFIXES = (
 )
 
 
-def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[str, bool, int]:
+def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[str, bool, int, bool, bool, bool]:
     rewritten: list[str] = []
     dropped_critical = False
     playable_count = 0
+    has_extm3u = False
+    has_endlist = False
+    dropped_entry = False
 
     for raw_line in playlist_text.splitlines():
         line = raw_line.rstrip("\r")
@@ -1540,11 +1601,17 @@ def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[st
             rewritten.append(line)
             continue
         if stripped.startswith("#"):
+            if stripped == "#EXTM3U":
+                has_extm3u = True
+            elif stripped == "#EXT-X-ENDLIST":
+                has_endlist = True
             if 'URI="' in line:
                 is_content_steering = stripped.startswith("#EXT-X-CONTENT-STEERING:")
+                is_part = stripped.startswith("#EXT-X-PART:")
                 parts: list[str] = []
                 last_end = 0
                 line_invalid = False
+                rewritten_uri_count = 0
                 for match in _HLS_URI_ATTR_RE.finditer(line):
                     parts.append(line[last_end : match.start(1)])
                     raw_uri = match.group(1)
@@ -1561,11 +1628,16 @@ def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[st
                             line_invalid = True
                             break
                         parts.append(sign_live_hls_url(abs_uri))
+                        rewritten_uri_count += 1
                     last_end = match.end(1)
                 if line_invalid:
                     if stripped.startswith(_HLS_CRITICAL_URI_TAG_PREFIXES):
                         dropped_critical = True
+                    if is_part:
+                        dropped_entry = True
                     continue
+                if is_part and rewritten_uri_count > 0:
+                    playable_count += 1
                 parts.append(line[last_end:])
                 rewritten.append("".join(parts))
             else:
@@ -1575,24 +1647,30 @@ def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[st
         try:
             abs_uri = urljoin(base_url, stripped)
         except ValueError:
+            dropped_entry = True
             while rewritten and rewritten[-1].strip().startswith(_HLS_ENTRY_DESCRIPTOR_PREFIXES):
                 rewritten.pop()
             continue
         host = is_allowed_url_host(abs_uri, ALLOWED_PROXY_DOMAINS)
         if host is None:
+            dropped_entry = True
             while rewritten and rewritten[-1].strip().startswith(_HLS_ENTRY_DESCRIPTOR_PREFIXES):
                 rewritten.pop()
             continue
         rewritten.append(sign_live_hls_url(abs_uri))
         playable_count += 1
 
-    return "\n".join(rewritten) + "\n", dropped_critical, playable_count
+    return "\n".join(rewritten) + "\n", dropped_critical, playable_count, has_extm3u, has_endlist, dropped_entry
 
 
 async def _rewrite_hls_playlist(playlist_text: str, base_url: str, *, strict: bool = False) -> str:
-    rewritten, dropped_critical, playable_count = _rewrite_hls_playlist_checked(playlist_text, base_url)
-    if strict and (dropped_critical or playable_count == 0):
-        raise ValueError("Upstream playlist contains no valid playable entries")
+    rewritten, dropped_critical, playable_count, has_extm3u, has_endlist, dropped_entry = _rewrite_hls_playlist_checked(
+        playlist_text, base_url
+    )
+    if strict:
+        is_clean_endlist = has_extm3u and has_endlist and not dropped_entry
+        if dropped_critical or (playable_count == 0 and not is_clean_endlist):
+            raise ValueError("Upstream playlist contains no valid playable entries")
     return rewritten
 
 
@@ -1695,6 +1773,7 @@ async def _connect_hls_with_failover(
 
     failover_deadline = time.monotonic() + _FAILOVER_TOTAL_BUDGET_SEC
     ordered_candidates = _order_proxy_candidates_by_health(candidates)
+    backup_headers = _sanitize_failover_headers(headers)
     loop = asyncio.get_running_loop()
     for bak_url in ordered_candidates:
         if not bak_url or bak_url in tried:
@@ -1710,7 +1789,7 @@ async def _connect_hls_with_failover(
         with pinned_dns_context(bak_host, bak_ips):
             b_conn, b_rh = await _call_pooled_handshake_with_timeout(
                 bak_url,
-                headers,
+                backup_headers,
                 proxy_url,
                 "live-hls backup",
                 pool=hls_keepalive_pool,
@@ -1724,7 +1803,9 @@ async def _connect_hls_with_failover(
             continue
         b_final = bak_url
         if b_rh.status_code in (301, 302, 303, 307, 308):
-            b_conn, b_rh, b_final, err_resp = await _follow_hls_redirects(b_conn, b_rh, bak_url, headers, proxy_url)
+            b_conn, b_rh, b_final, err_resp = await _follow_hls_redirects(
+                b_conn, b_rh, bak_url, backup_headers, proxy_url
+            )
             tried.add(b_final)
             if err_resp is not None:
                 if err_resp.status_code == 403:
@@ -1891,7 +1972,12 @@ async def proxy_main(subpath):
                             prefetched_bak = fb_bak_raw
                             break
         else:
-            url = await _safe_redis_get(f"mikuinv_{vid}_{vidx}_{vqn}", default=_REDIS_GET_ERROR)
+            durl_key = f"mikuinv_{vid}_{vidx}_{vqn}"
+            url = await _safe_redis_get(durl_key, default=_REDIS_GET_ERROR)
+            if url is _REDIS_GET_ERROR:
+                mem_url = _durl_mem_get(durl_key)
+                if mem_url:
+                    url = mem_url
 
         if url is _REDIS_GET_ERROR:
             return Response("Service Unavailable", status=503)
@@ -2094,6 +2180,7 @@ async def proxy_main(subpath):
                         conn = None
 
                     failover_deadline = time.monotonic() + _FAILOVER_TOTAL_BUDGET_SEC
+                    failover_headers = _sanitize_failover_headers(headers)
                     loop = asyncio.get_running_loop()
 
                     async def try_url(target_url: str, label: str) -> tuple:
@@ -2108,18 +2195,18 @@ async def proxy_main(subpath):
                         with pinned_dns_context(fb_host, fb_ips):
                             c, rh = await _call_pooled_handshake_with_timeout(
                                 target_url,
-                                headers,
+                                failover_headers,
                                 proxy_url,
                                 label,
                                 pool=progressive_keepalive_pool,
-                                accept_status=lambda code: _is_acceptable_progressive_status(code, headers),
+                                accept_status=lambda code: _is_acceptable_progressive_status(code, failover_headers),
                                 use_pool=True,
                                 establish=False,
                                 timeout=attempt_timeout,
                             )
                         host_key = _proxy_url_host(target_url)
                         if c is not None:
-                            if _is_acceptable_progressive_status(rh.status_code, headers):
+                            if _is_acceptable_progressive_status(rh.status_code, failover_headers):
                                 _note_proxy_host_ok(host_key)
                                 print(f"[Proxy] {label} succeeded ({rh.status_code})")
                                 return c, rh, target_url
@@ -2132,7 +2219,9 @@ async def proxy_main(subpath):
                     # Only delete cached primary URL for stale-URL statuses or ticket-refresh retry failures,
                     # not transient edge 5xx errors.
                     if should_delete_primary:
-                        await _safe_redis_delete(f"mikuinv_{vid}_{vidx}_{vqn}")
+                        primary_cache_key = f"mikuinv_{vid}_{vidx}_{vqn}"
+                        await _safe_redis_delete(primary_cache_key)
+                        _durl_mem_delete(primary_cache_key)
                         print(f"[Proxy] Deleted stale CDN URL for qn={vqn}")
 
                     # 1) Try backup URL for current quality
@@ -2171,6 +2260,10 @@ async def proxy_main(subpath):
                         or resp_headers is None
                         or _is_progressive_failover_status(resp_headers.status_code)
                     ):
+                        if _is_midstream_range_request(headers):
+                            print(f"[Proxy] Skipping lower-quality fallback for mid-stream Range on {vid}_{vidx}")
+                            status_desc = resp_headers.status_code if resp_headers is not None else "connection error"
+                            return Response(f"Upstream returned {status_desc} and no fallback available", status=502)
                         print("[Proxy] Backup also failed, trying lower qualities...")
                         QUALITY_ORDER = [64, 32, 16]
                         try:
@@ -2209,12 +2302,12 @@ async def proxy_main(subpath):
                             status_desc = resp_headers.status_code if resp_headers is not None else "connection error"
                             return Response(f"Upstream returned {status_desc} and no fallback available", status=502)
 
-                if is_hls_live and resp_headers.status_code == 200 and _is_hls_playlist_response(url, resp_headers):
+                if is_hls_live and resp_headers.status_code == 200:
                     playlist_conn = conn
                     conn = None
                     return await _build_hls_playlist_response(
                         playlist_conn,
-                        url,
+                        used_url or url,
                         resp_headers=resp_headers,
                         proxy_url=proxy_url,
                         reuse_pool=hls_keepalive_pool,

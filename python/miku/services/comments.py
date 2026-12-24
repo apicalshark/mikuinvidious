@@ -236,7 +236,12 @@ async def get_comments_cached(
             raise
 
         normalized = normalize_main_comments_payload(raw)
-        if ttl_seconds > 0 and _is_cacheable_comments_payload(raw, first_page=not offset_str):
+        if (
+            ttl_seconds > 0
+            and isinstance(raw.get("page"), dict)
+            and isinstance(raw.get("replies"), list)
+            and _is_cacheable_comments_payload(normalized, first_page=not offset_str)
+        ):
             await cache_set(
                 cache_key,
                 {"comments": normalized, "comments_closed": False},

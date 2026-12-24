@@ -165,14 +165,24 @@ def _build_cookie_header(
 # Wbi mixin key cache
 __wbi_mixin_key = ""
 __wbi_mixin_key_expires = 0.0
+__wbi_mixin_key_is_fallback = False
+__wbi_risk_refresh_after = 0.0
 _WBI_KEY_TTL = 43200.0  # 12 hours
+_WBI_RISK_INVALIDATE_COOLDOWN = 60.0
 # bili_ticket cache
 __bili_ticket = ""
 __bili_ticket_expires = 0
 
-# Global request settings (proxy). Note: single leading underscore to avoid
-# Python's private name mangling inside RequestSettings methods.
+# Global request settings (proxy & anonymous cookie TTLs). Note: single leading
+# underscore to avoid Python's private name mangling inside RequestSettings methods.
 _proxy = ""
+_DEFAULT_ANONYMOUS_COOKIE_TTL = 3600
+_MIN_ANONYMOUS_COOKIE_TTL = 60
+_DEFAULT_ANONYMOUS_SESSION_TTL = 900
+_MIN_ANONYMOUS_SESSION_TTL = 30
+_SPI_RETRY_TTL = 60
+_anonymous_cookie_ttl: int = _DEFAULT_ANONYMOUS_COOKIE_TTL
+_anonymous_session_ttl: int = _DEFAULT_ANONYMOUS_SESSION_TTL
 
 
 def normalize_proxy_url(proxy_url: str | None) -> str | None:
@@ -192,7 +202,7 @@ def normalize_proxy_url(proxy_url: str | None) -> str | None:
 
 
 class RequestSettings:
-    """Global mutable request settings (mainly proxy routing)."""
+    """Global mutable request settings (proxy routing and anonymous cookie TTLs)."""
 
     def set_proxy(self, proxy: str):
         global _proxy
@@ -201,13 +211,39 @@ class RequestSettings:
     def get_proxy(self) -> str:
         return _proxy
 
+    def set_anonymous_cookie_ttl(self, seconds: Any) -> int:
+        global _anonymous_cookie_ttl
+        val = coerce_int(seconds, _DEFAULT_ANONYMOUS_COOKIE_TTL)
+        _anonymous_cookie_ttl = max(_MIN_ANONYMOUS_COOKIE_TTL, val)
+        return _anonymous_cookie_ttl
+
+    def get_anonymous_cookie_ttl(self) -> int:
+        return _anonymous_cookie_ttl
+
+    def set_anonymous_session_ttl(self, seconds: Any) -> int:
+        global _anonymous_session_ttl
+        val = coerce_int(seconds, _DEFAULT_ANONYMOUS_SESSION_TTL)
+        _anonymous_session_ttl = max(_MIN_ANONYMOUS_SESSION_TTL, val)
+        return _anonymous_session_ttl
+
+    def get_anonymous_session_ttl(self) -> int:
+        return _anonymous_session_ttl
+
     def set(self, key, value):
         if key == "proxy":
             self.set_proxy(value)
+        elif key == "anonymous_cookie_ttl_seconds":
+            self.set_anonymous_cookie_ttl(value)
+        elif key == "anonymous_session_ttl_seconds":
+            self.set_anonymous_session_ttl(value)
 
     def get(self, key, default=None):
         if key == "proxy":
             return self.get_proxy()
+        if key == "anonymous_cookie_ttl_seconds":
+            return self.get_anonymous_cookie_ttl()
+        if key == "anonymous_session_ttl_seconds":
+            return self.get_anonymous_session_ttl()
         return default
 
 
@@ -434,13 +470,34 @@ async def _get_or_create_fallback_client(
     return new_entry
 
 
+_CURL_ERR_OPERATION_TIMEDOUT = 28
+
+
+def _is_curl_dns_timeout(exc: BaseException) -> bool:
+    if not isinstance(exc, curl_exceptions.Timeout):
+        return False
+    code = getattr(exc, "code", None)
+    if code not in (None, 0, _CURL_ERR_OPERATION_TIMEDOUT):
+        return False
+    msg = str(exc).lower()
+    return "resolving timed out" in msg or "name lookup timed out" in msg or ("resolv" in msg and "timed out" in msg)
+
+
 async def _resolve_fallback_entry_for_target(
     loop: asyncio.AbstractEventLoop,
     target: tuple[str, int],
+    *,
+    force_refresh: bool = False,
 ) -> _FallbackClientEntry | None:
     host, port = target
     try:
-        addr_infos = await dns_cache.resolve_host(host)
+        if force_refresh:
+            try:
+                addr_infos = await dns_cache.resolve_host(host, force_refresh=True)
+            except TypeError:
+                addr_infos = await dns_cache.resolve_host(host)
+        else:
+            addr_infos = await dns_cache.resolve_host(host)
     except Exception:
         addr_infos = None
     resolve_entry = _format_curl_resolve_entry(host, port, addr_infos)
@@ -458,7 +515,7 @@ async def _request_with_dns_fallback(
     url: str,
     **kwargs: Any,
 ):
-    """Execute a ``curl_cffi`` request, falling back to system DNS + ``CURLOPT_RESOLVE`` on direct ``DNSError``."""
+    """Execute a ``curl_cffi`` request, falling back to system DNS + ``CURLOPT_RESOLVE`` on direct DNS errors."""
     loop = asyncio.get_running_loop()
     proxy = request_settings.get_proxy()
     target = None if proxy else _parse_resolve_target(url)
@@ -472,7 +529,7 @@ async def _request_with_dns_fallback(
                 await _evict_fallback_client(loop, target, cached_entry)
                 if normalized_method not in _SAFE_DNS_FALLBACK_REPLAY_METHODS:
                     raise
-                refreshed_entry = await _resolve_fallback_entry_for_target(loop, target)
+                refreshed_entry = await _resolve_fallback_entry_for_target(loop, target, force_refresh=True)
                 if refreshed_entry is None:
                     raise
                 try:
@@ -483,7 +540,9 @@ async def _request_with_dns_fallback(
 
     try:
         return await client.request(method=method, url=url, **kwargs)
-    except curl_exceptions.DNSError:
+    except (curl_exceptions.DNSError, curl_exceptions.Timeout) as exc:
+        if isinstance(exc, curl_exceptions.Timeout) and not _is_curl_dns_timeout(exc):
+            raise
         if request_settings.get_proxy():
             raise
         if target is None:
@@ -585,7 +644,7 @@ async def _get_mixin_key(credential: Credential = None) -> str:
 
 
 async def get_wbi_mixin_key(credential: Credential = None) -> str:
-    global __wbi_mixin_key, __wbi_mixin_key_expires
+    global __wbi_mixin_key, __wbi_mixin_key_expires, __wbi_mixin_key_is_fallback
     now = time.time()
     if __wbi_mixin_key == "" or now >= __wbi_mixin_key_expires:
         wbi_lock = _get_loop_lock(_loop_wbi_locks)
@@ -603,13 +662,39 @@ async def get_wbi_mixin_key(credential: Credential = None) -> str:
                     fallback = True
                 __wbi_mixin_key = key
                 __wbi_mixin_key_expires = time.time() + (_WBI_FALLBACK_TTL if fallback else _WBI_KEY_TTL)
+                __wbi_mixin_key_is_fallback = fallback
     return __wbi_mixin_key
 
 
 def recalculate_wbi():
-    global __wbi_mixin_key, __wbi_mixin_key_expires
+    global __wbi_mixin_key, __wbi_mixin_key_expires, __wbi_mixin_key_is_fallback, __wbi_risk_refresh_after
     __wbi_mixin_key = ""
     __wbi_mixin_key_expires = 0.0
+    __wbi_mixin_key_is_fallback = False
+    __wbi_risk_refresh_after = 0.0
+
+
+async def refresh_wbi_on_risk(failed_mixin: str, credential: Credential | None = None) -> str | None:
+    """Invalidate cached WBI mixin on ``-352`` (bypassing cooldown for static fallback) and return a new mixin if changed."""
+    global __wbi_mixin_key, __wbi_mixin_key_expires, __wbi_mixin_key_is_fallback, __wbi_risk_refresh_after
+    wbi_lock = _get_loop_lock(_loop_wbi_locks)
+    async with wbi_lock:
+        now_wall = time.time()
+        if __wbi_mixin_key and __wbi_mixin_key != failed_mixin and now_wall < __wbi_mixin_key_expires:
+            return __wbi_mixin_key
+        if __wbi_mixin_key == failed_mixin:
+            if not __wbi_mixin_key_is_fallback:
+                now_mono = time.monotonic()
+                if now_mono < __wbi_risk_refresh_after:
+                    return None
+                __wbi_risk_refresh_after = now_mono + _WBI_RISK_INVALIDATE_COOLDOWN
+            __wbi_mixin_key = ""
+            __wbi_mixin_key_expires = 0.0
+            __wbi_mixin_key_is_fallback = False
+    refreshed_mixin = await get_wbi_mixin_key(credential)
+    if not refreshed_mixin or refreshed_mixin == failed_mixin:
+        return None
+    return refreshed_mixin
 
 
 # ---------------------------------------------------------------------------
@@ -693,10 +778,19 @@ def refresh_bili_ticket():
 # ---------------------------------------------------------------------------
 
 _anonymous_cookies: dict[str, str] = {}
-_anonymous_cookies_expires: float = 0
-_ANONYMOUS_COOKIE_TTL = 259200
+_anonymous_cookies_expires: float = 0.0
+_anonymous_session_expires: float = 0.0
+_ANONYMOUS_COOKIE_TTL = _DEFAULT_ANONYMOUS_COOKIE_TTL
 _ANON_ROTATE_COOLDOWN: float = 30.0
 _anonymous_cookies_last_rotated: float = 0.0
+
+
+def _generate_ephemeral_session_tokens() -> dict[str, str]:
+    """Generate short-lived ephemeral session tokens (sid, b_lsid) locally without /spi."""
+    return {
+        "sid": "".join(random.choice("0123456789abcdefghijklmnopqrstuvwxyz") for _ in range(8)),
+        "b_lsid": _generate_b_lsid(),
+    }
 
 
 def _generate_uuid() -> str:
@@ -753,18 +847,18 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
     cookies["buvid_fp"] = "".join(random.choice("0123456789abcdef") for _ in range(32))
     cookies["LIVE_BUVID"] = f"AUTO{int(now)}{''.join(random.choice('0123456789') for _ in range(9))}"
     cookies["CURRENT_FNVAL"] = "4048"
-    cookies["sid"] = "".join(random.choice("0123456789abcdefghijklmnopqrstuvwxyz") for _ in range(8))
     cookies["PVID"] = "1"
     cookies["ogv_device_support_dolby"] = "0"
     cookies["ogv_device_support_hdr"] = "0"
-    cookies["b_lsid"] = _generate_b_lsid()
+    cookies.update(_generate_ephemeral_session_tokens())
 
     # NOTE: we intentionally do NOT call GenWebTicket or send bili_ticket as a
     # cookie to Bilibili's web API. Sending it triggers Bilibili's anti-bot
     # "v_voucher" precheck, which returns empty results for wbi endpoints like
     # search. The x-bili-ticket HEADER (for CDN / DASH proxy) is managed
     # separately by shared.TicketManager via get_bili_ticket().
-    expires = now + _ANONYMOUS_COOKIE_TTL if spi_ok else now + 60
+    device_ttl = request_settings.get_anonymous_cookie_ttl()
+    expires = now + device_ttl if spi_ok else now + _SPI_RETRY_TTL
     return cookies, expires
 
 
@@ -779,15 +873,19 @@ async def rotate_anonymous_cookies() -> dict[str, str] | None:
         return None
 
     async def _rotate() -> dict[str, str] | None:
-        global _anonymous_cookies, _anonymous_cookies_expires, _anonymous_cookies_last_rotated
+        global _anonymous_cookies, _anonymous_cookies_expires, _anonymous_session_expires
+        global _anonymous_cookies_last_rotated
         rot_mono = time.monotonic()
         if _anonymous_cookies_last_rotated and (rot_mono - _anonymous_cookies_last_rotated) < _ANON_ROTATE_COOLDOWN:
             return None
         _anonymous_cookies = {}
         _anonymous_cookies_expires = 0.0
-        cookies, expires = await _fetch_anonymous_cookies(time.time())
+        _anonymous_session_expires = 0.0
+        fetch_now = time.time()
+        cookies, expires = await _fetch_anonymous_cookies(fetch_now)
         _anonymous_cookies = cookies
         _anonymous_cookies_expires = expires
+        _anonymous_session_expires = fetch_now + request_settings.get_anonymous_session_ttl()
         _anonymous_cookies_last_rotated = time.monotonic()
         return cookies
 
@@ -797,22 +895,44 @@ async def rotate_anonymous_cookies() -> dict[str, str] | None:
 async def _get_anonymous_cookies() -> dict[str, str]:
     """Get or generate the anonymous cookie set required by Bilibili web APIs.
 
-    Returns a dict with keys: buvid3, buvid4, b_nut, b_lsid, _uuid, buvid_fp.
+    Splits cookies into device tokens (buvid3, buvid4, b_nut, _uuid, buvid_fp,
+    LIVE_BUVID) cached for ``anonymous_cookie_ttl_seconds`` (or 60s on ``/spi``
+    failure) and ephemeral session tokens (b_lsid, sid) rotated locally every
+    ``anonymous_session_ttl_seconds`` without calling ``/spi``.
     Never includes ``bili_ticket`` (which triggers web anti-bot prechecks).
-    Caches for ``_ANONYMOUS_COOKIE_TTL`` seconds (or 60s when ``/spi`` fails).
     """
+    global _anonymous_cookies, _anonymous_session_expires
     now = time.time()
     if _anonymous_cookies and _anonymous_cookies_expires > now:
+        if (
+            _anonymous_session_expires <= now
+            or not _anonymous_cookies.get("b_lsid")
+            or not _anonymous_cookies.get("sid")
+        ):
+            refreshed = dict(_anonymous_cookies)
+            refreshed.update(_generate_ephemeral_session_tokens())
+            _anonymous_cookies = refreshed
+            _anonymous_session_expires = now + request_settings.get_anonymous_session_ttl()
         return _anonymous_cookies
 
     async def _fetch() -> dict[str, str]:
-        global _anonymous_cookies, _anonymous_cookies_expires
+        global _anonymous_cookies, _anonymous_cookies_expires, _anonymous_session_expires
         fetch_now = time.time()
         if _anonymous_cookies and _anonymous_cookies_expires > fetch_now:
+            if (
+                _anonymous_session_expires <= fetch_now
+                or not _anonymous_cookies.get("b_lsid")
+                or not _anonymous_cookies.get("sid")
+            ):
+                refreshed = dict(_anonymous_cookies)
+                refreshed.update(_generate_ephemeral_session_tokens())
+                _anonymous_cookies = refreshed
+                _anonymous_session_expires = fetch_now + request_settings.get_anonymous_session_ttl()
             return _anonymous_cookies
         cookies, expires = await _fetch_anonymous_cookies(fetch_now)
         _anonymous_cookies = cookies
         _anonymous_cookies_expires = expires
+        _anonymous_session_expires = fetch_now + request_settings.get_anonymous_session_ttl()
         return cookies
 
     return await _get_anon_sf().execute("anon_cookies", _fetch)
@@ -931,6 +1051,7 @@ async def request_wbi_raw(
     coerced_params = _coerce_request_mapping(params)
 
     wbi_retries = 3
+    risk_retries_used = 0
     resp = None
     for attempt in range(wbi_retries):
         request_url, mixin = await _sign_wbi_url(parsed_url, coerced_params, credential)
@@ -949,9 +1070,16 @@ async def request_wbi_raw(
                 payload = resp.json()
             except Exception:
                 payload = None
-            if isinstance(payload, dict) and payload.get("code") == -403 and attempt < wbi_retries - 1:
-                _invalidate_wbi_if_unchanged(mixin)
-                continue
+            if isinstance(payload, dict) and attempt < wbi_retries - 1:
+                resp_code = payload.get("code")
+                if resp_code == -403:
+                    _invalidate_wbi_if_unchanged(mixin)
+                    continue
+                if resp_code == -352 and risk_retries_used < 1:
+                    refreshed = await refresh_wbi_on_risk(mixin, credential)
+                    if refreshed is not None:
+                        risk_retries_used += 1
+                        continue
         return resp
     return resp
 
@@ -981,6 +1109,7 @@ class Api:
         credential=None,
         curl=False,
         send_cookies: bool = True,
+        use_credential: bool = False,
         timeout: float | tuple[float, float] | None = None,
         retries: int = _DEFAULT_GET_RETRIES,
     ):
@@ -1000,8 +1129,13 @@ class Api:
         # set, so the player-parity header injection below is skipped.
         self.curl = curl
         self.send_cookies = send_cookies
+        self.use_credential = bool(use_credential)
         self.timeout = timeout
         self.retries = max(0, int(retries))
+
+    def _effective_credential(self) -> Credential:
+        """Return operator credential only when verify=True or use_credential=True."""
+        return self.credential if (self.verify or self.use_credential) else Credential()
 
     def update_params(self, **kwargs) -> Api:
         self.params = kwargs
@@ -1016,17 +1150,19 @@ class Api:
         if self.method != "GET" and not self.no_csrf:
             self.credential.raise_for_no_bili_jct()
 
+        effective_cred = self._effective_credential()
         params, data = self._prepare_params()
         parsed_url = urlsplit(self.url) if self.wbi else None
 
-        # Wbi signing (with -403 retry)
+        # Wbi signing (with -403 / -352 retry)
         wbi_retries = 3
+        risk_retries_used = 0
         transport_retries_left = self.retries if self.method == "GET" else 0
         for attempt in range(wbi_retries):
             mixin = ""
             if self.wbi:
                 assert parsed_url is not None
-                request_url, mixin = await _sign_wbi_url(parsed_url, params, self.credential)
+                request_url, mixin = await _sign_wbi_url(parsed_url, params, effective_cred)
                 wire_params = None
             else:
                 request_url = self.url
@@ -1047,7 +1183,7 @@ class Api:
                 anon_cookies = await _get_anonymous_cookies()
                 cookie_str = _build_cookie_header(
                     anon_cookies,
-                    self.credential.get_cookies(),
+                    effective_cred.get_cookies(),
                     {"opus-goback": "1"},
                     existing=existing_cookie,
                 )
@@ -1090,9 +1226,15 @@ class Api:
                 try:
                     return self._process_response(resp, raw)
                 except ResponseCodeException as e:
-                    if e.code == -403 and self.wbi and attempt < wbi_retries - 1:
-                        _invalidate_wbi_if_unchanged(mixin)
-                        continue
+                    if self.wbi and attempt < wbi_retries - 1:
+                        if e.code == -403:
+                            _invalidate_wbi_if_unchanged(mixin)
+                            continue
+                        if e.code == -352 and risk_retries_used < 1:
+                            refreshed = await refresh_wbi_on_risk(mixin, effective_cred)
+                            if refreshed is not None:
+                                risk_retries_used += 1
+                                continue
                     raise e
             else:
                 return resp.content

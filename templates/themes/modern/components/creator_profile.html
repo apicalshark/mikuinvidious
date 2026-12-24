@@ -56,17 +56,15 @@
                 </div>
                 <div class="text-on-surface-variant text-sm leading-relaxed max-w-3xl whitespace-pre-line">{{ uinfo['sign'] or _("This user has no bio yet.") }}</div>
                 <div class="flex flex-wrap justify-center md:justify-start gap-2.5 pt-1">
-                    {% if mode == "space" %}
-                        <button type="button"
-                                data-subscribe-btn
-                                data-mid="{{ uinfo['mid'] }}"
-                                data-name="{{ uinfo['name'] }}"
-                                aria-pressed="false"
-                                class="md3-button md3-button-filled">
-                            <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
-                            <span data-sub-label>{{ _("Subscribe") }}</span>
-                        </button>
-                    {% endif %}
+                    <button type="button"
+                            data-subscribe-btn
+                            data-mid="{{ uinfo['mid'] }}"
+                            data-name="{{ uinfo['name'] }}"
+                            aria-pressed="false"
+                            class="md3-button md3-button-filled">
+                        <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
+                        <span data-sub-label>{{ _("Subscribe") }}</span>
+                    </button>
                     <a href="https://space.bilibili.com/{{ uinfo['mid'] }}"
                        target="_blank"
                        rel="noopener noreferrer"
@@ -85,7 +83,7 @@
                             <span>{{ _("JSON Feed") }}</span>
                         </a>
                     {% elif mode == "author" %}
-                        <a href="/space/{{ uinfo['mid'] }}" class="md3-button md3-button-filled">
+                        <a href="/space/{{ uinfo['mid'] }}" class="md3-button md3-button-tonal">
                             <i class="icon ion-md-videocam" aria-hidden="true"></i>
                             <span>{{ _("Videos") }}</span>
                         </a>

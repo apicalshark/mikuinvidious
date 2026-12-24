@@ -503,3 +503,54 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(asyncio.CancelledError):
                 await svc_pgc.get_pgc_season_by_ep(1001)
+
+    async def test_empty_pgc_season_skips_redis_write_and_uses_stale_or_raises(self):
+        fake_redis = FakeRedis()
+        clock = _FakeClock()
+
+        with (
+            patch.object(svc_cache.time, "time", clock),
+            patch.object(shared_state, "appredis", fake_redis),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+            patch.object(svc_pgc, "_fetch_season_upstream_by_ssid", AsyncMock(return_value={})),
+        ):
+            with self.assertRaises(ValueError):
+                await svc_pgc.get_pgc_season_by_ssid(99901)
+            self.assertEqual(fake_redis.set_calls, 0)
+            self.assertEqual(fake_redis.pipeline_calls, 0)
+
+        # Poisoned empty stub in Redis is rejected on read as a cache miss
+        with (
+            patch.object(svc_cache.time, "time", clock),
+            patch.object(shared_state, "appredis", fake_redis),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+        ):
+            await shared_state.cache_set("pgc:season:99902", {"season_id": 99902, "title": "  ", "episodes": []}, 3600)
+            fresh, stale = await svc_pgc._lookup_cached_season_by_ssid(99902, 3600)
+            self.assertIsNone(fresh)
+            self.assertIsNone(stale)
+
+        # Valid zero-episode season with non-empty title caches normally; stale entry preserved if upstream later returns {}
+        valid_zero_ep = {"season_id": 99903, "title": "Upcoming Anime", "episodes": [], "section": []}
+        with (
+            patch.object(svc_cache.time, "time", clock),
+            patch.object(shared_state, "appredis", fake_redis),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+            patch.object(svc_pgc, "_fetch_season_upstream_by_ssid", AsyncMock(return_value=valid_zero_ep)),
+        ):
+            res_ok = await svc_pgc.get_pgc_season_by_ssid(99903)
+        self.assertEqual(res_ok.season["title"], "Upcoming Anime")
+        self.assertFalse(res_ok.from_cache)
+
+        writes_before_stale = fake_redis.pipeline_calls
+        clock.advance(60 * 60 + 30)
+        with (
+            patch.object(svc_cache.time, "time", clock),
+            patch.object(shared_state, "appredis", fake_redis),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+            patch.object(svc_pgc, "_fetch_season_upstream_by_ssid", AsyncMock(return_value={})),
+        ):
+            res_stale = await svc_pgc.get_pgc_season_by_ssid(99903)
+        self.assertTrue(res_stale.stale)
+        self.assertEqual(res_stale.season["title"], "Upcoming Anime")
+        self.assertEqual(fake_redis.pipeline_calls, writes_before_stale)

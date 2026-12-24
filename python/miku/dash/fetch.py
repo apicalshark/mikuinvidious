@@ -36,6 +36,8 @@ def _normalize_track_urls(tracks: list | dict | None) -> list:
         return []
     if isinstance(tracks, dict):
         tracks = [tracks]
+    if not isinstance(tracks, list):
+        return []
     out = []
     for t in tracks:
         if not isinstance(t, dict):
@@ -137,6 +139,7 @@ async def _fetch_pgc_playurl(params: dict, credential=None) -> dict:
         _PGC_PLAYURL_V2_URL,
         "GET",
         verify=False,
+        use_credential=active_cred is not None,
         credential=active_cred,
         params=params,
     )
@@ -544,6 +547,10 @@ def _durl_mem_get(cache_key: str) -> str | None:
 
 def _durl_mem_put(cache_key: str, url: str) -> None:
     _durl_mem.put(cache_key, url)
+
+
+def _durl_mem_delete(cache_key: str) -> None:
+    _durl_mem.pop(cache_key, None)
 
 
 async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict | None) -> dict | None:
@@ -958,6 +965,9 @@ def _compile_dash_entry(data: dict) -> _CompiledDashEntry:
         if not isinstance(extra, dict):
             continue
         for track in _normalize_track_urls(extra.get("audio")):
+            ts = _playurl_url_expiry(track.get("base_url") or track.get("baseUrl"))
+            if ts is not None and (best_expiry is None or ts < best_expiry):
+                best_expiry = ts
             qn_str = str(track.get("id"))
             tracks_by_exact.setdefault(("audio", qn_str, str(track.get("codecid", 0))), track)
             tracks_by_id.setdefault(("audio", qn_str), track)
@@ -1214,8 +1224,10 @@ def _lookup_track(dash_data, media_type: str, qn: int, cid: int) -> dict | None:
     dash = dash_data.get("dash") or {}
     if media_type == "audio":
         tracks = list(_normalize_track_urls(dash.get("audio")))
-        tracks.extend(_normalize_track_urls((dash.get("dolby") or {}).get("audio")))
-        tracks.extend(_normalize_track_urls((dash.get("flac") or {}).get("audio")))
+        for extra_key in ("dolby", "flac"):
+            extra = dash.get(extra_key)
+            if isinstance(extra, dict):
+                tracks.extend(_normalize_track_urls(extra.get("audio")))
     else:
         tracks = _normalize_track_urls(dash.get(media_type, []))
     for t in tracks:

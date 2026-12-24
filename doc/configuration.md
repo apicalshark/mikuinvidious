@@ -82,7 +82,7 @@ Authentication credentials for accessing higher video resolutions (e.g., 1080p+)
 
 | Key | Environment Variable | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `use_cred` | `USE_CRED` | `false` | Enable or disable credential usage. Automatically set to `true` if `sessdata` is provided. |
+| `use_cred` | `USE_CRED` | `false` | Explicitly enable or disable credential usage. Setting `sessdata` alone does **not** activate credentials while `use_cred` is `false`. |
 | `sessdata` | `SESSDATA` | (None) | Bilibili `SESSDATA` cookie. |
 | `bili_jct` | `BILI_JCT` | (None) | Bilibili `bili_jct` CSRF token. |
 | `buvid3` | `BUVID3` | (None) | Bilibili `buvid3` cookie. |
@@ -201,6 +201,8 @@ Optional plain-text privacy policy served at `/privacy`. When unset or empty, th
 | Key | Environment Variable | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `custom_file` | `PRIVACY_CUSTOM_FILE` | `""` | Path to a UTF-8 plain-text privacy policy file (max 128 KiB; see `example/docker/privacy.txt.example` and `example/docker/compose.yml.example`). Blank lines split paragraphs; HTML is escaped. |
+| `anonymous_cookie_ttl_seconds` | `PRIVACY_ANONYMOUS_COOKIE_TTL_SECONDS` | `3600` | TTL (seconds, minimum `60`) for anonymous Bilibili device cookies (`buvid3`, `buvid4`, `b_nut`, `_uuid`, `buvid_fp`, `LIVE_BUVID`). Falls back to a `60`s retry TTL if `/spi` fails. |
+| `anonymous_session_ttl_seconds` | `PRIVACY_ANONYMOUS_SESSION_TTL_SECONDS` | `900` | TTL (seconds, minimum `30`) for ephemeral anonymous session tokens (`b_lsid`, `sid`), refreshed locally without calling `/spi`. |
 
 ---
 

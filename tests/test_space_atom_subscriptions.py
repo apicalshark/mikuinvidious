@@ -286,7 +286,14 @@ class SubscriptionsViewsAndTemplatesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('href="/history"', pref_html)
         self.assertIn('href="/history?tab=subscriptions"', pref_html)
 
-        scoped_templates = {"history.html", "space.html", "video.html"}
+        scoped_templates = {
+            "author.html",
+            "history.html",
+            "read.html",
+            "search_user.html",
+            "space.html",
+            "video.html",
+        }
         for tpl in sorted(TEMPLATES.glob("*.html")):
             if tpl.name not in scoped_templates:
                 self.assertNotIn(

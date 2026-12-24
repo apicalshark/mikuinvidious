@@ -249,6 +249,74 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                     feed = await json_resp.get_json()
                     self.assertEqual(feed["items"], [])
 
+    async def test_space_view_filters_non_dict_vlist_entries_and_rejects_bad_cache(self):
+        import miku.ui.filters as filters  # noqa: F401
+
+        uinfo = {"mid": 12345, "name": "Creator", "sign": "bio", "face": "https://i0.hdslb.com/f.jpg"}
+        self.assertFalse(views_space._is_good_space_data(uinfo, {"list": {"vlist": [None, "bad", 42]}}))
+        self.assertTrue(
+            views_space._is_good_space_data(
+                uinfo, {"list": {"vlist": [None, {"bvid": "BV1xx411c7mD", "title": "Valid"}]}}
+            )
+        )
+
+        many_valid = [
+            {
+                "bvid": f"BV1xx411c{i:03d}",
+                "title": f"Video {i}",
+                "pic": "",
+                "duration": "01:00",
+                "play": i,
+                "created": 1700000000,
+            }
+            for i in range(30)
+        ]
+        mixed_uvids = {
+            "list": {"vlist": [None, "corrupt", *many_valid]},
+            "page": {"count": 30, "pn": 1, "ps": 30},
+        }
+        with (
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(
+                views_space,
+                "_load_space_page1_shared",
+                AsyncMock(return_value=({"mid": 12345, "name": "", "sign": "", "face": ""}, mixed_uvids, False, False)),
+            ),
+        ):
+            async with app.test_request_context("/space/12345"):
+                resp = await views_space.space_view("12345")
+        self.assertEqual(resp.status_code, 200)
+        html = await resp.get_data(as_text=True)
+        self.assertIn("Video 27", html)
+        self.assertNotIn("Video 28", html)
+
+        all_bad_uvids = {"list": {"vlist": [None, "corrupt"]}, "page": {"count": 2, "pn": 1, "ps": 28}}
+        with (
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(
+                views_space,
+                "_load_space_page1_shared",
+                AsyncMock(return_value=(uinfo, all_bad_uvids, False, False)),
+            ),
+        ):
+            async with app.test_request_context("/space/12345"):
+                resp_empty = await views_space.space_view("12345")
+        self.assertEqual(resp_empty.status_code, 200)
+
+        async with app.test_request_context("/space/12345"):
+            direct_html = await views_space.render_template_with_theme(
+                "space.html",
+                uinfo=uinfo,
+                uvids={
+                    "list": {"vlist": [None, "bad", {"bvid": "BV1sparse"}]},
+                    "page": {"count": 1, "pn": 1, "ps": 28},
+                },
+                degraded=False,
+                load_failed=False,
+                search_query="",
+            )
+        self.assertIn("/video/BV1sparse", direct_html)
+
 
 class PaginationVisibilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_space_pagination_visibility(self):

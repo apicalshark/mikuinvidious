@@ -1,0 +1,233 @@
+{% from "macros.html" import m3_dropdown %}
+
+{% macro build_search_url(q, t, sort='', duration=0, pubtime='', tids=0, category_id=0, page=None) -%}
+    /search?q={{ (q or '')|urlencode }}&t={{ t|urlencode }}
+    {%- if sort %}&sort={{ sort|urlencode }}{% endif -%}
+    {%- if duration %}&duration={{ duration }}{% endif -%}
+    {%- if pubtime %}&pubtime={{ pubtime|urlencode }}{% endif -%}
+    {%- if tids %}&tids={{ tids }}{% endif -%}
+    {%- if category_id %}&category_id={{ category_id }}{% endif -%}
+    {%- if page is not none %}&i={{ page }}{% endif -%}
+{%- endmacro %}
+
+{% macro search_toolbar(q, search_type_key='video', sort=None, duration=0, pubtime='', tids=0, category_id=0, active_filter_count=0) %}
+    {% set active_type = search_type_key or request.args.get('t') or 'video' %}
+    {% set q_enc = (q or '')|urlencode %}
+    {% set type_tabs = [
+        ('video', _('Videos')),
+        ('bangumi', _('Bangumi')),
+        ('ft', _('Film & TV')),
+        ('live', _('Live')),
+        ('article', _('Articles')),
+        ('user', _('Creators'))
+    ] %}
+    {% set has_filters = active_type in ('video', 'article') %}
+    {% set dur_param = ('&duration=' ~ duration) if duration else '' %}
+    {% set pub_param = ('&pubtime=' ~ (pubtime|urlencode)) if pubtime else '' %}
+    {% set tids_param = ('&tids=' ~ tids) if tids else '' %}
+    {% set cat_param = ('&category_id=' ~ category_id) if category_id else '' %}
+    {% set sort_param = ('&sort=' ~ (sort|urlencode)) if sort else '' %}
+    {% set base_url = '/search?q=' ~ q_enc ~ '&t=' ~ (active_type|urlencode) %}
+    <div class="mb-6 space-y-3">
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+             role="tablist"
+             aria-label="{{ _('Search category') }}">
+            {% for tkey, tlabel in type_tabs %}
+                <a href="/search?q={{ q_enc }}&t={{ tkey }}"
+                   {% if active_type == tkey %}aria-current="page"{% endif %}
+                   class="shrink-0 md3-button rounded-full! {{ 'md3-button-filled' if active_type == tkey else 'md3-button-tonal' }}">
+                    {{ tlabel }}
+                </a>
+            {% endfor %}
+        </div>
+
+        {% if active_type in ("video", "live", "article", "user") %}
+            {% if active_type == "live" %}
+                {% set sort_opts = [('online', _('Online')), ('live_time', _('Newest live'))] %}
+                {% set default_sort = "online" %}
+            {% elif active_type == "article" %}
+                {% set sort_opts = [('rank', _('Comprehensive')), ('click', _('Most clicks')), ('pubdate', _('Newest')), ('attention', _('Most likes')), ('scores', _('Most comments'))] %}
+                {% set default_sort = "rank" %}
+            {% elif active_type == "user" %}
+                {% set sort_opts = [('fans', _('Most fans')), ('level', _('Highest level'))] %}
+                {% set default_sort = "fans" %}
+            {% else %}
+                {% set sort_opts = [('rank', _('Comprehensive')), ('click', _('Most clicks')), ('pubdate', _('Newest')), ('dm', _('Most danmaku')), ('stow', _('Most favorites')), ('scores', _('Most comments'))] %}
+                {% set default_sort = "rank" %}
+            {% endif %}
+            {% set current_sort = sort or default_sort %}
+            {% set filter_tail = dur_param ~ pub_param ~ tids_param ~ cat_param %}
+            {% set sort_dropdown_opts = [] %}
+            {% for skey, slabel in sort_opts %}
+                {% set _ = sort_dropdown_opts.append({'value': base_url ~ '&sort=' ~ (skey|urlencode) ~ filter_tail, 'label': slabel}) %}
+            {% endfor %}
+            {% set selected_sort_url = base_url ~ '&sort=' ~ (current_sort|urlencode) ~ filter_tail %}
+
+            <div class="flex flex-wrap items-center gap-2.5">
+                <span class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">{{ _("Sort by") }}</span>
+                {{ m3_dropdown(
+                    id='search-sort-dropdown',
+                    options=sort_dropdown_opts,
+                    selected=selected_sort_url,
+                    aria_label=_("Sort by"),
+                    align='left',
+                    btn_cls='min-w-40 px-3.5 py-2 text-xs',
+                    menu_cls='min-w-48',
+                    data_attrs={'m3-dropdown-nav': '1'},
+                    auto_init=True
+                ) }}
+
+                {% if has_filters %}
+                    <button type="button"
+                            data-collapse-toggle="search-filters-drawer"
+                            aria-expanded="{{ 'true' if active_filter_count else 'false' }}"
+                            aria-controls="search-filters-drawer"
+                            class="md3-button rounded-full! {{ 'md3-button-filled' if active_filter_count else 'md3-button-tonal' }} px-3.5! py-2! text-xs!">
+                        <i class="icon ion-ios-options" aria-hidden="true"></i>
+                        <span>{{ _("Filters") }}</span>
+                        {% if active_filter_count %}
+                            <span class="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-on-primary/20 text-xs font-bold tabular-nums">{{ active_filter_count }}</span>
+                        {% endif %}
+                    </button>
+                    {% if active_filter_count %}
+                        <a href="{{ base_url ~ sort_param }}"
+                           class="text-xs font-medium text-primary hover:underline px-2 py-1">{{ _("Clear") }}</a>
+                    {% endif %}
+                {% endif %}
+            </div>
+
+            {% if has_filters %}
+                <div id="search-filters-drawer"
+                     class="{{ '' if active_filter_count else 'hidden ' }}rounded-2xl bg-surface-container-low p-4 border border-outline-variant/20 flex flex-wrap items-center gap-3">
+                    {% if active_type == "video" %}
+                        {% set dur_defs = [
+                            (0, _('All durations')),
+                            (1, _('Under 10 min')),
+                            (2, _('10–30 min')),
+                            (3, _('30–60 min')),
+                            (4, _('Over 60 min'))
+                        ] %}
+                        {% set dur_opts = [] %}
+                        {% for dval, dlabel in dur_defs %}
+                            {% set d_p = ('&duration=' ~ dval) if dval else '' %}
+                            {% set _ = dur_opts.append({'value': base_url ~ sort_param ~ d_p ~ pub_param ~ tids_param, 'label': dlabel}) %}
+                        {% endfor %}
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-medium text-on-surface-variant">{{ _("Duration") }}</span>
+                            {{ m3_dropdown(
+                                id='search-filter-duration',
+                                options=dur_opts,
+                                selected=base_url ~ sort_param ~ dur_param ~ pub_param ~ tids_param,
+                                aria_label=_("Duration"),
+                                align='left',
+                                btn_cls='min-w-36 px-3 py-1.5 text-xs',
+                                menu_cls='min-w-44',
+                                data_attrs={'m3-dropdown-nav': '1'},
+                                auto_init=True
+                            ) }}
+                        </div>
+
+                        {% set pub_defs = [
+                            ('', _('Any time')),
+                            ('1d', _('Past 24 hours')),
+                            ('7d', _('Past 7 days')),
+                            ('30d', _('Past 30 days')),
+                            ('1y', _('Past year'))
+                        ] %}
+                        {% set pub_opts = [] %}
+                        {% for pval, plabel in pub_defs %}
+                            {% set p_p = ('&pubtime=' ~ (pval|urlencode)) if pval else '' %}
+                            {% set _ = pub_opts.append({'value': base_url ~ sort_param ~ dur_param ~ p_p ~ tids_param, 'label': plabel}) %}
+                        {% endfor %}
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-medium text-on-surface-variant">{{ _("Upload date") }}</span>
+                            {{ m3_dropdown(
+                                id='search-filter-pubtime',
+                                options=pub_opts,
+                                selected=base_url ~ sort_param ~ dur_param ~ pub_param ~ tids_param,
+                                aria_label=_("Upload date"),
+                                align='left',
+                                btn_cls='min-w-36 px-3 py-1.5 text-xs',
+                                menu_cls='min-w-44',
+                                data_attrs={'m3-dropdown-nav': '1'},
+                                auto_init=True
+                            ) }}
+                        </div>
+
+                        {% set zone_defs = [
+                            (0, _('All categories')),
+                            (1, _('Animation')),
+                            (3, _('Music')),
+                            (129, _('Dance')),
+                            (4, _('Gaming')),
+                            (36, _('Knowledge')),
+                            (188, _('Tech')),
+                            (234, _('Sports')),
+                            (223, _('Car')),
+                            (160, _('Life')),
+                            (211, _('Food')),
+                            (217, _('Animal')),
+                            (119, _('Kichiku')),
+                            (155, _('Fashion')),
+                            (5, _('Entertainment')),
+                            (181, _('Cinephile')),
+                            (177, _('Documentary')),
+                            (23, _('Movies')),
+                            (11, _('TV Series'))
+                        ] %}
+                        {% set zone_opts = [] %}
+                        {% for zval, zlabel in zone_defs %}
+                            {% set z_p = ('&tids=' ~ zval) if zval else '' %}
+                            {% set _ = zone_opts.append({'value': base_url ~ sort_param ~ dur_param ~ pub_param ~ z_p, 'label': zlabel}) %}
+                        {% endfor %}
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-medium text-on-surface-variant">{{ _("Category") }}</span>
+                            {{ m3_dropdown(
+                                id='search-filter-tids',
+                                options=zone_opts,
+                                selected=base_url ~ sort_param ~ dur_param ~ pub_param ~ tids_param,
+                                aria_label=_("Category"),
+                                align='left',
+                                scrollable=True,
+                                btn_cls='min-w-36 px-3 py-1.5 text-xs',
+                                menu_cls='min-w-44',
+                                data_attrs={'m3-dropdown-nav': '1'},
+                                auto_init=True
+                            ) }}
+                        </div>
+                    {% elif active_type == "article" %}
+                        {% set cat_defs = [
+                            (0, _('All categories')),
+                            (2, _('Anime')),
+                            (1, _('Gaming')),
+                            (28, _('TV')),
+                            (3, _('Life')),
+                            (29, _('Hobbies')),
+                            (16, _('Light novels')),
+                            (17, _('Technology'))
+                        ] %}
+                        {% set cat_opts = [] %}
+                        {% for cval, clabel in cat_defs %}
+                            {% set c_p = ('&category_id=' ~ cval) if cval else '' %}
+                            {% set _ = cat_opts.append({'value': base_url ~ sort_param ~ c_p, 'label': clabel}) %}
+                        {% endfor %}
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-medium text-on-surface-variant">{{ _("Category") }}</span>
+                            {{ m3_dropdown(
+                                id='search-filter-category',
+                                options=cat_opts,
+                                selected=base_url ~ sort_param ~ cat_param,
+                                aria_label=_("Category"),
+                                align='left',
+                                btn_cls='min-w-36 px-3 py-1.5 text-xs',
+                                menu_cls='min-w-44',
+                                data_attrs={'m3-dropdown-nav': '1'},
+                                auto_init=True
+                            ) }}
+                        </div>
+                    {% endif %}
+                </div>
+            {% endif %}
+        {% endif %}
+    </div>
+{% endmacro %}

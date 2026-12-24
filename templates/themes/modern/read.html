@@ -89,20 +89,33 @@
                     {% set avip = aauthor.get('vip') %}
                     {% set is_avip = avip is mapping and (avip.get('status') == 1 or avip.get('vipStatus') == 1) and avip.get('nickname_color') %}
                     {% set alevel = aauthor.get('level') if aauthor.get('level') is not none else (aauthor.get('level_info') or {}).get('current_level') %}
-                    <a href="/space/{{ aauthor.get('mid', '') }}"
-                       class="flex items-center gap-4 group">
-                        {{ avatar_with_pendant(aauthor.get('face', ''), aauthor.get('pendant'), vip=avip, size_class="w-12 h-12", pendant_size_class="w-16 h-16", img_suffix="@48w_48h.webp", alt=aauthor.get('name', '')) }}
-                        <div>
-                            <div class="flex items-center gap-1.5 flex-wrap">
-                                <span class="font-bold {{ 'bili-vip-name' if is_avip else 'text-on-surface' }} group-hover:text-primary transition-colors">{{ aauthor.get('name', '') }}</span>
-                                {{ level_badge(alevel, aauthor.get('is_senior_member')) }}
+                    <div class="flex flex-wrap items-center gap-4">
+                        <a href="/space/{{ aauthor.get('mid', '') }}"
+                           class="flex items-center gap-4 group">
+                            {{ avatar_with_pendant(aauthor.get('face', ''), aauthor.get('pendant'), vip=avip, size_class="w-12 h-12", pendant_size_class="w-16 h-16", img_suffix="@48w_48h.webp", alt=aauthor.get('name', '')) }}
+                            <div>
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="font-bold {{ 'bili-vip-name' if is_avip else 'text-on-surface' }} group-hover:text-primary transition-colors">{{ aauthor.get('name', '') }}</span>
+                                    {{ level_badge(alevel, aauthor.get('is_senior_member')) }}
+                                </div>
+                                <div class="flex items-center gap-2 flex-wrap text-xs text-on-surface-variant">
+                                    <span>{{ arinfo['publish_time']|date }}</span>
+                                    {% if aauthor.get("ip_location") %}<span>{{ aauthor['ip_location'] }}</span>{% endif %}
+                                </div>
                             </div>
-                            <div class="flex items-center gap-2 flex-wrap text-xs text-on-surface-variant">
-                                <span>{{ arinfo['publish_time']|date }}</span>
-                                {% if aauthor.get("ip_location") %}<span>{{ aauthor['ip_location'] }}</span>{% endif %}
-                            </div>
-                        </div>
-                    </a>
+                        </a>
+                        {% if aauthor.get("mid") %}
+                            <button type="button"
+                                    data-subscribe-btn
+                                    data-mid="{{ aauthor.get('mid') }}"
+                                    data-name="{{ aauthor.get('name', '') }}"
+                                    aria-pressed="false"
+                                    class="md3-button md3-button-tonal py-2! text-xs!">
+                                <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
+                                <span data-sub-label>{{ _("Subscribe") }}</span>
+                            </button>
+                        {% endif %}
+                    </div>
                     <div class="flex flex-wrap items-center gap-4">
                         <div class="flex flex-wrap gap-4 text-on-surface-variant text-sm font-medium">
                             <div class="flex items-center gap-1.5">
@@ -231,6 +244,8 @@
                 </div>
             {% endif %}
         </div>
+        <script defer
+                src="/static/themes/modern/dist/js/lightbox.min.js?v={{ asset_version }}"></script>
         {% if vcomments is defined %}
             {% set vid = comment_oid %}
             {% set is_live = false %}
@@ -239,6 +254,8 @@
                     src="/static/themes/modern/dist/js/comments.min.js?v={{ asset_version }}"></script>
         {% endif %}
     </div>
+    <script defer
+            src="/static/themes/modern/dist/js/subscriptions.min.js?v={{ asset_version }}"></script>
     <script defer
             src="/static/themes/modern/dist/js/reader.min.js?v={{ asset_version }}"></script>
 {% endblock %}

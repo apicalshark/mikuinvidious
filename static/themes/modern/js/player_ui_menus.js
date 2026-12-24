@@ -1,6 +1,28 @@
 /* @license magnet:?xt=urn:btih:0b31508aeb0634b347b8270c7bee4d411b5d4109&dn=agpl-3.0.txt AGPL-3.0 */
 
 (function () {
+  const fallbackBoostAudioGraphs = new WeakMap();
+  function syncBoostGraph(video, signal) {
+    if (!video) return;
+    const resumeIfSuspended = (resetGain) => {
+      const entry = fallbackBoostAudioGraphs.get(video);
+      if (!entry) return;
+      if (entry.ctx?.state === "closed") {
+        fallbackBoostAudioGraphs.delete(video);
+        return;
+      }
+      if (resetGain && entry.gain?.gain) entry.gain.gain.value = 1;
+      if (entry.ctx?.state === "suspended") {
+        entry.ctx.resume?.().catch?.(() => {});
+      }
+    };
+    resumeIfSuspended(true);
+    if (signal && typeof video.addEventListener === "function") {
+      const onPlay = () => resumeIfSuspended(false);
+      video.addEventListener("play", onPlay, { signal });
+      video.addEventListener("playing", onPlay, { signal });
+    }
+  }
   const EXTRA_MENU_ICONS = {
     captionsSettings:
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
@@ -12,7 +34,11 @@
     pip: '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><rect x="12" y="9" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg>',
     mirror:
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M8 7l-5 5 5 5V7z"/><path d="M16 7l5 5-5 5V7z"/></svg>',
+    transcript:
+      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
   };
+  const DEFAULT_SLEEP_TIMER_PRESETS = [15, 30, 45, 60];
+  const DEFAULT_VOLUME_BOOST_LEVELS = [1, 1.5, 2, 3];
 
   function createDanmakuSettingsController(ctx) {
     const {
@@ -587,7 +613,7 @@
       CAPTION_FONT_SIZES,
       CAPTION_BG_OPACITIES,
       CAPTION_POSITIONS,
-      CAPTION_OFFSET_STEP,
+      CAPTION_OFFSET_STEP = 0.5,
       getCaptionOffsetSec,
       formatCaptionOffset,
       getCaptionPositionLabel,
@@ -1197,7 +1223,10 @@
         addItem({
           action: "loop",
           role: "menuitemcheckbox",
-          checked: Boolean(video.loop),
+          checked:
+            typeof ctx.isLoopEnabled === "function"
+              ? Boolean(ctx.isLoopEnabled())
+              : Boolean(video.loop),
           icon: MENU_ICONS.loop,
           label: I18n.t("Loop"),
           onSelect: () => toggleLoop(true),
@@ -1326,7 +1355,7 @@
       isLive,
       isAudio,
       PLAYBACK_SPEEDS,
-      VOLUME_BOOST_LEVELS,
+      VOLUME_BOOST_LEVELS = DEFAULT_VOLUME_BOOST_LEVELS,
       getSleepTimerPresets,
       makeSubmenuHeader,
       makeOptionButton,
@@ -1368,7 +1397,7 @@
       headerRow.appendChild(readout);
 
       const ctrlRow = document.createElement("div");
-      ctrlRow.className = "flex items-center gap-1.5";
+      ctrlRow.className = "flex items-center gap-1.5 min-w-0";
       const decBtn = document.createElement("button");
       decBtn.type = "button";
       decBtn.setAttribute("data-speed-dec", "");
@@ -1390,7 +1419,7 @@
       slider.setAttribute("data-speed-slider", "");
       slider.setAttribute("aria-label", I18n.t("Custom playback speed"));
       slider.className =
-        "danmaku-range miku-dm-slider min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+        "danmaku-range miku-dm-slider w-full min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-white/70";
       slider.addEventListener("input", (e) => {
         e.stopPropagation();
         setPlaybackRate(clampPlaybackRate(Number(slider.value)), false);
@@ -1913,7 +1942,7 @@
   }
 
   function createHelpDialog(ctx) {
-    const { closeShortcuts, signal } = ctx;
+    const { closeShortcuts, signal, isLive, isAudio } = ctx;
     const overlay = document.createElement("div");
     overlay.setAttribute("data-shortcuts-dialog", "");
     overlay.setAttribute("role", "dialog");
@@ -1954,22 +1983,48 @@
     header.appendChild(closeBtn);
     card.appendChild(header);
 
-    const shortcuts = [
-      ["Space / K", I18n.t("Play / Pause")],
-      ["← / →", I18n.t("Seek ±5s")],
-      ["J / L", I18n.t("Seek ±10s")],
-      ["Shift+L", I18n.t("Loop")],
-      [", / .", I18n.t("Frame step (paused)")],
-      ["Home / End", I18n.t("Start / End")],
-      ["0 – 9", I18n.t("Jump to 0% – 90%")],
-      ["< / >", I18n.t("Playback speed")],
-      ["↑ / ↓", I18n.t("Volume (focused)")],
-      ["M", I18n.t("Mute / Unmute")],
-      ["F / T / I", I18n.t("Fullscreen / Theater / PiP")],
-      ["C / D", I18n.t("Captions / Danmaku")],
-      ["Shift+N / P", I18n.t("Next / Previous")],
-      ["?", I18n.t("Toggle shortcuts")],
-    ];
+    const shortcuts = [["Space / K", I18n.t("Play / Pause")]];
+    if (!isLive) {
+      shortcuts.push(
+        ["← / →", I18n.t("Seek ±5s")],
+        ["J / L", I18n.t("Seek ±10s")],
+        ["Shift+L", I18n.t("Loop")],
+        ["Shift+A", I18n.t("Set loop start (A)")],
+        ["Shift+B", I18n.t("Set loop end (B)")],
+        ["Shift+X", I18n.t("Clear A-B loop")]
+      );
+      if (!isAudio) {
+        shortcuts.push([", / .", I18n.t("Frame step (paused)")]);
+      }
+      shortcuts.push(
+        ["Home / End", I18n.t("Start / End")],
+        ["0 – 9", I18n.t("Jump to 0% – 90%")],
+        ["< / >", I18n.t("Playback speed")]
+      );
+    }
+    shortcuts.push(["↑ / ↓", I18n.t("Volume (focused)")], ["M", I18n.t("Mute / Unmute")]);
+    if (!isAudio) {
+      shortcuts.push(["F / T / I", I18n.t("Fullscreen / Theater / PiP")]);
+    }
+    if (!isLive && !isAudio) {
+      shortcuts.push(["C / D", I18n.t("Captions / Danmaku")]);
+    } else if (!isLive) {
+      shortcuts.push(["C", I18n.t("Captions")]);
+    } else if (!isAudio) {
+      shortcuts.push(["D", I18n.t("Toggle danmaku")]);
+    }
+    if (!isAudio) {
+      shortcuts.push(["Shift+H", I18n.t("Mirror video")]);
+    }
+    if (!isLive) {
+      shortcuts.push(
+        ["[ / Shift+P", I18n.t("Previous part / episode")],
+        ["] / Shift+N", I18n.t("Next part / episode")],
+        ["Shift+←", I18n.t("Previous chapter")],
+        ["Shift+→", I18n.t("Next chapter")]
+      );
+    }
+    shortcuts.push(["?", I18n.t("Toggle shortcuts")]);
 
     const list = document.createElement("div");
     list.className = "grid grid-cols-1 sm:grid-cols-2";
@@ -2016,8 +2071,8 @@
       root,
       video,
       isLive,
-      SLEEP_TIMER_PRESETS,
-      VOLUME_BOOST_LEVELS,
+      SLEEP_TIMER_PRESETS = DEFAULT_SLEEP_TIMER_PRESETS,
+      VOLUME_BOOST_LEVELS = DEFAULT_VOLUME_BOOST_LEVELS,
       settingsList,
       mobileSleepValue,
       mobileSleepOptions,
@@ -2037,6 +2092,7 @@
     const mobileMirrorKnob = q("[data-mobile-mirror-knob]");
     const mobileMirrorCheck = q("[data-mobile-mirror-check]");
 
+    const boostGraphs = deps.boostAudioGraphs || fallbackBoostAudioGraphs;
     let abLoopA = null;
     let abLoopB = null;
     let mirrored = false;
@@ -2048,6 +2104,20 @@
     let boostGainNode = null;
     let captionOffsetSec = 0;
     const captionCueOriginals = new WeakMap();
+
+    const cachedBoost = boostGraphs.get(video);
+    if (cachedBoost) {
+      if (cachedBoost.ctx?.state === "closed") {
+        boostGraphs.delete(video);
+      } else {
+        boostAudioCtx = cachedBoost.ctx;
+        boostGainNode = cachedBoost.gain;
+        if (boostGainNode?.gain) boostGainNode.gain.value = 1;
+        if (boostAudioCtx?.state === "suspended") {
+          boostAudioCtx.resume?.().catch?.(() => {});
+        }
+      }
+    }
 
     function syncMirrorState(isAudio, syncSwitchVisual) {
       const active = !isAudio && mirrored;
@@ -2235,6 +2305,12 @@
       if (withHud) showHud("loop", I18n.t("A-B cleared"));
     }
 
+    const consumedSleepEndEvents = new WeakSet();
+
+    function isSleepEndArmed() {
+      return !isLive && sleepMode === "end";
+    }
+
     function clearSleepTimer() {
       if (sleepIntervalId) {
         clearInterval(sleepIntervalId);
@@ -2242,6 +2318,7 @@
       }
       sleepMode = "off";
       sleepDeadline = null;
+      syncLoopState();
     }
 
     function getSleepTimerDisplayText() {
@@ -2287,6 +2364,7 @@
       }
       if (mode === "end" && !isLive) {
         sleepMode = "end";
+        syncLoopState();
         syncSleepUI();
         if (withHud) showHud("sleep", I18n.t("Sleep timer: End of video"));
         return;
@@ -2319,8 +2397,14 @@
       if (withHud) showHud("sleep", I18n.t("Sleep timer: %(min)s min", { min: mins }));
     }
 
-    function consumeSleepTimerEnd() {
+    function consumeSleepTimerEnd(event) {
+      if (event && typeof event === "object" && consumedSleepEndEvents.has(event)) {
+        return true;
+      }
       if (sleepMode === "end") {
+        if (event && typeof event === "object") {
+          consumedSleepEndEvents.add(event);
+        }
         clearSleepTimer();
         syncSleepUI();
         try {
@@ -2361,12 +2445,27 @@
     }
 
     function ensureBoostGraph() {
-      if (boostAudioCtx && boostGainNode) return true;
+      if (boostAudioCtx && boostGainNode) {
+        if (boostAudioCtx.state !== "closed") return true;
+        boostAudioCtx = null;
+        boostGainNode = null;
+        boostGraphs.delete(video);
+      }
+      const cached = boostGraphs.get(video);
+      if (cached) {
+        if (cached.ctx && cached.ctx.state !== "closed" && cached.gain) {
+          boostAudioCtx = cached.ctx;
+          boostGainNode = cached.gain;
+          return true;
+        }
+        boostGraphs.delete(video);
+      }
       const AudioCtx =
         typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
       if (!AudioCtx) return false;
+      let ctx = null;
       try {
-        const ctx = new AudioCtx();
+        ctx = new AudioCtx();
         const src = ctx.createMediaElementSource(video);
         const gain = ctx.createGain();
         const comp = ctx.createDynamicsCompressor();
@@ -2378,10 +2477,14 @@
         src.connect(gain);
         gain.connect(comp);
         comp.connect(ctx.destination);
+        boostGraphs.set(video, { ctx, gain });
         boostAudioCtx = ctx;
         boostGainNode = gain;
         return true;
       } catch {
+        try {
+          ctx?.close?.();
+        } catch {}
         return false;
       }
     }
@@ -2727,9 +2830,11 @@
 
     function destroy() {
       clearSleepTimer();
-      try {
-        boostAudioCtx?.close?.();
-      } catch {}
+      if (boostGainNode?.gain) {
+        try {
+          boostGainNode.gain.value = 1;
+        } catch {}
+      }
       boostAudioCtx = null;
       boostGainNode = null;
     }
@@ -2753,6 +2858,7 @@
       nudgeAbPoint,
       clearAbLoop,
       clearSleepTimer,
+      isSleepEndArmed,
       syncSleepUI,
       setSleepTimer,
       consumeSleepTimerEnd,
@@ -2767,6 +2873,50 @@
     };
   }
 
+  function appendStatsMenuItem(container, opts) {
+    if (!container || !opts || !opts.statsOverlay) return;
+    const sep = document.createElement("div");
+    sep.setAttribute("role", "separator");
+    sep.className = "my-1 h-px bg-white/10";
+    container.appendChild(sep);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("role", "menuitemcheckbox");
+    btn.setAttribute("aria-checked", opts.isOpen ? "true" : "false");
+    btn.setAttribute("data-stats-toggle", "1");
+    btn.className =
+      "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+    const left = document.createElement("span");
+    left.className = "flex items-center gap-2.5 min-w-0";
+    const iconWrap = document.createElement("span");
+    iconWrap.className = "inline-flex items-center justify-center";
+    iconWrap.innerHTML = opts.iconHtml || "";
+    left.appendChild(iconWrap);
+    const labelSpan = document.createElement("span");
+    labelSpan.className = "truncate";
+    labelSpan.textContent = I18n.t("Stats for nerds");
+    left.appendChild(labelSpan);
+    btn.appendChild(left);
+
+    const track = document.createElement("span");
+    track.setAttribute("data-stats-switch-track", "1");
+    track.setAttribute("aria-hidden", "true");
+    track.className =
+      "flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-white/20 p-0.5 transition-colors duration-200";
+    const knob = document.createElement("span");
+    knob.setAttribute("data-stats-switch-knob", "1");
+    knob.className = "block size-4 rounded-full bg-white/80 shadow-sm transition-transform";
+    track.appendChild(knob);
+    btn.appendChild(track);
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      opts.onToggle?.();
+    });
+    container.appendChild(btn);
+  }
+
   window.MikuPlayerUIMenus = {
     createDanmakuSettingsController,
     createCaptionsMenuController,
@@ -2775,6 +2925,8 @@
     createPlaybackExtrasController,
     createStatsController,
     createHelpDialog,
+    syncBoostGraph,
+    appendStatsMenuItem,
   };
 })();
 

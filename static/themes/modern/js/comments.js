@@ -840,151 +840,30 @@
       });
     }
 
-    let lightbox = null;
-    let lightboxItems = [];
-    let lightboxIndex = 0;
-
     function ensureLightbox() {
-      if (lightbox) return lightbox;
-      const overlay = document.createElement("div");
-      overlay.id = "comment-pic-lightbox";
-      overlay.setAttribute("role", "dialog");
-      overlay.setAttribute("aria-modal", "true");
-      overlay.setAttribute("aria-label", I18n.t("Comment images"));
-      overlay.className =
-        "fixed inset-0 z-50 hidden items-center justify-center bg-black/85 p-4 backdrop-blur-xs";
-
-      const closeBtn = document.createElement("button");
-      closeBtn.type = "button";
-      closeBtn.setAttribute("aria-label", I18n.t("Close"));
-      closeBtn.className =
-        "absolute top-4 right-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer";
-      closeBtn.innerHTML = '<i class="icon ion-ios-close text-2xl"></i>';
-
-      const prevBtn = document.createElement("button");
-      prevBtn.type = "button";
-      prevBtn.setAttribute("aria-label", I18n.t("Previous page"));
-      prevBtn.className =
-        "hidden absolute left-4 top-1/2 -translate-y-1/2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer";
-      prevBtn.innerHTML = '<i class="icon ion-ios-arrow-back text-xl"></i>';
-
-      const nextBtn = document.createElement("button");
-      nextBtn.type = "button";
-      nextBtn.setAttribute("aria-label", I18n.t("Next page"));
-      nextBtn.className =
-        "hidden absolute right-4 top-1/2 -translate-y-1/2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer";
-      nextBtn.innerHTML = '<i class="icon ion-ios-arrow-forward text-xl"></i>';
-
-      const img = document.createElement("img");
-      img.alt = "";
-      img.className = "max-h-[90vh] max-w-[92vw] rounded-lg object-contain shadow-2xl select-none";
-
-      const counter = document.createElement("div");
-      counter.setAttribute("aria-live", "polite");
-      counter.setAttribute("aria-atomic", "true");
-      counter.className =
-        "hidden absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-white select-none";
-
-      overlay.append(closeBtn, prevBtn, img, nextBtn, counter);
-      document.body.appendChild(overlay);
-
-      function showIndex(idx) {
-        if (!lightboxItems.length) return;
-        lightboxIndex = (idx + lightboxItems.length) % lightboxItems.length;
-        img.src = lightboxItems[lightboxIndex];
-        const multi = lightboxItems.length > 1;
-        img.alt = multi
-          ? I18n.t("Comment image %(current)s of %(total)s", {
-              current: lightboxIndex + 1,
-              total: lightboxItems.length,
-            })
-          : I18n.t("Comment image");
-        prevBtn.classList.toggle("hidden", !multi);
-        nextBtn.classList.toggle("hidden", !multi);
-        counter.classList.toggle("hidden", !multi);
-        if (multi) {
-          counter.textContent = `${lightboxIndex + 1} / ${lightboxItems.length}`;
-          announce(
-            I18n.t("Image %(current)s of %(total)s", {
-              current: lightboxIndex + 1,
-              total: lightboxItems.length,
-            }),
-            "polite"
-          );
-        }
-      }
-
-      let previousFocus = null;
-      let inertElements = [];
-
-      function open(items, idx, trigger) {
-        previousFocus = document.activeElement;
-        if (previousFocus === document.body) previousFocus = trigger;
-        lightboxItems = items;
-        inertElements = [];
-        Array.from(document.body.children).forEach((el) => {
-          if (
-            el === overlay ||
-            el.tagName === "SCRIPT" ||
-            el.tagName === "STYLE" ||
-            el.id === "live-announcer-polite" ||
-            el.id === "live-announcer-assertive" ||
-            el.inert
-          ) {
-            return;
+      return {
+        open(items, idx, trigger) {
+          if (window.MikuLightbox && typeof window.MikuLightbox.open === "function") {
+            const label = I18n.t("Comment images");
+            const multi = items.length > 1;
+            const mapped = items.map((src, i) => ({
+              src,
+              alt: multi
+                ? I18n.t("Comment image %(current)s of %(total)s", {
+                    current: i + 1,
+                    total: items.length,
+                  })
+                : I18n.t("Comment image"),
+            }));
+            window.MikuLightbox.open(mapped, idx, trigger, { label });
           }
-          el.inert = true;
-          inertElements.push(el);
-        });
-        overlay.classList.remove("hidden");
-        overlay.classList.add("flex");
-        showIndex(idx);
-        closeBtn.focus();
-      }
-
-      function close() {
-        overlay.classList.add("hidden");
-        overlay.classList.remove("flex");
-        img.removeAttribute("src");
-        lightboxItems = [];
-        inertElements.forEach((el) => {
-          el.inert = false;
-        });
-        inertElements = [];
-        previousFocus?.focus();
-        previousFocus = null;
-      }
-
-      closeBtn.addEventListener("click", close);
-      prevBtn.addEventListener("click", () => showIndex(lightboxIndex - 1));
-      nextBtn.addEventListener("click", () => showIndex(lightboxIndex + 1));
-      overlay.addEventListener("click", (ev) => {
-        if (ev.target === overlay) close();
-      });
-      document.addEventListener("keydown", (ev) => {
-        if (overlay.classList.contains("hidden")) return;
-        if (ev.key === "Escape") {
-          close();
-        } else if (ev.key === "Tab") {
-          ev.preventDefault();
-          const controls = lightboxItems.length > 1 ? [closeBtn, prevBtn, nextBtn] : [closeBtn];
-          const current = controls.indexOf(document.activeElement);
-          const next =
-            current === -1
-              ? ev.shiftKey
-                ? controls.length - 1
-                : 0
-              : (current + (ev.shiftKey ? -1 : 1) + controls.length) % controls.length;
-          controls[next].focus();
-        } else if (ev.key === "ArrowLeft" && lightboxItems.length > 1) {
-          showIndex(lightboxIndex - 1);
-        } else if (ev.key === "ArrowRight" && lightboxItems.length > 1) {
-          showIndex(lightboxIndex + 1);
-        }
-      });
-
-      lightbox = { open };
-      return lightbox;
+        },
+        close() {
+          if (window.MikuLightbox && typeof window.MikuLightbox.close === "function") {
+            window.MikuLightbox.close();
+          }
+        },
+      };
     }
 
     stripOrphanTimestamps(document);

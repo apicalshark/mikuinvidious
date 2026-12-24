@@ -116,7 +116,7 @@ async def _fetch_comment_page(
         params.update(extra_params)
     data = None
     last_exc = None
-    lease = _risk_cooldowns.acquire(SURFACE_REPLY_WBI_MAIN, credential)
+    lease = _risk_cooldowns.acquire(SURFACE_REPLY_WBI_MAIN, credential, use_credential=False)
     try:
         if lease is not None:
             try:

@@ -1,6 +1,7 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import datetime
 import hashlib
 import json
 import re
@@ -20,6 +21,7 @@ from miku.media.b23_resolver import (
     _is_valid_domain,
     clean_bilibili_url,
     extract_b23_or_bili_url,
+    is_shortlink_domain,
     resolve_b23_target,
     strip_bilibili_tracking_params,
 )
@@ -39,21 +41,44 @@ _home_sf = SingleflightGroup()
 _search_sf = SingleflightGroup()
 
 
+_SEARCH_DURATION_MINUTES = {
+    1: 10,
+    2: 30,
+    3: 60,
+    4: 61,
+}
+_SEARCH_PUBTIME_DAYS = {
+    "1d": 1,
+    "7d": 7,
+    "30d": 30,
+    "1y": 365,
+}
+_SEARCH_ARTICLE_CATEGORIES = {cat.value: cat for cat in search.CategoryTypeArticle}
+
+
 def _search_cache_key(
     search_type: search.SearchObjectType,
     q: str,
     page: int,
     order_type,
     bili_locale: str,
+    *,
+    duration: int = 0,
+    pubtime: str = "",
+    tids: int = 0,
+    category_id: int = 0,
 ) -> str:
+    parts: list[object] = [
+        search_type.value,
+        q.strip(),
+        page,
+        order_type.value if order_type is not None else "",
+        bili_locale or "",
+    ]
+    if duration or pubtime or tids or category_id:
+        parts.extend([duration, pubtime, tids, category_id])
     canonical = json.dumps(
-        [
-            search_type.value,
-            q.strip(),
-            page,
-            order_type.value if order_type is not None else "",
-            bili_locale or "",
-        ],
+        parts,
         ensure_ascii=False,
         separators=(",", ":"),
     )
@@ -205,7 +230,7 @@ async def search_view():
 
     extracted_url = extract_b23_or_bili_url(q)
     extracted_host = (urlparse(extracted_url).hostname or "").lower() if extracted_url else ""
-    if _is_valid_domain(extracted_host, "b23.tv"):
+    if is_shortlink_domain(extracted_host):
         res = await resolve_b23_target(q)
         if res.get("status") == "ok" and res.get("local_path"):
             return redirect(res["local_path"])
@@ -256,15 +281,52 @@ async def search_view():
             "fans": search.OrderUser.FANS,
             "level": search.OrderUser.LEVEL,
         },
+        search.SearchObjectType.BANGUMI: {},
+        search.SearchObjectType.FT: {},
     }
-    if request.args.get("t") == "article":
-        search_type, tmpl = search.SearchObjectType.ARTICLE, "search_article.html"
-    elif request.args.get("t") == "user":
-        search_type, tmpl = search.SearchObjectType.USER, "search_user.html"
-    elif request.args.get("t") == "live":
-        search_type, tmpl = search.SearchObjectType.LIVE, "search.html"
+    raw_t = (request.args.get("t") or "").strip().lower()
+    if raw_t == "article":
+        search_type, tmpl, search_type_key = search.SearchObjectType.ARTICLE, "search_article.html", "article"
+    elif raw_t == "user":
+        search_type, tmpl, search_type_key = search.SearchObjectType.USER, "search_user.html", "user"
+    elif raw_t == "live":
+        search_type, tmpl, search_type_key = search.SearchObjectType.LIVE, "search.html", "live"
+    elif raw_t == "bangumi":
+        search_type, tmpl, search_type_key = search.SearchObjectType.BANGUMI, "search.html", "bangumi"
+    elif raw_t == "ft":
+        search_type, tmpl, search_type_key = search.SearchObjectType.FT, "search.html", "ft"
     else:
-        search_type, tmpl = search.SearchObjectType.VIDEO, "search.html"
+        search_type, tmpl, search_type_key = search.SearchObjectType.VIDEO, "search.html", "video"
+
+    duration = 0
+    pubtime = ""
+    tids = 0
+    category_id = 0
+    if search_type == search.SearchObjectType.VIDEO:
+        try:
+            raw_dur = int(request.args.get("duration") or 0)
+        except TypeError, ValueError:
+            raw_dur = 0
+        if raw_dur in _SEARCH_DURATION_MINUTES:
+            duration = raw_dur
+        raw_pubtime = (request.args.get("pubtime") or "").strip().lower()
+        if raw_pubtime in _SEARCH_PUBTIME_DAYS:
+            pubtime = raw_pubtime
+        try:
+            raw_tids = int(request.args.get("tids") or 0)
+        except TypeError, ValueError:
+            raw_tids = 0
+        if raw_tids > 0:
+            tids = raw_tids
+    elif search_type == search.SearchObjectType.ARTICLE:
+        try:
+            raw_cat = int(request.args.get("category_id") or 0)
+        except TypeError, ValueError:
+            raw_cat = 0
+        if raw_cat in _SEARCH_ARTICLE_CATEGORIES and raw_cat != 0:
+            category_id = raw_cat
+
+    active_filter_count = sum(1 for val in (duration, pubtime, tids, category_id) if val)
 
     sort_param = request.args.get("sort")
     type_order_map = order_maps[search_type]
@@ -272,13 +334,35 @@ async def search_view():
     default_order = search.OrderLiveRoom.ONLINE if search_type == search.SearchObjectType.LIVE else None
     order_type = type_order_map.get(active_sort, default_order)
     bili_locale = get_request_bili_locale(request.cookies)
-    cache_key = _search_cache_key(search_type, q, i, order_type, bili_locale)
+    cache_key = _search_cache_key(
+        search_type,
+        q,
+        i,
+        order_type,
+        bili_locale,
+        duration=duration,
+        pubtime=pubtime,
+        tids=tids,
+        category_id=category_id,
+    )
     cache_ttl = cache_minutes("search_minutes") * 60
-    search_kwargs = {
+    search_kwargs: dict[str, object] = {
         "page": i,
         "search_type": search_type,
         "order_type": order_type,
     }
+    if duration:
+        search_kwargs["time_range"] = _SEARCH_DURATION_MINUTES[duration]
+    if tids:
+        search_kwargs["video_zone_type"] = tids
+    if pubtime:
+        today = datetime.datetime.now(tz=datetime.UTC).date()
+        start_date = today - datetime.timedelta(days=_SEARCH_PUBTIME_DAYS[pubtime])
+        end_date = today + datetime.timedelta(days=1)
+        search_kwargs["time_start"] = start_date.strftime("%Y-%m-%d")
+        search_kwargs["time_end"] = end_date.strftime("%Y-%m-%d")
+    if category_id:
+        search_kwargs["category_id"] = _SEARCH_ARTICLE_CATEGORIES[category_id]
     if bili_locale:
         search_kwargs["bili_locale"] = bili_locale
 
@@ -358,10 +442,30 @@ async def search_view():
             card = transformers.transform_user_card(item)
             if card:
                 results.append(card)
+    elif search_type in (search.SearchObjectType.BANGUMI, search.SearchObjectType.FT):
+        raw_result = sinfo.get("result")
+        for item in raw_result if isinstance(raw_result, list) else []:
+            if not isinstance(item, dict):
+                continue
+            card = transformers.transform_bangumi_card(item)
+            if card:
+                results.append(card)
     else:
         raw_result = sinfo.get("result")
         results = raw_result if isinstance(raw_result, list) else []
-    html = await render_template_with_theme(tmpl, q=q, sinfo=sinfo, rs=results, sort=active_sort)
+    html = await render_template_with_theme(
+        tmpl,
+        q=q,
+        sinfo=sinfo,
+        rs=results,
+        sort=active_sort,
+        search_type_key=search_type_key,
+        duration=duration,
+        pubtime=pubtime,
+        tids=tids,
+        category_id=category_id,
+        active_filter_count=active_filter_count,
+    )
     return html_cache_response(html, cache_ttl, cache_hit)
 
 

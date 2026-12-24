@@ -645,6 +645,33 @@ class CommentCacheServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.data, non_terminal_empty)
         self.assertEqual(self.fake_redis.set_calls, 0)
 
+        for label, bad_raw in (
+            (
+                "string_count_empty_replies",
+                {"page": {"count": "50", "num": 1, "size": 20}, "replies": [], "next_offset": "", "is_end": True},
+            ),
+            (
+                "malformed_replies_only",
+                {
+                    "page": {"count": 10, "num": 1, "size": 20},
+                    "replies": [None, "bad"],
+                    "next_offset": "",
+                    "is_end": True,
+                },
+            ),
+            (
+                "non_dict_page_and_replies",
+                {"page": "bad", "replies": "bad"},
+            ),
+        ):
+            with self.subTest(case=label):
+                with patch.object(api_comment, "get_comments", AsyncMock(return_value=bad_raw)):
+                    res_bad = await svc_comments.get_comments_cached(
+                        170002, api_comment.CommentResourceType.VIDEO, 1, api_comment.OrderType.LIKE
+                    )
+                self.assertEqual(res_bad.data["replies"], [])
+                self.assertEqual(self.fake_redis.set_calls, 0)
+
     async def test_invalid_non_dict_payload_falls_back_to_stale_or_raises(self):
         clock = _FakeClock(5000.0)
         main_payload = {

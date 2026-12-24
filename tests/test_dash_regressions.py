@@ -2619,6 +2619,179 @@ class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, b"abcd")
         plan_spy.assert_called_once()
 
+    async def test_segmented_download_enforces_salvage_discard_cap_and_none_stamp_refresh(self):
+        import tempfile
+
+        from miku.dash import common as dash_common
+        from miku.dash import download_track as dash_dl
+        from miku.dash import fetch as dash_fetch
+        from miku.dash import stream as dash_stream
+
+        cap = dash_stream._DASH_SALVAGE_MAX_DISCARD_BYTES
+        seg_size = 1024
+        want_offset = cap + 512
+        total_size = want_offset + seg_size
+
+        class _FakeRespHdr:
+            def __init__(self, status_code, headers):
+                self.status_code = status_code
+                self.headers = headers
+
+        class _FakeSegConn:
+            def __init__(self, payload: bytes):
+                self.payload = payload
+                self.closed = False
+                self.connected = False
+
+            async def next_request(self, *args, **kwargs):
+                raise OSError("no keepalive")
+
+            async def iter_chunks(self):
+                if self.payload:
+                    yield self.payload
+
+            async def close(self):
+                self.closed = True
+
+        # 1. Off-offset 206 and full-body 200 exceeding _DASH_SALVAGE_MAX_DISCARD_BYTES are rejected,
+        # bad mirror is noted, and next mirror succeeds.
+        m_bad_206 = "https://upos-sz-mirrorbad206.bilivideo.com/track.m4s"
+        m_bad_200 = "https://upos-sz-mirrorbad200.bilivideo.com/track.m4s"
+        m_good = "https://upos-sz-mirrorgood.bilivideo.com/track.m4s"
+        bad_hosts: list[str] = []
+        failover_calls = 0
+
+        async def fake_failover(pending, seg_headers, *args, **kwargs):
+            nonlocal failover_calls
+            failover_calls += 1
+            if failover_calls == 1:
+                # First segment starts at 0: succeed cleanly so next segment wants offset > cap
+                return (
+                    _FakeSegConn(b"A" * want_offset),
+                    m_good,
+                    _FakeRespHdr(
+                        206,
+                        {
+                            "content-range": f"bytes 0-{want_offset - 1}/{total_size}",
+                            "content-length": str(want_offset),
+                        },
+                    ),
+                )
+            if failover_calls == 2:
+                # Off-offset 206 with skip = want_offset - 0 > cap
+                return (
+                    _FakeSegConn(b"X" * 16),
+                    m_bad_206,
+                    _FakeRespHdr(
+                        206,
+                        {
+                            "content-range": f"bytes 0-{total_size - 1}/{total_size}",
+                            "content-length": str(total_size),
+                        },
+                    ),
+                )
+            if failover_calls == 3:
+                # Full-body 200 with want > cap
+                return (
+                    _FakeSegConn(b"Y" * 16),
+                    m_bad_200,
+                    _FakeRespHdr(200, {"content-length": str(total_size)}),
+                )
+            return (
+                _FakeSegConn(b"B" * seg_size),
+                m_good,
+                _FakeRespHdr(
+                    206,
+                    {
+                        "content-range": f"bytes {want_offset}-{total_size - 1}/{total_size}",
+                        "content-length": str(seg_size),
+                    },
+                ),
+            )
+
+        with (
+            tempfile.NamedTemporaryFile() as tmp,
+            patch.object(dash_dl, "_DOWNLOAD_SEGMENT_SIZE", want_offset),
+            patch.object(dash_dl, "_failover_dash_conn", side_effect=fake_failover),
+            patch.object(dash_dl, "_note_mirror_bad", side_effect=lambda h: bad_hosts.append(h)),
+            patch.object(dash_dl, "_note_mirror_ok"),
+        ):
+            written = await dash_dl._download_track_segmented(
+                [m_bad_206, m_bad_200, m_good],
+                {},
+                None,
+                tmp.name,
+                total_size,
+                "test-cap",
+            )
+            self.assertEqual(written, total_size)
+        self.assertIn("upos-sz-mirrorbad206.bilivideo.com", bad_hosts)
+        self.assertIn("upos-sz-mirrorbad200.bilivideo.com", bad_hosts)
+
+        # 2. Refresh stamp guard accepts new URLs when both stamps are None and URLs changed,
+        # and declines when both stamps are None and URLs are unchanged.
+        url_old = "https://upos-sz-mirror1.bilivideo.com/old_no_stamp.m4s"
+        url_new = "https://upos-sz-mirror2.bilivideo.com/new_no_stamp.m4s"
+        self.assertIsNone(dash_fetch._playurl_url_expiry(url_old))
+        self.assertIsNone(dash_fetch._playurl_url_expiry(url_new))
+
+        refresh_attempts = 0
+        failover_urls: list[list[str]] = []
+
+        async def fake_failover_refresh(pending, seg_headers, *args, **kwargs):
+            failover_urls.append(list(pending))
+            if pending[0] == url_old:
+                raise dash_stream._DashUpstreamError("403", forbidden=True)
+            return (
+                _FakeSegConn(b"Z" * 128),
+                url_new,
+                _FakeRespHdr(206, {"content-range": "bytes 0-127/128", "content-length": "128"}),
+            )
+
+        async def fake_refresh_cb():
+            nonlocal refresh_attempts
+            refresh_attempts += 1
+            return [url_new]
+
+        with (
+            tempfile.NamedTemporaryFile() as tmp2,
+            patch.object(dash_dl, "_failover_dash_conn", side_effect=fake_failover_refresh),
+            patch.object(dash_dl, "_note_mirror_ok"),
+        ):
+            written2 = await dash_dl._download_track_segmented(
+                [url_old],
+                {},
+                None,
+                tmp2.name,
+                128,
+                "test-none-refresh",
+                refresh_cb=fake_refresh_cb,
+                max_refreshes=1,
+            )
+        self.assertEqual(written2, 128)
+        self.assertEqual(refresh_attempts, 1)
+        self.assertEqual(failover_urls, [[url_old], [url_new]])
+
+        # 3. Dolby/FLAC list audio expiry is included in compiled entry min_expiry
+        now = int(dash_common.time.time())
+        compiled = dash_fetch._compile_dash_entry(
+            {
+                "dash": {
+                    "video": [{"id": 80, "codecid": 7, "base_url": f"https://cdn.example/v.m4s?expires={now + 3600}"}],
+                    "audio": [
+                        {"id": 30280, "codecid": 0, "base_url": f"https://cdn.example/a.m4s?expires={now + 3600}"}
+                    ],
+                    "flac": {
+                        "audio": [
+                            {"id": 30251, "codecid": 0, "base_url": f"https://cdn.example/f.m4s?expires={now - 5}"}
+                        ]
+                    },
+                }
+            }
+        )
+        self.assertEqual(compiled.min_expiry, now - 5)
+        self.assertTrue(compiled.is_stale())
+
 
 if __name__ == "__main__":
     unittest.main()

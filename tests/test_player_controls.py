@@ -1423,6 +1423,287 @@ assert.strictEqual(volumeWrites, writesBeforeDestroy + 1, "destroy() must flush 
 """
         assert_node_script(self, script)
 
+    def test_fullscreen_exit_before_panels_load_does_not_reparent_sidebar_panels(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+class MockEl extends BaseMockEl {{
+  constructor(tag) {{
+    super(tag);
+    this.inert = false;
+    this.scrollTop = 0;
+    this.scrollHeight = 0;
+  }}
+  focus() {{}}
+  closest() {{ return null; }}
+  contains(node) {{
+    if (node === this) return true;
+    return this.children.some((c) => c === node || (typeof c.contains === "function" && c.contains(node)));
+  }}
+}}
+
+const root = new MockEl("div");
+root.dataset.playerUiPanelsSrc = "/static/player_ui_panels.js";
+const drawer = new MockEl("aside");
+drawer.classList.add("hidden");
+drawer.inert = true;
+const drawerBody = new MockEl("div");
+const drawerTabs = new MockEl("div");
+const drawerToggleBtn = new MockEl("button");
+drawerToggleBtn.classList.add("hidden");
+const drawerCloseBtn = new MockEl("button");
+
+const sidebarHome = new MockEl("div");
+const playlistCard = new MockEl("div");
+playlistCard.id = "playlist-card";
+sidebarHome.appendChild(playlistCard);
+
+const qMap = {{
+  "[data-fs-drawer]": drawer,
+  "[data-fs-drawer-body]": drawerBody,
+  "[data-fs-drawer-tabs]": drawerTabs,
+  "[data-fs-drawer-toggle]": drawerToggleBtn,
+  "[data-fs-drawer-close]": drawerCloseBtn,
+}};
+root.querySelector = (sel) => qMap[sel] || null;
+root.querySelectorAll = () => [];
+
+const doc = new EventTarget();
+doc.documentElement = new MockEl("html");
+doc.fullscreenElement = null;
+doc.getElementById = (id) => (id === "playlist-card" ? playlistCard : null);
+doc.querySelector = (sel) => {{
+  if (sel === "[data-playlist-home]") return sidebarHome;
+  if (sel === "[data-playlist-content]") return playlistCard;
+  return null;
+}};
+doc.createElement = (tag) => new MockEl(tag);
+globalThis.document = doc;
+globalThis.Element = BaseMockEl;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
+
+let resolvePanels = null;
+globalThis.window = {{
+  I18n: {{ t: (k) => k }},
+  matchMedia: () => ({{ matches: false }}),
+}};
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.window.helpers.loadScript = () =>
+  new Promise((resolve) => {{
+    resolvePanels = () => {{
+      eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+      resolve();
+    }};
+  }});
+globalThis.I18n = globalThis.window.I18n;
+globalThis.helpers = globalThis.window.helpers;
+
+const video = new MockEl("video");
+video.duration = 120;
+video.currentTime = 0;
+video.volume = 1;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+(async () => {{
+  // 1. Enter fullscreen, click drawer toggle, then exit fullscreen BEFORE panels script resolves
+  doc.fullscreenElement = root;
+  doc.dispatchEvent(new Event("fullscreenchange"));
+  drawerToggleBtn.click();
+  doc.fullscreenElement = null;
+  doc.dispatchEvent(new Event("fullscreenchange"));
+
+  assert.ok(typeof resolvePanels === "function", "Expected lazy panels loadScript to be triggered");
+  resolvePanels();
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.strictEqual(playlistCard.getAttribute("data-in-drawer"), null, "Playlist must not be marked in drawer");
+  assert.strictEqual(drawerBody.children.length, 0, "Drawer body must stay empty after fullscreen exit");
+  assert.strictEqual(sidebarHome.children[0] === playlistCard, true, "Playlist must remain in sidebar home");
+  assert.strictEqual(drawer.classList.contains("hidden"), true, "Drawer must remain hidden");
+  assert.strictEqual(drawer.inert, true, "Drawer must remain inert");
+
+  // 2. Direct defensive guard on createFullscreenDrawerController
+  const ctrl = window.MikuPlayerUIPanels.createFullscreenDrawerController({{
+    drawer,
+    drawerBody,
+    drawerTabs,
+    drawerToggleBtn,
+    drawerCloseBtn,
+    isLive: false,
+    isFullscreen: () => false,
+    subtitleEntries: [],
+    getDanmakuCommentsLength: () => 0,
+    getTranscriptCtrl: () => null,
+    getDanmakuListCtrl: () => null,
+    isSettingsOpen: () => false,
+    closeSettings: () => {{}},
+    isChaptersOpen: () => false,
+    closeChapters: () => {{}},
+    showControls: () => {{}},
+    scheduleIdle: () => {{}},
+    onDrawerStateChange: () => {{}},
+  }});
+  ctrl.mountContent();
+  ctrl.open();
+  assert.strictEqual(drawerBody.children.length, 0, "Direct mountContent/open outside fullscreen must no-op");
+  assert.strictEqual(drawer.classList.contains("hidden"), true, "Direct open outside fullscreen must keep drawer hidden");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+    def test_shortcuts_modal_live_vod_audio_sync_and_focus_trap(self):
+        macros_src = (ROOT / "templates" / "macros.html").read_text(encoding="utf-8")
+        self.assertIn("Volume (focused)", macros_src)
+        self.assertIn('{{ _("Volume") if is_live else _("Seeking & volume") }}', macros_src)
+        self.assertIn("<kbd>Home</kbd>", macros_src)
+        self.assertIn("<kbd>End</kbd>", macros_src)
+
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+        player_ui_menus_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
+        dom_mock_js = ROOT / "tests" / "js" / "dom_mock.js"
+
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockFragment, createMockStorage }} = require({str(dom_mock_js)!r});
+
+const body = new MockEl("body");
+const doc = new globalThis.EventTarget();
+doc.body = body;
+doc.head = new MockEl("head");
+doc.documentElement = new MockEl("html");
+doc.readyState = "complete";
+doc.createElement = (tag) => new MockEl(tag);
+doc.createElementNS = (_ns, tag) => new MockEl(tag);
+doc.createDocumentFragment = () => createMockFragment();
+doc.getElementById = (id) => body.querySelector("#" + id);
+doc.querySelector = (sel) => body.querySelector(sel);
+doc.querySelectorAll = (sel) => body.querySelectorAll(sel);
+
+const root = new MockEl("div");
+const video = new MockEl("video");
+video.duration = 120;
+const invoker = new MockEl("button");
+let focusedEl = invoker;
+const trackFocus = (el) => {{
+  el.focus = () => {{ focusedEl = el; doc.activeElement = el; }};
+  return el;
+}};
+trackFocus(invoker);
+trackFocus(root);
+doc.activeElement = invoker;
+root.appendChild(video);
+doc.body.appendChild(root);
+
+const origCreate = doc.createElement.bind(doc);
+doc.createElement = (tag) => trackFocus(origCreate(tag));
+
+const win = new EventTarget();
+win.document = doc;
+win.location = {{ href: "https://miku.test/video/BV1short01", pathname: "/video/BV1short01", search: "" }};
+win.localStorage = createMockStorage();
+win.I18n = {{ t: (k) => k }};
+win.matchMedia = () => ({{ matches: false, addEventListener: () => {{}} }});
+win.requestAnimationFrame = (fn) => fn();
+win.cancelAnimationFrame = () => {{}};
+
+const ctx = {{
+  window: win,
+  document: doc,
+  localStorage: win.localStorage,
+  I18n: win.I18n,
+  Element: MockEl,
+  HTMLElement: MockEl,
+  Node: MockEl,
+  Event,
+  CustomEvent,
+  EventTarget,
+  AbortController,
+  console,
+  setTimeout, clearTimeout, setInterval, clearInterval,
+}};
+ctx.globalThis = ctx;
+const vmCtx = vm.createContext(ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), vmCtx);
+
+const getText = (el) => (el.textContent || "") + " " + (el.children || []).map(getText).join(" ");
+
+// 1. Live helpDialog filters out VOD-only shortcuts
+const liveDlg = win.MikuPlayerUIMenus.createHelpDialog({{
+  closeShortcuts: () => {{}},
+  signal: new AbortController().signal,
+  isLive: true,
+  isAudio: false,
+}});
+const liveText = getText(liveDlg);
+assert.ok(liveText.includes("Shift+H"), "live video help dialog includes Mirror video");
+assert.ok(!liveText.includes("Shift+A"), "live help dialog excludes A-B loop");
+assert.ok(!liveText.includes("Shift+←"), "live help dialog excludes chapters");
+
+// 2. VOD helpDialog includes A-B, Mirror, parts & chapters, and traps Tab + restores focus
+win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
+const openEvt = new Event("keydown", {{ bubbles: true, cancelable: true }});
+openEvt.key = "?";
+doc.dispatchEvent(openEvt);
+const dlg = root.querySelector("[data-shortcuts-dialog]");
+assert.ok(dlg, "helpDialog created when shortcutsModal is absent");
+const dlgText = getText(dlg);
+assert.ok(dlgText.includes("Shift+A"));
+assert.ok(dlgText.includes("Shift+B"));
+assert.ok(dlgText.includes("Shift+X"));
+assert.ok(dlgText.includes("Shift+H"));
+assert.ok(dlgText.includes("Shift+←"));
+assert.ok(dlgText.includes("Shift+→"));
+const closeBtn = dlg.querySelector("[data-shortcuts-close]");
+assert.strictEqual(focusedEl === closeBtn, true, "opening helpDialog must focus close button");
+
+// Tab stays trapped on closeBtn (single focusable)
+const tabEvt = new Event("keydown", {{ bubbles: true, cancelable: true }});
+tabEvt.key = "Tab";
+doc.dispatchEvent(tabEvt);
+assert.strictEqual(tabEvt.defaultPrevented, true, "Tab inside helpDialog must be trapped");
+assert.strictEqual(focusedEl === closeBtn, true);
+
+// Escape closes and restores focus to invoker
+const escEvt = new Event("keydown", {{ bubbles: true, cancelable: true }});
+escEvt.key = "Escape";
+doc.dispatchEvent(escEvt);
+assert.strictEqual(dlg.hidden, true);
+assert.strictEqual(focusedEl === invoker, true, "closing helpDialog must restore focus to invoker");
+
+win.MikuPlayerUI.destroy();
+"""
+        assert_node_script(self, script)
+
+    def test_player_submenu_css_scopes_buttons_and_firefox_speed_slider(self):
+        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player.css").read_text(encoding="utf-8")
+        self.assertIn('#quality-list [data-menu-view="speed"] > button,', player_css)
+        self.assertIn('#quality-list [data-menu-view="speed"] > button:hover,', player_css)
+        self.assertNotIn('#quality-list [data-menu-view="speed"] button,', player_css)
+        self.assertIn('#captions-list [data-menu-view="main"] > button,', player_css)
+        self.assertIn('#captions-list [data-menu-view="secondary"] > button,', player_css)
+        self.assertIn('#captions-list [data-menu-view="settings"] > button[data-menu-back],', player_css)
+        self.assertNotIn("\n#captions-list button,", player_css)
+        self.assertNotIn("\n#captions-list button:hover,", player_css)
+        # Firefox-safe range slider rules
+        self.assertIn(".miku-dm-slider::-moz-range-track", player_css)
+        self.assertIn('#quality-list [data-menu-view="speed"] [data-speed-slider]', player_css)
+        self.assertIn('#quality-list [data-menu-view="speed"] [data-speed-dec]', player_css)
+        self.assertIn('#quality-list [data-menu-view="speed"] [data-speed-inc]', player_css)
+
 
 if __name__ == "__main__":
     unittest.main()

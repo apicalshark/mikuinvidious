@@ -25,7 +25,7 @@
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 z-50 bg-black/90 rounded-[inherit] px-6 text-center">
                 <p class="text-white/80 text-base">{{ _("Restricted video") }}</p>
                 <p class="text-white/50 text-sm">{{ _("This video is restricted content and cannot be played anonymously.") }}</p>
-                <a href="https://www.bilibili.com/video/{{ vinfo.get('bvid') or vid }}"
+                <a href="{{ ('https://www.bilibili.com/bangumi/play/ep' ~ ep_id) if ep_id else ('https://www.bilibili.com/video/' ~ (vinfo.get('bvid') or vid)) }}"
                    target="_blank"
                    rel="noopener noreferrer"
                    class="md3-button md3-button-tonal mt-1">
@@ -966,56 +966,65 @@
                                             <kbd>K</kbd>
                                         </span>
                                     </div>
-                                    <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Playback speed") }}</span>
-                                        <span class="flex items-center gap-1 shrink-0">
-                                            <kbd>&lt;</kbd>
-                                            <kbd>&gt;</kbd>
-                                        </span>
-                                    </div>
-                                    {% if not is_audio %}
+                                    {% if not is_live %}
                                         <div class="flex items-center justify-between gap-3 py-0.5">
-                                            <span>{{ _("Frame step while paused") }}</span>
+                                            <span>{{ _("Playback speed") }}</span>
                                             <span class="flex items-center gap-1 shrink-0">
-                                                <kbd>,</kbd>
-                                                <kbd>.</kbd>
+                                                <kbd>&lt;</kbd>
+                                                <kbd>&gt;</kbd>
+                                            </span>
+                                        </div>
+                                        {% if not is_audio %}
+                                            <div class="flex items-center justify-between gap-3 py-0.5">
+                                                <span>{{ _("Frame step while paused") }}</span>
+                                                <span class="flex items-center gap-1 shrink-0">
+                                                    <kbd>,</kbd>
+                                                    <kbd>.</kbd>
+                                                </span>
+                                            </div>
+                                        {% endif %}
+                                        <div class="flex items-center justify-between gap-3 py-0.5">
+                                            <span>{{ _("Start / End") }}</span>
+                                            <span class="flex items-center gap-1 shrink-0">
+                                                <kbd>Home</kbd>
+                                                <kbd>End</kbd>
+                                            </span>
+                                        </div>
+                                        <div class="flex items-center justify-between gap-3 py-0.5">
+                                            <span>{{ _("Jump to 0%–90%") }}</span>
+                                            <span class="flex items-center gap-1 shrink-0">
+                                                <kbd>0–9</kbd>
                                             </span>
                                         </div>
                                     {% endif %}
-                                    <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Jump to 0%–90%") }}</span>
-                                        <span class="flex items-center gap-1 shrink-0">
-                                            <kbd>0–9</kbd>
-                                        </span>
-                                    </div>
                                 </div>
                             </div>
                             <div>
                                 <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
-                                    {{ _("Seeking & volume") }}
+                                    {{ _("Volume") if is_live else _("Seeking & volume") }}
                                 </h3>
                                 <div class="space-y-1.5 text-xs">
-                                    <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Seek 5s") }}</span>
-                                        <span class="flex items-center gap-1 shrink-0">
-                                            <kbd>←</kbd>
-                                            <kbd>→</kbd>
-                                        </span>
-                                    </div>
-                                    <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Seek 10s") }}</span>
-                                        <span class="flex items-center gap-1 shrink-0">
-                                            <kbd>J</kbd>
-                                            <kbd>L</kbd>
-                                        </span>
-                                    </div>
-                                    <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Loop") }}</span>
-                                        <span class="flex items-center gap-1 shrink-0">
-                                            <kbd>Shift+L</kbd>
-                                        </span>
-                                    </div>
                                     {% if not is_live %}
+                                        <div class="flex items-center justify-between gap-3 py-0.5">
+                                            <span>{{ _("Seek 5s") }}</span>
+                                            <span class="flex items-center gap-1 shrink-0">
+                                                <kbd>←</kbd>
+                                                <kbd>→</kbd>
+                                            </span>
+                                        </div>
+                                        <div class="flex items-center justify-between gap-3 py-0.5">
+                                            <span>{{ _("Seek 10s") }}</span>
+                                            <span class="flex items-center gap-1 shrink-0">
+                                                <kbd>J</kbd>
+                                                <kbd>L</kbd>
+                                            </span>
+                                        </div>
+                                        <div class="flex items-center justify-between gap-3 py-0.5">
+                                            <span>{{ _("Loop") }}</span>
+                                            <span class="flex items-center gap-1 shrink-0">
+                                                <kbd>Shift+L</kbd>
+                                            </span>
+                                        </div>
                                         <div class="flex items-center justify-between gap-3 py-0.5">
                                             <span>{{ _("Set loop start (A)") }}</span>
                                             <span class="flex items-center gap-1 shrink-0">
@@ -1036,7 +1045,7 @@
                                         </div>
                                     {% endif %}
                                     <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Volume") }}</span>
+                                        <span>{{ _("Volume (focused)") }}</span>
                                         <span class="flex items-center gap-1 shrink-0">
                                             <kbd>↑</kbd>
                                             <kbd>↓</kbd>
@@ -1071,10 +1080,12 @@
                                             <kbd>I</kbd>
                                         </div>
                                     {% endif %}
-                                    <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Captions") }}</span>
-                                        <kbd>C</kbd>
-                                    </div>
+                                    {% if not is_live %}
+                                        <div class="flex items-center justify-between gap-3 py-0.5">
+                                            <span>{{ _("Captions") }}</span>
+                                            <kbd>C</kbd>
+                                        </div>
+                                    {% endif %}
                                     {% if not is_audio %}
                                         <div class="flex items-center justify-between gap-3 py-0.5">
                                             <span>{{ _("Toggle danmaku") }}</span>
@@ -1091,39 +1102,41 @@
                                     </div>
                                 </div>
                             </div>
-                            <div>
-                                <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
-                                    {{ _("Parts & collections") }}
-                                </h3>
-                                <div class="space-y-1.5 text-xs">
-                                    <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Previous part / episode") }}</span>
-                                        <span class="flex items-center gap-1 shrink-0">
-                                            <kbd>[</kbd>
-                                            <kbd>Shift+P</kbd>
-                                        </span>
-                                    </div>
-                                    <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Next part / episode") }}</span>
-                                        <span class="flex items-center gap-1 shrink-0">
-                                            <kbd>]</kbd>
-                                            <kbd>Shift+N</kbd>
-                                        </span>
-                                    </div>
-                                    <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Previous chapter") }}</span>
-                                        <span class="flex items-center gap-1 shrink-0">
-                                            <kbd>Shift+←</kbd>
-                                        </span>
-                                    </div>
-                                    <div class="flex items-center justify-between gap-3 py-0.5">
-                                        <span>{{ _("Next chapter") }}</span>
-                                        <span class="flex items-center gap-1 shrink-0">
-                                            <kbd>Shift+→</kbd>
-                                        </span>
+                            {% if not is_live %}
+                                <div>
+                                    <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
+                                        {{ _("Parts & collections") }}
+                                    </h3>
+                                    <div class="space-y-1.5 text-xs">
+                                        <div class="flex items-center justify-between gap-3 py-0.5">
+                                            <span>{{ _("Previous part / episode") }}</span>
+                                            <span class="flex items-center gap-1 shrink-0">
+                                                <kbd>[</kbd>
+                                                <kbd>Shift+P</kbd>
+                                            </span>
+                                        </div>
+                                        <div class="flex items-center justify-between gap-3 py-0.5">
+                                            <span>{{ _("Next part / episode") }}</span>
+                                            <span class="flex items-center gap-1 shrink-0">
+                                                <kbd>]</kbd>
+                                                <kbd>Shift+N</kbd>
+                                            </span>
+                                        </div>
+                                        <div class="flex items-center justify-between gap-3 py-0.5">
+                                            <span>{{ _("Previous chapter") }}</span>
+                                            <span class="flex items-center gap-1 shrink-0">
+                                                <kbd>Shift+←</kbd>
+                                            </span>
+                                        </div>
+                                        <div class="flex items-center justify-between gap-3 py-0.5">
+                                            <span>{{ _("Next chapter") }}</span>
+                                            <span class="flex items-center gap-1 shrink-0">
+                                                <kbd>Shift+→</kbd>
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
+                            {% endif %}
                         </div>
                     </div>
                 </div>

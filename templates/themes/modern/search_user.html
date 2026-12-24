@@ -1,5 +1,7 @@
 {% extends "themes/modern/base.html" %}
 {% from 'themes/modern/components/m3_components.html' import m3_empty_state, m3_pagination with context %}
+{% from 'themes/modern/components/search_toolbar.html' import search_toolbar, build_search_url with context %}
+{% from 'themes/modern/components/user_meta.html' import level_badge %}
 {% block head %}
     <title>{{ _("Search") }} - MikuInvidious</title>
 {% endblock %}
@@ -7,60 +9,63 @@
     <h1 class="text-2xl md:text-3xl font-bold text-on-surface tracking-tight mb-4">
         {{ _("Search results") }}{% if q %}: {{ q }}{% endif %}
     </h1>
-    <div class="mb-6 space-y-4">
-        <!-- Search Type Tabs -->
-        <div class="flex flex-wrap gap-2 items-center">
-            <span class="px-3 py-1 text-xs font-bold uppercase tracking-wider text-on-surface-variant">{{ _("Search category:") }}</span>
-            <a href="/search?q={{ (q or '')|urlencode }}&t=video"
-               {% if request.args.get('t') == 'video' or not request.args.get('t') %}aria-current="page"{% endif %}
-               class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'video' or not request.args.get('t') else 'md3-button-tonal' }}">{{ _("Videos") }}</a>
-            <a href="/search?q={{ (q or '')|urlencode }}&t=live"
-               {% if request.args.get('t') == 'live' %}aria-current="page"{% endif %}
-               class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'live' else 'md3-button-tonal' }}">{{ _("Live") }}</a>
-            <a href="/search?q={{ (q or '')|urlencode }}&t=article"
-               {% if request.args.get('t') == 'article' %}aria-current="page"{% endif %}
-               class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'article' else 'md3-button-tonal' }}">{{ _("Articles") }}</a>
-            <a href="/search?q={{ (q or '')|urlencode }}&t=user"
-               {% if request.args.get('t') == 'user' %}aria-current="page"{% endif %}
-               class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'user' else 'md3-button-tonal' }}">{{ _("Creators") }}</a>
-        </div>
-        <!-- Sort Tabs -->
-        <div class="flex flex-wrap gap-2 items-center">
-            <span class="px-3 py-1 text-xs font-bold uppercase tracking-wider text-on-surface-variant">{{ _("Sort by:") }}</span>
-            {% set sort_opts = [('fans', _('Most fans')), ('level', _('Highest level'))] %}
-            {% for key, label in sort_opts %}
-                <a href="/search?q={{ (q or '')|urlencode }}&t=user&sort={{ key }}"
-                   {% if sort == key or (not sort and key == 'fans') %}aria-current="page"{% endif %}
-                   class="md3-button rounded-full! {{ 'md3-button-filled' if sort == key or (not sort and key == 'fans') else 'md3-button-tonal' }}">
-                    {{ label }}
-                </a>
-            {% endfor %}
-        </div>
-    </div>
+    {{ search_toolbar(
+        q=q,
+        search_type_key='user',
+        sort=sort
+    ) }}
     {% if sinfo["numResults"] == 0 %}
         {{ m3_empty_state(title=_("No users found"), description=_("Try another keyword?"), icon='ion-ios-people') }}
     {% else %}
-        <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
             {% for u in rs %}
-                <a href="/space/{{ u['mid'] }}"
-                   class="group bg-surface-container-low rounded-2xl p-6 flex flex-col items-center hover:bg-surface-container transition-all duration-300 hover:shadow-lg hover:-translate-y-1 ring-1 ring-surface-variant/10">
-                    <div class="relative w-20 h-20 mb-4">
-                        <img loading="{{ 'eager' if loop.index0 < 6 else 'lazy' }}"
-                             decoding="async"
-                             src="{{ u['upic']|pic_avatar }}"
-                             alt="{{ u['uname'] }}"
-                             class="w-full h-full rounded-full object-cover group-hover:opacity-90 transition-opacity" />
+                <div class="bg-surface-container-low rounded-2xl p-5 flex flex-col justify-between gap-4 hover:bg-surface-container transition-all duration-200 hover:shadow-md ring-1 ring-outline-variant/15">
+                    <a href="/space/{{ u['mid'] }}"
+                       class="group flex flex-col items-center text-center">
+                        <div class="relative w-20 h-20 mb-3">
+                            <img loading="{{ 'eager' if loop.index0 < 6 else 'lazy' }}"
+                                 decoding="async"
+                                 src="{{ u['upic']|pic_avatar }}"
+                                 alt="{{ u['uname'] }}"
+                                 class="w-full h-full rounded-full object-cover group-hover:opacity-90 transition-opacity" />
+                        </div>
+                        <div class="flex items-center justify-center gap-1.5 flex-wrap">
+                            <span class="text-on-surface font-bold line-clamp-1 group-hover:text-primary transition-colors">{{ u['uname'] }}</span>
+                            {% if u.get("level") is not none %}{{ level_badge(u['level']) }}{% endif %}
+                        </div>
+                        <div class="flex items-center justify-center gap-3 text-xs text-on-surface-variant mt-1.5 tabular-nums">
+                            <span>{{ u.get('fans', 0)|intsep }} {{ _("fans") }}</span>
+                            <span>·</span>
+                            <span>{{ u.get('videos', 0)|intsep }} {{ _("videos") }}</span>
+                        </div>
+                        {% if u.get("usign") %}
+                            <p class="text-xs text-on-surface-variant/80 line-clamp-2 mt-2 leading-relaxed">{{ u['usign'] }}</p>
+                        {% endif %}
+                        <span class="text-[11px] font-mono text-on-surface-variant/65 mt-1.5">{{ _("Creator ID: %(id)s")|format(id=u['mid']) }}</span>
+                    </a>
+                    <div class="flex justify-center pt-1">
+                        <button type="button"
+                                data-subscribe-btn
+                                data-mid="{{ u['mid'] }}"
+                                data-name="{{ u['uname'] }}"
+                                aria-pressed="false"
+                                class="md3-button md3-button-tonal w-full justify-center py-2! text-xs!">
+                            <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
+                            <span data-sub-label>{{ _("Subscribe") }}</span>
+                        </button>
                     </div>
-                    <span class="text-on-surface font-bold text-center line-clamp-1 group-hover:text-primary transition-colors">{{ u['uname'] }}</span>
-                    <span class="text-xs text-on-surface-variant mt-1">{{ _("Creator ID: %(id)s")|format(id=u['mid']) }}</span>
-                </a>
+                </div>
             {% endfor %}
         </div>
         <!-- Pagination -->
         {% set current_page = sinfo.get('page') or 0 %}
         {% set total_pages = sinfo.get('numPages') or 0 %}
-        {% set prev_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (current_page - 1) ~ '&t=user&sort=' ~ ((sort or 'fans')|urlencode)) if current_page > 1 else '' %}
-        {% set next_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (current_page + 1) ~ '&t=user&sort=' ~ ((sort or 'fans')|urlencode)) if total_pages > current_page else '' %}
+        {% set prev_url = build_search_url(q, 'user', sort=sort or 'fans', page=current_page - 1) if current_page > 1 else '' %}
+        {% set next_url = build_search_url(q, 'user', sort=sort or 'fans', page=current_page + 1) if total_pages > current_page else '' %}
         {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
     {% endif %}
+{% endblock %}
+{% block lowerbody %}
+    <script defer
+            src="/static/themes/modern/dist/js/subscriptions.min.js?v={{ asset_version }}"></script>
 {% endblock %}

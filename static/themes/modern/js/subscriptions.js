@@ -132,6 +132,22 @@
     return saveSubscriptions(list);
   }
 
+  function setSubscriptionGroup(mid, group) {
+    const m = String(mid || "").trim();
+    if (!isValidMid(m)) return loadSubscriptions();
+    const cleanGroup = sanitizeText(group || "", 60);
+    const list = loadSubscriptions().map(function (item) {
+      if (item.mid !== m) return item;
+      return {
+        mid: item.mid,
+        name: item.name,
+        group: cleanGroup,
+        addedAt: item.addedAt,
+      };
+    });
+    return saveSubscriptions(list);
+  }
+
   function toggleSubscription(raw) {
     const ch = normalizeChannel(raw);
     if (!ch) return false;
@@ -440,7 +456,9 @@
 
     const countEl = document.getElementById("subs-creator-count");
     const tabCountEl = document.getElementById("subs-tab-count");
+    const groupStripEl = document.getElementById("subs-group-strip");
     const stripEl = document.getElementById("subs-creator-strip");
+    const groupEditorEl = document.getElementById("subs-group-editor");
     const degradedEl = document.getElementById("subs-degraded-banner");
     const degradedTextEl = document.getElementById("subs-degraded-text");
     const loadingEl = document.getElementById("subs-loading");
@@ -458,6 +476,9 @@
 
     const FILTER_DEBOUNCE_MS = 135;
 
+    const UNGROUPED_KEY = "__ungrouped__";
+    let selectedGroup = "all";
+    let editingGroupMid = null;
     let selectedCreator = "all";
     let sortMode = "newest";
     let unwatchedOnly = false;
@@ -552,6 +573,8 @@
       cancelFilterDebounce();
       filterQuery = "";
       if (filterInput) filterInput.value = "";
+      const groupChanged = selectedGroup !== "all";
+      selectedGroup = "all";
       if (selectedCreator !== "all") {
         applyChipSelection(selectedCreator, false);
         selectedCreator = "all";
@@ -561,7 +584,236 @@
         unwatchedOnly = false;
         syncUnwatchedToggleUI();
       }
+      if (groupChanged) {
+        renderGroupStrip(currentChannels);
+        renderCreatorStrip(currentChannels);
+      }
       renderVideoGrid();
+    }
+
+    function getDistinctGroups(channels) {
+      const groupSet = new Set();
+      let hasUngrouped = false;
+      for (let i = 0; i < channels.length; i++) {
+        const g = sanitizeText(channels[i].group || "", 60);
+        if (g) groupSet.add(g);
+        else hasUngrouped = true;
+      }
+      const groups = Array.from(groupSet).sort(function (a, b) {
+        return a.localeCompare(b);
+      });
+      return { groups: groups, hasUngrouped: hasUngrouped };
+    }
+
+    function channelMatchesGroup(ch) {
+      if (selectedGroup === "all") return true;
+      const g = sanitizeText(ch.group || "", 60);
+      if (selectedGroup === UNGROUPED_KEY) return !g;
+      return g === selectedGroup;
+    }
+
+    function closeGroupEditor(restoreFocus) {
+      const prevMid = editingGroupMid;
+      editingGroupMid = null;
+      if (groupEditorEl) {
+        groupEditorEl.textContent = "";
+        groupEditorEl.classList.add("hidden");
+      }
+      creatorChipMap.forEach(function (entry) {
+        if (entry.groupBtn) entry.groupBtn.setAttribute("aria-expanded", "false");
+      });
+      if (restoreFocus && prevMid) {
+        const entry = creatorChipMap.get(prevMid);
+        if (entry && entry.groupBtn && typeof entry.groupBtn.focus === "function") {
+          entry.groupBtn.focus();
+        }
+      }
+    }
+
+    function applyCreatorGroup(mid, nextGroup) {
+      const clean = sanitizeText(nextGroup || "", 60);
+      setSubscriptionGroup(mid, clean);
+      currentChannels = currentChannels.map(function (item) {
+        if (item.mid !== mid) return item;
+        return Object.assign({}, item, { group: clean });
+      });
+      closeGroupEditor(false);
+      renderGroupStrip(currentChannels);
+      renderCreatorStrip(currentChannels);
+      renderVideoGrid();
+    }
+
+    function openGroupEditor(ch) {
+      if (!groupEditorEl) return;
+      if (editingGroupMid === ch.mid && !groupEditorEl.classList.contains("hidden")) {
+        closeGroupEditor(true);
+        return;
+      }
+      editingGroupMid = ch.mid;
+      creatorChipMap.forEach(function (entry, mid) {
+        if (entry.groupBtn) {
+          entry.groupBtn.setAttribute("aria-expanded", mid === ch.mid ? "true" : "false");
+        }
+      });
+
+      const displayName = isPlaceholderName(ch.name, ch.mid) ? formatCreatorId(ch.mid) : ch.name;
+      const info = getDistinctGroups(currentChannels);
+      const currentGroup = sanitizeText(ch.group || "", 60);
+
+      groupEditorEl.textContent = "";
+      groupEditorEl.dataset.editingMid = ch.mid;
+
+      const header = document.createElement("div");
+      header.className = "flex items-center justify-between gap-2";
+      const title = document.createElement("p");
+      title.className = "text-xs font-semibold text-on-surface";
+      title.textContent = I18n.t("Assign group for %(name)s", { name: displayName });
+      header.appendChild(title);
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.dataset.subGroupClose = "1";
+      closeBtn.setAttribute("aria-label", I18n.t("Close"));
+      closeBtn.className =
+        "w-7 h-7 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high cursor-pointer";
+      const closeIcon = document.createElement("i");
+      closeIcon.className = "icon ion-md-close text-base";
+      closeIcon.setAttribute("aria-hidden", "true");
+      closeBtn.appendChild(closeIcon);
+      closeBtn.addEventListener("click", function () {
+        closeGroupEditor(true);
+      });
+      header.appendChild(closeBtn);
+      groupEditorEl.appendChild(header);
+
+      if (info.groups.length > 0) {
+        const quickRow = document.createElement("div");
+        quickRow.className = "flex flex-wrap items-center gap-1.5";
+        info.groups.forEach(function (g) {
+          const isCurrent = g === currentGroup;
+          const optBtn = document.createElement("button");
+          optBtn.type = "button";
+          optBtn.dataset.subGroupOption = g;
+          optBtn.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+          optBtn.className = isCurrent
+            ? "px-3 py-1 rounded-full text-xs font-medium bg-primary text-on-primary cursor-pointer transition-colors"
+            : "px-3 py-1 rounded-full text-xs font-medium bg-surface-container-high hover:bg-secondary-container text-on-surface cursor-pointer transition-colors";
+          optBtn.textContent = g;
+          optBtn.addEventListener("click", function () {
+            applyCreatorGroup(ch.mid, g);
+          });
+          quickRow.appendChild(optBtn);
+        });
+        groupEditorEl.appendChild(quickRow);
+      }
+
+      const form = document.createElement("form");
+      form.className = "flex flex-wrap items-center gap-2";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.maxLength = 60;
+      input.value = currentGroup;
+      input.dataset.subGroupInput = "1";
+      const groupPlaceholder = I18n.t("New group name...");
+      input.placeholder = groupPlaceholder;
+      input.setAttribute("aria-label", I18n.t("Group name"));
+      input.className =
+        "flex-1 min-w-44 bg-surface-container text-on-surface placeholder-on-surface-variant/75 text-xs rounded-full px-3.5 py-2 border border-outline-variant/30 focus:outline-none focus:ring-1 focus:ring-primary";
+      form.appendChild(input);
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "submit";
+      saveBtn.dataset.subGroupSave = "1";
+      saveBtn.className = "md3-button md3-button-filled text-xs! py-1.5! px-3.5!";
+      saveBtn.textContent = I18n.t("Save");
+      form.appendChild(saveBtn);
+
+      if (currentGroup) {
+        const clearBtn = document.createElement("button");
+        clearBtn.type = "button";
+        clearBtn.dataset.subGroupClear = "1";
+        clearBtn.className = "md3-button md3-button-tonal text-xs! py-1.5! px-3.5!";
+        clearBtn.textContent = I18n.t("Clear group");
+        clearBtn.addEventListener("click", function () {
+          applyCreatorGroup(ch.mid, "");
+        });
+        form.appendChild(clearBtn);
+      }
+
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        applyCreatorGroup(ch.mid, input.value);
+      });
+
+      groupEditorEl.appendChild(form);
+      groupEditorEl.classList.remove("hidden");
+      if (typeof input.focus === "function") input.focus();
+    }
+
+    function renderGroupStrip(channels) {
+      if (!groupStripEl) return;
+      groupStripEl.textContent = "";
+      const info = getDistinctGroups(channels);
+      if (!info.groups.length) {
+        selectedGroup = "all";
+        groupStripEl.classList.add("hidden");
+        return;
+      }
+      if (selectedGroup === UNGROUPED_KEY && !info.hasUngrouped) {
+        selectedGroup = "all";
+      } else if (
+        selectedGroup !== "all" &&
+        selectedGroup !== UNGROUPED_KEY &&
+        !info.groups.includes(selectedGroup)
+      ) {
+        selectedGroup = "all";
+      }
+
+      groupStripEl.classList.remove("hidden");
+      const frag =
+        typeof document.createDocumentFragment === "function"
+          ? document.createDocumentFragment()
+          : groupStripEl;
+
+      function makeGroupChip(value, label) {
+        const active = selectedGroup === value;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.groupFilter = value;
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+        btn.className = active
+          ? "shrink-0 inline-flex items-center px-3.5 py-1.5 rounded-full bg-secondary-container text-on-secondary-container text-xs font-medium transition-colors cursor-pointer"
+          : "shrink-0 inline-flex items-center px-3.5 py-1.5 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface-variant text-xs font-medium transition-colors cursor-pointer";
+        btn.textContent = label;
+        btn.addEventListener("click", function () {
+          if (selectedGroup === value) return;
+          selectedGroup = value;
+          if (
+            selectedCreator !== "all" &&
+            !currentChannels.some(function (c) {
+              return c.mid === selectedCreator && channelMatchesGroup(c);
+            })
+          ) {
+            selectedCreator = "all";
+          }
+          renderGroupStrip(currentChannels);
+          renderCreatorStrip(currentChannels);
+          renderVideoGrid();
+        });
+        return btn;
+      }
+
+      frag.appendChild(makeGroupChip("all", I18n.t("All groups")));
+      info.groups.forEach(function (g) {
+        frag.appendChild(makeGroupChip(g, g));
+      });
+      if (info.hasUngrouped) {
+        frag.appendChild(makeGroupChip(UNGROUPED_KEY, I18n.t("Ungrouped")));
+      }
+
+      if (frag !== groupStripEl) {
+        groupStripEl.appendChild(frag);
+      }
     }
 
     function updateCreatorCount(channels) {
@@ -644,7 +896,9 @@
       stripEl.textContent = "";
       allCreatorsBtn = null;
       creatorChipMap.clear();
+      const visibleChannels = channels.filter(channelMatchesGroup);
       if (!channels.length) {
+        closeGroupEditor(false);
         stripEl.classList.add("hidden");
         return;
       }
@@ -670,9 +924,10 @@
       allCreatorsBtn = allBtn;
       container.appendChild(allBtn);
 
-      channels.forEach(function (ch) {
+      visibleChannels.forEach(function (ch) {
         const chip = document.createElement("div");
         const isSelected = selectedCreator === ch.mid;
+        chip.dataset.creatorChip = ch.mid;
         chip.className =
           "shrink-0 inline-flex items-center rounded-full bg-surface-container-low hover:bg-surface-container border border-outline-variant/20 transition-colors duration-200 p-1 pr-2 gap-1.5" +
           (isSelected ? " ring-2 ring-primary bg-secondary-container/40" : "");
@@ -709,6 +964,34 @@
           selectCreator(selectedCreator === ch.mid ? "all" : ch.mid);
         });
         chip.appendChild(filterBtn);
+
+        const groupBtn = document.createElement("button");
+        groupBtn.type = "button";
+        groupBtn.dataset.subGroupBtn = ch.mid;
+        groupBtn.setAttribute("aria-expanded", editingGroupMid === ch.mid ? "true" : "false");
+        const currentGroup = sanitizeText(ch.group || "", 60);
+        const groupAria = currentGroup
+          ? I18n.t("Group: %(group)s", { group: currentGroup })
+          : I18n.t("Assign group");
+        groupBtn.setAttribute("aria-label", groupAria);
+        groupBtn.title = groupAria;
+        if (currentGroup) {
+          groupBtn.className =
+            "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container/70 hover:bg-secondary-container text-on-secondary-container text-[11px] font-medium max-w-24 truncate transition-colors cursor-pointer";
+          groupBtn.textContent = currentGroup;
+        } else {
+          groupBtn.className =
+            "w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant/60 hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer";
+          const tagIcon = document.createElement("i");
+          tagIcon.className = "icon ion-ios-pricetag text-xs";
+          tagIcon.setAttribute("aria-hidden", "true");
+          groupBtn.appendChild(tagIcon);
+        }
+        groupBtn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          openGroupEditor(ch);
+        });
+        chip.appendChild(groupBtn);
 
         const removeBtn = document.createElement("button");
         removeBtn.type = "button";
@@ -761,9 +1044,11 @@
             if (refreshBtn) refreshBtn.disabled = false;
           }
           updateCreatorCount(remaining);
+          renderGroupStrip(remaining);
           chip.remove();
           creatorChipMap.delete(ch.mid);
           if (!remaining.length) {
+            closeGroupEditor(false);
             stripEl.textContent = "";
             stripEl.classList.add("hidden");
             allCreatorsBtn = null;
@@ -814,6 +1099,7 @@
                   }
                   if (emptyEl) emptyEl.classList.add("hidden");
                   updateCreatorCount(currentChannels);
+                  renderGroupStrip(currentChannels);
                   renderCreatorStrip(currentChannels);
                   renderDegradedBanner();
                   renderVideoGrid();
@@ -841,7 +1127,7 @@
         });
         chip.appendChild(removeBtn);
 
-        creatorChipMap.set(ch.mid, { chip: chip, filterBtn: filterBtn });
+        creatorChipMap.set(ch.mid, { chip: chip, filterBtn: filterBtn, groupBtn: groupBtn });
         container.appendChild(chip);
       });
 
@@ -887,6 +1173,32 @@
         durBadge.textContent = durText;
         rightControls.appendChild(durBadge);
       }
+
+      const queueBtn = document.createElement("button");
+      queueBtn.type = "button";
+      queueBtn.dataset.queueAdd = "1";
+      queueBtn.dataset.bvid = v.bvid;
+      queueBtn.dataset.title = v.title || v.bvid;
+      queueBtn.dataset.author = v.creatorName || "";
+      queueBtn.dataset.duration = durText || "";
+      queueBtn.dataset.pic = "";
+      queueBtn.setAttribute("aria-pressed", "false");
+      const addQueueLabel = I18n.t("Add to queue");
+      queueBtn.setAttribute("aria-label", addQueueLabel);
+      queueBtn.title = addQueueLabel;
+      queueBtn.className =
+        "w-7 h-7 rounded-full text-on-surface-variant hover:text-primary hover:bg-primary/10 inline-flex items-center justify-center transition-colors cursor-pointer";
+      const addIcon = document.createElement("i");
+      addIcon.className = "icon ion-md-add text-base";
+      addIcon.dataset.queueIconAdd = "1";
+      addIcon.setAttribute("aria-hidden", "true");
+      queueBtn.appendChild(addIcon);
+      const addedIcon = document.createElement("i");
+      addedIcon.className = "icon ion-md-checkmark text-base hidden";
+      addedIcon.dataset.queueIconAdded = "1";
+      addedIcon.setAttribute("aria-hidden", "true");
+      queueBtn.appendChild(addedIcon);
+      rightControls.appendChild(queueBtn);
 
       const watchLink = document.createElement("a");
       watchLink.href = videoUrl;
@@ -954,6 +1266,11 @@
         return v.bvid;
       },
       pageSize: PAGE_SIZE,
+      onRender: function () {
+        if (window.MikuWatchQueue && typeof window.MikuWatchQueue.syncButtons === "function") {
+          window.MikuWatchQueue.syncButtons();
+        }
+      },
     });
 
     function sortVideoList(list) {
@@ -978,7 +1295,17 @@
     function renderVideoGrid(preserveCount) {
       if (!gridEl) return;
       const q = filterQuery;
+      let groupMids = null;
+      if (selectedGroup !== "all") {
+        groupMids = new Set();
+        for (let i = 0; i < currentChannels.length; i++) {
+          if (channelMatchesGroup(currentChannels[i])) {
+            groupMids.add(currentChannels[i].mid);
+          }
+        }
+      }
       const filtered = allVideos.filter(function (v) {
+        if (groupMids && !groupMids.has(v.mid)) return false;
         if (selectedCreator !== "all" && v.mid !== selectedCreator) return false;
         if (unwatchedOnly && watchedBvids.has(v.bvid)) return false;
         if (q) {
@@ -997,7 +1324,8 @@
           loadingEl &&
           loadingEl.classList.contains("hidden")
         ) {
-          const hasActiveFilter = selectedCreator !== "all" || Boolean(q) || unwatchedOnly;
+          const hasActiveFilter =
+            selectedGroup !== "all" || selectedCreator !== "all" || Boolean(q) || unwatchedOnly;
           if (allVideos.length > 0 && hasActiveFilter) {
             const box = document.createElement("div");
             box.className =
@@ -1102,6 +1430,7 @@
         selectedCreator = "all";
       }
       updateCreatorCount(channels);
+      renderGroupStrip(channels);
       renderCreatorStrip(channels);
 
       if (!channels.length) {
@@ -1319,6 +1648,7 @@
       if (loadingEl) loadingEl.classList.add("hidden");
       if (refreshBtn) refreshBtn.disabled = false;
       if (subsChanged) {
+        renderGroupStrip(finalSubs);
         renderCreatorStrip(finalSubs);
       }
       renderDegradedBanner();
@@ -1393,6 +1723,15 @@
 
     window.addEventListener("pagehide", finalizePendingUnsubscribe);
 
+    if (groupEditorEl) {
+      groupEditorEl.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && !groupEditorEl.classList.contains("hidden")) {
+          e.preventDefault();
+          closeGroupEditor(true);
+        }
+      });
+    }
+
     if (refreshBtn) {
       refreshBtn.addEventListener("click", function () {
         clearSessionFeedCache();
@@ -1435,6 +1774,7 @@
     isSubscribed: isSubscribed,
     add: addSubscription,
     remove: removeSubscription,
+    setGroup: setSubscriptionGroup,
     toggle: toggleSubscription,
     exportJSON: exportJSON,
     parseImportText: parseImportText,

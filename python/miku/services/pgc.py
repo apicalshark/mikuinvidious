@@ -186,8 +186,19 @@ def build_ep_entry(season: dict[str, Any], ep: dict[str, Any]) -> dict[str, Any]
     return entry
 
 
+def is_usable_pgc_season(season: Any) -> bool:
+    if not isinstance(season, dict):
+        return False
+    title = season.get("title")
+    if isinstance(title, str) and title.strip():
+        return True
+    return any(isinstance(ep, dict) for ep in iter_season_episodes(season))
+
+
 def _parse_cached_season(entry: Any) -> dict[str, Any] | None:
     if not isinstance(entry, dict) or not isinstance(entry.get("episodes"), list):
+        return None
+    if not is_usable_pgc_season(entry):
         return None
     return entry
 
@@ -369,6 +380,10 @@ async def get_pgc_season_by_ssid(
             raise
 
         season = _normalize_season(raw_season)
+        if not is_usable_pgc_season(season):
+            if stale_result is not None:
+                return stale_result
+            raise ValueError("Empty PGC season payload")
         if season.get("season_id") is None:
             season["season_id"] = season_id
         if ttl_seconds > 0:

@@ -664,10 +664,25 @@ audio#player {
 .miku-dm-slider {
   -webkit-appearance: none;
   appearance: none;
+  min-width: 0;
+  width: 100%;
   height: 4px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.16);
   cursor: pointer;
+}
+
+.miku-dm-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: none;
+}
+
+.miku-dm-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
 .miku-dm-slider::-webkit-slider-thumb {
@@ -751,11 +766,13 @@ audio#player {
 #quality-list [data-menu-view="video"] button,
 #quality-list [data-menu-view="video-codec"] button,
 #quality-list [data-menu-view="audio"] button,
-#quality-list [data-menu-view="speed"] button,
+#quality-list [data-menu-view="speed"] > button,
 #quality-list [data-menu-view="sleep"] button,
 #quality-list [data-menu-view="boost"] button,
 #quality-list [data-menu-view="danmaku-settings"] > button[data-menu-back],
-#captions-list button,
+#captions-list [data-menu-view="main"] > button,
+#captions-list [data-menu-view="secondary"] > button,
+#captions-list [data-menu-view="settings"] > button[data-menu-back],
 #miku-player-context-menu button {
   background: transparent;
   width: 100%;
@@ -771,14 +788,27 @@ audio#player {
 #quality-list [data-menu-view="video"] button:hover,
 #quality-list [data-menu-view="video-codec"] button:hover,
 #quality-list [data-menu-view="audio"] button:hover,
-#quality-list [data-menu-view="speed"] button:hover,
+#quality-list [data-menu-view="speed"] > button:hover,
 #quality-list [data-menu-view="sleep"] button:hover,
 #quality-list [data-menu-view="boost"] button:hover,
 #quality-list [data-menu-view="danmaku-settings"] > button[data-menu-back]:hover,
-#captions-list button:hover,
+#captions-list [data-menu-view="main"] > button:hover,
+#captions-list [data-menu-view="secondary"] > button:hover,
+#captions-list [data-menu-view="settings"] > button[data-menu-back]:hover,
 #miku-player-context-menu button:hover {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
+}
+
+#quality-list [data-menu-view="speed"] [data-speed-slider] {
+  flex: 1 1 0%;
+  min-width: 0;
+  width: 100%;
+}
+
+#quality-list [data-menu-view="speed"] [data-speed-dec],
+#quality-list [data-menu-view="speed"] [data-speed-inc] {
+  flex-shrink: 0;
 }
 
 #quality-list button.active,

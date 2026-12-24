@@ -96,9 +96,6 @@
   const CAPTIONS_LANG_STORAGE_KEY = "miku_player_captions_lang";
   const CAPTIONS_SECONDARY_LANG_STORAGE_KEY = "miku_player_captions_secondary_lang";
   const CAPTIONS_STYLE_STORAGE_KEY = "miku_player_captions_style";
-  const SLEEP_TIMER_PRESETS = [15, 30, 45, 60];
-  const VOLUME_BOOST_LEVELS = [1, 1.5, 2, 3];
-  const CAPTION_OFFSET_STEP = 0.5;
 
   const CAPTION_FONT_SIZES = ["75%", "100%", "125%", "150%"];
   const CAPTION_BG_OPACITIES = [
@@ -202,30 +199,34 @@
     next: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
   };
 
+  const mkMenuIcon = (body, cls = "text-white/75", sw = 2) =>
+    `<svg class="size-4 shrink-0 ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   const MENU_ICONS = {
-    resolution:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
-    audio:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>',
-    speed:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
-    danmaku:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>',
-    loop: '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
-    stats:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
-    sleep:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
-    boost:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
-    transcript:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
-    chevronRight:
-      '<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
-    chevronLeft:
-      '<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
-    check:
-      '<svg class="size-4 shrink-0 opacity-0 transition-opacity group-[.active]:opacity-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    resolution: mkMenuIcon(
+      '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>'
+    ),
+    audio: mkMenuIcon(
+      '<path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/>'
+    ),
+    speed: mkMenuIcon('<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>'),
+    danmaku: mkMenuIcon(
+      '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/>'
+    ),
+    loop: mkMenuIcon(
+      '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>'
+    ),
+    stats: mkMenuIcon('<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>'),
+    sleep: mkMenuIcon('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'),
+    boost: mkMenuIcon(
+      '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>'
+    ),
+    chevronRight: mkMenuIcon('<path d="m9 18 6-6-6-6"/>', ""),
+    chevronLeft: mkMenuIcon('<path d="m15 18-6-6 6-6"/>', ""),
+    check: mkMenuIcon(
+      '<path d="M20 6 9 17l-5-5"/>',
+      "opacity-0 transition-opacity group-[.active]:opacity-100",
+      2.5
+    ),
   };
 
   function clamp(value, min, max) {
@@ -618,6 +619,7 @@
     );
     const ac = new AbortController();
     const signal = ac.signal;
+    window.MikuPlayerUIMenus?.syncBoostGraph?.(video, signal);
 
     const gestureLayer = root.querySelector("[data-player-gesture-layer]");
     const spinner = root.querySelector("[data-player-spinner]");
@@ -2972,8 +2974,6 @@
         root,
         video,
         isLive,
-        SLEEP_TIMER_PRESETS,
-        VOLUME_BOOST_LEVELS,
         settingsList,
         mobileSleepValue,
         mobileSleepOptions,
@@ -3002,10 +3002,14 @@
       playbackExtrasCtrl?.clearAbLoop(withHud);
     }
 
+    function isSleepEndArmed() {
+      return Boolean(playbackExtrasCtrl?.isSleepEndArmed?.());
+    }
+
     function syncLoopState() {
-      const active = !isLive && Boolean(video.loop);
+      const active = !isLive && loopEnabled;
       const abActive = !isLive && Boolean(playbackExtrasCtrl?.hasAbRange());
-      loopEnabled = active;
+      video.loop = active && !isSleepEndArmed();
       if (loopBtn) {
         loopBtn.setAttribute("aria-pressed", active || abActive ? "true" : "false");
         setBtnLabel(
@@ -3045,7 +3049,6 @@
     function setLoop(enabled, withHud) {
       if (isLive) return;
       loopEnabled = Boolean(enabled);
-      video.loop = loopEnabled;
       storageSet(LOOP_STORAGE_KEY, loopEnabled ? "1" : "0");
       syncLoopState();
       if (withHud) {
@@ -3054,7 +3057,7 @@
     }
 
     function toggleLoop(withHud) {
-      setLoop(!video.loop, withHud);
+      setLoop(!loopEnabled, withHud);
     }
 
     function getStatsCtrl() {
@@ -3159,47 +3162,12 @@
     }
 
     function appendStatsMenuItem(container) {
-      if (!container || !statsOverlay) return;
-      const sep = document.createElement("div");
-      sep.setAttribute("role", "separator");
-      sep.className = "my-1 h-px bg-white/10";
-      container.appendChild(sep);
-
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.setAttribute("role", "menuitemcheckbox");
-      btn.setAttribute("aria-checked", statsOpen ? "true" : "false");
-      btn.setAttribute("data-stats-toggle", "1");
-      btn.className =
-        "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-      const left = document.createElement("span");
-      left.className = "flex items-center gap-2.5 min-w-0";
-      const iconWrap = document.createElement("span");
-      iconWrap.className = "inline-flex items-center justify-center";
-      iconWrap.innerHTML = MENU_ICONS.stats;
-      left.appendChild(iconWrap);
-      const labelSpan = document.createElement("span");
-      labelSpan.className = "truncate";
-      labelSpan.textContent = I18n.t("Stats for nerds");
-      left.appendChild(labelSpan);
-      btn.appendChild(left);
-
-      const track = document.createElement("span");
-      track.setAttribute("data-stats-switch-track", "1");
-      track.setAttribute("aria-hidden", "true");
-      track.className =
-        "flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-white/20 p-0.5 transition-colors duration-200";
-      const knob = document.createElement("span");
-      knob.setAttribute("data-stats-switch-knob", "1");
-      knob.className = "block size-4 rounded-full bg-white/80 shadow-sm transition-transform";
-      track.appendChild(knob);
-      btn.appendChild(track);
-
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        toggleStats();
+      window.MikuPlayerUIMenus?.appendStatsMenuItem?.(container, {
+        statsOverlay,
+        isOpen: statsOpen,
+        iconHtml: MENU_ICONS.stats,
+        onToggle: toggleStats,
       });
-      container.appendChild(btn);
     }
     function syncSpeedMenu() {
       const cur = clampPlaybackRate(video.playbackRate);
@@ -3268,7 +3236,6 @@
         isLive,
         isAudio,
         PLAYBACK_SPEEDS,
-        VOLUME_BOOST_LEVELS,
         getSleepTimerPresets,
         makeSubmenuHeader,
         makeOptionButton,
@@ -3443,8 +3410,8 @@
       withMenus(() => getExtrasCtrl()?.setSleepTimer(mode, withHud));
     }
 
-    function consumeSleepTimerEnd() {
-      return Boolean(playbackExtrasCtrl?.consumeSleepTimerEnd());
+    function consumeSleepTimerEnd(event) {
+      return Boolean(playbackExtrasCtrl?.consumeSleepTimerEnd(event));
     }
 
     function syncBoostUI() {
@@ -3484,6 +3451,7 @@
         MENU_ICONS,
         clamp,
         toggleLoop,
+        isLoopEnabled: () => !isLive && loopEnabled,
         toggleStats,
         togglePip,
         isPipSupported,
@@ -4061,6 +4029,26 @@
       }
     }
 
+    let mobileExtrasBound = false;
+    function ensureMobileExtrasBound() {
+      if (mobileExtrasBound) return;
+      const ctrl = getExtrasCtrl();
+      if (!ctrl) return;
+      mobileExtrasBound = true;
+      ctrl.bindMobileExtras({
+        signal,
+        mobileSheetPanel,
+        mobileSheetHandle,
+        SHEET_DISMISS_THRESHOLD_PX,
+        clampPlaybackRate,
+        setPlaybackRate,
+        toggleMirror,
+        togglePip,
+        closeMobileSheet,
+        runMenuAction,
+      });
+    }
+
     function openMobileSheet(modeOrOpts) {
       if (!mobileSheet) return;
       const sheetOpts = modeOrOpts && typeof modeOrOpts === "object" ? modeOrOpts : null;
@@ -4087,6 +4075,17 @@
       if (mobileSheetCaptions) {
         mobileSheetCaptions.classList.toggle("hidden", nextMode !== "captions");
         mobileSheetCaptions.classList.toggle("flex", nextMode === "captions");
+      }
+      withMenus(ensureMobileExtrasBound);
+      const copyFrameBtn = mobileSheet.querySelector("[data-mobile-action-copy-frame]");
+      if (copyFrameBtn) {
+        const canCopy =
+          typeof navigator !== "undefined" &&
+          Boolean(navigator.clipboard) &&
+          typeof navigator.clipboard.write === "function" &&
+          typeof ClipboardItem !== "undefined";
+        copyFrameBtn.classList.toggle("hidden", !canCopy);
+        copyFrameBtn.classList.toggle("inline-flex", canCopy);
       }
       if (nextMode === "captions") {
         withMenus(() => {
@@ -4167,7 +4166,6 @@
         CAPTION_FONT_SIZES,
         CAPTION_BG_OPACITIES,
         CAPTION_POSITIONS,
-        CAPTION_OFFSET_STEP,
         getCaptionOffsetSec: () => playbackExtrasCtrl?.getCaptionOffset?.() || 0,
         formatCaptionOffset,
         getCaptionPositionLabel,
@@ -4385,17 +4383,19 @@
         withMenus((mod) => {
           if (!shortcutsOpen) return;
           if (!helpDialog) {
-            helpDialog = mod.createHelpDialog({ closeShortcuts, signal });
+            helpDialog = mod.createHelpDialog({ closeShortcuts, signal, isLive, isAudio });
             root.appendChild(helpDialog);
           }
           helpDialog.hidden = false;
           helpDialog.classList.remove("hidden");
+          helpDialog.querySelector("[data-shortcuts-close]")?.focus?.();
         });
       }
     }
 
     function closeShortcuts(restoreFocus = true) {
       if (!shortcutsOpen) return;
+      const activeDialog = shortcutsModal || helpDialog;
       if (shortcutsModal) {
         shortcutsModal.classList.add("hidden", "opacity-0", "pointer-events-none");
         shortcutsModal.classList.remove("flex", "opacity-100", "pointer-events-auto");
@@ -4408,8 +4408,8 @@
       shortcutsOpen = false;
       const invoker = shortcutsInvoker;
       shortcutsInvoker = null;
-      if (restoreFocus && shortcutsModal) {
-        if (invoker && typeof invoker.focus === "function" && invoker !== shortcutsModal) {
+      if (restoreFocus && activeDialog) {
+        if (invoker && typeof invoker.focus === "function" && invoker !== activeDialog) {
           invoker.focus();
         } else {
           root.focus?.();
@@ -4514,6 +4514,7 @@
         drawerToggleBtn,
         drawerCloseBtn,
         isLive,
+        isFullscreen,
         subtitleEntries,
         getDanmakuCommentsLength: () => danmakuData.comments.length,
         getTranscriptCtrl,
@@ -4539,14 +4540,19 @@
       drawerCtrl?.restoreContent();
     }
 
+    let fullscreenDrawerToken = 0;
+
     function openDrawer(panelKey) {
-      if (!drawer || !drawerToggleBtn) return;
+      if (!drawer || !drawerToggleBtn || !isFullscreen()) return;
+      const token = fullscreenDrawerToken;
       withPanels(() => {
+        if (token !== fullscreenDrawerToken || !isFullscreen()) return;
         getDrawerCtrl()?.open(panelKey);
       });
     }
 
     function closeDrawer(restoreFocus) {
+      fullscreenDrawerToken += 1;
       if (drawerCtrl) {
         drawerCtrl.close(restoreFocus);
         return;
@@ -4566,6 +4572,9 @@
       invalidateScrubberGeometry();
       closeContextMenu(false);
       const isFs = isFullscreen();
+      if (isFs !== lastFullscreenState) {
+        fullscreenDrawerToken += 1;
+      }
       if (!isFs && screenLocked) {
         screenLocked = false;
         syncLockState();
@@ -4578,7 +4587,9 @@
         drawerToggleBtn.classList.toggle("hidden", !(isFs && hasDrawerContent));
       }
       if (isFs && hasDrawerContent) {
+        const token = fullscreenDrawerToken;
         withPanels(() => {
+          if (token !== fullscreenDrawerToken || !isFullscreen()) return;
           getDrawerCtrl()?.mountContent();
         });
       } else if (!isFs) {
@@ -5065,30 +5076,25 @@
           });
         }
       );
-      let mobileExtrasBound = false;
-      const ensureMobileExtrasBound = () => {
-        if (mobileExtrasBound) return;
-        const ctrl = getExtrasCtrl();
-        if (!ctrl) return;
-        mobileExtrasBound = true;
-        ctrl.bindMobileExtras({
-          signal,
-          mobileSheetPanel,
-          mobileSheetHandle,
-          SHEET_DISMISS_THRESHOLD_PX,
-          clampPlaybackRate,
-          setPlaybackRate,
-          toggleMirror,
-          togglePip,
-          closeMobileSheet,
-          runMenuAction,
+      const onMobileSheetInteract = () => {
+        if (mobileExtrasBound) {
+          mobileSheet.removeEventListener("pointerdown", onMobileSheetInteract);
+          mobileSheet.removeEventListener("click", onMobileSheetInteract);
+          return;
+        }
+        withMenus(() => {
+          ensureMobileExtrasBound();
+          if (mobileExtrasBound) {
+            mobileSheet.removeEventListener("pointerdown", onMobileSheetInteract);
+            mobileSheet.removeEventListener("click", onMobileSheetInteract);
+          }
         });
       };
       ensureMobileExtrasBound();
-      mobileSheet.addEventListener("pointerdown", () => withMenus(ensureMobileExtrasBound), {
-        once: true,
-        signal,
-      });
+      if (!mobileExtrasBound) {
+        mobileSheet.addEventListener("pointerdown", onMobileSheetInteract, { signal });
+        mobileSheet.addEventListener("click", onMobileSheetInteract, { signal });
+      }
     }
     [
       [audioSkipBackBtn, -10],
@@ -6093,10 +6099,37 @@
           if (cb && typeof cb.onCancel === "function") cb.onCancel();
           return;
         }
+        const trapTab = (container, list) => {
+          if (!list.length) return;
+          const first = list[0];
+          const last = list[list.length - 1];
+          const active = document.activeElement;
+          if (e.shiftKey) {
+            if (active === first || !container.contains(active)) {
+              e.preventDefault();
+              last.focus();
+            }
+          } else if (active === last || !container.contains(active)) {
+            e.preventDefault();
+            first.focus();
+          }
+        };
         if (shortcutsOpen) {
           if (e.key === "Escape" || (e.key === "?" && !e.altKey && !e.ctrlKey && !e.metaKey)) {
             e.preventDefault();
             closeShortcuts(true);
+          } else if (e.key === "Tab") {
+            const dlg = shortcutsModal || helpDialog;
+            if (dlg) {
+              trapTab(
+                dlg,
+                Array.from(
+                  dlg.querySelectorAll(
+                    'button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])'
+                  )
+                ).filter((el) => !el.hidden && !el.closest?.("[hidden]"))
+              );
+            }
           }
           return;
         }
@@ -6108,21 +6141,7 @@
             return;
           }
           if (e.key === "Tab") {
-            const focusables = getDrawerFocusables();
-            if (focusables.length > 0) {
-              const first = focusables[0];
-              const last = focusables[focusables.length - 1];
-              const active = document.activeElement;
-              if (e.shiftKey) {
-                if (active === first || !drawer.contains(active)) {
-                  e.preventDefault();
-                  last.focus();
-                }
-              } else if (active === last || !drawer.contains(active)) {
-                e.preventDefault();
-                first.focus();
-              }
-            }
+            trapTab(drawer, getDrawerFocusables());
             return;
           }
         }
@@ -6366,8 +6385,9 @@
     );
     video.addEventListener(
       "ended",
-      () => {
-        if (!isLive && playbackExtrasCtrl?.hasAbRange() && !consumeSleepTimerEnd()) {
+      (event) => {
+        const sleepEnded = consumeSleepTimerEnd(event);
+        if (!isLive && !sleepEnded && playbackExtrasCtrl?.hasAbRange()) {
           video.currentTime = playbackExtrasCtrl.getAbA();
           video.play?.().catch(() => {});
           return;
@@ -6407,6 +6427,7 @@
       () => {
         const cur = video.currentTime;
         if (!isLive && playbackExtrasCtrl?.hasAbRange() && cur >= playbackExtrasCtrl.getAbB()) {
+          if (consumeSleepTimerEnd()) return;
           const abA = playbackExtrasCtrl.getAbA();
           video.currentTime = abA;
           if (areControlsVisible() && scrubPointerId === null) {
@@ -6772,8 +6793,8 @@
     applyDanmakuScale(dm) {
       return applyDanmakuScaleToInstance(dm);
     },
-    consumeSleepTimerEnd() {
-      return Boolean(activeInstance?.consumeSleepTimerEnd?.());
+    consumeSleepTimerEnd(event) {
+      return Boolean(activeInstance?.consumeSleepTimerEnd?.(event));
     },
     setSleepTimer(mode, withHud) {
       activeInstance?.setSleepTimer?.(mode, withHud);
@@ -6801,6 +6822,8 @@
         panels.forEach((panel) => {
           panel.classList.toggle("hidden", panel.dataset.playlistPanel !== target);
         });
+        root.dispatchEvent(new CustomEvent("miku:playlist-tab-change"));
+        window.helpers?.scrollActivePlaylistItem?.(root);
       };
 
       tabs.forEach((btn, idx) => {

@@ -9,6 +9,7 @@ from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 _B23_NEG_CACHE_TTL_SECONDS = 300.0
 _B23_NEG_CACHE_MAX_ENTRIES = 1024
 _B23_CACHEABLE_ERROR_CODES = frozenset({"not_found", "invalid_redirect"})
+SHORTLINK_DOMAINS: tuple[str, ...] = ("b23.tv", "acg.tv", "b22.top")
 B23_SHORT_ID_RE = re.compile(r"^[A-Za-z0-9]{6,12}$")
 _b23_sf: SingleflightGroup[dict] = SingleflightGroup()
 _b23_neg_cache: BoundedNegativeCache[dict] = BoundedNegativeCache(
@@ -40,8 +41,9 @@ def _with_original(result: dict, original: str) -> dict:
 
 
 # Regex to find candidate URLs in text
+_SHORTLINK_DOMAIN_PATTERN = "|".join(re.escape(domain) for domain in SHORTLINK_DOMAINS)
 _URL_CANDIDATE_REGEX = re.compile(
-    r"(?:https?://[^\s\u4e00-\u9fa5<>\"']+|(?<![/a-zA-Z0-9@.-])(?:[a-zA-Z0-9-]+\.)*b23\.tv/[a-zA-Z0-9]+)",
+    rf"(?:https?://[^\s\u4e00-\u9fa5<>\"']+|(?<![/a-zA-Z0-9@.-])(?:[a-zA-Z0-9-]+\.)*(?:{_SHORTLINK_DOMAIN_PATTERN})/[a-zA-Z0-9]+)",
     re.IGNORECASE,
 )
 
@@ -56,9 +58,32 @@ def _is_valid_domain(hostname: str, target_domain: str) -> bool:
     return h == target_domain or h.endswith("." + target_domain)
 
 
+def match_shortlink_domain(hostname: str) -> str | None:
+    """Return the canonical shortlink domain if *hostname* matches a Bilibili shortlink host."""
+    if not hostname:
+        return None
+    for domain in SHORTLINK_DOMAINS:
+        if _is_valid_domain(hostname, domain):
+            return domain
+    return None
+
+
+def is_shortlink_domain(hostname: str) -> bool:
+    """Return True when *hostname* belongs to an allowlisted Bilibili shortlink domain."""
+    return match_shortlink_domain(hostname) is not None
+
+
+def build_local_shortlink_path(domain: str, short_id: str) -> str:
+    """Build a local ``/b23/<short_id>`` path (preserving ``?host=`` for non-b23.tv domains)."""
+    canonical = (domain or "b23.tv").strip().lower()
+    if canonical == "b23.tv":
+        return f"/b23/{short_id}"
+    return f"/b23/{short_id}?host={canonical}"
+
+
 def extract_b23_or_bili_url(text: str) -> str | None:
     """
-    Extract a valid b23.tv or bilibili.com URL from plain text or app share messages.
+    Extract a valid Bilibili shortlink (b23.tv/acg.tv/b22.top) or bilibili.com URL from plain text.
     Prevents SSRF by strictly checking hostnames against allowed domains.
     """
     if not text or not isinstance(text, str):
@@ -76,11 +101,12 @@ def extract_b23_or_bili_url(text: str) -> str | None:
             if not hostname:
                 continue
 
-            if _is_valid_domain(hostname, "b23.tv"):
-                # Normalize b23 shortlink to https://b23.tv/<code-or-id>
+            short_domain = match_shortlink_domain(hostname)
+            if short_domain:
+                # Normalize shortlink to https://<short_domain>/<code-or-id>
                 path_parts = [p for p in parsed.path.strip("/").split("/") if p]
                 if path_parts:
-                    return f"https://b23.tv/{path_parts[0]}"
+                    return f"https://{short_domain}/{path_parts[0]}"
 
             elif _is_valid_domain(hostname, "bilibili.com"):
                 # Clean full Bilibili URL candidate
@@ -342,8 +368,9 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
             "upstream_status": None,
         }
 
-    # Strict SSRF check for b23.tv
-    if not _is_valid_domain(hostname, "b23.tv"):
+    # Strict SSRF check for allowlisted Bilibili shortlink domains
+    short_domain = match_shortlink_domain(hostname)
+    if not short_domain:
         return error_ret(f"Invalid domain: {hostname}", error_code="invalid_input")
 
     short_id = parsed.path.strip("/")
@@ -378,7 +405,7 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
                 loc_host = (loc_parsed.hostname or "").lower()
 
                 if loc_host:
-                    if not (_is_valid_domain(loc_host, "bilibili.com") or _is_valid_domain(loc_host, "b23.tv")):
+                    if not (_is_valid_domain(loc_host, "bilibili.com") or is_shortlink_domain(loc_host)):
                         return error_ret(
                             f"Invalid or unsafe redirect destination: {loc_host}",
                             error_code="invalid_redirect",
@@ -397,7 +424,7 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
                     location = f"https://www.bilibili.com{location}"
 
                 resolved_host = (urlparse(location).hostname or "").lower()
-                if _is_valid_domain(resolved_host, "b23.tv"):
+                if is_shortlink_domain(resolved_host):
                     current_url = location
                     continue
                 break
@@ -439,9 +466,12 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
     import miku.state as shared
 
     ttl_seconds = max(0, shared.cache_minutes("b23_minutes", 1440)) * 60
-    cache_key = f"b23:resolve:v1:{short_id}"
+    cache_scope = f"{short_domain}:{short_id}"
+    cache_key = (
+        f"b23:resolve:v1:{short_id}" if short_domain == "b23.tv" else f"b23:resolve:v1:{short_domain}:{short_id}"
+    )
 
-    neg = _b23_neg_cache.get(short_id)
+    neg = _b23_neg_cache.get(cache_scope)
     if neg is not None:
         return _with_original(neg, input_text)
 
@@ -462,8 +492,8 @@ async def resolve_b23_target(input_text: str, client=None) -> dict:
                 to_cache = {**res, "original": ""}
                 await shared.cache_set(cache_key, to_cache, ttl_seconds)
         elif res.get("error_code") in _B23_CACHEABLE_ERROR_CODES:
-            _b23_neg_cache.set(short_id, {**res, "original": ""})
+            _b23_neg_cache.set(cache_scope, {**res, "original": ""})
         return res
 
-    res = await _b23_sf.do(short_id, _load)
+    res = await _b23_sf.do(cache_scope, _load)
     return _with_original(res, input_text)

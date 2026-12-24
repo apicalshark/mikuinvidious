@@ -2255,3 +2255,154 @@ assert.strictEqual(volumeWrites, 1, "Touch swipe completion must persist volume 
 win.MikuPlayerUI.destroy();
 """
         assert_node_script(self, script)
+
+    def test_mobile_settings_sheet_binds_extras_on_open_and_retries_after_load_failure(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+class MockEl extends BaseMockEl {{
+  constructor(tag) {{
+    super(tag);
+    this.inert = false;
+    this.scrollTop = 0;
+  }}
+  focus() {{}}
+  closest() {{ return null; }}
+  setPointerCapture() {{}}
+  releasePointerCapture() {{}}
+}}
+
+const root = new MockEl("div");
+root.dataset.playerUiMenusSrc = "/static/player_ui_menus.js";
+const settingsBtn = new MockEl("button");
+const settingsMenu = new MockEl("div");
+const mobileSheet = new MockEl("div");
+mobileSheet.classList.add("hidden");
+mobileSheet.inert = true;
+const mobileSheetPanel = new MockEl("div");
+const mobileSheetHandle = new MockEl("div");
+const mobileMirrorSwitch = new MockEl("button");
+const mobileActionCopyFrame = new MockEl("button");
+mobileActionCopyFrame.classList.add("hidden");
+
+mobileSheet.querySelector = (sel) =>
+  sel === "[data-mobile-action-copy-frame]" ? mobileActionCopyFrame : null;
+
+const qMap = {{
+  "#quality-btn": settingsBtn,
+  "#quality-menu": settingsMenu,
+  "[data-mobile-sheet]": mobileSheet,
+  "[data-mobile-sheet-panel]": mobileSheetPanel,
+  "[data-mobile-sheet-handle]": mobileSheetHandle,
+  "[data-mobile-mirror-switch]": mobileMirrorSwitch,
+  "[data-mobile-action-copy-frame]": mobileActionCopyFrame,
+}};
+root.querySelector = (sel) => qMap[sel] || null;
+root.querySelectorAll = () => [];
+
+const doc = new EventTarget();
+doc.documentElement = new MockEl("html");
+doc.fullscreenElement = null;
+doc.getElementById = () => null;
+doc.querySelector = () => null;
+doc.createElement = (tag) => new MockEl(tag);
+globalThis.document = doc;
+globalThis.Element = BaseMockEl;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
+globalThis.ClipboardItem = function ClipboardItem() {{}};
+Object.defineProperty(globalThis, "navigator", {{
+  configurable: true,
+  value: {{ clipboard: {{ write: () => Promise.resolve() }} }},
+}});
+
+let loadAttempts = 0;
+let failFirstLoad = true;
+globalThis.window = {{
+  I18n: {{ t: (k) => k }},
+  matchMedia: () => ({{ matches: true }}),
+  getComputedStyle: () => ({{ paddingTop: "6px", paddingBottom: "6px" }}),
+}};
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.window.helpers.loadScript = () => {{
+  loadAttempts += 1;
+  if (failFirstLoad) {{
+    failFirstLoad = false;
+    return Promise.reject(new Error("transient network error"));
+  }}
+  eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
+  return Promise.resolve();
+}};
+globalThis.I18n = globalThis.window.I18n;
+globalThis.helpers = globalThis.window.helpers;
+
+const video = new MockEl("video");
+video.duration = 120;
+video.currentTime = 10;
+video.volume = 1;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+(async () => {{
+  // First open: menus script fails transiently, but copy frame button is immediately visible
+  settingsBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(loadAttempts, 1, "Opening mobile sheet must attempt to load menus bundle");
+  assert.strictEqual(
+    mobileActionCopyFrame.classList.contains("hidden"),
+    false,
+    "Copy video frame button must be visible immediately on open when clipboard API exists"
+  );
+
+  // Retry via click fallback on mobileSheet after transient failure (no pointerdown needed)
+  mobileSheet.dispatchEvent(new Event("click"));
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(loadAttempts, 2, "Retryable fallback must reload menus bundle after transient failure");
+
+  // Keyboard click on mobileMirrorSwitch works without any prior pointerdown
+  mobileMirrorSwitch.dispatchEvent(new Event("click"));
+  assert.strictEqual(
+    root.getAttribute("data-mirrored"),
+    "true",
+    "Keyboard click on mobile mirror switch must toggle mirror state"
+  );
+  // Re-opening sheet and clicking again must toggle cleanly once (no duplicate listeners)
+  settingsBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  mobileMirrorSwitch.dispatchEvent(new Event("click"));
+  assert.strictEqual(
+    root.getAttribute("data-mirrored"),
+    null,
+    "Second toggle after reopen must not fire duplicate listeners"
+  );
+
+  // First downward swipe on mobileSheetPanel dismisses the sheet
+  const mkPtr = (type, y) => {{
+    const e = new Event(type, {{ cancelable: true }});
+    e.clientX = 120;
+    e.clientY = y;
+    e.pointerId = 1;
+    e.pointerType = "touch";
+    e.target = mobileSheetHandle;
+    return e;
+  }};
+  mobileSheetPanel.dispatchEvent(mkPtr("pointerdown", 100));
+  mobileSheetPanel.dispatchEvent(mkPtr("pointermove", 220));
+  mobileSheetPanel.dispatchEvent(mkPtr("pointerup", 220));
+  assert.strictEqual(
+    mobileSheet.classList.contains("hidden"),
+    true,
+    "First downward swipe must dismiss the mobile sheet"
+  );
+
+  window.MikuPlayerUI.destroy();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)

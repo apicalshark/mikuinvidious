@@ -23,9 +23,9 @@ DEFAULT_JITTER_MAX = 1.0
 DEFAULT_MAX_ENTRIES = 256
 
 
-def credential_scope_key(credential) -> str:
+def credential_scope_key(credential, *, use_credential: bool = True) -> str:
     """Derive a non-secret scope key distinguishing anonymous vs authenticated credentials."""
-    if credential is None:
+    if not use_credential or credential is None:
         return "anon"
     sessdata = getattr(credential, "sessdata", None) or ""
     dedeuserid = getattr(credential, "dedeuserid", None) or ""
@@ -101,9 +101,9 @@ class RiskCooldownTracker:
         self._states: dict[tuple[str, str], _CooldownState] = {}
         self._lock = threading.Lock()
 
-    def acquire(self, surface: str, credential=None) -> CooldownLease | None:
+    def acquire(self, surface: str, credential=None, *, use_credential: bool = True) -> CooldownLease | None:
         """Return a lease if the surface may be called, or None to bypass to fallback."""
-        key = (surface, credential_scope_key(credential))
+        key = (surface, credential_scope_key(credential, use_credential=use_credential))
         now = self._clock()
         with self._lock:
             state = self._states.get(key)
@@ -117,9 +117,16 @@ class RiskCooldownTracker:
             state.updated_at = now
             return CooldownLease(self, key, is_probe=True)
 
-    def record_failure(self, surface: str, credential=None, *, is_probe: bool = False) -> None:
+    def record_failure(
+        self,
+        surface: str,
+        credential=None,
+        *,
+        is_probe: bool = False,
+        use_credential: bool = True,
+    ) -> None:
         """Directly record a risk-control failure for (surface, credential)."""
-        key = (surface, credential_scope_key(credential))
+        key = (surface, credential_scope_key(credential, use_credential=use_credential))
         self._record_failure(key, is_probe=is_probe)
 
     def reset(self) -> None:

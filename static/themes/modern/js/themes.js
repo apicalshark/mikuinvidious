@@ -15,12 +15,91 @@ var STORAGE_KEY_THEME = "dark_mode";
 var THEME_DARK = "dark";
 var THEME_LIGHT = "light";
 
+function decodeStoredTheme(raw) {
+  if (typeof raw !== "string" || !raw) return null;
+  let val = raw.trim();
+  try {
+    val = decodeURIComponent(val);
+    const parsed = JSON.parse(val);
+    if (typeof parsed === "string") val = parsed;
+  } catch {
+    /* ignore */
+  }
+  if (val.length > 1 && val.charAt(0) === '"' && val.charAt(val.length - 1) === '"') {
+    val = val.slice(1, -1);
+  }
+  return val === THEME_DARK || val === THEME_LIGHT ? val : null;
+}
+
+function expireLegacyThemeCookie() {
+  try {
+    const secureFlag =
+      typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = STORAGE_KEY_THEME + "=; path=/; max-age=0; SameSite=Lax" + secureFlag;
+  } catch {
+    /* ignore */
+  }
+}
+
+function resolveSystemTheme() {
+  try {
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches ? THEME_DARK : THEME_LIGHT;
+    }
+  } catch {
+    /* ignore */
+  }
+  return THEME_LIGHT;
+}
+
+function readThemePreference() {
+  let stored = null;
+  try {
+    stored = decodeStoredTheme(localStorage.getItem(STORAGE_KEY_THEME));
+  } catch {
+    /* ignore */
+  }
+  const legacyRaw = getCookie(STORAGE_KEY_THEME);
+  if (stored) {
+    if (legacyRaw !== undefined) {
+      expireLegacyThemeCookie();
+    }
+    return stored;
+  }
+  const legacyTheme = decodeStoredTheme(legacyRaw);
+  if (legacyTheme) {
+    try {
+      localStorage.setItem(STORAGE_KEY_THEME, legacyTheme);
+    } catch {
+      /* ignore */
+    }
+    expireLegacyThemeCookie();
+    return legacyTheme;
+  }
+  if (legacyRaw !== undefined) {
+    expireLegacyThemeCookie();
+  }
+  return null;
+}
+
+function writeThemePreference(theme) {
+  if (theme !== THEME_DARK && theme !== THEME_LIGHT) return;
+  try {
+    localStorage.setItem(STORAGE_KEY_THEME, theme);
+  } catch {
+    /* ignore */
+  }
+  if (getCookie(STORAGE_KEY_THEME) !== undefined) {
+    expireLegacyThemeCookie();
+  }
+}
+
 function handleThemeToggle(e) {
   if (e) e.preventDefault();
-  const isDarkTheme = helpers.storage.get(STORAGE_KEY_THEME) === THEME_DARK;
+  const isDarkTheme = document.documentElement.classList.contains("dark");
   const newTheme = isDarkTheme ? THEME_LIGHT : THEME_DARK;
   setTheme(newTheme);
-  helpers.storage.set(STORAGE_KEY_THEME, newTheme);
+  writeThemePreference(newTheme);
 }
 
 if (toggle_theme) toggle_theme.addEventListener("click", handleThemeToggle);
@@ -89,7 +168,9 @@ function setTheme(theme) {
 
 // Handles theme change event caused by other tab
 addEventListener("storage", function (e) {
-  if (e.key === STORAGE_KEY_THEME) setTheme(helpers.storage.get(STORAGE_KEY_THEME));
+  if (e.key === STORAGE_KEY_THEME) {
+    setTheme(readThemePreference() || resolveSystemTheme());
+  }
 });
 
 function ensureOpenCC() {
@@ -112,15 +193,13 @@ function ensureOpenCC() {
 
 // Set preferences on page load
 function initPreferences() {
-  // Client-side theme: localStorage wins. When nothing is stored yet, adopt
-  // the pre-paint default from <head> (OS preference) and persist it so the
-  // toggle and cross-tab sync have a defined state.
-  let storedTheme = helpers.storage.get(STORAGE_KEY_THEME);
-  if (storedTheme !== THEME_DARK && storedTheme !== THEME_LIGHT) {
-    storedTheme = document.documentElement.classList.contains("dark") ? THEME_DARK : THEME_LIGHT;
-    helpers.storage.set(STORAGE_KEY_THEME, storedTheme);
-  }
-  setTheme(storedTheme);
+  // Client-side theme: localStorage wins (migrating any legacy cookie). When
+  // nothing is stored yet, adopt the pre-paint default from <head> (OS
+  // preference) without eagerly writing to storage until the user toggles.
+  const storedTheme = readThemePreference();
+  const effectiveTheme =
+    storedTheme || (document.documentElement.classList.contains("dark") ? THEME_DARK : THEME_LIGHT);
+  setTheme(effectiveTheme);
 
   function readClientBoolPref(storageKey, defaultEnabled) {
     if (typeof helpers !== "undefined" && typeof helpers.readClientBoolPref === "function") {

@@ -31,6 +31,7 @@ from miku.dash.common import (
 )
 from miku.dash.fetch import _normalize_track_urls, _playurl_url_expiry
 from miku.dash.stream import (
+    _DASH_SALVAGE_MAX_DISCARD_BYTES,
     _DashUpstreamError,
     _failover_dash_conn,
     _has_safe_dash_candidate_url,
@@ -844,7 +845,10 @@ async def _download_track_segmented(
                                 new_urls = None
                             if new_urls:
                                 new_stamp = _playurl_url_expiry(new_urls[0])
-                                if new_stamp != last_stamp:
+                                is_same_refresh = (last_stamp is not None and new_stamp == last_stamp) or (
+                                    last_stamp is None and new_stamp is None and list(new_urls) == list(candidates)
+                                )
+                                if not is_same_refresh:
                                     print(
                                         f"[DashProxy] {seg_label} refreshed playurl "
                                         f"(stamp {last_stamp} -> {new_stamp}), resuming"
@@ -902,8 +906,24 @@ async def _download_track_segmented(
                                 pass
                             continue
                     elif rs is not None and re is not None and rs < want <= re:
-                        print(f"[DashProxy] {seg_label} resume overlap, salvaging")
-                        use_conn = _ResumedDashConn(conn, want - rs, span_left)
+                        skip = want - rs
+                        if skip <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
+                            print(f"[DashProxy] {seg_label} resume overlap, salvaging")
+                            use_conn = _ResumedDashConn(conn, skip, span_left)
+                        else:
+                            print(
+                                f"[DashProxy] {seg_label} resume overlap too large "
+                                f"(want {want}, got {rs}-{re}, skip {skip} > {_DASH_SALVAGE_MAX_DISCARD_BYTES}), "
+                                f"trying next mirror"
+                            )
+                            _note_mirror_bad(seg_host)
+                            try:
+                                await conn.close()
+                            except Exception:
+                                pass
+                            start_idx = (start_idx + 1) % len(order)
+                            pending = order[start_idx:] + order[:start_idx]
+                            continue
                     else:
                         print(
                             f"[DashProxy] {seg_label} offset mismatch "
@@ -919,14 +939,22 @@ async def _download_track_segmented(
                         full_len = int(str(resp_headers.headers.get("content-length") or "").strip())
                     except TypeError, ValueError:
                         full_len = None
-                    if full_len is not None and full_len > want:
+                    if full_len is not None and full_len > want and want <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
                         print(f"[DashProxy] {seg_label} ignored Range, salvaging full body")
                         use_conn = _ResumedDashConn(conn, want, span_left)
                     else:
+                        if full_len is not None and full_len > want:
+                            print(
+                                f"[DashProxy] {seg_label} 200 full body discard too large "
+                                f"(prefix {want} > {_DASH_SALVAGE_MAX_DISCARD_BYTES}), trying next mirror"
+                            )
+                        _note_mirror_bad(seg_host)
                         try:
                             await conn.close()
                         except Exception:
                             pass
+                        start_idx = (start_idx + 1) % len(order)
+                        pending = order[start_idx:] + order[:start_idx]
                         continue
                 else:
                     try:

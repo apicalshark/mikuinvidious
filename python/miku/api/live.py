@@ -192,6 +192,7 @@ class LiveRoom:
             "verify": False,
             "headers": self._live_headers(),
             "curl": True,
+            "use_credential": True,
         }
         return await Api(**api, credential=self.credential).update_params(**params).result
 
@@ -226,6 +227,7 @@ class LiveRoom:
             "verify": False,
             "headers": self._live_headers(),
             "curl": True,
+            "use_credential": True,
         }
         return await Api(**api, credential=self.credential).update_params(**params).result
 

@@ -113,14 +113,16 @@ class TestM3Views(unittest.TestCase):
         self.assertIn("m3_article_card(", author_html, "author.html missing m3_article_card macro")
 
     def test_search_category_and_sort_unified_across_types(self):
+        toolbar_html = (ROOT / "templates" / "themes" / "modern" / "components" / "search_toolbar.html").read_text(
+            encoding="utf-8"
+        )
+        for tab_key in ("'live'", "'video'", "'bangumi'", "'ft'", "'article'", "'user'"):
+            self.assertIn(tab_key, toolbar_html, f"search_toolbar.html is missing {tab_key}")
+        self.assertIn("rounded-full", toolbar_html)
         for name in ["search.html", "search_article.html", "search_user.html"]:
             path = ROOT / "templates" / "themes" / "modern" / name
             html = path.read_text(encoding="utf-8")
-            self.assertIn("&t=live", html, f"{name} is missing Live category button")
-            self.assertIn("&t=video", html, f"{name} is missing Videos category button")
-            self.assertIn("&t=article", html, f"{name} is missing Articles category button")
-            self.assertIn("&t=user", html, f"{name} is missing Creators category button")
-            self.assertIn("rounded-full!", html, f"{name} does not use unified rounded-full! button style")
+            self.assertIn("search_toolbar(", html, f"{name} is missing search_toolbar macro call")
 
     def test_home_prioritizes_first_row_images(self):
         videos = [
@@ -354,13 +356,11 @@ class TestM3Views(unittest.TestCase):
         self.assertIsNotNone(searchbox)
         self.assertEqual(searchbox.get("placeholder"), "Search or paste a Bilibili / b23.tv link...")
 
-        sort_links = [a for a in soup.select("a.md3-button") if "&sort=" in (a.get("href") or "")]
-        labels = [a.get_text(strip=True) for a in sort_links]
+        sort_options = soup.select("#search-sort-dropdown [role='option']")
+        labels = [btn.get_text(strip=True) for btn in sort_options]
         self.assertEqual(labels, ["Online", "Newest live"])
-        self.assertEqual(sort_links[0].get("aria-current"), "page")
-        self.assertIn("md3-button-filled", sort_links[0].get("class", []))
-        self.assertIsNone(sort_links[1].get("aria-current"))
-        self.assertIn("md3-button-tonal", sort_links[1].get("class", []))
+        self.assertEqual(sort_options[0].get("aria-selected"), "true")
+        self.assertEqual(sort_options[1].get("aria-selected"), "false")
 
         html_newlive = self.env.get_template("themes/modern/search.html").render(
             q="vocaloid",
@@ -369,10 +369,9 @@ class TestM3Views(unittest.TestCase):
             rs=[],
         )
         soup_newlive = BeautifulSoup(html_newlive, "html.parser")
-        sort_links_newlive = [a for a in soup_newlive.select("a.md3-button") if "&sort=" in (a.get("href") or "")]
-        self.assertIsNone(sort_links_newlive[0].get("aria-current"))
-        self.assertEqual(sort_links_newlive[1].get("aria-current"), "page")
-        self.assertIn("md3-button-filled", sort_links_newlive[1].get("class", []))
+        sort_options_newlive = soup_newlive.select("#search-sort-dropdown [role='option']")
+        self.assertEqual(sort_options_newlive[0].get("aria-selected"), "false")
+        self.assertEqual(sort_options_newlive[1].get("aria-selected"), "true")
 
     def test_search_video_keeps_six_video_sort_pills(self):
         self.env.globals["request"] = SimpleNamespace(args={"q": "vocaloid", "t": "video"}, path="/search")
@@ -383,10 +382,10 @@ class TestM3Views(unittest.TestCase):
             rs=[],
         )
         soup = BeautifulSoup(html, "html.parser")
-        sort_links = [a for a in soup.select("a.md3-button") if "&sort=" in (a.get("href") or "")]
-        labels = [a.get_text(strip=True) for a in sort_links]
+        sort_options = soup.select("#search-sort-dropdown [role='option']")
+        labels = [btn.get_text(strip=True) for btn in sort_options]
         self.assertEqual(
             labels,
             ["Comprehensive", "Most clicks", "Newest", "Most danmaku", "Most favorites", "Most comments"],
         )
-        self.assertEqual(sort_links[0].get("aria-current"), "page")
+        self.assertEqual(sort_options[0].get("aria-selected"), "true")

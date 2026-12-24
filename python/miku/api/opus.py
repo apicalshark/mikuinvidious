@@ -31,6 +31,8 @@ class Opus:
             "verify": False,
         }
         info = await Api(**api, credential=self.credential).update_params(**params).result
+        if not isinstance(info, dict):
+            return {}
         if info.get("fallback"):
             raise ArgsException("Invalid opus_id provided")
         return info

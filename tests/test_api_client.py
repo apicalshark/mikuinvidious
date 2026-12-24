@@ -709,6 +709,7 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
                 "GET",
                 headers={"Cookie": "bili_ticket=hdr_leak; foo=bar"},
                 credential=cred,
+                use_credential=True,
             ).result
             await Video(bvid="BV17x411w7KC", credential=cred).get_danmaku_xml(cid=12345)
         self.assertEqual(len(seen_cookies), 2)
@@ -716,7 +717,7 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("bili_ticket", hdr)
         self.assertIn("foo=bar", seen_cookies[0])
         self.assertIn("SESSDATA=s1", seen_cookies[0])
-        self.assertIn("SESSDATA=s1", seen_cookies[1])
+        self.assertNotIn("SESSDATA=s1", seen_cookies[1])
         self.assertIn("buvid3=b3", seen_cookies[1])
 
     async def test_search_live_comment_raise_network_exception_412(self):
@@ -1016,6 +1017,69 @@ class TestCredentialHelpers(unittest.TestCase):
         self.assertNotIn("Cookie", inactive_headers)
         self.assertNotIn("buvid", inactive_headers)
         self.assertNotIn("buvid4", inactive_headers)
+
+    def test_init_credentials_requires_explicit_use_cred_and_does_not_mutate_config(self):
+        from miku.services.credential import init_credentials
+
+        conf = {
+            "credential": {
+                "use_cred": False,
+                "sessdata": "secret_sess",
+                "bili_jct": "jct",
+                "buvid3": "b3",
+                "dedeuserid": "42",
+                "ac_time_value": "",
+            }
+        }
+        cred = init_credentials(conf)
+        self.assertIsNone(cred)
+        self.assertIs(conf["credential"]["use_cred"], False)
+
+        conf_enabled = {
+            "credential": {
+                "use_cred": True,
+                "sessdata": "secret_sess",
+                "bili_jct": "jct",
+                "buvid3": "b3",
+                "dedeuserid": "42",
+                "ac_time_value": "",
+            }
+        }
+        cred_enabled = init_credentials(conf_enabled)
+        self.assertIsNotNone(cred_enabled)
+        self.assertEqual(cred_enabled.sessdata, "secret_sess")
+
+    def test_load_config_honors_use_cred_env_override_and_privacy_ttls(self):
+        import os
+        import tempfile
+        from pathlib import Path
+
+        from miku.core.config import load_config
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = Path(tmpdir) / "config.toml"
+            cfg_path.write_text(
+                '[credential]\nuse_cred = true\nsessdata = "s1"\n'
+                "[privacy]\nanonymous_cookie_ttl_seconds = 1800\nanonymous_session_ttl_seconds = 300\n",
+                encoding="utf-8",
+            )
+            with patch.dict(
+                os.environ,
+                {
+                    "USE_CRED": "false",
+                    "PRIVACY_ANONYMOUS_COOKIE_TTL_SECONDS": "120",
+                    "PRIVACY_ANONYMOUS_SESSION_TTL_SECONDS": "45",
+                },
+                clear=False,
+            ):
+                loaded = load_config(str(cfg_path))
+            self.assertIs(loaded["credential"]["use_cred"], False)
+            self.assertEqual(loaded["privacy"]["anonymous_cookie_ttl_seconds"], 120)
+            self.assertEqual(loaded["privacy"]["anonymous_session_ttl_seconds"], 45)
+
+            with patch.dict(os.environ, {"USE_CRED": "true"}, clear=False):
+                loaded_true = load_config(str(cfg_path))
+            self.assertIs(loaded_true["credential"]["use_cred"], True)
 
 
 class TestSyncCleanup(unittest.IsolatedAsyncioTestCase):
@@ -1389,7 +1453,7 @@ class TestCurlDnsFallback(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(client, fake_client)
         self.assertEqual(headers["Referer"], "https://www.bilibili.com/video/BV17x411w7KC")
-        self.assertIn("SESSDATA=s1", headers["Cookie"])
+        self.assertNotIn("SESSDATA=s1", headers["Cookie"])
         self.assertIn("buvid3=b3", headers["Cookie"])
         self.assertIn("opus-goback=1", headers["Cookie"])
         self.assertNotIn("bili_ticket", headers["Cookie"])
@@ -1560,7 +1624,7 @@ class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase
         self.assertEqual(res2, {"dash": {"video": [{"id": 80}]}})
         rotate_mock2.assert_awaited_once()
 
-        # Authenticated credential skips anonymous rotation
+        # Authenticated credential skips anonymous rotation when api_spec opts into use_credential
         attempts = 0
         rotate_mock3 = AsyncMock()
         v_auth = Video(bvid="BV17x411w7KC", credential=Credential(sessdata="auth_sess"))
@@ -1568,7 +1632,7 @@ class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase
             patch.object(video_module, "Api", FakeVoucherApi),
             patch.object(video_module, "rotate_anonymous_cookies", rotate_mock3),
         ):
-            res3 = await v_auth._request_playurl(api_spec, {"cid": 1}, "test")
+            res3 = await v_auth._request_playurl({**api_spec, "use_credential": True}, {"cid": 1}, "test")
         self.assertEqual(res3, {"dash": {"video": [{"id": 80}]}})
         rotate_mock3.assert_not_awaited()
 
@@ -1939,6 +2003,369 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
         ):
             res = await bili_client._request_with_dns_fallback(primary_client, "POST", url)
         self.assertIs(res, fb_ok_resp)
+
+    async def test_curl_resolving_timeout_triggers_dns_fallback_for_get_and_post_while_connect_timeout_does_not(self):
+        url = "https://api.bilibili.com/x/web-interface/view"
+        resolve_timeout = curl_exceptions.Timeout("Resolving timed out after 5000 milliseconds", code=28)
+        connect_timeout = curl_exceptions.Timeout("Connection timed out after 5000 milliseconds", code=28)
+        self.assertTrue(bili_client._is_curl_dns_timeout(resolve_timeout))
+        self.assertFalse(bili_client._is_curl_dns_timeout(connect_timeout))
+
+        fb_ok_resp = _FakeResponse(200, json_data={"code": 0})
+        fb_ok_client = _FakeAsyncSession(lambda **kwargs: fb_ok_resp)
+        fb_ok_entry = bili_client._FallbackClientEntry(
+            client=fb_ok_client, resolve_entry="api.bilibili.com:443:1.2.3.4", expires_at=float("inf")
+        )
+
+        # 1. GET & POST resolving timeout falls back on direct primary failure
+        for method in ("GET", "POST"):
+            primary_client = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(resolve_timeout))
+            with (
+                patch.object(bili_client.request_settings, "get_proxy", return_value=""),
+                patch.object(bili_client, "_get_live_fallback_entry", return_value=None),
+                patch.object(bili_client, "_resolve_fallback_entry_for_target", AsyncMock(return_value=fb_ok_entry)),
+            ):
+                res = await bili_client._request_with_dns_fallback(primary_client, method, url)
+            self.assertIs(res, fb_ok_resp)
+
+        # 2. Connect/read timeout does NOT route to DNS fallback
+        primary_connect = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(connect_timeout))
+        resolve_mock = AsyncMock(return_value=fb_ok_entry)
+        with (
+            patch.object(bili_client.request_settings, "get_proxy", return_value=""),
+            patch.object(bili_client, "_get_live_fallback_entry", return_value=None),
+            patch.object(bili_client, "_resolve_fallback_entry_for_target", resolve_mock),
+        ):
+            with self.assertRaises(curl_exceptions.Timeout):
+                await bili_client._request_with_dns_fallback(primary_connect, "GET", url)
+        resolve_mock.assert_not_awaited()
+
+        # 3. Proxy bypass preserved on resolving timeout
+        primary_proxy = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(resolve_timeout))
+        with (
+            patch.object(bili_client.request_settings, "get_proxy", return_value="socks5://127.0.0.1:1080"),
+            patch.object(bili_client, "_resolve_fallback_entry_for_target", resolve_mock),
+        ):
+            with self.assertRaises(curl_exceptions.Timeout):
+                await bili_client._request_with_dns_fallback(primary_proxy, "GET", url)
+        resolve_mock.assert_not_awaited()
+
+        # 4. Evicted cached fallback refresh passes force_refresh=True for GET
+        stale_fb = bili_client._FallbackClientEntry(
+            client=_FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(resolve_timeout)),
+            resolve_entry="api.bilibili.com:443:1.1.1.1",
+            expires_at=float("inf"),
+        )
+        refresh_spy = AsyncMock(return_value=fb_ok_entry)
+        with (
+            patch.object(bili_client.request_settings, "get_proxy", return_value=""),
+            patch.object(bili_client, "_get_live_fallback_entry", return_value=stale_fb),
+            patch.object(bili_client, "_evict_fallback_client", AsyncMock()),
+            patch.object(bili_client, "_resolve_fallback_entry_for_target", refresh_spy),
+        ):
+            res = await bili_client._request_with_dns_fallback(primary_connect, "GET", url)
+        self.assertIs(res, fb_ok_resp)
+        refresh_spy.assert_awaited_once()
+        self.assertTrue(refresh_spy.await_args.kwargs.get("force_refresh"))
+
+    async def test_wbi_risk_352_recovery_fallback_bypass_cooldown_and_unchanged_short_circuit(self):
+        from miku.api import video as bili_video
+        from miku.views import space as space_view
+
+        bili_client.recalculate_wbi()
+        self.addCleanup(bili_client.recalculate_wbi)
+
+        live_stale = "a" * 32
+        live_fresh = "b" * 32
+        live_third = "c" * 32
+
+        # 1. Stale live mixin recovers on -352 with 1 re-sign attempt in Api.request
+        nav_mixins = iter([live_stale, live_fresh])
+        seen_urls: list[str] = []
+
+        def api_handler(**kwargs):
+            seen_urls.append(kwargs["url"])
+            if len(seen_urls) == 1:
+                return _FakeResponse(200, json_data={"code": -352, "message": "risk"})
+            return _FakeResponse(200, json_data={"code": 0, "data": {"ok": True}})
+
+        fake_session = _FakeAsyncSession(api_handler)
+        with (
+            patch.object(bili_client, "_get_mixin_key", AsyncMock(side_effect=lambda *a, **kw: next(nav_mixins))),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_session)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={})),
+        ):
+            data = await bili_client.Api("https://api.bilibili.com/x/test", "GET", wbi=True).result
+        self.assertEqual(data, {"ok": True})
+        self.assertEqual(len(seen_urls), 2)
+
+        # 2. Live-key cooldown throttles immediate second -352 invalidation
+        nav_mock = AsyncMock(return_value=live_third)
+        seen_urls.clear()
+        risk_session = _FakeAsyncSession(
+            lambda **kwargs: (seen_urls.append(kwargs["url"]), _FakeResponse(200, json_data={"code": -352}))[1]
+        )
+        with (
+            patch.object(bili_client, "_get_mixin_key", nav_mock),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=risk_session)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={})),
+        ):
+            with self.assertRaises(bili_client.ResponseCodeException) as cm:
+                await bili_client.Api("https://api.bilibili.com/x/test", "GET", wbi=True).result
+        self.assertEqual(cm.exception.code, -352)
+        self.assertEqual(len(seen_urls), 1)
+        nav_mock.assert_not_awaited()
+
+        # 3. Static fallback mixin bypasses cooldown immediately and recovers in request_wbi_raw
+        bili_client.recalculate_wbi()
+        nav_calls = 0
+
+        async def nav_fallback_then_live(*_args, **_kwargs):
+            nonlocal nav_calls
+            nav_calls += 1
+            if nav_calls == 1:
+                raise RuntimeError("nav offline")
+            return live_fresh
+
+        raw_calls = 0
+
+        def raw_handler(**kwargs):
+            nonlocal raw_calls
+            raw_calls += 1
+            if raw_calls == 1:
+                return _FakeResponse(
+                    200,
+                    json_data={"code": -352},
+                    headers={"content-type": "application/json"},
+                )
+            return _FakeResponse(
+                200,
+                json_data={"code": 0, "data": {"ok": 1}},
+                headers={"content-type": "application/json"},
+            )
+
+        with (
+            patch.object(bili_client, "_get_mixin_key", side_effect=nav_fallback_then_live),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=_FakeAsyncSession(raw_handler))),
+        ):
+            resp = await bili_client.request_wbi_raw("https://api.bilibili.com/x/test", {"a": 1})
+        self.assertEqual(resp.json()["code"], 0)
+        self.assertEqual(raw_calls, 2)
+        self.assertEqual(nav_calls, 2)
+
+        # 4. Unchanged refreshed mixin short-circuits retry without re-sending identical request
+        bili_client.recalculate_wbi()
+        same_calls = 0
+
+        def same_handler(**kwargs):
+            nonlocal same_calls
+            same_calls += 1
+            return _FakeResponse(200, json_data={"code": -352}, headers={"content-type": "application/json"})
+
+        with (
+            patch.object(bili_client, "_get_mixin_key", AsyncMock(return_value=live_stale)),
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=_FakeAsyncSession(same_handler))),
+        ):
+            resp_same = await bili_client.request_wbi_raw("https://api.bilibili.com/x/test", {"a": 1})
+        self.assertEqual(resp_same.json()["code"], -352)
+        self.assertEqual(same_calls, 1)
+
+        # 5. Video._request_playurl coordinates -352 WBI refresh before avoidance-lane retry
+        bili_client.recalculate_wbi()
+        v = bili_video.Video(bvid="BV1xx411c7mD")
+        playurl_calls = 0
+
+        async def fake_api_request(self_api, raw=False, byte=False):
+            nonlocal playurl_calls
+            playurl_calls += 1
+            if playurl_calls == 1:
+                raise bili_client.ResponseCodeException(-352, "risk")
+            return {"dash": {"video": []}}
+
+        refresh_spy = AsyncMock(return_value=live_fresh)
+        with (
+            patch.object(bili_client.Api, "request", fake_api_request),
+            patch.object(bili_video, "rotate_anonymous_cookies", AsyncMock()),
+            patch.object(bili_video, "get_wbi_mixin_key", AsyncMock(return_value=live_stale)),
+            patch.object(bili_video, "refresh_wbi_on_risk", refresh_spy),
+        ):
+            res = await v._request_playurl(
+                {"url": "https://api.bilibili.com/x/player/wbi/playurl", "method": "GET", "wbi": True},
+                {"cid": 1},
+                "test",
+            )
+        self.assertEqual(res, {"dash": {"video": []}})
+        refresh_spy.assert_awaited_once()
+
+        # 6. _resolve_cv_opus_id re-signs URL on -352 when refresh_wbi_on_risk yields a new mixin
+        cv_urls: list[str] = []
+
+        class _FakeCvResp:
+            def __init__(self, text):
+                self.status_code = 200
+                self.text = text
+
+            async def aclose(self):
+                return None
+
+        class _FakeCvClient:
+            def build_request(self, method, url, headers=None):
+                return (method, url, headers)
+
+            async def send(self, req):
+                cv_urls.append(req[1])
+                if len(cv_urls) == 1:
+                    return _FakeCvResp('{"code": -352}')
+                return _FakeCvResp('{"code": 0, "data": {"dyn_id_str": "987654"}}')
+
+        with (
+            patch.object(space_view, "get_wbi_mixin_key", AsyncMock(return_value=live_stale)),
+            patch.object(space_view, "refresh_wbi_on_risk", AsyncMock(return_value=live_fresh)),
+        ):
+            opus_id = await space_view._resolve_cv_opus_id(_FakeCvClient(), "12345", "buvid3=test")
+        self.assertEqual(opus_id, "987654")
+        self.assertEqual(len(cv_urls), 2)
+        self.assertNotEqual(cv_urls[0], cv_urls[1])
+
+
+class TestCredentialScopingAndCookieTtl(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        bili_client._anonymous_cookies = {}
+        bili_client._anonymous_cookies_expires = 0.0
+        bili_client._anonymous_session_cookies = {}
+        bili_client._anonymous_session_expires = 0.0
+        bili_client._anonymous_cookies_last_rotated = 0.0
+        bili_client.recalculate_wbi()
+
+    def tearDown(self):
+        bili_client._anonymous_cookies = {}
+        bili_client._anonymous_cookies_expires = 0.0
+        bili_client._anonymous_session_cookies = {}
+        bili_client._anonymous_session_expires = 0.0
+        bili_client._anonymous_cookies_last_rotated = 0.0
+        bili_client.request_settings.set_anonymous_cookie_ttl(bili_client._DEFAULT_ANONYMOUS_COOKIE_TTL)
+        bili_client.request_settings.set_anonymous_session_ttl(bili_client._DEFAULT_ANONYMOUS_SESSION_TTL)
+        bili_client.recalculate_wbi()
+
+    async def test_opt_in_credential_scoping_across_api_and_endpoints(self):
+        from miku.api import audio as audio_module
+        from miku.api import user as user_module
+        from miku.api.video import Video
+
+        cred = Credential(sessdata="op_sess", dedeuserid="99", buvid3="op_b3", bili_jct="op_jct")
+        seen_cookies: list[str] = []
+
+        def handler(*, headers=None, **kwargs):
+            seen_cookies.append((headers or {}).get("Cookie", (headers or {}).get("cookie", "")))
+            return _FakeResponse(200, json_data={"code": 0, "data": {"durl": [], "dash": {}, "subtitle": {}}})
+
+        fake_client = _FakeAsyncSession(handler)
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_b3"})),
+            patch.object(bili_client, "get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
+        ):
+            anon_calls = [
+                (
+                    "Api default",
+                    lambda: bili_client.Api("https://api.bilibili.com/x/public", "GET", credential=cred).result,
+                ),
+                ("Video.get_info", lambda: Video(bvid="BV17x411w7KC", credential=cred).get_info()),
+                ("Video.get_view_points", lambda: Video(bvid="BV17x411w7KC", credential=cred).get_view_points(cid=123)),
+                ("User.get_user_info", lambda: user_module.User(uid=100, credential=cred).get_user_info()),
+                ("Audio.get_info", lambda: audio_module.Audio(auid=100, credential=cred).get_info()),
+                ("LiveRoom.get_room_info", lambda: live.LiveRoom(12345, credential=cred).get_room_info()),
+            ]
+            for label, fn in anon_calls:
+                seen_cookies.clear()
+                await fn()
+                self.assertTrue(seen_cookies, f"No request made for {label}")
+                for hdr in seen_cookies:
+                    self.assertNotIn("SESSDATA=op_sess", hdr, label)
+                    self.assertNotIn("DedeUserID=99", hdr, label)
+                    if hdr:
+                        self.assertIn("buvid3=anon_b3", hdr, label)
+
+            auth_calls = [
+                (
+                    "Api verify=True",
+                    lambda: (
+                        bili_client.Api("https://api.bilibili.com/x/auth1", "GET", verify=True, credential=cred).result
+                    ),
+                ),
+                (
+                    "Api use_credential=True",
+                    lambda: (
+                        bili_client.Api(
+                            "https://api.bilibili.com/x/auth2", "GET", use_credential=True, credential=cred
+                        ).result
+                    ),
+                ),
+                (
+                    "Video.get_dash_playurl",
+                    lambda: Video(bvid="BV17x411w7KC", credential=cred).get_dash_playurl(cid=123),
+                ),
+                ("Video.get_player_v2", lambda: Video(bvid="BV17x411w7KC", credential=cred).get_player_v2(cid=123)),
+                ("LiveRoom.get_room_play_url", lambda: live.LiveRoom(12345, credential=cred).get_room_play_url()),
+                (
+                    "LiveRoom.get_room_play_info_v2",
+                    lambda: live.LiveRoom(12345, credential=cred).get_room_play_info_v2(),
+                ),
+                ("Audio.get_download_url", lambda: audio_module.Audio(auid=100, credential=cred).get_download_url()),
+            ]
+            for label, fn in auth_calls:
+                seen_cookies.clear()
+                await fn()
+                self.assertTrue(seen_cookies, f"No request made for {label}")
+                self.assertTrue(any("SESSDATA=op_sess" in hdr for hdr in seen_cookies), f"{label}: {seen_cookies}")
+
+    async def test_ephemeral_session_tokens_rotate_locally_without_spi_call(self):
+        spi_calls = 0
+
+        def spi_handler(*, url, **kwargs):
+            nonlocal spi_calls
+            if url == bili_client._SPI_URL:
+                spi_calls += 1
+                return _FakeResponse(
+                    200, json_data={"code": 0, "data": {"b_3": f"b3_{spi_calls}", "b_4": f"b4_{spi_calls}"}}
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        bili_client.request_settings.set_anonymous_cookie_ttl(3600)
+        bili_client.request_settings.set_anonymous_session_ttl(60)
+        fake_client = _FakeAsyncSession(spi_handler)
+        now = 1_700_000_000.0
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client.time, "time", side_effect=lambda: now),
+        ):
+            c1 = await bili_client._get_anonymous_cookies()
+            self.assertEqual(spi_calls, 1)
+            self.assertEqual(c1["buvid3"], "b3_1")
+            self.assertTrue(c1.get("b_lsid"))
+            self.assertTrue(c1.get("sid"))
+            self.assertNotIn("bili_ticket", c1)
+
+            # Advance past session TTL (60s) but well before device TTL (3600s)
+            now += 120.0
+            c2 = await bili_client._get_anonymous_cookies()
+            self.assertEqual(spi_calls, 1, "Ephemeral session rotation must not re-call /spi")
+            self.assertEqual(c2["buvid3"], "b3_1")
+            self.assertEqual(c2["buvid4"], "b4_1")
+            self.assertNotEqual(c2["b_lsid"], c1["b_lsid"])
+            self.assertNotEqual(c2["sid"], c1["sid"])
+
+            # Advance past device TTL (3600s) -> refreshes device tokens via /spi
+            now += 3600.0
+            c3 = await bili_client._get_anonymous_cookies()
+            self.assertEqual(spi_calls, 2)
+            self.assertEqual(c3["buvid3"], "b3_2")
+
+    def test_request_settings_clamps_cookie_and_session_ttls(self):
+        bili_client.request_settings.set_anonymous_cookie_ttl(5)
+        self.assertEqual(bili_client.request_settings.get_anonymous_cookie_ttl(), 60)
+        bili_client.request_settings.set_anonymous_session_ttl(5)
+        self.assertEqual(bili_client.request_settings.get_anonymous_session_ttl(), 30)
 
 
 if __name__ == "__main__":

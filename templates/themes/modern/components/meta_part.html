@@ -7,7 +7,7 @@
         {% set _replies = _raw_replies if (_raw_replies is iterable and _raw_replies is not string and _raw_replies is not mapping) else [] %}
         {% set active_mode = _vcomments.get('mode', 3) %}
         {% set _raw_upper = _vcomments.get('upper') if _vcomments.get('upper') is mapping else {} %}
-        {% set _upper_mid = _raw_upper.get('mid') or (upper_mid if upper_mid is defined and upper_mid else '') or ((vinfo.get('owner') or {}).get('mid') if vinfo is defined and vinfo is mapping else '') or ((arinfo.get('author') or {}).get('mid') if arinfo is defined and arinfo is mapping else '') or (arinfo.get('mid') if arinfo is defined and arinfo is mapping else '') %}
+        {% set _upper_mid = _raw_upper.get('mid') or (upper_mid if upper_mid is defined and upper_mid else '') or (vinfo.get('owner', {}).get('mid') if vinfo is defined and vinfo is mapping and vinfo.get('owner') is mapping else '') or (arinfo.get('author', {}).get('mid') if arinfo is defined and arinfo is mapping and arinfo.get('author') is mapping else '') or (arinfo.get('mid') if arinfo is defined and arinfo is mapping else '') %}
         <div class="flex items-center justify-between gap-4 mb-4">
             <h2 class="text-lg font-bold text-on-surface flex items-center gap-2">
                 <i class="icon ion-ios-chatbubbles"></i>

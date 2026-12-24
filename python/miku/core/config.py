@@ -276,7 +276,7 @@ def get_default_config() -> dict[str, Any]:
             "warmup_max_concurrent": _int_env("DASH_WARMUP_MAX_CONCURRENT", 4),
         },
         "credential": {
-            "use_cred": os.environ.get("USE_CRED", "false").lower() == "true",
+            "use_cred": parse_bool(os.environ.get("USE_CRED"), False),
             "sessdata": os.environ.get("SESSDATA"),
             "bili_jct": os.environ.get("BILI_JCT"),
             "buvid3": os.environ.get("BUVID3"),
@@ -359,6 +359,8 @@ def get_default_config() -> dict[str, Any]:
         },
         "privacy": {
             "custom_file": os.environ.get("PRIVACY_CUSTOM_FILE", "").strip(),
+            "anonymous_cookie_ttl_seconds": max(60, _int_env("PRIVACY_ANONYMOUS_COOKIE_TTL_SECONDS", 3600)),
+            "anonymous_session_ttl_seconds": max(30, _int_env("PRIVACY_ANONYMOUS_SESSION_TTL_SECONDS", 900)),
         },
     }
 
@@ -389,10 +391,37 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
     if "BILI_DEFAULT_LOCALE" in os.environ:
         conf["bili"]["default_locale"] = os.environ["BILI_DEFAULT_LOCALE"].strip()
 
+    if not isinstance(conf.get("credential"), dict):
+        conf["credential"] = {}
+    if "USE_CRED" in os.environ:
+        conf["credential"]["use_cred"] = parse_bool(os.environ["USE_CRED"], False)
+    else:
+        conf["credential"]["use_cred"] = parse_bool(conf["credential"].get("use_cred"), False)
+
     if not isinstance(conf.get("privacy"), dict):
         conf["privacy"] = {}
     if "PRIVACY_CUSTOM_FILE" in os.environ:
         conf["privacy"]["custom_file"] = os.environ["PRIVACY_CUSTOM_FILE"].strip()
+    if "PRIVACY_ANONYMOUS_COOKIE_TTL_SECONDS" in os.environ:
+        conf["privacy"]["anonymous_cookie_ttl_seconds"] = max(
+            60, _int_env("PRIVACY_ANONYMOUS_COOKIE_TTL_SECONDS", 3600)
+        )
+    else:
+        try:
+            raw_cookie_ttl = int(conf["privacy"].get("anonymous_cookie_ttl_seconds", 3600))
+        except TypeError, ValueError:
+            raw_cookie_ttl = 3600
+        conf["privacy"]["anonymous_cookie_ttl_seconds"] = max(60, raw_cookie_ttl)
+    if "PRIVACY_ANONYMOUS_SESSION_TTL_SECONDS" in os.environ:
+        conf["privacy"]["anonymous_session_ttl_seconds"] = max(
+            30, _int_env("PRIVACY_ANONYMOUS_SESSION_TTL_SECONDS", 900)
+        )
+    else:
+        try:
+            raw_session_ttl = int(conf["privacy"].get("anonymous_session_ttl_seconds", 900))
+        except TypeError, ValueError:
+            raw_session_ttl = 900
+        conf["privacy"]["anonymous_session_ttl_seconds"] = max(30, raw_session_ttl)
 
     if not isinstance(conf.get("proxy"), dict):
         conf["proxy"] = {}

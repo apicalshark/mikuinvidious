@@ -91,7 +91,7 @@ def format_description(raw_desc):
     formatted_paragraphs = []
     for p in paragraphs:
         if p.strip():
-            safe_text = _linkify_plain_segment(html.escape(p.strip()))
+            safe_text = _render_plain_segment(p.strip(), linkify_timestamps=True)
             inner = safe_text.replace("\n", "<br>")
             formatted_paragraphs.append(f"<p>{inner}</p>")
 
@@ -245,6 +245,44 @@ def transform_user_card(data):
         return None
 
 
+def transform_bangumi_card(data):
+    """Standardizes bangumi and film/TV search results."""
+    try:
+        season_id = data.get("season_id")
+        if season_id is None or season_id == "":
+            return None
+        title = strip_search_highlight(data.get("title", ""))
+        org_title = strip_search_highlight(data.get("org_title", ""))
+        styles = strip_search_highlight(data.get("styles", ""))
+        areas = strip_search_highlight(data.get("areas", ""))
+        index_show = strip_search_highlight(data.get("index_show", ""))
+        season_type_name = strip_search_highlight(data.get("season_type_name", ""))
+        desc = strip_search_highlight(data.get("desc", ""))
+        media_score = data.get("media_score") if isinstance(data.get("media_score"), dict) else {}
+        score = media_score.get("score")
+        user_count = media_score.get("user_count") or 0
+        cover = data.get("cover") or data.get("pic") or ""
+        return {
+            "season_id": season_id,
+            "url": f"/bangumi/view/{season_id}",
+            "title": title,
+            "org_title": org_title,
+            "cover": cover,
+            "pic": cover,
+            "styles": styles,
+            "areas": areas,
+            "index_show": index_show,
+            "season_type_name": season_type_name,
+            "desc": desc,
+            "score": score,
+            "user_count": user_count,
+            "pubtime": data.get("pubtime") or 0,
+            "ep_size": data.get("ep_size") or 0,
+        }
+    except Exception:
+        return None
+
+
 # Reply emoji (Bilibili comment emotes) — safe server-side renderer.
 #
 # Bilibili's web client (seed/jinkela/commentpc/bili-comments.js) tokenizes
@@ -379,9 +417,30 @@ def _build_mention_map(members) -> dict[str, str]:
 def _rewrite_bilibili_url(raw_url: str) -> str | None:
     parsed = urlparse(raw_url)
     host = (parsed.hostname or "").lower()
+    from miku.media.b23_resolver import (
+        B23_SHORT_ID_RE,
+        build_local_shortlink_path,
+        clean_bilibili_url,
+        match_shortlink_domain,
+    )
+
+    short_domain = match_shortlink_domain(host)
+    if short_domain:
+        if parsed.scheme not in ("http", "https"):
+            return None
+        path = parsed.path or ""
+        if not path.startswith("/") or path.startswith("//"):
+            return None
+        short_id = path[1:].rstrip("/")
+        if "/" in short_id or not B23_SHORT_ID_RE.fullmatch(short_id):
+            return None
+        rewritten = build_local_shortlink_path(short_domain, short_id)
+        if parsed.fragment:
+            rewritten = f"{rewritten}#{parsed.fragment}"
+        return rewritten
+
     if host != "bilibili.com" and not host.endswith(".bilibili.com"):
         return None
-    from miku.media.b23_resolver import clean_bilibili_url
 
     info = clean_bilibili_url(raw_url)
     local_path = info.get("local_path") if isinstance(info, dict) else ""

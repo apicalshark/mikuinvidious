@@ -3,7 +3,7 @@
 {% set _raw_replies = _vcomments.get('replies') %}
 {% set _replies = _raw_replies if (_raw_replies is iterable and _raw_replies is not string and _raw_replies is not mapping) else [] %}
 {% set _upper = _vcomments.get('upper') if _vcomments.get('upper') is mapping else {} %}
-{% set _page_upper_mid = (vinfo.get('owner', {}).get('mid') if vinfo is defined and vinfo is mapping and vinfo.get('owner') is mapping else '') or ((arinfo.get('author') or {}).get('mid') if arinfo is defined and arinfo is mapping else '') or (arinfo.get('mid') if arinfo is defined and arinfo is mapping else '') %}
+{% set _page_upper_mid = (vinfo.get('owner', {}).get('mid') if vinfo is defined and vinfo is mapping and vinfo.get('owner') is mapping else '') or (arinfo.get('author', {}).get('mid') if arinfo is defined and arinfo is mapping and arinfo.get('author') is mapping else '') or (arinfo.get('mid') if arinfo is defined and arinfo is mapping else '') %}
 {% set _upper_mid = _upper.get('mid') or upper_mid|default('') or _page_upper_mid %}
 <div id="comments-cursor"
      data-next-offset="{{ _vcomments.get('next_offset', '') }}"
