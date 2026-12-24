@@ -4444,6 +4444,40 @@ function setupAutoNext(video) {
       thumb.classList.toggle("bg-on-surface-variant", !checked);
     }
   };
+  const avSwitchEl = document.getElementById("avswitch");
+  if (
+    avSwitchEl &&
+    typeof avSwitchEl.addEventListener === "function" &&
+    !avSwitchEl._mikuAvswitchBound
+  ) {
+    avSwitchEl._mikuAvswitchBound = true;
+    avSwitchEl.addEventListener("click", () => {
+      try {
+        if (
+          !window.is_live &&
+          video &&
+          Number.isFinite(video.currentTime) &&
+          video.currentTime > 0
+        ) {
+          const href = avSwitchEl.getAttribute("href");
+          if (href) {
+            const u = new URL(href, window.location.origin);
+            u.searchParams.set("t", String(Math.floor(video.currentTime)));
+            avSwitchEl.setAttribute("href", u.pathname + u.search + u.hash);
+          }
+        }
+        if (
+          window.MikuWatchHistory &&
+          typeof window.MikuWatchHistory.isEnabled === "function" &&
+          window.MikuWatchHistory.isEnabled()
+        ) {
+          saveWatchProgress(video, false);
+        }
+      } catch {
+        /* ignore */
+      }
+    });
+  }
   const syncAutoplayLinks = (checked) => {
     const partLinks =
       typeof document.querySelectorAll === "function"

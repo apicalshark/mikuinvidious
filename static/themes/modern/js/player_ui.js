@@ -232,6 +232,16 @@
     return Math.min(max, Math.max(min, value));
   }
 
+  function clampPlaybackRate(rate) {
+    const n = Number(rate);
+    if (!Number.isFinite(n) || n <= 0) return 1;
+    return Math.round(clamp(n, 0.25, 3) * 20) / 20;
+  }
+
+  function formatPlaybackRate(rate) {
+    return Number(clampPlaybackRate(rate).toFixed(2)) + "x";
+  }
+
   function storageGet(key) {
     try {
       return localStorage.getItem(key);
@@ -638,6 +648,8 @@
     const scrubberBuffer = root.querySelector("[data-scrubber-buffer]");
     const scrubberFill = root.querySelector("[data-scrubber-fill]");
     const scrubberChapters = root.querySelector("[data-scrubber-chapters]");
+    const audioSkipBackBtn = root.querySelector("[data-audio-skip-back]");
+    const audioSkipFwdBtn = root.querySelector("[data-audio-skip-fwd]");
     const scrubberHeatmap = root.querySelector("[data-scrubber-heatmap]");
     const scrubberThumb = root.querySelector("[data-scrubber-thumb]");
     const scrubberTooltip = root.querySelector("[data-scrubber-tooltip]");
@@ -750,6 +762,13 @@
     const mobileTranscriptChevron = root.querySelector("[data-mobile-transcript-chevron]");
     const mobileTranscriptPanel = root.querySelector("[data-mobile-transcript-panel]");
     const mobileSpeedPills = root.querySelectorAll("[data-mobile-speed-rate]");
+    const mobileSpeedSlider = root.querySelector("[data-mobile-speed-slider]");
+    const mobileSpeedReadout = root.querySelector("[data-mobile-speed-readout]");
+    const mobileLoopRow = root.querySelector("[data-mobile-loop-row]");
+    const mobileLoopChevron = root.querySelector("[data-mobile-loop-chevron]");
+    const mobileLoopValue = root.querySelector("[data-mobile-loop-value]");
+    const mobileLoopPanel = root.querySelector("[data-mobile-loop-panel]");
+    const mobileActionPip = root.querySelector("[data-mobile-action-pip]");
     const mobileQualitySection = root.querySelector("[data-mobile-quality-section]");
     const mobileQualityRow = root.querySelector("[data-mobile-quality-row]");
     const mobileQualityValue = root.querySelector("[data-mobile-quality-value]");
@@ -890,16 +909,9 @@
     function isContextMenuOpen() {
       return Boolean(contextMenuCtrl?.isOpen?.());
     }
-    let sleepMode = "off";
-    let sleepDeadline = null;
-    let sleepIntervalId = null;
-    let boostLevel = 1;
-    let boostAudioCtx = null;
-    let boostGainNode = null;
+    let playbackExtrasCtrl = null;
     let primaryCaptionTrack = null;
     let secondaryCaptionTrack = null;
-    let captionOffsetSec = 0;
-    const captionCueOriginals = new WeakMap();
     let inPipCaptionHandoff = false;
     let mobileSheetOpen = false;
     let mobileSheetMode = "settings";
@@ -932,9 +944,6 @@
     let swipeStartVol = 1;
     let swipeStartBrightness = 1;
     let pendingSwipeSeekTime = null;
-    let sheetDragPointerId = null;
-    let sheetDragStartY = 0;
-    let sheetDragDeltaY = 0;
     let lastScrubberPct = null;
     let lastScrubberCurSec = null;
     let lastScrubberDurSec = null;
@@ -998,7 +1007,14 @@
     }
     if (!isLive) {
       const storedSpeed = parseFloat(storageGet(SPEED_STORAGE_KEY));
-      video.playbackRate = PLAYBACK_SPEEDS.includes(storedSpeed) ? storedSpeed : 1;
+      video.playbackRate =
+        Number.isFinite(storedSpeed) && storedSpeed >= 0.25 && storedSpeed <= 3
+          ? clampPlaybackRate(storedSpeed)
+          : 1;
+    }
+    let extraSubViewsCtrl = null;
+    if (root && root.dataset) {
+      delete root.dataset.mirrored;
     }
 
     function isMobileViewport() {
@@ -1843,6 +1859,12 @@
       if (options?.withHud) {
         showHud(options.hudIcon || "chapterNext", String(chapter.title ?? ""));
       }
+      if (
+        playbackExtrasCtrl?.hasAbRange() &&
+        (target < playbackExtrasCtrl.getAbA() || target > playbackExtrasCtrl.getAbB())
+      ) {
+        clearAbLoop(false);
+      }
       showControls(true);
       return true;
     }
@@ -2134,15 +2156,15 @@
 
     function stepPlaybackSpeed(delta) {
       if (isLive) return false;
-      const cur =
-        Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1;
+      const cur = clampPlaybackRate(video.playbackRate);
       let nextRate = cur;
       if (delta > 0) {
         nextRate =
-          PLAYBACK_SPEEDS.find((r) => r > cur) ?? PLAYBACK_SPEEDS[PLAYBACK_SPEEDS.length - 1];
+          PLAYBACK_SPEEDS.find((r) => r > cur + 1e-6) ??
+          PLAYBACK_SPEEDS[PLAYBACK_SPEEDS.length - 1];
       } else {
         for (let i = PLAYBACK_SPEEDS.length - 1; i >= 0; i--) {
-          if (PLAYBACK_SPEEDS[i] < cur) {
+          if (PLAYBACK_SPEEDS[i] < cur - 1e-6) {
             nextRate = PLAYBACK_SPEEDS[i];
             break;
           }
@@ -2154,7 +2176,7 @@
     }
 
     function stepFrame(delta) {
-      if (isLive || !canSeek() || !video.paused) return false;
+      if (isLive || isAudio || !canSeek() || !video.paused) return false;
       const target = clamp(video.currentTime + delta * FRAME_STEP_SEC, 0, video.duration);
       video.currentTime = target;
       updateScrubberVisual(target, video.duration);
@@ -2328,9 +2350,8 @@
     }
 
     function formatCaptionOffset(sec) {
-      const rounded = Math.round(sec * 10) / 10;
-      if (Math.abs(rounded) < 0.05) return "0.0s";
-      return (rounded > 0 ? "+" : "") + rounded.toFixed(1) + "s";
+      const r = Math.round(sec * 10) / 10;
+      return Math.abs(r) < 0.05 ? "0.0s" : (r > 0 ? "+" : "") + r.toFixed(1) + "s";
     }
 
     function stripCueFormatting(rawText) {
@@ -2340,129 +2361,45 @@
         .trim();
     }
 
-    function appendSanitizedCueText(container, rawText) {
-      const str = String(rawText || "").replace(/\r\n?/g, "\n");
-      const tokenRe = /<(\/?)(b|i|u|br)\b[^>]*>|<[^>]+>|\n/gi;
-      const stack = [container];
-      let lastIndex = 0;
-      let match;
-      while ((match = tokenRe.exec(str)) !== null) {
-        if (match.index > lastIndex) {
-          stack[stack.length - 1].appendChild(
-            document.createTextNode(str.slice(lastIndex, match.index))
-          );
-        }
-        const full = match[0];
-        if (full === "\n") {
-          stack[stack.length - 1].appendChild(document.createElement("br"));
-        } else if (match[2]) {
-          const isClosing = match[1] === "/";
-          const tag = match[2].toLowerCase();
-          if (tag === "br") {
-            if (!isClosing) {
-              stack[stack.length - 1].appendChild(document.createElement("br"));
-            }
-          } else if (!isClosing) {
-            const el = document.createElement(tag);
-            stack[stack.length - 1].appendChild(el);
-            stack.push(el);
-          } else {
-            for (let i = stack.length - 1; i >= 1; i--) {
-              if (stack[i].tagName && stack[i].tagName.toLowerCase() === tag) {
-                stack.length = i;
-                break;
-              }
-            }
-          }
-        }
-        lastIndex = tokenRe.lastIndex;
-      }
-      if (lastIndex < str.length) {
-        stack[stack.length - 1].appendChild(document.createTextNode(str.slice(lastIndex)));
-      }
-    }
-
-    function getOriginalCueTiming(cue) {
-      if (!cue) return { startTime: 0, endTime: 0 };
-      let orig = captionCueOriginals.get(cue);
-      if (!orig) {
-        orig = { startTime: Number(cue.startTime) || 0, endTime: Number(cue.endTime) || 0 };
-        captionCueOriginals.set(cue, orig);
-      }
-      return orig;
-    }
-
     function applyOffsetToTrackCues(track) {
-      if (!track || !track.cues) return;
-      const cues = Array.from(track.cues);
-      for (let i = 0; i < cues.length; i++) {
-        const cue = cues[i];
-        const orig = getOriginalCueTiming(cue);
-        const shiftedStart = Math.max(0, orig.startTime + captionOffsetSec);
-        const origDur = Math.max(0.05, orig.endTime - orig.startTime);
-        const shiftedEnd = Math.max(shiftedStart + origDur, orig.endTime + captionOffsetSec);
-        try {
-          if (cue.endTime < shiftedStart) {
-            cue.endTime = shiftedEnd;
-            cue.startTime = shiftedStart;
-          } else {
-            cue.startTime = shiftedStart;
-            cue.endTime = shiftedEnd;
-          }
-        } catch {}
-      }
+      getExtrasCtrl()?.applyOffsetToTrackCues(track);
     }
 
     function syncCaptionOffsetUI() {
-      const formatted = formatCaptionOffset(captionOffsetSec);
-      const containers = [captionsList, mobileCaptionSettingsPanel].filter(Boolean);
-      containers.forEach((container) => {
-        container.querySelectorAll("[data-caption-offset-value]").forEach((el) => {
-          el.textContent = formatted;
-        });
-      });
+      getExtrasCtrl()?.syncCaptionOffsetUI(captionsList, mobileCaptionSettingsPanel);
     }
 
     function applyCaptionOffset(nextOffset) {
-      const clamped = clamp(Math.round((Number(nextOffset) || 0) * 10) / 10, -60, 60);
-      captionOffsetSec = clamped;
-      renderedSubtitles.forEach((track) => applyOffsetToTrackCues(track));
-      syncCaptionOffsetUI();
-      renderCaptionStage();
+      withMenus(() => {
+        getExtrasCtrl()?.applyCaptionOffset(
+          nextOffset,
+          renderedSubtitles,
+          captionsList,
+          mobileCaptionSettingsPanel
+        );
+        renderCaptionStage();
+      });
     }
 
     function renderCaptionStage() {
       if (!captionStage) return;
-      if (inPipCaptionHandoff || (!primaryCaptionTrack && !secondaryCaptionTrack)) {
-        captionStage.innerHTML = "";
-        captionStage.classList.add("hidden");
-        return;
-      }
-      const frag = document.createDocumentFragment();
-      let count = 0;
-      const appendActiveCues = (track, extraClass) => {
-        if (!track || !track.activeCues) return;
-        const active = Array.from(track.activeCues);
-        for (let i = 0; i < active.length; i++) {
-          const cue = active[i];
-          if (!cue || typeof cue.text !== "string" || !cue.text.trim()) continue;
-          const cueEl = document.createElement("div");
-          cueEl.className = extraClass ? `miku-caption-cue ${extraClass}` : "miku-caption-cue";
-          appendSanitizedCueText(cueEl, cue.text);
-          frag.appendChild(cueEl);
-          count++;
-        }
-      };
-      appendActiveCues(primaryCaptionTrack, "");
-      if (secondaryCaptionTrack && secondaryCaptionTrack !== primaryCaptionTrack) {
-        appendActiveCues(secondaryCaptionTrack, "miku-caption-secondary");
-      }
-      captionStage.innerHTML = "";
-      if (count > 0) {
-        captionStage.appendChild(frag);
-        captionStage.classList.remove("hidden");
+      const ctrl = getExtrasCtrl();
+      if (ctrl) {
+        ctrl.renderCaptionStage(
+          captionStage,
+          inPipCaptionHandoff,
+          primaryCaptionTrack,
+          secondaryCaptionTrack
+        );
       } else {
-        captionStage.classList.add("hidden");
+        withMenus(() =>
+          getExtrasCtrl()?.renderCaptionStage(
+            captionStage,
+            inPipCaptionHandoff,
+            primaryCaptionTrack,
+            secondaryCaptionTrack
+          )
+        );
       }
     }
 
@@ -2489,7 +2426,7 @@
           track.mode = desired;
         }
       });
-      if (captionOffsetSec !== 0) {
+      if (playbackExtrasCtrl?.getCaptionOffset?.()) {
         if (primaryCaptionTrack) applyOffsetToTrackCues(primaryCaptionTrack);
         if (secondaryCaptionTrack) applyOffsetToTrackCues(secondaryCaptionTrack);
       }
@@ -2646,7 +2583,11 @@
         signal,
         subtitleEntries,
         getPrimaryCaptionTrack: () => primaryCaptionTrack,
-        getOriginalCueTiming,
+        getOriginalCueTiming: (cue) =>
+          getExtrasCtrl()?.getOriginalCueTiming(cue) || {
+            startTime: Number(cue?.startTime) || 0,
+            endTime: Number(cue?.endTime) || 0,
+          },
         stripCueFormatting,
         canSeek,
         updateScrubberVisual,
@@ -2682,7 +2623,7 @@
           entry.el.addEventListener(
             "load",
             () => {
-              if (captionOffsetSec !== 0) applyOffsetToTrackCues(entry.track);
+              if (playbackExtrasCtrl?.getCaptionOffset?.()) applyOffsetToTrackCues(entry.track);
               transcriptCtrl?.onTrackLoad(entry.track);
             },
             { signal }
@@ -2997,44 +2938,106 @@
       return btn;
     }
 
+    function syncSwitchVisual(sw, knob, chk, active) {
+      if (sw) {
+        sw.setAttribute("aria-checked", active ? "true" : "false");
+        sw.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
+        sw.classList.toggle("justify-end", active);
+        sw.classList.toggle("bg-white/20", !active);
+        sw.classList.toggle("justify-start", !active);
+      }
+      if (knob) {
+        knob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
+        knob.classList.toggle("bg-white/70", !active);
+      }
+      if (chk) {
+        chk.classList.toggle("hidden", !active);
+      }
+    }
+
+    function syncMirrorState() {
+      getExtrasCtrl()?.syncMirrorState(isAudio, syncSwitchVisual);
+    }
+
+    function toggleMirror(withHud) {
+      withMenus(() => getExtrasCtrl()?.toggleMirror(withHud, isAudio, syncSwitchVisual));
+    }
+
+    function getExtrasCtrl() {
+      if (playbackExtrasCtrl) return playbackExtrasCtrl;
+      if (!window.MikuPlayerUIMenus?.createPlaybackExtrasController) return null;
+      playbackExtrasCtrl = window.MikuPlayerUIMenus.createPlaybackExtrasController({
+        root,
+        video,
+        isLive,
+        SLEEP_TIMER_PRESETS,
+        VOLUME_BOOST_LEVELS,
+        settingsList,
+        mobileSleepValue,
+        mobileSleepOptions,
+        mobileBoostPills,
+        clamp,
+        formatTime: (s) => window.helpers.formatDuration(Math.floor(s || 0)),
+        showHud,
+        syncLoopState,
+      });
+      return playbackExtrasCtrl;
+    }
+
+    function syncAbLoopUI() {
+      getExtrasCtrl()?.syncAbLoopUI();
+    }
+
+    function setAbPoint(which, rawTime, withHud) {
+      withMenus(() => getExtrasCtrl()?.setAbPoint(which, rawTime, withHud));
+    }
+
+    function nudgeAbPoint(which, delta) {
+      withMenus(() => getExtrasCtrl()?.nudgeAbPoint(which, delta));
+    }
+
+    function clearAbLoop(withHud) {
+      playbackExtrasCtrl?.clearAbLoop(withHud);
+    }
+
     function syncLoopState() {
       const active = !isLive && Boolean(video.loop);
+      const abActive = !isLive && Boolean(playbackExtrasCtrl?.hasAbRange());
       loopEnabled = active;
       if (loopBtn) {
-        loopBtn.setAttribute("aria-pressed", active ? "true" : "false");
-        setBtnLabel(loopBtn, active ? I18n.t("Loop: On") : I18n.t("Loop"));
+        loopBtn.setAttribute("aria-pressed", active || abActive ? "true" : "false");
+        setBtnLabel(
+          loopBtn,
+          abActive ? I18n.t("Loop: A-B") : active ? I18n.t("Loop: On") : I18n.t("Loop")
+        );
       }
       if (repeatBtn && repeatBtn !== loopBtn) {
-        repeatBtn.setAttribute("aria-pressed", active ? "true" : "false");
+        repeatBtn.setAttribute("aria-pressed", active || abActive ? "true" : "false");
       }
+      const summaryText = abActive ? "A–B" : active ? I18n.t("On") : I18n.t("Off");
       if (settingsList) {
-        const row =
-          settingsList.querySelector("[data-loop-menu-row]") ||
-          settingsList.querySelector("[data-loop-toggle]");
+        const row = settingsList.querySelector("[data-loop-toggle]");
         if (row) {
           row.setAttribute("aria-checked", active ? "true" : "false");
           row.classList.toggle("active", active);
         }
         const lv = settingsList.querySelector("[data-loop-value]");
         if (lv) {
-          lv.textContent = active ? I18n.t("On") : I18n.t("Off");
-          lv.style.color = active ? "var(--player-primary, var(--theme-primary, #ff97b5))" : "";
+          lv.textContent = summaryText;
+          lv.style.color =
+            active || abActive ? "var(--player-primary, var(--theme-primary, #ff97b5))" : "";
+        }
+        const lwv = settingsList.querySelector("[data-loop-whole-value]");
+        if (lwv) {
+          lwv.textContent = active ? I18n.t("On") : I18n.t("Off");
+          lwv.style.color = active ? "var(--player-primary, var(--theme-primary, #ff97b5))" : "";
         }
       }
-      if (mobileLoopSwitch) {
-        mobileLoopSwitch.setAttribute("aria-checked", active ? "true" : "false");
-        mobileLoopSwitch.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
-        mobileLoopSwitch.classList.toggle("justify-end", active);
-        mobileLoopSwitch.classList.toggle("bg-white/20", !active);
-        mobileLoopSwitch.classList.toggle("justify-start", !active);
+      if (mobileLoopValue) {
+        mobileLoopValue.textContent = summaryText;
       }
-      if (mobileLoopKnob) {
-        mobileLoopKnob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
-        mobileLoopKnob.classList.toggle("bg-white/70", !active);
-      }
-      if (mobileLoopCheck) {
-        mobileLoopCheck.classList.toggle("hidden", !active);
-      }
+      syncSwitchVisual(mobileLoopSwitch, mobileLoopKnob, mobileLoopCheck, active);
+      syncAbLoopUI();
     }
 
     function setLoop(enabled, withHud) {
@@ -3197,22 +3200,34 @@
       container.appendChild(btn);
     }
     function syncSpeedMenu() {
-      const cur = video.playbackRate || 1;
+      const cur = clampPlaybackRate(video.playbackRate);
+      const formatted = formatPlaybackRate(cur);
       if (speedBtn) {
-        speedBtn.textContent = (Number.isInteger(cur) ? cur.toFixed(1) : cur) + "x";
+        speedBtn.textContent =
+          (Number.isInteger(cur) ? cur.toFixed(1) : Number(cur.toFixed(2))) + "x";
       }
       if (settingsList) {
         settingsList.querySelectorAll("button[data-speed-rate]").forEach((b) => {
-          const active = Number(b.dataset.speedRate) === cur;
+          const active = Math.abs(Number(b.dataset.speedRate) - cur) < 1e-6;
           b.classList.toggle("active", active);
           b.setAttribute("aria-checked", active ? "true" : "false");
         });
         const sv = settingsList.querySelector("[data-speed-value]");
-        if (sv) sv.textContent = cur + "x";
+        if (sv) sv.textContent = formatted;
+        const sl = settingsList.querySelector("[data-speed-slider]");
+        if (sl && Number(sl.value) !== cur) sl.value = String(cur);
+        const sr = settingsList.querySelector("[data-speed-readout]");
+        if (sr) sr.textContent = formatted;
+      }
+      if (mobileSpeedSlider && Number(mobileSpeedSlider.value) !== cur) {
+        mobileSpeedSlider.value = String(cur);
+      }
+      if (mobileSpeedReadout) {
+        mobileSpeedReadout.textContent = formatted;
       }
       if (mobileSpeedPills && mobileSpeedPills.length) {
         mobileSpeedPills.forEach((pill) => {
-          const active = Number(pill.dataset.mobileSpeedRate) === cur;
+          const active = Math.abs(Number(pill.dataset.mobileSpeedRate) - cur) < 1e-6;
           pill.setAttribute("aria-pressed", active ? "true" : "false");
           pill.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
           pill.classList.toggle("text-[var(--player-on-primary,#000)]", active);
@@ -3225,29 +3240,97 @@
     }
 
     function setPlaybackRate(rate, withHud) {
-      const nextRate = PLAYBACK_SPEEDS.includes(rate) ? rate : 1;
+      const nextRate = clampPlaybackRate(rate);
       video.playbackRate = nextRate;
       storageSet(SPEED_STORAGE_KEY, String(nextRate));
       syncSpeedMenu();
       if (withHud) {
-        showHud("speed", nextRate + "x");
+        showHud("speed", formatPlaybackRate(nextRate));
       }
     }
 
-    function buildSpeedSubView() {
-      const view = document.createElement("div");
-      view.dataset.menuView = "speed";
-      view.className = "flex flex-col gap-0.5";
-      view.hidden = true;
-      view.appendChild(makeSubmenuHeader(I18n.t("Playback speed"), "main"));
-      for (const rate of [...PLAYBACK_SPEEDS].reverse()) {
-        const btn = makeOptionButton(rate + "x", { speedRate: rate }, () => {
-          setPlaybackRate(rate, false);
-          closeSettings();
-        });
-        view.appendChild(btn);
+    function runMenuAction(methodName, arg) {
+      withMenus(() => {
+        const ctrl = getContextMenuCtrl();
+        if (ctrl && typeof ctrl[methodName] === "function") {
+          ctrl[methodName](arg);
+        }
+      });
+    }
+
+    function getExtraSubViewsCtrl() {
+      if (extraSubViewsCtrl) return extraSubViewsCtrl;
+      if (!window.MikuPlayerUIMenus?.createExtraSettingsSubViews) return null;
+      extraSubViewsCtrl = window.MikuPlayerUIMenus.createExtraSettingsSubViews({
+        video,
+        isLive,
+        isAudio,
+        PLAYBACK_SPEEDS,
+        VOLUME_BOOST_LEVELS,
+        getSleepTimerPresets,
+        makeSubmenuHeader,
+        makeOptionButton,
+        makeMenuToggleRow,
+        setPlaybackRate,
+        clampPlaybackRate,
+        formatPlaybackRate,
+        toggleLoop,
+        setAbPoint,
+        nudgeAbPoint,
+        clearAbLoop,
+        setSleepTimer,
+        setVolumeBoost,
+        togglePip,
+        isPipSupported,
+        isPipActive,
+        runMenuAction,
+        closeSettings,
+      });
+      return extraSubViewsCtrl;
+    }
+
+    function mountLazySubView(viewName, builderName, onSync) {
+      const ctrl = getExtraSubViewsCtrl();
+      if (ctrl && typeof ctrl[builderName] === "function") {
+        return ctrl[builderName]();
       }
-      return view;
+      const placeholder = document.createElement("div");
+      placeholder.dataset.menuView = viewName;
+      placeholder.dataset.lazySubView = builderName;
+      placeholder.className = "flex flex-col gap-0.5";
+      placeholder.hidden = true;
+      placeholder._onSync = onSync;
+      if (viewName === "speed") {
+        PLAYBACK_SPEEDS.forEach((rate) => {
+          placeholder.appendChild(
+            makeOptionButton(
+              rate === 1 ? I18n.t("Normal") : `${rate}x`,
+              { speedRate: rate },
+              () => {
+                setPlaybackRate(rate, false);
+                closeSettings();
+              }
+            )
+          );
+        });
+      }
+      return placeholder;
+    }
+
+    function hydrateLazySubView(viewName) {
+      if (!settingsList) return;
+      const el = settingsList.querySelector(`[data-menu-view="${viewName}"]`);
+      if (!el || !el.dataset.lazySubView) return;
+      const builderName = el.dataset.lazySubView;
+      const onSync = el._onSync;
+      withMenus(() => {
+        const ctrl = getExtraSubViewsCtrl();
+        if (!ctrl || typeof ctrl[builderName] !== "function") return;
+        const fresh = ctrl[builderName]();
+        fresh.hidden = el.hidden;
+        el.replaceWith(fresh);
+        if (typeof onSync === "function") onSync();
+      });
     }
 
     function getDanmakuSettingsCtrl() {
@@ -3343,255 +3426,48 @@
       });
     }
 
-    function clearSleepTimer() {
-      if (sleepIntervalId) {
-        clearInterval(sleepIntervalId);
-        sleepIntervalId = null;
-      }
-      sleepMode = "off";
-      sleepDeadline = null;
-    }
-
-    function getSleepTimerDisplayText() {
-      if (sleepMode === "off") return I18n.t("Off");
-      if (sleepMode === "end") return I18n.t("End of video");
-      if (sleepDeadline) {
-        const remSec = Math.max(0, Math.ceil((sleepDeadline - Date.now()) / 1000));
-        return window.helpers.formatDuration(remSec);
-      }
-      return I18n.t("%(min)s min", { min: sleepMode });
-    }
-
     function syncSleepUI() {
-      const label = getSleepTimerDisplayText();
-      if (settingsList) {
-        const valEl = settingsList.querySelector("[data-sleep-value]");
-        if (valEl) valEl.textContent = label;
-        settingsList.querySelectorAll("button[data-sleep-preset]").forEach((btn) => {
-          const active = btn.dataset.sleepPreset === sleepMode;
-          btn.classList.toggle("active", active);
-          btn.setAttribute("aria-checked", active ? "true" : "false");
-        });
-      }
-      if (mobileSleepValue) {
-        mobileSleepValue.textContent = label;
-      }
-      if (mobileSleepOptions) {
-        mobileSleepOptions.querySelectorAll("button[data-mobile-sleep-preset]").forEach((btn) => {
-          const active = btn.dataset.mobileSleepPreset === sleepMode;
-          btn.setAttribute("aria-pressed", active ? "true" : "false");
-          btn.classList.toggle("bg-white", active);
-          btn.classList.toggle("text-black", active);
-          btn.classList.toggle("bg-white/10", !active);
-          btn.classList.toggle("text-white/85", !active);
-        });
+      const ctrl = getExtrasCtrl();
+      if (ctrl) {
+        ctrl.syncSleepUI();
+      } else {
+        const valEl = settingsList?.querySelector("[data-sleep-value]");
+        if (valEl) valEl.textContent = I18n.t("Off");
+        if (mobileSleepValue) mobileSleepValue.textContent = I18n.t("Off");
       }
     }
 
     function setSleepTimer(mode, withHud) {
-      clearSleepTimer();
-      if (!mode || mode === "off") {
-        syncSleepUI();
-        if (withHud) showHud("sleep", I18n.t("Sleep timer off"));
-        return;
-      }
-      if (mode === "end" && !isLive) {
-        sleepMode = "end";
-        syncSleepUI();
-        if (withHud) showHud("sleep", I18n.t("Sleep timer: End of video"));
-        return;
-      }
-      const mins = Number(mode);
-      if (!Number.isFinite(mins) || mins <= 0) {
-        syncSleepUI();
-        return;
-      }
-      sleepMode = String(mins);
-      sleepDeadline = Date.now() + mins * 60 * 1000;
-      sleepIntervalId = setInterval(() => {
-        if (!sleepDeadline) {
-          clearSleepTimer();
-          syncSleepUI();
-          return;
-        }
-        if (Date.now() >= sleepDeadline) {
-          clearSleepTimer();
-          syncSleepUI();
-          try {
-            video.pause();
-          } catch {}
-          showHud("sleep", I18n.t("Sleep timer ended"));
-          return;
-        }
-        syncSleepUI();
-      }, 1000);
-      syncSleepUI();
-      if (withHud) {
-        showHud("sleep", I18n.t("Sleep timer: %(min)s min", { min: mins }));
-      }
+      withMenus(() => getExtrasCtrl()?.setSleepTimer(mode, withHud));
     }
 
     function consumeSleepTimerEnd() {
-      if (sleepMode === "end") {
-        clearSleepTimer();
-        syncSleepUI();
-        try {
-          video.pause();
-        } catch {}
-        showHud("sleep", I18n.t("Sleep timer ended"));
-        return true;
-      }
-      return false;
-    }
-
-    function getBoostLabel(level) {
-      if (level <= 1) return I18n.t("Off");
-      return Math.round(level * 100) + "%";
+      return Boolean(playbackExtrasCtrl?.consumeSleepTimerEnd());
     }
 
     function syncBoostUI() {
-      const label = getBoostLabel(boostLevel);
-      if (settingsList) {
-        const valEl = settingsList.querySelector("[data-boost-value]");
-        if (valEl) valEl.textContent = label;
-        settingsList.querySelectorAll("button[data-boost-level]").forEach((btn) => {
-          const active = Number(btn.dataset.boostLevel) === boostLevel;
-          btn.classList.toggle("active", active);
-          btn.setAttribute("aria-checked", active ? "true" : "false");
-        });
-      }
-      if (mobileBoostPills && mobileBoostPills.length > 0) {
-        mobileBoostPills.forEach((btn) => {
-          const active = Number(btn.dataset.mobileBoostLevel) === boostLevel;
-          btn.setAttribute("aria-pressed", active ? "true" : "false");
-          btn.classList.toggle("bg-white", active);
-          btn.classList.toggle("text-black", active);
-          btn.classList.toggle("bg-white/10", !active);
-          btn.classList.toggle("text-white/85", !active);
-        });
-      }
-    }
-
-    function ensureBoostGraph() {
-      if (boostAudioCtx && boostGainNode) return true;
-      const AudioCtx =
-        typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
-      if (!AudioCtx) return false;
-      try {
-        const ctx = new AudioCtx();
-        const src = ctx.createMediaElementSource(video);
-        const gain = ctx.createGain();
-        const comp = ctx.createDynamicsCompressor();
-        comp.threshold.value = -2;
-        comp.knee.value = 6;
-        comp.ratio.value = 12;
-        comp.attack.value = 0.003;
-        comp.release.value = 0.15;
-        src.connect(gain);
-        gain.connect(comp);
-        comp.connect(ctx.destination);
-        boostAudioCtx = ctx;
-        boostGainNode = gain;
-        return true;
-      } catch {
-        return false;
+      const ctrl = getExtrasCtrl();
+      if (ctrl) {
+        ctrl.syncBoostUI();
+      } else {
+        const valEl = settingsList?.querySelector("[data-boost-value]");
+        if (valEl) valEl.textContent = I18n.t("Off");
       }
     }
 
     function setVolumeBoost(level, withHud) {
-      const next = VOLUME_BOOST_LEVELS.includes(Number(level)) ? Number(level) : 1;
-      if (next > 1) {
-        if (!ensureBoostGraph()) {
-          boostLevel = 1;
-          syncBoostUI();
-          showHud("boost", I18n.t("Volume boost unavailable"));
-          return false;
-        }
-        if (boostAudioCtx && boostAudioCtx.state === "suspended") {
-          boostAudioCtx.resume?.().catch?.(() => {});
-        }
-      }
-      boostLevel = next;
-      if (boostGainNode) {
-        boostGainNode.gain.value = next;
-      }
-      syncBoostUI();
-      if (withHud) {
-        showHud(
-          "boost",
-          next === 1
-            ? I18n.t("Volume boost off")
-            : I18n.t("Volume boost %(pct)s%", { pct: Math.round(next * 100) })
-        );
-      }
-      return true;
+      const ctrl = getExtrasCtrl();
+      if (ctrl) return ctrl.setVolumeBoost(level, withHud);
+      withMenus(() => getExtrasCtrl()?.setVolumeBoost(level, withHud));
+      return false;
     }
 
     function getSleepTimerPresets() {
-      const presets = [
-        { key: "off", label: I18n.t("Off") },
-        ...SLEEP_TIMER_PRESETS.map((m) => ({
-          key: String(m),
-          label: I18n.t("%(min)s min", { min: m }),
-        })),
-      ];
-      if (!isLive) {
-        presets.push({ key: "end", label: I18n.t("End of video") });
-      }
-      return presets;
-    }
-
-    function buildSleepSubView() {
-      const view = document.createElement("div");
-      view.dataset.menuView = "sleep";
-      view.className = "flex flex-col gap-0.5";
-      view.hidden = true;
-      view.appendChild(makeSubmenuHeader(I18n.t("Sleep timer"), "main"));
-      getSleepTimerPresets().forEach((p) => {
-        const btn = makeOptionButton(p.label, { sleepPreset: p.key }, () => {
-          setSleepTimer(p.key, true);
-          closeSettings();
-        });
-        view.appendChild(btn);
-      });
-      return view;
-    }
-
-    function buildBoostSubView() {
-      const view = document.createElement("div");
-      view.dataset.menuView = "boost";
-      view.className = "flex flex-col gap-0.5";
-      view.hidden = true;
-      view.appendChild(makeSubmenuHeader(I18n.t("Volume boost"), "main"));
-      VOLUME_BOOST_LEVELS.forEach((lvl) => {
-        const label = lvl === 1 ? I18n.t("Off (100%)") : Math.round(lvl * 100) + "%";
-        const btn = makeOptionButton(label, { boostLevel: lvl }, () => {
-          setVolumeBoost(lvl, true);
-          closeSettings();
-        });
-        view.appendChild(btn);
-      });
-      return view;
+      return getExtrasCtrl()?.getSleepTimerPresets() || [];
     }
 
     function buildMobileSleepOptions() {
-      if (!mobileSleepOptions) return;
-      mobileSleepOptions.innerHTML = "";
-      getSleepTimerPresets().forEach((p) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.dataset.mobileSleepPreset = p.key;
-        btn.setAttribute("aria-pressed", p.key === sleepMode ? "true" : "false");
-        btn.className =
-          "rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer bg-white/10 text-white/85";
-        btn.textContent = p.label;
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          setSleepTimer(p.key, true);
-        });
-        mobileSleepOptions.appendChild(btn);
-      });
-      syncSleepUI();
+      withMenus(() => getExtrasCtrl()?.buildMobileSleepOptions());
     }
 
     function getContextMenuCtrl() {
@@ -3608,6 +3484,12 @@
         toggleLoop,
         toggleStats,
         togglePip,
+        isPipSupported,
+        isMirrored: () => Boolean(playbackExtrasCtrl?.isMirrored?.()),
+        toggleMirror,
+        setAbPoint,
+        clearAbLoop,
+        hasAbLoop: () => Boolean(playbackExtrasCtrl?.hasAbAny()),
         showHud,
         isSettingsOpen: () => settingsOpen,
         closeSettings,
@@ -3643,11 +3525,35 @@
         );
       }
       if (extraRow) main.appendChild(extraRow);
+      if (!isAudio) {
+        const mirrorRow = makeMenuToggleRow(
+          "speed",
+          I18n.t("Mirror video"),
+          "data-mirror-toggle",
+          "data-mirror-value",
+          () => {
+            toggleMirror(false);
+          }
+        );
+        main.appendChild(mirrorRow);
+        main.appendChild(
+          makeMenuNavRow("resolution", I18n.t("Tools"), "data-tools-value", "tools", () => {
+            hydrateLazySubView("tools", syncPipState);
+            syncPipState();
+          })
+        );
+      }
       main.appendChild(
-        makeMenuNavRow("sleep", I18n.t("Sleep timer"), "data-sleep-value", "sleep", syncSleepUI)
+        makeMenuNavRow("sleep", I18n.t("Sleep timer"), "data-sleep-value", "sleep", () => {
+          hydrateLazySubView("sleep", syncSleepUI);
+          syncSleepUI();
+        })
       );
       main.appendChild(
-        makeMenuNavRow("boost", I18n.t("Volume boost"), "data-boost-value", "boost", syncBoostUI)
+        makeMenuNavRow("boost", I18n.t("Volume boost"), "data-boost-value", "boost", () => {
+          hydrateLazySubView("boost", syncBoostUI);
+          syncBoostUI();
+        })
       );
       appendStatsMenuItem(main);
     }
@@ -3672,8 +3578,12 @@
         settingsList.appendChild(buildDanmakuSettingsSubViewPlaceholder());
         syncDanmakuOpacityControls();
       }
-      settingsList.appendChild(buildSleepSubView());
-      settingsList.appendChild(buildBoostSubView());
+      if (!isAudio) {
+        settingsList.appendChild(mountLazySubView("tools", "buildToolsSubView", syncPipState));
+      }
+      settingsList.appendChild(mountLazySubView("sleep", "buildSleepSubView", syncSleepUI));
+      settingsList.appendChild(mountLazySubView("boost", "buildBoostSubView", syncBoostUI));
+      syncMirrorState();
       syncSleepUI();
       syncBoostUI();
     }
@@ -3718,23 +3628,15 @@
         main.appendChild(makeMenuNavRow("audio", I18n.t("Audio"), "data-audio-value", "audio"));
       }
       main.appendChild(
-        makeMenuNavRow(
-          "speed",
-          I18n.t("Playback speed"),
-          "data-speed-value",
-          "speed",
-          syncSpeedMenu
-        )
+        makeMenuNavRow("speed", I18n.t("Playback speed"), "data-speed-value", "speed", () => {
+          hydrateLazySubView("speed", syncSpeedMenu);
+          syncSpeedMenu();
+        })
       );
-      const loopRow = makeMenuToggleRow(
-        "loop",
-        I18n.t("Loop"),
-        "data-loop-toggle",
-        "data-loop-value",
-        () => {
-          toggleLoop(false);
-        }
-      );
+      const loopRow = makeMenuNavRow("loop", I18n.t("Loop"), "data-loop-value", "loop", () => {
+        hydrateLazySubView("loop", syncLoopState);
+        syncLoopState();
+      });
       loopRow.setAttribute("data-loop-menu-row", "1");
       appendCommonSettingsRows(main, { includeDanmaku: !audioOnly, extraRow: loopRow });
       settingsList.appendChild(main);
@@ -3807,7 +3709,8 @@
         settingsList.appendChild(audioView);
       }
 
-      settingsList.appendChild(buildSpeedSubView());
+      settingsList.appendChild(mountLazySubView("speed", "buildSpeedSubView", syncSpeedMenu));
+      settingsList.appendChild(mountLazySubView("loop", "buildLoopSubView", syncLoopState));
       mountCommonSettingsSubViews({ includeDanmaku: !audioOnly });
       syncSpeedMenu();
       syncLoopState();
@@ -3939,52 +3842,21 @@
     }
 
     function setupLiveMenu(options) {
-      if (!settingsList) return;
-      const items = Array.isArray(options?.items) ? options.items : [];
-      const onSelect = options?.onSelect;
-
-      if (settingsBtn) settingsBtn.classList.remove("hidden");
-
-      settingsList.innerHTML = "";
-      const main = document.createElement("div");
-      main.dataset.menuView = "main";
-      main.className = "flex flex-col gap-0.5";
-      if (items.length > 0) {
-        main.appendChild(
-          makeMenuNavRow("resolution", I18n.t("Resolution"), "data-resolution-value", "video")
-        );
-      }
-      appendCommonSettingsRows(main, { includeDanmaku: !isAudio });
-      settingsList.appendChild(main);
-
-      if (items.length > 0) {
-        const videoView = document.createElement("div");
-        videoView.dataset.menuView = "video";
-        videoView.className = "flex flex-col gap-0.5";
-        videoView.hidden = true;
-        videoView.appendChild(makeSubmenuHeader(I18n.t("Resolution"), "main"));
-
-        items.forEach((item) => {
-          const btn = makeResolutionOptionButton(
-            item.label,
-            { liveQn: item.value },
-            "button[data-live-qn]",
-            () => {
-              if (typeof onSelect === "function") onSelect(item);
-            }
-          );
-          if (item.active) {
-            btn.classList.add("active");
-            btn.setAttribute("aria-checked", "true");
-          }
-          videoView.appendChild(btn);
-        });
-        settingsList.appendChild(videoView);
-      }
-      mountCommonSettingsSubViews({ includeDanmaku: !isAudio });
-      syncInitialActiveResolutionButton("button[data-live-qn]");
-      syncMobileQualityOptions();
-      syncStatsToggleState();
+      withMenus(() =>
+        getExtrasCtrl()?.setupLiveMenu({
+          options,
+          settingsBtn,
+          isAudio,
+          makeMenuNavRow,
+          makeSubmenuHeader,
+          makeResolutionOptionButton,
+          appendCommonSettingsRows,
+          mountCommonSettingsSubViews,
+          syncInitialActiveResolutionButton,
+          syncMobileQualityOptions,
+          syncStatsToggleState,
+        })
+      );
     }
 
     function syncLiveQuality(labelText) {
@@ -4294,7 +4166,7 @@
         CAPTION_BG_OPACITIES,
         CAPTION_POSITIONS,
         CAPTION_OFFSET_STEP,
-        getCaptionOffsetSec: () => captionOffsetSec,
+        getCaptionOffsetSec: () => playbackExtrasCtrl?.getCaptionOffset?.() || 0,
         formatCaptionOffset,
         getCaptionPositionLabel,
         updateCaptionStyle,
@@ -4747,21 +4619,56 @@
       }
     }
 
+    function isPipSupported() {
+      return (
+        !isAudio &&
+        Boolean(
+          (document?.pictureInPictureEnabled &&
+            !video.disablePictureInPicture &&
+            typeof video.requestPictureInPicture === "function") ||
+          video.webkitSupportsPresentationMode?.("picture-in-picture")
+        )
+      );
+    }
+
+    function isPipActive() {
+      return (
+        document?.pictureInPictureElement === video ||
+        video.webkitPresentationMode === "picture-in-picture"
+      );
+    }
+
     function syncPipState() {
-      if (!pipBtn) return;
-      const supported = Boolean(document.pictureInPictureEnabled && !video.disablePictureInPicture);
-      pipBtn.classList.toggle("hidden", !supported);
-      const active = document.pictureInPictureElement === video;
-      setBtnLabel(pipBtn, I18n.t("Picture-in-Picture"));
-      pipBtn.setAttribute("aria-pressed", active ? "true" : "false");
+      const sup = isPipSupported();
+      const act = isPipActive();
+      const ap = act ? "true" : "false";
+      if (pipBtn) {
+        pipBtn.classList.toggle("hidden", !sup);
+        setBtnLabel(pipBtn, I18n.t("Picture-in-Picture"));
+        pipBtn.setAttribute("aria-pressed", ap);
+      }
+      if (mobileActionPip) {
+        mobileActionPip.classList.toggle("hidden", !sup);
+        mobileActionPip.classList.toggle("inline-flex", sup);
+        mobileActionPip.setAttribute("aria-pressed", ap);
+      }
+      settingsList?.querySelector("[data-tools-pip]")?.setAttribute("aria-pressed", ap);
     }
 
     function togglePip() {
-      if (!document.pictureInPictureEnabled) return;
-      if (document.pictureInPictureElement === video) {
-        document.exitPictureInPicture().catch(() => {});
-      } else if (typeof video.requestPictureInPicture === "function") {
+      if (!isPipSupported()) return;
+      if (document?.pictureInPictureElement === video) {
+        document.exitPictureInPicture?.().catch(() => {});
+      } else if (
+        document?.pictureInPictureEnabled &&
+        !video.disablePictureInPicture &&
+        typeof video.requestPictureInPicture === "function"
+      ) {
         video.requestPictureInPicture().catch(() => {});
+      } else {
+        video.webkitSetPresentationMode?.(
+          video.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture"
+        );
       }
     }
 
@@ -5018,8 +4925,7 @@
           "click",
           (e) => {
             e.stopPropagation();
-            const expanded = mobileChaptersRow.getAttribute("aria-expanded") === "true";
-            setMobileChaptersExpanded(!expanded);
+            setMobileChaptersExpanded(mobileChaptersRow.getAttribute("aria-expanded") !== "true");
           },
           { signal }
         );
@@ -5030,8 +4936,7 @@
           "click",
           (e) => {
             e.stopPropagation();
-            const expanded = row.getAttribute("aria-expanded") === "true";
-            const next = !expanded;
+            const next = row.getAttribute("aria-expanded") !== "true";
             row.setAttribute("aria-expanded", next ? "true" : "false");
             panel.classList.toggle("hidden", !next);
             panel.classList.toggle("flex", next);
@@ -5044,6 +4949,7 @@
       bindMobileAccordion(mobileQualityRow, mobileQualityOptions, mobileQualityChevron);
       bindMobileAccordion(mobileCodecRow, mobileCodecOptions, mobileCodecChevron);
       bindMobileAccordion(mobileAudioRow, mobileAudioOptions, mobileAudioChevron);
+      bindMobileAccordion(mobileLoopRow, mobileLoopPanel, mobileLoopChevron);
       if (mobileLoopSwitch) {
         mobileLoopSwitch.addEventListener(
           "click",
@@ -5157,63 +5063,44 @@
           });
         }
       );
-      if (mobileSheetPanel) {
-        let sheetDragOnHandle = false;
-        const startSheetDrag = (e) => {
-          if (
-            e.target &&
-            e.target.closest &&
-            e.target.closest(
-              'input, select, textarea, [role="slider"], [data-mobile-volume-slider]'
-            )
-          ) {
-            return;
-          }
-          const onHandle = Boolean(
-            mobileSheetHandle &&
-            (e.target === mobileSheetHandle || mobileSheetHandle.contains?.(e.target))
-          );
-          if (!onHandle && mobileSheetPanel.scrollTop > 0) return;
-          sheetDragOnHandle = onHandle;
-          sheetDragPointerId = e.pointerId;
-          sheetDragStartY = e.clientY;
-          sheetDragDeltaY = 0;
-        };
-        const moveSheetDrag = (e) => {
-          if (sheetDragPointerId !== e.pointerId) return;
-          if (!sheetDragOnHandle && mobileSheetPanel.scrollTop > 0) {
-            sheetDragPointerId = null;
-            sheetDragDeltaY = 0;
-            mobileSheetPanel.style.transform = "";
-            return;
-          }
-          const dy = e.clientY - sheetDragStartY;
-          if (dy > 0) {
-            sheetDragDeltaY = dy;
-            mobileSheetPanel.style.transform = `translateY(${dy}px)`;
-          } else if (!sheetDragOnHandle && dy < -8) {
-            sheetDragPointerId = null;
-            sheetDragDeltaY = 0;
-            mobileSheetPanel.style.transform = "";
-          }
-        };
-        const endSheetDrag = (e) => {
-          if (sheetDragPointerId !== e.pointerId) return;
-          sheetDragPointerId = null;
-          sheetDragOnHandle = false;
-          if (sheetDragDeltaY >= SHEET_DISMISS_THRESHOLD_PX) {
-            closeMobileSheet();
-          } else {
-            mobileSheetPanel.style.transform = "";
-          }
-          sheetDragDeltaY = 0;
-        };
-        mobileSheetPanel.addEventListener("pointerdown", startSheetDrag, { signal });
-        mobileSheetPanel.addEventListener("pointermove", moveSheetDrag, { signal });
-        mobileSheetPanel.addEventListener("pointerup", endSheetDrag, { signal });
-        mobileSheetPanel.addEventListener("pointercancel", endSheetDrag, { signal });
-      }
+      let mobileExtrasBound = false;
+      const ensureMobileExtrasBound = () => {
+        if (mobileExtrasBound) return;
+        const ctrl = getExtrasCtrl();
+        if (!ctrl) return;
+        mobileExtrasBound = true;
+        ctrl.bindMobileExtras({
+          signal,
+          mobileSheetPanel,
+          mobileSheetHandle,
+          SHEET_DISMISS_THRESHOLD_PX,
+          clampPlaybackRate,
+          setPlaybackRate,
+          toggleMirror,
+          togglePip,
+          closeMobileSheet,
+          runMenuAction,
+        });
+      };
+      ensureMobileExtrasBound();
+      mobileSheet.addEventListener("pointerdown", () => withMenus(ensureMobileExtrasBound), {
+        once: true,
+        signal,
+      });
     }
+    [
+      [audioSkipBackBtn, -10],
+      [audioSkipFwdBtn, 10],
+    ].forEach(([btn, delta]) =>
+      btn?.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          if (canSeek()) seekBy(delta, true);
+        },
+        { signal }
+      )
+    );
 
     const handleViewportResize = () => {
       if (settingsOpen && !mobileSheetOpen) {
@@ -6319,6 +6206,21 @@
           if (isLive) return;
           e.preventDefault();
           toggleLoop(true);
+        } else if ((key === "a" || key === "A") && e.shiftKey) {
+          if (isLive) return;
+          e.preventDefault();
+          setAbPoint("a", video.currentTime, true);
+        } else if ((key === "b" || key === "B") && e.shiftKey) {
+          if (isLive) return;
+          e.preventDefault();
+          setAbPoint("b", video.currentTime, true);
+        } else if ((key === "x" || key === "X") && e.shiftKey) {
+          if (isLive) return;
+          e.preventDefault();
+          clearAbLoop(true);
+        } else if ((key === "h" || key === "H") && e.shiftKey && !isAudio) {
+          e.preventDefault();
+          toggleMirror(true);
         } else if (key === "l" || key === "L") {
           if (!canSeek()) return;
           e.preventDefault();
@@ -6367,14 +6269,7 @@
           e.preventDefault();
           toggleTheater();
         } else if ((key === "i" || key === "I") && !isAudio) {
-          if (
-            !document.pictureInPictureEnabled ||
-            (document.pictureInPictureElement === video
-              ? typeof document.exitPictureInPicture !== "function"
-              : video.disablePictureInPicture ||
-                typeof video.requestPictureInPicture !== "function")
-          )
-            return;
+          if (!isPipSupported()) return;
           e.preventDefault();
           togglePip();
         } else if (key === "c" || key === "C") {
@@ -6470,6 +6365,11 @@
     video.addEventListener(
       "ended",
       () => {
+        if (!isLive && playbackExtrasCtrl?.hasAbRange() && !consumeSleepTimerEnd()) {
+          video.currentTime = playbackExtrasCtrl.getAbA();
+          video.play?.().catch(() => {});
+          return;
+        }
         syncPlayState();
         reportProgress(true, true);
       },
@@ -6504,6 +6404,14 @@
       "timeupdate",
       () => {
         const cur = video.currentTime;
+        if (!isLive && playbackExtrasCtrl?.hasAbRange() && cur >= playbackExtrasCtrl.getAbB()) {
+          const abA = playbackExtrasCtrl.getAbA();
+          video.currentTime = abA;
+          if (areControlsVisible() && scrubPointerId === null) {
+            updateScrubberVisual(abA, video.duration);
+          }
+          return;
+        }
         if (areControlsVisible()) {
           if (scrubPointerId === null) {
             updateScrubberVisual(cur, video.duration);
@@ -6616,6 +6524,14 @@
       },
       { signal }
     );
+    video.addEventListener("webkitpresentationmodechanged", syncPipState, { signal });
+    video.addEventListener(
+      "emptied",
+      () => {
+        clearAbLoop(false);
+      },
+      { signal }
+    );
 
     applyCaptionStyle(captionStyle);
     initTranscriptUI();
@@ -6702,13 +6618,8 @@
         shortcutsOpen = false;
         closeStats();
         closeContextMenu(false);
-        clearSleepTimer();
-        if (boostGainNode) {
-          boostGainNode.gain.value = 1;
-        }
-        if (boostAudioCtx && typeof boostAudioCtx.suspend === "function") {
-          boostAudioCtx.suspend().catch?.(() => {});
-        }
+        playbackExtrasCtrl?.destroy();
+        playbackExtrasCtrl = null;
         if (chaptersOpen) closeChapters(false);
         chaptersOpen = false;
         if (lockHideTimer) clearTimeout(lockHideTimer);

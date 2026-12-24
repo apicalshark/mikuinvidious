@@ -201,10 +201,25 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         stored_season = json.loads(fake_redis.store[season_key])
         self.assertEqual(
             set(stored_season.keys()),
-            {"season_id", "title", "evaluate", "cover", "pub_time", "stat", "episodes", "section", "fetched_at"},
+            {
+                "season_id",
+                "title",
+                "evaluate",
+                "cover",
+                "pub_time",
+                "stat",
+                "episodes",
+                "section",
+                "seasons",
+                "areas",
+                "styles",
+                "new_ep",
+                "rating",
+                "fetched_at",
+            },
         )
         self.assertNotIn("actors", stored_season)
-        self.assertNotIn("areas", stored_season)
+        self.assertEqual(stored_season["areas"], [{"id": 2, "name": "Japan"}])
         self.assertNotIn("rights", stored_season)
         self.assertNotIn("danmakus", stored_season["stat"])
         self.assertEqual(

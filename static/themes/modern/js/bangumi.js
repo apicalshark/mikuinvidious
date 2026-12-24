@@ -196,7 +196,166 @@
     });
   }
 
+  function initBangumiHub() {
+    var hub = document.getElementById("bangumi-hub");
+    if (!hub) return;
+
+    var tabs = Array.prototype.slice.call(hub.querySelectorAll("[data-section-tab]"));
+    var panels = Array.prototype.slice.call(hub.querySelectorAll("[data-section-panel]"));
+    var searchInput = document.getElementById("bangumi-ep-search");
+    var sortDropdown = document.getElementById("bangumi-ep-sort");
+    var rangeContainer = hub.querySelector("[data-bangumi-range-pills]");
+    var emptyState = document.getElementById("bangumi-ep-empty");
+    if (!tabs.length || !panels.length) return;
+
+    var RANGE_SIZE = 50;
+    var activeSectionId = tabs[0].dataset.sectionTab;
+    var activeSort = "asc";
+    var activeQuery = "";
+    var activeRange = 0;
+
+    function getActivePanel() {
+      for (var i = 0; i < panels.length; i++) {
+        if (panels[i].dataset.sectionPanel === activeSectionId) return panels[i];
+      }
+      return panels[0];
+    }
+
+    function paintTabs() {
+      tabs.forEach(function (tab) {
+        var isActive = tab.dataset.sectionTab === activeSectionId;
+        tab.setAttribute("aria-selected", isActive ? "true" : "false");
+        tab.classList.toggle("bg-primary", isActive);
+        tab.classList.toggle("text-on-primary", isActive);
+        tab.classList.toggle("bg-surface-container-high", !isActive);
+        tab.classList.toggle("text-on-surface-variant", !isActive);
+        var badge = tab.querySelector("[data-tab-count]");
+        if (badge) {
+          badge.classList.toggle("bg-on-primary/20", isActive);
+          badge.classList.toggle("text-on-primary", isActive);
+          badge.classList.toggle("bg-surface-container", !isActive);
+          badge.classList.toggle("text-on-surface-variant", !isActive);
+        }
+      });
+      panels.forEach(function (panel) {
+        panel.classList.toggle("hidden", panel.dataset.sectionPanel !== activeSectionId);
+      });
+    }
+
+    function renderRangePills(totalCount) {
+      if (!rangeContainer) return;
+      if (activeQuery || totalCount <= RANGE_SIZE) {
+        rangeContainer.classList.add("hidden");
+        rangeContainer.classList.remove("flex");
+        rangeContainer.replaceChildren();
+        return;
+      }
+      var rangeCount = Math.ceil(totalCount / RANGE_SIZE);
+      if (activeRange >= rangeCount) activeRange = 0;
+      rangeContainer.replaceChildren();
+      for (var r = 0; r < rangeCount; r++) {
+        (function (rangeIdx) {
+          var start = rangeIdx * RANGE_SIZE + 1;
+          var end = Math.min((rangeIdx + 1) * RANGE_SIZE, totalCount);
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.epRange = String(rangeIdx);
+          var selected = rangeIdx === activeRange;
+          btn.setAttribute("aria-pressed", selected ? "true" : "false");
+          btn.className =
+            "px-3 py-1 rounded-full text-xs font-medium tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary " +
+            (selected
+              ? "bg-secondary-container text-on-secondary-container font-semibold"
+              : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest");
+          btn.textContent = start + "\u2013" + end;
+          btn.addEventListener("click", function () {
+            activeRange = rangeIdx;
+            applyView();
+          });
+          rangeContainer.appendChild(btn);
+        })(r);
+      }
+      rangeContainer.classList.remove("hidden");
+      rangeContainer.classList.add("flex");
+    }
+
+    function applyView() {
+      paintTabs();
+      var panel = getActivePanel();
+      if (!panel) return;
+      var grid = panel.querySelector("[data-section-grid]");
+      if (!grid) return;
+
+      var cards = Array.prototype.slice.call(grid.querySelectorAll("[data-ep-card]"));
+      cards.sort(function (a, b) {
+        var ia = Number(a.dataset.epIndex || 0);
+        var ib = Number(b.dataset.epIndex || 0);
+        return activeSort === "desc" ? ib - ia : ia - ib;
+      });
+      cards.forEach(function (card) {
+        grid.appendChild(card);
+      });
+
+      var matched = [];
+      cards.forEach(function (card) {
+        var haystack = card.dataset.epSearchText || "";
+        var ok = !activeQuery || haystack.indexOf(activeQuery) !== -1;
+        if (ok) matched.push(card);
+        else card.classList.add("hidden");
+      });
+
+      renderRangePills(matched.length);
+      var useRange = !activeQuery && matched.length > RANGE_SIZE;
+      var rangeStart = activeRange * RANGE_SIZE;
+      var rangeEnd = rangeStart + RANGE_SIZE;
+      var visibleCount = 0;
+
+      matched.forEach(function (card, idx) {
+        var inRange = !useRange || (idx >= rangeStart && idx < rangeEnd);
+        card.classList.toggle("hidden", !inRange);
+        if (inRange) visibleCount += 1;
+      });
+
+      if (emptyState) {
+        emptyState.classList.toggle("hidden", visibleCount > 0);
+      }
+    }
+
+    tabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        if (tab.dataset.sectionTab === activeSectionId) return;
+        activeSectionId = tab.dataset.sectionTab;
+        activeRange = 0;
+        applyView();
+      });
+    });
+
+    if (searchInput) {
+      searchInput.addEventListener("input", function () {
+        activeQuery = String(searchInput.value || "")
+          .trim()
+          .toLowerCase();
+        activeRange = 0;
+        applyView();
+      });
+    }
+
+    if (sortDropdown && window.helpers && typeof window.helpers.initM3Dropdown === "function") {
+      window.helpers.initM3Dropdown({
+        dropdown: sortDropdown,
+        onChange: function (val) {
+          activeSort = val === "desc" ? "desc" : "asc";
+          activeRange = 0;
+          applyView();
+        },
+      });
+    }
+
+    applyView();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
+    initBangumiHub();
     initEpisodeDrawers();
     initBangumiNyaa();
   });

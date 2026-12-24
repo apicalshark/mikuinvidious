@@ -931,21 +931,26 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_bangumi_view_coalesces_concurrent_cold_misses(self):
-        gate = _SlowGate()
+        import miku.services.pgc as svc_pgc
 
-        async def fake_meta():
+        gate = _SlowGate()
+        svc_pgc.clear_pgc_singleflight()
+
+        async def fake_upstream(_ssid, _cred):
             gate.calls += 1
             gate.started.set()
             await gate.release.wait()
-            return {"media": {"title": "Bangumi", "episodes": [{"title": "1", "bvid": "BV1xx411c7mD", "id": 1}]}}
-
-        fake_b = MagicMock()
-        fake_b.get_meta = AsyncMock(side_effect=fake_meta)
-        fake_b.get_episode_list = AsyncMock(return_value={})
+            return {
+                "season_id": 12345,
+                "title": "Bangumi",
+                "episodes": [{"title": "1", "bvid": "BV1xx411c7mD", "id": 1}],
+                "areas": [],
+                "styles": [],
+            }
 
         with (
             patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
-            patch.object(views_bangumi.bangumi, "Bangumi", return_value=fake_b),
+            patch.object(svc_pgc, "_fetch_season_upstream_by_ssid", AsyncMock(side_effect=fake_upstream)),
             patch.object(views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<html>bg</html>")),
         ):
 
@@ -953,7 +958,9 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
                 async with app.test_request_context("/bangumi/view/12345"):
                     return await views_bangumi.bangumi_view(12345)
 
-            await self._run_coalesced([hit() for _ in range(5)], gate, sf=views_bangumi._bangumi_sf, sf_key="12345")
+            await self._run_coalesced(
+                [hit() for _ in range(5)], gate, sf=svc_pgc._pgc_season_sf, sf_key="pgc:season:12345"
+            )
 
         self.assertEqual(gate.calls, 1)
 

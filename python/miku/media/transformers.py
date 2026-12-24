@@ -352,7 +352,113 @@ def extract_reply_pictures(content):
     return pictures
 
 
-def _render_reply_content_py(message, emote, *, linkify_timestamps: bool = True):
+_REPLY_URL_RE = re.compile(r"https?://[^\s<>'\"()\[\]]+", re.IGNORECASE)
+_URL_TRAILING_PUNCT = ".,;!?)]。，！？）】、；："
+
+
+def _build_mention_map(members) -> dict[str, str]:
+    if not isinstance(members, list):
+        return {}
+    mapping: dict[str, str] = {}
+    for entry in members:
+        if not isinstance(entry, dict):
+            continue
+        uname = entry.get("uname")
+        mid = entry.get("mid")
+        if not isinstance(uname, str) or not uname.strip() or isinstance(mid, bool) or mid is None:
+            continue
+        try:
+            mid_int = int(mid)
+        except TypeError, ValueError:
+            continue
+        if mid_int > 0:
+            mapping[uname] = str(mid_int)
+    return mapping
+
+
+def _rewrite_bilibili_url(raw_url: str) -> str | None:
+    parsed = urlparse(raw_url)
+    host = (parsed.hostname or "").lower()
+    if host != "bilibili.com" and not host.endswith(".bilibili.com"):
+        return None
+    from miku.media.b23_resolver import clean_bilibili_url
+
+    info = clean_bilibili_url(raw_url)
+    local_path = info.get("local_path") if isinstance(info, dict) else ""
+    if isinstance(local_path, str) and local_path.startswith("/") and not local_path.startswith("//"):
+        return local_path
+    return None
+
+
+def _render_plain_segment(
+    raw_text: str,
+    *,
+    linkify_timestamps: bool = True,
+    mention_map: dict[str, str] | None = None,
+    mention_re: re.Pattern | None = None,
+) -> str:
+    if not raw_text:
+        return ""
+
+    # Combine URL and @mention matching on raw text so URLs containing BV/av IDs or timestamps
+    # are rewritten once and never double-wrapped, and all text is escaped before HTML insertion.
+    if mention_re is not None:
+        combined_re = re.compile(f"(?P<url>{_REPLY_URL_RE.pattern})|(?P<mention>{mention_re.pattern})", re.IGNORECASE)
+    else:
+        combined_re = re.compile(f"(?P<url>{_REPLY_URL_RE.pattern})", re.IGNORECASE)
+
+    out: list[str] = []
+    pos = 0
+    for m in combined_re.finditer(raw_text):
+        if m.start() > pos:
+            out.append(
+                _linkify_plain_segment(html.escape(raw_text[pos : m.start()]), linkify_timestamps=linkify_timestamps)
+            )
+        url_token = m.group("url")
+        if url_token is not None:
+            core = url_token.rstrip(_URL_TRAILING_PUNCT)
+            trailing = url_token[len(core) :]
+            local_path = _rewrite_bilibili_url(core) if core else None
+            if local_path:
+                href = html.escape(local_path, quote=True)
+                label = html.escape(core)
+                out.append(f'<a href="{href}" class="text-primary hover:underline break-all">{label}</a>')
+            else:
+                out.append(html.escape(core))
+            if trailing:
+                out.append(html.escape(trailing))
+        else:
+            mention_token = m.group("mention")
+            uname = mention_token[1:] if mention_token.startswith("@") else mention_token
+            mid = mention_map.get(uname) if mention_map else None
+            if mid:
+                out.append(f'<a href="/space/{mid}" class="text-primary hover:underline">@{html.escape(uname)}</a>')
+            else:
+                out.append(html.escape(mention_token))
+        pos = m.end()
+
+    if pos < len(raw_text):
+        out.append(_linkify_plain_segment(html.escape(raw_text[pos:]), linkify_timestamps=linkify_timestamps))
+    return "".join(out)
+
+
+def _compile_mention_re(mention_map: dict[str, str]) -> re.Pattern | None:
+    if not mention_map:
+        return None
+    names = sorted(mention_map.keys(), key=len, reverse=True)
+    escaped = "|".join(re.escape(name) for name in names)
+    return re.compile(rf"(?<![A-Za-z0-9_])@(?:{escaped})")
+
+
+def _render_reply_content_py(
+    message,
+    emote,
+    *,
+    linkify_timestamps: bool = True,
+    mention_map: dict[str, str] | None = None,
+):
+    mention_re = _compile_mention_re(mention_map or {})
+
     def _replace(match):
         token = match.group(0)
         entry = emote.get(token)
@@ -377,31 +483,59 @@ def _render_reply_content_py(message, emote, *, linkify_timestamps: bool = True)
     out = []
     pos = 0
     for m in _REPLY_EMOTE_TOKEN_RE.finditer(message):
-        out.append(_linkify_plain_segment(html.escape(message[pos : m.start()]), linkify_timestamps=linkify_timestamps))
+        out.append(
+            _render_plain_segment(
+                message[pos : m.start()],
+                linkify_timestamps=linkify_timestamps,
+                mention_map=mention_map,
+                mention_re=mention_re,
+            )
+        )
         out.append(_replace(m))
         pos = m.end()
-    out.append(_linkify_plain_segment(html.escape(message[pos:]), linkify_timestamps=linkify_timestamps))
+    out.append(
+        _render_plain_segment(
+            message[pos:],
+            linkify_timestamps=linkify_timestamps,
+            mention_map=mention_map,
+            mention_re=mention_re,
+        )
+    )
     return "".join(out)
 
 
 def render_reply_content(content, *, linkify_timestamps: bool = True):
-    """Render a comment content dict to safe HTML with proxied emoji.
+    """Render a comment content dict to safe HTML with proxied emoji, mentions, and local links.
 
     Returns an escaped-text string with [...] emote placeholders replaced by
-    same-origin <img> tags. Unknown/blocked placeholders stay as plain text.
+    same-origin <img> tags, @mentions linked to /space/<mid>, and recognized
+    bilibili.com URLs rewritten to local routes. Unknown/blocked tokens stay
+    as plain text.
     """
     if isinstance(content, str):
-        return _linkify_plain_segment(html.escape(content), linkify_timestamps=linkify_timestamps)
+        return _render_plain_segment(content, linkify_timestamps=linkify_timestamps)
     if not isinstance(content, dict):
         return ""
     message = content.get("message") or ""
     if not isinstance(message, str):
         message = str(message)
+    mention_map = _build_mention_map(content.get("members"))
     emote = content.get("emote")
     if not isinstance(emote, dict) or not emote:
-        return _linkify_plain_segment(html.escape(message), linkify_timestamps=linkify_timestamps)
+        mention_re = _compile_mention_re(mention_map)
+        return _render_plain_segment(
+            message,
+            linkify_timestamps=linkify_timestamps,
+            mention_map=mention_map,
+            mention_re=mention_re,
+        )
 
-    return _render_reply_content_py(message, emote, linkify_timestamps=linkify_timestamps)
+    return _render_reply_content_py(
+        message,
+        emote,
+        linkify_timestamps=linkify_timestamps,
+        mention_map=mention_map,
+    )
 
 
 _UGC_SEASON_BVID_RE = re.compile(r"^BV[A-Za-z0-9]+$")

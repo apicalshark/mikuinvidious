@@ -187,6 +187,22 @@ def _apply_translated_comment(reply: dict) -> None:
             _apply_translated_comment(sub)
 
 
+def _extract_upper(data: dict) -> dict:
+    raw_upper = data.get("upper")
+    if not isinstance(raw_upper, dict):
+        return {}
+    mid = raw_upper.get("mid")
+    if isinstance(mid, bool) or mid is None:
+        return {}
+    try:
+        mid_int = int(mid)
+    except TypeError, ValueError:
+        return {}
+    if mid_int <= 0:
+        return {}
+    return {"mid": mid_int}
+
+
 async def get_comments(
     oid,
     type_,
@@ -284,6 +300,7 @@ async def get_comments(
             "size": 20,
         },
         "replies": merged,
+        "upper": _extract_upper(data),
         "next_offset": new_next_offset,
         "is_end": cursor.get("is_end", True),
         "mode": mode,
@@ -341,4 +358,5 @@ async def get_sub_comments(
             "size": clamp_int(page_info.get("size"), 20, min_value=1),
         },
         "replies": sub_replies,
+        "upper": _extract_upper(data),
     }

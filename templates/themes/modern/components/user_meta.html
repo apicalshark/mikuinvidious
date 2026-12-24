@@ -57,3 +57,10 @@
         </span>
     {% endif %}
 {% endmacro %}
+
+{% macro up_badge(member_mid, upper_mid) %}
+    {% if member_mid and upper_mid and (member_mid|string == upper_mid|string) %}
+        <span class="bili-up-badge inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold leading-none bg-primary-container text-on-primary-container select-none"
+              title="{{ _('Uploader') }}">UP</span>
+    {% endif %}
+{% endmacro %}

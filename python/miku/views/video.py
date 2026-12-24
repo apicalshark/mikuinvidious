@@ -664,11 +664,16 @@ async def api_component_meta(vid, idx):
         comments_failed = not comments_closed
         vcomments = empty_comments_payload()
 
+    upper_mid = request.args.get("upper_mid", type=int)
+    if upper_mid is not None and upper_mid <= 0:
+        upper_mid = None
+
     return await render_template_with_theme(
         "components/meta_part.html",
         vid=vid,
         idx=idx,
         vcomments=vcomments,
+        upper_mid=upper_mid,
         is_live=False,
         comments_closed=comments_closed,
         comments_failed=comments_failed,
@@ -706,10 +711,15 @@ async def api_component_meta_more(vid, idx):
     failed = not isinstance(raw, dict)
     vcomments = empty_comments_payload() if failed else normalize_main_comments_payload(raw)
 
+    upper_mid = request.args.get("upper_mid", type=int)
+    if upper_mid is not None and upper_mid <= 0:
+        upper_mid = None
+
     body = await render_template_with_theme(
         "components/comment_items.html",
         vid=vid,
         vcomments=vcomments,
+        upper_mid=upper_mid,
         comment_type=comment_type,
         is_live=False,
     )
@@ -721,6 +731,17 @@ def _normalize_sub_comments(payload: dict, *, default_page: int = 1) -> dict:
     page_info = raw_page if isinstance(raw_page, dict) else {}
     raw_replies = payload.get("replies")
     replies = [r for r in raw_replies if isinstance(r, dict)] if isinstance(raw_replies, list) else []
+    raw_upper = payload.get("upper")
+    upper: dict = {}
+    if isinstance(raw_upper, dict):
+        mid = raw_upper.get("mid")
+        if not isinstance(mid, bool) and mid is not None:
+            try:
+                mid_int = int(mid)
+            except TypeError, ValueError:
+                mid_int = 0
+            if mid_int > 0:
+                upper = {"mid": mid_int}
     return {
         "page": {
             "count": clamp_int(page_info.get("count"), 0, min_value=0),
@@ -728,6 +749,7 @@ def _normalize_sub_comments(payload: dict, *, default_page: int = 1) -> dict:
             "size": clamp_int(page_info.get("size"), 20, min_value=1),
         },
         "replies": replies,
+        "upper": upper,
     }
 
 
@@ -759,9 +781,14 @@ async def api_component_sub_comments(vid, rpid):
     if not isinstance(result, dict):
         return Response("Failed to load replies", status=502)
 
+    upper_mid = request.args.get("upper_mid", type=int)
+    if upper_mid is not None and upper_mid <= 0:
+        upper_mid = None
+
     return await render_template_with_theme(
         "components/sub_comments.html",
         sub_comments=_normalize_sub_comments(result, default_page=page),
+        upper_mid=upper_mid,
         parent_rpid=rpid,
         comment_type=comment_type,
     )
