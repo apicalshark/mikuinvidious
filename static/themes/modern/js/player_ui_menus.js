@@ -1044,33 +1044,78 @@
     let contextMenuInvoker = null;
 
     function buildShareableVideoUrl(withTime) {
-      const curTime = withTime ? Math.floor(Number(video.currentTime) || 0) : 0;
-      if (window.MikuShare && typeof window.MikuShare.buildShareUrl === "function") {
-        const shareBtn = document.querySelector("[data-share-trigger]");
-        const vid = shareBtn?.dataset?.shareVid || window.current_vid || "";
-        const epId = shareBtn?.dataset?.shareEpId || "";
-        if (vid || epId) {
-          return window.MikuShare.buildShareUrl({
-            destination: "miku",
-            origin: window.location?.origin || "",
-            pathname: window.location?.pathname || "",
-            vid,
-            epId,
-            includeStart: Boolean(withTime && curTime > 0),
-            startSeconds: curTime,
-          });
-        }
+      const effectiveIsLive = Boolean(isLive || window.is_live);
+      const effectiveIsAudio = Boolean(isAudio || window.is_audio);
+      const isProgressiveAudio = Boolean(window.is_progressive_audio);
+      const vid = String(window.current_vid || "");
+      const rawIdx = Number(window.idx) || 0;
+      const idx = Number.isInteger(rawIdx) && rawIdx > 0 ? rawIdx : 0;
+      const epId = String(window.ep_id || "");
+      const origin = String(window.location?.origin || "");
+      const pathname = String(window.location?.pathname || "");
+      const curTime = !effectiveIsLive && withTime ? Math.floor(Number(video.currentTime) || 0) : 0;
+      const includeStart = !effectiveIsLive && Boolean(withTime && curTime > 0);
+
+      if (
+        (vid || epId) &&
+        window.MikuShare &&
+        typeof window.MikuShare.buildShareUrl === "function"
+      ) {
+        return window.MikuShare.buildShareUrl({
+          destination: "miku",
+          vid,
+          idx,
+          isLive: effectiveIsLive,
+          isAudio: effectiveIsAudio,
+          isProgressiveAudio,
+          epId,
+          pathname,
+          origin,
+          includeStart,
+          startSeconds: includeStart ? curTime : null,
+        });
       }
-      try {
-        const url = new URL(window.location.href);
-        if (withTime && curTime > 0) {
-          url.searchParams.set("t", String(curTime));
+
+      let basePath;
+      if (effectiveIsLive && vid) {
+        basePath = "/live/" + encodeURIComponent(vid);
+      } else if (isProgressiveAudio && vid) {
+        if (vid.indexOf("am") === 0) {
+          basePath = "/audio_list/" + encodeURIComponent(vid) + (idx > 0 ? ":" + idx : "");
         } else {
-          url.searchParams.delete("t");
+          basePath = "/audio/" + encodeURIComponent(vid);
+        }
+      } else if (epId && pathname.indexOf("/bangumi/play/") === 0) {
+        basePath = "/bangumi/play/ep" + encodeURIComponent(epId);
+      } else if (vid) {
+        basePath = "/video/" + encodeURIComponent(vid) + (idx > 0 ? ":" + idx : "");
+      } else if (epId) {
+        basePath = "/bangumi/play/ep" + encodeURIComponent(epId);
+      } else {
+        basePath = pathname || "/";
+      }
+
+      try {
+        const url = new URL(basePath, origin || "http://localhost");
+        url.search = "";
+        url.hash = "";
+        if (effectiveIsAudio && !isProgressiveAudio && !effectiveIsLive) {
+          url.searchParams.set("listen", "1");
+        }
+        if (includeStart) {
+          url.searchParams.set("t", String(curTime));
         }
         return url.toString();
       } catch {
-        return window.location.href;
+        const params = new URLSearchParams();
+        if (effectiveIsAudio && !isProgressiveAudio && !effectiveIsLive) {
+          params.set("listen", "1");
+        }
+        if (includeStart) {
+          params.set("t", String(curTime));
+        }
+        const qs = params.toString();
+        return origin + basePath + (qs ? "?" + qs : "");
       }
     }
 

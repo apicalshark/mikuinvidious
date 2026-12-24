@@ -287,11 +287,10 @@ async def _write_season_and_episodes(season: dict[str, Any], ttl_seconds: int) -
             pass
 
 
-async def _fetch_season_upstream(ep_id: int, credential: Any) -> dict[str, Any]:
+async def _fetch_season_upstream(ep_id: int, credential: Any = None) -> dict[str, Any]:
     from miku.api.client import Api
 
-    has_sess = bool(credential and credential.sessdata)
-    api = Api(_PGC_SEASON_URL, "GET", verify=has_sess, credential=credential)
+    api = Api(_PGC_SEASON_URL, "GET", verify=False, use_credential=False, credential=credential)
     api.params = {"ep_id": ep_id}
     data = await api.request()
     if not isinstance(data, dict):
@@ -302,11 +301,10 @@ async def _fetch_season_upstream(ep_id: int, credential: Any) -> dict[str, Any]:
     return res
 
 
-async def _fetch_season_upstream_by_ssid(season_id: int, credential: Any) -> dict[str, Any]:
+async def _fetch_season_upstream_by_ssid(season_id: int, credential: Any = None) -> dict[str, Any]:
     from miku.api.client import Api
 
-    has_sess = bool(credential and credential.sessdata)
-    api = Api(_PGC_SEASON_URL, "GET", verify=has_sess, credential=credential)
+    api = Api(_PGC_SEASON_URL, "GET", verify=False, use_credential=False, credential=credential)
     api.params = {"season_id": season_id}
     data = await api.request()
     if not isinstance(data, dict):

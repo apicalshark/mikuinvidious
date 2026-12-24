@@ -269,9 +269,9 @@ class Video:
             await rotate_anonymous_cookies()
         if hit_gaia and api.get("wbi"):
             try:
-                current_mixin = await get_wbi_mixin_key(effective_cred)
+                current_mixin = await get_wbi_mixin_key()
                 if current_mixin:
-                    await refresh_wbi_on_risk(current_mixin, effective_cred)
+                    await refresh_wbi_on_risk(current_mixin)
             except Exception:
                 pass
         retry = dict(params)
@@ -476,7 +476,6 @@ class Video:
                     resp = await request_wbi_raw(
                         "https://api.bilibili.com/x/v2/dm/wbi/web/seg.so",
                         params=params,
-                        credential=self.credential,
                         headers=headers,
                         client=client,
                     )

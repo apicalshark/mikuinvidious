@@ -558,6 +558,7 @@ class TestLiveChatMultiplexer(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(LiveRoom, "get_room_id", AsyncMock(return_value=12345)),
             patch.object(LiveRoom, "get_danmu_info", AsyncMock(return_value=mixed_conf)),
+            patch("miku.api.live._get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_b3"})),
             patch("miku.api.live._build_live_connector", return_value=MagicMock()),
             patch("miku.api.live.aiohttp.ClientSession", return_value=_FakeSession()),
             patch.object(dm_mixed, "_recv_loop", AsyncMock(return_value=None)),

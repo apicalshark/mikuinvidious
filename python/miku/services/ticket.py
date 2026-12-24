@@ -43,15 +43,12 @@ class TicketManager:
     @classmethod
     async def _fetch_new_ticket(cls, cred: Any = None) -> tuple[str | None, int]:
         """Fetch a fresh ticket; publication is guarded by get_ticket's generation."""
-        if cred is None:
-            import miku.state as shared
-
-            cred = shared.appcred
+        del cred
         try:
             import miku.state as shared
 
             fetch_fn = getattr(shared, "get_bili_ticket", get_bili_ticket)
-            ticket, expiry_ts = await fetch_fn(cred)
+            ticket, expiry_ts = await fetch_fn(None)
         except Exception as e:
             print(f"[Ticket] Error fetching ticket from upstream: {e}")
             return None, 0
@@ -69,10 +66,7 @@ class TicketManager:
         redis_client: Any = None,
     ) -> str | None:
         """Retrieve the active bili_ticket, using local memory, Redis, or upstream refresh."""
-        if cred is None:
-            import miku.state as shared
-
-            cred = shared.appcred
+        del cred
         if redis_client is None:
             import miku.state as shared
 
@@ -138,7 +132,7 @@ class TicketManager:
                     ticket, expiry_ts = cached_ticket, cached_expiry_int
                     return ticket
 
-            ticket, raw_expiry = await cls._fetch_new_ticket(cred)
+            ticket, raw_expiry = await cls._fetch_new_ticket(None)
             expiry_ts = coerce_int(raw_expiry, default=0)
             return ticket
         except asyncio.CancelledError:

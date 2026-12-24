@@ -253,6 +253,7 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
         dm = live.LiveDanmaku(123, max_retry=1, retry_after=0.01)
         with (
             patch.object(live, "LiveRoom", return_value=fake_room),
+            patch.object(live, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_b3"})),
             patch("aiohttp.TCPConnector", side_effect=make_connector),
             patch("aiohttp.ClientSession", side_effect=make_session),
         ):
@@ -344,48 +345,49 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
 
         prev_proxy = live.request_settings.get_proxy()
         try:
-            live.request_settings.set_proxy("socks5://microwarp:1080")
-            dm = live.LiveDanmaku(123)
-            with (
-                patch.object(live, "LiveRoom", return_value=fake_room),
-                patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
-                patch("aiohttp.ClientSession", side_effect=make_session),
-            ):
-                await dm.connect()
-
-            live.request_settings.set_proxy("socks5h://microwarp:1080")
-            dm_h = live.LiveDanmaku(123)
-            with (
-                patch.object(live, "LiveRoom", return_value=fake_room),
-                patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
-                patch("aiohttp.ClientSession", side_effect=make_session),
-            ):
-                await dm_h.connect()
-
-            dm_cred = live.LiveDanmaku(123, credential=live.Credential(proxy="http://cred-proxy:8080"))
-            with (
-                patch.object(live, "LiveRoom", return_value=fake_room),
-                patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
-                patch("aiohttp.ClientSession", side_effect=make_session),
-            ):
-                await dm_cred.connect()
-
-            for raw_proxy in (
-                "socks5://microwarp",
-                "socks5://microwarp:9050",
-                "socks5h://user:pass@microwarp",
-                "socks5://[::1]",
-                "socks4://microwarp",
-                "socks4a://uid@microwarp:9050",
-            ):
-                live.request_settings.set_proxy(raw_proxy)
-                dm_case = live.LiveDanmaku(123)
+            with patch.object(live, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_b3"})):
+                live.request_settings.set_proxy("socks5://microwarp:1080")
+                dm = live.LiveDanmaku(123)
                 with (
                     patch.object(live, "LiveRoom", return_value=fake_room),
                     patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
                     patch("aiohttp.ClientSession", side_effect=make_session),
                 ):
-                    await dm_case.connect()
+                    await dm.connect()
+
+                live.request_settings.set_proxy("socks5h://microwarp:1080")
+                dm_h = live.LiveDanmaku(123)
+                with (
+                    patch.object(live, "LiveRoom", return_value=fake_room),
+                    patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
+                    patch("aiohttp.ClientSession", side_effect=make_session),
+                ):
+                    await dm_h.connect()
+
+                dm_cred = live.LiveDanmaku(123, credential=live.Credential(proxy="http://cred-proxy:8080"))
+                with (
+                    patch.object(live, "LiveRoom", return_value=fake_room),
+                    patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
+                    patch("aiohttp.ClientSession", side_effect=make_session),
+                ):
+                    await dm_cred.connect()
+
+                for raw_proxy in (
+                    "socks5://microwarp",
+                    "socks5://microwarp:9050",
+                    "socks5h://user:pass@microwarp",
+                    "socks5://[::1]",
+                    "socks4://microwarp",
+                    "socks4a://uid@microwarp:9050",
+                ):
+                    live.request_settings.set_proxy(raw_proxy)
+                    dm_case = live.LiveDanmaku(123)
+                    with (
+                        patch.object(live, "LiveRoom", return_value=fake_room),
+                        patch.object(live.ProxyConnector, "from_url", side_effect=make_proxy_connector),
+                        patch("aiohttp.ClientSession", side_effect=make_session),
+                    ):
+                        await dm_case.connect()
         finally:
             live.request_settings.set_proxy(prev_proxy)
 
@@ -405,6 +407,109 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(live._normalize_live_proxy_url("socks4://microwarp"), ("socks4://microwarp:1080", True))
         self.assertEqual(live._normalize_live_proxy_url("socks4a://microwarp:9050"), ("socks4://microwarp:9050", True))
+
+    async def test_connect_anonymous_by_default_and_opt_in_credential(self):
+        import json
+
+        cred = live.Credential(
+            sessdata="op_sess",
+            dedeuserid="123456",
+            buvid3="op_buvid3",
+            proxy="http://cred-proxy:8080",
+        )
+        sent_packets: list[bytes] = []
+        proxy_urls: list[str | None] = []
+
+        def make_connector(proxy_url):
+            proxy_urls.append(proxy_url)
+            c = MagicMock()
+            c.close = AsyncMock()
+            return c
+
+        def make_session(*args, **kwargs):
+            s = MagicMock()
+            s.close = AsyncMock()
+
+            async def ws_connect(uri, **kw):
+                ws = MagicMock()
+                ws.closed = False
+
+                async def send_bytes(payload):
+                    sent_packets.append(payload)
+
+                ws.send_bytes = send_bytes
+                ws.close = AsyncMock()
+                ws.receive = AsyncMock(return_value=MagicMock(type=aiohttp.WSMsgType.CLOSE))
+                return ws
+
+            s.ws_connect = ws_connect
+            return s
+
+        fake_room = MagicMock()
+        fake_room.get_room_id = AsyncMock(return_value=999)
+        fake_room.get_danmu_info = AsyncMock(
+            return_value={
+                "token": "tok_ws",
+                "host_list": [{"host": "h1.example.com", "wss_port": 443}],
+            }
+        )
+
+        # 1. Default use_credential=False sends uid=0 and anonymous buvid3 while keeping credential.proxy
+        dm_anon = live.LiveDanmaku(123, credential=cred)
+        with (
+            patch.object(live, "LiveRoom", return_value=fake_room),
+            patch.object(live, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "anon_buvid3"})),
+            patch.object(live, "_build_live_connector", side_effect=make_connector),
+            patch("aiohttp.ClientSession", side_effect=make_session),
+        ):
+            await dm_anon.connect()
+
+        fake_room.get_danmu_info.assert_awaited_with(use_credential=False)
+        anon_verify = json.loads(sent_packets[0][16:].decode("utf-8"))
+        self.assertEqual(anon_verify["uid"], 0)
+        self.assertEqual(anon_verify["buvid"], "anon_buvid3")
+        self.assertEqual(proxy_urls[-1], "http://cred-proxy:8080")
+
+        # 2. Anonymous cookie fetch error falls back cleanly to empty buvid
+        sent_packets.clear()
+        dm_err = live.LiveDanmaku(123, credential=cred)
+        with (
+            patch.object(live, "LiveRoom", return_value=fake_room),
+            patch.object(live, "_get_anonymous_cookies", AsyncMock(side_effect=RuntimeError("spi down"))),
+            patch.object(live, "_build_live_connector", side_effect=make_connector),
+            patch("aiohttp.ClientSession", side_effect=make_session),
+        ):
+            await dm_err.connect()
+        err_verify = json.loads(sent_packets[0][16:].decode("utf-8"))
+        self.assertEqual(err_verify["uid"], 0)
+        self.assertEqual(err_verify["buvid"], "")
+
+        # 3. Opt-in use_credential=True forwards credential identity
+        sent_packets.clear()
+        dm_auth = live.LiveDanmaku(123, credential=cred, use_credential=True)
+        with (
+            patch.object(live, "LiveRoom", return_value=fake_room),
+            patch.object(live, "_build_live_connector", side_effect=make_connector),
+            patch("aiohttp.ClientSession", side_effect=make_session),
+        ):
+            await dm_auth.connect()
+        fake_room.get_danmu_info.assert_awaited_with(use_credential=True)
+        auth_verify = json.loads(sent_packets[0][16:].decode("utf-8"))
+        self.assertEqual(auth_verify["uid"], 123456)
+        self.assertEqual(auth_verify["buvid"], "op_buvid3")
+
+    async def test_live_room_get_danmu_info_use_credential_flag(self):
+        captured: list[bool] = []
+
+        async def handle_api(api_inst):
+            captured.append(api_inst.kwargs.get("use_credential"))
+            return {"token": "t", "host_list": []}
+
+        room = live.LiveRoom(123, credential=live.Credential(sessdata="s"), real_room_id=999)
+        with patch.object(live, "Api", FakeApi.factory(handler=handle_api)):
+            await room.get_danmu_info()
+            await room.get_danmu_info(use_credential=True)
+        self.assertEqual(captured, [False, True])
 
 
 class TestVideoInfoCoalescing(unittest.IsolatedAsyncioTestCase):

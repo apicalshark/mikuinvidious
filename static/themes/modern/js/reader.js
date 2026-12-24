@@ -193,34 +193,40 @@
     var widthDropdown = document.getElementById("reader-line-width");
     var progressBar = document.getElementById("reader-scroll-progress");
 
-    function applyFontSize(size) {
+    function applyFontSize(size, persist) {
       var resolved = FONT_SIZE_CLASSES[size] ? size : "lg";
       Object.keys(FONT_SIZE_CLASSES).forEach(function (k) {
         article.classList.toggle(FONT_SIZE_CLASSES[k], k === resolved);
       });
-      safeStorageSet(FONT_SIZE_KEY, resolved);
+      if (persist) {
+        safeStorageSet(FONT_SIZE_KEY, resolved);
+      }
     }
 
-    function applyLineWidth(width) {
+    function applyLineWidth(width, persist) {
       var resolved = LINE_WIDTH_CLASSES[width] ? width : "comfortable";
       Object.keys(LINE_WIDTH_CLASSES).forEach(function (k) {
         article.classList.toggle(LINE_WIDTH_CLASSES[k], k === resolved);
       });
-      safeStorageSet(LINE_WIDTH_KEY, resolved);
+      if (persist) {
+        safeStorageSet(LINE_WIDTH_KEY, resolved);
+      }
     }
 
     var savedFont = safeStorageGet(FONT_SIZE_KEY);
     var initialFont = savedFont && FONT_SIZE_CLASSES[savedFont] ? savedFont : "lg";
-    applyFontSize(initialFont);
+    applyFontSize(initialFont, false);
 
     var savedWidth = safeStorageGet(LINE_WIDTH_KEY);
     var initialWidth = savedWidth && LINE_WIDTH_CLASSES[savedWidth] ? savedWidth : "comfortable";
-    applyLineWidth(initialWidth);
+    applyLineWidth(initialWidth, false);
 
     if (fontDropdown && window.helpers && typeof window.helpers.initM3Dropdown === "function") {
       var fontCtrl = window.helpers.initM3Dropdown({
         dropdown: fontDropdown,
-        onChange: applyFontSize,
+        onChange: function (size) {
+          applyFontSize(size, true);
+        },
       });
       if (fontCtrl && typeof fontCtrl.setValue === "function") {
         fontCtrl.setValue(initialFont);
@@ -230,7 +236,9 @@
     if (widthDropdown && window.helpers && typeof window.helpers.initM3Dropdown === "function") {
       var widthCtrl = window.helpers.initM3Dropdown({
         dropdown: widthDropdown,
-        onChange: applyLineWidth,
+        onChange: function (width) {
+          applyLineWidth(width, true);
+        },
       });
       if (widthCtrl && typeof widthCtrl.setValue === "function") {
         widthCtrl.setValue(initialWidth);

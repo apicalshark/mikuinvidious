@@ -611,17 +611,16 @@ async def close_bili_client(loop: asyncio.AbstractEventLoop | None = None) -> No
 # ---------------------------------------------------------------------------
 
 
-async def _get_mixin_key(credential: Credential = None) -> str:
-    credential = credential or Credential()
+async def _get_mixin_key(credential: Credential | None = None) -> str:
+    del credential
     client = await get_bili_client()
     headers = dict(HEADERS)
-    cookies = credential.get_cookies()
-    if not _has_usable_cookies(cookies):
-        try:
-            anon = await _get_anonymous_cookies()
-            cookies = dict(anon)
-        except Exception:
-            pass
+    cookies: dict[str, str] | None = None
+    try:
+        anon = await _get_anonymous_cookies()
+        cookies = dict(anon)
+    except Exception:
+        pass
     cookie_str = _build_cookie_header(cookies)
     if cookie_str:
         headers["Cookie"] = cookie_str
@@ -643,7 +642,8 @@ async def _get_mixin_key(credential: Credential = None) -> str:
     return _mixin_from_keys(split("img_url"), split("sub_url"))
 
 
-async def get_wbi_mixin_key(credential: Credential = None) -> str:
+async def get_wbi_mixin_key(credential: Credential | None = None) -> str:
+    del credential
     global __wbi_mixin_key, __wbi_mixin_key_expires, __wbi_mixin_key_is_fallback
     now = time.time()
     if __wbi_mixin_key == "" or now >= __wbi_mixin_key_expires:
@@ -653,7 +653,7 @@ async def get_wbi_mixin_key(credential: Credential = None) -> str:
             if __wbi_mixin_key == "" or now >= __wbi_mixin_key_expires:
                 fallback = False
                 try:
-                    key = await _get_mixin_key(credential)
+                    key = await _get_mixin_key()
                 except Exception as exc:
                     key = ""
                     print(f"[WBI] nav failed ({exc}); using static player fallback keys")
@@ -676,6 +676,7 @@ def recalculate_wbi():
 
 async def refresh_wbi_on_risk(failed_mixin: str, credential: Credential | None = None) -> str | None:
     """Invalidate cached WBI mixin on ``-352`` (bypassing cooldown for static fallback) and return a new mixin if changed."""
+    del credential
     global __wbi_mixin_key, __wbi_mixin_key_expires, __wbi_mixin_key_is_fallback, __wbi_risk_refresh_after
     wbi_lock = _get_loop_lock(_loop_wbi_locks)
     async with wbi_lock:
@@ -691,7 +692,7 @@ async def refresh_wbi_on_risk(failed_mixin: str, credential: Credential | None =
             __wbi_mixin_key = ""
             __wbi_mixin_key_expires = 0.0
             __wbi_mixin_key_is_fallback = False
-    refreshed_mixin = await get_wbi_mixin_key(credential)
+    refreshed_mixin = await get_wbi_mixin_key()
     if not refreshed_mixin or refreshed_mixin == failed_mixin:
         return None
     return refreshed_mixin
@@ -725,14 +726,11 @@ async def _post_web_ticket(client: Any, ts: int, headers: dict[str, str]):
     )
 
 
-async def _get_bili_ticket(credential: Credential = None) -> tuple[str, int]:
-    credential = credential or Credential()
+async def _get_bili_ticket(credential: Credential | None = None) -> tuple[str, int]:
+    del credential
     client = await get_bili_client()
     ts = int(time.time())
     headers = dict(HEADERS)
-    cookie_str = _build_cookie_header(credential.get_cookies())
-    if cookie_str:
-        headers["Cookie"] = cookie_str
     resp = await _post_web_ticket(client, ts, headers)
     if resp.status_code != 200:
         raise NetworkException(resp.status_code, resp.text)
@@ -758,11 +756,12 @@ async def _get_bili_ticket(credential: Credential = None) -> tuple[str, int]:
     return ticket, ts + ttl
 
 
-async def get_bili_ticket(credential: Credential = None) -> tuple[str, int]:
+async def get_bili_ticket(credential: Credential | None = None) -> tuple[str, int]:
     """Return (ticket, expiry_ts). Clears and regenerates when expired."""
+    del credential
     global __bili_ticket, __bili_ticket_expires
     if __bili_ticket == "" or time.time() > int(__bili_ticket_expires):
-        __bili_ticket, __bili_ticket_expires = await _get_bili_ticket(credential)
+        __bili_ticket, __bili_ticket_expires = await _get_bili_ticket()
     return __bili_ticket, __bili_ticket_expires
 
 
@@ -964,9 +963,10 @@ async def _sign_wbi_url(
     params: dict[str, Any],
     credential: Credential | None = None,
 ) -> tuple[str, str]:
+    del credential
     request_params: dict[str, Any] = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
     request_params.update(params)
-    mixin = await get_wbi_mixin_key(credential)
+    mixin = await get_wbi_mixin_key()
     signed = _enc_wbi(request_params, mixin)
     request_url = urlunsplit(parsed_url._replace(query=encode_wbi_query(signed)))
     return request_url, mixin
@@ -1054,7 +1054,7 @@ async def request_wbi_raw(
     risk_retries_used = 0
     resp = None
     for attempt in range(wbi_retries):
-        request_url, mixin = await _sign_wbi_url(parsed_url, coerced_params, credential)
+        request_url, mixin = await _sign_wbi_url(parsed_url, coerced_params)
         resp = await request_raw(
             "GET",
             request_url,
@@ -1076,7 +1076,7 @@ async def request_wbi_raw(
                     _invalidate_wbi_if_unchanged(mixin)
                     continue
                 if resp_code == -352 and risk_retries_used < 1:
-                    refreshed = await refresh_wbi_on_risk(mixin, credential)
+                    refreshed = await refresh_wbi_on_risk(mixin)
                     if refreshed is not None:
                         risk_retries_used += 1
                         continue
@@ -1162,7 +1162,7 @@ class Api:
             mixin = ""
             if self.wbi:
                 assert parsed_url is not None
-                request_url, mixin = await _sign_wbi_url(parsed_url, params, effective_cred)
+                request_url, mixin = await _sign_wbi_url(parsed_url, params)
                 wire_params = None
             else:
                 request_url = self.url
@@ -1231,7 +1231,7 @@ class Api:
                             _invalidate_wbi_if_unchanged(mixin)
                             continue
                         if e.code == -352 and risk_retries_used < 1:
-                            refreshed = await refresh_wbi_on_risk(mixin, effective_cred)
+                            refreshed = await refresh_wbi_on_risk(mixin)
                             if refreshed is not None:
                                 risk_retries_used += 1
                                 continue

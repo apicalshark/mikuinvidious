@@ -24,6 +24,7 @@ from miku.core.coercion import coerce_int
 from .client import (
     HEADERS,
     Api,
+    _get_anonymous_cookies,
     build_chrome_headers,
     request_settings,
 )
@@ -111,7 +112,7 @@ class LiveRoom:
             await self.get_room_play_info()
         return self._real_id
 
-    async def get_danmu_info(self) -> dict:
+    async def get_danmu_info(self, use_credential: bool = False) -> dict:
         params = {"id": await self.get_room_id(), "type": 0, "web_location": "444.8"}
         api = {
             "url": "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo",
@@ -120,6 +121,7 @@ class LiveRoom:
             "wbi": True,
             "headers": self._live_headers(),
             "curl": True,
+            "use_credential": bool(use_credential),
         }
         return await Api(**api, credential=self.credential).update_params(**params).result
 
@@ -292,10 +294,12 @@ class LiveDanmaku:
         max_retry=5,
         retry_after=1.0,
         real_room_id: int | None = None,
+        use_credential: bool = False,
         **kwargs,
     ):
         self.room_display_id = room_display_id
         self.credential = credential if credential is not None else Credential()
+        self.use_credential = bool(use_credential)
         self.max_retry = max_retry
         self.retry_after = retry_after
         self._handlers = {}
@@ -364,7 +368,7 @@ class LiveDanmaku:
     async def connect(self) -> None:
         room = LiveRoom(self.room_display_id, credential=self.credential, real_room_id=self._real_id)
         self._real_id = await room.get_room_id()
-        conf = await room.get_danmu_info()
+        conf = await room.get_danmu_info(use_credential=self.use_credential)
         if not isinstance(conf, dict) or not isinstance(conf.get("token"), str):
             self.err_reason = "Invalid live danmaku configuration"
             return
@@ -392,10 +396,19 @@ class LiveDanmaku:
             return
 
         head = _base_headers()
-        buvid = self.credential.buvid3 if self.credential.has_buvid3() else ""
+        if self.use_credential:
+            uid = coerce_int(getattr(self.credential, "dedeuserid", 0), 0, min_value=0)
+            buvid = self.credential.buvid3 if self.credential.has_buvid3() else ""
+        else:
+            uid = 0
+            try:
+                anon_cookies = await _get_anonymous_cookies()
+                buvid = str((anon_cookies or {}).get("buvid3") or "")
+            except Exception:
+                buvid = ""
         verify = json.dumps(
             {
-                "uid": coerce_int(getattr(self.credential, "dedeuserid", 0), 0, min_value=0),
+                "uid": uid,
                 "roomid": self._real_id,
                 "protover": 3,
                 "platform": "web",

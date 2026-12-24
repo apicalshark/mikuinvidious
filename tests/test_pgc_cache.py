@@ -554,3 +554,29 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(res_stale.stale)
         self.assertEqual(res_stale.season["title"], "Upcoming Anime")
         self.assertEqual(fake_redis.pipeline_calls, writes_before_stale)
+
+    async def test_pgc_season_upstream_fetches_do_not_send_operator_session_cookies(self):
+        from miku.api.credential import Credential
+
+        cred = Credential(sessdata="op_sess", dedeuserid="99", buvid3="op_b3", bili_jct="op_jct")
+        captured: list[tuple[bool, bool, dict]] = []
+
+        async def record_api(api_inst):
+            captured.append(
+                (api_inst.kwargs.get("verify"), api_inst.kwargs.get("use_credential"), dict(api_inst.params))
+            )
+            return _sample_season_response()
+
+        with patch("miku.api.client.Api", FakeApi.factory(handler=record_api)):
+            ep_res = await svc_pgc._fetch_season_upstream(1001, cred)
+            ssid_res = await svc_pgc._fetch_season_upstream_by_ssid(42001, cred)
+
+        self.assertEqual(ep_res["season_id"], 42001)
+        self.assertEqual(ssid_res["season_id"], 42001)
+        self.assertEqual(
+            captured,
+            [
+                (False, False, {"ep_id": 1001}),
+                (False, False, {"season_id": 42001}),
+            ],
+        )
