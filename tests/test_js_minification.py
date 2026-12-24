@@ -1,3 +1,4 @@
+import gzip
 import pathlib
 import re
 import unittest
@@ -13,7 +14,7 @@ LICENSE_HEADER_RE = re.compile(r"^/\*\s*@license\s+magnet:[^\n]*AGPL-3\.0\s*\*/"
 LICENSE_FOOTER = "/* @license-end */"
 UNMINIFIED_SCRIPT_RE = re.compile(r'src="/static/themes/modern/js/[^"]+\.js')
 MINIFIED_SCRIPT_RE = re.compile(
-    r"""(?:(?:src|data-download-script)="|'data-share-script-src':\s*')/static/themes/modern/dist/js/([a-zA-Z0-9_]+)\.min\.js\?v=(?:\{\{\s*asset_version\s*\}\}"|'\s*~\s*asset_version)"""
+    r"""(?:(?:src|data-download-script|data-player-ui-panels-src|data-player-ui-menus-src)="|'data-share-script-src':\s*')/static/themes/modern/dist/js/([a-zA-Z0-9_]+)\.min\.js\?v=(?:\{\{\s*asset_version\s*\}\}"|'\s*~\s*asset_version)"""
 )
 
 BROWSE_SCRIPTS = ("m3_theme.js", "_helpers.js", "themes.js")
@@ -112,6 +113,32 @@ for (const name of fs.readdirSync(dir).sort()) {{
 }}
 """
         assert_node_script(self, check_script)
+
+    def test_player_ui_bundle_split_and_gzip_budget(self):
+        player_ui_dist = DIST_JS_DIR / "player_ui.min.js"
+        panels_dist = DIST_JS_DIR / "player_ui_panels.min.js"
+        menus_dist = DIST_JS_DIR / "player_ui_menus.min.js"
+        for dist in (player_ui_dist, panels_dist, menus_dist):
+            self.assertTrue(dist.is_file(), f"Missing split bundle: {dist}")
+
+        gz_bytes = len(gzip.compress(player_ui_dist.read_bytes(), compresslevel=9))
+        budget_bytes = int(31.36 * 1024)
+        self.assertLess(
+            gz_bytes,
+            budget_bytes,
+            f"player_ui.min.js gzipped size {gz_bytes} B ({gz_bytes / 1024:.2f} KiB) exceeds 31.36 KiB budget",
+        )
+
+        video_html = (MODERN_TEMPLATES_DIR / "video.html").read_text(encoding="utf-8")
+        self.assertIn('id="miku-player-ui-script"', video_html)
+        self.assertIn(
+            'data-player-ui-panels-src="/static/themes/modern/dist/js/player_ui_panels.min.js?v={{ asset_version }}"',
+            video_html,
+        )
+        self.assertIn(
+            'data-player-ui-menus-src="/static/themes/modern/dist/js/player_ui_menus.min.js?v={{ asset_version }}"',
+            video_html,
+        )
 
 
 if __name__ == "__main__":

@@ -8,11 +8,12 @@ from xml.sax.saxutils import escape
 
 from quart import Response, request
 
+from miku.core.coercion import parse_optional_int
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.url_signing import sign_dash_track_url, verify_dash_manifest_sig
 from miku.dash.common import _is_valid_vid
 from miku.dash.fetch import _load_dash_data, _normalize_track_urls, _refresh_dash_data
-from miku.dash.tracks import _coerce_nonneg_int, select_playback_audio_tracks, sort_video_codec_groups
+from miku.dash.tracks import select_playback_audio_tracks, sort_video_codec_groups
 from miku.dash.warmup import dash_warmup_cache, schedule_dash_warmup
 from miku.state import app
 
@@ -67,8 +68,8 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
         for video_track in videos:
             if not isinstance(video_track, dict):
                 continue
-            qn = _coerce_nonneg_int(video_track.get("id"))
-            codecid = _coerce_nonneg_int(video_track.get("codecid", 0))
+            qn = parse_optional_int(video_track.get("id"), min_value=0)
+            codecid = parse_optional_int(video_track.get("codecid", 0), min_value=0)
             if qn is None or qn <= 0 or codecid is None:
                 continue
             codec_groups.setdefault(codecid, []).append((qn, codecid, video_track))
@@ -76,7 +77,7 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
             codecs_str = tracks[0][2].get("codecs") or "avc1.64001F"
             rep_lines: list[str] = []
             for qn, cid, video_track in tracks:
-                bandwidth = _coerce_nonneg_int(video_track.get("bandwidth")) or 0
+                bandwidth = parse_optional_int(video_track.get("bandwidth"), min_value=0) or 0
                 width = video_track.get("width", 0)
                 height = video_track.get("height", 0)
                 frame_rate = video_track.get("frameRate") or video_track.get("frame_rate") or "24"
@@ -114,16 +115,16 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
     if audios:
         audios = sorted(
             audios,
-            key=lambda a: (_coerce_nonneg_int(a.get("bandwidth")) or 0) if isinstance(a, dict) else 0,
+            key=lambda a: (parse_optional_int(a.get("bandwidth"), min_value=0) or 0) if isinstance(a, dict) else 0,
             reverse=True,
         )
         rep_lines = []
         for audio_track in audios:
             if not isinstance(audio_track, dict):
                 continue
-            qn = _coerce_nonneg_int(audio_track.get("id"))
-            cid = _coerce_nonneg_int(audio_track.get("codecid", 0))
-            bandwidth = _coerce_nonneg_int(audio_track.get("bandwidth")) or 0
+            qn = parse_optional_int(audio_track.get("id"), min_value=0)
+            cid = parse_optional_int(audio_track.get("codecid", 0), min_value=0)
+            bandwidth = parse_optional_int(audio_track.get("bandwidth"), min_value=0) or 0
             codecs = audio_track.get("codecs") or "mp4a.40.2"
             if qn is None or qn <= 0 or cid is None or not isinstance(audio_track.get("SegmentBase"), dict):
                 continue

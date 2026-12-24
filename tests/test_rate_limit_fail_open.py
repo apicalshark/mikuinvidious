@@ -47,18 +47,6 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(limiter._fallback_buckets), 2)
         self.assertNotIn("ip1:/a", limiter._fallback_buckets)
 
-    async def test_get_current_usage_uses_fallback(self):
-        mock_redis = MagicMock()
-        mock_redis.register_script.return_value = AsyncMock(side_effect=TimeoutError("Redis timeout"))
-        mock_pipe = MagicMock()
-        mock_pipe.execute = AsyncMock(side_effect=TimeoutError("Redis timeout"))
-        mock_redis.pipeline.return_value = mock_pipe
-
-        limiter = RateLimiter(mock_redis)
-        self.assertEqual(await limiter.get_current_usage("127.0.0.1:/test", window=60), 0)
-        await limiter.is_allowed("127.0.0.1:/test", limit=5, window=60)
-        self.assertEqual(await limiter.get_current_usage("127.0.0.1:/test", window=60), 1)
-
     async def test_non_positive_limit_does_not_grow_fallback_store(self):
         mock_redis = MagicMock()
         mock_redis.register_script.return_value = AsyncMock(side_effect=ConnectionError("Redis down"))
@@ -176,7 +164,7 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
 
     async def test_in_memory_mode_enforces_limits_without_redis(self):
         limiter = RateLimiter(None)
-        self.assertEqual(await limiter.get_current_usage("127.0.0.1:/mem", window=60), 0)
+        self.assertEqual(len(limiter._fallback_buckets.get("127.0.0.1:/mem", ())), 0)
 
         for i in range(2):
             allowed, info = await limiter.is_allowed("127.0.0.1:/mem", limit=2, window=60)
@@ -186,7 +174,7 @@ class TestRateLimitFailOpen(unittest.IsolatedAsyncioTestCase):
         allowed, info = await limiter.is_allowed("127.0.0.1:/mem", limit=2, window=60)
         self.assertFalse(allowed)
         self.assertEqual(info["remaining"], 0)
-        self.assertEqual(await limiter.get_current_usage("127.0.0.1:/mem", window=60), 2)
+        self.assertEqual(len(limiter._fallback_buckets["127.0.0.1:/mem"]), 2)
 
     async def test_get_rate_limiter_selects_backend(self):
         from unittest.mock import patch

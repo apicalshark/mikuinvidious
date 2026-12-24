@@ -7,11 +7,12 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import nacl.secret
 import rtoml
 
 from miku.api import Credential, sync
 from miku.api.credential import RefreshConfirmationUnknown
-from miku.core.secrets_encryption import NACL_AVAILABLE, decrypt_secret, encrypt_secret
+from miku.core.secrets_encryption import decrypt_secret, encrypt_secret
 
 _CRED_FIELDS = ("sessdata", "bili_jct", "buvid3", "buvid4", "dedeuserid", "ac_time_value")
 _PRESERVE_IF_EMPTY = frozenset({"buvid3", "buvid4"})
@@ -27,15 +28,12 @@ def _inspect_cred_value(raw: Any) -> tuple[str | None, str]:
         return None, "" if raw is None else str(raw)
     if raw.startswith("nacl:"):
         return "nacl_prefix", decrypt_secret(raw[5:])
-    if NACL_AVAILABLE:
-        try:
-            import nacl.secret
-
-            data = base64.b64decode(raw, validate=True)
-            if len(data) > nacl.secret.SecretBox.NONCE_SIZE:
-                return "raw", decrypt_secret(raw)
-        except Exception:
-            pass
+    try:
+        data = base64.b64decode(raw, validate=True)
+        if len(data) > nacl.secret.SecretBox.NONCE_SIZE:
+            return "raw", decrypt_secret(raw)
+    except Exception:
+        pass
     return None, raw
 
 

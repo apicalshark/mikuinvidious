@@ -98,6 +98,91 @@ class AudioCacheTests(unittest.IsolatedAsyncioTestCase):
                         await audio.audio_list_view("am123")
                 self.assertEqual(await self.redis.mget(proxy, song), [b"new-url", b"300"] if changed else [None, None])
 
+    async def test_audio_view_cache_hit_repopulates_missing_stream_key_and_coalesces(self):
+        auid = "au12345"
+        proxy_key = f"mikuinv_{auid}_0_0"
+        cached_meta = {"ainfo": {"title": "Cached Song", "author": "Miku", "mid": 1, "statistic": {}}}
+
+        calls = 0
+        gate = asyncio.Event()
+
+        async def slow_download_url():
+            nonlocal calls
+            calls += 1
+            await gate.wait()
+            return {"cdns": ["https://upos-sz-mirrorcos.bilivideo.com/audio.m4a"]}
+
+        track = MagicMock()
+        track.get_download_url = slow_download_url
+
+        client = app.test_client()
+        with (
+            patch.object(audio, "appredis", self.redis),
+            patch.object(audio, "cache_minutes", return_value=30),
+            patch.object(audio, "cache_get", AsyncMock(return_value=cached_meta)),
+            patch.object(audio.audio, "Audio", return_value=track),
+            patch.object(
+                audio, "_fetch_audio_comments_safe", AsyncMock(return_value={"page": {"count": 0}, "replies": []})
+            ),
+            patch.object(audio, "render_template_with_theme", AsyncMock(return_value="ok")),
+        ):
+            t1 = asyncio.create_task(client.get(f"/audio/{auid}"))
+            t2 = asyncio.create_task(client.get(f"/audio/{auid}"))
+            await asyncio.sleep(0.05)
+            gate.set()
+            r1, r2 = await asyncio.gather(t1, t2)
+
+            self.assertEqual(r1.status_code, 200)
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(r1.headers.get("X-Cache"), "HIT")
+            self.assertEqual(r2.headers.get("X-Cache"), "HIT")
+            self.assertEqual(calls, 1)
+            self.assertEqual(await self.redis.get(proxy_key), b"https://upos-sz-mirrorcos.bilivideo.com/audio.m4a")
+
+            r3 = await client.get(f"/audio/{auid}")
+            self.assertEqual(r3.status_code, 200)
+            self.assertEqual(r3.headers.get("X-Cache"), "HIT")
+            self.assertEqual(calls, 1)
+
+    async def test_audio_list_cache_hit_refreshes_missing_or_mismatched_pair(self):
+        amid = "am777"
+        proxy_key = f"mikuinv_{amid}_0_0"
+        song_key = f"mikuinv_{amid}_0_0_song"
+        cached_meta = {
+            "songs": [{"id": 200, "title": "Track 0"}],
+            "ainfo": {"title": "Track 0", "author": "Miku", "mid": 1, "statistic": {}},
+            "list_info": {"title": "Playlist"},
+        }
+        download_mock = AsyncMock(return_value={"cdns": ["https://upos-sz-mirrorcos.bilivideo.com/track200.m4a"]})
+        track = MagicMock()
+        track.get_download_url = download_mock
+
+        client = app.test_client()
+        with (
+            patch.object(audio, "appredis", self.redis),
+            patch.object(audio, "cache_minutes", return_value=30),
+            patch.object(audio, "cache_get", AsyncMock(return_value=cached_meta)),
+            patch.object(audio.audio, "Audio", return_value=track),
+            patch.object(
+                audio, "_fetch_audio_comments_safe", AsyncMock(return_value={"page": {"count": 0}, "replies": []})
+            ),
+            patch.object(audio, "render_template_with_theme", AsyncMock(return_value="ok")),
+        ):
+            await self.redis.mset({proxy_key: "https://old.example/stale.m4a", song_key: "100"})
+            resp = await client.get(f"/audio_list/{amid}:0")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers.get("X-Cache"), "HIT")
+            self.assertEqual(download_mock.await_count, 1)
+            self.assertEqual(
+                await self.redis.mget(proxy_key, song_key),
+                [b"https://upos-sz-mirrorcos.bilivideo.com/track200.m4a", b"200"],
+            )
+
+            resp2 = await client.get(f"/audio_list/{amid}:0")
+            self.assertEqual(resp2.status_code, 200)
+            self.assertEqual(resp2.headers.get("X-Cache"), "HIT")
+            self.assertEqual(download_mock.await_count, 1)
+
 
 class AudioListMalformedPayloadTests(unittest.IsolatedAsyncioTestCase):
     async def test_audio_list_rejects_malformed_upstream_song_lists_with_404(self):

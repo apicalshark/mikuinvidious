@@ -1,6 +1,70 @@
 /* @license magnet:?xt=urn:btih:0b31508aeb0634b347b8270c7bee4d411b5d4109&dn=agpl-3.0.txt AGPL-3.0 */
 
 (function () {
+  const CURRENT_SCRIPT_EL = typeof document !== "undefined" ? document.currentScript || null : null;
+  const SCRIPT_PANELS_SRC = CURRENT_SCRIPT_EL?.dataset?.playerUiPanelsSrc || "";
+  const SCRIPT_MENUS_SRC = CURRENT_SCRIPT_EL?.dataset?.playerUiMenusSrc || "";
+  let panelsModulePromise = null;
+  let menusModulePromise = null;
+
+  function resolveLazyScriptSrc(rootEl, dataKey, fallbackSrc) {
+    if (rootEl?.dataset?.[dataKey]) return rootEl.dataset[dataKey];
+    const scriptEl =
+      typeof document !== "undefined" ? document.getElementById("miku-player-ui-script") : null;
+    if (scriptEl?.dataset?.[dataKey]) return scriptEl.dataset[dataKey];
+    return fallbackSrc || "";
+  }
+
+  function ensurePanelsModule(rootEl) {
+    if (window.MikuPlayerUIPanels) return Promise.resolve(window.MikuPlayerUIPanels);
+    if (panelsModulePromise) return panelsModulePromise;
+    const src = resolveLazyScriptSrc(rootEl, "playerUiPanelsSrc", SCRIPT_PANELS_SRC);
+    if (!src || !window.helpers || typeof window.helpers.loadScript !== "function") {
+      return Promise.resolve(null);
+    }
+    const p = window.helpers
+      .loadScript("miku-player-ui-panels", src, {
+        defer: true,
+        isReady: () => Boolean(window.MikuPlayerUIPanels),
+        getResult: () => window.MikuPlayerUIPanels,
+      })
+      .then((mod) => {
+        if (panelsModulePromise === p) panelsModulePromise = null;
+        return mod || window.MikuPlayerUIPanels || null;
+      })
+      .catch(() => {
+        if (panelsModulePromise === p) panelsModulePromise = null;
+        return null;
+      });
+    panelsModulePromise = p;
+    return p;
+  }
+
+  function ensureMenusModule(rootEl) {
+    if (window.MikuPlayerUIMenus) return Promise.resolve(window.MikuPlayerUIMenus);
+    if (menusModulePromise) return menusModulePromise;
+    const src = resolveLazyScriptSrc(rootEl, "playerUiMenusSrc", SCRIPT_MENUS_SRC);
+    if (!src || !window.helpers || typeof window.helpers.loadScript !== "function") {
+      return Promise.resolve(null);
+    }
+    const p = window.helpers
+      .loadScript("miku-player-ui-menus", src, {
+        defer: true,
+        isReady: () => Boolean(window.MikuPlayerUIMenus),
+        getResult: () => window.MikuPlayerUIMenus,
+      })
+      .then((mod) => {
+        if (menusModulePromise === p) menusModulePromise = null;
+        return mod || window.MikuPlayerUIMenus || null;
+      })
+      .catch(() => {
+        if (menusModulePromise === p) menusModulePromise = null;
+        return null;
+      });
+    menusModulePromise = p;
+    return p;
+  }
+
   const IDLE_MS = 2500;
   const STALL_DELAY_MS = 400;
   const HUD_DURATION_MS = 650;
@@ -147,8 +211,6 @@
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
     danmaku:
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>',
-    captionsSettings:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
     loop: '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
     stats:
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
@@ -158,12 +220,6 @@
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
     transcript:
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
-    copy: '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
-    image:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
-    download:
-      '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
-    pip: '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><rect x="12" y="9" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg>',
     chevronRight:
       '<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
     chevronLeft:
@@ -174,6 +230,16 @@
 
   function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
+  }
+
+  function clampPlaybackRate(rate) {
+    const n = Number(rate);
+    if (!Number.isFinite(n) || n <= 0) return 1;
+    return Math.round(clamp(n, 0.25, 3) * 20) / 20;
+  }
+
+  function formatPlaybackRate(rate) {
+    return Number(clampPlaybackRate(rate).toFixed(2)) + "x";
   }
 
   function storageGet(key) {
@@ -582,6 +648,8 @@
     const scrubberBuffer = root.querySelector("[data-scrubber-buffer]");
     const scrubberFill = root.querySelector("[data-scrubber-fill]");
     const scrubberChapters = root.querySelector("[data-scrubber-chapters]");
+    const audioSkipBackBtn = root.querySelector("[data-audio-skip-back]");
+    const audioSkipFwdBtn = root.querySelector("[data-audio-skip-fwd]");
     const scrubberHeatmap = root.querySelector("[data-scrubber-heatmap]");
     const scrubberThumb = root.querySelector("[data-scrubber-thumb]");
     const scrubberTooltip = root.querySelector("[data-scrubber-tooltip]");
@@ -687,13 +755,20 @@
       "[data-mobile-secondary-caption-chevron]"
     );
     const mobileSecondaryCaptionTracks = root.querySelector(
-      "[data-mobile-secondary-caption-tracks]"
+      "[data-mobile-secondary-caption-options]"
     );
     const mobileTranscriptSection = root.querySelector("[data-mobile-transcript-section]");
     const mobileTranscriptRow = root.querySelector("[data-mobile-transcript-row]");
     const mobileTranscriptChevron = root.querySelector("[data-mobile-transcript-chevron]");
     const mobileTranscriptPanel = root.querySelector("[data-mobile-transcript-panel]");
     const mobileSpeedPills = root.querySelectorAll("[data-mobile-speed-rate]");
+    const mobileSpeedSlider = root.querySelector("[data-mobile-speed-slider]");
+    const mobileSpeedReadout = root.querySelector("[data-mobile-speed-readout]");
+    const mobileLoopRow = root.querySelector("[data-mobile-loop-row]");
+    const mobileLoopChevron = root.querySelector("[data-mobile-loop-chevron]");
+    const mobileLoopValue = root.querySelector("[data-mobile-loop-value]");
+    const mobileLoopPanel = root.querySelector("[data-mobile-loop-panel]");
+    const mobileActionPip = root.querySelector("[data-mobile-action-pip]");
     const mobileQualitySection = root.querySelector("[data-mobile-quality-section]");
     const mobileQualityRow = root.querySelector("[data-mobile-quality-row]");
     const mobileQualityValue = root.querySelector("[data-mobile-quality-value]");
@@ -736,8 +811,35 @@
     const statsReconnectsEl = root.querySelector("[data-stats-reconnects]");
 
     let statsOpen = false;
-    let statsTimer = null;
-    let statsCopyTimer = null;
+    let destroyed = false;
+    let transcriptCtrl = null;
+    let danmakuListCtrl = null;
+    let danmakuSettingsCtrl = null;
+    let captionsMenuCtrl = null;
+    let contextMenuCtrl = null;
+    let statsCtrl = null;
+
+    function withPanels(fn) {
+      if (window.MikuPlayerUIPanels) {
+        fn(window.MikuPlayerUIPanels);
+        return;
+      }
+      ensurePanelsModule(root).then((mod) => {
+        if (destroyed || !mod) return;
+        fn(mod);
+      });
+    }
+
+    function withMenus(fn) {
+      if (window.MikuPlayerUIMenus) {
+        fn(window.MikuPlayerUIMenus);
+        return;
+      }
+      ensureMenusModule(root).then((mod) => {
+        if (destroyed || !mod) return;
+        fn(mod);
+      });
+    }
     const mobileCaptionsTracks = root.querySelector("[data-mobile-captions-tracks]");
     const mobileCaptionSettingsRow = root.querySelector("[data-mobile-caption-settings-row]");
     const mobileCaptionSettingsChevron = root.querySelector(
@@ -799,25 +901,17 @@
     let hasPlayedOnce = false;
     let settingsOpen = false;
     let drawerOpen = false;
-    let reparentedEl = null;
-    let activeDrawerPanelKey = null;
-    let reparentedPanels = [];
+    let drawerCtrl = null;
     let timelineData = { storyboard: null, chapters: [] };
     let danmakuData = { comments: [], histogram: [] };
     let activeChapterIdx = -1;
     let chaptersOpen = false;
-    let contextMenuOpen = false;
-    let contextMenuInvoker = null;
-    let sleepMode = "off";
-    let sleepDeadline = null;
-    let sleepIntervalId = null;
-    let boostLevel = 1;
-    let boostAudioCtx = null;
-    let boostGainNode = null;
+    function isContextMenuOpen() {
+      return Boolean(contextMenuCtrl?.isOpen?.());
+    }
+    let playbackExtrasCtrl = null;
     let primaryCaptionTrack = null;
     let secondaryCaptionTrack = null;
-    let captionOffsetSec = 0;
-    const captionCueOriginals = new WeakMap();
     let inPipCaptionHandoff = false;
     let mobileSheetOpen = false;
     let mobileSheetMode = "settings";
@@ -850,9 +944,6 @@
     let swipeStartVol = 1;
     let swipeStartBrightness = 1;
     let pendingSwipeSeekTime = null;
-    let sheetDragPointerId = null;
-    let sheetDragStartY = 0;
-    let sheetDragDeltaY = 0;
     let lastScrubberPct = null;
     let lastScrubberCurSec = null;
     let lastScrubberDurSec = null;
@@ -916,7 +1007,14 @@
     }
     if (!isLive) {
       const storedSpeed = parseFloat(storageGet(SPEED_STORAGE_KEY));
-      video.playbackRate = PLAYBACK_SPEEDS.includes(storedSpeed) ? storedSpeed : 1;
+      video.playbackRate =
+        Number.isFinite(storedSpeed) && storedSpeed >= 0.25 && storedSpeed <= 3
+          ? clampPlaybackRate(storedSpeed)
+          : 1;
+    }
+    let extraSubViewsCtrl = null;
+    if (root && root.dataset) {
+      delete root.dataset.mirrored;
     }
 
     function isMobileViewport() {
@@ -1761,6 +1859,12 @@
       if (options?.withHud) {
         showHud(options.hudIcon || "chapterNext", String(chapter.title ?? ""));
       }
+      if (
+        playbackExtrasCtrl?.hasAbRange() &&
+        (target < playbackExtrasCtrl.getAbA() || target > playbackExtrasCtrl.getAbB())
+      ) {
+        clearAbLoop(false);
+      }
       showControls(true);
       return true;
     }
@@ -1854,207 +1958,71 @@
       scrubberHeatmap.classList.remove("hidden");
     }
 
-    let danmakuListExpanded = false;
-    let danmakuListFiltered = [];
-    let danmakuListFollowActive = true;
-    const DANMAKU_ROW_HEIGHT = 32;
+    let lastDanmakuCommentsRef = null;
 
-    function getDanmakuListElements() {
-      const card = document.getElementById("danmaku-list-card");
-      if (!card) return null;
-      return {
-        card,
-        toggle: document.getElementById("danmaku-list-toggle"),
-        chevron: document.getElementById("danmaku-list-chevron"),
-        body: document.getElementById("danmaku-list-body"),
-        count: document.getElementById("danmaku-list-count"),
-        search: document.getElementById("danmaku-list-search"),
-        follow: document.getElementById("danmaku-list-follow"),
-        viewport: document.getElementById("danmaku-list-viewport"),
-        spacer: document.getElementById("danmaku-list-spacer"),
-        items: document.getElementById("danmaku-list-items"),
-      };
-    }
-
-    function renderDanmakuListWindow() {
-      const els = getDanmakuListElements();
-      if (!els || !els.viewport || !els.spacer || !els.items) return;
-      const total = danmakuListFiltered.length;
-      const totalH = total * DANMAKU_ROW_HEIGHT;
-      els.spacer.style.height = totalH + "px";
-      const scrollTop = els.viewport.scrollTop || 0;
-      const viewH = els.viewport.clientHeight || 288;
-      const overscan = 6;
-      const start = Math.max(0, Math.floor(scrollTop / DANMAKU_ROW_HEIGHT) - overscan);
-      const end = Math.min(total, Math.ceil((scrollTop + viewH) / DANMAKU_ROW_HEIGHT) + overscan);
-      els.items.style.transform = `translateY(${start * DANMAKU_ROW_HEIGHT}px)`;
-      els.items.innerHTML = "";
-      if (total === 0) {
-        const empty = document.createElement("div");
-        empty.className = "px-3 py-4 text-center text-xs text-on-surface-variant";
-        empty.textContent = I18n.t("No matching danmaku");
-        els.items.appendChild(empty);
-        return;
+    function getDanmakuListCtrl() {
+      if (danmakuListCtrl) return danmakuListCtrl;
+      if (!window.MikuPlayerUIPanels) return null;
+      danmakuListCtrl = window.MikuPlayerUIPanels.createDanmakuListController({
+        video,
+        signal,
+        isLive,
+        isAudio,
+        canSeek,
+        updateScrubberVisual,
+        getDanmakuSettings,
+        normalizeDanmakuKeywords,
+        updateDanmakuSettings,
+        showHud,
+      });
+      danmakuListCtrl.init();
+      if (Array.isArray(danmakuData.comments) && danmakuData.comments.length > 0) {
+        danmakuListCtrl.setComments(danmakuData.comments);
       }
-      const frag = document.createDocumentFragment();
-      for (let i = start; i < end; i++) {
-        const c = danmakuListFiltered[i];
-        const row = document.createElement("div");
-        row.dataset.danmakuRow = String(i);
-        row.className =
-          "group flex items-center gap-2 h-8 px-2 rounded-lg hover:bg-surface-container-high text-xs";
-        const seekBtn = document.createElement("button");
-        seekBtn.type = "button";
-        seekBtn.className =
-          "flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded";
-        const ts = document.createElement("span");
-        ts.className = "shrink-0 font-mono text-[11px] text-primary tabular-nums";
-        ts.textContent = window.helpers.formatDuration(Number(c.time) || 0);
-        const txt = document.createElement("span");
-        txt.className = "min-w-0 flex-1 truncate text-on-surface";
-        txt.textContent = String(c.text || "");
-        seekBtn.appendChild(ts);
-        seekBtn.appendChild(txt);
-        seekBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (canSeek()) {
-            const target = Number(c.time) || 0;
-            video.currentTime = target;
-            updateScrubberVisual(target, video.duration);
-          }
-        });
-        row.appendChild(seekBtn);
-
-        const copyBtn = document.createElement("button");
-        copyBtn.type = "button";
-        copyBtn.setAttribute("aria-label", I18n.t("Copy danmaku"));
-        copyBtn.className =
-          "shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded px-1.5 py-0.5 text-[10px] font-medium text-on-surface-variant hover:text-primary cursor-pointer";
-        copyBtn.textContent = I18n.t("Copy");
-        copyBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          window.helpers?.copyToClipboard?.(String(c.text || ""));
-          showHud("copy", I18n.t("Copied"));
-        });
-        row.appendChild(copyBtn);
-
-        const blockBtn = document.createElement("button");
-        blockBtn.type = "button";
-        blockBtn.setAttribute("aria-label", I18n.t("Block danmaku"));
-        blockBtn.className =
-          "shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded px-1.5 py-0.5 text-[10px] font-medium text-on-surface-variant hover:text-error cursor-pointer";
-        blockBtn.textContent = I18n.t("Block");
-        blockBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const val = String(c.text || "").trim();
-          if (!val) return;
-          const cur = getDanmakuSettings();
-          const nextKeywords = normalizeDanmakuKeywords([...cur.keywords, val]);
-          updateDanmakuSettings({ keywords: nextKeywords }, "filter");
-          showHud("danmaku", I18n.t("Blocked keyword"));
-        });
-        row.appendChild(blockBtn);
-        frag.appendChild(row);
-      }
-      els.items.appendChild(frag);
-    }
-
-    function refreshDanmakuListFilter() {
-      const els = getDanmakuListElements();
-      const q = String(els?.search?.value || "")
-        .trim()
-        .toLowerCase();
-      const all = Array.isArray(danmakuData.comments) ? danmakuData.comments : [];
-      danmakuListFiltered = q
-        ? all.filter((c) =>
-            String(c.text || "")
-              .toLowerCase()
-              .includes(q)
-          )
-        : all;
-      if (els?.count) {
-        els.count.textContent = String(danmakuListFiltered.length);
-      }
-      if (danmakuListExpanded) {
-        renderDanmakuListWindow();
-      }
+      return danmakuListCtrl;
     }
 
     function syncDanmakuListFollow(currentTime) {
-      if (!danmakuListExpanded || !danmakuListFollowActive || !danmakuListFiltered.length) return;
-      const els = getDanmakuListElements();
-      if (!els || !els.viewport) return;
-      const curSec = Number(currentTime) || 0;
-      let lo = 0;
-      let hi = danmakuListFiltered.length - 1;
-      let idx = 0;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        if ((Number(danmakuListFiltered[mid].time) || 0) <= curSec) {
-          idx = mid;
-          lo = mid + 1;
-        } else {
-          hi = mid - 1;
-        }
-      }
-      const targetTop = Math.max(0, idx * DANMAKU_ROW_HEIGHT - DANMAKU_ROW_HEIGHT * 2);
-      if (Math.abs(els.viewport.scrollTop - targetTop) > DANMAKU_ROW_HEIGHT) {
-        els.viewport.scrollTop = targetTop;
-        renderDanmakuListWindow();
-      }
+      danmakuListCtrl?.syncFollow(currentTime);
     }
 
     function initDanmakuListUI() {
-      const els = getDanmakuListElements();
-      if (!els || isLive || isAudio) return;
-      if (els.toggle && els.body) {
-        els.toggle.addEventListener(
+      if (isLive || isAudio) return;
+      const toggle = document.getElementById("danmaku-list-toggle");
+      if (toggle) {
+        toggle.addEventListener(
           "click",
           () => {
-            danmakuListExpanded = !danmakuListExpanded;
-            els.body.classList.toggle("hidden", !danmakuListExpanded);
-            els.toggle.setAttribute("aria-expanded", danmakuListExpanded ? "true" : "false");
-            if (els.chevron) els.chevron.classList.toggle("rotate-180", danmakuListExpanded);
-            if (danmakuListExpanded) {
-              renderDanmakuListWindow();
-              syncDanmakuListFollow(video.currentTime);
-            }
+            withPanels(() => {
+              getDanmakuListCtrl()?.toggleDesktop();
+            });
           },
           { signal }
         );
-      }
-      if (els.search) {
-        els.search.addEventListener("input", () => refreshDanmakuListFilter(), { signal });
-      }
-      if (els.follow) {
-        danmakuListFollowActive = Boolean(els.follow.checked);
-        els.follow.addEventListener(
-          "change",
-          () => {
-            danmakuListFollowActive = Boolean(els.follow.checked);
-            if (danmakuListFollowActive) syncDanmakuListFollow(video.currentTime);
-          },
-          { signal }
-        );
-      }
-      if (els.viewport) {
-        els.viewport.addEventListener("scroll", () => renderDanmakuListWindow(), {
-          passive: true,
-          signal,
-        });
       }
     }
 
     function setDanmakuData(comments, histogram) {
+      const nextComments = Array.isArray(comments) ? comments : [];
+      const commentsUnchanged = nextComments === lastDanmakuCommentsRef;
       danmakuData = {
-        comments: Array.isArray(comments) ? comments : [],
+        comments: nextComments,
         histogram: Array.isArray(histogram) ? histogram : [],
       };
       renderScrubberHeatmap();
-      const els = getDanmakuListElements();
-      if (els && !isLive && !isAudio) {
-        els.card.classList.toggle("hidden", danmakuData.comments.length === 0);
-        refreshDanmakuListFilter();
+      if (!commentsUnchanged) {
+        lastDanmakuCommentsRef = nextComments;
+        if (!isLive && !isAudio) {
+          const card = document.getElementById("danmaku-list-card");
+          if (card) {
+            card.classList.toggle("hidden", nextComments.length === 0);
+          }
+          const countEl = document.getElementById("danmaku-list-count");
+          if (countEl && !danmakuListCtrl) {
+            countEl.textContent = String(nextComments.length);
+          }
+          danmakuListCtrl?.setComments(nextComments);
+        }
       }
       syncFullscreenState();
     }
@@ -2188,15 +2156,15 @@
 
     function stepPlaybackSpeed(delta) {
       if (isLive) return false;
-      const cur =
-        Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1;
+      const cur = clampPlaybackRate(video.playbackRate);
       let nextRate = cur;
       if (delta > 0) {
         nextRate =
-          PLAYBACK_SPEEDS.find((r) => r > cur) ?? PLAYBACK_SPEEDS[PLAYBACK_SPEEDS.length - 1];
+          PLAYBACK_SPEEDS.find((r) => r > cur + 1e-6) ??
+          PLAYBACK_SPEEDS[PLAYBACK_SPEEDS.length - 1];
       } else {
         for (let i = PLAYBACK_SPEEDS.length - 1; i >= 0; i--) {
-          if (PLAYBACK_SPEEDS[i] < cur) {
+          if (PLAYBACK_SPEEDS[i] < cur - 1e-6) {
             nextRate = PLAYBACK_SPEEDS[i];
             break;
           }
@@ -2208,7 +2176,7 @@
     }
 
     function stepFrame(delta) {
-      if (isLive || !canSeek() || !video.paused) return false;
+      if (isLive || isAudio || !canSeek() || !video.paused) return false;
       const target = clamp(video.currentTime + delta * FRAME_STEP_SEC, 0, video.duration);
       video.currentTime = target;
       updateScrubberVisual(target, video.duration);
@@ -2382,9 +2350,8 @@
     }
 
     function formatCaptionOffset(sec) {
-      const rounded = Math.round(sec * 10) / 10;
-      if (Math.abs(rounded) < 0.05) return "0.0s";
-      return (rounded > 0 ? "+" : "") + rounded.toFixed(1) + "s";
+      const r = Math.round(sec * 10) / 10;
+      return Math.abs(r) < 0.05 ? "0.0s" : (r > 0 ? "+" : "") + r.toFixed(1) + "s";
     }
 
     function stripCueFormatting(rawText) {
@@ -2394,129 +2361,45 @@
         .trim();
     }
 
-    function appendSanitizedCueText(container, rawText) {
-      const str = String(rawText || "").replace(/\r\n?/g, "\n");
-      const tokenRe = /<(\/?)(b|i|u|br)\b[^>]*>|<[^>]+>|\n/gi;
-      const stack = [container];
-      let lastIndex = 0;
-      let match;
-      while ((match = tokenRe.exec(str)) !== null) {
-        if (match.index > lastIndex) {
-          stack[stack.length - 1].appendChild(
-            document.createTextNode(str.slice(lastIndex, match.index))
-          );
-        }
-        const full = match[0];
-        if (full === "\n") {
-          stack[stack.length - 1].appendChild(document.createElement("br"));
-        } else if (match[2]) {
-          const isClosing = match[1] === "/";
-          const tag = match[2].toLowerCase();
-          if (tag === "br") {
-            if (!isClosing) {
-              stack[stack.length - 1].appendChild(document.createElement("br"));
-            }
-          } else if (!isClosing) {
-            const el = document.createElement(tag);
-            stack[stack.length - 1].appendChild(el);
-            stack.push(el);
-          } else {
-            for (let i = stack.length - 1; i >= 1; i--) {
-              if (stack[i].tagName && stack[i].tagName.toLowerCase() === tag) {
-                stack.length = i;
-                break;
-              }
-            }
-          }
-        }
-        lastIndex = tokenRe.lastIndex;
-      }
-      if (lastIndex < str.length) {
-        stack[stack.length - 1].appendChild(document.createTextNode(str.slice(lastIndex)));
-      }
-    }
-
-    function getOriginalCueTiming(cue) {
-      if (!cue) return { startTime: 0, endTime: 0 };
-      let orig = captionCueOriginals.get(cue);
-      if (!orig) {
-        orig = { startTime: Number(cue.startTime) || 0, endTime: Number(cue.endTime) || 0 };
-        captionCueOriginals.set(cue, orig);
-      }
-      return orig;
-    }
-
     function applyOffsetToTrackCues(track) {
-      if (!track || !track.cues) return;
-      const cues = Array.from(track.cues);
-      for (let i = 0; i < cues.length; i++) {
-        const cue = cues[i];
-        const orig = getOriginalCueTiming(cue);
-        const shiftedStart = Math.max(0, orig.startTime + captionOffsetSec);
-        const origDur = Math.max(0.05, orig.endTime - orig.startTime);
-        const shiftedEnd = Math.max(shiftedStart + origDur, orig.endTime + captionOffsetSec);
-        try {
-          if (cue.endTime < shiftedStart) {
-            cue.endTime = shiftedEnd;
-            cue.startTime = shiftedStart;
-          } else {
-            cue.startTime = shiftedStart;
-            cue.endTime = shiftedEnd;
-          }
-        } catch {}
-      }
+      getExtrasCtrl()?.applyOffsetToTrackCues(track);
     }
 
     function syncCaptionOffsetUI() {
-      const formatted = formatCaptionOffset(captionOffsetSec);
-      const containers = [captionsList, mobileCaptionSettingsPanel].filter(Boolean);
-      containers.forEach((container) => {
-        container.querySelectorAll("[data-caption-offset-value]").forEach((el) => {
-          el.textContent = formatted;
-        });
-      });
+      getExtrasCtrl()?.syncCaptionOffsetUI(captionsList, mobileCaptionSettingsPanel);
     }
 
     function applyCaptionOffset(nextOffset) {
-      const clamped = clamp(Math.round((Number(nextOffset) || 0) * 10) / 10, -60, 60);
-      captionOffsetSec = clamped;
-      renderedSubtitles.forEach((track) => applyOffsetToTrackCues(track));
-      syncCaptionOffsetUI();
-      renderCaptionStage();
+      withMenus(() => {
+        getExtrasCtrl()?.applyCaptionOffset(
+          nextOffset,
+          renderedSubtitles,
+          captionsList,
+          mobileCaptionSettingsPanel
+        );
+        renderCaptionStage();
+      });
     }
 
     function renderCaptionStage() {
       if (!captionStage) return;
-      if (inPipCaptionHandoff || (!primaryCaptionTrack && !secondaryCaptionTrack)) {
-        captionStage.innerHTML = "";
-        captionStage.classList.add("hidden");
-        return;
-      }
-      const frag = document.createDocumentFragment();
-      let count = 0;
-      const appendActiveCues = (track, extraClass) => {
-        if (!track || !track.activeCues) return;
-        const active = Array.from(track.activeCues);
-        for (let i = 0; i < active.length; i++) {
-          const cue = active[i];
-          if (!cue || typeof cue.text !== "string" || !cue.text.trim()) continue;
-          const cueEl = document.createElement("div");
-          cueEl.className = extraClass ? `miku-caption-cue ${extraClass}` : "miku-caption-cue";
-          appendSanitizedCueText(cueEl, cue.text);
-          frag.appendChild(cueEl);
-          count++;
-        }
-      };
-      appendActiveCues(primaryCaptionTrack, "");
-      if (secondaryCaptionTrack && secondaryCaptionTrack !== primaryCaptionTrack) {
-        appendActiveCues(secondaryCaptionTrack, "miku-caption-secondary");
-      }
-      captionStage.innerHTML = "";
-      if (count > 0) {
-        captionStage.appendChild(frag);
-        captionStage.classList.remove("hidden");
+      const ctrl = getExtrasCtrl();
+      if (ctrl) {
+        ctrl.renderCaptionStage(
+          captionStage,
+          inPipCaptionHandoff,
+          primaryCaptionTrack,
+          secondaryCaptionTrack
+        );
       } else {
-        captionStage.classList.add("hidden");
+        withMenus(() =>
+          getExtrasCtrl()?.renderCaptionStage(
+            captionStage,
+            inPipCaptionHandoff,
+            primaryCaptionTrack,
+            secondaryCaptionTrack
+          )
+        );
       }
     }
 
@@ -2534,9 +2417,8 @@
         } else if (track === secondaryCaptionTrack) {
           desired = "hidden";
         } else if (
-          transcriptExpanded &&
-          transcriptSelectedTrack &&
-          track === transcriptSelectedTrack
+          transcriptCtrl?.isExpanded?.() &&
+          transcriptCtrl?.getSelectedTrack?.() === track
         ) {
           desired = "hidden";
         }
@@ -2544,7 +2426,7 @@
           track.mode = desired;
         }
       });
-      if (captionOffsetSec !== 0) {
+      if (playbackExtrasCtrl?.getCaptionOffset?.()) {
         if (primaryCaptionTrack) applyOffsetToTrackCues(primaryCaptionTrack);
         if (secondaryCaptionTrack) applyOffsetToTrackCues(secondaryCaptionTrack);
       }
@@ -2693,296 +2575,81 @@
       );
     }
 
-    let transcriptSelectedTrack = null;
-    let transcriptCuesCache = [];
-    let transcriptActiveCueIndex = -1;
-    let transcriptExpanded = false;
-
-    function getTranscriptElements() {
-      const card = document.getElementById("transcript-card");
-      if (!card) return null;
-      return {
-        card,
-        toggle: document.getElementById("transcript-toggle"),
-        chevron: document.getElementById("transcript-chevron"),
-        body: document.getElementById("transcript-body"),
-        langDropdown: document.getElementById("transcript-lang-dropdown"),
-        search: document.getElementById("transcript-search"),
-        matchCount: document.getElementById("transcript-match-count"),
-        autoscroll: document.getElementById("transcript-autoscroll"),
-        list: document.getElementById("transcript-list"),
-      };
-    }
-
-    function buildTranscriptCueItems(track) {
-      if (!track || !track.cues) return [];
-      const cues = Array.from(track.cues);
-      const items = [];
-      for (let i = 0; i < cues.length; i++) {
-        const cue = cues[i];
-        const orig = getOriginalCueTiming(cue);
-        const text = stripCueFormatting(cue.text);
-        if (!text) continue;
-        items.push({
-          index: i,
-          startTime: orig.startTime,
-          endTime: orig.endTime,
-          text,
-          lower: text.toLowerCase(),
-        });
-      }
-      return items;
-    }
-
-    function renderTranscriptListInto(container, items, query, matchCountEl) {
-      if (!container) return;
-      const q = String(query || "")
-        .trim()
-        .toLowerCase();
-      const filtered = q ? items.filter((item) => item.lower.includes(q)) : items;
-      if (matchCountEl) {
-        if (q) {
-          matchCountEl.textContent = I18n.t("%(count)s matches", { count: filtered.length });
-          matchCountEl.classList.remove("hidden");
-        } else {
-          matchCountEl.textContent = "";
-          matchCountEl.classList.add("hidden");
-        }
-      }
-      container.innerHTML = "";
-      if (filtered.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "px-3 py-4 text-center text-xs text-on-surface-variant";
-        empty.textContent = q ? I18n.t("No matching lines") : I18n.t("Loading transcript...");
-        container.appendChild(empty);
-        return;
-      }
-      const frag = document.createDocumentFragment();
-      for (let i = 0; i < filtered.length; i++) {
-        const item = filtered[i];
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.dataset.transcriptCue = String(item.index);
-        btn.dataset.cueStart = String(item.startTime);
-        btn.className =
-          "w-full flex items-start gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-container-high cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/50";
-        const ts = document.createElement("span");
-        ts.className =
-          "shrink-0 font-mono text-[11px] font-medium text-primary tabular-nums pt-0.5";
-        ts.textContent = window.helpers.formatDuration(item.startTime);
-        const txt = document.createElement("span");
-        txt.className = "min-w-0 flex-1 text-on-surface leading-relaxed break-words";
-        txt.textContent = item.text;
-        btn.appendChild(ts);
-        btn.appendChild(txt);
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (canSeek()) {
-            video.currentTime = item.startTime;
-            updateScrubberVisual(item.startTime, video.duration);
-          }
-          if (mobileSheetOpen) closeMobileSheet();
-        });
-        frag.appendChild(btn);
-      }
-      container.appendChild(frag);
-      transcriptActiveCueIndex = -1;
-      syncActiveTranscriptCue(video.currentTime);
+    function getTranscriptCtrl() {
+      if (transcriptCtrl) return transcriptCtrl;
+      if (!window.MikuPlayerUIPanels) return null;
+      transcriptCtrl = window.MikuPlayerUIPanels.createTranscriptController({
+        video,
+        signal,
+        subtitleEntries,
+        getPrimaryCaptionTrack: () => primaryCaptionTrack,
+        getOriginalCueTiming: (cue) =>
+          getExtrasCtrl()?.getOriginalCueTiming(cue) || {
+            startTime: Number(cue?.startTime) || 0,
+            endTime: Number(cue?.endTime) || 0,
+          },
+        stripCueFormatting,
+        canSeek,
+        updateScrubberVisual,
+        isMobileSheetOpen: () => mobileSheetOpen,
+        getMobileSheetMode: () => mobileSheetMode,
+        closeMobileSheet,
+        isFullscreen,
+        openDrawer,
+        isDrawerTranscriptActive: () =>
+          drawerOpen && drawerCtrl?.getActivePanelKey?.() === "transcript",
+        mobileTranscriptSection,
+        mobileTranscriptPanel,
+      });
+      transcriptCtrl.init();
+      return transcriptCtrl;
     }
 
     function syncActiveTranscriptCue(currentTime) {
-      if (!transcriptCuesCache.length) return;
-      const curSec = Number(currentTime) || 0;
-      let activeIdx = -1;
-      for (let i = 0; i < transcriptCuesCache.length; i++) {
-        const item = transcriptCuesCache[i];
-        if (curSec >= item.startTime && curSec <= item.endTime) {
-          activeIdx = item.index;
-          break;
-        }
-      }
-      if (activeIdx === transcriptActiveCueIndex) return;
-      transcriptActiveCueIndex = activeIdx;
-      const els = getTranscriptElements();
-      const lists = [
-        els?.list,
-        mobileTranscriptPanel?.querySelector("[data-mobile-transcript-list]"),
-      ].filter(Boolean);
-      lists.forEach((listEl) => {
-        let activeBtn = null;
-        listEl.querySelectorAll("button[data-transcript-cue]").forEach((btn) => {
-          const isAct = Number(btn.dataset.transcriptCue) === activeIdx;
-          btn.classList.toggle("bg-primary/12", isAct);
-          btn.classList.toggle("font-semibold", isAct);
-          btn.setAttribute("aria-current", isAct ? "true" : "false");
-          if (isAct) activeBtn = btn;
-        });
-        if (
-          activeBtn &&
-          els?.list === listEl &&
-          els.autoscroll?.checked &&
-          typeof activeBtn.scrollIntoView === "function"
-        ) {
-          try {
-            activeBtn.scrollIntoView({ block: "nearest", behavior: "smooth" });
-          } catch {}
-        }
-      });
-    }
-
-    function refreshTranscriptForTrack(track) {
-      if (!track) return;
-      transcriptSelectedTrack = track;
-      if (track.mode === "disabled") {
-        track.mode = "hidden";
-      }
-      transcriptCuesCache = buildTranscriptCueItems(track);
-      const els = getTranscriptElements();
-      if (els?.list) {
-        renderTranscriptListInto(
-          els.list,
-          transcriptCuesCache,
-          els.search?.value || "",
-          els.matchCount
-        );
-      }
-      const mobileList = mobileTranscriptPanel?.querySelector("[data-mobile-transcript-list]");
-      const mobileSearch = mobileTranscriptPanel?.querySelector("[data-mobile-transcript-search]");
-      if (mobileList) {
-        renderTranscriptListInto(mobileList, transcriptCuesCache, mobileSearch?.value || "", null);
-      }
+      transcriptCtrl?.syncActiveCue(currentTime);
     }
 
     function openTranscriptPanel() {
       if (subtitleEntries.length === 0) return;
-      if (isFullscreen()) {
-        openDrawer("transcript");
-        return;
-      }
-      const els = getTranscriptElements();
-      if (!els) return;
-      els.card.classList.remove("hidden");
-      if (!transcriptExpanded && els.toggle) {
-        els.toggle.click();
-      }
-      if (typeof els.card.scrollIntoView === "function") {
-        try {
-          els.card.scrollIntoView({ block: "nearest", behavior: "smooth" });
-        } catch {}
-      }
+      withPanels(() => {
+        getTranscriptCtrl()?.openPanel();
+      });
     }
 
     function initTranscriptUI() {
       if (subtitleEntries.length === 0) return;
-      const els = getTranscriptElements();
-      const initialTrack = primaryCaptionTrack || subtitleEntries[0]?.track || null;
-      transcriptSelectedTrack = initialTrack;
-
       subtitleEntries.forEach((entry) => {
         if (entry.el && typeof entry.el.addEventListener === "function") {
           entry.el.addEventListener(
             "load",
             () => {
-              if (captionOffsetSec !== 0) applyOffsetToTrackCues(entry.track);
-              if (entry.track === transcriptSelectedTrack) {
-                refreshTranscriptForTrack(entry.track);
-              }
+              if (playbackExtrasCtrl?.getCaptionOffset?.()) applyOffsetToTrackCues(entry.track);
+              transcriptCtrl?.onTrackLoad(entry.track);
             },
             { signal }
           );
         }
       });
 
-      if (els) {
-        els.card.classList.remove("hidden");
-        if (els.toggle && els.body) {
-          els.toggle.addEventListener(
+      const card = document.getElementById("transcript-card");
+      if (card) {
+        card.classList.remove("hidden");
+        const toggle = document.getElementById("transcript-toggle");
+        if (toggle) {
+          toggle.addEventListener(
             "click",
             () => {
-              transcriptExpanded = !transcriptExpanded;
-              els.body.classList.toggle("hidden", !transcriptExpanded);
-              els.toggle.setAttribute("aria-expanded", transcriptExpanded ? "true" : "false");
-              if (els.chevron) els.chevron.classList.toggle("rotate-180", transcriptExpanded);
-              if (transcriptExpanded && transcriptSelectedTrack) {
-                refreshTranscriptForTrack(transcriptSelectedTrack);
-              }
-            },
-            { signal }
-          );
-        }
-        if (els.langDropdown) {
-          const menu = els.langDropdown.querySelector("[data-m3-dropdown-menu]");
-          const labelEl = els.langDropdown.querySelector("[data-m3-dropdown-label]");
-          if (menu) {
-            menu.innerHTML = "";
-            subtitleEntries.forEach((entry, idx) => {
-              const opt = document.createElement("button");
-              opt.type = "button";
-              opt.setAttribute("role", "option");
-              opt.dataset.m3Option = "";
-              opt.dataset.value = String(idx);
-              opt.className =
-                "w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left text-xs text-on-surface hover:bg-surface-container-high cursor-pointer";
-              opt.textContent = entry.label || entry.srclang;
-              if (entry.track === initialTrack) {
-                opt.setAttribute("aria-selected", "true");
-                if (labelEl) labelEl.textContent = entry.label || entry.srclang;
-              } else {
-                opt.setAttribute("aria-selected", "false");
-              }
-              menu.appendChild(opt);
-            });
-            if (typeof window.helpers?.initM3Dropdown === "function") {
-              window.helpers.initM3Dropdown(els.langDropdown, {
-                onChange: (val) => {
-                  const idx = Number(val);
-                  const entry = subtitleEntries[idx];
-                  if (entry) {
-                    refreshTranscriptForTrack(entry.track);
-                  }
-                },
+              withPanels(() => {
+                getTranscriptCtrl()?.toggleDesktop();
               });
-            }
-          }
-        }
-        if (els.search) {
-          els.search.addEventListener(
-            "input",
-            () => {
-              renderTranscriptListInto(
-                els.list,
-                transcriptCuesCache,
-                els.search.value,
-                els.matchCount
-              );
             },
             { signal }
           );
         }
       }
 
-      if (mobileTranscriptSection && mobileTranscriptPanel) {
+      if (mobileTranscriptSection) {
         mobileTranscriptSection.classList.remove("hidden");
-        if (mobileTranscriptPanel.children.length === 0) {
-          const searchInput = document.createElement("input");
-          searchInput.type = "search";
-          searchInput.dataset.mobileTranscriptSearch = "1";
-          searchInput.placeholder = I18n.t("Search transcript...");
-          searchInput.className =
-            "w-full rounded-lg border border-white/15 bg-black/45 px-2.5 py-1.5 text-xs text-white placeholder:text-white/45 outline-none focus:border-white/45 mb-2";
-          const listWrap = document.createElement("div");
-          listWrap.dataset.mobileTranscriptList = "1";
-          listWrap.className = "max-h-52 overflow-y-auto flex flex-col gap-1";
-          searchInput.addEventListener(
-            "input",
-            () => {
-              renderTranscriptListInto(listWrap, transcriptCuesCache, searchInput.value, null);
-            },
-            { signal }
-          );
-          mobileTranscriptPanel.appendChild(searchInput);
-          mobileTranscriptPanel.appendChild(listWrap);
-        }
       }
     }
 
@@ -3052,10 +2719,15 @@
       const brect = btn.getBoundingClientRect();
       const crect = root.getBoundingClientRect();
       const cs =
-        measureActiveView || verticalBuffer === null ? window.getComputedStyle(menu) : null;
+        (measureActiveView || verticalBuffer === null) &&
+        typeof window.getComputedStyle === "function"
+          ? window.getComputedStyle(menu)
+          : null;
       let contentWidth = 0;
       if (measureActiveView) {
-        const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        const padX = cs
+          ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+          : 0;
         const activeView = list?.querySelector("[data-menu-view]:not([hidden])");
         contentWidth = (activeView?.scrollWidth || 0) + padX;
       }
@@ -3083,7 +2755,7 @@
         const extra =
           verticalBuffer !== null
             ? verticalBuffer
-            : (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) + 8;
+            : (parseFloat(cs?.paddingTop) || 0) + (parseFloat(cs?.paddingBottom) || 0) + 8;
         const available = crect.height - bottom - extra;
         list.style.maxHeight = Math.max(minHeight, Math.min(available, maxCap)) + "px";
       }
@@ -3193,7 +2865,7 @@
       return btn;
     }
 
-    function makeSubmenuHeader(titleText, targetView) {
+    function makeSubmenuHeader(titleText, targetViewOrCallback, options) {
       const frag = document.createDocumentFragment();
       const btn = document.createElement("button");
       btn.type = "button";
@@ -3202,6 +2874,7 @@
       const backLabel = I18n.t("Back");
       btn.setAttribute("aria-label", `${backLabel}: ${titleText}`);
       btn.className =
+        options?.buttonClass ||
         "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
       const chev = document.createElement("span");
       chev.className = "inline-flex items-center justify-center";
@@ -3212,7 +2885,11 @@
       btn.appendChild(txt);
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        switchMenuView(targetView || "main", "back");
+        if (typeof targetViewOrCallback === "function") {
+          targetViewOrCallback();
+        } else {
+          switchMenuView(targetViewOrCallback || "main", "back");
+        }
       });
       frag.appendChild(btn);
       const sep = document.createElement("div");
@@ -3261,44 +2938,106 @@
       return btn;
     }
 
+    function syncSwitchVisual(sw, knob, chk, active) {
+      if (sw) {
+        sw.setAttribute("aria-checked", active ? "true" : "false");
+        sw.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
+        sw.classList.toggle("justify-end", active);
+        sw.classList.toggle("bg-white/20", !active);
+        sw.classList.toggle("justify-start", !active);
+      }
+      if (knob) {
+        knob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
+        knob.classList.toggle("bg-white/70", !active);
+      }
+      if (chk) {
+        chk.classList.toggle("hidden", !active);
+      }
+    }
+
+    function syncMirrorState() {
+      getExtrasCtrl()?.syncMirrorState(isAudio, syncSwitchVisual);
+    }
+
+    function toggleMirror(withHud) {
+      withMenus(() => getExtrasCtrl()?.toggleMirror(withHud, isAudio, syncSwitchVisual));
+    }
+
+    function getExtrasCtrl() {
+      if (playbackExtrasCtrl) return playbackExtrasCtrl;
+      if (!window.MikuPlayerUIMenus?.createPlaybackExtrasController) return null;
+      playbackExtrasCtrl = window.MikuPlayerUIMenus.createPlaybackExtrasController({
+        root,
+        video,
+        isLive,
+        SLEEP_TIMER_PRESETS,
+        VOLUME_BOOST_LEVELS,
+        settingsList,
+        mobileSleepValue,
+        mobileSleepOptions,
+        mobileBoostPills,
+        clamp,
+        formatTime: (s) => window.helpers.formatDuration(Math.floor(s || 0)),
+        showHud,
+        syncLoopState,
+      });
+      return playbackExtrasCtrl;
+    }
+
+    function syncAbLoopUI() {
+      getExtrasCtrl()?.syncAbLoopUI();
+    }
+
+    function setAbPoint(which, rawTime, withHud) {
+      withMenus(() => getExtrasCtrl()?.setAbPoint(which, rawTime, withHud));
+    }
+
+    function nudgeAbPoint(which, delta) {
+      withMenus(() => getExtrasCtrl()?.nudgeAbPoint(which, delta));
+    }
+
+    function clearAbLoop(withHud) {
+      playbackExtrasCtrl?.clearAbLoop(withHud);
+    }
+
     function syncLoopState() {
       const active = !isLive && Boolean(video.loop);
+      const abActive = !isLive && Boolean(playbackExtrasCtrl?.hasAbRange());
       loopEnabled = active;
       if (loopBtn) {
-        loopBtn.setAttribute("aria-pressed", active ? "true" : "false");
-        setBtnLabel(loopBtn, active ? I18n.t("Loop: On") : I18n.t("Loop"));
+        loopBtn.setAttribute("aria-pressed", active || abActive ? "true" : "false");
+        setBtnLabel(
+          loopBtn,
+          abActive ? I18n.t("Loop: A-B") : active ? I18n.t("Loop: On") : I18n.t("Loop")
+        );
       }
       if (repeatBtn && repeatBtn !== loopBtn) {
-        repeatBtn.setAttribute("aria-pressed", active ? "true" : "false");
+        repeatBtn.setAttribute("aria-pressed", active || abActive ? "true" : "false");
       }
+      const summaryText = abActive ? "A–B" : active ? I18n.t("On") : I18n.t("Off");
       if (settingsList) {
-        const row =
-          settingsList.querySelector("[data-loop-menu-row]") ||
-          settingsList.querySelector("[data-loop-toggle]");
+        const row = settingsList.querySelector("[data-loop-toggle]");
         if (row) {
           row.setAttribute("aria-checked", active ? "true" : "false");
           row.classList.toggle("active", active);
         }
         const lv = settingsList.querySelector("[data-loop-value]");
         if (lv) {
-          lv.textContent = active ? I18n.t("On") : I18n.t("Off");
-          lv.style.color = active ? "var(--player-primary, var(--theme-primary, #ff97b5))" : "";
+          lv.textContent = summaryText;
+          lv.style.color =
+            active || abActive ? "var(--player-primary, var(--theme-primary, #ff97b5))" : "";
+        }
+        const lwv = settingsList.querySelector("[data-loop-whole-value]");
+        if (lwv) {
+          lwv.textContent = active ? I18n.t("On") : I18n.t("Off");
+          lwv.style.color = active ? "var(--player-primary, var(--theme-primary, #ff97b5))" : "";
         }
       }
-      if (mobileLoopSwitch) {
-        mobileLoopSwitch.setAttribute("aria-checked", active ? "true" : "false");
-        mobileLoopSwitch.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
-        mobileLoopSwitch.classList.toggle("justify-end", active);
-        mobileLoopSwitch.classList.toggle("bg-white/20", !active);
-        mobileLoopSwitch.classList.toggle("justify-start", !active);
+      if (mobileLoopValue) {
+        mobileLoopValue.textContent = summaryText;
       }
-      if (mobileLoopKnob) {
-        mobileLoopKnob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
-        mobileLoopKnob.classList.toggle("bg-white/70", !active);
-      }
-      if (mobileLoopCheck) {
-        mobileLoopCheck.classList.toggle("hidden", !active);
-      }
+      syncSwitchVisual(mobileLoopSwitch, mobileLoopKnob, mobileLoopCheck, active);
+      syncAbLoopUI();
     }
 
     function setLoop(enabled, withHud) {
@@ -3316,151 +3055,28 @@
       setLoop(!video.loop, withHud);
     }
 
-    function sanitizeStatsValue(value, fallback) {
-      if (value == null) return fallback;
-      const text = String(value).trim();
-      if (!text) return fallback;
-      if (/\b(?:https?|blob|data):\/\//i.test(text) || /^blob:/i.test(text)) {
-        return fallback;
-      }
-      return text;
-    }
-
-    function computeBufferAheadSeconds() {
-      try {
-        const buffered = video.buffered;
-        const currentTime = Number(video.currentTime);
-        if (!buffered || buffered.length === 0 || !Number.isFinite(currentTime)) {
-          return 0;
-        }
-        for (let i = 0; i < buffered.length; i++) {
-          const start = buffered.start(i);
-          const end = buffered.end(i);
-          if (start <= currentTime + 0.5 && end >= currentTime) {
-            return Math.max(0, end - currentTime);
-          }
-        }
-        return 0;
-      } catch {
-        return null;
-      }
-    }
-
-    function formatDroppedFrames(naLabel) {
-      if (typeof video.getVideoPlaybackQuality !== "function") {
-        return naLabel;
-      }
-      try {
-        const quality = video.getVideoPlaybackQuality();
-        if (!quality) return naLabel;
-        const dropped = Number(quality.droppedVideoFrames);
-        const total = Number(quality.totalVideoFrames);
-        if (!Number.isFinite(dropped) || !Number.isFinite(total) || dropped < 0 || total < 0) {
-          return naLabel;
-        }
-        const pct = total > 0 ? ((dropped / total) * 100).toFixed(2) : "0.00";
-        return `${dropped.toLocaleString()} / ${total.toLocaleString()} (${pct}%)`;
-      } catch {
-        return naLabel;
-      }
-    }
-
-    function formatViewportSize(naLabel) {
-      try {
-        const rect =
-          typeof video.getBoundingClientRect === "function" ? video.getBoundingClientRect() : null;
-        const width = Math.round(rect?.width || video.clientWidth || 0);
-        const height = Math.round(rect?.height || video.clientHeight || 0);
-        if (width > 0 && height > 0) {
-          return `${width}x${height}`;
-        }
-      } catch {}
-      return naLabel;
-    }
-
-    function getStatsSnapshot() {
-      const naLabel = I18n.t("N/A");
-      let raw = null;
-      if (typeof statsProvider === "function") {
-        try {
-          raw = statsProvider();
-        } catch {
-          raw = null;
-        }
-      }
-      const engine = sanitizeStatsValue(raw?.engine, naLabel);
-      const videoCodec = sanitizeStatsValue(raw?.videoCodec, naLabel);
-      const audioCodec = sanitizeStatsValue(raw?.audioCodec, naLabel);
-
-      let resolution = sanitizeStatsValue(raw?.resolution, "");
-      if (!resolution) {
-        const vw = Number(video.videoWidth || raw?.width || 0);
-        const vh = Number(video.videoHeight || raw?.height || 0);
-        if (vw > 0 && vh > 0) {
-          const fps = Number(raw?.fps || 0);
-          resolution =
-            Number.isFinite(fps) && fps > 0 ? `${vw}x${vh} @ ${Math.round(fps)}fps` : `${vw}x${vh}`;
-        } else {
-          resolution = naLabel;
-        }
-      }
-
-      const viewport = formatViewportSize(naLabel);
-      const droppedFrames = formatDroppedFrames(naLabel);
-      const bufferAheadSec = computeBufferAheadSeconds();
-      const bufferAhead =
-        bufferAheadSec != null && Number.isFinite(bufferAheadSec)
-          ? `${bufferAheadSec.toFixed(1)} s`
-          : naLabel;
-      const reconnectNum = Number(raw?.reconnects);
-      const reconnects =
-        Number.isFinite(reconnectNum) && reconnectNum >= 0 ? String(Math.floor(reconnectNum)) : "0";
-
-      return {
-        engine,
-        videoCodec,
-        audioCodec,
-        resolution,
-        viewport,
-        droppedFrames,
-        bufferAhead,
-        reconnects,
-      };
-    }
-
-    function refreshStats() {
-      if (!statsOverlay) return;
-      const snap = getStatsSnapshot();
-      if (statsEngineEl) statsEngineEl.textContent = snap.engine;
-      if (statsVideoCodecEl) statsVideoCodecEl.textContent = snap.videoCodec;
-      if (statsAudioCodecEl) statsAudioCodecEl.textContent = snap.audioCodec;
-      if (statsResolutionEl) statsResolutionEl.textContent = snap.resolution;
-      if (statsViewportEl) statsViewportEl.textContent = snap.viewport;
-      if (statsDroppedFramesEl) statsDroppedFramesEl.textContent = snap.droppedFrames;
-      if (statsBufferAheadEl) statsBufferAheadEl.textContent = snap.bufferAhead;
-      if (statsReconnectsEl) statsReconnectsEl.textContent = snap.reconnects;
-    }
-
-    function formatStatsForClipboard() {
-      const snap = getStatsSnapshot();
-      const engineLabel = I18n.t("Engine");
-      const videoCodecLabel = I18n.t("Video codec");
-      const audioCodecLabel = I18n.t("Audio codec");
-      const resolutionLabel = I18n.t("Resolution");
-      const viewportLabel = I18n.t("Viewport");
-      const droppedFramesLabel = I18n.t("Dropped frames");
-      const bufferAheadLabel = I18n.t("Buffer ahead");
-      const reconnectsLabel = I18n.t("Reconnects");
-      return [
-        `${engineLabel}: ${snap.engine}`,
-        `${videoCodecLabel}: ${snap.videoCodec}`,
-        `${audioCodecLabel}: ${snap.audioCodec}`,
-        `${resolutionLabel}: ${snap.resolution}`,
-        `${viewportLabel}: ${snap.viewport}`,
-        `${droppedFramesLabel}: ${snap.droppedFrames}`,
-        `${bufferAheadLabel}: ${snap.bufferAhead}`,
-        `${reconnectsLabel}: ${snap.reconnects}`,
-      ].join("\n");
+    function getStatsCtrl() {
+      if (statsCtrl) return statsCtrl;
+      if (!window.MikuPlayerUIMenus) return null;
+      statsCtrl = window.MikuPlayerUIMenus.createStatsController({
+        video,
+        statsOverlay,
+        statsCopyBtn,
+        statsEngineEl,
+        statsVideoCodecEl,
+        statsAudioCodecEl,
+        statsResolutionEl,
+        statsViewportEl,
+        statsDroppedFramesEl,
+        statsBufferAheadEl,
+        statsReconnectsEl,
+        getStatsProvider: () => statsProvider,
+        syncStatsToggleState,
+        onStatsStateChange: (open) => {
+          statsOpen = Boolean(open);
+        },
+      });
+      return statsCtrl;
     }
 
     function syncStatsToggleState() {
@@ -3502,30 +3118,17 @@
 
     function openStats() {
       if (!statsOverlay) return;
-      statsOpen = true;
-      statsOverlay.hidden = false;
-      statsOverlay.inert = false;
-      statsOverlay.removeAttribute("aria-hidden");
-      statsOverlay.classList.remove("hidden");
-      refreshStats();
-      if (statsTimer) clearInterval(statsTimer);
-      statsTimer = setInterval(refreshStats, 1000);
-      syncStatsToggleState();
+      withMenus(() => {
+        getStatsCtrl()?.open();
+      });
     }
 
     function closeStats() {
+      if (statsCtrl) {
+        statsCtrl.close();
+        return;
+      }
       statsOpen = false;
-      if (statsTimer) {
-        clearInterval(statsTimer);
-        statsTimer = null;
-      }
-      if (statsCopyTimer) {
-        clearTimeout(statsCopyTimer);
-        statsCopyTimer = null;
-      }
-      if (statsCopyBtn) {
-        statsCopyBtn.textContent = I18n.t("Copy");
-      }
       if (statsOverlay) {
         statsOverlay.hidden = true;
         statsOverlay.inert = true;
@@ -3541,41 +3144,15 @@
     }
 
     function copyStats() {
-      if (!statsCopyBtn) return;
-      const text = formatStatsForClipboard();
-      const showCopied = () => {
-        if (statsCopyTimer) clearTimeout(statsCopyTimer);
-        statsCopyBtn.textContent = I18n.t("Copied");
-        statsCopyTimer = setTimeout(() => {
-          statsCopyTimer = null;
-          if (statsCopyBtn) statsCopyBtn.textContent = I18n.t("Copy");
-        }, 1500);
-      };
-      const fallbackCopy = () => {
-        try {
-          const ta = document.createElement("textarea");
-          ta.value = text;
-          ta.setAttribute("readonly", "");
-          ta.style.position = "fixed";
-          ta.style.opacity = "0";
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand("copy");
-          ta.remove();
-          showCopied();
-        } catch {}
-      };
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        navigator.clipboard.writeText(text).then(showCopied, fallbackCopy);
-      } else {
-        fallbackCopy();
-      }
+      withMenus(() => {
+        getStatsCtrl()?.copy();
+      });
     }
 
     function setStatsProvider(fn) {
       statsProvider = typeof fn === "function" ? fn : null;
       if (statsOpen) {
-        refreshStats();
+        statsCtrl?.refresh();
       }
     }
 
@@ -3623,22 +3200,34 @@
       container.appendChild(btn);
     }
     function syncSpeedMenu() {
-      const cur = video.playbackRate || 1;
+      const cur = clampPlaybackRate(video.playbackRate);
+      const formatted = formatPlaybackRate(cur);
       if (speedBtn) {
-        speedBtn.textContent = (Number.isInteger(cur) ? cur.toFixed(1) : cur) + "x";
+        speedBtn.textContent =
+          (Number.isInteger(cur) ? cur.toFixed(1) : Number(cur.toFixed(2))) + "x";
       }
       if (settingsList) {
         settingsList.querySelectorAll("button[data-speed-rate]").forEach((b) => {
-          const active = Number(b.dataset.speedRate) === cur;
+          const active = Math.abs(Number(b.dataset.speedRate) - cur) < 1e-6;
           b.classList.toggle("active", active);
           b.setAttribute("aria-checked", active ? "true" : "false");
         });
         const sv = settingsList.querySelector("[data-speed-value]");
-        if (sv) sv.textContent = cur + "x";
+        if (sv) sv.textContent = formatted;
+        const sl = settingsList.querySelector("[data-speed-slider]");
+        if (sl && Number(sl.value) !== cur) sl.value = String(cur);
+        const sr = settingsList.querySelector("[data-speed-readout]");
+        if (sr) sr.textContent = formatted;
+      }
+      if (mobileSpeedSlider && Number(mobileSpeedSlider.value) !== cur) {
+        mobileSpeedSlider.value = String(cur);
+      }
+      if (mobileSpeedReadout) {
+        mobileSpeedReadout.textContent = formatted;
       }
       if (mobileSpeedPills && mobileSpeedPills.length) {
         mobileSpeedPills.forEach((pill) => {
-          const active = Number(pill.dataset.mobileSpeedRate) === cur;
+          const active = Math.abs(Number(pill.dataset.mobileSpeedRate) - cur) < 1e-6;
           pill.setAttribute("aria-pressed", active ? "true" : "false");
           pill.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
           pill.classList.toggle("text-[var(--player-on-primary,#000)]", active);
@@ -3651,104 +3240,128 @@
     }
 
     function setPlaybackRate(rate, withHud) {
-      const nextRate = PLAYBACK_SPEEDS.includes(rate) ? rate : 1;
+      const nextRate = clampPlaybackRate(rate);
       video.playbackRate = nextRate;
       storageSet(SPEED_STORAGE_KEY, String(nextRate));
       syncSpeedMenu();
       if (withHud) {
-        showHud("speed", nextRate + "x");
+        showHud("speed", formatPlaybackRate(nextRate));
       }
     }
 
-    function buildSpeedSubView() {
-      const view = document.createElement("div");
-      view.dataset.menuView = "speed";
-      view.className = "flex flex-col gap-0.5";
-      view.hidden = true;
-      view.appendChild(makeSubmenuHeader(I18n.t("Playback speed"), "main"));
-      for (const rate of [...PLAYBACK_SPEEDS].reverse()) {
-        const btn = makeOptionButton(rate + "x", { speedRate: rate }, () => {
-          setPlaybackRate(rate, false);
-          closeSettings();
-        });
-        view.appendChild(btn);
-      }
-      return view;
-    }
-
-    function syncDanmakuSizeMenu() {
-      if (!settingsList) return;
-      const scale = getDanmakuScale();
-      const key =
-        DANMAKU_SIZES.find((entry) => entry.scale === scale)?.key ?? DEFAULT_DANMAKU_SIZE_KEY;
-      settingsList.querySelectorAll("button[data-danmaku-size]").forEach((b) => {
-        const active = b.dataset.danmakuSize === key;
-        b.classList.toggle("active", active);
-        b.setAttribute("aria-checked", active ? "true" : "false");
+    function runMenuAction(methodName, arg) {
+      withMenus(() => {
+        const ctrl = getContextMenuCtrl();
+        if (ctrl && typeof ctrl[methodName] === "function") {
+          ctrl[methodName](arg);
+        }
       });
-      const dv = settingsList.querySelector("[data-danmaku-size-value]");
-      if (dv) dv.textContent = getDanmakuSizeLabel(key);
     }
 
-    function getDanmakuSettingsPanels() {
-      const panels = [];
-      if (settingsList) {
-        const p = settingsList.querySelector("[data-danmaku-settings-body]");
-        if (p) panels.push(p);
-      }
-      if (mobileDanmakuSettingsPanel) {
-        const p = mobileDanmakuSettingsPanel.querySelector("[data-danmaku-settings-body]");
-        if (p) panels.push(p);
-      }
-      return panels;
-    }
-
-    function queryDanmakuButtons(panel, attrA, attrB) {
-      if (!panel) return [];
-      const seen = new Set();
-      const out = [];
-      [attrA, attrB].forEach((sel) => {
-        if (!sel) return;
-        panel.querySelectorAll(sel).forEach((el) => {
-          if (!seen.has(el)) {
-            seen.add(el);
-            out.push(el);
-          }
-        });
+    function getExtraSubViewsCtrl() {
+      if (extraSubViewsCtrl) return extraSubViewsCtrl;
+      if (!window.MikuPlayerUIMenus?.createExtraSettingsSubViews) return null;
+      extraSubViewsCtrl = window.MikuPlayerUIMenus.createExtraSettingsSubViews({
+        video,
+        isLive,
+        isAudio,
+        PLAYBACK_SPEEDS,
+        VOLUME_BOOST_LEVELS,
+        getSleepTimerPresets,
+        makeSubmenuHeader,
+        makeOptionButton,
+        makeMenuToggleRow,
+        setPlaybackRate,
+        clampPlaybackRate,
+        formatPlaybackRate,
+        toggleLoop,
+        setAbPoint,
+        nudgeAbPoint,
+        clearAbLoop,
+        setSleepTimer,
+        setVolumeBoost,
+        togglePip,
+        isPipSupported,
+        isPipActive,
+        runMenuAction,
+        closeSettings,
       });
-      return out;
+      return extraSubViewsCtrl;
     }
 
-    function renderDanmakuKeywordChips(container, cfg) {
-      if (!container) return;
-      container.innerHTML = "";
-      const list = Array.isArray(cfg.keywords) ? cfg.keywords : [];
-      const removeLabel = I18n.t("Remove");
-      list.forEach((kw) => {
-        const chip = document.createElement("span");
-        chip.className =
-          "inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] text-white/90";
-        const label = document.createElement("span");
-        label.textContent = kw;
-        const removeBtn = document.createElement("button");
-        removeBtn.type = "button";
-        removeBtn.setAttribute("data-danmaku-keyword-remove", kw);
-        removeBtn.setAttribute("aria-label", `${removeLabel} ${kw}`);
-        removeBtn.className =
-          "inline-flex items-center justify-center rounded-full px-1 text-white/70 hover:text-white";
-        removeBtn.textContent = "×";
-        removeBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const cur = getDanmakuSettings();
-          const nextKeywords = cur.keywords.filter(
-            (item) => item.toLowerCase() !== kw.toLowerCase()
+    function mountLazySubView(viewName, builderName, onSync) {
+      const ctrl = getExtraSubViewsCtrl();
+      if (ctrl && typeof ctrl[builderName] === "function") {
+        return ctrl[builderName]();
+      }
+      const placeholder = document.createElement("div");
+      placeholder.dataset.menuView = viewName;
+      placeholder.dataset.lazySubView = builderName;
+      placeholder.className = "flex flex-col gap-0.5";
+      placeholder.hidden = true;
+      placeholder._onSync = onSync;
+      if (viewName === "speed") {
+        PLAYBACK_SPEEDS.forEach((rate) => {
+          placeholder.appendChild(
+            makeOptionButton(
+              rate === 1 ? I18n.t("Normal") : `${rate}x`,
+              { speedRate: rate },
+              () => {
+                setPlaybackRate(rate, false);
+                closeSettings();
+              }
+            )
           );
-          updateDanmakuSettings({ keywords: nextKeywords }, "filter");
         });
-        chip.appendChild(label);
-        chip.appendChild(removeBtn);
-        container.appendChild(chip);
+      }
+      return placeholder;
+    }
+
+    function hydrateLazySubView(viewName) {
+      if (!settingsList) return;
+      const el = settingsList.querySelector(`[data-menu-view="${viewName}"]`);
+      if (!el || !el.dataset.lazySubView) return;
+      const builderName = el.dataset.lazySubView;
+      const onSync = el._onSync;
+      withMenus(() => {
+        const ctrl = getExtraSubViewsCtrl();
+        if (!ctrl || typeof ctrl[builderName] !== "function") return;
+        const fresh = ctrl[builderName]();
+        fresh.hidden = el.hidden;
+        el.replaceWith(fresh);
+        if (typeof onSync === "function") onSync();
       });
+    }
+
+    function getDanmakuSettingsCtrl() {
+      if (danmakuSettingsCtrl) return danmakuSettingsCtrl;
+      if (!window.MikuPlayerUIMenus) return null;
+      danmakuSettingsCtrl = window.MikuPlayerUIMenus.createDanmakuSettingsController({
+        settingsList,
+        mobileDanmakuSettingsPanel,
+        danmakuContainer,
+        isLive,
+        isAudio,
+        DANMAKU_SIZES,
+        DEFAULT_DANMAKU_SIZE_KEY,
+        clamp,
+        getDanmakuScale,
+        getDanmakuSizeLabel,
+        getDanmakuSettings,
+        normalizeDanmakuSettings,
+        normalizeDanmakuKeywords,
+        persistDanmakuSettings,
+        updateDanmakuSettings,
+        applyDanmakuContainerStyle,
+        setDanmakuEnabled,
+        setDanmakuSizeByKey,
+        renderScrubberHeatmap,
+        makeMenuNavRow,
+        makeSubmenuHeader,
+        appendStatsMenuItem,
+        syncStatsToggleState,
+      });
+      return danmakuSettingsCtrl;
     }
 
     function syncDanmakuOpacityControls(cfgArg) {
@@ -3757,16 +3370,7 @@
       if (summaryVal) {
         summaryVal.textContent = cfg.enabled === false ? I18n.t("Off") : cfg.opacity + "%";
       }
-      const opacityText = cfg.opacity + "%";
-      const opacityStr = String(cfg.opacity);
-      getDanmakuSettingsPanels().forEach((panel) => {
-        const opacitySlider = panel.querySelector("[data-danmaku-opacity-slider]");
-        if (opacitySlider && opacitySlider.value !== opacityStr) {
-          opacitySlider.value = opacityStr;
-        }
-        const opacityValue = panel.querySelector("[data-danmaku-opacity-value]");
-        if (opacityValue) opacityValue.textContent = opacityText;
-      });
+      danmakuSettingsCtrl?.syncDanmakuOpacityControls(cfg);
     }
 
     function syncDanmakuSettingsPanels(options) {
@@ -3774,45 +3378,11 @@
       if (!options?.skipContainerStyle) {
         applyDanmakuContainerStyle(cfg, danmakuContainer);
       }
-      syncDanmakuOpacityControls(cfg);
-      getDanmakuSettingsPanels().forEach((panel) => {
-        const enabledSwitch = panel.querySelector("[data-danmaku-enabled-switch]");
-        if (enabledSwitch) {
-          enabledSwitch.setAttribute("aria-checked", cfg.enabled !== false ? "true" : "false");
-        }
-        const heatmapSwitch = panel.querySelector("[data-danmaku-heatmap-switch]");
-        if (heatmapSwitch) {
-          heatmapSwitch.setAttribute("aria-checked", cfg.showHeatmap !== false ? "true" : "false");
-        }
-        queryDanmakuButtons(panel, "button[data-dm-area]", "button[data-danmaku-area]").forEach(
-          (btn) => {
-            const val = Number(btn.dataset.dmArea ?? btn.dataset.danmakuArea);
-            btn.setAttribute("aria-pressed", val === cfg.area ? "true" : "false");
-          }
-        );
-        queryDanmakuButtons(panel, "button[data-dm-speed]", "button[data-danmaku-speed]").forEach(
-          (btn) => {
-            const val = btn.dataset.dmSpeed ?? btn.dataset.danmakuSpeed;
-            btn.setAttribute("aria-pressed", val === cfg.speed ? "true" : "false");
-          }
-        );
-        queryDanmakuButtons(panel, "button[data-dm-size]", "button[data-danmaku-size]").forEach(
-          (btn) => {
-            const val = btn.dataset.dmSize ?? btn.dataset.danmakuSize;
-            btn.setAttribute("aria-pressed", val === cfg.size ? "true" : "false");
-          }
-        );
-        queryDanmakuButtons(panel, "button[data-dm-type]", "button[data-danmaku-type]").forEach(
-          (btn) => {
-            const rawKey = btn.dataset.dmType ?? btn.dataset.danmakuType;
-            const key = rawKey === "scroll" ? "scrolling" : rawKey;
-            const active = Boolean(cfg.types && cfg.types[key] !== false);
-            btn.setAttribute("aria-pressed", active ? "true" : "false");
-          }
-        );
-        const chipsEl = panel.querySelector("[data-danmaku-keyword-chips]");
-        renderDanmakuKeywordChips(chipsEl, cfg);
-      });
+      if (danmakuSettingsCtrl) {
+        danmakuSettingsCtrl.syncDanmakuSettingsPanels(options);
+      } else {
+        syncDanmakuOpacityControls(cfg);
+      }
     }
 
     function setDanmakuEnabled(enabled, applyToEngine) {
@@ -3828,7 +3398,7 @@
     }
 
     function syncDanmakuControls(options) {
-      syncDanmakuSizeMenu();
+      danmakuSettingsCtrl?.syncDanmakuSizeMenu();
       syncDanmakuSettingsPanels(options);
     }
 
@@ -3840,868 +3410,195 @@
       updateDanmakuSettings({ size: entry.key }, "size");
     }
 
-    function buildDanmakuSettingsBody(idPrefix) {
-      const body = document.createElement("div");
-      body.dataset.danmakuSettingsBody = "1";
-      const isPrimary = !idPrefix;
-      const isMobile = idPrefix === "mobile";
-      body.className = isMobile
-        ? "flex min-w-0 flex-col gap-2 px-3 pt-1 pb-2.5 text-xs text-white"
-        : "flex min-w-0 flex-col gap-3 px-2 py-1.5 text-xs text-white";
-      const opacityId = isPrimary ? "danmaku-opacity-slider" : `${idPrefix}-danmaku-opacity-slider`;
-      const opacityValId = isPrimary
-        ? "danmaku-opacity-value"
-        : `${idPrefix}-danmaku-opacity-value`;
-      const kwInputId = isPrimary
-        ? "danmaku-settings-keyword-input"
-        : `${idPrefix}-danmaku-keyword-input`;
-
-      if (isPrimary) {
-        const enableRow = document.createElement("div");
-        enableRow.className = "flex items-center justify-between gap-3 py-0.5";
-        const enableMeta = document.createElement("div");
-        enableMeta.className = "flex flex-col";
-        const enableLabel = document.createElement("span");
-        enableLabel.className = "text-xs font-medium text-white";
-        enableLabel.textContent = I18n.t("Show danmaku");
-        const enableHint = document.createElement("span");
-        enableHint.className = "text-[11px] text-white/55";
-        enableHint.textContent = I18n.t("Preference saved");
-        enableMeta.appendChild(enableLabel);
-        enableMeta.appendChild(enableHint);
-        const enableSwitch = document.createElement("button");
-        enableSwitch.type = "button";
-        enableSwitch.setAttribute("role", "switch");
-        enableSwitch.setAttribute("aria-checked", "true");
-        enableSwitch.setAttribute("aria-label", I18n.t("Show danmaku"));
-        enableSwitch.setAttribute("data-danmaku-enabled-switch", "");
-        enableSwitch.className =
-          "miku-dm-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-        const knob = document.createElement("span");
-        knob.className =
-          "miku-dm-switch-knob inline-block size-4 translate-x-1 rounded-full bg-white transition-transform";
-        enableSwitch.appendChild(knob);
-        enableSwitch.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const next = getDanmakuSettings().enabled === false;
-          setDanmakuEnabled(next, true);
-        });
-        enableRow.appendChild(enableMeta);
-        enableRow.appendChild(enableSwitch);
-        body.appendChild(enableRow);
-      }
-
-      if (!isLive && !isAudio) {
-        const heatRow = document.createElement("div");
-        heatRow.className = "flex items-center justify-between gap-3 py-0.5";
-        const heatLabel = document.createElement("span");
-        heatLabel.className = "text-xs font-medium text-white/85";
-        heatLabel.textContent = I18n.t("Show density heatmap");
-        const heatSwitch = document.createElement("button");
-        heatSwitch.type = "button";
-        heatSwitch.setAttribute("role", "switch");
-        heatSwitch.setAttribute(
-          "aria-checked",
-          getDanmakuSettings().showHeatmap !== false ? "true" : "false"
-        );
-        heatSwitch.setAttribute("aria-label", I18n.t("Show density heatmap"));
-        heatSwitch.setAttribute("data-danmaku-heatmap-switch", "");
-        heatSwitch.className =
-          "miku-dm-switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-        const heatKnob = document.createElement("span");
-        heatKnob.className =
-          "miku-dm-switch-knob inline-block size-4 translate-x-1 rounded-full bg-white transition-transform";
-        heatSwitch.appendChild(heatKnob);
-        heatSwitch.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const next = getDanmakuSettings().showHeatmap === false;
-          updateDanmakuSettings({ showHeatmap: next }, "heatmap");
-          renderScrubberHeatmap();
-        });
-        heatRow.appendChild(heatLabel);
-        heatRow.appendChild(heatSwitch);
-        body.appendChild(heatRow);
-      }
-
-      const opacityWrap = document.createElement("div");
-      opacityWrap.className = "flex flex-col gap-1.5";
-      const opacityHeader = document.createElement("div");
-      opacityHeader.className = "flex items-center justify-between text-xs";
-      const opacityLabel = document.createElement("label");
-      opacityLabel.setAttribute("for", opacityId);
-      opacityLabel.className = "font-medium text-white/75";
-      opacityLabel.textContent = I18n.t("Opacity");
-      const opacityVal = document.createElement("span");
-      opacityVal.id = opacityValId;
-      opacityVal.setAttribute("data-danmaku-opacity-value", "");
-      opacityVal.className = "font-medium text-white tabular-nums";
-      opacityVal.textContent = "100%";
-      opacityHeader.appendChild(opacityLabel);
-      opacityHeader.appendChild(opacityVal);
-      const opacitySlider = document.createElement("input");
-      opacitySlider.id = opacityId;
-      opacitySlider.setAttribute("data-danmaku-opacity-slider", "");
-      opacitySlider.type = "range";
-      opacitySlider.min = "10";
-      opacitySlider.max = "100";
-      opacitySlider.step = "1";
-      opacitySlider.value = "100";
-      opacitySlider.setAttribute("aria-label", I18n.t("Opacity"));
-      opacitySlider.className =
-        "danmaku-range miku-dm-slider w-full outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-      let opacityDirty = false;
-      opacitySlider.addEventListener("input", (e) => {
-        const val = clamp(Math.round(Number(e.target.value)), 10, 100);
-        opacityDirty = true;
-        updateDanmakuSettings({ opacity: val }, "opacity", { persist: false });
-      });
-      opacitySlider.addEventListener("change", (e) => {
-        const val = clamp(Math.round(Number(e.target.value)), 10, 100);
-        opacityDirty = false;
-        updateDanmakuSettings({ opacity: val }, "opacity", { persist: true });
-      });
-      opacitySlider.addEventListener("blur", () => {
-        if (!opacityDirty) return;
-        opacityDirty = false;
-        const val = clamp(Math.round(Number(opacitySlider.value)), 10, 100);
-        const cur = getDanmakuSettings();
-        const normalized = normalizeDanmakuSettings({ ...cur, opacity: val }, cur.size);
-        persistDanmakuSettings(normalized);
-      });
-      opacityWrap.appendChild(opacityHeader);
-      opacityWrap.appendChild(opacitySlider);
-      body.appendChild(opacityWrap);
-
-      const makeSegGroup = (labelText, colsClass, items, onPick) => {
-        const wrap = document.createElement("div");
-        wrap.className = "flex min-w-0 flex-col gap-1.5";
-        const heading = document.createElement("span");
-        heading.className = "text-xs font-medium text-white/75";
-        heading.textContent = labelText;
-        const grid = document.createElement("div");
-        grid.className = `grid ${colsClass} min-w-0 gap-1 rounded-full bg-black/45 dark:bg-white/[0.06] p-1 ring-1 ring-white/10`;
-        grid.setAttribute("role", "group");
-        grid.setAttribute("aria-label", labelText);
-        items.forEach((item) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          Object.entries(item.attrs).forEach(([k, v]) => btn.setAttribute(k, v));
-          btn.setAttribute("aria-pressed", "false");
-          btn.className =
-            "danmaku-seg-btn miku-dm-seg min-w-0 truncate cursor-pointer rounded-full px-1.5 py-1 text-[11px] font-medium text-white/75 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-          btn.textContent = item.label;
-          btn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            onPick(item.value);
-          });
-          grid.appendChild(btn);
-        });
-        wrap.appendChild(heading);
-        wrap.appendChild(grid);
-        return wrap;
-      };
-
-      body.appendChild(
-        makeSegGroup(
-          I18n.t("Display area"),
-          "grid-cols-4",
-          [25, 50, 75, 100].map((v) => ({
-            label: `${v}%`,
-            value: v,
-            attrs: { "data-dm-area": String(v), "data-danmaku-area": String(v) },
-          })),
-          (val) => updateDanmakuSettings({ area: val }, "area")
-        )
-      );
-
-      body.appendChild(
-        makeSegGroup(
-          I18n.t("Font size"),
-          "grid-cols-3",
-          [
-            { label: I18n.t("Small"), value: "0.8" },
-            { label: I18n.t("Medium"), value: "1" },
-            { label: I18n.t("Large"), value: "1.25" },
-          ].map((item) => ({
-            label: item.label,
-            value: item.value,
-            attrs: { "data-dm-size": item.value, "data-danmaku-size": item.value },
-          })),
-          (val) => setDanmakuSizeByKey(val)
-        )
-      );
-
-      body.appendChild(
-        makeSegGroup(
-          I18n.t("Scroll speed"),
-          "grid-cols-3",
-          [
-            { label: I18n.t("Slow"), value: "slow" },
-            { label: I18n.t("Normal"), value: "normal" },
-            { label: I18n.t("Fast"), value: "fast" },
-          ].map((item) => ({
-            label: item.label,
-            value: item.value,
-            attrs: { "data-dm-speed": item.value, "data-danmaku-speed": item.value },
-          })),
-          (val) => updateDanmakuSettings({ speed: val }, "speed")
-        )
-      );
-
-      const sep = document.createElement("div");
-      sep.className = "border-t border-white/10";
-      body.appendChild(sep);
-
-      const typesWrap = document.createElement("div");
-      typesWrap.className = "flex flex-col gap-1.5";
-      const typesHeading = document.createElement("span");
-      typesHeading.className = "text-xs font-medium text-white/75";
-      typesHeading.textContent = I18n.t("Filter types");
-      const typesGroup = document.createElement("div");
-      typesGroup.className = "flex flex-wrap items-center gap-1.5";
-      typesGroup.setAttribute("role", "group");
-      typesGroup.setAttribute("aria-label", I18n.t("Filter types"));
-      [
-        { key: "scrolling", legacy: "scroll", label: I18n.t("Scrolling") },
-        { key: "top", legacy: "top", label: I18n.t("Top") },
-        { key: "bottom", legacy: "bottom", label: I18n.t("Bottom") },
-        { key: "colored", legacy: "colored", label: I18n.t("Colored") },
-      ].forEach((item) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.setAttribute("data-dm-type", item.key);
-        btn.setAttribute("data-danmaku-type", item.legacy);
-        btn.setAttribute("aria-pressed", "true");
-        btn.className =
-          "danmaku-chip-btn miku-dm-pill cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-        btn.textContent = item.label;
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const cur = getDanmakuSettings();
-          const nextVal = !(cur.types && cur.types[item.key] !== false);
-          updateDanmakuSettings({ types: { [item.key]: nextVal } }, "filter");
-        });
-        typesGroup.appendChild(btn);
-      });
-      typesWrap.appendChild(typesHeading);
-      typesWrap.appendChild(typesGroup);
-      body.appendChild(typesWrap);
-
-      const kwWrap = document.createElement("div");
-      kwWrap.className = "flex min-w-0 flex-col gap-2 pt-2 border-t border-white/10";
-      const kwHeader = document.createElement("div");
-      kwHeader.className = "flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1";
-      const kwLabel = document.createElement("label");
-      kwLabel.setAttribute("for", kwInputId);
-      kwLabel.className = "min-w-0 text-xs font-medium text-white/75";
-      kwLabel.textContent = I18n.t("Keyword blocklist");
-      const kwLink = document.createElement("a");
-      kwLink.href = "/preferences#danmaku-blocklist";
-      kwLink.className =
-        "danmaku-pref-link shrink-0 text-[11px] font-medium hover:underline outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded";
-      kwLink.textContent = I18n.t("Manage on Preferences →");
-      kwHeader.appendChild(kwLabel);
-      kwHeader.appendChild(kwLink);
-
-      const kwInputRow = document.createElement("div");
-      kwInputRow.className = "flex min-w-0 items-center gap-1.5";
-      const kwInput = document.createElement("input");
-      kwInput.id = kwInputId;
-      kwInput.setAttribute("data-danmaku-keyword-input", "");
-      kwInput.type = "text";
-      kwInput.autocomplete = "off";
-      kwInput.placeholder = I18n.t("Add keyword...");
-      kwInput.className =
-        "min-w-0 flex-1 rounded-lg border border-white/15 bg-black/45 dark:bg-white/[0.06] px-2.5 py-1.5 text-xs text-white placeholder:text-white/45 outline-none focus:border-white/45 focus:ring-1 focus:ring-white/45";
-      const kwAddBtn = document.createElement("button");
-      kwAddBtn.type = "button";
-      kwAddBtn.setAttribute("data-danmaku-keyword-add", "");
-      kwAddBtn.className =
-        "shrink-0 cursor-pointer rounded-lg border border-white/15 bg-white/12 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-      kwAddBtn.textContent = I18n.t("Add");
-      const addKeyword = () => {
-        const val = String(kwInput.value || "").trim();
-        if (!val) return;
-        const cur = getDanmakuSettings();
-        const nextKeywords = normalizeDanmakuKeywords([...cur.keywords, val]);
-        kwInput.value = "";
-        updateDanmakuSettings({ keywords: nextKeywords }, "filter");
-      };
-      kwAddBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        addKeyword();
-      });
-      kwInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          e.stopPropagation();
-          addKeyword();
-        }
-      });
-      kwInputRow.appendChild(kwInput);
-      kwInputRow.appendChild(kwAddBtn);
-
-      const kwChips = document.createElement("div");
-      kwChips.setAttribute("data-danmaku-keyword-chips", "");
-      kwChips.className = "flex flex-wrap items-center gap-1.5";
-
-      kwWrap.appendChild(kwHeader);
-      kwWrap.appendChild(kwInputRow);
-      kwWrap.appendChild(kwChips);
-      body.appendChild(kwWrap);
-
-      const resetRow = document.createElement("div");
-      resetRow.className = "flex justify-end pt-1 border-t border-white/10";
-      const resetBtn = document.createElement("button");
-      resetBtn.type = "button";
-      resetBtn.setAttribute("data-danmaku-reset", "");
-      resetBtn.className =
-        "cursor-pointer rounded px-2 py-1 text-xs font-medium text-white/65 hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-      resetBtn.textContent = I18n.t("Reset defaults");
-      resetBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const defaults = normalizeDanmakuSettings({}, DEFAULT_DANMAKU_SIZE_KEY);
-        updateDanmakuSettings(defaults, "reset");
-        setDanmakuEnabled(true, true);
-      });
-      resetRow.appendChild(resetBtn);
-      body.appendChild(resetRow);
-
-      return body;
-    }
-
-    function buildDanmakuSettingsSubView() {
+    function buildDanmakuSettingsSubViewPlaceholder() {
       const view = document.createElement("div");
       view.dataset.menuView = "danmaku-settings";
       view.className = "flex flex-col gap-1";
       view.hidden = true;
-      view.appendChild(makeSubmenuHeader(I18n.t("Danmaku settings"), "main"));
-      view.appendChild(buildDanmakuSettingsBody(""));
       return view;
     }
 
-    function ensureDefaultSettingsMenu() {
-      if (!settingsList || isAudio || settingsList.children.length > 0) return;
-      const main = document.createElement("div");
-      main.dataset.menuView = "main";
-      main.className = "flex flex-col gap-0.5";
-      main.appendChild(
-        makeMenuNavRow(
-          "danmaku",
-          I18n.t("Danmaku settings"),
-          "data-danmaku-settings-value",
-          "danmaku-settings",
-          syncDanmakuSettingsPanels
-        )
-      );
-      appendStatsMenuItem(main);
-      settingsList.appendChild(main);
-      settingsList.appendChild(buildDanmakuSettingsSubView());
-      syncStatsToggleState();
-    }
-
-    function clearSleepTimer() {
-      if (sleepIntervalId) {
-        clearInterval(sleepIntervalId);
-        sleepIntervalId = null;
-      }
-      sleepMode = "off";
-      sleepDeadline = null;
-    }
-
-    function getSleepTimerDisplayText() {
-      if (sleepMode === "off") return I18n.t("Off");
-      if (sleepMode === "end") return I18n.t("End of video");
-      if (sleepDeadline) {
-        const remSec = Math.max(0, Math.ceil((sleepDeadline - Date.now()) / 1000));
-        return window.helpers.formatDuration(remSec);
-      }
-      return I18n.t("%(min)s min", { min: sleepMode });
+    function openDanmakuSettingsSubView() {
+      withMenus(() => {
+        const ctrl = getDanmakuSettingsCtrl();
+        ctrl?.ensureDesktopDanmakuSettingsSubView();
+        ctrl?.syncDanmakuSettingsPanels();
+      });
     }
 
     function syncSleepUI() {
-      const label = getSleepTimerDisplayText();
-      if (settingsList) {
-        const valEl = settingsList.querySelector("[data-sleep-value]");
-        if (valEl) valEl.textContent = label;
-        settingsList.querySelectorAll("button[data-sleep-preset]").forEach((btn) => {
-          const active = btn.dataset.sleepPreset === sleepMode;
-          btn.classList.toggle("active", active);
-          btn.setAttribute("aria-checked", active ? "true" : "false");
-        });
-      }
-      if (mobileSleepValue) {
-        mobileSleepValue.textContent = label;
-      }
-      if (mobileSleepOptions) {
-        mobileSleepOptions.querySelectorAll("button[data-mobile-sleep-preset]").forEach((btn) => {
-          const active = btn.dataset.mobileSleepPreset === sleepMode;
-          btn.setAttribute("aria-pressed", active ? "true" : "false");
-          btn.classList.toggle("bg-white", active);
-          btn.classList.toggle("text-black", active);
-          btn.classList.toggle("bg-white/10", !active);
-          btn.classList.toggle("text-white/85", !active);
-        });
+      const ctrl = getExtrasCtrl();
+      if (ctrl) {
+        ctrl.syncSleepUI();
+      } else {
+        const valEl = settingsList?.querySelector("[data-sleep-value]");
+        if (valEl) valEl.textContent = I18n.t("Off");
+        if (mobileSleepValue) mobileSleepValue.textContent = I18n.t("Off");
       }
     }
 
     function setSleepTimer(mode, withHud) {
-      clearSleepTimer();
-      if (!mode || mode === "off") {
-        syncSleepUI();
-        if (withHud) showHud("sleep", I18n.t("Sleep timer off"));
-        return;
-      }
-      if (mode === "end" && !isLive) {
-        sleepMode = "end";
-        syncSleepUI();
-        if (withHud) showHud("sleep", I18n.t("Sleep timer: End of video"));
-        return;
-      }
-      const mins = Number(mode);
-      if (!Number.isFinite(mins) || mins <= 0) {
-        syncSleepUI();
-        return;
-      }
-      sleepMode = String(mins);
-      sleepDeadline = Date.now() + mins * 60 * 1000;
-      sleepIntervalId = setInterval(() => {
-        if (!sleepDeadline) {
-          clearSleepTimer();
-          syncSleepUI();
-          return;
-        }
-        if (Date.now() >= sleepDeadline) {
-          clearSleepTimer();
-          syncSleepUI();
-          try {
-            video.pause();
-          } catch {}
-          showHud("sleep", I18n.t("Sleep timer ended"));
-          return;
-        }
-        syncSleepUI();
-      }, 1000);
-      syncSleepUI();
-      if (withHud) {
-        showHud("sleep", I18n.t("Sleep timer: %(min)s min", { min: mins }));
-      }
+      withMenus(() => getExtrasCtrl()?.setSleepTimer(mode, withHud));
     }
 
     function consumeSleepTimerEnd() {
-      if (sleepMode === "end") {
-        clearSleepTimer();
-        syncSleepUI();
-        try {
-          video.pause();
-        } catch {}
-        showHud("sleep", I18n.t("Sleep timer ended"));
-        return true;
-      }
-      return false;
-    }
-
-    function getBoostLabel(level) {
-      if (level <= 1) return I18n.t("Off");
-      return Math.round(level * 100) + "%";
+      return Boolean(playbackExtrasCtrl?.consumeSleepTimerEnd());
     }
 
     function syncBoostUI() {
-      const label = getBoostLabel(boostLevel);
-      if (settingsList) {
-        const valEl = settingsList.querySelector("[data-boost-value]");
-        if (valEl) valEl.textContent = label;
-        settingsList.querySelectorAll("button[data-boost-level]").forEach((btn) => {
-          const active = Number(btn.dataset.boostLevel) === boostLevel;
-          btn.classList.toggle("active", active);
-          btn.setAttribute("aria-checked", active ? "true" : "false");
-        });
-      }
-      if (mobileBoostPills && mobileBoostPills.length > 0) {
-        mobileBoostPills.forEach((btn) => {
-          const active = Number(btn.dataset.mobileBoostLevel) === boostLevel;
-          btn.setAttribute("aria-pressed", active ? "true" : "false");
-          btn.classList.toggle("bg-white", active);
-          btn.classList.toggle("text-black", active);
-          btn.classList.toggle("bg-white/10", !active);
-          btn.classList.toggle("text-white/85", !active);
-        });
-      }
-    }
-
-    function ensureBoostGraph() {
-      if (boostAudioCtx && boostGainNode) return true;
-      const AudioCtx =
-        typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
-      if (!AudioCtx) return false;
-      try {
-        const ctx = new AudioCtx();
-        const src = ctx.createMediaElementSource(video);
-        const gain = ctx.createGain();
-        const comp = ctx.createDynamicsCompressor();
-        comp.threshold.value = -2;
-        comp.knee.value = 6;
-        comp.ratio.value = 12;
-        comp.attack.value = 0.003;
-        comp.release.value = 0.15;
-        src.connect(gain);
-        gain.connect(comp);
-        comp.connect(ctx.destination);
-        boostAudioCtx = ctx;
-        boostGainNode = gain;
-        return true;
-      } catch {
-        return false;
+      const ctrl = getExtrasCtrl();
+      if (ctrl) {
+        ctrl.syncBoostUI();
+      } else {
+        const valEl = settingsList?.querySelector("[data-boost-value]");
+        if (valEl) valEl.textContent = I18n.t("Off");
       }
     }
 
     function setVolumeBoost(level, withHud) {
-      const next = VOLUME_BOOST_LEVELS.includes(Number(level)) ? Number(level) : 1;
-      if (next > 1) {
-        if (!ensureBoostGraph()) {
-          boostLevel = 1;
-          syncBoostUI();
-          showHud("boost", I18n.t("Volume boost unavailable"));
-          return false;
-        }
-        if (boostAudioCtx && boostAudioCtx.state === "suspended") {
-          boostAudioCtx.resume?.().catch?.(() => {});
-        }
-      }
-      boostLevel = next;
-      if (boostGainNode) {
-        boostGainNode.gain.value = next;
-      }
-      syncBoostUI();
-      if (withHud) {
-        showHud(
-          "boost",
-          next === 1
-            ? I18n.t("Volume boost off")
-            : I18n.t("Volume boost %(pct)s%", { pct: Math.round(next * 100) })
-        );
-      }
-      return true;
+      const ctrl = getExtrasCtrl();
+      if (ctrl) return ctrl.setVolumeBoost(level, withHud);
+      withMenus(() => getExtrasCtrl()?.setVolumeBoost(level, withHud));
+      return false;
     }
 
-    function buildSleepSubView() {
-      const view = document.createElement("div");
-      view.dataset.menuView = "sleep";
-      view.className = "flex flex-col gap-0.5";
-      view.hidden = true;
-      view.appendChild(makeSubmenuHeader(I18n.t("Sleep timer"), "main"));
-      const presets = [
-        { key: "off", label: I18n.t("Off") },
-        ...SLEEP_TIMER_PRESETS.map((m) => ({
-          key: String(m),
-          label: I18n.t("%(min)s min", { min: m }),
-        })),
-      ];
-      if (!isLive) {
-        presets.push({ key: "end", label: I18n.t("End of video") });
-      }
-      presets.forEach((p) => {
-        const btn = makeOptionButton(p.label, { sleepPreset: p.key }, () => {
-          setSleepTimer(p.key, true);
-          closeSettings();
-        });
-        view.appendChild(btn);
-      });
-      return view;
-    }
-
-    function buildBoostSubView() {
-      const view = document.createElement("div");
-      view.dataset.menuView = "boost";
-      view.className = "flex flex-col gap-0.5";
-      view.hidden = true;
-      view.appendChild(makeSubmenuHeader(I18n.t("Volume boost"), "main"));
-      VOLUME_BOOST_LEVELS.forEach((lvl) => {
-        const label = lvl === 1 ? I18n.t("Off (100%)") : Math.round(lvl * 100) + "%";
-        const btn = makeOptionButton(label, { boostLevel: lvl }, () => {
-          setVolumeBoost(lvl, true);
-          closeSettings();
-        });
-        view.appendChild(btn);
-      });
-      return view;
+    function getSleepTimerPresets() {
+      return getExtrasCtrl()?.getSleepTimerPresets() || [];
     }
 
     function buildMobileSleepOptions() {
-      if (!mobileSleepOptions) return;
-      mobileSleepOptions.innerHTML = "";
-      const presets = [
-        { key: "off", label: I18n.t("Off") },
-        ...SLEEP_TIMER_PRESETS.map((m) => ({
-          key: String(m),
-          label: I18n.t("%(min)s min", { min: m }),
-        })),
-      ];
-      if (!isLive) {
-        presets.push({ key: "end", label: I18n.t("End of video") });
-      }
-      presets.forEach((p) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.dataset.mobileSleepPreset = p.key;
-        btn.setAttribute("aria-pressed", p.key === sleepMode ? "true" : "false");
-        btn.className =
-          "rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer bg-white/10 text-white/85";
-        btn.textContent = p.label;
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          setSleepTimer(p.key, true);
-        });
-        mobileSleepOptions.appendChild(btn);
+      withMenus(() => getExtrasCtrl()?.buildMobileSleepOptions());
+    }
+
+    function getContextMenuCtrl() {
+      if (contextMenuCtrl) return contextMenuCtrl;
+      if (!window.MikuPlayerUIMenus) return null;
+      contextMenuCtrl = window.MikuPlayerUIMenus.createContextMenuController({
+        root,
+        video,
+        contextMenuEl,
+        isLive,
+        isAudio,
+        MENU_ICONS,
+        clamp,
+        toggleLoop,
+        toggleStats,
+        togglePip,
+        isPipSupported,
+        isMirrored: () => Boolean(playbackExtrasCtrl?.isMirrored?.()),
+        toggleMirror,
+        setAbPoint,
+        clearAbLoop,
+        hasAbLoop: () => Boolean(playbackExtrasCtrl?.hasAbAny()),
+        showHud,
+        isSettingsOpen: () => settingsOpen,
+        closeSettings,
+        isCaptionsOpen: () => captionsOpen,
+        closeCaptions,
+        isChaptersOpen: () => chaptersOpen,
+        closeChapters,
       });
-      syncSleepUI();
-    }
-
-    function buildShareableVideoUrl(withTime) {
-      const curTime = withTime ? Math.floor(Number(video.currentTime) || 0) : 0;
-      if (window.MikuShare && typeof window.MikuShare.buildShareUrl === "function") {
-        const shareBtn = document.querySelector("[data-share-trigger]");
-        const vid = shareBtn?.dataset?.shareVid || window.current_vid || "";
-        const epId = shareBtn?.dataset?.shareEpId || "";
-        if (vid || epId) {
-          return window.MikuShare.buildShareUrl({
-            destination: "miku",
-            origin: window.location?.origin || "",
-            pathname: window.location?.pathname || "",
-            vid,
-            epId,
-            includeStart: Boolean(withTime && curTime > 0),
-            startSeconds: curTime,
-          });
-        }
-      }
-      try {
-        const url = new URL(window.location.href);
-        if (withTime && curTime > 0) {
-          url.searchParams.set("t", String(curTime));
-        } else {
-          url.searchParams.delete("t");
-        }
-        return url.toString();
-      } catch {
-        return window.location.href;
-      }
-    }
-
-    async function copyVideoUrlFromMenu(withTime) {
-      const url = buildShareableVideoUrl(withTime);
-      const copied =
-        typeof window.helpers?.copyToClipboard === "function"
-          ? await window.helpers.copyToClipboard(url)
-          : false;
-      showHud(
-        "copy",
-        copied
-          ? withTime
-            ? I18n.t("Copied URL at current time")
-            : I18n.t("Copied video URL")
-          : I18n.t("Failed to copy")
-      );
-    }
-
-    function captureVideoFrameBlob() {
-      return new Promise((resolve, reject) => {
-        if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
-          reject(new Error("frame_unavailable"));
-          return;
-        }
-        try {
-          const canvas = document.createElement("canvas");
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            reject(new Error("canvas_unavailable"));
-            return;
-          }
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          canvas.toBlob((blob) => {
-            if (blob) resolve(blob);
-            else reject(new Error("blob_failed"));
-          }, "image/png");
-        } catch (err) {
-          reject(err);
-        }
-      });
-    }
-
-    async function copyVideoFrameFromMenu() {
-      if (
-        !navigator.clipboard ||
-        typeof navigator.clipboard.write !== "function" ||
-        typeof ClipboardItem === "undefined"
-      ) {
-        showHud("copy", I18n.t("Clipboard image copy not supported"));
-        return;
-      }
-      try {
-        const blob = await captureVideoFrameBlob();
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        showHud("copy", I18n.t("Frame copied"));
-      } catch {
-        showHud("copy", I18n.t("Unable to copy video frame"));
-      }
-    }
-
-    async function saveVideoFrameFromMenu() {
-      try {
-        const blob = await captureVideoFrameBlob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        const vid = String(window.current_vid || "video").replace(/[^a-zA-Z0-9_-]/g, "");
-        const ts = Math.floor(Number(video.currentTime) || 0);
-        a.href = url;
-        a.download = `${vid}_${ts}s.png`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showHud("copy", I18n.t("Frame saved"));
-      } catch {
-        showHud("copy", I18n.t("Unable to save video frame"));
-      }
+      return contextMenuCtrl;
     }
 
     function closeContextMenu(restoreFocus) {
-      if (!contextMenuEl || !contextMenuOpen) return;
-      contextMenuOpen = false;
-      contextMenuEl.hidden = true;
-      contextMenuEl.inert = true;
-      contextMenuEl.classList.add("hidden");
-      if (restoreFocus && contextMenuInvoker && typeof contextMenuInvoker.focus === "function") {
-        contextMenuInvoker.focus();
-      }
-      contextMenuInvoker = null;
+      contextMenuCtrl?.close(restoreFocus);
     }
 
     function openContextMenu(clientX, clientY, invoker) {
       if (!contextMenuEl || !root) return;
-      if (settingsOpen) closeSettings();
-      if (captionsOpen) closeCaptions();
-      if (chaptersOpen) closeChapters(false);
-      contextMenuInvoker = invoker || null;
-      contextMenuEl.innerHTML = "";
-
-      const addItem = (opts) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.setAttribute("role", opts.role || "menuitem");
-        if (opts.role === "menuitemcheckbox") {
-          btn.setAttribute("aria-checked", opts.checked ? "true" : "false");
-          if (opts.checked) btn.classList.add("active");
-        }
-        if (opts.action) btn.dataset.contextAction = opts.action;
-        btn.className =
-          "group w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70 cursor-pointer";
-        const left = document.createElement("span");
-        left.className = "flex items-center gap-2.5 min-w-0";
-        if (opts.icon) {
-          const ic = document.createElement("span");
-          ic.className = "inline-flex items-center justify-center shrink-0";
-          ic.innerHTML = opts.icon;
-          left.appendChild(ic);
-        }
-        const txt = document.createElement("span");
-        txt.className = "truncate";
-        txt.textContent = opts.label;
-        left.appendChild(txt);
-        btn.appendChild(left);
-        if (opts.role === "menuitemcheckbox") {
-          const chk = document.createElement("span");
-          chk.className = "inline-flex shrink-0 items-center justify-center";
-          chk.innerHTML = MENU_ICONS.check;
-          btn.appendChild(chk);
-        }
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          closeContextMenu(false);
-          opts.onSelect();
-        });
-        contextMenuEl.appendChild(btn);
-      };
-
-      if (!isLive) {
-        addItem({
-          action: "loop",
-          role: "menuitemcheckbox",
-          checked: Boolean(video.loop),
-          icon: MENU_ICONS.loop,
-          label: I18n.t("Loop"),
-          onSelect: () => toggleLoop(true),
-        });
-      }
-      addItem({
-        action: "copy-url",
-        icon: MENU_ICONS.copy,
-        label: I18n.t("Copy video URL"),
-        onSelect: () => copyVideoUrlFromMenu(false),
+      withMenus(() => {
+        getContextMenuCtrl()?.open(clientX, clientY, invoker);
       });
-      if (!isLive) {
-        addItem({
-          action: "copy-url-time",
-          icon: MENU_ICONS.copy,
-          label: I18n.t("Copy video URL at current time"),
-          onSelect: () => copyVideoUrlFromMenu(true),
+    }
+
+    function appendCommonSettingsRows(main, { includeDanmaku, extraRow }) {
+      if (includeDanmaku) {
+        main.appendChild(
+          makeMenuNavRow(
+            "danmaku",
+            I18n.t("Danmaku settings"),
+            "data-danmaku-settings-value",
+            "danmaku-settings",
+            openDanmakuSettingsSubView
+          )
+        );
+      }
+      if (extraRow) main.appendChild(extraRow);
+      if (!isAudio) {
+        const mirrorRow = makeMenuToggleRow(
+          "speed",
+          I18n.t("Mirror video"),
+          "data-mirror-toggle",
+          "data-mirror-value",
+          () => {
+            toggleMirror(false);
+          }
+        );
+        main.appendChild(mirrorRow);
+        main.appendChild(
+          makeMenuNavRow("resolution", I18n.t("Tools"), "data-tools-value", "tools", () => {
+            hydrateLazySubView("tools", syncPipState);
+            syncPipState();
+          })
+        );
+      }
+      main.appendChild(
+        makeMenuNavRow("sleep", I18n.t("Sleep timer"), "data-sleep-value", "sleep", () => {
+          hydrateLazySubView("sleep", syncSleepUI);
+          syncSleepUI();
+        })
+      );
+      main.appendChild(
+        makeMenuNavRow("boost", I18n.t("Volume boost"), "data-boost-value", "boost", () => {
+          hydrateLazySubView("boost", syncBoostUI);
+          syncBoostUI();
+        })
+      );
+      appendStatsMenuItem(main);
+    }
+
+    function makeResolutionOptionButton(labelText, datasetMap, optionSelector, onPick) {
+      return makeOptionButton(labelText, datasetMap, (clickedBtn) => {
+        if (typeof onPick === "function") onPick();
+        const rv = settingsList.querySelector("[data-resolution-value]");
+        if (rv) rv.textContent = labelText;
+        settingsList.querySelectorAll(optionSelector).forEach((b) => {
+          b.classList.remove("active");
+          b.setAttribute("aria-checked", "false");
         });
+        clickedBtn.classList.add("active");
+        clickedBtn.setAttribute("aria-checked", "true");
+        closeSettings();
+      });
+    }
+
+    function mountCommonSettingsSubViews({ includeDanmaku }) {
+      if (includeDanmaku) {
+        settingsList.appendChild(buildDanmakuSettingsSubViewPlaceholder());
+        syncDanmakuOpacityControls();
       }
       if (!isAudio) {
-        addItem({
-          action: "copy-frame",
-          icon: MENU_ICONS.image,
-          label: I18n.t("Copy video frame"),
-          onSelect: () => copyVideoFrameFromMenu(),
-        });
-        addItem({
-          action: "save-frame",
-          icon: MENU_ICONS.download,
-          label: I18n.t("Save video frame"),
-          onSelect: () => saveVideoFrameFromMenu(),
-        });
-        const pipSupported =
-          typeof document !== "undefined" &&
-          document.pictureInPictureEnabled &&
-          !video.disablePictureInPicture &&
-          typeof video.requestPictureInPicture === "function";
-        if (pipSupported) {
-          addItem({
-            action: "pip",
-            icon: MENU_ICONS.pip,
-            label: I18n.t("Picture-in-Picture"),
-            onSelect: () => togglePip(),
-          });
-        }
+        settingsList.appendChild(mountLazySubView("tools", "buildToolsSubView", syncPipState));
       }
-      addItem({
-        action: "stats",
-        icon: MENU_ICONS.stats,
-        label: I18n.t("Stats for nerds"),
-        onSelect: () => toggleStats(),
-      });
+      settingsList.appendChild(mountLazySubView("sleep", "buildSleepSubView", syncSleepUI));
+      settingsList.appendChild(mountLazySubView("boost", "buildBoostSubView", syncBoostUI));
+      syncMirrorState();
+      syncSleepUI();
+      syncBoostUI();
+    }
 
-      contextMenuEl.hidden = false;
-      contextMenuEl.inert = false;
-      contextMenuEl.classList.remove("hidden");
-      contextMenuOpen = true;
-
-      const rootRect = root.getBoundingClientRect();
-      const menuW = contextMenuEl.offsetWidth || 224;
-      const menuH = contextMenuEl.offsetHeight || 220;
-      const relX = clientX - rootRect.left;
-      const relY = clientY - rootRect.top;
-      const maxX = Math.max(8, (rootRect.width || 320) - menuW - 8);
-      const maxY = Math.max(8, (rootRect.height || 240) - menuH - 8);
-      const clampedX = clamp(relX, 8, maxX);
-      const clampedY = clamp(relY, 8, maxY);
-      contextMenuEl.style.left = clampedX + "px";
-      contextMenuEl.style.top = clampedY + "px";
-
-      const firstItem = contextMenuEl.querySelector("button");
-      firstItem?.focus?.();
+    function syncInitialActiveResolutionButton(optionSelector) {
+      const activeBtn =
+        settingsList.querySelector(`${optionSelector}.active`) ||
+        settingsList.querySelector(optionSelector);
+      if (activeBtn) {
+        activeBtn.classList.add("active");
+        activeBtn.setAttribute("aria-checked", "true");
+        const rv = settingsList.querySelector("[data-resolution-value]");
+        const span = activeBtn.querySelector("span");
+        if (rv && span) rv.textContent = span.textContent;
+      }
     }
 
     function setupVodMenu(options) {
@@ -4731,43 +3628,17 @@
         main.appendChild(makeMenuNavRow("audio", I18n.t("Audio"), "data-audio-value", "audio"));
       }
       main.appendChild(
-        makeMenuNavRow(
-          "speed",
-          I18n.t("Playback speed"),
-          "data-speed-value",
-          "speed",
-          syncSpeedMenu
-        )
+        makeMenuNavRow("speed", I18n.t("Playback speed"), "data-speed-value", "speed", () => {
+          hydrateLazySubView("speed", syncSpeedMenu);
+          syncSpeedMenu();
+        })
       );
-      if (!audioOnly) {
-        main.appendChild(
-          makeMenuNavRow(
-            "danmaku",
-            I18n.t("Danmaku settings"),
-            "data-danmaku-settings-value",
-            "danmaku-settings",
-            syncDanmakuSettingsPanels
-          )
-        );
-      }
-      const loopRow = makeMenuToggleRow(
-        "loop",
-        I18n.t("Loop"),
-        "data-loop-toggle",
-        "data-loop-value",
-        () => {
-          toggleLoop(false);
-        }
-      );
+      const loopRow = makeMenuNavRow("loop", I18n.t("Loop"), "data-loop-value", "loop", () => {
+        hydrateLazySubView("loop", syncLoopState);
+        syncLoopState();
+      });
       loopRow.setAttribute("data-loop-menu-row", "1");
-      main.appendChild(loopRow);
-      main.appendChild(
-        makeMenuNavRow("sleep", I18n.t("Sleep timer"), "data-sleep-value", "sleep", syncSleepUI)
-      );
-      main.appendChild(
-        makeMenuNavRow("boost", I18n.t("Volume boost"), "data-boost-value", "boost", syncBoostUI)
-      );
-      appendStatsMenuItem(main);
+      appendCommonSettingsRows(main, { includeDanmaku: !audioOnly, extraRow: loopRow });
       settingsList.appendChild(main);
 
       if (!audioOnly) {
@@ -4793,22 +3664,12 @@
         sorted.forEach((src, idx) => {
           const cleanLabel =
             window.helpers?.cleanQualityLabel?.(src.new_description) || src.new_description;
-          const btn = makeOptionButton(
+          const btn = makeResolutionOptionButton(
             cleanLabel,
             { videoQn: src.quality, qn: src.quality },
-            (clickedBtn) => {
-              if (typeof onSelectVideo === "function") {
-                onSelectVideo(src);
-              }
-              const rv = settingsList.querySelector("[data-resolution-value]");
-              if (rv) rv.textContent = cleanLabel;
-              settingsList.querySelectorAll("button[data-video-qn]").forEach((b) => {
-                b.classList.remove("active");
-                b.setAttribute("aria-checked", "false");
-              });
-              clickedBtn.classList.add("active");
-              clickedBtn.setAttribute("aria-checked", "true");
-              closeSettings();
+            "button[data-video-qn]",
+            () => {
+              if (typeof onSelectVideo === "function") onSelectVideo(src);
             }
           );
           const matchesCurrent = isDash ? idx === 0 : currentQn === String(src.quality);
@@ -4848,30 +3709,15 @@
         settingsList.appendChild(audioView);
       }
 
-      settingsList.appendChild(buildSpeedSubView());
-      if (!audioOnly) {
-        settingsList.appendChild(buildDanmakuSettingsSubView());
-        syncDanmakuSettingsPanels();
-      }
-      settingsList.appendChild(buildSleepSubView());
-      settingsList.appendChild(buildBoostSubView());
-      syncSleepUI();
-      syncBoostUI();
+      settingsList.appendChild(mountLazySubView("speed", "buildSpeedSubView", syncSpeedMenu));
+      settingsList.appendChild(mountLazySubView("loop", "buildLoopSubView", syncLoopState));
+      mountCommonSettingsSubViews({ includeDanmaku: !audioOnly });
       syncSpeedMenu();
       syncLoopState();
       syncStatsToggleState();
 
       if (!audioOnly) {
-        const activeVideoBtn =
-          settingsList.querySelector("button[data-video-qn].active") ||
-          settingsList.querySelector("button[data-video-qn]");
-        if (activeVideoBtn) {
-          activeVideoBtn.classList.add("active");
-          activeVideoBtn.setAttribute("aria-checked", "true");
-          const rv = settingsList.querySelector("[data-resolution-value]");
-          const span = activeVideoBtn.querySelector("span");
-          if (rv && span) rv.textContent = span.textContent;
-        }
+        syncInitialActiveResolutionButton("button[data-video-qn]");
       }
       syncMobileQualityOptions();
     }
@@ -4996,90 +3842,21 @@
     }
 
     function setupLiveMenu(options) {
-      if (!settingsList) return;
-      const items = Array.isArray(options?.items) ? options.items : [];
-      const onSelect = options?.onSelect;
-
-      if (settingsBtn) settingsBtn.classList.remove("hidden");
-
-      settingsList.innerHTML = "";
-      const main = document.createElement("div");
-      main.dataset.menuView = "main";
-      main.className = "flex flex-col gap-0.5";
-      if (items.length > 0) {
-        main.appendChild(
-          makeMenuNavRow("resolution", I18n.t("Resolution"), "data-resolution-value", "video")
-        );
-      }
-      if (!isAudio) {
-        main.appendChild(
-          makeMenuNavRow(
-            "danmaku",
-            I18n.t("Danmaku settings"),
-            "data-danmaku-settings-value",
-            "danmaku-settings",
-            syncDanmakuSettingsPanels
-          )
-        );
-      }
-      main.appendChild(
-        makeMenuNavRow("sleep", I18n.t("Sleep timer"), "data-sleep-value", "sleep", syncSleepUI)
+      withMenus(() =>
+        getExtrasCtrl()?.setupLiveMenu({
+          options,
+          settingsBtn,
+          isAudio,
+          makeMenuNavRow,
+          makeSubmenuHeader,
+          makeResolutionOptionButton,
+          appendCommonSettingsRows,
+          mountCommonSettingsSubViews,
+          syncInitialActiveResolutionButton,
+          syncMobileQualityOptions,
+          syncStatsToggleState,
+        })
       );
-      main.appendChild(
-        makeMenuNavRow("boost", I18n.t("Volume boost"), "data-boost-value", "boost", syncBoostUI)
-      );
-      appendStatsMenuItem(main);
-      settingsList.appendChild(main);
-
-      if (items.length > 0) {
-        const videoView = document.createElement("div");
-        videoView.dataset.menuView = "video";
-        videoView.className = "flex flex-col gap-0.5";
-        videoView.hidden = true;
-        videoView.appendChild(makeSubmenuHeader(I18n.t("Resolution"), "main"));
-
-        items.forEach((item) => {
-          const btn = makeOptionButton(item.label, { liveQn: item.value }, (clickedBtn) => {
-            if (typeof onSelect === "function") onSelect(item);
-            const rv = settingsList.querySelector("[data-resolution-value]");
-            if (rv) rv.textContent = item.label;
-            settingsList.querySelectorAll("button[data-live-qn]").forEach((b) => {
-              b.classList.remove("active");
-              b.setAttribute("aria-checked", "false");
-            });
-            clickedBtn.classList.add("active");
-            clickedBtn.setAttribute("aria-checked", "true");
-            closeSettings();
-          });
-          if (item.active) {
-            btn.classList.add("active");
-            btn.setAttribute("aria-checked", "true");
-          }
-          videoView.appendChild(btn);
-        });
-        settingsList.appendChild(videoView);
-      }
-      if (!isAudio) {
-        settingsList.appendChild(buildDanmakuSettingsSubView());
-        syncDanmakuSettingsPanels();
-      }
-      settingsList.appendChild(buildSleepSubView());
-      settingsList.appendChild(buildBoostSubView());
-      syncSleepUI();
-      syncBoostUI();
-
-      const activeBtn =
-        settingsList.querySelector("button[data-live-qn].active") ||
-        settingsList.querySelector("button[data-live-qn]");
-      if (activeBtn) {
-        activeBtn.classList.add("active");
-        activeBtn.setAttribute("aria-checked", "true");
-        const rv = settingsList.querySelector("[data-resolution-value]");
-        const span = activeBtn.querySelector("span");
-        if (rv && span) rv.textContent = span.textContent;
-      }
-      syncMobileQualityOptions();
-      syncStatsToggleState();
     }
 
     function syncLiveQuality(labelText) {
@@ -5310,9 +4087,12 @@
         mobileSheetCaptions.classList.toggle("flex", nextMode === "captions");
       }
       if (nextMode === "captions") {
-        buildMobileCaptionsContent();
-        syncCaptionsState();
-        syncCaptionStyleUI();
+        withMenus(() => {
+          getCaptionsMenuCtrl()?.buildMobileCaptionsContent();
+          syncCaptionsState();
+          syncCaptionStyleUI();
+          syncCaptionOffsetUI();
+        });
         captionsOpen = true;
         settingsOpen = false;
         if (captionsBtn) captionsBtn.setAttribute("aria-expanded", "true");
@@ -5371,417 +4151,43 @@
       scheduleIdle();
     }
 
-    function buildCaptionStyleControls(bodyClass) {
-      const wrap = document.createDocumentFragment();
-      const body = document.createElement("div");
-      body.className = bodyClass || "px-2.5 py-2 space-y-3";
-
-      function makeStyleSection(titleText, groupName, gridCls, optionsList, onPick) {
-        const section = document.createElement("div");
-        const heading = document.createElement("div");
-        heading.className = "text-[11px] font-medium text-white/65 mb-1.5";
-        heading.textContent = titleText;
-        section.appendChild(heading);
-
-        const group = document.createElement("div");
-        group.dataset.captionStyleGroup = groupName;
-        group.className = gridCls;
-        optionsList.forEach(({ label, dataset }) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.setAttribute("role", "menuitemradio");
-          btn.className =
-            "text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-          Object.keys(dataset).forEach((k) => {
-            btn.dataset[k] = String(dataset[k]);
-          });
-          btn.textContent = label;
-          btn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            onPick(btn);
-          });
-          group.appendChild(btn);
-        });
-        section.appendChild(group);
-        return section;
-      }
-
-      body.appendChild(
-        makeStyleSection(
-          I18n.t("Font size"),
-          "font-size",
-          "grid grid-cols-4 gap-1.5",
-          CAPTION_FONT_SIZES.map((size) => ({
-            label: size,
-            dataset: { captionFontSize: size },
-          })),
-          (btn) => updateCaptionStyle({ fontSize: btn.dataset.captionFontSize })
-        )
-      );
-
-      body.appendChild(
-        makeStyleSection(
-          I18n.t("Background opacity"),
-          "bg-opacity",
-          "grid grid-cols-4 gap-1.5",
-          CAPTION_BG_OPACITIES.map((item) => ({
-            label: item.key,
-            dataset: { captionBgOpacity: item.key },
-          })),
-          (btn) => updateCaptionStyle({ bgOpacity: btn.dataset.captionBgOpacity })
-        )
-      );
-
-      body.appendChild(
-        makeStyleSection(
-          I18n.t("Position"),
-          "position",
-          "grid grid-cols-3 gap-1.5",
-          CAPTION_POSITIONS.map((item) => ({
-            label: getCaptionPositionLabel(item.key),
-            dataset: { captionPosition: item.key },
-          })),
-          (btn) => updateCaptionStyle({ position: btn.dataset.captionPosition })
-        )
-      );
-
-      const offsetSection = document.createElement("div");
-      const offsetHeading = document.createElement("div");
-      offsetHeading.className = "text-[11px] font-medium text-white/65 mb-1.5";
-      offsetHeading.textContent = I18n.t("Timing offset");
-      offsetSection.appendChild(offsetHeading);
-      const offsetControls = document.createElement("div");
-      offsetControls.className = "flex items-center gap-1.5";
-      const makeOffsetBtn = (labelText, delta, extraAttr) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.setAttribute("role", "menuitem");
-        if (delta !== null) {
-          btn.dataset.captionOffsetStep = String(delta);
-        } else if (extraAttr) {
-          btn.dataset[extraAttr] = "1";
-        }
-        btn.className =
-          "rounded-lg border border-white/15 bg-white/8 px-2 py-1 text-xs font-medium text-white/90 hover:bg-white/16 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-        btn.textContent = labelText;
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          applyCaptionOffset(delta === null ? 0 : captionOffsetSec + delta);
-        });
-        return btn;
-      };
-      const offsetVal = document.createElement("span");
-      offsetVal.dataset.captionOffsetValue = "1";
-      offsetVal.className = "flex-1 text-center text-xs font-medium text-white tabular-nums";
-      offsetVal.textContent = formatCaptionOffset(captionOffsetSec);
-      offsetControls.appendChild(makeOffsetBtn("-0.5s", -CAPTION_OFFSET_STEP));
-      offsetControls.appendChild(offsetVal);
-      offsetControls.appendChild(makeOffsetBtn("+0.5s", CAPTION_OFFSET_STEP));
-      offsetControls.appendChild(makeOffsetBtn(I18n.t("Reset"), null, "captionOffsetReset"));
-      offsetSection.appendChild(offsetControls);
-      body.appendChild(offsetSection);
-
-      wrap.appendChild(body);
-
-      const footerSep = document.createElement("div");
-      footerSep.className = "my-1 h-px bg-white/10";
-      wrap.appendChild(footerSep);
-
-      const resetBtn = document.createElement("button");
-      resetBtn.type = "button";
-      resetBtn.setAttribute("role", "menuitem");
-      resetBtn.dataset.captionReset = "1";
-      resetBtn.className =
-        "w-full rounded-xl px-3 py-2 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-      resetBtn.textContent = I18n.t("Reset to defaults");
-      resetBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        resetCaptionStyle();
+    function getCaptionsMenuCtrl() {
+      if (captionsMenuCtrl) return captionsMenuCtrl;
+      if (!window.MikuPlayerUIMenus) return null;
+      captionsMenuCtrl = window.MikuPlayerUIMenus.createCaptionsMenuController({
+        captionsList,
+        mobileCaptionsTracks,
+        mobileSecondaryCaptionSection,
+        mobileSecondaryCaptionTracks,
+        mobileCaptionSettingsPanel,
+        subtitleEntries,
+        MENU_ICONS,
+        CAPTION_FONT_SIZES,
+        CAPTION_BG_OPACITIES,
+        CAPTION_POSITIONS,
+        CAPTION_OFFSET_STEP,
+        getCaptionOffsetSec: () => playbackExtrasCtrl?.getCaptionOffset?.() || 0,
+        formatCaptionOffset,
+        getCaptionPositionLabel,
+        updateCaptionStyle,
+        applyCaptionOffset,
+        resetCaptionStyle,
+        selectSubtitleTrack,
+        selectSecondarySubtitleTrack,
+        closeCaptions,
+        closeMobileSheet,
+        makeOptionButton,
+        makeSubmenuHeader,
+        syncCaptionsState,
+        syncCaptionStyleUI,
+        syncCaptionOffsetUI,
+        switchCaptionsView,
+        setCaptionsMenuInvoker: (el) => {
+          captionsMenuInvoker = el;
+        },
+        openTranscriptPanel,
       });
-      wrap.appendChild(resetBtn);
-
-      return wrap;
-    }
-
-    function buildMobileCaptionsContent() {
-      if (mobileCaptionsTracks) {
-        mobileCaptionsTracks.innerHTML = "";
-        const makeTrackRow = (labelText, datasetMap, onPick) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.setAttribute("role", "menuitemradio");
-          btn.setAttribute("aria-checked", "false");
-          btn.className =
-            "group flex min-h-10 w-full min-w-0 items-center justify-between gap-2 px-3 py-2 text-left text-[13px] font-medium text-white/90 transition-colors hover:bg-white/[0.06]";
-          Object.keys(datasetMap).forEach((k) => {
-            btn.dataset[k] = String(datasetMap[k]);
-          });
-          const labelSpan = document.createElement("span");
-          labelSpan.className = "min-w-0 truncate";
-          labelSpan.textContent = labelText;
-          btn.appendChild(labelSpan);
-          const checkWrap = document.createElement("span");
-          checkWrap.className = "inline-flex shrink-0 items-center justify-center";
-          checkWrap.innerHTML = MENU_ICONS.check;
-          btn.appendChild(checkWrap);
-          btn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            onPick();
-          });
-          return btn;
-        };
-
-        mobileCaptionsTracks.appendChild(
-          makeTrackRow(I18n.t("Off"), { captionTrack: "off" }, () => {
-            selectSubtitleTrack(null, true);
-            closeMobileSheet();
-          })
-        );
-
-        subtitleEntries.forEach((entry, idx) => {
-          mobileCaptionsTracks.appendChild(
-            makeTrackRow(
-              entry.label || entry.srclang,
-              { captionTrack: idx, captionLang: entry.srclang },
-              () => {
-                selectSubtitleTrack(entry.track, true);
-                closeMobileSheet();
-              }
-            )
-          );
-        });
-
-        if (mobileSecondaryCaptionSection && mobileSecondaryCaptionTracks) {
-          if (subtitleEntries.length > 1) {
-            mobileSecondaryCaptionSection.classList.remove("hidden");
-            mobileSecondaryCaptionTracks.innerHTML = "";
-            mobileSecondaryCaptionTracks.appendChild(
-              makeTrackRow(I18n.t("Off"), { secondaryCaptionTrack: "off" }, () => {
-                selectSecondarySubtitleTrack(null, true);
-              })
-            );
-            subtitleEntries.forEach((entry, idx) => {
-              mobileSecondaryCaptionTracks.appendChild(
-                makeTrackRow(
-                  entry.label || entry.srclang,
-                  { secondaryCaptionTrack: idx, captionLang: entry.srclang },
-                  () => {
-                    selectSecondarySubtitleTrack(entry.track, true);
-                  }
-                )
-              );
-            });
-          } else {
-            mobileSecondaryCaptionSection.classList.add("hidden");
-          }
-        }
-      }
-
-      if (mobileCaptionSettingsPanel && mobileCaptionSettingsPanel.children.length === 0) {
-        mobileCaptionSettingsPanel.appendChild(
-          buildCaptionStyleControls("px-3 pt-1 pb-2.5 space-y-3")
-        );
-      }
-    }
-
-    function buildCaptionsMenu() {
-      if (!captionsList || subtitleEntries.length === 0) return;
-      captionsList.innerHTML = "";
-
-      const main = document.createElement("div");
-      main.dataset.menuView = "main";
-      main.className = "flex flex-col gap-0.5";
-
-      const offBtn = makeOptionButton(I18n.t("Off"), { captionTrack: "off" }, () => {
-        selectSubtitleTrack(null, true);
-        closeCaptions();
-      });
-      main.appendChild(offBtn);
-
-      subtitleEntries.forEach((entry, idx) => {
-        const trackBtn = makeOptionButton(
-          entry.label || entry.srclang,
-          { captionTrack: idx, captionLang: entry.srclang },
-          () => {
-            selectSubtitleTrack(entry.track, true);
-            closeCaptions();
-          }
-        );
-        main.appendChild(trackBtn);
-      });
-
-      const sep = document.createElement("div");
-      sep.className = "my-1 h-px bg-white/10";
-      main.appendChild(sep);
-
-      if (subtitleEntries.length > 1) {
-        const secNav = document.createElement("button");
-        secNav.type = "button";
-        secNav.setAttribute("role", "menuitem");
-        secNav.dataset.captionSecondaryNav = "1";
-        secNav.className =
-          "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-        const secLeft = document.createElement("span");
-        secLeft.className = "flex items-center gap-2.5";
-        const secLabel = document.createElement("span");
-        secLabel.textContent = I18n.t("Secondary track");
-        secLeft.appendChild(secLabel);
-        secNav.appendChild(secLeft);
-        const secRight = document.createElement("span");
-        secRight.className = "ml-auto inline-flex items-center gap-1 text-white/55";
-        const secVal = document.createElement("span");
-        secVal.dataset.captionSecondaryValue = "1";
-        secVal.className = "text-[11px] max-w-20 truncate";
-        secVal.textContent = I18n.t("Off");
-        const secChev = document.createElement("span");
-        secChev.className = "inline-flex items-center justify-center";
-        secChev.innerHTML = MENU_ICONS.chevronRight;
-        secRight.appendChild(secVal);
-        secRight.appendChild(secChev);
-        secNav.appendChild(secRight);
-        secNav.addEventListener("click", (e) => {
-          e.stopPropagation();
-          syncCaptionsState();
-          captionsMenuInvoker = secNav;
-          switchCaptionsView("secondary", "forward");
-        });
-        main.appendChild(secNav);
-      }
-
-      if (document.getElementById("transcript-card")) {
-        const transcriptNav = document.createElement("button");
-        transcriptNav.type = "button";
-        transcriptNav.setAttribute("role", "menuitem");
-        transcriptNav.dataset.captionTranscriptNav = "1";
-        transcriptNav.className =
-          "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-        const trLeft = document.createElement("span");
-        trLeft.className = "flex items-center gap-2.5";
-        const trIcon = document.createElement("span");
-        trIcon.className = "inline-flex items-center justify-center";
-        trIcon.innerHTML = MENU_ICONS.transcript;
-        trLeft.appendChild(trIcon);
-        const trLabel = document.createElement("span");
-        trLabel.textContent = I18n.t("Transcript");
-        trLeft.appendChild(trLabel);
-        transcriptNav.appendChild(trLeft);
-        transcriptNav.addEventListener("click", (e) => {
-          e.stopPropagation();
-          closeCaptions();
-          openTranscriptPanel();
-        });
-        main.appendChild(transcriptNav);
-      }
-
-      const settingsNav = document.createElement("button");
-      settingsNav.type = "button";
-      settingsNav.setAttribute("role", "menuitem");
-      settingsNav.dataset.captionSettingsNav = "1";
-      settingsNav.className =
-        "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-      const navLeft = document.createElement("span");
-      navLeft.className = "flex items-center gap-2.5";
-      const navIcon = document.createElement("span");
-      navIcon.className = "inline-flex items-center justify-center";
-      navIcon.innerHTML = MENU_ICONS.captionsSettings;
-      navLeft.appendChild(navIcon);
-      const navLabel = document.createElement("span");
-      navLabel.textContent = I18n.t("Caption settings");
-      navLeft.appendChild(navLabel);
-      settingsNav.appendChild(navLeft);
-      const navChev = document.createElement("span");
-      navChev.className = "ml-auto inline-flex items-center justify-center text-white/55";
-      navChev.innerHTML = MENU_ICONS.chevronRight;
-      settingsNav.appendChild(navChev);
-      settingsNav.addEventListener("click", (e) => {
-        e.stopPropagation();
-        syncCaptionStyleUI();
-        captionsMenuInvoker = settingsNav;
-        switchCaptionsView("settings", "forward");
-      });
-      main.appendChild(settingsNav);
-      captionsList.appendChild(main);
-
-      const settingsView = document.createElement("div");
-      settingsView.dataset.menuView = "settings";
-      settingsView.className = "flex flex-col gap-0.5 w-64";
-      settingsView.hidden = true;
-
-      const backBtn = document.createElement("button");
-      backBtn.type = "button";
-      backBtn.setAttribute("role", "menuitem");
-      backBtn.className =
-        "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-      const backChev = document.createElement("span");
-      backChev.className = "inline-flex items-center justify-center";
-      backChev.innerHTML = MENU_ICONS.chevronLeft;
-      backBtn.appendChild(backChev);
-      const backTxt = document.createElement("span");
-      backTxt.textContent = I18n.t("Caption settings");
-      backBtn.appendChild(backTxt);
-      backBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        switchCaptionsView("main", "back");
-      });
-      settingsView.appendChild(backBtn);
-
-      const headerSep = document.createElement("div");
-      headerSep.className = "my-1 h-px bg-white/10";
-      settingsView.appendChild(headerSep);
-
-      settingsView.appendChild(buildCaptionStyleControls("px-2.5 py-2 space-y-3"));
-
-      captionsList.appendChild(settingsView);
-
-      if (subtitleEntries.length > 1) {
-        const secondaryView = document.createElement("div");
-        secondaryView.dataset.menuView = "secondary";
-        secondaryView.className = "flex flex-col gap-0.5";
-        secondaryView.hidden = true;
-        const secBackBtn = document.createElement("button");
-        secBackBtn.type = "button";
-        secBackBtn.setAttribute("role", "menuitem");
-        secBackBtn.className =
-          "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-        const secBackChev = document.createElement("span");
-        secBackChev.className = "inline-flex items-center justify-center";
-        secBackChev.innerHTML = MENU_ICONS.chevronLeft;
-        secBackBtn.appendChild(secBackChev);
-        const secBackTxt = document.createElement("span");
-        secBackTxt.textContent = I18n.t("Secondary track");
-        secBackBtn.appendChild(secBackTxt);
-        secBackBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          switchCaptionsView("main", "back");
-        });
-        secondaryView.appendChild(secBackBtn);
-        const secSep = document.createElement("div");
-        secSep.className = "my-1 h-px bg-white/10";
-        secondaryView.appendChild(secSep);
-        secondaryView.appendChild(
-          makeOptionButton(I18n.t("Off"), { secondaryCaptionTrack: "off" }, () => {
-            selectSecondarySubtitleTrack(null, true);
-            closeCaptions();
-          })
-        );
-        subtitleEntries.forEach((entry, idx) => {
-          secondaryView.appendChild(
-            makeOptionButton(
-              entry.label || entry.srclang,
-              { secondaryCaptionTrack: idx, captionLang: entry.srclang },
-              () => {
-                selectSecondarySubtitleTrack(entry.track, true);
-                closeCaptions();
-              }
-            )
-          );
-        });
-        captionsList.appendChild(secondaryView);
-      }
-
-      buildMobileCaptionsContent();
-      syncCaptionStyleUI();
-      syncCaptionOffsetUI();
+      return captionsMenuCtrl;
     }
 
     function positionCaptionsMenu() {
@@ -5853,18 +4259,21 @@
         return;
       }
       if (!captionsMenu || !captionsBtn) return;
-      if (settingsOpen) closeSettings();
-      if (chaptersOpen) closeChapters(false);
-      captionsMenuInvoker = null;
-      showControls(false);
-      syncCaptionsState();
-      syncCaptionStyleUI();
-      captionsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
-      captionsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
-      captionsMenu.inert = false;
-      captionsBtn.setAttribute("aria-expanded", "true");
-      captionsOpen = true;
-      switchCaptionsView("main");
+      withMenus(() => {
+        getCaptionsMenuCtrl()?.buildCaptionsMenu();
+        if (settingsOpen) closeSettings();
+        if (chaptersOpen) closeChapters(false);
+        captionsMenuInvoker = null;
+        showControls(false);
+        syncCaptionsState();
+        syncCaptionStyleUI();
+        captionsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
+        captionsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
+        captionsMenu.inert = false;
+        captionsBtn.setAttribute("aria-expanded", "true");
+        captionsOpen = true;
+        switchCaptionsView("main");
+      });
     }
 
     function closeCaptions() {
@@ -5892,16 +4301,10 @@
       else openCaptions();
     }
 
-    function openSettings() {
-      if (isMobileViewport() && mobileSheet) {
-        openMobileSheet("settings");
-        return;
-      }
-      if (!settingsMenu || !settingsBtn) return;
+    function finishOpenSettings() {
       if (shortcutsOpen) closeShortcuts(false);
       if (captionsOpen) closeCaptions();
       if (chaptersOpen) closeChapters(false);
-      ensureDefaultSettingsMenu();
       menuInvoker = null;
       showControls(false);
       syncSpeedMenu();
@@ -5914,6 +4317,23 @@
       settingsBtn.setAttribute("aria-expanded", "true");
       settingsOpen = true;
       switchMenuView("main");
+    }
+
+    function openSettings() {
+      if (isMobileViewport() && mobileSheet) {
+        openMobileSheet("settings");
+        return;
+      }
+      if (!settingsMenu || !settingsBtn) return;
+      if (settingsList && settingsList.children.length > 0) {
+        finishOpenSettings();
+        return;
+      }
+      withMenus(() => {
+        const dmCtrl = getDanmakuSettingsCtrl();
+        dmCtrl?.ensureDefaultSettingsMenu();
+        finishOpenSettings();
+      });
     }
 
     function closeSettings() {
@@ -5960,12 +4380,15 @@
         shortcutsModal.inert = false;
         shortcutsCloseBtn?.focus?.();
       } else {
-        if (!helpDialog) {
-          helpDialog = createHelpDialog();
-          root.appendChild(helpDialog);
-        }
-        helpDialog.hidden = false;
-        helpDialog.classList.remove("hidden");
+        withMenus((mod) => {
+          if (!shortcutsOpen) return;
+          if (!helpDialog) {
+            helpDialog = mod.createHelpDialog({ closeShortcuts, signal });
+            root.appendChild(helpDialog);
+          }
+          helpDialog.hidden = false;
+          helpDialog.classList.remove("hidden");
+        });
       }
     }
 
@@ -6037,185 +4460,105 @@
       syncFullscreenState();
     }
 
-    function findDrawerSources() {
-      if (typeof document.querySelector !== "function") return [];
-      const list = [];
+    function hasAnyDrawerSource() {
+      if (typeof document.querySelector !== "function") return false;
       if (isLive) {
         const el =
           typeof document.getElementById === "function"
             ? document.getElementById("live-chat-container")
             : null;
-        const home = document.querySelector("[data-live-chat-home]");
-        if (el && home) {
-          list.push({ key: "chat", label: I18n.t("Chat"), el, home });
-        }
-        return list;
+        return Boolean(el && document.querySelector("[data-live-chat-home]"));
       }
-      const plEl = document.querySelector("[data-playlist-content]");
-      const plHome = document.querySelector("[data-playlist-home]");
-      if (plEl && plHome) {
-        list.push({ key: "playlist", label: I18n.t("Playlist"), el: plEl, home: plHome });
+      const validPair = (el, home) =>
+        Boolean(
+          el && home && el !== home && !(typeof el.contains === "function" && el.contains(home))
+        );
+      if (
+        validPair(
+          document.querySelector("[data-playlist-content]"),
+          document.querySelector("[data-playlist-home]")
+        )
+      ) {
+        return true;
       }
-      const trEl = document.getElementById("transcript-card");
-      const trHome = document.querySelector("[data-transcript-home]");
-      if (trEl && trHome && subtitleEntries.length > 0) {
-        list.push({ key: "transcript", label: I18n.t("Transcript"), el: trEl, home: trHome });
+      if (
+        subtitleEntries.length > 0 &&
+        validPair(
+          document.querySelector("[data-transcript-content]"),
+          document.querySelector("[data-transcript-home]")
+        )
+      ) {
+        return true;
       }
-      const dmEl = document.getElementById("danmaku-list-card");
-      const dmHome = document.querySelector("[data-danmaku-list-home]");
-      if (dmEl && dmHome && danmakuData.comments.length > 0) {
-        list.push({ key: "danmaku", label: I18n.t("Danmaku"), el: dmEl, home: dmHome });
+      if (
+        danmakuData.comments.length > 0 &&
+        validPair(
+          document.querySelector("[data-danmaku-list-content]"),
+          document.querySelector("[data-danmaku-list-home]")
+        )
+      ) {
+        return true;
       }
-      return list;
+      return false;
     }
 
-    function findDrawerSource() {
-      return findDrawerSources()[0] || null;
-    }
-
-    function activateDrawerPanel(key) {
-      if (!reparentedPanels.length) return;
-      const target = reparentedPanels.find((p) => p.key === key) || reparentedPanels[0];
-      activeDrawerPanelKey = target.key;
-      reparentedPanels.forEach((p) => {
-        const isOn = p.key === activeDrawerPanelKey;
-        p.el.classList.toggle("hidden", !isOn);
-        if (isOn && p.key === "transcript") {
-          const body = document.getElementById("transcript-body");
-          if (body) body.classList.remove("hidden");
-          transcriptExpanded = true;
-          if (transcriptSelectedTrack) refreshTranscriptForTrack(transcriptSelectedTrack);
-        } else if (isOn && p.key === "danmaku") {
-          const body = document.getElementById("danmaku-list-body");
-          if (body) body.classList.remove("hidden");
-          danmakuListExpanded = true;
-          renderDanmakuListWindow();
-        }
+    function getDrawerCtrl() {
+      if (drawerCtrl) return drawerCtrl;
+      if (!window.MikuPlayerUIPanels) return null;
+      drawerCtrl = window.MikuPlayerUIPanels.createFullscreenDrawerController({
+        drawer,
+        drawerBody,
+        drawerTabs,
+        drawerToggleBtn,
+        drawerCloseBtn,
+        isLive,
+        subtitleEntries,
+        getDanmakuCommentsLength: () => danmakuData.comments.length,
+        getTranscriptCtrl,
+        getDanmakuListCtrl,
+        isSettingsOpen: () => settingsOpen,
+        closeSettings,
+        isChaptersOpen: () => chaptersOpen,
+        closeChapters,
+        showControls,
+        scheduleIdle,
+        onDrawerStateChange: (open) => {
+          drawerOpen = Boolean(open);
+        },
       });
-      if (drawerTabs) {
-        drawerTabs.querySelectorAll("button[data-drawer-tab]").forEach((btn) => {
-          const isOn = btn.dataset.drawerTab === activeDrawerPanelKey;
-          btn.setAttribute("aria-selected", isOn ? "true" : "false");
-          btn.classList.toggle("bg-white/15", isOn);
-          btn.classList.toggle("text-white", isOn);
-          btn.classList.toggle("text-white/65", !isOn);
-        });
-      }
-    }
-
-    function mountDrawerContent(preferredKey) {
-      if (!drawerBody) return;
-      if (reparentedPanels.length === 0) {
-        const sources = findDrawerSources();
-        if (!sources.length) return;
-        reparentedPanels = sources.map((src) => ({
-          ...src,
-          wasHidden: src.el.classList.contains("hidden"),
-        }));
-        reparentedEl = reparentedPanels[0].el;
-        reparentedPanels.forEach((p) => {
-          p.el.setAttribute("data-in-drawer", "1");
-          drawerBody.appendChild(p.el);
-        });
-        if (drawerTabs) {
-          drawerTabs.innerHTML = "";
-          if (reparentedPanels.length > 1) {
-            reparentedPanels.forEach((p) => {
-              const tab = document.createElement("button");
-              tab.type = "button";
-              tab.setAttribute("role", "tab");
-              tab.dataset.drawerTab = p.key;
-              tab.className =
-                "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-              tab.textContent = p.label;
-              tab.addEventListener("click", (e) => {
-                e.stopPropagation();
-                activateDrawerPanel(p.key);
-              });
-              drawerTabs.appendChild(tab);
-            });
-            drawerTabs.classList.remove("hidden");
-            drawerTabs.classList.add("flex");
-          } else {
-            drawerTabs.classList.add("hidden");
-            drawerTabs.classList.remove("flex");
-          }
-        }
-      }
-      activateDrawerPanel(preferredKey || activeDrawerPanelKey || reparentedPanels[0].key);
-      if (isLive && reparentedEl) {
-        reparentedEl.scrollTop = reparentedEl.scrollHeight;
-      }
-    }
-
-    function restoreDrawerContent() {
-      if (reparentedPanels.length === 0) return;
-      reparentedPanels.forEach((p) => {
-        p.el.removeAttribute("data-in-drawer");
-        p.el.classList.toggle("hidden", p.wasHidden);
-        p.home.appendChild(p.el);
-      });
-      if (drawerTabs) {
-        drawerTabs.innerHTML = "";
-        drawerTabs.classList.add("hidden");
-        drawerTabs.classList.remove("flex");
-      }
-      reparentedPanels = [];
-      reparentedEl = null;
-      activeDrawerPanelKey = null;
+      return drawerCtrl;
     }
 
     function getDrawerFocusables() {
-      if (!drawer) return [];
-      return Array.from(
-        drawer.querySelectorAll(
-          'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
-        )
-      ).filter((el) => !el.hidden && !el.closest(".hidden"));
+      return drawerCtrl ? drawerCtrl.getFocusables() : [];
+    }
+
+    function restoreDrawerContent() {
+      drawerCtrl?.restoreContent();
     }
 
     function openDrawer(panelKey) {
       if (!drawer || !drawerToggleBtn) return;
-      if (settingsOpen) closeSettings();
-      if (chaptersOpen) closeChapters(false);
-      mountDrawerContent(panelKey);
-      drawer.classList.remove("hidden");
-      drawer.classList.add("flex");
-      drawer.inert = false;
-      drawer.setAttribute("aria-hidden", "false");
-      drawerToggleBtn.setAttribute("aria-expanded", "true");
-      drawerToggleBtn.setAttribute("aria-pressed", "true");
-      drawerOpen = true;
-      showControls(false);
-      if (isLive && reparentedEl) {
-        reparentedEl.scrollTop = reparentedEl.scrollHeight;
-      }
-      const focusables = getDrawerFocusables();
-      const target = drawerCloseBtn || focusables[0];
-      target?.focus?.();
+      withPanels(() => {
+        getDrawerCtrl()?.open(panelKey);
+      });
     }
 
     function closeDrawer(restoreFocus) {
-      if (!drawer) return;
-      drawer.classList.add("hidden");
-      drawer.classList.remove("flex");
-      drawer.inert = true;
-      drawer.setAttribute("aria-hidden", "true");
-      if (drawerToggleBtn) {
-        drawerToggleBtn.setAttribute("aria-expanded", "false");
-        drawerToggleBtn.setAttribute("aria-pressed", "false");
+      if (drawerCtrl) {
+        drawerCtrl.close(restoreFocus);
+        return;
       }
       drawerOpen = false;
-      if (restoreFocus && drawerToggleBtn) {
-        drawerToggleBtn.focus?.();
-      }
-      scheduleIdle();
     }
 
     function toggleDrawer() {
       if (drawerOpen) closeDrawer(true);
       else openDrawer();
     }
+
+    let lastFullscreenState = null;
+    let lastHasDrawerContent = null;
 
     function syncFullscreenState() {
       invalidateScrubberGeometry();
@@ -6228,18 +4571,29 @@
       if (iconFsEnter) iconFsEnter.classList.toggle("hidden", isFs);
       if (iconFsExit) iconFsExit.classList.toggle("hidden", !isFs);
       setBtnLabel(fullscreenBtn, isFs ? I18n.t("Exit fullscreen") : I18n.t("Fullscreen"));
-      const hasDrawerContent = Boolean(reparentedEl || findDrawerSource());
+      const hasDrawerContent = Boolean(drawerCtrl?.hasReparented?.() || hasAnyDrawerSource());
       if (drawerToggleBtn) {
         drawerToggleBtn.classList.toggle("hidden", !(isFs && hasDrawerContent));
       }
       if (isFs && hasDrawerContent) {
-        mountDrawerContent();
+        withPanels(() => {
+          getDrawerCtrl()?.mountContent();
+        });
       } else if (!isFs) {
         if (drawerOpen) closeDrawer(false);
         restoreDrawerContent();
       }
       syncLockBtnVisibility(isFs && Boolean(bottomBar && bottomBar.hasAttribute("data-visible")));
-      if (window.dm && typeof window.dm.resize === "function") {
+      const prevFs = lastFullscreenState;
+      const prevHasDrawer = lastHasDrawerContent;
+      lastFullscreenState = isFs;
+      lastHasDrawerContent = hasDrawerContent;
+      if (
+        prevFs !== null &&
+        (isFs !== prevFs || hasDrawerContent !== prevHasDrawer) &&
+        window.dm &&
+        typeof window.dm.resize === "function"
+      ) {
         setTimeout(() => window.dm && window.dm.resize(), 120);
       }
     }
@@ -6265,21 +4619,56 @@
       }
     }
 
+    function isPipSupported() {
+      return (
+        !isAudio &&
+        Boolean(
+          (document?.pictureInPictureEnabled &&
+            !video.disablePictureInPicture &&
+            typeof video.requestPictureInPicture === "function") ||
+          video.webkitSupportsPresentationMode?.("picture-in-picture")
+        )
+      );
+    }
+
+    function isPipActive() {
+      return (
+        document?.pictureInPictureElement === video ||
+        video.webkitPresentationMode === "picture-in-picture"
+      );
+    }
+
     function syncPipState() {
-      if (!pipBtn) return;
-      const supported = Boolean(document.pictureInPictureEnabled && !video.disablePictureInPicture);
-      pipBtn.classList.toggle("hidden", !supported);
-      const active = document.pictureInPictureElement === video;
-      setBtnLabel(pipBtn, I18n.t("Picture-in-Picture"));
-      pipBtn.setAttribute("aria-pressed", active ? "true" : "false");
+      const sup = isPipSupported();
+      const act = isPipActive();
+      const ap = act ? "true" : "false";
+      if (pipBtn) {
+        pipBtn.classList.toggle("hidden", !sup);
+        setBtnLabel(pipBtn, I18n.t("Picture-in-Picture"));
+        pipBtn.setAttribute("aria-pressed", ap);
+      }
+      if (mobileActionPip) {
+        mobileActionPip.classList.toggle("hidden", !sup);
+        mobileActionPip.classList.toggle("inline-flex", sup);
+        mobileActionPip.setAttribute("aria-pressed", ap);
+      }
+      settingsList?.querySelector("[data-tools-pip]")?.setAttribute("aria-pressed", ap);
     }
 
     function togglePip() {
-      if (!document.pictureInPictureEnabled) return;
-      if (document.pictureInPictureElement === video) {
-        document.exitPictureInPicture().catch(() => {});
-      } else if (typeof video.requestPictureInPicture === "function") {
+      if (!isPipSupported()) return;
+      if (document?.pictureInPictureElement === video) {
+        document.exitPictureInPicture?.().catch(() => {});
+      } else if (
+        document?.pictureInPictureEnabled &&
+        !video.disablePictureInPicture &&
+        typeof video.requestPictureInPicture === "function"
+      ) {
         video.requestPictureInPicture().catch(() => {});
+      } else {
+        video.webkitSetPresentationMode?.(
+          video.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture"
+        );
       }
     }
 
@@ -6536,8 +4925,7 @@
           "click",
           (e) => {
             e.stopPropagation();
-            const expanded = mobileChaptersRow.getAttribute("aria-expanded") === "true";
-            setMobileChaptersExpanded(!expanded);
+            setMobileChaptersExpanded(mobileChaptersRow.getAttribute("aria-expanded") !== "true");
           },
           { signal }
         );
@@ -6548,8 +4936,7 @@
           "click",
           (e) => {
             e.stopPropagation();
-            const expanded = row.getAttribute("aria-expanded") === "true";
-            const next = !expanded;
+            const next = row.getAttribute("aria-expanded") !== "true";
             row.setAttribute("aria-expanded", next ? "true" : "false");
             panel.classList.toggle("hidden", !next);
             panel.classList.toggle("flex", next);
@@ -6562,6 +4949,7 @@
       bindMobileAccordion(mobileQualityRow, mobileQualityOptions, mobileQualityChevron);
       bindMobileAccordion(mobileCodecRow, mobileCodecOptions, mobileCodecChevron);
       bindMobileAccordion(mobileAudioRow, mobileAudioOptions, mobileAudioChevron);
+      bindMobileAccordion(mobileLoopRow, mobileLoopPanel, mobileLoopChevron);
       if (mobileLoopSwitch) {
         mobileLoopSwitch.addEventListener(
           "click",
@@ -6588,13 +4976,17 @@
         );
       }
       if (mobileDanmakuSettingsRow && mobileDanmakuSettingsPanel) {
-        mobileDanmakuSettingsPanel.innerHTML = "";
-        mobileDanmakuSettingsPanel.appendChild(buildDanmakuSettingsBody("mobile"));
         bindMobileAccordion(
           mobileDanmakuSettingsRow,
           mobileDanmakuSettingsPanel,
           mobileDanmakuSettingsChevron,
-          syncDanmakuSettingsPanels
+          () => {
+            withMenus(() => {
+              const ctrl = getDanmakuSettingsCtrl();
+              ctrl?.ensureMobileDanmakuSettingsBody();
+              ctrl?.syncDanmakuSettingsPanels();
+            });
+          }
         );
       }
       if (mobileBoostPills && mobileBoostPills.length > 0) {
@@ -6666,68 +5058,49 @@
         mobileTranscriptPanel,
         mobileTranscriptChevron,
         () => {
-          if (transcriptSelectedTrack) {
-            refreshTranscriptForTrack(transcriptSelectedTrack);
-          }
+          withPanels(() => {
+            getTranscriptCtrl()?.onMobileExpand();
+          });
         }
       );
-      if (mobileSheetPanel) {
-        let sheetDragOnHandle = false;
-        const startSheetDrag = (e) => {
-          if (
-            e.target &&
-            e.target.closest &&
-            e.target.closest(
-              'input, select, textarea, [role="slider"], [data-mobile-volume-slider]'
-            )
-          ) {
-            return;
-          }
-          const onHandle = Boolean(
-            mobileSheetHandle &&
-            (e.target === mobileSheetHandle || mobileSheetHandle.contains?.(e.target))
-          );
-          if (!onHandle && mobileSheetPanel.scrollTop > 0) return;
-          sheetDragOnHandle = onHandle;
-          sheetDragPointerId = e.pointerId;
-          sheetDragStartY = e.clientY;
-          sheetDragDeltaY = 0;
-        };
-        const moveSheetDrag = (e) => {
-          if (sheetDragPointerId !== e.pointerId) return;
-          if (!sheetDragOnHandle && mobileSheetPanel.scrollTop > 0) {
-            sheetDragPointerId = null;
-            sheetDragDeltaY = 0;
-            mobileSheetPanel.style.transform = "";
-            return;
-          }
-          const dy = e.clientY - sheetDragStartY;
-          if (dy > 0) {
-            sheetDragDeltaY = dy;
-            mobileSheetPanel.style.transform = `translateY(${dy}px)`;
-          } else if (!sheetDragOnHandle && dy < -8) {
-            sheetDragPointerId = null;
-            sheetDragDeltaY = 0;
-            mobileSheetPanel.style.transform = "";
-          }
-        };
-        const endSheetDrag = (e) => {
-          if (sheetDragPointerId !== e.pointerId) return;
-          sheetDragPointerId = null;
-          sheetDragOnHandle = false;
-          if (sheetDragDeltaY >= SHEET_DISMISS_THRESHOLD_PX) {
-            closeMobileSheet();
-          } else {
-            mobileSheetPanel.style.transform = "";
-          }
-          sheetDragDeltaY = 0;
-        };
-        mobileSheetPanel.addEventListener("pointerdown", startSheetDrag, { signal });
-        mobileSheetPanel.addEventListener("pointermove", moveSheetDrag, { signal });
-        mobileSheetPanel.addEventListener("pointerup", endSheetDrag, { signal });
-        mobileSheetPanel.addEventListener("pointercancel", endSheetDrag, { signal });
-      }
+      let mobileExtrasBound = false;
+      const ensureMobileExtrasBound = () => {
+        if (mobileExtrasBound) return;
+        const ctrl = getExtrasCtrl();
+        if (!ctrl) return;
+        mobileExtrasBound = true;
+        ctrl.bindMobileExtras({
+          signal,
+          mobileSheetPanel,
+          mobileSheetHandle,
+          SHEET_DISMISS_THRESHOLD_PX,
+          clampPlaybackRate,
+          setPlaybackRate,
+          toggleMirror,
+          togglePip,
+          closeMobileSheet,
+          runMenuAction,
+        });
+      };
+      ensureMobileExtrasBound();
+      mobileSheet.addEventListener("pointerdown", () => withMenus(ensureMobileExtrasBound), {
+        once: true,
+        signal,
+      });
     }
+    [
+      [audioSkipBackBtn, -10],
+      [audioSkipFwdBtn, 10],
+    ].forEach(([btn, delta]) =>
+      btn?.addEventListener(
+        "click",
+        (e) => {
+          e.stopPropagation();
+          if (canSeek()) seekBy(delta, true);
+        },
+        { signal }
+      )
+    );
 
     const handleViewportResize = () => {
       if (settingsOpen && !mobileSheetOpen) {
@@ -7503,7 +5876,7 @@
         contextMenuEl.addEventListener(
           "keydown",
           (e) => {
-            if (!contextMenuOpen) return;
+            if (!isContextMenuOpen()) return;
             const items = Array.from(contextMenuEl.querySelectorAll("button:not(:disabled)"));
             if (!items.length) return;
             const idx = items.indexOf(document.activeElement);
@@ -7529,7 +5902,7 @@
         document.addEventListener(
           "pointerdown",
           (e) => {
-            if (contextMenuOpen && !contextMenuEl.contains(e.target)) {
+            if (isContextMenuOpen() && !contextMenuEl.contains(e.target)) {
               closeContextMenu(false);
             }
           },
@@ -7705,105 +6078,6 @@
       );
     }
 
-    function createHelpDialog() {
-      const overlay = document.createElement("div");
-      overlay.setAttribute("data-shortcuts-dialog", "");
-      overlay.setAttribute("role", "dialog");
-      overlay.setAttribute("aria-modal", "true");
-      overlay.setAttribute("aria-label", I18n.t("Keyboard shortcuts"));
-      overlay.className = "absolute inset-0 z-40 flex items-center justify-center p-4";
-      overlay.style.background = "rgba(0, 0, 0, 0.65)";
-
-      const card = document.createElement("div");
-      card.className =
-        "w-full max-w-lg max-h-full overflow-y-auto rounded-2xl p-4 text-xs text-white shadow-2xl custom-scrollbar";
-      card.style.background = "rgba(24, 24, 24, 0.96)";
-      card.style.border = "1px solid rgba(255, 255, 255, 0.14)";
-
-      const header = document.createElement("div");
-      header.className = "flex items-center justify-between gap-2 pb-3 mb-3";
-      header.style.borderBottom = "1px solid rgba(255, 255, 255, 0.12)";
-      const title = document.createElement("span");
-      title.className = "text-sm font-semibold text-white";
-      title.textContent = I18n.t("Keyboard shortcuts");
-      header.appendChild(title);
-
-      const closeBtn = document.createElement("button");
-      closeBtn.type = "button";
-      closeBtn.setAttribute("data-shortcuts-close", "");
-      closeBtn.setAttribute("aria-label", I18n.t("Close"));
-      closeBtn.className =
-        "inline-flex size-7 items-center justify-center rounded-lg text-white/75 hover:bg-white/12 hover:text-white transition-colors";
-      closeBtn.textContent = "×";
-      closeBtn.addEventListener(
-        "click",
-        (e) => {
-          e.stopPropagation();
-          closeShortcuts(true);
-        },
-        { signal }
-      );
-      header.appendChild(closeBtn);
-      card.appendChild(header);
-
-      const shortcuts = [
-        ["Space / K", I18n.t("Play / Pause")],
-        ["← / →", I18n.t("Seek ±5s")],
-        ["J / L", I18n.t("Seek ±10s")],
-        ["Shift+L", I18n.t("Loop")],
-        [", / .", I18n.t("Frame step (paused)")],
-        ["Home / End", I18n.t("Start / End")],
-        ["0 – 9", I18n.t("Jump to 0% – 90%")],
-        ["< / >", I18n.t("Playback speed")],
-        ["↑ / ↓", I18n.t("Volume (focused)")],
-        ["M", I18n.t("Mute / Unmute")],
-        ["F / T / I", I18n.t("Fullscreen / Theater / PiP")],
-        ["C / D", I18n.t("Captions / Danmaku")],
-        ["Shift+N / P", I18n.t("Next / Previous")],
-        ["?", I18n.t("Toggle shortcuts")],
-      ];
-
-      const list = document.createElement("div");
-      list.className = "grid grid-cols-1 sm:grid-cols-2";
-      list.style.columnGap = "1.5rem";
-      list.style.rowGap = "0.5rem";
-      for (const [keys, label] of shortcuts) {
-        const row = document.createElement("div");
-        row.className = "flex items-center justify-between gap-3";
-        const desc = document.createElement("span");
-        desc.className = "text-white/75 truncate";
-        desc.textContent = label;
-        const kbd = document.createElement("kbd");
-        kbd.className =
-          "shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-medium text-white";
-        kbd.style.background = "rgba(255, 255, 255, 0.14)";
-        kbd.textContent = keys;
-        row.appendChild(desc);
-        row.appendChild(kbd);
-        list.appendChild(row);
-      }
-      card.appendChild(list);
-      overlay.appendChild(card);
-
-      overlay.addEventListener(
-        "click",
-        (e) => {
-          e.stopPropagation();
-          if (e.target === overlay) closeShortcuts(true);
-        },
-        { signal }
-      );
-      overlay.addEventListener(
-        "pointerup",
-        (e) => {
-          e.stopPropagation();
-        },
-        { signal }
-      );
-
-      return overlay;
-    }
-
     document.addEventListener(
       "keydown",
       (e) => {
@@ -7850,7 +6124,7 @@
             return;
           }
         }
-        if (e.key === "Escape" && !e.defaultPrevented && contextMenuOpen) {
+        if (e.key === "Escape" && !e.defaultPrevented && isContextMenuOpen()) {
           e.preventDefault();
           closeContextMenu(true);
           return;
@@ -7932,6 +6206,21 @@
           if (isLive) return;
           e.preventDefault();
           toggleLoop(true);
+        } else if ((key === "a" || key === "A") && e.shiftKey) {
+          if (isLive) return;
+          e.preventDefault();
+          setAbPoint("a", video.currentTime, true);
+        } else if ((key === "b" || key === "B") && e.shiftKey) {
+          if (isLive) return;
+          e.preventDefault();
+          setAbPoint("b", video.currentTime, true);
+        } else if ((key === "x" || key === "X") && e.shiftKey) {
+          if (isLive) return;
+          e.preventDefault();
+          clearAbLoop(true);
+        } else if ((key === "h" || key === "H") && e.shiftKey && !isAudio) {
+          e.preventDefault();
+          toggleMirror(true);
         } else if (key === "l" || key === "L") {
           if (!canSeek()) return;
           e.preventDefault();
@@ -7980,14 +6269,7 @@
           e.preventDefault();
           toggleTheater();
         } else if ((key === "i" || key === "I") && !isAudio) {
-          if (
-            !document.pictureInPictureEnabled ||
-            (document.pictureInPictureElement === video
-              ? typeof document.exitPictureInPicture !== "function"
-              : video.disablePictureInPicture ||
-                typeof video.requestPictureInPicture !== "function")
-          )
-            return;
+          if (!isPipSupported()) return;
           e.preventDefault();
           togglePip();
         } else if (key === "c" || key === "C") {
@@ -8083,6 +6365,11 @@
     video.addEventListener(
       "ended",
       () => {
+        if (!isLive && playbackExtrasCtrl?.hasAbRange() && !consumeSleepTimerEnd()) {
+          video.currentTime = playbackExtrasCtrl.getAbA();
+          video.play?.().catch(() => {});
+          return;
+        }
         syncPlayState();
         reportProgress(true, true);
       },
@@ -8117,6 +6404,14 @@
       "timeupdate",
       () => {
         const cur = video.currentTime;
+        if (!isLive && playbackExtrasCtrl?.hasAbRange() && cur >= playbackExtrasCtrl.getAbB()) {
+          const abA = playbackExtrasCtrl.getAbA();
+          video.currentTime = abA;
+          if (areControlsVisible() && scrubPointerId === null) {
+            updateScrubberVisual(abA, video.duration);
+          }
+          return;
+        }
         if (areControlsVisible()) {
           if (scrubPointerId === null) {
             updateScrubberVisual(cur, video.duration);
@@ -8229,9 +6524,16 @@
       },
       { signal }
     );
+    video.addEventListener("webkitpresentationmodechanged", syncPipState, { signal });
+    video.addEventListener(
+      "emptied",
+      () => {
+        clearAbLoop(false);
+      },
+      { signal }
+    );
 
     applyCaptionStyle(captionStyle);
-    buildCaptionsMenu();
     initTranscriptUI();
     initDanmakuListUI();
     syncPlayState();
@@ -8244,8 +6546,7 @@
     }
     syncSpeedMenu();
     syncLoopState();
-    ensureDefaultSettingsMenu();
-    syncDanmakuSettingsPanels();
+    applyDanmakuContainerStyle(getDanmakuSettings(), danmakuContainer);
     setDanmakuActive(
       typeof window.dm_status === "boolean"
         ? window.dm_status
@@ -8260,6 +6561,9 @@
 
     return {
       destroy() {
+        destroyed = true;
+        transcriptCtrl?.destroy();
+        danmakuListCtrl?.destroy();
         cancelScrubberMoveFrame();
         for (let i = 0; i < dragCancelCallbacks.length; i++) {
           dragCancelCallbacks[i]();
@@ -8314,13 +6618,8 @@
         shortcutsOpen = false;
         closeStats();
         closeContextMenu(false);
-        clearSleepTimer();
-        if (boostGainNode) {
-          boostGainNode.gain.value = 1;
-        }
-        if (boostAudioCtx && typeof boostAudioCtx.suspend === "function") {
-          boostAudioCtx.suspend().catch?.(() => {});
-        }
+        playbackExtrasCtrl?.destroy();
+        playbackExtrasCtrl = null;
         if (chaptersOpen) closeChapters(false);
         chaptersOpen = false;
         if (lockHideTimer) clearTimeout(lockHideTimer);

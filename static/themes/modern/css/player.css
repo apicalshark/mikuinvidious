@@ -24,6 +24,21 @@ video#player {
   filter: brightness(var(--player-brightness));
 }
 
+#miku-player[data-mirrored="true"] video#player {
+  transform: scaleX(-1);
+}
+
+[data-scrubber-ab-range] {
+  background: color-mix(in srgb, var(--player-primary, var(--theme-primary, #ff97b5)) 55%, #fff);
+}
+
+[data-scrubber-ab-a],
+[data-scrubber-ab-b] {
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 2px rgb(0 0 0 / 0.8);
+}
+
 video#player::cue {
   font-size: var(--miku-cue-font-size, 100%);
   background-color: var(--miku-cue-bg, rgb(0 0 0 / 0.75));

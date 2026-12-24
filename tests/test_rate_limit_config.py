@@ -34,6 +34,12 @@ class TestRateLimitConfig(unittest.IsolatedAsyncioTestCase):
 
         with patch.dict(
             rate_limit.appconf["rate_limit"],
+            {"limits": {"normal": {"limit": True, "window": False}}},
+        ):
+            self.assertEqual(rate_limit.resolve_rate_limit("normal", 60, 60), (60, 60))
+
+        with patch.dict(
+            rate_limit.appconf["rate_limit"],
             {"limits": {"normal": {"limit": 150, "window": 90}}},
         ):
             self.assertEqual(rate_limit.resolve_rate_limit("normal", 60, 60), (150, 90))

@@ -234,6 +234,46 @@
                      aria-label="{{ _('Creator filter') }}"
                      class="hidden flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1"></div>
 
+                <div id="subs-toolbar"
+                     class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="relative w-full sm:w-80">
+                        <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none flex items-center">
+                            <i class="icon ion-ios-search text-lg" aria-hidden="true"></i>
+                        </span>
+                        <input id="subs-filter-input"
+                               type="search"
+                               autocomplete="off"
+                               placeholder="{{ _('Filter subscribed videos...') }}"
+                               aria-label="{{ _('Filter subscribed videos...') }}"
+                               class="w-full bg-surface-container-low text-on-surface placeholder-on-surface-variant/75 text-sm rounded-full pl-10 pr-4 py-2.5 border-0 focus:bg-surface-container-high focus:ring-1 focus:ring-primary/50 transition-all duration-200" />
+                    </div>
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        {{ m3_dropdown(id="subs-sort-dropdown",
+                            btn_id="subs-sort-select",
+                            label_id="subs-sort-select-label",
+                            chevron_id="subs-sort-select-chevron",
+                            menu_id="subs-sort-select-menu",
+                            option_attr="data-sort-value",
+                            aria_label=_("Sort by"),
+                            selected="newest",
+                            align="left",
+                            btn_cls="min-w-40! bg-surface-container-low! hover:bg-surface-container-high!",
+                            options=[
+                                ("newest", _("Newest first")),
+                                ("oldest", _("Oldest first")),
+                                ("views", _("Most viewed")),
+                                ("title", _("Title (A–Z)"))
+                            ]) }}
+                        <button id="subs-unwatched-toggle"
+                                type="button"
+                                aria-pressed="false"
+                                class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant text-sm font-medium transition-all duration-200 cursor-pointer">
+                            <i class="icon ion-md-eye-off text-base" aria-hidden="true"></i>
+                            <span>{{ _("Unwatched only") }}</span>
+                        </button>
+                    </div>
+                </div>
+
                 <div id="subs-degraded-banner"
                      role="status"
                      class="hidden flex items-center gap-3 px-4 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm">

@@ -18,14 +18,10 @@ import sys
 # Add python directory to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 
-from miku.core.secrets_encryption import NACL_AVAILABLE, SecretEncryption
+from miku.core.secrets_encryption import SecretEncryption
 
 
 def main():
-    if not NACL_AVAILABLE:
-        print("Error: PyNaCl not installed. Install with: pip install pynacl")
-        sys.exit(1)
-
     parser = argparse.ArgumentParser(description="Encrypt secrets for MikuInvidious")
     parser.add_argument("--generate-key", action="store_true", help="Generate a new master key")
     parser.add_argument("--encrypt", nargs=2, metavar=("NAME", "VALUE"), help="Encrypt a single value")

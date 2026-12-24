@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import time
 import unittest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import miku.core.rate_limit as rate_limit
 from miku.core.rate_limit import RateLimiter
@@ -105,8 +105,8 @@ class TestRateLimitMultiBucketMemory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info["remaining"], 0)
         self.assertGreaterEqual(info["retry_after"], 1)
 
-        self.assertEqual(await limiter.get_current_usage("ip:outer", 60), 2)
-        self.assertEqual(await limiter.get_current_usage("ip:inner", 60), 2)
+        self.assertEqual(len(limiter._fallback_buckets["ip:outer"]), 2)
+        self.assertEqual(len(limiter._fallback_buckets["ip:inner"]), 2)
 
     async def test_custom_limiter_without_batch_method_falls_back_to_is_allowed(self):
         from quart import Quart
@@ -147,25 +147,6 @@ class TestRateLimitMultiBucketMemory(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.headers["X-RateLimit-Limit"], "100")
             self.assertEqual(resp.headers["X-RateLimit-Remaining"], "99")
             self.assertEqual(custom.calls, [("outer-bucket", 300, 60), ("inner-bucket", 100, 60)])
-
-    async def test_get_current_usage_uses_single_pipeline(self):
-        mock_redis = MagicMock()
-        mock_pipe = MagicMock()
-        mock_pipe.execute = AsyncMock(return_value=[0, 7])
-        mock_redis.pipeline.return_value = mock_pipe
-        mock_redis.zremrangebyscore = AsyncMock()
-        mock_redis.zcard = AsyncMock()
-
-        limiter = RateLimiter(mock_redis)
-        usage = await limiter.get_current_usage("127.0.0.1:/usage", 60)
-
-        self.assertEqual(usage, 7)
-        mock_redis.pipeline.assert_called_once_with()
-        mock_pipe.zremrangebyscore.assert_called_once()
-        mock_pipe.zcard.assert_called_once()
-        mock_pipe.execute.assert_awaited_once()
-        mock_redis.zremrangebyscore.assert_not_awaited()
-        mock_redis.zcard.assert_not_awaited()
 
 
 @unittest.skipUnless(shutil.which("redis-server"), "redis-server required")
@@ -252,13 +233,8 @@ class TestRateLimitRedisLua(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("cmdstat_zadd", stats)
         self.assertNotIn("cmdstat_zrem", stats)
 
-        proxy.reset_counts()
-        self.assertEqual(await limiter.get_current_usage("10.0.0.2:outer", 60), 2)
-        self.assertEqual(proxy.round_trips, 1)
-        self.assertEqual(proxy.pipeline_calls, 1)
-        self.assertEqual(proxy.zremrangebyscore_calls, 0)
-        self.assertEqual(proxy.zcard_calls, 0)
-        self.assertEqual(await limiter.get_current_usage("10.0.0.2:inner", 60), 2)
+        self.assertEqual(await self.redis.zcard(f"{limiter.prefix}10.0.0.2:outer"), 2)
+        self.assertEqual(await self.redis.zcard(f"{limiter.prefix}10.0.0.2:inner"), 2)
 
     async def test_high_frequency_media_routes_execute_one_redis_round_trip(self):
         import miku.dash.stream as dash_stream
@@ -306,7 +282,7 @@ class TestRateLimitRedisLua(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp_dash_429.status_code, 429)
                 self.assertEqual(proxy.round_trips, 1)
                 self.assertIn("Retry-After", resp_dash_429.headers)
-            self.assertEqual(await limiter.get_current_usage("198.51.100.10:dash", 60), 1)
+            self.assertEqual(await self.redis.zcard(f"{limiter.prefix}198.51.100.10:dash"), 1)
 
             proxy.reset_counts()
             resp_hls = await client.get(
@@ -328,7 +304,7 @@ class TestRateLimitRedisLua(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp_hls_429.status_code, 429)
             self.assertEqual(proxy.round_trips, 1)
             self.assertIn("Retry-After", resp_hls_429.headers)
-            self.assertEqual(await limiter.get_current_usage("198.51.100.11:live_hls", 60), 1)
+            self.assertEqual(await self.redis.zcard(f"{limiter.prefix}198.51.100.11:live_hls"), 1)
 
             proxy.reset_counts()
             resp_main_1 = await client.get(
@@ -350,7 +326,7 @@ class TestRateLimitRedisLua(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Retry-After", resp_main_2.headers)
             self.assertEqual(resp_main_2.headers["X-RateLimit-Limit"], "1")
             self.assertEqual(resp_main_2.headers["X-RateLimit-Remaining"], "0")
-            self.assertEqual(await limiter.get_current_usage("198.51.100.12:proxy", 60), 1)
+            self.assertEqual(await self.redis.zcard(f"{limiter.prefix}198.51.100.12:proxy"), 1)
 
     async def test_simulated_latency_benchmark_reduces_round_trips_to_one(self):
         rtt = 0.005

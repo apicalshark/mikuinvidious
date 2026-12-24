@@ -297,7 +297,7 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
         self.assertIn("async boom", joined)
         self.assertEqual(len(dm._tasks), 0)
 
-    def test_unpack_bad_verify_json_and_coerce_uid(self):
+    def test_unpack_bad_verify_json(self):
         dm = live.LiveDanmaku(123)
         bad_payload = b"{not-json"
         packet = (
@@ -307,11 +307,6 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
         unpacked = dm._unpack(packet)
         self.assertEqual(len(unpacked), 1)
         self.assertIsNone(unpacked[0]["data"])
-
-        self.assertEqual(dm._coerce_uid("456"), 456)
-        self.assertEqual(dm._coerce_uid(True), 0)
-        self.assertEqual(dm._coerce_uid("bad"), 0)
-        self.assertEqual(dm._coerce_uid(None), 0)
 
     async def test_connect_uses_global_proxy_and_normalizes_socks5h(self):
         proxy_calls: list[tuple[str, dict]] = []
@@ -380,6 +375,8 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
                 "socks5://microwarp:9050",
                 "socks5h://user:pass@microwarp",
                 "socks5://[::1]",
+                "socks4://microwarp",
+                "socks4a://uid@microwarp:9050",
             ):
                 live.request_settings.set_proxy(raw_proxy)
                 dm_case = live.LiveDanmaku(123)
@@ -402,8 +399,12 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
                 ("socks5://microwarp:9050", {"rdns": True, "limit": 10}),
                 ("socks5://user:pass@microwarp:1080", {"rdns": True, "limit": 10}),
                 ("socks5://[::1]:1080", {"rdns": True, "limit": 10}),
+                ("socks4://microwarp:1080", {"rdns": True, "limit": 10}),
+                ("socks4://uid@microwarp:9050", {"rdns": True, "limit": 10}),
             ],
         )
+        self.assertEqual(live._normalize_live_proxy_url("socks4://microwarp"), ("socks4://microwarp:1080", True))
+        self.assertEqual(live._normalize_live_proxy_url("socks4a://microwarp:9050"), ("socks4://microwarp:9050", True))
 
 
 class TestVideoInfoCoalescing(unittest.IsolatedAsyncioTestCase):

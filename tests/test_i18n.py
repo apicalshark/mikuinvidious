@@ -384,7 +384,6 @@ class I18nRuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
                 git_commit="abc",
                 commit_url="https://example.com",
                 default_accent="#a85383",
-                user_accent=None,
                 proxy_status={},
                 site_allow_download=False,
                 privacy_enabled=False,

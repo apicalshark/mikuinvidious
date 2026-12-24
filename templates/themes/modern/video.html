@@ -1,5 +1,5 @@
 {% extends "themes/modern/base.html" %}
-{% from 'macros.html' import video_player, m3_spinner with context %}
+{% from 'macros.html' import video_player, m3_spinner, m3_dropdown with context %}
 {% from 'themes/modern/components/m3_components.html' import m3_chip, m3_button, m3_icon_button with context %}
 {% set _nav_season = vinfo|ugc_season if not is_live else None %}
 {% set _nav_bangumi = bangumi_season if (bangumi_season and not is_live) else None %}
@@ -134,7 +134,7 @@
                             </div>
                         </div>
                     {% else %}
-                        {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False), is_progressive_audio=is_progressive_audio|default(False), vset=vset, ato=ato|default(False), prev_url=_prev_url, next_url=_next_url) }}
+                        {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False), is_progressive_audio=is_progressive_audio|default(False), vset=vset, ato=ato|default(False), prev_url=_prev_url, next_url=_next_url, ep_id=ep_id|default(None)) }}
                     {% endif %}
                 </div>
             </div>
@@ -166,9 +166,9 @@
                             {% endif %}
                         </div>
 
-                        {% if vset|length > 1 and not is_live %}
+                        {% if vset|length > 1 and not is_live and vset[idx] is mapping %}
                             <div class="inline-block px-3 py-1 rounded-full bg-primary/10 text-primary text-sm font-medium">
-                                P{{ vset[idx]['page'] }}: {{ vset[idx]['part'] }}
+                                P{{ vset[idx].get('page', idx + 1) }}: {{ vset[idx].get('part', '') }}
                             </div>
                         {% endif %}
                     {% endif %}
@@ -191,7 +191,7 @@
                                 <span class="text-on-surface-variant text-xs font-medium">{{ vinfo['tname'] }}</span>
                             {% endif %}
                             {% for t in (vtags|default([]))[:10] %}
-                                {% if t.get("tag_name") %}
+                                {% if t is mapping and t.get("tag_name") %}
                                     <a href="/search?q={{ t['tag_name']|urlencode }}"
                                        class="inline-flex items-center min-h-6 px-2.5 py-0.5 rounded-full bg-surface-container text-xs text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors">{{ t['tag_name'] }}</a>
                                 {% endif %}
@@ -296,7 +296,7 @@
                                            value="{{ 'audio' if is_audio else 'video' }}" />
                                     <button id="download-btn"
                                             type="submit"
-                                            {{ '' if direct_download_url else 'disabled aria-busy="true" title="' ~ _("Loading download options...") ~ '"' }}
+                                            {% if not direct_download_url %}disabled aria-busy="true" title="{{ _('Loading download options...') }}"{% endif %}
                                             class="md3-button md3-button-filled">
                                         <i class="icon ion-md-download"></i>
                                         <span>{{ _("Download audio") if is_progressive_audio else _("Download") }}</span>
@@ -582,7 +582,7 @@
             {% set has_parts = (vset|length > 1) and not is_live %}
             {% set season = vinfo|ugc_season %}
             {% set has_season = season and not is_live %}
-            {% set has_bangumi_season = bangumi_season and bangumi_season.get('ep_count', 0) > 1 and not is_live %}
+            {% set has_bangumi_season = bangumi_season and (bangumi_season.get('ep_count', 0) > 1 or (bangumi_season.get('seasons') or [])|length > 1) and not is_live %}
             {% if has_parts or has_season or has_bangumi_season %}
                 <div data-playlist-home
                      class="bg-surface-container-low rounded-2xl p-4 shadow-xs">
@@ -626,14 +626,20 @@
                                 </div>
                                 <div class="max-h-[60vh] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                                     {% for v in vset %}
-                                        {% set part_href = ('/audio_list/' ~ vid ~ ':' ~ (v['page'] - 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (v['page'] - 1) ~ ('?listen=1' if is_audio else '')) %}
-                                        {{ playlist_row(
-                                            href=part_href,
-                                            title='P' ~ v['page'] ~ ' ' ~ v['part'],
-                                            is_active=(idx == (v['page'] - 1)),
-                                            pic=v['first_frame'],
-                                            duration=v['duration']
-                                        ) }}
+                                        {% if v is mapping %}
+                                            {% set _raw_page = v.get('page') %}
+                                            {% set _page_num = 0 if _raw_page is boolean else (_raw_page|int(0)) %}
+                                            {% if _page_num >= 1 %}
+                                                {% set part_href = ('/audio_list/' ~ vid ~ ':' ~ (_page_num - 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (_page_num - 1) ~ ('?listen=1' if is_audio else '')) %}
+                                                {{ playlist_row(
+                                                    href=part_href,
+                                                    title='P' ~ _page_num ~ ' ' ~ v.get('part', ''),
+                                                    is_active=(idx == (_page_num - 1)),
+                                                    pic=v.get('first_frame', ''),
+                                                    duration=v.get('duration', 0)
+                                                ) }}
+                                            {% endif %}
+                                        {% endif %}
                                     {% endfor %}
                                 </div>
                             </div>
@@ -679,11 +685,34 @@
                             <div data-playlist-panel="collection"
                                  {% if bangumi_season.get("prev_ep_id") %}data-prev-url="/bangumi/play/ep{{ bangumi_season['prev_ep_id'] }}" data-prev-ep-id="{{ bangumi_season['prev_ep_id'] }}"{% endif %}
                                  {% if bangumi_season.get("next_ep_id") %}data-next-url="/bangumi/play/ep{{ bangumi_season['next_ep_id'] }}" data-next-ep-id="{{ bangumi_season['next_ep_id'] }}"{% endif %}>
-                                <div class="flex items-center justify-between gap-2 mb-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                     <h2 class="text-lg font-bold text-on-surface truncate"
                                         title="{{ bangumi_season['title'] }}">
                                         {{ _("Episodes") }} ({{ bangumi_season['ep_count'] }})
                                     </h2>
+                                    {% set _sibling_seasons = bangumi_season.get('seasons') or [] %}
+                                    {% if _sibling_seasons|length > 1 %}
+                                        {% set _season_opts = namespace(items=[]) %}
+                                        {% for s in _sibling_seasons %}
+                                            {% set _slabel = s['season_title'] or (_("Season") ~ ' ' ~ s['season_id']) %}
+                                            {% if s.get("badge") %}
+                                                {% set _slabel = _slabel ~ ' (' ~ s['badge'] ~ ')' %}
+                                            {% endif %}
+                                            {% set _season_opts.items = _season_opts.items + [{'value': '/bangumi/view/' ~ s['season_id'], 'label': _slabel}] %}
+                                        {% endfor %}
+                                        {{ m3_dropdown(
+                                            id='video-bangumi-season-switcher',
+                                            options=_season_opts.items,
+                                            selected='/bangumi/view/' ~ bangumi_season['ssid'],
+                                            aria_label=_("Switch season"),
+                                            scrollable=True,
+                                            align='right',
+                                            btn_cls='min-w-0 max-w-44 px-3 py-1.5 text-xs',
+                                            menu_cls='min-w-48',
+                                            data_attrs={'m3-dropdown-nav': '1'},
+                                            auto_init=True
+                                        ) }}
+                                    {% endif %}
                                 </div>
                                 <div class="max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                                     {% for sec in bangumi_season['sections'] %}
@@ -820,7 +849,10 @@
                 src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
     {% endif %}
     <script defer
-            src="/static/themes/modern/dist/js/player_ui.min.js?v={{ asset_version }}"></script>
+            id="miku-player-ui-script"
+            src="/static/themes/modern/dist/js/player_ui.min.js?v={{ asset_version }}"
+            data-player-ui-panels-src="/static/themes/modern/dist/js/player_ui_panels.min.js?v={{ asset_version }}"
+            data-player-ui-menus-src="/static/themes/modern/dist/js/player_ui_menus.min.js?v={{ asset_version }}"></script>
     <script defer
             src="/static/themes/modern/dist/js/player.min.js?v={{ asset_version }}"></script>
     {% if not is_live %}

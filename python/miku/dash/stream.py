@@ -32,6 +32,7 @@ from miku.dash.common import (
     _expected_resume_start,
     _get_dash_cdn_config_snapshot,
     _get_dash_cdn_region,
+    _get_dash_cdn_tiers,
     _get_dash_hedge_delay,
     _get_dash_overlap_verify_bytes,
     _get_dash_warmup_enabled,
@@ -55,8 +56,8 @@ from miku.dash.common import (
     _order_urls_by_health,
     _parse_416_total,
     _parse_bounded_dash_range,
+    _parse_byte_range,
     _parse_content_range_full,
-    _parse_range_start,
     _pick_stable_dash_url,
     _resolve_safe_dash_ips,
     _shard_dash_urls,
@@ -80,12 +81,14 @@ from miku.dash.warmup import dash_warmup_cache, schedule_next_segment_prefetch
 from miku.media.stream import (
     CdnConnectError,
     CdnConnection,
+    CdnKeepAlivePool,
     CdnProtocolError,
     CdnTimeoutError,
     discard_close_tasks,
     finalize_stream_generator,
     quiet_close_conn,
     schedule_discarded_conn_close,
+    url_pool_key,
 )
 from miku.state import UPSTREAM_RESPONSE_BLACKLIST, Network, TicketManager
 
@@ -131,6 +134,19 @@ def _dash_upstream_urls(track: dict) -> frozenset[str]:
     return frozenset([primary, *backups] if primary else backups)
 
 
+def _has_safe_dash_candidate_url(track: dict) -> bool:
+    raw_urls, seed_url = _resolve_dash_raw_urls_and_seed(track)
+    for url in raw_urls:
+        if isinstance(url, str) and url and _is_safe_dash_url(url):
+            return True
+    if seed_url:
+        tier1_syn, tier2_syn = _synthesize_dash_mirrors(seed_url)
+        for url in (*tier1_syn, *tier2_syn):
+            if isinstance(url, str) and url and _is_safe_dash_url(url):
+                return True
+    return False
+
+
 def _dash_candidate_urls(track: dict) -> list:
     """Primary + backup + sharded Tier 1/Tier 2 CDN URLs for a DASH track.
 
@@ -144,6 +160,8 @@ def _dash_candidate_urls(track: dict) -> list:
     raw_urls, seed_url = _resolve_dash_raw_urls_and_seed(track)
     tier1_syn, tier2_syn = _synthesize_dash_mirrors(seed_url) if seed_url else ([], [])
     region = _get_dash_cdn_region()
+    _, tier2_hosts = _get_dash_cdn_tiers()
+    tier2_host_set = frozenset(tier2_hosts)
 
     tier1_direct, tier1_other, tier2_urls, dead_urls, mcdn_urls = [], [], [], [], []
     seen = set()
@@ -165,7 +183,7 @@ def _dash_candidate_urls(track: dict) -> list:
             mcdn_urls.append(url)
         elif _is_dead_dash_url(url):
             dead_urls.append(url)
-        elif _is_tier2_dash_url(url):
+        elif _is_tier2_dash_url(url, tier2_hosts=tier2_host_set):
             tier2_urls.append(url)
         elif _is_tier1_direct_dash_url(url, region=region):
             tier1_direct.append(url)
@@ -274,85 +292,12 @@ def _get_or_build_candidate_plan(
 _POOL_MAX_IDLE = 8
 _POOL_IDLE_TTL = 30.0
 
-
-class _PlaybackKeepAlivePool:
-    """Idle, boundary-exact CDN connections reused by playback fragments."""
-
-    def __init__(self, max_idle: int = _POOL_MAX_IDLE, ttl: float = _POOL_IDLE_TTL):
-        self._max_idle = max_idle
-        self._ttl = ttl
-        self._idle: dict[tuple[str, str], tuple[float, CdnConnection]] = {}
-        self._expiring: list[CdnConnection] = []
-        self._reaper: asyncio.Task | None = None
-        self._closed = False
-
-    async def take(self, url: str, proxy_url: str):
-        """Return a banked connection for *url*, or None when there is none."""
-        if self._closed:
-            return None
-        entry = self._idle.pop((proxy_url or "", url), None)
-        if entry is None:
-            return None
-        banked_at, conn = entry
-        if time.monotonic() - banked_at > self._ttl:
-            await quiet_close_conn(conn)
-            return None
-        return conn
-
-    async def give(self, url: str, proxy_url: str, conn) -> None:
-        """Bank *conn* for the next fragment of *url*."""
-        if self._closed or self._max_idle <= 0:
-            await quiet_close_conn(conn)
-            return
-        key = (proxy_url or "", url)
-        to_close = []
-        stale = self._idle.pop(key, None)
-        if stale is not None:
-            # One socket per URL: a second banked socket for the same object
-            # only burns an FD and an upstream slot.
-            to_close.append(stale[1])
-        while len(self._idle) >= self._max_idle:
-            oldest = min(self._idle, key=lambda k: self._idle[k][0])
-            to_close.append(self._idle.pop(oldest)[1])
-        self._idle[key] = (time.monotonic(), conn)
-        if self._reaper is None or self._reaper.done():
-            self._reaper = asyncio.get_running_loop().create_task(self._reap())
-        for old_conn in to_close:
-            await quiet_close_conn(old_conn)
-
-    async def _reap(self) -> None:
-        """Close sockets that idled past the TTL, then stop when the pool empties."""
-        while self._idle and not self._closed:
-            try:
-                await asyncio.sleep(self._ttl)
-            except asyncio.CancelledError:
-                # Interpreter/test shutdown: sockets are closed by close_all().
-                return
-            cutoff = time.monotonic() - self._ttl
-            expired = [self._idle.pop(k)[1] for k in list(self._idle) if self._idle[k][0] < cutoff]
-            self._expiring.extend(expired)
-            for old_conn in expired:
-                await quiet_close_conn(old_conn)
-                self._expiring.remove(old_conn)
-
-    async def close_all(self) -> None:
-        self._closed = True
-        reaper = self._reaper
-        self._reaper = None
-        if reaper is not None and not reaper.done():
-            reaper.cancel()
-            try:
-                await reaper
-            except asyncio.CancelledError:
-                pass
-        conns = [c for _, c in self._idle.values()] + self._expiring
-        self._expiring = []
-        self._idle.clear()
-        for conn in conns:
-            await quiet_close_conn(conn)
-
-
-playback_pool = _PlaybackKeepAlivePool()
+playback_pool = CdnKeepAlivePool(
+    key_fn=url_pool_key,
+    max_per_key=1,
+    max_total=_POOL_MAX_IDLE,
+    ttl=_POOL_IDLE_TTL,
+)
 
 
 def _dash_conn_bankable(conn, resp_headers, served: int) -> bool:
@@ -498,7 +443,7 @@ class _SlowDashBody(Exception):
     """Upstream body trickling below the watchdog floor (retryable on next mirror)."""
 
 
-async def _yield_dash_body(conn, label: str, floor_watchdog: bool = True):
+async def _yield_dash_body(conn, floor_watchdog: bool = True):
     """Yield upstream body chunks with a throughput watchdog.
 
     Past ``DASH_BODY_GRACE`` seconds, a cumulative average under
@@ -1010,37 +955,13 @@ async def _failover_dash_conn(
 # after _MIRROR_SICK_COOLDOWN so recovered edges rejoin automatically.
 
 
-def _parse_requested_byte_range(range_hdr: str | None) -> tuple[int, int | None] | None:
-    if not range_hdr:
-        return None
-    s = str(range_hdr).strip()
-    if not s.lower().startswith("bytes="):
-        return None
-    spec = s[6:].strip()
-    if "," in spec or "-" not in spec:
-        return None
-    start_s, end_s = spec.split("-", 1)
-    start_s = start_s.strip()
-    end_s = end_s.strip()
-    if not start_s:
-        return None
-    try:
-        req_start = int(start_s)
-        req_end = int(end_s) if end_s else None
-    except ValueError:
-        return None
-    if req_start < 0 or (req_end is not None and req_end < req_start):
-        return None
-    return req_start, req_end
-
-
 def _dash_206_matches_requested_range(
     content_range: str | None,
     headers: dict,
     *,
     allow_earlier_start: bool = False,
 ) -> bool:
-    req_range = _parse_requested_byte_range(headers.get("range"))
+    req_range = _parse_byte_range(headers.get("range"))
     if req_range is None:
         return True
     cr_start, cr_end, cr_total = _parse_content_range_full(content_range)
@@ -1267,7 +1188,8 @@ async def _fetch_dash_track(
     handshake_timeout = attempt_timeout or DASH_ATTEMPT_TIMEOUT
     started = time.monotonic()
     urls = _order_urls_by_health(urls)
-    want = _parse_range_start(headers.get("range"))
+    parsed_range = _parse_byte_range(headers.get("range"))
+    want = parsed_range[0] if parsed_range is not None else None
     if want is not None:
         urls = [u for u in urls if not _mirror_range_shy_at(urlparse(u).hostname or "", want)] + [
             u for u in urls if _mirror_range_shy_at(urlparse(u).hostname or "", want)
@@ -1323,7 +1245,7 @@ async def _fetch_dash_track(
                     except (CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError, TimeoutError) as exc:
                         reason = str(exc) or type(exc).__name__
                         print(f"[DashProxy] {label} {host} kept-alive reuse failed ({reason}), reconnecting")
-                        await quiet_close_conn(reused)
+                        schedule_discarded_conn_close(asyncio.get_running_loop(), reused)
                         conn = resp_headers = None
 
             outcomes: list[tuple] = []
@@ -1752,8 +1674,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         if not track:
             return Response("Not Found", status=404)
 
-        has_conditional = any(k.lower() in ("if-none-match", "if-modified-since") for k, _ in request.headers.items())
-        if _get_dash_warmup_enabled() and not has_conditional:
+        if _get_dash_warmup_enabled():
             track_key = (str(vid), int(idx), str(media_type), int(qn), int(cid))
             warm_hit = await dash_warmup_cache.get_or_wait(track_key, parsed_range[0], parsed_range[1])
             if warm_hit is not None:
@@ -1900,7 +1821,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 while True:
                     attempt_base = yielded
                     try:
-                        async for chunk in _yield_dash_body(conn, label, floor_watchdog=(media_type == "video")):
+                        async for chunk in _yield_dash_body(conn, floor_watchdog=(media_type == "video")):
                             yielded += len(chunk)
                             if overlap_cap > 0 and chunk:
                                 if len(chunk) >= overlap_cap:

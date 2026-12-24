@@ -9,6 +9,8 @@ from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 ROOT = Path(__file__).resolve().parent.parent
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+PLAYER_UI_PANELS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_panels.js"
+PLAYER_UI_MENUS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
 PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
 BANGUMI_JS = ROOT / "static" / "themes" / "modern" / "js" / "bangumi.js"
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
@@ -40,7 +42,13 @@ class MobilePlayerControlsTests(unittest.TestCase):
         self.assertIn("data-mobile-quality-row", macros_src)
         self.assertIn("data-mobile-danmaku-switch", macros_src)
         self.assertIn("data-mobile-loop-switch", macros_src)
+        self.assertIn("data-mobile-secondary-caption-options", macros_src)
+        self.assertNotIn("data-mobile-secondary-caption-tracks", macros_src)
         self.assertIn("max-w-[calc(100%-1rem)]", macros_src)
+
+        js_src = PLAYER_UI_JS.read_text(encoding="utf-8")
+        self.assertIn("data-mobile-secondary-caption-options", js_src)
+        self.assertNotIn("data-mobile-secondary-caption-tracks", js_src)
 
         css_src = PLAYER_CSS.read_text(encoding="utf-8")
         self.assertIn("flex-shrink: 0;", css_src)
@@ -97,10 +105,11 @@ class MobilePlayerControlsTests(unittest.TestCase):
         self.assertIn(".dark .miku-dm-slider::-webkit-slider-thumb", css_src)
         self.assertIn(".dark .miku-dm-slider::-moz-range-thumb", css_src)
 
-        # Narrow-width guards in player_ui.js buildDanmakuSettingsBody & syncMobileQualityOptions
+        # Narrow-width guards in player_ui_menus.js buildDanmakuSettingsBody & player_ui.js syncMobileQualityOptions
         js_src = PLAYER_UI_JS.read_text(encoding="utf-8")
-        self.assertIn("flex min-w-0 flex-wrap items-center justify-between", js_src)
-        self.assertIn("danmaku-seg-btn miku-dm-seg min-w-0 truncate", js_src)
+        menus_src = PLAYER_UI_MENUS_JS.read_text(encoding="utf-8")
+        self.assertIn("flex min-w-0 flex-wrap items-center justify-between", menus_src)
+        self.assertIn("danmaku-seg-btn miku-dm-seg min-w-0 truncate", menus_src)
         self.assertIn("h-7 rounded-full", js_src)
 
     def test_mobile_control_bar_responsive_classes_prevent_overlap(self):
@@ -300,6 +309,8 @@ video.pause = () => {{ video.paused = true; }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -512,6 +523,8 @@ globalThis.I18n = globalThis.window.I18n;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(BANGUMI_JS)!r}, "utf8"));
 doc.dispatchEvent(new Event("DOMContentLoaded"));
@@ -621,6 +634,8 @@ video.buffered = {{ length: 0 }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{
   isLive: false,
@@ -863,6 +878,8 @@ globalThis.document = Object.assign(docTarget, {{
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -1069,6 +1086,8 @@ globalThis.navigator = {{ userAgent: "Mozilla/5.0" }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -1446,6 +1465,8 @@ globalThis.I18n = win.I18n;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 function buildHarness(isAudio) {{
@@ -1495,6 +1516,12 @@ function buildHarness(isAudio) {{
   const mobileAudioOptions = new MockEl("div", ["hidden"]);
 
   const mobileCaptionsTracks = new MockEl("div");
+  const mobileSecondaryCaptionSection = new MockEl("div", ["hidden"]);
+  const mobileSecondaryCaptionRow = new MockEl("button");
+  mobileSecondaryCaptionRow.setAttribute("aria-expanded", "false");
+  const mobileSecondaryCaptionValue = new MockEl("span");
+  const mobileSecondaryCaptionChevron = new MockEl("svg");
+  const mobileSecondaryCaptionOptions = new MockEl("div", ["hidden"]);
   const mobileCaptionSettingsRow = new MockEl("button");
   mobileCaptionSettingsRow.setAttribute("aria-expanded", "false");
   const mobileCaptionSettingsChevron = new MockEl("svg");
@@ -1537,6 +1564,11 @@ function buildHarness(isAudio) {{
     "[data-mobile-audio-chevron]": mobileAudioChevron,
     "[data-mobile-audio-options]": mobileAudioOptions,
     "[data-mobile-captions-tracks]": mobileCaptionsTracks,
+    "[data-mobile-secondary-caption-section]": mobileSecondaryCaptionSection,
+    "[data-mobile-secondary-caption-row]": mobileSecondaryCaptionRow,
+    "[data-mobile-secondary-caption-value]": mobileSecondaryCaptionValue,
+    "[data-mobile-secondary-caption-chevron]": mobileSecondaryCaptionChevron,
+    "[data-mobile-secondary-caption-options]": mobileSecondaryCaptionOptions,
     "[data-mobile-caption-settings-row]": mobileCaptionSettingsRow,
     "[data-mobile-caption-settings-chevron]": mobileCaptionSettingsChevron,
     "[data-mobile-caption-settings-panel]": mobileCaptionSettingsPanel,
@@ -1568,6 +1600,7 @@ function buildHarness(isAudio) {{
     mobileCodecSection, mobileCodecRow, mobileCodecValue, mobileCodecOptions,
     mobileAudioSection, mobileAudioRow, mobileAudioValue, mobileAudioOptions,
     mobileCaptionsTracks, mobileCaptionSettingsRow, mobileCaptionSettingsPanel,
+    mobileSecondaryCaptionSection, mobileSecondaryCaptionRow, mobileSecondaryCaptionValue, mobileSecondaryCaptionOptions,
     speedPills,
   }};
 }}
@@ -1636,6 +1669,24 @@ if (h1.mobileSheetTitle.textContent !== "Captions") {{
 }}
 if (h1.mobileCaptionsTracks.children.length !== 3) {{
   throw new Error("Expected Off + 2 subtitle tracks in mobile sheet, got: " + h1.mobileCaptionsTracks.children.length);
+}}
+if (h1.mobileSecondaryCaptionSection.classList.contains("hidden")) {{
+  throw new Error("Expected secondary caption section visible for multi-track video");
+}}
+if (h1.mobileSecondaryCaptionOptions.children.length !== 3) {{
+  throw new Error("Expected Off + 2 secondary caption tracks, got: " + h1.mobileSecondaryCaptionOptions.children.length);
+}}
+h1.mobileSecondaryCaptionRow.click();
+if (h1.mobileSecondaryCaptionOptions.classList.contains("hidden")) {{
+  throw new Error("Expected secondary caption options expanded after row click");
+}}
+h1.mobileSecondaryCaptionOptions.children[2].click();
+if (h1.mobileSecondaryCaptionValue.textContent !== "Japanese") {{
+  throw new Error("Expected Japanese secondary caption selected, got: " + h1.mobileSecondaryCaptionValue.textContent);
+}}
+h1.mobileSecondaryCaptionOptions.children[0].click();
+if (h1.mobileSecondaryCaptionValue.textContent !== "Off") {{
+  throw new Error("Expected secondary caption reset to Off, got: " + h1.mobileSecondaryCaptionValue.textContent);
 }}
 h1.mobileCaptionSettingsRow.click();
 if (h1.mobileCaptionSettingsPanel.classList.contains("hidden")) {{
@@ -1759,6 +1810,8 @@ globalThis.window = Object.assign(new EventTarget(), {{
 }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const root = new MockEl("div", {{ id: "player-wrapper" }});
@@ -1929,6 +1982,8 @@ const win = Object.assign(new EventTarget(), {{
 globalThis.window = win;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const root = new MockEl("div", {{ id: "player-wrapper" }});

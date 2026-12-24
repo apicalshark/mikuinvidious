@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from miku.api.bvid import av2bv
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.nyaa import search_nyaa
-from miku.services.pgc import get_pgc_season_by_ep
+from miku.services.pgc import get_pgc_season_by_ep, get_pgc_season_by_ssid
 from miku.views.cache_helpers import cached_singleflight_load, html_cache_response, is_nonempty_list_payload
 
 bangumi_bp = Blueprint("bangumi", __name__, url_prefix="/bangumi")
@@ -139,25 +140,149 @@ async def bangumi_home():
     return html_cache_response(html, cache_ttl, cache_hit)
 
 
+def _normalize_hub_episode(ep_item: dict) -> dict:
+    return {
+        "title": str(ep_item.get("title") or "").strip(),
+        "long_title": str(ep_item.get("long_title") or "").strip(),
+        "bvid": ep_item.get("bvid") or (av2bv(ep_item.get("aid")) if ep_item.get("aid") else None),
+        "aid": ep_item.get("aid"),
+        "ep_id": ep_item.get("id") if ep_item.get("id") is not None else ep_item.get("ep_id"),
+        "cover": _normalize_pic_url(ep_item.get("cover")),
+        "duration": _safe_int(ep_item.get("duration")),
+    }
+
+
+def _collect_hub_sections(main_raw, extra_raw) -> tuple[list[dict], list[dict]]:
+    sections: list[dict] = []
+    flat_episodes: list[dict] = []
+
+    if isinstance(main_raw, list):
+        main_eps = [_normalize_hub_episode(ep) for ep in main_raw if isinstance(ep, dict)]
+        if main_eps:
+            sections.append({"id": "main", "title": "", "is_main": True, "episodes": main_eps})
+            flat_episodes.extend(main_eps)
+
+    if isinstance(extra_raw, list):
+        for idx, sec in enumerate(extra_raw):
+            if not isinstance(sec, dict):
+                continue
+            raw_sec_eps = sec.get("episodes")
+            if not isinstance(raw_sec_eps, list):
+                continue
+            sec_eps = [_normalize_hub_episode(ep) for ep in raw_sec_eps if isinstance(ep, dict)]
+            if sec_eps:
+                sections.append(
+                    {
+                        "id": f"sec-{idx}",
+                        "title": str(sec.get("title") or "").strip(),
+                        "is_main": False,
+                        "episodes": sec_eps,
+                    }
+                )
+                flat_episodes.extend(sec_eps)
+
+    return sections, flat_episodes
+
+
+def _normalize_sibling_seasons(raw_seasons) -> list[dict]:
+    if not isinstance(raw_seasons, list):
+        return []
+    out: list[dict] = []
+    for item in raw_seasons:
+        if not isinstance(item, dict):
+            continue
+        sid = item.get("season_id")
+        if sid is None:
+            continue
+        out.append(
+            {
+                "season_id": sid,
+                "season_title": str(item.get("season_title") or item.get("title") or "").strip(),
+                "badge": str(item.get("badge") or "").strip(),
+            }
+        )
+    return out
+
+
+def _season_missing_hub_metadata(season: dict) -> bool:
+    if not isinstance(season, dict) or not season.get("title"):
+        return True
+    return not any(k in season for k in ("areas", "styles", "new_ep", "rating", "seasons"))
+
+
+def _meta_from_season(season: dict) -> dict:
+    return {
+        "title": season.get("title") or "",
+        "cover": season.get("cover") or "",
+        "evaluate": season.get("evaluate") or "",
+        "areas": season.get("areas") if isinstance(season.get("areas"), list) else [],
+        "styles": season.get("styles") if isinstance(season.get("styles"), list) else [],
+        "new_ep": season.get("new_ep") if isinstance(season.get("new_ep"), dict) else {},
+        "rating": season.get("rating") if isinstance(season.get("rating"), dict) else None,
+        "stat": season.get("stat") if isinstance(season.get("stat"), dict) else {},
+        "seasons": _normalize_sibling_seasons(season.get("seasons")),
+    }
+
+
+def _merge_legacy_meta(meta: dict, raw_media: dict) -> dict:
+    merged = dict(meta)
+    if not merged.get("title") and raw_media.get("title"):
+        merged["title"] = raw_media["title"]
+    if not merged.get("cover") and raw_media.get("cover"):
+        merged["cover"] = raw_media["cover"]
+    if not merged.get("evaluate") and raw_media.get("evaluate"):
+        merged["evaluate"] = raw_media["evaluate"]
+    if not merged.get("areas") and isinstance(raw_media.get("areas"), list):
+        merged["areas"] = raw_media["areas"]
+    if not merged.get("styles") and isinstance(raw_media.get("styles"), list):
+        merged["styles"] = raw_media["styles"]
+    if not merged.get("new_ep") and isinstance(raw_media.get("new_ep"), dict):
+        merged["new_ep"] = raw_media["new_ep"]
+    if not merged.get("rating") and isinstance(raw_media.get("rating"), dict):
+        merged["rating"] = raw_media["rating"]
+    if not merged.get("stat") and isinstance(raw_media.get("stat"), dict):
+        merged["stat"] = raw_media["stat"]
+    if not merged.get("seasons") and isinstance(raw_media.get("seasons"), list):
+        merged["seasons"] = _normalize_sibling_seasons(raw_media["seasons"])
+    return merged
+
+
 @bangumi_bp.route("/view/<int:ssid>")
 async def bangumi_view(ssid):
     cache_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
-    cache_key = f"bangumi:data:{ssid}"
     cache_hit = False
-    meta = episodes = None
-    if cache_ttl > 0:
-        data = await shared.cache_get(cache_key, cache_ttl)
-        if (
-            isinstance(data, dict)
-            and isinstance(data.get("meta"), dict)
-            and data.get("meta")
-            and isinstance(data.get("episodes"), list)
-        ):
-            meta, episodes = data["meta"], data["episodes"]
-            cache_hit = True
-    if not cache_hit:
+    meta = None
+    episodes: list[dict] = []
+    sections: list[dict] = []
+    seasons: list[dict] = []
 
-        async def _load_bangumi():
+    pgc_result = None
+    try:
+        async with asyncio.timeout(10.0):
+            pgc_result = await get_pgc_season_by_ssid(ssid, credential=shared.appcred)
+    except Exception as e_pgc:
+        print(f"[Bangumi] PGC season lookup fallback for ssid {ssid}: {e_pgc}")
+
+    if pgc_result is not None and isinstance(pgc_result.season, dict):
+        season = pgc_result.season
+        cache_hit = bool(pgc_result.from_cache)
+        meta = _meta_from_season(season)
+        sections, episodes = _collect_hub_sections(season.get("episodes"), season.get("section"))
+        seasons = meta.get("seasons") or []
+        if _season_missing_hub_metadata(season):
+            try:
+                b = bangumi.Bangumi(ssid=ssid, credential=shared.appcred)
+                async with asyncio.timeout(10.0):
+                    meta_data = await b.get_meta()
+                raw_media = meta_data.get("media") if isinstance(meta_data, dict) else None
+                if isinstance(raw_media, dict):
+                    meta = _merge_legacy_meta(meta, raw_media)
+                    seasons = meta.get("seasons") or []
+            except Exception as e_meta:
+                print(f"[Bangumi] Warning: Legacy meta enrichment failed for ssid {ssid}: {e_meta}")
+    else:
+
+        async def _load_bangumi_fallback():
             b = bangumi.Bangumi(ssid=ssid, credential=shared.appcred)
             try:
                 async with asyncio.timeout(10.0):
@@ -167,7 +292,8 @@ async def bangumi_view(ssid):
 
                 raw_media = meta_data.get("media") if isinstance(meta_data, dict) else None
                 loaded_meta = raw_media if isinstance(raw_media, dict) else {}
-                raw_eps = []
+                main_raw = []
+                extra_raw = []
 
                 try:
                     eps_data = await b.get_episode_list()
@@ -175,50 +301,30 @@ async def bangumi_view(ssid):
                         main_section = eps_data.get("main_section")
                         main_eps = main_section.get("episodes") if isinstance(main_section, dict) else None
                         if isinstance(main_eps, list):
-                            raw_eps = list(main_eps)
-                        if not raw_eps:
-                            sections = eps_data.get("section")
-                            if isinstance(sections, list):
-                                for section in sections:
-                                    if not isinstance(section, dict):
-                                        continue
-                                    sec_eps = section.get("episodes")
-                                    if isinstance(sec_eps, list):
-                                        raw_eps.extend(sec_eps)
+                            main_raw = list(main_eps)
+                        raw_sections = eps_data.get("section")
+                        if isinstance(raw_sections, list):
+                            extra_raw = list(raw_sections)
                 except Exception as e_eps:
                     print(f"[Bangumi] Warning: Could not fetch episodes for ssid {ssid}: {e_eps}")
 
-                if not raw_eps and loaded_meta:
+                if not main_raw and not extra_raw and loaded_meta:
                     meta_eps = loaded_meta.get("episodes")
-                    raw_eps = list(meta_eps) if isinstance(meta_eps, list) else []
+                    main_raw = list(meta_eps) if isinstance(meta_eps, list) else []
 
-                if not raw_eps and not loaded_meta:
+                if not main_raw and not extra_raw and not loaded_meta:
                     raise Exception(
                         "Bilibili returned empty bangumi data; the content may be removed or region-restricted."
                     )
 
-                loaded_eps = []
-                for ep_item in raw_eps:
-                    if not isinstance(ep_item, dict):
-                        continue
-                    loaded_eps.append(
-                        {
-                            "title": ep_item.get("title"),
-                            "long_title": ep_item.get("long_title"),
-                            "bvid": ep_item.get("bvid") or (av2bv(ep_item.get("aid")) if ep_item.get("aid") else None),
-                            "aid": ep_item.get("aid"),
-                            "ep_id": ep_item.get("id"),
-                        }
-                    )
+                loaded_sections, loaded_eps = _collect_hub_sections(main_raw, extra_raw)
+                loaded_seasons = _normalize_sibling_seasons(loaded_meta.get("seasons"))
+                return loaded_meta, loaded_eps, loaded_sections, loaded_seasons, None
             except Exception as e:
                 print(f"[Bangumi] Error fetching ssid {ssid}: {e}")
-                return None, None, e
+                return None, None, None, None, e
 
-            if cache_ttl > 0 and isinstance(loaded_meta, dict) and loaded_meta:
-                await shared.cache_set(cache_key, {"meta": loaded_meta, "episodes": loaded_eps}, cache_ttl)
-            return loaded_meta, loaded_eps, None
-
-        meta, episodes, err = await _bangumi_sf.do(str(ssid), _load_bangumi)
+        meta, episodes, sections, seasons, err = await _bangumi_sf.do(str(ssid), _load_bangumi_fallback)
         if err is not None:
             return (
                 await shared.render_template_with_theme(
@@ -233,7 +339,9 @@ async def bangumi_view(ssid):
     html = await shared.render_template_with_theme(
         "bangumi_view.html",
         meta=meta,
-        episodes=episodes,
+        episodes=episodes or [],
+        sections=sections or [],
+        seasons=seasons or [],
         ssid=ssid,
         nyaa_enabled=shared.appconf["site"]["nyaa_bangumi"],
     )
@@ -336,6 +444,7 @@ def _build_bangumi_season(res: dict, ep_id: int, current_ep: dict) -> dict:
         "cover": season_cover,
         "ep_count": len(flat_ep_ids),
         "sections": sections,
+        "seasons": _normalize_sibling_seasons(res.get("seasons")),
         "current_ep_id": ep_id,
         "current_ep_label": _format_bangumi_ep_title(current_ep, ep_id),
         "prev_ep_id": prev_ep_id,
@@ -462,6 +571,24 @@ async def _nyaa_ip_key(req) -> str:
     return f"{get_client_ip(req)}:nyaa"
 
 
+_UNSET = object()
+
+
+def _is_entry_within_ttl(entry, max_age_seconds: float, *, now: float) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    fetched_at = entry.get("fetched_at")
+    if fetched_at is None:
+        return True
+    if isinstance(fetched_at, bool):
+        return False
+    try:
+        age = now - float(fetched_at)
+    except TypeError, ValueError:
+        return False
+    return 0 <= age <= max_age_seconds
+
+
 @bangumi_bp.route("/api/nyaa/<int:ssid>")
 @rate_limit(**RATE_LIMITS["search"], key_func=_nyaa_ip_key)
 async def bangumi_nyaa_api(ssid):
@@ -469,12 +596,25 @@ async def bangumi_nyaa_api(ssid):
         return jsonify(_empty_nyaa_payload())
 
     cache_key = f"nyaa:data:v1:{ssid}"
-    cached = await shared.cache_get(cache_key, NYAA_CACHE_TTL)
+    bangumi_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
+    prefetched_bg = _UNSET
+    if bangumi_ttl > 0:
+        raw_nyaa, raw_bg = await shared.cache_mget(
+            (cache_key, f"bangumi:data:{ssid}"),
+            max(NYAA_CACHE_TTL, bangumi_ttl),
+        )
+        now = time.time()
+        cached = raw_nyaa if _is_entry_within_ttl(raw_nyaa, NYAA_CACHE_TTL, now=now) else None
+        prefetched_bg = raw_bg if _is_entry_within_ttl(raw_bg, bangumi_ttl, now=now) else None
+    else:
+        cached = await shared.cache_get(cache_key, NYAA_CACHE_TTL)
     if _is_valid_nyaa_data(cached):
         return jsonify(await _render_nyaa_response_payload(cached))
 
     try:
-        data, _cacheable = await _nyaa_sf.do(str(ssid), lambda: _build_nyaa_data(ssid, cache_key))
+        data, _cacheable = await _nyaa_sf.do(
+            str(ssid), lambda: _build_nyaa_data(ssid, cache_key, prefetched_bg=prefetched_bg)
+        )
     except asyncio.CancelledError:
         raise
     except Exception as e:
@@ -485,15 +625,17 @@ async def bangumi_nyaa_api(ssid):
     return jsonify(await _render_nyaa_response_payload(data))
 
 
-async def _build_nyaa_data(ssid, cache_key) -> tuple[dict | None, bool]:
+async def _build_nyaa_data(ssid, cache_key, *, prefetched_bg=_UNSET) -> tuple[dict | None, bool]:
     """Return ``(structured_data, cacheable)``; the owner build also writes the cache."""
     # 1. Get the title (reuse cached bangumi:data:{ssid} before calling upstream)
     raw_title = ""
-    bangumi_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
-    if bangumi_ttl > 0:
-        cached_bg = await shared.cache_get(f"bangumi:data:{ssid}", bangumi_ttl)
-        if isinstance(cached_bg, dict) and isinstance(cached_bg.get("meta"), dict):
-            raw_title = str(cached_bg["meta"].get("title") or "")
+    if prefetched_bg is not _UNSET:
+        cached_bg = prefetched_bg
+    else:
+        bangumi_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
+        cached_bg = await shared.cache_get(f"bangumi:data:{ssid}", bangumi_ttl) if bangumi_ttl > 0 else None
+    if isinstance(cached_bg, dict) and isinstance(cached_bg.get("meta"), dict):
+        raw_title = str(cached_bg["meta"].get("title") or "")
     if not raw_title:
         b = bangumi.Bangumi(ssid=ssid, credential=shared.appcred)
         try:

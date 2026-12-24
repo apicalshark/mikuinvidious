@@ -1,0 +1,622 @@
+# Copyright (c) 2023-2026 MikuInvidious Team
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+import unittest
+from pathlib import Path
+
+from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+
+ROOT = Path(__file__).resolve().parent.parent
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+PLAYER_UI_PANELS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_panels.js"
+PLAYER_UI_MENUS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
+PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+
+
+class PlayerUIPerformanceTests(unittest.TestCase):
+    def test_task9_lazy_module_loading_dedup_retry_and_deferred_mount_dom(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment, createMockStorage }} = require({str(DOM_MOCK_PATH)!r});
+
+const root = new MockEl("div");
+root.id = "player-wrapper";
+root.getBoundingClientRect = () => ({{ left: 0, top: 0, right: 800, bottom: 450, width: 800, height: 450 }});
+
+const dmContainer = new MockEl("div");
+dmContainer.id = "danmaku-container";
+const dmToggle = new MockEl("button");
+dmToggle.id = "danmaku-toggle";
+const captionsBtn = new MockEl("button");
+captionsBtn.id = "captions-btn";
+const captionsMenu = new MockEl("div");
+captionsMenu.id = "captions-menu";
+const captionsList = new MockEl("div");
+captionsList.id = "captions-list";
+captionsMenu.appendChild(captionsList);
+
+const settingsBtn = new MockEl("button");
+settingsBtn.id = "quality-btn";
+const settingsMenu = new MockEl("div");
+settingsMenu.id = "quality-menu";
+const settingsList = new MockEl("div");
+settingsList.id = "quality-list";
+settingsMenu.appendChild(settingsList);
+
+const mobileDmPanel = new MockEl("div");
+mobileDmPanel.setAttribute("data-mobile-danmaku-settings-panel", "");
+const mobileTrBody = new MockEl("div");
+mobileTrBody.setAttribute("data-mobile-transcript-panel", "");
+
+const trCard = new MockEl("div");
+trCard.id = "transcript-card";
+const trToggle = new MockEl("button");
+trToggle.id = "transcript-toggle";
+trToggle.setAttribute("aria-expanded", "false");
+const trBody = new MockEl("div");
+trBody.id = "transcript-body";
+trBody.classList.add("hidden");
+const trList = new MockEl("div");
+trList.id = "transcript-list";
+trBody.appendChild(trList);
+trCard.appendChild(trToggle);
+trCard.appendChild(trBody);
+
+const video = new MockEl("video");
+video.id = "player";
+video.duration = 120;
+video.currentTime = 0;
+video.paused = true;
+const track = {{
+  kind: "subtitles",
+  label: "English",
+  language: "en",
+  mode: "disabled",
+  cues: [{{ startTime: 1, endTime: 4, text: "Hello world" }}],
+  addEventListener() {{}},
+}};
+const trackEl = new MockEl("track");
+trackEl.setAttribute("kind", "subtitles");
+trackEl.setAttribute("srclang", "en");
+trackEl.setAttribute("label", "English");
+trackEl.track = track;
+video.appendChild(trackEl);
+video.querySelectorAll = (sel) => (sel.includes("track") ? [trackEl] : []);
+video.textTracks = [track];
+video.textTracks.addEventListener = () => {{}};
+
+[dmContainer, dmToggle, captionsBtn, captionsMenu, settingsBtn, settingsMenu, mobileDmPanel, mobileTrBody].forEach((el) => root.appendChild(el));
+
+const scriptEl = new MockEl("script");
+scriptEl.id = "miku-player-ui-script";
+scriptEl.dataset.playerUiPanelsSrc = "/static/themes/modern/dist/js/player_ui_panels.min.js?v=test";
+scriptEl.dataset.playerUiMenusSrc = "/static/themes/modern/dist/js/player_ui_menus.min.js?v=test";
+
+const body = new MockEl("body");
+body.appendChild(root);
+body.appendChild(trCard);
+body.appendChild(scriptEl);
+
+const storage = createMockStorage();
+storage.setItem("miku_player_captions_enabled", "1");
+storage.setItem("miku_player_captions_lang", "en");
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  activeElement: null,
+  fullscreenElement: null,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const loadCalls = [];
+let pendingResolve = null;
+let pendingReject = null;
+let failNextMenus = true;
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  localStorage: storage,
+  Element: MockEl,
+  Event,
+  CustomEvent,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+  innerWidth: 1280,
+  innerHeight: 720,
+  matchMedia: () => ({{ matches: false }}),
+  getComputedStyle: () => ({{ paddingTop: "0px", paddingBottom: "0px", paddingLeft: "0px", paddingRight: "0px" }}),
+  requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 0),
+  cancelAnimationFrame: (id) => clearTimeout(id),
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+  performance: {{ now: () => 0 }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+
+win.helpers.loadScript = (id, src) => {{
+  loadCalls.push({{ id, src }});
+  if (id === "miku-player-ui-menus") {{
+    if (failNextMenus) {{
+      failNextMenus = false;
+      return new Promise((_, reject) => {{
+        pendingReject = reject;
+      }});
+    }}
+    return new Promise((resolve) => {{
+      pendingResolve = () => {{
+        vm.runInContext(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"), ctx);
+        resolve(win.MikuPlayerUIMenus);
+      }};
+    }});
+  }}
+  if (id === "miku-player-ui-panels") {{
+    vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+    return Promise.resolve(win.MikuPlayerUIPanels);
+  }}
+  return Promise.reject(new Error("Unexpected script: " + id));
+}};
+
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
+
+(async () => {{
+  win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+  // 1. Mount must NOT call loadScript or eagerly build secondary DOM
+  assert.strictEqual(loadCalls.length, 0, "mount() must not call loadScript");
+  assert.strictEqual(captionsList.children.length, 0, "captionsList must stay empty on mount");
+  assert.strictEqual(settingsList.children.length, 0, "settingsList must stay empty on mount");
+  assert.strictEqual(mobileDmPanel.children.length, 0, "mobileDmPanel must stay empty on mount");
+  assert.strictEqual(mobileTrBody.children.length, 0, "mobileTrBody must stay empty on mount");
+
+  // 2. Saved captions and danmaku container style MUST still be restored on mount
+  assert.ok(track.mode === "hidden" || track.mode === "showing", "restoreSavedCaptions() must run on mount, got " + track.mode);
+  assert.ok(dmContainer.style.opacity !== "", "applyDanmakuContainerStyle() must run on mount");
+
+  // 3. First click triggers menus load; concurrent click deduplicates; rejection resets for retry
+  captionsBtn.dispatchEvent(new Event("click"));
+  captionsBtn.dispatchEvent(new Event("click"));
+  assert.strictEqual(loadCalls.length, 1, "Concurrent clicks must deduplicate loadScript");
+  assert.strictEqual(loadCalls[0].id, "miku-player-ui-menus");
+  assert.strictEqual(loadCalls[0].src, "/static/themes/modern/dist/js/player_ui_menus.min.js?v=test");
+
+  pendingReject(new Error("network failure"));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(captionsList.children.length, 0, "Failed load should leave captions unbuilt");
+
+  // Retry after rejection must succeed and build captions menu
+  captionsBtn.dispatchEvent(new Event("click"));
+  assert.strictEqual(loadCalls.length, 2, "Rejected load must reset promise so next click retries");
+  pendingResolve();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(captionsList.querySelector('button[data-caption-track="0"]'), "Retry must populate captionsList");
+
+  // 4. Expanding transcript loads panels module on demand
+  trToggle.dispatchEvent(new Event("click"));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(loadCalls.length, 3, "Expanding transcript should load panels module");
+  assert.strictEqual(loadCalls[2].id, "miku-player-ui-panels");
+  assert.strictEqual(trList.querySelectorAll("button[data-transcript-cue]").length, 1);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+    def test_task10_transcript_deferred_render_delegated_click_binary_search_and_debounced_search(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const trCard = new MockEl("div");
+trCard.id = "transcript-card";
+const trToggle = new MockEl("button");
+trToggle.id = "transcript-toggle";
+trToggle.setAttribute("aria-expanded", "false");
+const trBody = new MockEl("div");
+trBody.id = "transcript-body";
+trBody.classList.add("hidden");
+const trList = new MockEl("div");
+trList.id = "transcript-list";
+const trSearch = new MockEl("input");
+trSearch.id = "transcript-search";
+trBody.appendChild(trSearch);
+trBody.appendChild(trList);
+trCard.appendChild(trToggle);
+trCard.appendChild(trBody);
+
+const body = new MockEl("body");
+body.appendChild(trCard);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const timers = new Map();
+let nextTimerId = 1;
+const clearedTimers = [];
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+  helpers: {{ formatDuration: (s) => String(Math.floor(s)) }},
+  setTimeout: (fn, ms) => {{
+    const id = nextTimerId++;
+    timers.set(id, {{ fn, ms }});
+    return id;
+  }},
+  clearTimeout: (id) => {{
+    if (timers.delete(id)) clearedTimers.push(id);
+  }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+
+const video = {{ currentTime: 0, paused: false }};
+const cues = Array.from({{ length: 40 }}, (_, i) => ({{
+  startTime: i * 5,
+  endTime: i * 5 + 4,
+  text: i === 25 ? "Special target cue" : "Line " + i,
+}}));
+const track = {{ label: "English", language: "en", cues }};
+const ac = new AbortController();
+
+const ctrl = win.MikuPlayerUIPanels.createTranscriptController({{
+  video,
+  signal: ac.signal,
+  subtitleEntries: [{{ track, label: "English", lang: "en" }}],
+  getPrimaryCaptionTrack: () => track,
+  getOriginalCueTiming: (cue) => ({{ startTime: cue.startTime, endTime: cue.endTime }}),
+  stripCueFormatting: (text) => String(text || ""),
+  canSeek: () => true,
+  updateScrubberVisual: () => {{}},
+  isMobileSheetOpen: () => false,
+  getMobileSheetMode: () => "settings",
+  closeMobileSheet: () => {{}},
+  isFullscreen: () => false,
+  openDrawer: () => {{}},
+  isDrawerTranscriptActive: () => false,
+  mobileTranscriptSection: null,
+  mobileTranscriptPanel: null,
+}});
+
+// 1. Collapsed transcript must cache cues without rendering DOM buttons
+ctrl.init();
+ctrl.onTrackLoad(track);
+assert.strictEqual(trList.children.length, 0, "Collapsed transcript must not render cue DOM");
+
+// syncActiveCue while hidden must be a no-op
+video.currentTime = 12;
+ctrl.syncActiveCue(12);
+assert.strictEqual(trList.children.length, 0);
+
+// 2. Expanding renders the 40 cues and highlights active cue at t=12 (index 2: 10..14)
+ctrl.toggleDesktop();
+assert.strictEqual(trList.children.length, 40);
+assert.strictEqual(trList.children[2].getAttribute("aria-current"), "true");
+
+// 3. Fast-path next cue (t=16 -> index 3) and binary search jump (t=126 -> index 25)
+video.currentTime = 16;
+ctrl.syncActiveCue(16);
+assert.strictEqual(trList.children[2].getAttribute("aria-current"), "false");
+assert.strictEqual(trList.children[3].getAttribute("aria-current"), "true");
+
+video.currentTime = 126;
+ctrl.syncActiveCue(126);
+assert.strictEqual(trList.children[3].getAttribute("aria-current"), "false");
+assert.strictEqual(trList.children[25].getAttribute("aria-current"), "true");
+
+// 4. Delegated click on cue button seeks video
+const targetBtn = trList.children[10];
+const clickEvt = new Event("click");
+Object.defineProperty(clickEvt, "target", {{ value: targetBtn }});
+trList.dispatchEvent(clickEvt);
+assert.strictEqual(video.currentTime, 50, "Delegated cue click must seek to cue start time");
+
+// 5. Search input is debounced and timer is cleared on destroy()
+trSearch.value = "special target";
+trSearch.dispatchEvent(new Event("input"));
+assert.strictEqual(trList.children.length, 40, "Search should be debounced, not immediate");
+assert.strictEqual(timers.size, 1, "Expected 1 pending debounce timer");
+
+// Flush debounce timer -> filters to 1 matching cue
+for (const [id, t] of [...timers.entries()]) {{
+  timers.delete(id);
+  t.fn();
+}}
+assert.strictEqual(trList.children.length, 1, "Debounced search must filter to matching cue");
+
+// Pending search timer is canceled on destroy()
+trSearch.value = "line 1";
+trSearch.dispatchEvent(new Event("input"));
+assert.strictEqual(timers.size, 1);
+ctrl.destroy();
+assert.strictEqual(timers.size, 0, "destroy() must clear pending search debounce timer");
+assert.ok(clearedTimers.length >= 1);
+"""
+        assert_node_script(self, script)
+
+    def test_task11_danmaku_list_virtualization_raf_throttle_delegation_and_search(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const card = new MockEl("div");
+card.id = "danmaku-list-card";
+const toggle = new MockEl("button");
+toggle.id = "danmaku-list-toggle";
+toggle.setAttribute("aria-expanded", "false");
+const panel = new MockEl("div");
+panel.id = "danmaku-list-body";
+panel.classList.add("hidden");
+const search = new MockEl("input");
+search.id = "danmaku-list-search";
+const scroller = new MockEl("div");
+scroller.id = "danmaku-list-viewport";
+scroller.scrollTop = 0;
+scroller.clientHeight = 200;
+const spacer = new MockEl("div");
+spacer.id = "danmaku-list-spacer";
+const items = new MockEl("div");
+items.id = "danmaku-list-items";
+spacer.appendChild(items);
+scroller.appendChild(spacer);
+panel.appendChild(search);
+panel.appendChild(scroller);
+card.appendChild(toggle);
+card.appendChild(panel);
+
+let heightWrites = 0;
+let _height = "";
+Object.defineProperty(spacer.style, "height", {{
+  get: () => _height,
+  set: (v) => {{ heightWrites += 1; _height = v; }},
+}});
+
+const body = new MockEl("body");
+body.appendChild(card);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const rafQueue = new Map();
+let nextRaf = 1;
+const timers = new Map();
+let nextTimer = 1;
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+  helpers: {{ formatDuration: (s) => String(Math.floor(s)) }},
+  requestAnimationFrame: (cb) => {{
+    const id = nextRaf++;
+    rafQueue.set(id, cb);
+    return id;
+  }},
+  cancelAnimationFrame: (id) => rafQueue.delete(id),
+  setTimeout: (fn, ms) => {{
+    const id = nextTimer++;
+    timers.set(id, {{ fn, ms }});
+    return id;
+  }},
+  clearTimeout: (id) => timers.delete(id),
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+
+const video = {{ currentTime: 0, duration: 300 }};
+const blocked = [];
+const ac = new AbortController();
+
+const ctrl = win.MikuPlayerUIPanels.createDanmakuListController({{
+  video,
+  isLive: false,
+  isAudio: false,
+  signal: ac.signal,
+  canSeek: () => true,
+  updateScrubberVisual: () => {{}},
+  getDanmakuSettings: () => ({{ keywords: [] }}),
+  normalizeDanmakuKeywords: (arr) => arr.map((s) => String(s).trim().toLowerCase()).filter(Boolean),
+  updateDanmakuSettings: (patch) => blocked.push(...(patch.keywords || [])),
+  showHud: () => {{}},
+}});
+
+const comments = Array.from({{ length: 120 }}, (_, i) => ({{
+  time: i * 2,
+  text: i === 50 ? "Needle Comment" : "Danmaku " + i,
+  mode: "rtl",
+}}));
+
+// 1. Setting comments while collapsed then expanding writes spacer height once
+ctrl.init();
+ctrl.setComments(comments);
+ctrl.toggleDesktop();
+assert.strictEqual(heightWrites, 1, "Initial render should write spacer height once");
+const firstRowSnapshot = items.children[0];
+assert.ok(firstRowSnapshot, "Expected rendered virtual rows");
+
+// 2. Duplicate array reference is skipped without extra height write
+ctrl.setComments(comments);
+assert.strictEqual(heightWrites, 1, "Duplicate comment ref must not rewrite spacer height");
+
+// 3. Multiple scroll events coalesce into a single rAF and skip rebuild when window unchanged
+scroller.scrollTop = 2;
+scroller.dispatchEvent(new Event("scroll"));
+scroller.dispatchEvent(new Event("scroll"));
+assert.strictEqual(rafQueue.size, 1, "Multiple scroll events must coalesce into 1 rAF");
+for (const [id, cb] of [...rafQueue.entries()]) {{
+  rafQueue.delete(id);
+  cb();
+}}
+assert.strictEqual(heightWrites, 1, "Scroll must not rewrite spacer height when length unchanged");
+assert.strictEqual(items.children[0], firstRowSnapshot, "Unchanged [start, end) window must skip DOM rebuild");
+
+// 4. Delegated seek and block clicks work on items container
+const seekBtn = items.children[1].querySelector('button[data-danmaku-action="seek"]');
+assert.ok(seekBtn, "Expected delegated seek button");
+const seekEvt = new Event("click");
+Object.defineProperty(seekEvt, "target", {{ value: seekBtn }});
+items.dispatchEvent(seekEvt);
+assert.strictEqual(video.currentTime, 2, "Delegated seek button must seek video");
+
+const blockBtn = items.children[1].querySelector('button[data-danmaku-action="block"]');
+assert.ok(blockBtn, "Expected delegated block button");
+const blockEvt = new Event("click");
+Object.defineProperty(blockEvt, "target", {{ value: blockBtn }});
+items.dispatchEvent(blockEvt);
+assert.deepStrictEqual(blocked, ["danmaku 1"], "Delegated block button must add lowercased text");
+
+// 5. Debounced search filters using pre-lowercased text
+search.value = "NEEDLE";
+search.dispatchEvent(new Event("input"));
+assert.strictEqual(timers.size, 1, "Search input should be debounced");
+for (const [id, t] of [...timers.entries()]) {{
+  timers.delete(id);
+  t.fn();
+}}
+assert.strictEqual(items.children.length, 1, "Debounced search must filter to 1 matching row");
+
+// 6. Pending rAF and search timers are canceled on destroy()
+scroller.scrollTop = 400;
+scroller.dispatchEvent(new Event("scroll"));
+search.value = "other";
+search.dispatchEvent(new Event("input"));
+assert.strictEqual(rafQueue.size, 1);
+assert.strictEqual(timers.size, 1);
+ctrl.destroy();
+assert.strictEqual(rafQueue.size, 0, "destroy() must cancel pending rAF");
+assert.strictEqual(timers.size, 0, "destroy() must clear pending search timer");
+"""
+        assert_node_script(self, script)
+
+    def test_task12_danmaku_filtering_cache_and_fullscreen_resize_dedup(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment, createMockStorage }} = require({str(DOM_MOCK_PATH)!r});
+
+// Part A: Verify player_ui.js syncFullscreenState skips dm.resize() when state unchanged
+const root = new MockEl("div");
+root.id = "player-wrapper";
+const video = new MockEl("video");
+video.id = "player";
+video.duration = 120;
+video.currentTime = 0;
+video.paused = true;
+video.textTracks = [];
+const body = new MockEl("body");
+body.appendChild(root);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  activeElement: null,
+  fullscreenElement: null,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+let dmResizeCount = 0;
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  localStorage: createMockStorage(),
+  Element: MockEl,
+  Event,
+  CustomEvent,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+  innerWidth: 1280,
+  innerHeight: 720,
+  matchMedia: () => ({{ matches: false }}),
+  getComputedStyle: () => ({{ paddingTop: "0px", paddingBottom: "0px" }}),
+  dm: {{ resize: () => {{ dmResizeCount += 1; }} }},
+  setTimeout: (fn) => {{ fn(); return 1; }},
+  clearTimeout: () => {{}},
+  setInterval: () => 1,
+  clearInterval: () => {{}},
+  requestAnimationFrame: (cb) => {{ cb(0); return 1; }},
+  cancelAnimationFrame: () => {{}},
+  performance: {{ now: () => 0 }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
+
+win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+// Initial mount must not trigger dm.resize()
+assert.strictEqual(dmResizeCount, 0, "Initial mount must not call dm.resize()");
+
+// Spurious fullscreenchange with unchanged state (false -> false) must NOT call dm.resize()
+doc.dispatchEvent(new Event("fullscreenchange"));
+assert.strictEqual(dmResizeCount, 0, "Unchanged fullscreen state must not call dm.resize()");
+
+// Actual fullscreen transition (false -> true) MUST call dm.resize()
+doc.fullscreenElement = root;
+doc.dispatchEvent(new Event("fullscreenchange"));
+assert.strictEqual(dmResizeCount, 1, "Entering fullscreen must call dm.resize()");
+
+// Repeated fullscreenchange while still fullscreen (true -> true) must NOT call dm.resize()
+doc.dispatchEvent(new Event("fullscreenchange"));
+assert.strictEqual(dmResizeCount, 1, "Repeated fullscreenchange without state change must not call dm.resize()");
+
+// Part B: Static verification of Task 12 caching hooks in player.js
+const playerSrc = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+assert.ok(playerSrc.includes("let cachedFilteredComments = null;"), "player.js must cache filtered comments");
+assert.ok(playerSrc.includes("let lastHistogramDuration = null;"), "player.js must cache histogram duration");
+assert.ok(playerSrc.includes("durationOnly: true"), "loadedmetadata/durationchange must use durationOnly option");
+assert.ok(
+  !playerSrc.includes('reason === "filter" || reason === "reset" || reason === "heatmap"'),
+  "onDanmakuSettingsChange must not re-run publishDanmakuData on reason === heatmap"
+);
+"""
+        assert_node_script(self, script)
+
+
+if __name__ == "__main__":
+    unittest.main()

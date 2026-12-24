@@ -457,13 +457,11 @@ const localStorageMock = {{
 function runProgressive(initialSrc) {{
   const video = new MockEl();
   video.src = initialSrc;
-  const label = new MockEl();
   let onSelectCb = null;
 
   const doc = new EventTarget();
   doc.getElementById = (id) => {{
     if (id === "player") return video;
-    if (id === "current-quality-label") return label;
     return null;
   }};
   const win = new EventTarget();
@@ -499,7 +497,7 @@ function runProgressive(initialSrc) {{
   }};
   vm.runInNewContext(fs.readFileSync({str(PLAYER_JS)!r}, "utf8"), ctx);
   ctx.initMikuPlayer();
-  return {{ video, label, onSelectCb }};
+  return {{ video, onSelectCb }};
 }}
 
 const first = runProgressive("/proxy/video/BV1test_0_80.mp4");
@@ -509,13 +507,13 @@ if (store.get("miku_player_quality") !== "32") {{
 }}
 
 const second = runProgressive("/proxy/video/BV1test_0_80.mp4");
-if (second.video.src !== "/proxy/video/BV1test_0_32.mp4" || second.label.innerText !== "480P") {{
+if (second.video.src !== "/proxy/video/BV1test_0_32.mp4") {{
   throw new Error("Expected progressive VOD to restore saved 480P source, got: " + second.video.src);
 }}
 
 store.set("miku_player_quality", "70");
 const third = runProgressive("/proxy/video/BV1test_0_80.mp4");
-if (third.video.src !== "/proxy/video/BV1test_0_64.mp4" || third.label.innerText !== "720P") {{
+if (third.video.src !== "/proxy/video/BV1test_0_64.mp4") {{
   throw new Error("Expected progressive VOD fallback to closest lower-or-equal 720P, got: " + third.video.src);
 }}
 """

@@ -124,6 +124,21 @@ class TestDashTransportConfig(unittest.TestCase):
             ("bytes=84-", 16),
         )
 
+    def test_parse_byte_range_and_bounded_range(self):
+        self.assertEqual(dash_common._parse_byte_range("bytes=0-100"), (0, 100))
+        self.assertEqual(dash_common._parse_byte_range("BYTES=10-20"), (10, 20))
+        self.assertEqual(dash_common._parse_byte_range("  bytes=50-  "), (50, None))
+        self.assertEqual(dash_common._parse_byte_range("bytes=0-0"), (0, 0))
+        self.assertIsNone(dash_common._parse_byte_range(None))
+        self.assertIsNone(dash_common._parse_byte_range(""))
+        self.assertIsNone(dash_common._parse_byte_range("bytes=-100"))
+        self.assertIsNone(dash_common._parse_byte_range("bytes=100-50"))
+        self.assertIsNone(dash_common._parse_byte_range("bytes=0-10,20-30"))
+        self.assertIsNone(dash_common._parse_byte_range("items=0-10"))
+        self.assertEqual(dash_common._parse_bounded_dash_range("BYTES=0-99", max_span=100), (0, 99))
+        self.assertIsNone(dash_common._parse_bounded_dash_range("bytes=0-", max_span=100))
+        self.assertIsNone(dash_common._parse_bounded_dash_range("bytes=0-100", max_span=100))
+
 
 class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
     async def test_fast_primary_never_launches_hedge(self):
@@ -935,7 +950,7 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(used, url_ok)
             out = bytearray()
-            async for chunk in dash_stream._yield_dash_body(conn, "test", floor_watchdog=False):
+            async for chunk in dash_stream._yield_dash_body(conn, floor_watchdog=False):
                 out.extend(chunk)
             self.assertEqual(bytes(out), b"REST1REST2")
             await conn.close()
@@ -977,7 +992,7 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(used, url_good)
             note_bad.assert_called_with("upos-sz-mirroraliov.bilivideo.com")
             out = bytearray()
-            async for chunk in dash_stream._yield_dash_body(conn, "test", floor_watchdog=False):
+            async for chunk in dash_stream._yield_dash_body(conn, floor_watchdog=False):
                 out.extend(chunk)
             self.assertEqual(bytes(out), b"GOOD")
             await conn.close()
@@ -1395,7 +1410,7 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(cache.is_cached_or_pending(tk, 0, 9))
         await cache.close()
 
-    async def test_proxy_dash_bypasses_warmup_on_conditional_request(self):
+    async def test_proxy_dash_serves_warmup_hit_even_with_conditional_request(self):
         vid = "BV1xx411c7mD"
         track = {
             "id": 80,
@@ -1418,11 +1433,20 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
                 patch.object(dash_stream, "_fetch_dash_track", fetch_mock),
                 patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=True),
             ):
-                async with app.test_request_context(signed, headers={"Range": "bytes=10-19", "If-None-Match": '"v1"'}):
+                async with app.test_request_context(
+                    signed,
+                    headers={
+                        "Range": "bytes=10-19",
+                        "If-None-Match": '"v1"',
+                        "If-Modified-Since": "Wed, 21 Oct 2015 07:28:00 GMT",
+                    },
+                ):
                     resp = await dash_stream.proxy_dash(vid, 0, "video", 80, 7, sig=sig)
-                    self.assertEqual(resp.status_code, 304)
-                    self.assertIsNone(resp.headers.get("X-Dash-Warmup"))
-                    fetch_mock.assert_awaited_once()
+                    self.assertEqual(resp.status_code, 206)
+                    self.assertEqual(resp.headers.get("X-Dash-Warmup"), "HIT")
+                    self.assertNotIn("ETag", resp.headers)
+                    self.assertNotIn("Last-Modified", resp.headers)
+                    fetch_mock.assert_not_awaited()
         finally:
             dash_warmup.dash_warmup_cache.invalidate_video(vid, 0)
 
@@ -1621,3 +1645,52 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cache._pending_by_track, {})
         self.assertEqual(cache._expiry_heap, [])
         self.assertEqual(cache.total_bytes, 0)
+
+    async def test_discard_close_tasks_bounded_and_playback_pool_offloads_slow_close(self):
+        from unittest.mock import MagicMock
+
+        loop = asyncio.get_running_loop()
+        release = asyncio.Event()
+        started = asyncio.Event()
+
+        async def slow_close(_conn):
+            started.set()
+            await release.wait()
+
+        # 1. schedule_discarded_conn_close bounds concurrency and aborts transport when cap is reached
+        c1 = FakeCdnConnection(connected=True, on_close=slow_close)
+        c2 = FakeCdnConnection(connected=True, on_close=slow_close)
+        c_over = FakeCdnConnection(connected=True)
+        mock_transport = MagicMock()
+        mock_writer = MagicMock()
+        mock_writer.transport = mock_transport
+        c_over._writer = mock_writer
+
+        with patch.object(media_stream, "_MAX_DISCARD_CLOSE_TASKS", 2):
+            baseline = len(media_stream.discard_close_tasks)
+            media_stream.schedule_discarded_conn_close(loop, c1)
+            media_stream.schedule_discarded_conn_close(loop, c2)
+            # Fill up to cap if baseline was 0, then trigger overflow
+            media_stream.schedule_discarded_conn_close(loop, c_over)
+            self.assertLessEqual(len(media_stream.discard_close_tasks), max(2, baseline))
+            mock_transport.abort.assert_called_once()
+            release.set()
+            await asyncio.sleep(0.02)
+
+        # 2. CdnKeepAlivePool.give/take offload slow closes without blocking callers, while close_all waits
+        release.clear()
+        started.clear()
+        pool = media_stream.CdnKeepAlivePool(key_fn=media_stream.url_pool_key, max_per_key=1, max_total=1, ttl=0.01)
+        url = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/seg.m4s"
+        c_evict = FakeCdnConnection(connected=True, on_close=slow_close)
+        c_keep = FakeCdnConnection(connected=True)
+        await pool.give(url, "", c_evict)
+        await asyncio.wait_for(
+            pool.give("https://upos-sz-mirrorali.bilivideo.com/upgcxcode/seg2.m4s", "", c_keep), timeout=0.1
+        )
+        await started.wait()
+        release.set()
+        await asyncio.sleep(0)
+        self.assertTrue(c_evict.closed)
+        await pool.close_all()
+        self.assertTrue(c_keep.closed)

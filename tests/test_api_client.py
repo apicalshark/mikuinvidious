@@ -30,7 +30,7 @@ from miku.api.exceptions import CookiesRefreshException, NetworkException, Respo
 from miku.api.video import Video
 from miku.api.wbi import _WBI_FALLBACK_TTL
 from miku.core.fingerprints import FIXED_CHROME_UA, get_browser_headers
-from miku.services.credential import apply_cdn_cred_headers, get_web_api_cookies, is_cred_active
+from miku.services.credential import apply_cdn_cred_headers, is_cred_active
 
 
 class _CaseInsensitiveHeaders(dict):
@@ -332,16 +332,13 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
             _LoopbackHttpServer(handler) as srv,
             patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
         ):
-            res = await (
-                bili_client.Api(
-                    f"{srv.base_url}/x/test",
-                    "POST",
-                    no_csrf=True,
-                    json_body=True,
-                )
-                .update_data(hello="world", count=2)
-                .result
-            )
+            res = await bili_client.Api(
+                f"{srv.base_url}/x/test",
+                "POST",
+                data={"hello": "world", "count": 2},
+                no_csrf=True,
+                json_body=True,
+            ).result
         self.assertEqual(res, {"ok": True})
         self.assertIn("application/json", (captured_ctypes[0] or "").lower())
         parsed = json.loads(captured_bodies[0].decode("utf-8"))
@@ -676,13 +673,11 @@ class TestApiRequestBehavior(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("bili_ticket", seen_cookie_headers[0] or "")
 
     async def test_bili_ticket_never_stored_or_sent_as_web_cookie(self):
-        cred = Credential.from_cookies(
-            {
-                "SESSDATA": "s1",
-                "bili_ticket": "should_not_store",
-                "bili_ticket_expires": "999999",
-                "buvid3": "b3",
-            }
+        cred = Credential(
+            sessdata="s1",
+            buvid3="b3",
+            bili_ticket="should_not_store",
+            bili_ticket_expires="999999",
         )
         cookies = cred.get_cookies()
         self.assertNotIn("bili_ticket", cookies)
@@ -1005,13 +1000,6 @@ class TestCredentialHelpers(unittest.TestCase):
         self.assertFalse(is_cred_active(None, conf=enabled_conf))
         self.assertFalse(is_cred_active(cred, conf=disabled_conf))
         self.assertTrue(is_cred_active(cred, conf=enabled_conf))
-
-        self.assertEqual(get_web_api_cookies(cred, conf=disabled_conf), {})
-        web_cookies = get_web_api_cookies(cred, conf=enabled_conf)
-        self.assertNotIn("bili_ticket", web_cookies)
-        self.assertNotIn("bili_ticket_expires", web_cookies)
-        self.assertEqual(web_cookies["SESSDATA"], "sess%20val")
-        self.assertEqual(web_cookies["DedeUserID"], "12345")
 
         headers = {"User-Agent": "Chrome", "cookie": "stale=1", "Cookie": "SESSDATA=old"}
         apply_cdn_cred_headers(headers, cred, ticket="jwt_ticket", conf=enabled_conf)

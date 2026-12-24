@@ -11,6 +11,8 @@ from template_test_helpers import create_template_env
 ROOT = Path(__file__).resolve().parent.parent
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+PLAYER_UI_PANELS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_panels.js"
+PLAYER_UI_MENUS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 
 
@@ -161,6 +163,8 @@ globalThis.performance = {{ now: () => 0 }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const root = new MockEl("div");
@@ -557,6 +561,8 @@ globalThis.performance = {{ now: () => 0 }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 function createRig() {{
@@ -896,6 +902,8 @@ globalThis.performance = performance;
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const root = new MockEl("div");
@@ -1124,6 +1132,8 @@ win.helpers.formatDuration = function (...args) {{
   formatCalls += 1;
   return origFormatDuration.apply(this, args);
 }};
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 win.MikuPlayerUI.mount(root, video, {{ isLive: false }});

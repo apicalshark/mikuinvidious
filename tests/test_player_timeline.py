@@ -327,6 +327,50 @@ class TestTimelineEndpoint(unittest.IsolatedAsyncioTestCase):
             inst.get_videoshot.assert_awaited_with(cid=88888)
             self.assertEqual(seen_keys, ["video:timeline:BV1xx411c7mD:0"])
 
+    async def test_timeline_batches_mget_and_enforces_per_key_ttl(self):
+        from miku.app import app
+
+        inst = MagicMock()
+        inst.get_cid = AsyncMock(return_value=99999)
+        inst.get_videoshot = AsyncMock(return_value={})
+        inst.get_view_points = AsyncMock(return_value=[])
+
+        now = time.time()
+        # video_minutes=5 (300s), timeline ttl=max(300, 1800)=1800s.
+        # Video entry fetched 600s ago is expired for video_ttl=300s even though within 1800s!
+        mget_calls = []
+
+        async def fake_cache_mget(keys, max_age):
+            mget_calls.append((tuple(keys), max_age))
+            return [
+                None,
+                {"vinfo": {"cid": 40001}, "fetched_at": now - 600},
+                {"vinfo": {"cid": 40002}, "fetched_at": now - 10},
+            ]
+
+        with (
+            patch.object(views_video.video, "make_video", return_value=inst),
+            patch.object(views_video, "get_request_bili_locale", return_value="en"),
+            patch.object(views_video, "cache_minutes", return_value=5),
+            patch.object(views_video, "cache_mget", side_effect=fake_cache_mget),
+            patch.object(views_video, "cache_set", AsyncMock()),
+        ):
+            client = app.test_client()
+            resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp.status_code, 200)
+
+        self.assertEqual(len(mget_calls), 1)
+        self.assertEqual(
+            mget_calls[0][0],
+            (
+                "video:timeline:BV1xx411c7mD:0",
+                "video:data:BV1xx411c7mD:0:en",
+                "video:data:BV1xx411c7mD:0",
+            ),
+        )
+        inst.get_cid.assert_not_awaited()
+        inst.get_videoshot.assert_awaited_with(cid=40002)
+
     async def test_timeline_negative_caches_confirmed_empty_and_enforces_negative_ttl(self):
         from miku.app import app
 

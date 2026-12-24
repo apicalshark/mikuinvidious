@@ -15,6 +15,7 @@ from miku.api.client import _get_anonymous_cookies, get_wbi_mixin_key
 from miku.api.exceptions import is_risk_error
 from miku.api.wbi import enc_wbi
 from miku.core.bili_locale import get_request_bili_locale, normalize_bili_locale
+from miku.core.coercion import clamp_int
 from miku.core.fingerprints import CHROME_UA, get_article_scrape_headers
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
@@ -37,12 +38,16 @@ from miku.state import (
     appcred,
     cache_get,
     cache_get_stale,
+    cache_mget,
     cache_minutes,
     cache_mset,
     cache_set,
     render_template_with_theme,
 )
 from miku.views.cache_helpers import html_cache_response
+
+_DEFAULT_CACHE_GET = cache_get
+_DEFAULT_CACHE_MGET = cache_mget
 
 
 def _space_data_key(mid, pn=1, bili_locale=None):
@@ -560,19 +565,23 @@ async def _load_author_opus_items(u, mid, target_pages: int, author_ttl: int) ->
             return state["items"] if state is not None else []
 
 
-async def _enrich_author_articles_with_opus(uarticles: dict, opus_items, article_ttl: int) -> None:
-    """Attach opus_id to creator space articles and warm cv->opus cache entries."""
+def _collect_author_opus_warm_entries(
+    uarticles: dict,
+    opus_items,
+    article_ttl: int,
+) -> dict[str, dict[str, str]]:
+    """Attach opus_id to creator space articles and return cv->opus cache entries to warm."""
     articles = uarticles.get("articles") if isinstance(uarticles, dict) else None
     if not isinstance(articles, list) or not articles:
-        return
+        return {}
     if isinstance(opus_items, dict):
         resolved_items = opus_items.get("items") or []
     elif isinstance(opus_items, list):
         resolved_items = opus_items
     else:
-        return
+        return {}
     if not resolved_items:
-        return
+        return {}
 
     title_to_opus = _unique_title_opus_map(resolved_items)
     article_title_counts: dict[str, int] = {}
@@ -594,25 +603,21 @@ async def _enrich_author_articles_with_opus(uarticles: dict, opus_items, article
             art["opus_id"] = matched
             if article_ttl > 0 and art.get("id"):
                 warm_entries[f"cv:opus:{art['id']}"] = {"opus_id": matched}
+    return warm_entries
+
+
+async def _enrich_author_articles_with_opus(uarticles: dict, opus_items, article_ttl: int) -> None:
+    """Attach opus_id to creator space articles and warm cv->opus cache entries."""
+    warm_entries = _collect_author_opus_warm_entries(uarticles, opus_items, article_ttl)
     if warm_entries:
         await cache_mset(warm_entries, article_ttl)
 
 
-def _coerce_author_int(value, default: int, *, min_value: int = 0) -> int:
-    if isinstance(value, bool) or value is None:
-        return default
-    try:
-        parsed = int(value)
-    except TypeError, ValueError:
-        return default
-    return max(min_value, parsed)
-
-
 def _normalize_author_articles(uarticles, pn, ps: int = 20, uinfo=None) -> dict:
     payload = uarticles if isinstance(uarticles, dict) else {}
-    norm_pn = _coerce_author_int(payload.get("pn"), _coerce_author_int(pn, 1, min_value=1), min_value=1)
-    norm_ps = _coerce_author_int(payload.get("ps"), _coerce_author_int(ps, 20, min_value=1), min_value=1)
-    norm_count = _coerce_author_int(payload.get("count"), 0, min_value=0)
+    norm_pn = clamp_int(payload.get("pn"), clamp_int(pn, 1, min_value=1), min_value=1)
+    norm_ps = clamp_int(payload.get("ps"), clamp_int(ps, 20, min_value=1), min_value=1)
+    norm_count = clamp_int(payload.get("count"), 0, min_value=0)
     uinfo_dict = uinfo if isinstance(uinfo, dict) else {}
     fallback_name = uinfo_dict.get("name") if isinstance(uinfo_dict.get("name"), str) else ""
     fallback_mid = uinfo_dict.get("mid") if uinfo_dict.get("mid") is not None else ""
@@ -710,10 +715,27 @@ async def author_view(mid):
             if isinstance(loaded_uarticles, BaseException):
                 raise loaded_uarticles
             article_ttl = cache_minutes("article_minutes") * 60
-            await _enrich_author_articles_with_opus(loaded_uarticles, loaded_opus_items, article_ttl)
+            warm_entries = _collect_author_opus_warm_entries(loaded_uarticles, loaded_opus_items, article_ttl)
             loaded_uarticles = _normalize_author_articles(loaded_uarticles, pn=pn, ps=20, uinfo=loaded_uinfo)
-            if use_cache and isinstance(loaded_uinfo, dict) and loaded_uinfo and isinstance(loaded_uarticles, dict):
-                await cache_set(cache_key, {"uinfo": loaded_uinfo, "uarticles": loaded_uarticles}, cache_ttl)
+            can_cache_author = (
+                use_cache
+                and isinstance(loaded_uinfo, dict)
+                and bool(loaded_uinfo)
+                and isinstance(loaded_uarticles, dict)
+            )
+            author_payload = {"uinfo": loaded_uinfo, "uarticles": loaded_uarticles}
+            if can_cache_author and warm_entries:
+                if article_ttl == cache_ttl:
+                    await cache_mset({**warm_entries, cache_key: author_payload}, cache_ttl)
+                else:
+                    await asyncio.gather(
+                        cache_mset(warm_entries, article_ttl),
+                        cache_set(cache_key, author_payload, cache_ttl),
+                    )
+            elif can_cache_author:
+                await cache_set(cache_key, author_payload, cache_ttl)
+            elif warm_entries:
+                await cache_mset(warm_entries, article_ttl)
             return loaded_uinfo, loaded_uarticles, False
 
         uinfo, uarticles, cache_hit = await _author_sf.do(f"{mid}:{pn}", _load_author)
@@ -806,20 +828,21 @@ async def _resolve_cv_opus_id(client, cvid: str, cookie_header: str) -> str | No
     return None
 
 
-async def _get_mapped_opus_id(opus_map_key: str, cache_ttl: int) -> str | None:
-    if cache_ttl <= 0:
-        return None
-    cached_opus = await cache_get(opus_map_key, cache_ttl)
+def _extract_mapped_opus_id(cached_opus) -> str | None:
     mapped_opus = cached_opus.get("opus_id") if isinstance(cached_opus, dict) else None
     if isinstance(mapped_opus, str) and mapped_opus.isdigit():
         return mapped_opus
     return None
 
 
-async def _read_cached_article(cache_key: str, cache_ttl: int, resolved_opus_id: str | None) -> dict | None:
+async def _get_mapped_opus_id(opus_map_key: str, cache_ttl: int) -> str | None:
     if cache_ttl <= 0:
         return None
-    data = await cache_get(cache_key, cache_ttl)
+    cached_opus = await cache_get(opus_map_key, cache_ttl)
+    return _extract_mapped_opus_id(cached_opus)
+
+
+def _parse_cached_article(data, resolved_opus_id: str | None) -> dict | None:
     if (
         isinstance(data, dict)
         and isinstance(data.get("arinfo"), dict)
@@ -837,6 +860,13 @@ async def _read_cached_article(cache_key: str, cache_ttl: int, resolved_opus_id:
     return None
 
 
+async def _read_cached_article(cache_key: str, cache_ttl: int, resolved_opus_id: str | None) -> dict | None:
+    if cache_ttl <= 0:
+        return None
+    data = await cache_get(cache_key, cache_ttl)
+    return _parse_cached_article(data, resolved_opus_id)
+
+
 async def _scrape_article_outcome(
     cid: str,
     cvid: str,
@@ -848,10 +878,12 @@ async def _scrape_article_outcome(
     cache_key: str,
     opus_map_key: str,
     scrape_headers: dict,
+    *,
+    prechecked_cache: bool = False,
 ) -> dict:
     resolved_opus_id = cvid if is_opus else None
     neg_key = f"{'opus' if is_opus else 'cv'}:{cvid}"
-    if not is_opus:
+    if not is_opus and not prechecked_cache:
         mapped_opus = await _get_mapped_opus_id(opus_map_key, cache_ttl)
         if mapped_opus is not None:
             if want_format is None:
@@ -862,7 +894,7 @@ async def _scrape_article_outcome(
     if want_format is None and _article_neg_cache.get(neg_key) is not None:
         return {"error_status": 404}
 
-    if use_cache:
+    if use_cache and not prechecked_cache:
         cached = await _read_cached_article(cache_key, cache_ttl, resolved_opus_id)
         if cached is not None:
             return cached
@@ -967,7 +999,7 @@ async def _scrape_article_outcome(
 
     try:
         if arinfo is None:
-            arinfo = get_article_info(text, cid)
+            arinfo = get_article_info(text)
             try:
                 if is_opus:
                     o = opus.Opus(int(cvid), credential=appcred)
@@ -1072,19 +1104,38 @@ async def read_view(cid):
     opus_map_key = f"cv:opus:{cvid}"
     resolved_opus_id = cvid if is_opus else None
 
-    if not is_opus and want_format is None:
-        mapped_opus = await _get_mapped_opus_id(opus_map_key, cache_ttl)
+    outcome = None
+    prechecked_cache = False
+    if not is_opus and use_cache and (cache_mget is not _DEFAULT_CACHE_MGET or cache_get is _DEFAULT_CACHE_GET):
+        raw_opus_map, raw_article = await cache_mget((opus_map_key, cache_key), cache_ttl)
+        prechecked_cache = True
+        mapped_opus = _extract_mapped_opus_id(raw_opus_map)
         if mapped_opus is not None:
             return redirect(url_for("opus_view", cid=mapped_opus))
+        if _article_neg_cache.get(neg_key) is not None:
+            return await render_error_page(
+                "article_unavailable",
+                http_status=404,
+                render_fn=render_template_with_theme,
+            )
+        outcome = _parse_cached_article(raw_article, resolved_opus_id)
+    else:
+        if not is_opus and want_format is None:
+            mapped_opus = await _get_mapped_opus_id(opus_map_key, cache_ttl)
+            if mapped_opus is not None:
+                return redirect(url_for("opus_view", cid=mapped_opus))
 
-    if want_format is None and _article_neg_cache.get(neg_key) is not None:
-        return await render_error_page(
-            "article_unavailable",
-            http_status=404,
-            render_fn=render_template_with_theme,
-        )
+        if want_format is None and _article_neg_cache.get(neg_key) is not None:
+            return await render_error_page(
+                "article_unavailable",
+                http_status=404,
+                render_fn=render_template_with_theme,
+            )
 
-    outcome = await _read_cached_article(cache_key, cache_ttl, resolved_opus_id) if use_cache else None
+        if use_cache:
+            outcome = await _read_cached_article(cache_key, cache_ttl, resolved_opus_id)
+            prechecked_cache = True
+
     if outcome is None:
         scrape_headers = dict(get_article_scrape_headers(appconf.get("bili")))
         scrape_headers["User-Agent"] = CHROME_UA
@@ -1115,6 +1166,7 @@ async def read_view(cid):
                 cache_key,
                 opus_map_key,
                 scrape_headers,
+                prechecked_cache=prechecked_cache,
             )
 
         outcome = await _article_sf.do(neg_key, _run_scrape) if want_format is None else await _run_scrape()

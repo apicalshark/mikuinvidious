@@ -43,6 +43,74 @@ def _normalize_episode(raw_ep: dict[str, Any]) -> dict[str, Any]:
     return {field: raw_ep[field] for field in _EPISODE_FIELDS if field in raw_ep}
 
 
+def _normalize_seasons(raw_seasons: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw_seasons, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in raw_seasons:
+        if not isinstance(item, dict):
+            continue
+        sid = item.get("season_id")
+        if sid is None:
+            continue
+        out.append(
+            {
+                "season_id": sid,
+                "season_title": str(item.get("season_title") or item.get("title") or "").strip(),
+                "badge": str(item.get("badge") or "").strip(),
+            }
+        )
+    return out
+
+
+def _normalize_areas(raw_areas: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw_areas, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for area in raw_areas:
+        if not isinstance(area, dict):
+            continue
+        name = str(area.get("name") or "").strip()
+        if not name:
+            continue
+        entry: dict[str, Any] = {"name": name}
+        if area.get("id") is not None:
+            entry["id"] = area["id"]
+        out.append(entry)
+    return out
+
+
+def _normalize_styles(raw_styles: Any) -> list[str]:
+    if not isinstance(raw_styles, list):
+        return []
+    out: list[str] = []
+    for style in raw_styles:
+        if isinstance(style, str):
+            text = style.strip()
+            if text:
+                out.append(text)
+    return out
+
+
+def _normalize_new_ep(raw_new_ep: Any) -> dict[str, Any]:
+    if not isinstance(raw_new_ep, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for field in ("id", "desc", "index_show", "title"):
+        if field in raw_new_ep and raw_new_ep[field] is not None:
+            out[field] = raw_new_ep[field]
+    return out
+
+
+def _normalize_rating(raw_rating: Any) -> dict[str, Any] | None:
+    if not isinstance(raw_rating, dict) or raw_rating.get("score") is None:
+        return None
+    out: dict[str, Any] = {"score": raw_rating["score"]}
+    if raw_rating.get("count") is not None:
+        out["count"] = raw_rating["count"]
+    return out
+
+
 def _normalize_season(res: dict[str, Any]) -> dict[str, Any]:
     raw_publish = res.get("publish")
     if isinstance(raw_publish, dict) and "pub_time" in raw_publish:
@@ -83,6 +151,11 @@ def _normalize_season(res: dict[str, Any]) -> dict[str, Any]:
         "stat": stat,
         "episodes": episodes,
         "section": sections,
+        "seasons": _normalize_seasons(res.get("seasons")),
+        "areas": _normalize_areas(res.get("areas")),
+        "styles": _normalize_styles(res.get("styles")),
+        "new_ep": _normalize_new_ep(res.get("new_ep")),
+        "rating": _normalize_rating(res.get("rating")),
     }
 
 
@@ -163,26 +236,42 @@ async def _lookup_cached_season(
     return None, result
 
 
+async def _lookup_cached_season_by_ssid(
+    season_id: int,
+    ttl_seconds: int,
+) -> tuple[PgcSeasonResult | None, PgcSeasonResult | None]:
+    if ttl_seconds <= 0:
+        return None, None
+    try:
+        season_raw, season_is_stale = await shared.cache_get_stale(_season_cache_key(season_id), ttl_seconds)
+    except Exception:
+        return None, None
+    season = _parse_cached_season(season_raw)
+    if season is None:
+        return None, None
+    result = PgcSeasonResult(season=season, episode=None, from_cache=True, stale=season_is_stale)
+    if not season_is_stale:
+        return result, None
+    return None, result
+
+
 async def _write_season_and_episodes(season: dict[str, Any], ttl_seconds: int) -> None:
     if ttl_seconds <= 0:
         return
+    entries: dict[str, dict[str, Any]] = {}
     season_id = season.get("season_id")
     if season_id is not None:
-        try:
-            await shared.cache_set(_season_cache_key(season_id), season, ttl_seconds)
-        except Exception:
-            pass
-    ep_entries: dict[str, dict[str, Any]] = {}
+        entries[_season_cache_key(season_id)] = season
     for ep in iter_season_episodes(season):
         if not isinstance(ep, dict):
             continue
         eid = ep.get("id")
         if eid is None:
             continue
-        ep_entries[_ep_cache_key(eid)] = build_ep_entry(season, ep)
-    if ep_entries:
+        entries[_ep_cache_key(eid)] = build_ep_entry(season, ep)
+    if entries:
         try:
-            await shared.cache_mset(ep_entries, ttl_seconds)
+            await shared.cache_mset(entries, ttl_seconds)
         except Exception:
             pass
 
@@ -193,6 +282,21 @@ async def _fetch_season_upstream(ep_id: int, credential: Any) -> dict[str, Any]:
     has_sess = bool(credential and credential.sessdata)
     api = Api(_PGC_SEASON_URL, "GET", verify=has_sess, credential=credential)
     api.params = {"ep_id": ep_id}
+    data = await api.request()
+    if not isinstance(data, dict):
+        raise ValueError("Invalid PGC season payload")
+    res = data.get("result", data)
+    if not isinstance(res, dict):
+        raise ValueError("Invalid PGC season payload")
+    return res
+
+
+async def _fetch_season_upstream_by_ssid(season_id: int, credential: Any) -> dict[str, Any]:
+    from miku.api.client import Api
+
+    has_sess = bool(credential and credential.sessdata)
+    api = Api(_PGC_SEASON_URL, "GET", verify=has_sess, credential=credential)
+    api.params = {"season_id": season_id}
     data = await api.request()
     if not isinstance(data, dict):
         raise ValueError("Invalid PGC season payload")
@@ -234,6 +338,45 @@ async def get_pgc_season_by_ep(
 
     try:
         return await _pgc_season_sf.do(_ep_cache_key(ep_id), _load)
+    except Exception:
+        if stale_result is not None:
+            return stale_result
+        raise
+
+
+async def get_pgc_season_by_ssid(
+    season_id: int,
+    *,
+    credential: Any = None,
+    _skip_cache_read: bool = False,
+) -> PgcSeasonResult:
+    """Fetch normalized PGC season data by season_id with Redis caching, stale fallback, and singleflight."""
+    ttl_seconds = _pgc_cache_ttl_seconds()
+    stale_result: PgcSeasonResult | None = None
+    if not _skip_cache_read:
+        fresh, stale_result = await _lookup_cached_season_by_ssid(season_id, ttl_seconds)
+        if fresh is not None:
+            return fresh
+
+    cred = shared.appcred if credential is None else credential
+
+    async def _load() -> PgcSeasonResult:
+        try:
+            raw_season = await _fetch_season_upstream_by_ssid(season_id, cred)
+        except Exception:
+            if stale_result is not None:
+                return stale_result
+            raise
+
+        season = _normalize_season(raw_season)
+        if season.get("season_id") is None:
+            season["season_id"] = season_id
+        if ttl_seconds > 0:
+            await _write_season_and_episodes(season, ttl_seconds)
+        return PgcSeasonResult(season=season, episode=None, from_cache=False, stale=False)
+
+    try:
+        return await _pgc_season_sf.do(_season_cache_key(season_id), _load)
     except Exception:
         if stale_result is not None:
             return stale_result

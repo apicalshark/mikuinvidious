@@ -7,8 +7,10 @@ import contextlib
 import ipaddress
 import socket
 import ssl
+import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
+from dataclasses import dataclass, field
 from urllib.parse import unquote, urlparse
 
 from miku.core.dns_cache import format_host_literal, get_pinned_ips, is_public_ip
@@ -135,7 +137,7 @@ async def _socks4_handshake(
     target_port,
     timeout,
     *,
-    resolve_remotely: bool = False,
+    resolve_remotely: bool = True,
     userid: str | None = None,
 ):
     uid_bytes = (userid or "").encode("utf-8")
@@ -261,7 +263,6 @@ class CdnConnection:
         read_timeout: float | None = None,
         pinned_ips: tuple[str, ...] | list[str] | None = None,
     ):
-        self._url = url
         self._headers = headers or {}
         self._proxy_url = proxy_url
         self._read_chunk_size = read_chunk_size
@@ -321,17 +322,7 @@ class CdnConnection:
                                 username=proxy_user,
                                 password=proxy_pass,
                             )
-                        elif proxy_scheme == "socks4":
-                            await _socks4_handshake(
-                                self._writer,
-                                self._reader,
-                                target,
-                                self._port,
-                                self._connect_timeout,
-                                resolve_remotely=False,
-                                userid=proxy_user,
-                            )
-                        elif proxy_scheme == "socks4a":
+                        elif proxy_scheme in ("socks4", "socks4a"):
                             await _socks4_handshake(
                                 self._writer,
                                 self._reader,
@@ -565,7 +556,36 @@ class CdnConnection:
             self._connected = False
 
 
+_MAX_DISCARD_CLOSE_TASKS = 64
 discard_close_tasks: set[asyncio.Task] = set()
+
+
+def _abort_conn_transport(conn) -> None:
+    if isinstance(conn, CdnConnection):
+        writer = conn._writer
+    else:
+        conn_dict = getattr(conn, "__dict__", None)
+        writer = (conn_dict.get("_writer") or conn_dict.get("writer")) if isinstance(conn_dict, dict) else None
+        if writer is None:
+            writer = getattr(conn, "_writer", None) or getattr(conn, "writer", None)
+    if writer is not None:
+        transport = getattr(writer, "transport", None)
+        aborted = False
+        if transport is not None and callable(getattr(transport, "abort", None)):
+            try:
+                transport.abort()
+                aborted = True
+            except Exception:
+                pass
+        if not aborted:
+            try:
+                writer.close()
+            except Exception:
+                pass
+    if isinstance(conn, CdnConnection):
+        conn._writer = None
+        conn._reader = None
+        conn._connected = False
 
 
 async def quiet_close_conn(conn) -> None:
@@ -597,6 +617,9 @@ def schedule_discarded_conn_close(loop: asyncio.AbstractEventLoop, conn) -> None
     except RuntimeError:
         running = None
     if running is loop:
+        if len(discard_close_tasks) >= _MAX_DISCARD_CLOSE_TASKS:
+            _abort_conn_transport(conn)
+            return
         task = loop.create_task(quiet_close_conn(conn))
         discard_close_tasks.add(task)
         task.add_done_callback(discard_close_tasks.discard)
@@ -604,7 +627,7 @@ def schedule_discarded_conn_close(loop: asyncio.AbstractEventLoop, conn) -> None
         try:
             loop.call_soon_threadsafe(schedule_discarded_conn_close, loop, conn)
         except RuntimeError:
-            pass
+            _abort_conn_transport(conn)
 
 
 def finalize_stream_generator(
@@ -622,3 +645,210 @@ def finalize_stream_generator(
             schedule_discarded_conn_close(active_loop, conn)
 
     return weakref.finalize(gen, _on_discard)
+
+
+def url_pool_key(url: str, proxy_url: str | None) -> tuple[str, str]:
+    return (proxy_url or "", url)
+
+
+def origin_pool_key(url: str, proxy_url: str | None) -> tuple[str, str, str, int] | None:
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme not in ("http", "https") or not host:
+        return None
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (proxy_url or "", scheme, host, port)
+
+
+def cdn_conn_is_live(conn) -> bool:
+    if conn is None or not getattr(conn, "_connected", True):
+        return False
+    writer = getattr(conn, "_writer", None)
+    if writer is not None and writer.is_closing():
+        return False
+    reader = getattr(conn, "_reader", None)
+    if reader is not None and (reader.at_eof() or bool(getattr(reader, "_buffer", None))):
+        return False
+    return True
+
+
+@dataclass(slots=True)
+class _KeepAliveLoopPool:
+    entries: dict[Hashable, list[tuple[float, object]]] = field(default_factory=dict)
+    expiring: list[object] = field(default_factory=list)
+    reaper: asyncio.Task | None = None
+    closed: bool = False
+
+
+class CdnKeepAlivePool:
+    """Bounded, loop-scoped HTTP/1.1 keep-alive pool for CDN connections."""
+
+    def __init__(
+        self,
+        *,
+        key_fn: Callable[[str, str | None], Hashable | None] = origin_pool_key,
+        max_per_key: int = 4,
+        max_total: int = 16,
+        ttl: float = 25.0,
+    ):
+        self._key_fn = key_fn
+        self._max_per_key = max_per_key
+        self._max_total = max_total
+        self._ttl = ttl
+        self._pools: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, _KeepAliveLoopPool] = (
+            weakref.WeakKeyDictionary()
+        )
+
+    def _prune_closed_loops(self) -> None:
+        for lp in [k for k in list(self._pools) if k.is_closed()]:
+            stale_pool = self._pools.pop(lp, None)
+            if stale_pool is not None:
+                stale_pool.closed = True
+                conns = [conn for bucket in stale_pool.entries.values() for _, conn in bucket] + list(
+                    stale_pool.expiring
+                )
+                stale_pool.entries.clear()
+                stale_pool.expiring.clear()
+                for conn in conns:
+                    schedule_discarded_conn_close(lp, conn)
+
+    def _get_loop_pool(self, *, create: bool) -> _KeepAliveLoopPool | None:
+        self._prune_closed_loops()
+        loop = asyncio.get_running_loop()
+        pool = self._pools.get(loop)
+        if pool is None and create:
+            pool = _KeepAliveLoopPool()
+            self._pools[loop] = pool
+        return pool
+
+    async def _close_conns_safely(self, conns: list[object], loop: asyncio.AbstractEventLoop) -> None:
+        idx = 0
+        try:
+            while idx < len(conns):
+                conn = conns[idx]
+                idx += 1
+                await quiet_close_conn(conn)
+        except BaseException:
+            for remaining in conns[max(0, idx - 1) :]:
+                schedule_discarded_conn_close(loop, remaining)
+            raise
+
+    async def take(self, url: str, proxy_url: str | None):
+        key = self._key_fn(url, proxy_url)
+        if key is None:
+            return None
+        pool = self._get_loop_pool(create=False)
+        if pool is None or pool.closed:
+            return None
+        bucket = pool.entries.get(key)
+        if not bucket:
+            return None
+        now = time.monotonic()
+        stale: list[object] = []
+        chosen = None
+        while bucket:
+            banked_at, conn = bucket.pop()
+            if now - banked_at > self._ttl or not cdn_conn_is_live(conn):
+                stale.append(conn)
+                continue
+            chosen = conn
+            break
+        if not bucket:
+            pool.entries.pop(key, None)
+        if stale:
+            loop = asyncio.get_running_loop()
+            for stale_conn in stale:
+                schedule_discarded_conn_close(loop, stale_conn)
+        return chosen
+
+    async def give(self, url: str, proxy_url: str | None, conn) -> None:
+        loop = asyncio.get_running_loop()
+        key = self._key_fn(url, proxy_url)
+        if key is None or self._max_total <= 0 or self._max_per_key <= 0 or not cdn_conn_is_live(conn):
+            schedule_discarded_conn_close(loop, conn)
+            return
+        pool = self._get_loop_pool(create=True)
+        if pool is None or pool.closed:
+            schedule_discarded_conn_close(loop, conn)
+            return
+
+        to_close: list[object] = []
+        bucket = pool.entries.setdefault(key, [])
+        bucket.append((time.monotonic(), conn))
+        while len(bucket) > self._max_per_key:
+            to_close.append(bucket.pop(0)[1])
+
+        total = sum(len(b) for b in pool.entries.values())
+        while total > self._max_total:
+            oldest_key = min(pool.entries, key=lambda k: pool.entries[k][0][0])
+            oldest_bucket = pool.entries[oldest_key]
+            to_close.append(oldest_bucket.pop(0)[1])
+            if not oldest_bucket:
+                pool.entries.pop(oldest_key, None)
+            total -= 1
+
+        if pool.reaper is None or pool.reaper.done():
+            pool.reaper = loop.create_task(self._reap(pool))
+
+        for evicted in to_close:
+            schedule_discarded_conn_close(loop, evicted)
+
+    async def _reap(self, pool: _KeepAliveLoopPool) -> None:
+        loop = asyncio.get_running_loop()
+        while pool.entries and not pool.closed:
+            try:
+                await asyncio.sleep(self._ttl)
+            except asyncio.CancelledError:
+                return
+            cutoff = time.monotonic() - self._ttl
+            expired: list[object] = []
+            for key in list(pool.entries):
+                bucket = pool.entries[key]
+                kept: list[tuple[float, object]] = []
+                for banked_at, conn in bucket:
+                    if banked_at < cutoff or not cdn_conn_is_live(conn):
+                        expired.append(conn)
+                    else:
+                        kept.append((banked_at, conn))
+                if kept:
+                    pool.entries[key] = kept
+                else:
+                    pool.entries.pop(key, None)
+            if expired:
+                pool.expiring.extend(expired)
+                try:
+                    for old_conn in expired:
+                        await quiet_close_conn(old_conn)
+                        with contextlib.suppress(ValueError):
+                            pool.expiring.remove(old_conn)
+                except asyncio.CancelledError:
+                    if not pool.closed:
+                        for remaining in list(pool.expiring):
+                            schedule_discarded_conn_close(loop, remaining)
+                        pool.expiring.clear()
+                    return
+
+    async def close_all(self) -> None:
+        self._prune_closed_loops()
+        loop = asyncio.get_running_loop()
+        pool = self._pools.pop(loop, None)
+        if pool is None:
+            return
+        pool.closed = True
+        reaper = pool.reaper
+        pool.reaper = None
+        if reaper is not None and not reaper.done():
+            reaper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await reaper
+        conns = [conn for bucket in pool.entries.values() for _, conn in bucket] + list(pool.expiring)
+        pool.entries.clear()
+        pool.expiring.clear()
+        if conns:
+            await self._close_conns_safely(conns, loop)

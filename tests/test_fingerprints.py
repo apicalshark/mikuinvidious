@@ -108,12 +108,9 @@ class TestFingerprints(unittest.TestCase):
         self.assertEqual(custom["User-Agent"], "CustomBiliDroid/2.0")
 
     def test_unified_app_ua(self):
-        # All App profiles must be unified to DEFAULT_APP_UA (BiliDroid/8.83.0)
-        from miku.core.fingerprints import APP_UA, ARTICLE_SCRAPE_UA
-
-        self.assertEqual(APP_UA, DEFAULT_APP_UA)
-        self.assertEqual(ARTICLE_SCRAPE_UA, DEFAULT_APP_UA)
-        self.assertIn("8.83.0", APP_UA)
+        self.assertEqual(get_app_headers()["User-Agent"], DEFAULT_APP_UA)
+        self.assertEqual(get_article_scrape_headers()["User-Agent"], DEFAULT_APP_UA)
+        self.assertIn("8.83.0", DEFAULT_APP_UA)
 
     def test_dm_img_params_format_and_formulas(self):
         import json

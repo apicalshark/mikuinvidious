@@ -198,6 +198,12 @@ async def is_privacy_enabled_async(conf: dict[str, Any], *, ttl: float = PRIVACY
     return await asyncio.to_thread(_refresh_privacy_enabled, raw_setting, ttl)
 
 
+async def load_privacy_paragraphs_async(conf: dict[str, Any]) -> list[str]:
+    if not _privacy_custom_file_setting(conf):
+        return []
+    return await asyncio.to_thread(load_privacy_paragraphs, conf)
+
+
 _PROXY_ENV_KEYS = (
     "HTTP_PROXY",
     "http_proxy",

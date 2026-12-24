@@ -12,7 +12,7 @@ import miku.media.transformers as transformers
 from miku.api import ResponseCodeException, homepage, search
 from miku.api.exceptions import NetworkException, is_risk_error
 from miku.core.bili_locale import BILIBILI_LOCALE_URL_SEGMENTS, get_request_bili_locale
-from miku.core.config import load_privacy_paragraphs
+from miku.core.config import load_privacy_paragraphs_async
 from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, rate_limit
 from miku.core.singleflight import SingleflightGroup
@@ -94,7 +94,7 @@ async def static_licenses_view():
 
 @app.route("/privacy")
 async def static_privacy_view():
-    paragraphs = load_privacy_paragraphs(appconf)
+    paragraphs = await load_privacy_paragraphs_async(appconf)
     if not paragraphs:
         abort(404)
     return await render_template_with_theme("privacy.html", paragraphs=paragraphs)

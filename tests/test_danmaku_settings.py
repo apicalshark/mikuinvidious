@@ -12,6 +12,7 @@ PREF_HTML = ROOT / "templates" / "themes" / "modern" / "pref.html"
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+PLAYER_UI_MENUS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
 THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
 DANMAKU_MIN_JS = ROOT / "static" / "danmakujs" / "danmaku.min.js"
 
@@ -25,7 +26,7 @@ class DanmakuPopoverAndBlocklistTests(unittest.TestCase):
         self.assertIn('id="quality-menu"', macros)
         self.assertIn("data-mobile-danmaku-settings-row", macros)
 
-        player_ui = PLAYER_UI_JS.read_text(encoding="utf-8")
+        player_ui = PLAYER_UI_JS.read_text(encoding="utf-8") + "\n" + PLAYER_UI_MENUS_JS.read_text(encoding="utf-8")
         self.assertIn("danmaku-settings", player_ui)
         self.assertIn("danmaku-opacity-slider", player_ui)
         self.assertIn("data-dm-area", player_ui)
@@ -107,6 +108,7 @@ video.buffered = {{ length: 0 }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -686,6 +688,7 @@ globalThis.window = Object.assign(new EventTarget(), {{
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const cfg = window.MikuPlayerUI.updateDanmakuSettings(
@@ -758,6 +761,7 @@ globalThis.window = Object.assign(new EventTarget(), {{
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 window.MikuPlayerUI.updateDanmakuSettings({{ size: "1.25" }}, "size");
@@ -869,6 +873,7 @@ globalThis.window = Object.assign(new EventTarget(), {{
 }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const root = new MockEl("div", {{ id: "player-wrapper" }});

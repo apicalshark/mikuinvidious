@@ -71,7 +71,6 @@ class TestRefresher(unittest.TestCase):
         mode = stat.S_IMODE(os.stat(self.cfg_path).st_mode)
         self.assertEqual(mode, 0o600)
 
-    @unittest.skipUnless(secrets_encryption.NACL_AVAILABLE, "PyNaCl not installed")
     def test_load_and_write_nacl_prefix_and_raw_encryption_roundtrip(self):
         import base64
 
@@ -100,11 +99,11 @@ class TestRefresher(unittest.TestCase):
             refreshed = Credential(sessdata="refreshed_sess", bili_jct="refreshed_jct")
             refresher.write_cookies(refreshed, config_path=self.cfg_path)
 
-            from miku.services.credential import get_web_api_cookies, init_credentials
+            from miku.services.credential import init_credentials
 
             saved_conf = rtoml.load(self.cfg_path)
             auth = init_credentials(saved_conf)
-            self.assertEqual(get_web_api_cookies(auth, conf=saved_conf)["SESSDATA"], "refreshed_sess")
+            self.assertEqual(auth.sessdata, "refreshed_sess")
             self.assertEqual(auth.bili_jct, "refreshed_jct")
             saved = saved_conf["credential"]
             self.assertTrue(saved["sessdata"].startswith("nacl:"))

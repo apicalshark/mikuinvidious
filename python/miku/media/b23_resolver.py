@@ -9,6 +9,7 @@ from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 _B23_NEG_CACHE_TTL_SECONDS = 300.0
 _B23_NEG_CACHE_MAX_ENTRIES = 1024
 _B23_CACHEABLE_ERROR_CODES = frozenset({"not_found", "invalid_redirect"})
+B23_SHORT_ID_RE = re.compile(r"^[A-Za-z0-9]{6,12}$")
 _b23_sf: SingleflightGroup[dict] = SingleflightGroup()
 _b23_neg_cache: BoundedNegativeCache[dict] = BoundedNegativeCache(
     max_entries=_B23_NEG_CACHE_MAX_ENTRIES,
@@ -95,9 +96,51 @@ def extract_b23_or_bili_url(text: str) -> str | None:
 # All other query parameters across all types are tracking/analytics noise.
 ALLOWED_PARAMS_BY_TYPE: dict[str, frozenset[str]] = {
     "video": frozenset({"p", "t"}),
+    "search": frozenset({"q", "t", "sort", "o", "i"}),
+    "space": frozenset({"i", "q", "keyword"}),
+    "bangumi_ep": frozenset({"t", "listen", "ato"}),
+    "bangumi_ss": frozenset({"t", "listen", "ato"}),
+    "bangumi": frozenset({"type", "order", "page"}),
+    "author": frozenset({"i"}),
+    "live": frozenset({"i"}),
+    "read": frozenset({"format"}),
+    "opus": frozenset({"format"}),
 }
 
 _VIDEO_PATH_RE = re.compile(r"/video/((?:BV[a-zA-Z0-9]+)|(?:av[0-9]+))", re.IGNORECASE)
+_SEARCH_PATH_RE = re.compile(r"^/search(?:/|$)", re.IGNORECASE)
+_SPACE_PATH_RE = re.compile(r"^/space(?:/|$)", re.IGNORECASE)
+_BANGUMI_EP_PATH_RE = re.compile(r"/bangumi/play/ep[0-9]+", re.IGNORECASE)
+_BANGUMI_SS_PATH_RE = re.compile(r"/bangumi/play/ss[0-9]+", re.IGNORECASE)
+_BANGUMI_PATH_RE = re.compile(r"^/bangumi(?:/|$)", re.IGNORECASE)
+_AUTHOR_PATH_RE = re.compile(r"^/author(?:/|$)", re.IGNORECASE)
+_LIVE_PATH_RE = re.compile(r"^/live(?:/|$)", re.IGNORECASE)
+_READ_PATH_RE = re.compile(r"^/read(?:/|$)", re.IGNORECASE)
+_OPUS_PATH_RE = re.compile(r"^/opus(?:/|$)", re.IGNORECASE)
+
+
+def _classify_path_resource_type(path: str) -> str:
+    if _VIDEO_PATH_RE.search(path):
+        return "video"
+    if _SEARCH_PATH_RE.match(path):
+        return "search"
+    if _SPACE_PATH_RE.match(path):
+        return "space"
+    if _BANGUMI_EP_PATH_RE.search(path):
+        return "bangumi_ep"
+    if _BANGUMI_SS_PATH_RE.search(path):
+        return "bangumi_ss"
+    if _BANGUMI_PATH_RE.match(path):
+        return "bangumi"
+    if _AUTHOR_PATH_RE.match(path):
+        return "author"
+    if _LIVE_PATH_RE.match(path):
+        return "live"
+    if _READ_PATH_RE.match(path):
+        return "read"
+    if _OPUS_PATH_RE.match(path):
+        return "opus"
+    return "unknown"
 
 
 def strip_bilibili_tracking_params(
@@ -111,13 +154,13 @@ def strip_bilibili_tracking_params(
         return ""
     res_type = resource_type
     if res_type is None and path:
-        res_type = "video" if _VIDEO_PATH_RE.search(path) else "unknown"
+        res_type = _classify_path_resource_type(path)
     allowed_keys = ALLOWED_PARAMS_BY_TYPE.get(res_type or "unknown", frozenset())
     if not allowed_keys:
         return ""
     query = parse_qs(query_str, keep_blank_values=False)
     clean_query = {k: query[k] for k in sorted(allowed_keys) if k in query}
-    if clean_query.get("p") == ["1"]:
+    if res_type == "video" and clean_query.get("p") == ["1"]:
         clean_query.pop("p", None)
     return urlencode(clean_query, doseq=True)
 

@@ -10,6 +10,7 @@ import pydantic_core
 
 from miku import state as shared
 from miku.api import video
+from miku.core.coercion import parse_optional_int
 from miku.core.singleflight import Singleflight, SingleflightGroup
 from miku.dash.common import (
     DASH_CACHE_TTL,
@@ -478,7 +479,7 @@ def _durl_quality_list(play_data: dict | None, max_qualities: int = 4) -> list[t
                 qualities = all_formats[:max_qualities]
         else:
             qualities = list(all_formats)
-        reported_qn = _normalize_positive_int((play_data or {}).get("quality"))
+        reported_qn = parse_optional_int((play_data or {}).get("quality"), min_value=1)
         if reported_qn is not None and all(qn != reported_qn for qn, _ in qualities):
             desc_map = dict(all_formats)
             reported_entry = (reported_qn, desc_map.get(reported_qn) or str(reported_qn))
@@ -487,7 +488,7 @@ def _durl_quality_list(play_data: dict | None, max_qualities: int = 4) -> list[t
             else:
                 qualities[-1] = reported_entry
         return qualities
-    fallback_qn = _normalize_positive_int((play_data or {}).get("quality")) or 64
+    fallback_qn = parse_optional_int((play_data or {}).get("quality"), min_value=1) or 64
     return [(fallback_qn, str(fallback_qn))]
 
 
@@ -806,7 +807,6 @@ _DASH_REDIS_COOLDOWN = 30.0
 
 @dataclass(slots=True)
 class _CompiledDashEntry:
-    stored_at: float
     data: dict
     min_expiry: int | None
     tracks_by_exact: dict[tuple[str, str, str], dict]
@@ -844,16 +844,6 @@ def _dash_pgc_ctx_key(vid, idx) -> str:
     return f"miku_dash_{vid}_{idx}:pgc"
 
 
-def _normalize_positive_int(value) -> int | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        parsed = int(value)
-    except TypeError, ValueError:
-        return None
-    return parsed if parsed > 0 else None
-
-
 def _is_final_play_data(data) -> bool:
     """True when play data is renderable (valid dash/durl/durls) or a terminal paywall marker."""
     return bool(isinstance(data, dict) and (data.get("paywall") or has_playable_media(data)))
@@ -866,8 +856,8 @@ def _dash_pgc_ctx_mem_put(ctx_key: str, ctx: dict[str, int]) -> None:
 
 
 async def _save_dash_pgc_context(vid, idx, *, ep_id=None, cid=None) -> None:
-    norm_ep = _normalize_positive_int(ep_id)
-    norm_cid = _normalize_positive_int(cid)
+    norm_ep = parse_optional_int(ep_id, min_value=1)
+    norm_cid = parse_optional_int(cid, min_value=1)
     if norm_ep is None and norm_cid is None:
         return
     ctx: dict[str, int] = {}
@@ -891,8 +881,8 @@ def _parse_dash_pgc_ctx_raw(ctx_key: str, raw) -> tuple[int | None, int | None]:
         return None, None
     parsed = safe_json_loads(raw)
     if isinstance(parsed, dict):
-        norm_ep = _normalize_positive_int(parsed.get("ep_id"))
-        norm_cid = _normalize_positive_int(parsed.get("cid"))
+        norm_ep = parse_optional_int(parsed.get("ep_id"), min_value=1)
+        norm_cid = parse_optional_int(parsed.get("cid"), min_value=1)
         if norm_ep is not None or norm_cid is not None:
             ctx: dict[str, int] = {}
             if norm_ep is not None:
@@ -908,7 +898,7 @@ async def _load_dash_pgc_context(vid, idx) -> tuple[int | None, int | None]:
     ctx_key = _dash_pgc_ctx_key(vid, idx)
     mem = _dash_pgc_ctx_mem.get(ctx_key)
     if mem is not None:
-        return _normalize_positive_int(mem.get("ep_id")), _normalize_positive_int(mem.get("cid"))
+        return parse_optional_int(mem.get("ep_id"), min_value=1), parse_optional_int(mem.get("cid"), min_value=1)
     raw = await _dash_redis_get(ctx_key)
     return _parse_dash_pgc_ctx_raw(ctx_key, raw)
 
@@ -916,8 +906,8 @@ async def _load_dash_pgc_context(vid, idx) -> tuple[int | None, int | None]:
 async def _resolve_dash_pgc_context(
     vid, idx, *, ep_id=None, cid=None, prefetched_pgc=_UNSET
 ) -> tuple[int | None, int | None]:
-    norm_ep = _normalize_positive_int(ep_id)
-    norm_cid = _normalize_positive_int(cid)
+    norm_ep = parse_optional_int(ep_id, min_value=1)
+    norm_cid = parse_optional_int(cid, min_value=1)
     if norm_ep is not None or norm_cid is not None:
         if norm_ep is None or norm_cid is None:
             if prefetched_pgc is not _UNSET:
@@ -973,7 +963,6 @@ def _compile_dash_entry(data: dict) -> _CompiledDashEntry:
             tracks_by_id.setdefault(("audio", qn_str), track)
 
     return _CompiledDashEntry(
-        stored_at=time.monotonic(),
         data=data,
         min_expiry=best_expiry,
         tracks_by_exact=tracks_by_exact,
@@ -992,9 +981,7 @@ def _dash_mem_get_entry_for_data(cache_name: str, data: dict | None) -> _Compile
 
 def _dash_mem_put(cache_name: str, data: dict, *, entry: _CompiledDashEntry | None = None) -> _CompiledDashEntry:
     compiled = _compile_dash_entry(data) if entry is None else entry
-    now = time.monotonic()
-    compiled.stored_at = now
-    _dash_mem.put(cache_name, compiled, now=now)
+    _dash_mem.put(cache_name, compiled)
     return compiled
 
 
@@ -1081,7 +1068,7 @@ async def _load_dash_data(
     The process-memory copy is consulted first (see ``_DASH_MEM_TTL``): the
     track proxy asks once per fragment, and Redis is only the cross-process
     copy. Cached entries whose signed CDN URLs have expired (see
-    :func:`_dash_data_urls_stale`, the server-side ``isUrlExpired``) are
+    :meth:`_CompiledDashEntry.is_stale`, the server-side ``isUrlExpired``) are
     dropped and re-fetched instead of serving known-dead URLs.
     """
     key = _dash_cache_key(vid, idx)
@@ -1101,8 +1088,8 @@ async def _load_dash_data(
         mem_pgc = _dash_pgc_ctx_mem.get(ctx_key)
         if mem_pgc is not None:
             prefetched_pgc = (
-                _normalize_positive_int(mem_pgc.get("ep_id")),
-                _normalize_positive_int(mem_pgc.get("cid")),
+                parse_optional_int(mem_pgc.get("ep_id"), min_value=1),
+                parse_optional_int(mem_pgc.get("cid"), min_value=1),
             )
         else:
             prefetched_pgc = _parse_dash_pgc_ctx_raw(ctx_key, raw_pgc)
@@ -1218,31 +1205,6 @@ def _playurl_url_expiry(url: str | None) -> int | None:
             if ts > 0:
                 return ts
     return None
-
-
-def _dash_data_urls_stale(dash_data: dict | None, skew: int = _DASH_EXPIRY_SKEW) -> bool:
-    """True when the cached tracks' signatures are (nearly) expired.
-
-    Uses the minimum stamp across playable tracks; all tracks of one playurl
-    response share the same signing window in practice. No stamp anywhere
-    means "unknown, assume fresh" — never nuke the cache on guesswork.
-    """
-    if not dash_data or not isinstance(dash_data, dict):
-        return False
-    dash = dash_data.get("dash") or {}
-    if not isinstance(dash, dict):
-        return False
-    best: int | None = None
-    for key in ("video", "audio"):
-        for t in _normalize_track_urls(dash.get(key)):
-            if not isinstance(t, dict):
-                continue
-            ts = _playurl_url_expiry(t.get("base_url") or t.get("baseUrl"))
-            if ts is not None and (best is None or ts < best):
-                best = ts
-    if best is None:
-        return False
-    return time.time() + skew > best
 
 
 def _lookup_track(dash_data, media_type: str, qn: int, cid: int) -> dict | None:

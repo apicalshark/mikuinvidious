@@ -110,23 +110,6 @@ class Credential:
         if not self.has_ac_time_value():
             raise ArgsException("Missing ac_time_value parameter")
 
-    @staticmethod
-    def from_cookies(cookies: dict = None) -> Credential:
-        cookies = cookies or {}
-        c = Credential()
-        c.sessdata = cookies.get("SESSDATA")
-        c.bili_jct = cookies.get("bili_jct")
-        c.buvid3 = cookies.get("buvid3")
-        c.buvid4 = cookies.get("buvid4")
-        c.dedeuserid = cookies.get("DedeUserID")
-        c.ac_time_value = cookies.get("ac_time_value")
-        for key, value in cookies.items():
-            # Allowlist only: arbitrary cookie keys must not become object
-            # attributes (would allow overwriting methods/flags like proxy).
-            if key in _EXTRA_COOKIE_NAMES:
-                setattr(c, key, value)
-        return c
-
     # --- Cookie refresh (used only by the CLI refresher) ---
     async def check_refresh(self) -> bool:
         """

@@ -54,6 +54,22 @@ class TestPrivacyView(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("<script>bad()</script>", text)
                 self.assertIn('href="/privacy"', text)
 
+    async def test_load_privacy_paragraphs_async_offloads_to_thread_and_short_circuits_empty(self):
+        from unittest.mock import AsyncMock
+
+        import miku.core.config as cfg
+
+        to_thread_mock = AsyncMock(return_value=["Loaded via thread"])
+        with patch.object(cfg.asyncio, "to_thread", to_thread_mock):
+            empty_res = await cfg.load_privacy_paragraphs_async({"privacy": {"custom_file": ""}})
+            self.assertEqual(empty_res, [])
+            to_thread_mock.assert_not_awaited()
+
+            conf = {"privacy": {"custom_file": "/tmp/custom-privacy.txt"}}
+            loaded = await cfg.load_privacy_paragraphs_async(conf)
+            self.assertEqual(loaded, ["Loaded via thread"])
+            to_thread_mock.assert_awaited_once_with(cfg.load_privacy_paragraphs, conf)
+
     async def test_missing_custom_file_returns_404(self):
         with patch.dict(
             appconf,

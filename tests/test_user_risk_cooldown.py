@@ -81,7 +81,7 @@ class RiskCooldownTrackerTests(unittest.TestCase):
         self.assertIsNotNone(probe)
         self.assertTrue(probe.is_probe)
         probe.record_success()
-        self.assertFalse(tracker.is_cooling_down(SURFACE_ACC_INFO))
+        self.assertFalse(_tracker_cooling_down(tracker, SURFACE_ACC_INFO))
 
     def test_concurrent_initial_wave_failures_do_not_over_escalate(self):
         clock = FakeClock(500.0)
@@ -123,6 +123,11 @@ class RiskCooldownTrackerTests(unittest.TestCase):
         self.assertIsNotNone(probe2)
         self.assertTrue(probe2.is_probe)
         probe2.record_success()
+
+
+def _tracker_cooling_down(tracker: RiskCooldownTracker, surface: str, credential=None) -> bool:
+    state = tracker._states.get((surface, credential_scope_key(credential)))
+    return state is not None and tracker._clock() < state.cooldown_until
 
 
 class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
@@ -198,11 +203,11 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(user, "Api", _make_api_router(handler)):
             invalid_res = await user.User(uid=999999).get_user_info()
             self.assertEqual(invalid_res, {"mid": "999999"})
-            self.assertFalse(self.tracker.is_cooling_down(SURFACE_ACC_INFO))
+            self.assertFalse(_tracker_cooling_down(self.tracker, SURFACE_ACC_INFO))
 
             valid_res = await user.User(uid=123).get_user_info()
             self.assertEqual(valid_res["name"], "ValidCreator")
-            self.assertTrue(self.tracker.is_cooling_down(SURFACE_ACC_INFO))
+            self.assertTrue(_tracker_cooling_down(self.tracker, SURFACE_ACC_INFO))
 
             next_res = await user.User(uid=456).get_user_info()
             self.assertEqual(next_res["name"], "ValidCreator")
@@ -231,7 +236,7 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(user, "Api", _make_api_router(handler)):
             await user.User(uid=101).get_user_info()
-            self.assertFalse(self.tracker.is_cooling_down(SURFACE_ACC_INFO))
+            self.assertFalse(_tracker_cooling_down(self.tracker, SURFACE_ACC_INFO))
             await user.User(uid=102).get_user_info()
 
         self.assertEqual(calls.count("https://api.bilibili.com/x/space/wbi/acc/info"), 2)
@@ -264,8 +269,8 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res1["list"]["vlist"][0]["bvid"], "BV1cursor")
             self.assertFalse(u1._videos_degraded)
             self.assertFalse(u1._videos_load_failed)
-            self.assertTrue(self.tracker.is_cooling_down(SURFACE_ARC_SEARCH))
-            self.assertFalse(self.tracker.is_cooling_down(SURFACE_APP_CURSOR))
+            self.assertTrue(_tracker_cooling_down(self.tracker, SURFACE_ARC_SEARCH))
+            self.assertFalse(_tracker_cooling_down(self.tracker, SURFACE_APP_CURSOR))
 
             u2 = user.User(uid=1002)
             res2 = await u2.get_videos(pn=1, ps=30)
@@ -281,7 +286,7 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
             res3 = await u3.get_videos(pn=1, ps=30)
             self.assertEqual(res3["list"]["vlist"][0]["bvid"], "BV1fallback")
             self.assertFalse(u3._videos_degraded)
-            self.assertTrue(self.tracker.is_cooling_down(SURFACE_APP_CURSOR))
+            self.assertTrue(_tracker_cooling_down(self.tracker, SURFACE_APP_CURSOR))
 
             u4 = user.User(uid=1005)
             res4 = await u4.get_videos(pn=1, ps=30)
@@ -320,8 +325,8 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(user, "Api", _make_api_router(handler)):
             anon_first = await user.User(uid=101, credential=Credential()).get_user_info()
             self.assertEqual(anon_first["name"], "AnonFallback")
-            self.assertTrue(self.tracker.is_cooling_down(SURFACE_ACC_INFO, Credential()))
-            self.assertFalse(self.tracker.is_cooling_down(SURFACE_ACC_INFO, auth_cred))
+            self.assertTrue(_tracker_cooling_down(self.tracker, SURFACE_ACC_INFO, Credential()))
+            self.assertFalse(_tracker_cooling_down(self.tracker, SURFACE_ACC_INFO, auth_cred))
 
             auth_res = await user.User(uid=102, credential=auth_cred).get_user_info()
             self.assertEqual(auth_res["name"], "AuthedCreator")
@@ -379,7 +384,7 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
             release_probe.set()
             probe_res = await probe_task
             self.assertEqual(probe_res["name"], "Primary-2")
-            self.assertFalse(self.tracker.is_cooling_down(SURFACE_ACC_INFO))
+            self.assertFalse(_tracker_cooling_down(self.tracker, SURFACE_ACC_INFO))
 
             recovered = await user.User(uid=99).get_user_info()
             self.assertEqual(recovered["name"], "Primary-99")
@@ -456,7 +461,7 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
 
             recovered = await user.User(uid=3).get_user_info()
             self.assertEqual(recovered["name"], "Recovered")
-            self.assertFalse(self.tracker.is_cooling_down(SURFACE_ACC_INFO))
+            self.assertFalse(_tracker_cooling_down(self.tracker, SURFACE_ACC_INFO))
             self.assertEqual(acc_info_calls, 3)
 
     async def test_bypassed_arc_search_marks_empty_fallback_degraded_but_healthy_fallback_clean(self):
@@ -477,7 +482,7 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(user, "Api", _make_api_router(handler)):
             u_trip = user.User(uid=3000)
             await u_trip.get_videos(pn=1, ps=30)
-            self.assertTrue(self.tracker.is_cooling_down(SURFACE_ARC_SEARCH))
+            self.assertTrue(_tracker_cooling_down(self.tracker, SURFACE_ARC_SEARCH))
 
             u_empty = user.User(uid=3001)
             empty_res = await u_empty.get_videos(pn=1, ps=30)

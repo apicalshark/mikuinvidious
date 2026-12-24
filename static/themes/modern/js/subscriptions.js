@@ -451,8 +451,21 @@
     const loadMoreBtn = document.getElementById("subs-load-more-btn");
     const refreshBtn = document.getElementById("subs-refresh-btn");
     const subsPanel = document.getElementById("panel-subscriptions");
+    const filterInput = document.getElementById("subs-filter-input");
+    const sortDropdown = document.getElementById("subs-sort-dropdown");
+    const sortSelect = document.getElementById("subs-sort-select");
+    const unwatchedToggle = document.getElementById("subs-unwatched-toggle");
+
+    const FILTER_DEBOUNCE_MS = 135;
 
     let selectedCreator = "all";
+    let sortMode = "newest";
+    let unwatchedOnly = false;
+    let filterQuery = "";
+    let filterDebounceTimer = null;
+    let watchedBvids = new Set();
+    let watchedLookupSeq = 0;
+    let pendingUnsubscribe = null;
     let currentChannels = [];
     let allVideos = [];
     let visibleVideos = [];
@@ -469,6 +482,86 @@
         clearTimeout(activeFlushTimer);
         activeFlushTimer = null;
       }
+    }
+
+    function cancelFilterDebounce() {
+      if (filterDebounceTimer !== null) {
+        clearTimeout(filterDebounceTimer);
+        filterDebounceTimer = null;
+      }
+    }
+
+    function finalizePendingUnsubscribe() {
+      if (!pendingUnsubscribe || pendingUnsubscribe.finalized) return;
+      const pending = pendingUnsubscribe;
+      pending.finalized = true;
+      pendingUnsubscribe = null;
+      removeSubscription(pending.ch.mid);
+    }
+
+    function syncUnwatchedToggleUI() {
+      if (!unwatchedToggle) return;
+      unwatchedToggle.setAttribute("aria-pressed", String(unwatchedOnly));
+      unwatchedToggle.classList.toggle("bg-secondary-container", unwatchedOnly);
+      unwatchedToggle.classList.toggle("text-on-secondary-container", unwatchedOnly);
+      unwatchedToggle.classList.toggle("bg-surface-container-low", !unwatchedOnly);
+      unwatchedToggle.classList.toggle("text-on-surface-variant", !unwatchedOnly);
+    }
+
+    async function refreshWatchedBvids() {
+      const seq = ++watchedLookupSeq;
+      const H = window.MikuWatchHistory;
+      if (!H || typeof H.isEnabled !== "function" || !H.isEnabled()) {
+        watchedBvids = new Set();
+        return;
+      }
+      const bvids = allVideos.map(function (v) {
+        return v.bvid;
+      });
+      if (!bvids.length) {
+        watchedBvids = new Set();
+        return;
+      }
+      try {
+        const nextSet = new Set();
+        if (typeof H.getEntriesByVids === "function") {
+          const map = await H.getEntriesByVids(bvids);
+          if (seq !== watchedLookupSeq) return;
+          if (map && typeof map.forEach === "function") {
+            map.forEach(function (entry, vid) {
+              if (entry) nextSet.add(vid);
+            });
+          }
+        } else if (typeof H.listEntries === "function") {
+          const entries = await H.listEntries();
+          if (seq !== watchedLookupSeq) return;
+          if (Array.isArray(entries)) {
+            entries.forEach(function (entry) {
+              if (entry && entry.vid) nextSet.add(entry.vid);
+            });
+          }
+        }
+        watchedBvids = nextSet;
+      } catch {
+        if (seq !== watchedLookupSeq) return;
+        watchedBvids = new Set();
+      }
+    }
+
+    function resetFilters() {
+      cancelFilterDebounce();
+      filterQuery = "";
+      if (filterInput) filterInput.value = "";
+      if (selectedCreator !== "all") {
+        applyChipSelection(selectedCreator, false);
+        selectedCreator = "all";
+        applyChipSelection("all", true);
+      }
+      if (unwatchedOnly) {
+        unwatchedOnly = false;
+        syncUnwatchedToggleUI();
+      }
+      renderVideoGrid();
     }
 
     function updateCreatorCount(channels) {
@@ -629,16 +722,37 @@
         removeBtn.appendChild(closeIcon);
         removeBtn.addEventListener("click", function (e) {
           e.stopPropagation();
-          const remaining = removeSubscription(ch.mid);
+          finalizePendingUnsubscribe();
+          const originalIdx = currentChannels.findIndex(function (item) {
+            return item.mid === ch.mid;
+          });
+          const remaining = currentChannels.filter(function (item) {
+            return item.mid !== ch.mid;
+          });
           currentChannels = remaining;
           const wasSelected = selectedCreator === ch.mid;
           if (wasSelected) selectedCreator = "all";
-          allVideos = allVideos.filter(function (v) {
-            return v.mid !== ch.mid;
-          });
-          degradedCreators = degradedCreators.filter(function (entry) {
-            return typeof entry === "string" ? true : entry.mid !== ch.mid;
-          });
+          const removedVideos = [];
+          const keptVideos = [];
+          for (let i = 0; i < allVideos.length; i++) {
+            if (allVideos[i].mid === ch.mid) {
+              removedVideos.push(allVideos[i]);
+            } else {
+              keptVideos.push(allVideos[i]);
+            }
+          }
+          allVideos = keptVideos;
+          const removedDegraded = [];
+          const keptDegraded = [];
+          for (let i = 0; i < degradedCreators.length; i++) {
+            const entry = degradedCreators[i];
+            if (typeof entry !== "string" && entry.mid === ch.mid) {
+              removedDegraded.push(entry);
+            } else {
+              keptDegraded.push(entry);
+            }
+          }
+          degradedCreators = keptDegraded;
           if (!remaining.length) {
             loadGeneration++;
             cancelPendingFlush();
@@ -662,6 +776,67 @@
           if (!remaining.length && emptyEl) {
             emptyEl.classList.remove("hidden");
             if (degradedEl) degradedEl.classList.add("hidden");
+          }
+
+          if (window.helpers && typeof window.helpers.showSnackbar === "function") {
+            const pending = {
+              ch: ch,
+              index: originalIdx >= 0 ? originalIdx : remaining.length,
+              removedVideos: removedVideos,
+              removedDegraded: removedDegraded,
+              wasSelected: wasSelected,
+              finalized: false,
+            };
+            pendingUnsubscribe = pending;
+            const snackbarHandle = window.helpers.showSnackbar(
+              I18n.t("Unsubscribed from %(name)s", { name: displayName }),
+              {
+                actionLabel: I18n.t("Undo"),
+                duration: 6000,
+                onAction: function () {
+                  if (pending.finalized) return;
+                  pending.finalized = true;
+                  if (pendingUnsubscribe === pending) {
+                    pendingUnsubscribe = null;
+                  }
+                  const restored = currentChannels.slice();
+                  const insertAt = Math.min(pending.index, restored.length);
+                  restored.splice(insertAt, 0, pending.ch);
+                  currentChannels = restored;
+                  if (pending.wasSelected) {
+                    selectedCreator = pending.ch.mid;
+                  }
+                  if (pending.removedVideos.length) {
+                    allVideos = mergeSortedVideos(allVideos, pending.removedVideos);
+                  }
+                  if (pending.removedDegraded.length) {
+                    degradedCreators = degradedCreators.concat(pending.removedDegraded);
+                  }
+                  if (emptyEl) emptyEl.classList.add("hidden");
+                  updateCreatorCount(currentChannels);
+                  renderCreatorStrip(currentChannels);
+                  renderDegradedBanner();
+                  renderVideoGrid();
+                },
+                onExpire: function () {
+                  if (pending.finalized) return;
+                  pending.finalized = true;
+                  if (pendingUnsubscribe === pending) {
+                    pendingUnsubscribe = null;
+                  }
+                  removeSubscription(pending.ch.mid);
+                },
+              }
+            );
+            if (!snackbarHandle) {
+              pending.finalized = true;
+              if (pendingUnsubscribe === pending) {
+                pendingUnsubscribe = null;
+              }
+              removeSubscription(ch.mid);
+            }
+          } else {
+            removeSubscription(ch.mid);
           }
         });
         chip.appendChild(removeBtn);
@@ -781,14 +956,38 @@
       pageSize: PAGE_SIZE,
     });
 
+    function sortVideoList(list) {
+      if (sortMode === "newest") return list;
+      const copy = list.slice();
+      if (sortMode === "oldest") {
+        copy.sort(function (a, b) {
+          return a.sortTs - b.sortTs;
+        });
+      } else if (sortMode === "views") {
+        copy.sort(function (a, b) {
+          return (b.views || 0) - (a.views || 0) || b.sortTs - a.sortTs;
+        });
+      } else if (sortMode === "title") {
+        copy.sort(function (a, b) {
+          return String(a.title || "").localeCompare(String(b.title || ""));
+        });
+      }
+      return copy;
+    }
+
     function renderVideoGrid(preserveCount) {
       if (!gridEl) return;
-      visibleVideos =
-        selectedCreator === "all"
-          ? allVideos
-          : allVideos.filter(function (v) {
-              return v.mid === selectedCreator;
-            });
+      const q = filterQuery;
+      const filtered = allVideos.filter(function (v) {
+        if (selectedCreator !== "all" && v.mid !== selectedCreator) return false;
+        if (unwatchedOnly && watchedBvids.has(v.bvid)) return false;
+        if (q) {
+          const hay = (String(v.title || "") + " " + String(v.creatorName || "")).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      visibleVideos = sortVideoList(filtered);
       paginator.update(visibleVideos, preserveCount);
 
       if (!visibleVideos.length) {
@@ -798,11 +997,30 @@
           loadingEl &&
           loadingEl.classList.contains("hidden")
         ) {
-          const msg = document.createElement("p");
-          msg.className =
-            "col-span-full text-center text-sm text-on-surface-variant opacity-75 py-12";
-          msg.textContent = I18n.t("No recent uploads available for the selected creator.");
-          gridEl.appendChild(msg);
+          const hasActiveFilter = selectedCreator !== "all" || Boolean(q) || unwatchedOnly;
+          if (allVideos.length > 0 && hasActiveFilter) {
+            const box = document.createElement("div");
+            box.className =
+              "col-span-full flex flex-col items-center justify-center py-12 text-center gap-3";
+            const msg = document.createElement("p");
+            msg.className = "text-sm text-on-surface-variant opacity-80";
+            msg.textContent = I18n.t("No subscribed videos match your current filters.");
+            box.appendChild(msg);
+            const resetBtn = document.createElement("button");
+            resetBtn.type = "button";
+            resetBtn.setAttribute("data-subs-reset-filters", "1");
+            resetBtn.className = "md3-button md3-button-tonal";
+            resetBtn.textContent = I18n.t("Reset filters");
+            resetBtn.addEventListener("click", resetFilters);
+            box.appendChild(resetBtn);
+            gridEl.appendChild(box);
+          } else {
+            const msg = document.createElement("p");
+            msg.className =
+              "col-span-full text-center text-sm text-on-surface-variant opacity-75 py-12";
+            msg.textContent = I18n.t("No recent uploads available for the selected creator.");
+            gridEl.appendChild(msg);
+          }
         }
       }
     }
@@ -870,6 +1088,7 @@
     }
 
     async function loadFeeds(forceRefresh) {
+      finalizePendingUnsubscribe();
       const gen = ++loadGeneration;
       cancelPendingFlush();
       const channels = loadSubscriptions();
@@ -1046,7 +1265,11 @@
       if (gen !== loadGeneration) return;
       cancelPendingFlush();
       isLoadingFeeds = false;
-      const currentSubs = loadSubscriptions();
+      const pendingMid =
+        pendingUnsubscribe && !pendingUnsubscribe.finalized ? pendingUnsubscribe.ch.mid : null;
+      const currentSubs = loadSubscriptions().filter(function (c) {
+        return !pendingMid || c.mid !== pendingMid;
+      });
       currentChannels = currentSubs;
       const activeMids = new Set(
         currentSubs.map(function (c) {
@@ -1099,9 +1322,76 @@
         renderCreatorStrip(finalSubs);
       }
       renderDegradedBanner();
+      if (unwatchedOnly) {
+        await refreshWatchedBvids();
+        if (gen !== loadGeneration) return;
+      }
       const currentRendered = paginator.getRenderedCount();
       renderVideoGrid(currentRendered > PAGE_SIZE ? currentRendered : 0);
     }
+
+    if (filterInput) {
+      const flushFilterSearch = function () {
+        const hadPending = filterDebounceTimer !== null;
+        cancelFilterDebounce();
+        const nextQuery = (filterInput.value || "").trim().toLowerCase();
+        if (hadPending || nextQuery !== filterQuery) {
+          filterQuery = nextQuery;
+          renderVideoGrid();
+        }
+      };
+
+      filterInput.addEventListener("input", function () {
+        cancelFilterDebounce();
+        const nextQuery = (filterInput.value || "").trim().toLowerCase();
+        if (nextQuery === "") {
+          if (filterQuery !== "") {
+            filterQuery = "";
+            renderVideoGrid();
+          }
+          return;
+        }
+        filterDebounceTimer = setTimeout(function () {
+          filterDebounceTimer = null;
+          filterQuery = (filterInput.value || "").trim().toLowerCase();
+          renderVideoGrid();
+        }, FILTER_DEBOUNCE_MS);
+      });
+
+      filterInput.addEventListener("search", flushFilterSearch);
+      filterInput.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          flushFilterSearch();
+        }
+      });
+    }
+
+    if (sortDropdown && window.helpers && typeof window.helpers.initM3Dropdown === "function") {
+      window.helpers.initM3Dropdown({
+        dropdown: sortDropdown,
+        btn: sortSelect,
+        allowedValues: ["newest", "oldest", "views", "title"],
+        defaultValue: "newest",
+        initialValue: sortMode,
+        onChange: function (val) {
+          sortMode = val || "newest";
+          renderVideoGrid();
+        },
+      });
+    }
+
+    if (unwatchedToggle) {
+      unwatchedToggle.addEventListener("click", async function () {
+        unwatchedOnly = !unwatchedOnly;
+        syncUnwatchedToggleUI();
+        if (unwatchedOnly) {
+          await refreshWatchedBvids();
+        }
+        renderVideoGrid();
+      });
+    }
+
+    window.addEventListener("pagehide", finalizePendingUnsubscribe);
 
     if (refreshBtn) {
       refreshBtn.addEventListener("click", function () {

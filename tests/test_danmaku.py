@@ -210,7 +210,7 @@ class TestDanmakuEndpointCaching(unittest.IsolatedAsyncioTestCase):
                 mock_jsonify = MagicMock(side_effect=AssertionError("jsonify must not run on cache hit"))
                 with (
                     patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
-                    patch.object(res.appredis, "get", AsyncMock(return_value=cached_val)),
+                    patch.object(res.appredis, "mget", AsyncMock(return_value=[cached_val, None])),
                     patch.object(res.pydantic_core, "from_json", mock_from_json),
                     patch.object(res, "jsonify", mock_jsonify),
                 ):
@@ -223,6 +223,93 @@ class TestDanmakuEndpointCaching(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await r.get_json(), expected)
                 mock_from_json.assert_not_called()
                 mock_jsonify.assert_not_called()
+
+    async def test_danmaku_concurrent_multi_locale_xml_fallback_coalesces_on_default_singleflight(self):
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+
+        import miku.app
+        import miku.core.rate_limit as rate_limit
+        import miku.media.res as res
+        from miku.core.url_signing import sign_danmaku_url
+
+        xml_payload = '<i><d p="1.5,1,25,16777215">Shared XML</d></i>'
+        xml_started = asyncio.Event()
+        xml_release = asyncio.Event()
+        xml_calls = 0
+
+        class SlowXmlVideo:
+            _danmaku_pb_incomplete = False
+
+            async def get_danmaku_pb(self, page_index=None, cid=None, *, bili_locale=None):
+                return []
+
+            async def get_danmaku_xml(self, page_index=None):
+                nonlocal xml_calls
+                xml_calls += 1
+                xml_started.set()
+                await xml_release.wait()
+                return xml_payload
+
+        setex_mock = AsyncMock()
+        mget_mock = AsyncMock(return_value=[None, None])
+        res._danmaku_neg_cache.clear()
+        dm_url = sign_danmaku_url("BV1xx411c7mD", 0)
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
+            patch.object(res, "make_video", side_effect=lambda *_a, **_kw: SlowXmlVideo()),
+            patch.object(res.appredis, "mget", mget_mock),
+            patch.object(res.appredis, "setex", setex_mock),
+        ):
+            t1 = asyncio.create_task(self.client.get(dm_url, headers={"Cookie": "bili_locale=en"}))
+            t2 = asyncio.create_task(self.client.get(dm_url, headers={"Cookie": "bili_locale=ja"}))
+            await asyncio.wait_for(xml_started.wait(), timeout=2.0)
+            await asyncio.sleep(0.02)
+            xml_release.set()
+            r1, r2 = await asyncio.gather(t1, t2)
+
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual((await r1.get_json())[0]["text"], "Shared XML")
+        self.assertEqual((await r2.get_json())[0]["text"], "Shared XML")
+        self.assertEqual(xml_calls, 1)
+        self.assertEqual(mget_mock.await_count, 2)
+        written_keys = {call.args[0] for call in setex_mock.await_args_list}
+        self.assertIn("miku_danmaku_json_BV1xx411c7mD_0", written_keys)
+        self.assertIn("miku_danmaku_json_BV1xx411c7mD_0_en", written_keys)
+        self.assertIn("miku_danmaku_json_BV1xx411c7mD_0_ja", written_keys)
+
+    async def test_danmaku_locale_falls_back_to_get_when_redis_lacks_mget(self):
+        from unittest.mock import patch
+
+        import miku.app
+        import miku.media.res as res
+        from miku.core.url_signing import sign_danmaku_url
+
+        cached_pb = '[{"text":"No MGET","mode":"rtl","time":1.0,"style":{}}]'
+
+        class GetOnlyRedis:
+            def __init__(self):
+                self.keys = []
+
+            async def get(self, key):
+                self.keys.append(key)
+                return cached_pb if key.endswith("_en") else None
+
+        fake_redis = GetOnlyRedis()
+        res._danmaku_neg_cache.clear()
+        with (
+            patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
+            patch.object(res, "appredis", fake_redis),
+        ):
+            r = await self.client.get(sign_danmaku_url("BV1xx411c7mD", 0), headers={"Cookie": "bili_locale=en"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual((await r.get_json())[0]["text"], "No MGET")
+        self.assertEqual(
+            fake_redis.keys,
+            ["miku_danmaku_json_BV1xx411c7mD_0_en", "miku_danmaku_json_BV1xx411c7mD_0"],
+        )
 
     async def test_danmaku_malformed_redis_values_fall_through_to_upstream(self):
         from unittest.mock import AsyncMock, patch

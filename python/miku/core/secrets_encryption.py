@@ -4,23 +4,15 @@
 import base64
 import os
 
-try:
-    import nacl.exceptions
-    import nacl.secret
-    import nacl.utils
-
-    NACL_AVAILABLE = True
-except ImportError:
-    NACL_AVAILABLE = False
+import nacl.exceptions
+import nacl.secret
+import nacl.utils
 
 
 class SecretEncryption:
     """Encrypt/decrypt sensitive credentials using libsodium (XSalsa20-Poly1305)."""
 
     def __init__(self, master_key: bytes | None = None):
-        if not NACL_AVAILABLE:
-            raise RuntimeError("PyNaCl not installed. Install with: pip install pynacl")
-
         if master_key is None:
             # Generate or load master key from environment
             key_b64 = os.environ.get("SECRETS_MASTER_KEY")
@@ -56,8 +48,6 @@ class SecretEncryption:
     @staticmethod
     def generate_master_key() -> str:
         """Generate a new master key and return as base64 string."""
-        if not NACL_AVAILABLE:
-            raise RuntimeError("PyNaCl not installed")
         key = nacl.utils.random(nacl.secret.SecretBox.KEY_SIZE)
         return base64.b64encode(key).decode()
 

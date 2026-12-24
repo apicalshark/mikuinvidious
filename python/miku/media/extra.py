@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from bs4 import BeautifulSoup
 
 from miku.core.url_signing import sign_pic_target
-from miku.media.b23_resolver import clean_bilibili_url, strip_bilibili_tracking_params
+from miku.media.b23_resolver import B23_SHORT_ID_RE, clean_bilibili_url, strip_bilibili_tracking_params
 from miku.ui.sanitizer import sanitize_html
 
 _SAFE_COLOR_RE = re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,24})$")
@@ -34,6 +34,19 @@ def _rewrite_bilibili_link(raw_url: str) -> str:
     except ValueError:
         return raw_url
     host = (parsed.hostname or "").lower()
+    if host == "b23.tv" or host.endswith(".b23.tv"):
+        if parsed.scheme not in ("http", "https"):
+            return raw_url
+        path = parsed.path or ""
+        if not path.startswith("/") or path.startswith("//"):
+            return raw_url
+        short_id = path[1:].rstrip("/")
+        if "/" in short_id or not B23_SHORT_ID_RE.fullmatch(short_id):
+            return raw_url
+        rewritten = f"/b23/{short_id}"
+        if parsed.fragment:
+            rewritten = f"{rewritten}#{parsed.fragment}"
+        return rewritten
     if host != "bilibili.com" and not host.endswith(".bilibili.com"):
         return raw_url
 
@@ -282,7 +295,7 @@ def _extract_initial_state(article_text):
     return state if isinstance(state, dict) else None
 
 
-def get_article_info(article_text, cid):
+def get_article_info(article_text):
     """Extract article info from INITIAL_STATE in HTML."""
     state = _extract_initial_state(article_text)
     if state is not None:

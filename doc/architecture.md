@@ -208,14 +208,14 @@ graph TD
 - **`miku/dash/fetch.py`**: Fetches playurls, caches normalized tracks in Redis, and manages dual-layer in-memory fallback.
 - **`miku/dash/mpd.py`**: Generates dynamic ISO/IEC 23009-1 DASH manifests (`manifest.mpd`).
 - **`miku/dash/probe.py`**: Self-calibrating background pool prober (`cdn_region = "auto"`) feeding measured pool latency and throughput into mirror scoring.
-- **`miku/dash/stream.py`**: HTTP Range track proxying via `Network.get_media_proxy()`, multi-mirror failover, watchdog, and upstream socket reuse (`_PlaybackKeepAlivePool`).
+- **`miku/dash/stream.py`**: HTTP Range track proxying via `Network.get_media_proxy()`, multi-mirror failover, watchdog, and upstream socket reuse (`playback_pool`, a URL-keyed `CdnKeepAlivePool`).
 - **`miku/dash/download_track.py`**: Segmented background track downloader with adaptive pacing ladders and ffmpeg muxing.
 - **`miku/dash/download_job.py`**: Download queue concurrency controller (`Network.get_media_proxy()`) and status polling REST endpoints.
 - **`miku/media/proxy.py`**: Progressive media streaming (`/proxy/video/` with `.bilivideo.{com,cn}` mirror synthesis), live HLS backup/gotcha failover (`/proxy/live/`, `/proxy/live_hls`) via `Network.get_media_proxy()`, and HMAC-verified image proxying (`/proxy/pic/s/<sig>/...`) with bounded 404 negative caching, singleflight coalescing, and wave-grouped mirror retries over single-flight HTTP/2 connections.
 - **`miku/core/singleflight.py`**: Shared cancellation-safe `Singleflight[T]`, loop-scoped `SingleflightGroup[T]`, and `BoundedNegativeCache[T]` used across core, services, API, DASH, media proxies, and view cold-cache paths.
 - **`miku/core/url_signing.py`**: Stateless HMAC-SHA256 URL signing and verification derived from `app.secret_key` for `/proxy/pic/`, `/res/danmaku/`, `/res/subtitle/`, `/video/dash/.../manifest.mpd`, and `/proxy/dash/`.
 - **`miku/media/image_cache.py`**: High-performance disk-based LRU image cache with automatic capacity pruning.
-- **`miku/media/stream.py`**: Raw TCP socket helpers with persistent `_TLS_CONTEXT` for low-latency streaming.
+- **`miku/media/stream.py`**: Raw TCP socket helpers with persistent `_TLS_CONTEXT` and shared loop-scoped `CdnKeepAlivePool` (`url_pool_key` / `origin_pool_key`) for low-latency streaming.
 - **`miku/media/live_manager.py`**: Persistent live FLV stream buffering via `Network.get_media_async_client()`, `gotcha` route failover (`ov`/`ovb`/`cn`/`cnb`), and heartbeat injection.
 - **`miku/core/dns_cache.py`**: Async stale-while-revalidate DNS resolver and IP-pinning context preventing SSRF and DNS rebinding (`PinnedAsyncNetworkBackend` pins direct `httpx` connections, while proxied `httpx` traffic delegates target resolution to the configured proxy).
 - **`miku/media/danmaku.py`**: Fetches, decodes protobuf, and converts Bilibili live/video danmaku.

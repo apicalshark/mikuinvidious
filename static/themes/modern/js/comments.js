@@ -95,7 +95,6 @@
     function hasMediaPlayerContext() {
       return Boolean(
         document.getElementById("player") ||
-        document.getElementById("video_player") ||
         document.getElementById("player-wrapper") ||
         document.querySelector("video, audio")
       );
@@ -539,10 +538,20 @@
       loadComments();
     }
 
-    function fetchSubPage(vid, root, page, commentType) {
+    function getPageUpperMid(el) {
+      return (
+        el?.dataset.upperMid || document.getElementById("comments-sort-bar")?.dataset.upperMid || ""
+      );
+    }
+
+    function fetchSubPage(vid, root, page, commentType, upperMid) {
       const typeParam = commentType ? `&type=${encodeURIComponent(commentType)}` : "";
+      const resolvedUpperMid = upperMid || getPageUpperMid();
+      const upperParam = resolvedUpperMid
+        ? `&upper_mid=${encodeURIComponent(resolvedUpperMid)}`
+        : "";
       return fetch(
-        `/api/component/comments/${vid}/${root}?page=${encodeURIComponent(page)}${typeParam}`,
+        `/api/component/comments/${vid}/${root}?page=${encodeURIComponent(page)}${typeParam}${upperParam}`,
         {
           headers,
         }
@@ -689,7 +698,13 @@
         more.dataset.loading = "1";
         setSubErrorState(more, false, ["text-on-surface-variant/70"]);
         label.textContent = MSG_LOADING_DOTS;
-        fetchSubPage(btn.dataset.vid, btn.dataset.root, more.dataset.next, btn.dataset.commentType)
+        fetchSubPage(
+          btn.dataset.vid,
+          btn.dataset.root,
+          more.dataset.next,
+          btn.dataset.commentType,
+          btn.dataset.upperMid
+        )
           .then((pageEl) => {
             const st = appendSubPage(slot, pageEl);
             more.dataset.next = String(st.page + 1);
@@ -746,8 +761,10 @@
         const typeParam = commentType ? `&type=${encodeURIComponent(commentType)}` : "";
         const mode = cursorEl.dataset.mode || "";
         const modeParam = mode ? `&mode=${encodeURIComponent(mode)}` : "";
+        const upperMid = getPageUpperMid(moreBtn);
+        const upperParam = upperMid ? `&upper_mid=${encodeURIComponent(upperMid)}` : "";
         const r = await fetch(
-          `/api/component/comments/${vid}/${idx}/more?next=${encodeURIComponent(next)}${typeParam}${modeParam}`,
+          `/api/component/comments/${vid}/${idx}/more?next=${encodeURIComponent(next)}${typeParam}${modeParam}${upperParam}`,
           { headers }
         );
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -997,12 +1014,14 @@
 
       const resolvedTargetMode = String(targetMode || "3");
       const typeParam = commentType ? `&type=${encodeURIComponent(commentType)}` : "";
+      const upperMid = getPageUpperMid();
+      const upperParam = upperMid ? `&upper_mid=${encodeURIComponent(upperMid)}` : "";
 
       commentsLoading = true;
       if (typeof onBeforeFetch === "function") onBeforeFetch(resolvedTargetMode);
       setSortLoadingState(list, true);
       fetch(
-        `/api/component/comments/${vid}/${idx}/more?mode=${encodeURIComponent(resolvedTargetMode)}${typeParam}`,
+        `/api/component/comments/${vid}/${idx}/more?mode=${encodeURIComponent(resolvedTargetMode)}${typeParam}${upperParam}`,
         { headers }
       )
         .then((r) => {
@@ -1070,10 +1089,7 @@
       const tsBtn = e.target.closest(".comment-timestamp");
       if (tsBtn) {
         const seekSec = Number(tsBtn.dataset.seek);
-        const media =
-          document.getElementById("video_player") ||
-          document.getElementById("player") ||
-          document.querySelector("video, audio");
+        const media = document.getElementById("player") || document.querySelector("video, audio");
         if (media && Number.isFinite(seekSec)) {
           media.currentTime = seekSec;
           media.play?.().catch(() => {});
@@ -1185,7 +1201,7 @@
       setSubErrorState(btn, false, ["text-primary"]);
       if (span) span.textContent = MSG_LOADING_DOTS;
       slot.dataset.loading = "1";
-      fetchSubPage(vid, root, "1", btn.dataset.commentType)
+      fetchSubPage(vid, root, "1", btn.dataset.commentType, btn.dataset.upperMid)
         .then((pageEl) => {
           const st = appendSubPage(slot, pageEl);
           slot.dataset.page1 = "1";

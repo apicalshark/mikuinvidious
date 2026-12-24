@@ -346,17 +346,47 @@
     }
   }
 
-  function getStoredSeed() {
+  function expireLegacySeedCookie() {
     try {
-      const match = document.cookie.match(/(?:^|;\s*)m3_seed=([^;]+)/);
-      if (match) {
-        const seed = decodeURIComponent(match[1]);
-        return Object.hasOwn(PRESETS, seed) ? PRESETS[seed] : seed;
-      }
-      const stored = localStorage.getItem(STORAGE_KEY_SEED);
-      if (stored) return stored;
+      const secureFlag =
+        typeof location !== "undefined" && location && location.protocol === "https:"
+          ? "; Secure"
+          : "";
+      document.cookie = "m3_seed=; max-age=0; path=/; SameSite=Lax" + secureFlag;
     } catch {}
-    return DEFAULT_SEED;
+  }
+
+  function resolveSeedValue(raw) {
+    if (typeof raw !== "string") return "";
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    return Object.hasOwn(PRESETS, trimmed) ? PRESETS[trimmed] : trimmed;
+  }
+
+  function getStoredSeed() {
+    let stored = null;
+    try {
+      const rawStored = localStorage.getItem(STORAGE_KEY_SEED);
+      if (rawStored) {
+        stored = resolveSeedValue(rawStored);
+      }
+    } catch {}
+
+    try {
+      const match = (document.cookie || "").match(/(?:^|;\s*)m3_seed=([^;]+)/);
+      if (match) {
+        const legacySeed = resolveSeedValue(decodeURIComponent(match[1]));
+        if (!stored && legacySeed) {
+          stored = legacySeed;
+          try {
+            localStorage.setItem(STORAGE_KEY_SEED, legacySeed);
+          } catch {}
+        }
+        expireLegacySeedCookie();
+      }
+    } catch {}
+
+    return stored || DEFAULT_SEED;
   }
 
   let lastAppliedSeed = null;
@@ -407,19 +437,17 @@
     try {
       if (isDefault(hex)) {
         localStorage.removeItem(STORAGE_KEY_SEED);
-        document.cookie = "m3_seed=; path=/; max-age=0; SameSite=Lax";
         if (document.documentElement.dataset) {
           delete document.documentElement.dataset.m3Seed;
         }
       } else {
         localStorage.setItem(STORAGE_KEY_SEED, hex);
-        const secure = location.protocol === "https:" ? "; Secure" : "";
-        document.cookie = `m3_seed=${encodeURIComponent(hex)}; path=/; max-age=31536000; SameSite=Lax${secure}`;
         if (document.documentElement.dataset) {
           document.documentElement.dataset.m3Seed = hex;
         }
       }
     } catch {}
+    expireLegacySeedCookie();
     applyTokens(hex);
   }
 

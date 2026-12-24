@@ -271,7 +271,7 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
             patch.object(dash_stream, "DASH_BODY_GRACE", 0.04),
             patch.object(dash_stream, "DASH_BODY_FLOOR_KBPS", 100),
         ):
-            chunks = [c async for c in dash_stream._yield_dash_body(resumed, "test", floor_watchdog=True)]
+            chunks = [c async for c in dash_stream._yield_dash_body(resumed, floor_watchdog=True)]
         self.assertEqual(b"".join(chunks), b"WORLD")
 
     async def test_resumed_conn_tarpit_during_skip_still_trips_floor_watchdog(self):
@@ -287,7 +287,7 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
             patch.object(dash_stream, "DASH_BODY_FLOOR_KBPS", 100),
         ):
             with self.assertRaises(dash_stream._SlowDashBody):
-                _ = [c async for c in dash_stream._yield_dash_body(resumed, "test", floor_watchdog=True)]
+                _ = [c async for c in dash_stream._yield_dash_body(resumed, floor_watchdog=True)]
 
     async def test_failover_same_mirror_retry_when_pending_first_416s(self):
         dash_common._mirror_range_shy.clear()
@@ -593,7 +593,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
     def test_dash_candidate_urls_includes_upstream_akamai_in_tier1_for_non_mainland(self):
         from urllib.parse import urlparse
 
-        from miku.dash.common import _TIER1_DASH_CDNS, _TIER2_DASH_CDNS
+        from miku.dash.common import _MAINLAND_DASH_CDNS, _TIER1_DASH_CDNS
         from miku.dash.stream import _dash_candidate_urls
         from miku.media.cdn import DEAD_BILIVIDEO_CDN_HOSTS
 
@@ -630,7 +630,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
             for h in _TIER1_DASH_CDNS:
                 self.assertIn(h, hosts[: len(_TIER1_DASH_CDNS) + 1])
-            for h in _TIER2_DASH_CDNS:
+            for h in _MAINLAND_DASH_CDNS:
                 self.assertGreater(hosts.index(h), hosts.index("upos-hz-mirrorakam.akamaized.net"))
 
     def test_dash_candidate_urls_mainland_keeps_bilivideo_tier1_ahead_of_akamai(self):
@@ -2164,10 +2164,10 @@ class PlayurlExpiryParsing(unittest.TestCase):
             }
         }
         with patch.object(dash_fetch.time, "time", return_value=float(now)):
-            self.assertFalse(dash_fetch._dash_data_urls_stale(fresh_digit_hex))
-            self.assertTrue(dash_fetch._dash_data_urls_stale(expired_hex))
-            self.assertTrue(dash_fetch._dash_data_urls_stale(expired_decimal))
-            self.assertFalse(dash_fetch._dash_data_urls_stale(unknown_scheme))
+            self.assertFalse(dash_fetch._compile_dash_entry(fresh_digit_hex).is_stale())
+            self.assertTrue(dash_fetch._compile_dash_entry(expired_hex).is_stale())
+            self.assertTrue(dash_fetch._compile_dash_entry(expired_decimal).is_stale())
+            self.assertFalse(dash_fetch._compile_dash_entry(unknown_scheme).is_stale())
 
     async def test_fetch_dash_track_rejects_non_media_content_type_and_fails_over(self):
         dash_common._mirror_health.clear()
@@ -2517,6 +2517,107 @@ class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(cosov, raw_urls)
         self.assertEqual(dash_stream._find_track_host_lock_key(track), dash_common._host_lock_key(cosov))
         self.assertEqual(dash_stream._find_track_host_lock_key({"base_url": mcdn}), "")
+
+    def test_dash_candidate_urls_hoists_cdn_tiers_and_is_tier2_accepts_prefetched_hosts(self):
+        track = {
+            "base_url": "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/2/3.m4s",
+            "backup_url": [
+                "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1/2/3.m4s",
+                "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/1/2/3.m4s",
+            ],
+        }
+        stream_calls = 0
+        orig_tiers = dash_common._get_dash_cdn_tiers
+
+        def counting_tiers():
+            nonlocal stream_calls
+            stream_calls += 1
+            return orig_tiers()
+
+        with patch.object(dash_stream, "_get_dash_cdn_tiers", side_effect=counting_tiers):
+            urls = dash_stream._dash_candidate_urls(track)
+
+        self.assertTrue(urls)
+        self.assertEqual(stream_calls, 1)
+
+        with patch.object(
+            dash_common,
+            "_get_dash_cdn_tiers",
+            side_effect=AssertionError("should not call _get_dash_cdn_tiers when tier2_hosts is supplied"),
+        ):
+            self.assertTrue(
+                dash_common._is_tier2_dash_url(
+                    "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/1/2/3.m4s",
+                    tier2_hosts=("cn-hk-eq-01-03.bilivideo.com",),
+                )
+            )
+            self.assertFalse(
+                dash_common._is_tier2_dash_url(
+                    "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1/2/3.m4s",
+                    tier2_hosts=("cn-hk-eq-01-03.bilivideo.com",),
+                )
+            )
+
+    async def test_warmup_fetch_range_reuses_compiled_dash_entry_candidate_plan(self):
+        import miku.dash.fetch as dash_fetch
+        import miku.dash.warmup as dash_warmup
+
+        track = {
+            "id": 80,
+            "codecid": 7,
+            "base_url": "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1/2/3.m4s",
+            "SegmentBase": {"Initialization": "0-100", "indexRange": "101-500"},
+        }
+        dash_data = {"dash": {"video": [track], "audio": []}}
+        track_key = ("BV17x411w7KC", 0, "video", 80, 7)
+        cache_key = dash_fetch._dash_cache_key("BV17x411w7KC", 0)
+        compiled = dash_fetch._CompiledDashEntry(
+            data=dash_data,
+            min_expiry=0.0,
+            tracks_by_exact={("video", "80", "7"): track},
+            tracks_by_id={("video", "80"): [track]},
+        )
+        plan = dash_stream._StaticCandidatePlan(
+            config_key=dash_common._get_dash_cdn_config_snapshot(),
+            host_lock_key="",
+            host_locked=False,
+            upstream_urls=frozenset({track["base_url"]}),
+            candidate_pairs=((track["base_url"], "upos-sz-mirrorcosov.bilivideo.com"),),
+            url_hosts={track["base_url"]: "upos-sz-mirrorcosov.bilivideo.com"},
+        )
+        compiled.candidate_plans[("video", "80", "7")] = plan
+
+        class FakeConn:
+            async def iter_chunks(self):
+                yield b"abcd"
+
+            async def close(self):
+                pass
+
+        resp_hdr = SimpleNamespace(status_code=206, headers={"content-range": "bytes 0-3/100"})
+        with (
+            patch.dict(dash_fetch._dash_mem._entries, {cache_key: (time.monotonic(), compiled)}, clear=False),
+            patch.object(
+                dash_stream,
+                "_get_or_build_candidate_plan",
+                wraps=dash_stream._get_or_build_candidate_plan,
+            ) as plan_spy,
+            patch.object(
+                dash_stream,
+                "_filter_eager_safe_dash_urls",
+                AsyncMock(side_effect=lambda urls, **kw: (urls, set(urls))),
+            ),
+            patch.object(dash_warmup, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(
+                dash_stream,
+                "_fetch_dash_track",
+                AsyncMock(return_value=(FakeConn(), resp_hdr, track["base_url"], "4", "bytes 0-3/100")),
+            ),
+        ):
+            result = await dash_warmup._fetch_range_into_cache(track_key, track, 0, 3)
+
+        self.assertEqual(result, b"abcd")
+        plan_spy.assert_called_once()
 
 
 if __name__ == "__main__":

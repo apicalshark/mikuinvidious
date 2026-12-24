@@ -62,7 +62,10 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
         self.assertIn("key.bin", lines[3])
         self.assertTrue(lines[5].startswith("/proxy/live_hls?sig="))
         self.assertTrue(lines[7].startswith("/proxy/live_hls?sig="))
-        self.assertEqual(lines[9], "http://127.0.0.1/evil.m4s")
+        # Disallowed segment and its paired #EXTINF tag must be stripped (fail-closed)
+        self.assertEqual(len(lines), 8)
+        self.assertNotIn("127.0.0.1", rewritten)
+        self.assertNotIn("evil.m4s", rewritten)
 
     async def test_rewrite_hls_playlist_preserves_content_steering_reserved_and_rewrites_real_uris(self):
         base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/master/url?token=abc"
@@ -93,17 +96,22 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
                 "",
                 *(f"https://{h}/live-bvc/variant_{i}.m3u8" for i, h in enumerate(hosts)),
                 f"https://{hosts[0]}/live-bvc/variant_dup.m3u8",
+                "#EXT-X-STREAM-INF:BANDWIDTH=1000000",
                 "http://127.0.0.1/private.m3u8",
+                "#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00Z",
+                "#EXT-X-BYTERANGE:100@0",
+                "#EXTINF:2.000,",
                 "https://evil.example.com/blocked.m3u8",
                 f"https://user:pass@{hosts[1]}/creds.m3u8",
                 f"ftp://{hosts[2]}/badscheme.m3u8",
+                "http://[::1/unparseable.m3u8",
                 '#EXT-X-MEDIA:TYPE=AUDIO,URI="https://evil.example.com/a.m3u8",URI="https://d2--ov-gotcha207.bilivideo.com/b.m3u8"',
             ]
         )
 
         # Even if is_safe_proxy_url would transiently fail, allowlisted variant hosts
         # must still be rewritten through /proxy/live_hls (which runs _resolve_safe_proxy_ips
-        # before dialing) instead of leaking raw upstream URLs to the browser.
+        # before dialing), while disallowed/unparseable entries and paired descriptors are stripped.
         with patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=False)):
             rewritten = await _rewrite_hls_playlist(playlist, base)
 
@@ -112,14 +120,48 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
         out_lines = rewritten.splitlines()
         self.assertEqual(out_lines[0], "#EXTM3U")
         self.assertEqual(out_lines[1], "")
+        self.assertEqual(len(out_lines), 9)
         for idx in range(2, 9):
             self.assertTrue(out_lines[idx].startswith("/proxy/live_hls?sig="))
-        self.assertEqual(out_lines[9], "http://127.0.0.1/private.m3u8")
-        self.assertEqual(out_lines[10], "https://evil.example.com/blocked.m3u8")
-        self.assertEqual(out_lines[11], f"https://user:pass@{hosts[1]}/creds.m3u8")
-        self.assertEqual(out_lines[12], f"ftp://{hosts[2]}/badscheme.m3u8")
-        self.assertIn('URI="https://evil.example.com/a.m3u8"', out_lines[13])
-        self.assertIn('URI="/proxy/live_hls?sig=', out_lines[13])
+        for leaked in (
+            "127.0.0.1",
+            "evil.example.com",
+            "user:pass",
+            "ftp://",
+            "unparseable",
+            "#EXT-X-STREAM-INF:",
+            "#EXT-X-PROGRAM-DATE-TIME:",
+            "#EXT-X-BYTERANGE:",
+            "#EXTINF:",
+            "#EXT-X-MEDIA:",
+        ):
+            self.assertNotIn(leaked, rewritten)
+
+    async def test_build_hls_playlist_response_returns_502_on_dropped_critical_tag_or_zero_entries(self):
+        from miku.media.proxy import _build_hls_playlist_response
+
+        base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+        cases = (
+            (
+                "disallowed_ext_x_map",
+                b'#EXTM3U\n#EXT-X-MAP:URI="https://evil.example.com/init.m4s"\n#EXTINF:2.0,\nseg001.m4s\n',
+            ),
+            (
+                "disallowed_ext_x_key",
+                b'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://evil.example.com/key.bin"\n#EXTINF:2.0,\nseg001.m4s\n',
+            ),
+            (
+                "zero_playable_entries",
+                b"#EXTM3U\n#EXTINF:2.0,\nhttps://evil.example.com/seg001.m4s\n",
+            ),
+        )
+        for label, body in cases:
+            with self.subTest(case=label):
+                conn = FakeCdnConnection(chunks=[body])
+                resp = await _build_hls_playlist_response(conn, base)
+                self.assertEqual(resp.status_code, 502)
+                await asyncio.sleep(0)
+                self.assertTrue(conn.closed)
 
 
 class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
@@ -764,9 +806,9 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
         from miku.media.proxy import (
             _build_streaming_proxy_response,
-            _hls_conn_is_live,
             hls_keepalive_pool,
         )
+        from miku.media.stream import cdn_conn_is_live
 
         await hls_keepalive_pool.close_all()
         seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-eof.m4s"
@@ -788,12 +830,13 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         eof_conn = FakeCdnConnection(connected=True, writer=_MockWriter(closing=False), reader=_MockReader(eof=True))
         live_conn = FakeCdnConnection(connected=True, writer=_MockWriter(closing=False), reader=_MockReader(eof=False))
 
-        self.assertFalse(_hls_conn_is_live(eof_conn))
-        self.assertTrue(_hls_conn_is_live(live_conn))
+        self.assertFalse(cdn_conn_is_live(eof_conn))
+        self.assertTrue(cdn_conn_is_live(live_conn))
 
         try:
             # Half-closed (at_eof() == True) socket must be closed and never banked
             await hls_keepalive_pool.give(seg_url, None, eof_conn)
+            await asyncio.sleep(0)
             self.assertTrue(eof_conn.closed)
             self.assertIsNone(await hls_keepalive_pool.take(seg_url, None))
 
@@ -801,8 +844,9 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             await hls_keepalive_pool.give(seg_url, None, live_conn)
             self.assertFalse(live_conn.closed)
             live_conn._reader._eof = True
-            self.assertFalse(_hls_conn_is_live(live_conn))
+            self.assertFalse(cdn_conn_is_live(live_conn))
             self.assertIsNone(await hls_keepalive_pool.take(seg_url, None))
+            await asyncio.sleep(0)
             self.assertTrue(live_conn.closed)
         finally:
             await hls_keepalive_pool.close_all()
@@ -900,13 +944,14 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
     async def test_hls_conn_is_live_rejects_buffered_bytes_and_pooled_408_retries_fresh(self):
         import asyncio
 
-        from miku.media.proxy import _connect_hls_with_failover, _hls_conn_is_live, hls_keepalive_pool
+        from miku.media.proxy import _connect_hls_with_failover, hls_keepalive_pool
+        from miku.media.stream import cdn_conn_is_live
 
         await hls_keepalive_pool.close_all()
         reader_with_bytes = asyncio.StreamReader()
         reader_with_bytes.feed_data(b"HTTP/1.1 408 Request Timeout\r\n\r\n")
         dirty_conn = SimpleNamespace(_connected=True, _writer=None, _reader=reader_with_bytes)
-        self.assertFalse(_hls_conn_is_live(dirty_conn))
+        self.assertFalse(cdn_conn_is_live(dirty_conn))
 
         primary_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-408.m4s"
         backup_url = "https://d1--ov-gotcha208.bilivideo.com/live-bvc/525756/seg-408.m4s"
@@ -934,6 +979,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             self.assertIs(conn, fresh_conn)
             self.assertEqual(rh.status_code, 200)
             self.assertEqual(final_url, primary_url)
+            await asyncio.sleep(0)
             self.assertTrue(pooled_408.closed)
             self.assertEqual(establish_urls, [primary_url])
         finally:
@@ -941,10 +987,11 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
     async def test_hls_keepalive_pool_closes_remaining_sockets_on_cancellation(self):
         import asyncio
+        import time
 
-        from miku.media.proxy import _HlsKeepAlivePool
+        from miku.media.stream import CdnKeepAlivePool, origin_pool_key
 
-        pool = _HlsKeepAlivePool(max_per_origin=4, max_total=8, ttl=0.05)
+        pool = CdnKeepAlivePool(key_fn=origin_pool_key, max_per_key=4, max_total=8, ttl=0.05)
         url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-cancel.m4s"
         first_close_started = asyncio.Event()
         release_first_close = asyncio.Event()
@@ -961,25 +1008,22 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         await pool.give(url, None, c1)
         await pool.give(url, None, c2)
         await pool.give(url, None, c3)
-        # Mark c1 and c2 dead so take() puts them into stale while choosing c3
+        # Mark c1 and c2 dead so take() offloads them to background closes while returning c3 immediately
         c1._connected = False
         c2._connected = False
-        # Reorder bucket so take() pops c1 (dead), c2 (dead), then c3 (live)
         lp = pool._get_loop_pool(create=False)
         origin = next(iter(lp.entries))
-        lp.entries[origin] = [(0.0, c3), (0.0, c2), (0.0, c1)]
+        lp.entries[origin] = [(time.monotonic(), c3), (0.0, c2), (0.0, c1)]
 
-        take_task = asyncio.create_task(pool.take(url, None))
+        chosen = await asyncio.wait_for(pool.take(url, None), timeout=0.1)
+        self.assertIs(chosen, c3)
         await first_close_started.wait()
-        take_task.cancel()
-        with self.assertRaises(asyncio.CancelledError):
-            await take_task
         release_first_close.set()
         await asyncio.sleep(0.05)
 
         self.assertGreaterEqual(c1.close_calls, 1)
         self.assertGreaterEqual(c2.close_calls, 1)
-        self.assertGreaterEqual(c3.close_calls, 1)
+        await chosen.close()
         await pool.close_all()
 
     async def test_hls_playlist_rewrite_exception_does_not_close_already_pooled_socket(self):
@@ -1483,3 +1527,47 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(conn.closed)
         self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
+
+    async def test_hls_playlist_and_pool_eviction_offload_slow_close_to_background(self):
+        from miku.media.proxy import _build_hls_playlist_response
+        from miku.media.stream import CdnKeepAlivePool, origin_pool_key
+
+        release = asyncio.Event()
+        close_started = asyncio.Event()
+
+        async def slow_close(_conn):
+            close_started.set()
+            await release.wait()
+
+        # 1. _build_hls_playlist_response returns immediately even when conn.close() blocks
+        bad_playlist_conn = FakeCdnConnection(
+            connected=True,
+            chunks=[b"#EXTM3U\n#EXTINF:2.0,\nhttps://evil.example.com/seg.m4s\n"],
+            on_close=slow_close,
+        )
+        resp = await asyncio.wait_for(
+            _build_hls_playlist_response(bad_playlist_conn, "https://d1--ov-gotcha207.bilivideo.com/live/index.m3u8"),
+            timeout=0.1,
+        )
+        self.assertEqual(resp.status_code, 502)
+        await close_started.wait()
+        release.set()
+        await asyncio.sleep(0)
+        self.assertTrue(bad_playlist_conn.closed)
+
+        # 2. CdnKeepAlivePool.give eviction returns immediately even when evicted socket close() blocks
+        release.clear()
+        close_started.clear()
+        pool = CdnKeepAlivePool(key_fn=origin_pool_key, max_per_key=1, max_total=2, ttl=10.0)
+        url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg.m4s"
+        c_old = FakeCdnConnection(connected=True, on_close=slow_close)
+        c_new = FakeCdnConnection(connected=True)
+        await pool.give(url, None, c_old)
+        await asyncio.wait_for(pool.give(url, None, c_new), timeout=0.1)
+        await close_started.wait()
+        release.set()
+        await asyncio.sleep(0)
+        self.assertTrue(c_old.closed)
+        # Explicit close_all() remains deterministic
+        await pool.close_all()
+        self.assertTrue(c_new.closed)

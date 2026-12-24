@@ -721,10 +721,15 @@ class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
             "cursor": {"all_count": 1, "is_end": True, "pagination_reply": {"next_offset": ""}},
             "replies": [{"rpid": 1}],
         }
+
+        def _cooling_down(surface):
+            state = self.tracker._states.get((surface, "anon"))
+            return state is not None and self.tracker._clock() < state.cooldown_until
+
         for exc in risk_errors:
             with self.subTest(exc=str(exc)):
                 api_comment.reset_risk_cooldowns()
-                self.assertFalse(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+                self.assertFalse(_cooling_down(SURFACE_REPLY_WBI_MAIN))
                 paths: list[str] = []
                 wbi_state = {"fail": True}
 
@@ -738,7 +743,7 @@ class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(api_comment, "Api", _make_api_router(handler)):
                     first = await api_comment._fetch_comment_page(170001, 1, 3, "", {}, None)
                     self.assertEqual(first, plain_ok)
-                    self.assertTrue(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+                    self.assertTrue(_cooling_down(SURFACE_REPLY_WBI_MAIN))
 
                     second = await api_comment._fetch_comment_page(170002, 1, 3, "", {}, None)
                     self.assertEqual(second, plain_ok)
@@ -747,7 +752,7 @@ class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
                     wbi_state["fail"] = False
                     third = await api_comment._fetch_comment_page(170003, 1, 3, "", {}, None)
                     self.assertEqual(third, plain_ok)
-                    self.assertFalse(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+                    self.assertFalse(_cooling_down(SURFACE_REPLY_WBI_MAIN))
 
                 self.assertEqual(
                     paths,
@@ -771,7 +776,8 @@ class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(api_comment, "Api", _make_api_router(handler)):
             await api_comment._fetch_comment_page(170001, 1, 3, "", {}, None)
-            self.assertFalse(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+            state = self.tracker._states.get((SURFACE_REPLY_WBI_MAIN, "anon"))
+            self.assertFalse(state is not None and self.tracker._clock() < state.cooldown_until)
             await api_comment._fetch_comment_page(170002, 1, 3, "", {}, None)
 
         self.assertEqual(
@@ -1288,6 +1294,60 @@ class SubCommentsAndNullAuthorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("anon reply", body)
         self.assertIn("Unknown user", body)
         self.assertNotIn("/space/None", body)
+
+    async def test_top_level_comments_normalize_malformed_payloads_across_endpoints_and_cache(self):
+        import miku.services.comments as comment_service
+        import miku.views.video as views_video
+        from miku.app import app
+
+        valid_reply = {
+            "rpid": 777,
+            "member": {"mid": 12, "uname": "ValidUser", "avatar": ""},
+            "content": {"message": "hello world"},
+            "rcount": "3",
+        }
+        malformed_payloads = [
+            {"page": {"count": "5"}, "replies": None},
+            {
+                "page": None,
+                "replies": [
+                    None,
+                    "bad",
+                    valid_reply,
+                    {"rpid": 778, "rcount": True, "content": {"message": "bool rcount"}},
+                ],
+            },
+            {"replies": [{"rpid": 779, "rcount": "not-an-int", "content": {"message": "bad rcount"}}]},
+        ]
+        client = app.test_client()
+        for payload in malformed_payloads:
+            with self.subTest(payload=payload):
+                res = comment_service.CommentFetchResult(data=payload)
+                with patch.object(views_video, "get_comments_cached", AsyncMock(return_value=res)):
+                    meta_resp = await client.get(
+                        "/api/component/meta/BV1xx411c7mD/0", headers={"Accept-Language": "en"}
+                    )
+                    more_resp = await client.get(
+                        "/api/component/comments/BV1xx411c7mD/0/more", headers={"Accept-Language": "en"}
+                    )
+                self.assertEqual(meta_resp.status_code, 200)
+                self.assertEqual(more_resp.status_code, 200)
+
+        cached_entry = {
+            "comments": {
+                "page": {"count": "4"},
+                "replies": [None, "bad", valid_reply],
+                "is_end": False,
+                "next_offset": "cursor-1",
+            },
+            "comments_closed": False,
+        }
+        parsed = comment_service._parse_cached_main_entry(cached_entry)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed.data["page"]["count"], 4)
+        self.assertEqual(len(parsed.data["replies"]), 1)
+        self.assertEqual(parsed.data["replies"][0]["rcount"], 3)
+        self.assertEqual(valid_reply["rcount"], "3")
 
 
 if __name__ == "__main__":

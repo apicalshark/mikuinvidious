@@ -122,14 +122,6 @@ class RiskCooldownTracker:
         key = (surface, credential_scope_key(credential))
         self._record_failure(key, is_probe=is_probe)
 
-    def is_cooling_down(self, surface: str, credential=None) -> bool:
-        """Return True when (surface, credential) is currently within its cooldown window."""
-        key = (surface, credential_scope_key(credential))
-        now = self._clock()
-        with self._lock:
-            state = self._states.get(key)
-            return state is not None and now < state.cooldown_until
-
     def reset(self) -> None:
         """Clear all tracked cooldown states."""
         with self._lock:

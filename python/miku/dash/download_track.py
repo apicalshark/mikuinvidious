@@ -26,15 +26,14 @@ from miku.dash.common import (
     _note_mirror_ok,
     _pace_delay,
     _parse_content_range_full,
-    _parse_content_range_start,
     _segment_mirror_order,
     _TrackCut,
 )
 from miku.dash.fetch import _normalize_track_urls, _playurl_url_expiry
 from miku.dash.stream import (
-    _dash_candidate_urls,
     _DashUpstreamError,
     _failover_dash_conn,
+    _has_safe_dash_candidate_url,
     _ResumedDashConn,
     _SlowDashBody,
     _yield_dash_body,
@@ -106,7 +105,7 @@ def _all_dash_audio_tracks(dash: dict) -> list[dict]:
         for t in _normalize_track_urls(src):
             qn = _safe_int(t.get("id"))
             cid = _safe_int(t.get("codecid"))
-            if qn <= 0 or not _dash_candidate_urls(t):
+            if qn <= 0 or not _has_safe_dash_candidate_url(t):
                 continue
             key = (qn, cid)
             if key in seen:
@@ -142,7 +141,7 @@ def extract_download_options(dash_data: dict | None, *, max_video_qn: int = _FRE
     for t in _normalize_track_urls(dash.get("video")):
         qn = _safe_int(t.get("id"))
         cid = _safe_int(t.get("codecid"))
-        if qn <= 0 or qn > max_video_qn or not _dash_candidate_urls(t):
+        if qn <= 0 or qn > max_video_qn or not _has_safe_dash_candidate_url(t):
             continue
         if (qn, cid) in seen_videos:
             continue
@@ -235,7 +234,7 @@ def _pick_audio_track(
                 return t
 
     standard = _normalize_track_urls(dash.get("audio"))
-    candidates = [t for t in standard if _dash_candidate_urls(t)] or all_tracks
+    candidates = [t for t in standard if _has_safe_dash_candidate_url(t)] or all_tracks
     if not candidates:
         return None
     return max(candidates, key=lambda t: max(_safe_int(t.get("bandwidth")), 0))
@@ -469,7 +468,7 @@ def _validate_track_response(resp_headers, total: int, max_bytes: int) -> str:
     if total > 0:
         if status != 206:
             return "restart"
-        if _parse_content_range_start(resp_headers.headers) != total:
+        if _parse_content_range_full(resp_headers.headers.get("content-range"))[0] != total:
             print(
                 f"[DashProxy] resume offset mismatch (have {total}, server {resp_headers.headers.get('content-range')}), "
                 "will retry on next mirror"
@@ -940,7 +939,7 @@ async def _download_track_segmented(
                 stream_complete = False
                 try:
                     try:
-                        async for chunk in _yield_dash_body(use_conn, seg_label):
+                        async for chunk in _yield_dash_body(use_conn):
                             if cancel_event is not None and cancel_event.is_set():
                                 return _DOWNLOAD_CANCELLED
                             if written + seg_done + len(chunk) > max_bytes:

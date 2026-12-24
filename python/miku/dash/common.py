@@ -103,7 +103,20 @@ DASH_WARMUP_MAX_CONCURRENT = 4
 # triggering simultaneous full-track downloads across all renditions.
 DASH_MAX_FRAGMENT_BYTES = 32 * 1024 * 1024
 DASH_MAX_CONCURRENT_PER_IP = 8
-_BOUNDED_RANGE_RE = re.compile(r"^bytes=(\d+)-(\d+)$")
+_BYTE_RANGE_RE = re.compile(r"^bytes=(\d+)-(\d*)$", re.IGNORECASE)
+
+
+def _parse_byte_range(range_header: str | None) -> tuple[int, int | None] | None:
+    if not range_header:
+        return None
+    m = _BYTE_RANGE_RE.match(str(range_header).strip())
+    if not m:
+        return None
+    start = int(m.group(1))
+    end = int(m.group(2)) if m.group(2) else None
+    if end is not None and end < start:
+        return None
+    return start, end
 
 
 def _parse_bounded_dash_range(
@@ -115,14 +128,11 @@ def _parse_bounded_dash_range(
     integers with ``start <= end`` and ``end - start + 1 <= max_span``,
     else ``None``.
     """
-    m = _BOUNDED_RANGE_RE.match((range_header or "").strip())
-    if not m:
+    parsed = _parse_byte_range(range_header)
+    if parsed is None:
         return None
-    try:
-        start, end = int(m.group(1)), int(m.group(2))
-    except TypeError, ValueError:
-        return None
-    if start < 0 or end < start or (end - start + 1) > max_span:
+    start, end = parsed
+    if end is None or (end - start + 1) > max_span:
         return None
     return start, end
 
@@ -202,7 +212,6 @@ _AUTO_TIER1_DASH_CDNS = (
 )
 
 _AUTO_TIER1_SET = frozenset(_AUTO_TIER1_DASH_CDNS)
-_TIER2_DASH_CDNS = _MAINLAND_DASH_CDNS
 
 _DASH_HOST_POOLS: dict[str, str] = {
     "upos-sz-mirroraliov.bilivideo.com": "ali-ov",
@@ -483,8 +492,8 @@ def _is_rewritable_bilivideo_host(host: str | None) -> bool:
     return is_rewritable_bilivideo_host(host)
 
 
-def _is_tier2_dash_url(url: str) -> bool:
-    _, tier2 = _get_dash_cdn_tiers()
+def _is_tier2_dash_url(url: str, *, tier2_hosts: tuple[str, ...] | frozenset[str] | None = None) -> bool:
+    tier2 = _get_dash_cdn_tiers()[1] if tier2_hosts is None else tier2_hosts
     return (urlparse(url).hostname or "").lower() in tier2
 
 
@@ -742,18 +751,6 @@ async def _build_dash_cdn_headers() -> dict:
     return await TicketManager.attach_cdn_headers(headers, shared.appcred)
 
 
-def _parse_content_range_start(headers) -> int | None:
-    """Parse the start offset from a ``Content-Range: bytes <start>-...`` header."""
-    cr = (headers or {}).get("content-range") or ""
-    m = re.match(r"bytes\s+(\d+)-", cr)
-    if not m:
-        return None
-    try:
-        return int(m.group(1))
-    except TypeError, ValueError:
-        return None
-
-
 _CONTENT_RANGE_RE = re.compile(r"bytes\s+(\d+)-(\d+)(?:/(\d+|\*))?")
 _RANGE_NOT_SATISFIABLE_RE = re.compile(r"bytes\s+\*/(\d+)")
 
@@ -773,16 +770,17 @@ def _shift_dash_range_with_overlap(orig_range: str | None, yielded: int, overlap
     if not yielded:
         return None, 0
     clamped_overlap = max(0, min(overlap, yielded))
-    m = re.match(r"bytes=(\d+)-(\d*)$", (orig_range or "").strip())
-    if not m:
+    parsed = _parse_byte_range(orig_range)
+    if parsed is None:
         req_start = yielded - clamped_overlap
         return f"bytes={req_start}-", clamped_overlap
-    new_start = int(m.group(1)) + yielded
-    end_raw = m.group(2)
-    if end_raw and new_start > int(end_raw):
+    orig_start, orig_end = parsed
+    new_start = orig_start + yielded
+    if orig_end is not None and new_start > orig_end:
         return None, 0
     actual_overlap = min(clamped_overlap, new_start)
     req_start = new_start - actual_overlap
+    end_raw = "" if orig_end is None else str(orig_end)
     return f"bytes={req_start}-{end_raw}", actual_overlap
 
 
@@ -792,14 +790,10 @@ def _expected_resume_start(orig_range: str | None, yielded: int) -> int | None:
     Returns None when the original request shape is unknown (failover keeps
     whatever the mirror returns).
     """
-    m = re.match(r"bytes=(\d+)-(\d*)$", (orig_range or "").strip())
-    if m:
-        try:
-            return int(m.group(1)) + yielded
-        except TypeError, ValueError:
-            return None
+    parsed = _parse_byte_range(orig_range)
+    if parsed is not None:
+        return parsed[0] + yielded
     if not orig_range:
-        # Full-file (no Range) request starting at 0.
         return yielded
     return None
 
@@ -1007,17 +1001,6 @@ def _note_mirror_bad(host: str | None, *, cooldown: float | None = None):
 def _mirror_cooldown_until(host: str) -> float:
     entry = _mirror_health.get(host)
     return entry[1] if entry is not None else 0.0
-
-
-def _parse_range_start(range_header: str | None) -> int | None:
-    """Parse the start offset of a ``Range: bytes=<start>-<end?>`` header."""
-    m = re.match(r"bytes=(\d+)-\d*$", (range_header or "").strip())
-    if not m:
-        return None
-    try:
-        return int(m.group(1))
-    except TypeError, ValueError:
-        return None
 
 
 def _mirror_is_sick(host: str | None) -> bool:

@@ -35,6 +35,50 @@ def empty_comments_payload() -> dict[str, Any]:
     return {"page": {"count": 0}, "replies": [], "next_offset": "", "is_end": True}
 
 
+def _coerce_non_negative_int(value: Any, default: int = 0) -> int:
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        parsed = int(value)
+    except TypeError, ValueError:
+        return default
+    return max(0, parsed)
+
+
+def normalize_main_comments_payload(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return empty_comments_payload()
+    raw_page = payload.get("page")
+    page_info = dict(raw_page) if isinstance(raw_page, dict) else {}
+    page_info["count"] = _coerce_non_negative_int(page_info.get("count"), 0)
+
+    raw_replies = payload.get("replies")
+    replies: list[dict[str, Any]] = []
+    if isinstance(raw_replies, list):
+        for item in raw_replies:
+            if not isinstance(item, dict):
+                continue
+            if "rcount" in item:
+                replies.append({**item, "rcount": _coerce_non_negative_int(item.get("rcount"), 0)})
+            else:
+                replies.append(dict(item))
+
+    normalized: dict[str, Any] = {
+        **payload,
+        "page": page_info,
+        "replies": replies,
+    }
+    if "next_offset" in payload:
+        raw_offset = payload.get("next_offset")
+        normalized["next_offset"] = raw_offset if isinstance(raw_offset, str) else ""
+    if "is_end" in payload:
+        normalized["is_end"] = bool(payload.get("is_end", True))
+    if "mode" in payload:
+        raw_mode = payload.get("mode")
+        normalized["mode"] = raw_mode if isinstance(raw_mode, int) and not isinstance(raw_mode, bool) else 3
+    return normalized
+
+
 def _comment_cache_ttl_seconds() -> int:
     return max(0, cache_minutes("comment_minutes", 5)) * 60
 
@@ -95,7 +139,7 @@ def _parse_cached_main_entry(entry: Any, *, stale: bool = False) -> CommentFetch
     if not isinstance(closed_code, int):
         closed_code = None
     return CommentFetchResult(
-        data=comments_data,
+        data=normalize_main_comments_payload(comments_data),
         comments_closed=closed,
         closed_code=closed_code,
         from_cache=True,
@@ -191,14 +235,15 @@ async def get_comments_cached(
                 return stale_result
             raise
 
+        normalized = normalize_main_comments_payload(raw)
         if ttl_seconds > 0 and _is_cacheable_comments_payload(raw, first_page=not offset_str):
             await cache_set(
                 cache_key,
-                {"comments": raw, "comments_closed": False},
+                {"comments": normalized, "comments_closed": False},
                 ttl_seconds,
             )
         return CommentFetchResult(
-            data=raw,
+            data=normalized,
             comments_closed=False,
             closed_code=None,
             from_cache=False,

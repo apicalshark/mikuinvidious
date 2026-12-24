@@ -137,9 +137,24 @@ class BankableTests(unittest.IsolatedAsyncioTestCase):
 
 
 class PoolTests(unittest.IsolatedAsyncioTestCase):
-    async def test_take_give_round_trip(self):
-        pool = dash_stream._PlaybackKeepAlivePool()
+    def _make_pool(self, *, max_total: int = 8, ttl: float = 30.0):
+        return stream.CdnKeepAlivePool(
+            key_fn=stream.url_pool_key,
+            max_per_key=1,
+            max_total=max_total,
+            ttl=ttl,
+        )
+
+    def _mock_conn(self):
         conn = AsyncMock()
+        conn._connected = True
+        conn._writer = None
+        conn._reader = None
+        return conn
+
+    async def test_take_give_round_trip(self):
+        pool = self._make_pool()
+        conn = self._mock_conn()
         await pool.give("http://h/a.m4s", "", conn)
         self.assertIs(await pool.take("http://h/a.m4s", ""), conn)
         # taken once only
@@ -147,8 +162,8 @@ class PoolTests(unittest.IsolatedAsyncioTestCase):
         await pool.close_all()
 
     async def test_key_includes_proxy_and_url(self):
-        pool = dash_stream._PlaybackKeepAlivePool()
-        conn = AsyncMock()
+        pool = self._make_pool()
+        conn = self._mock_conn()
         await pool.give("http://h/a.m4s", "", conn)
         self.assertIsNone(await pool.take("http://h/a.m4s", "socks5://127.0.0.1:1080"))
         self.assertIsNone(await pool.take("http://h/b.m4s", ""))
@@ -156,25 +171,26 @@ class PoolTests(unittest.IsolatedAsyncioTestCase):
         await pool.close_all()
 
     async def test_second_give_for_same_url_closes_the_first(self):
-        pool = dash_stream._PlaybackKeepAlivePool()
-        first, second = AsyncMock(), AsyncMock()
+        pool = self._make_pool()
+        first, second = self._mock_conn(), self._mock_conn()
         await pool.give("http://h/a.m4s", "", first)
         await pool.give("http://h/a.m4s", "", second)
+        await asyncio.sleep(0)
         first.close.assert_awaited()
         self.assertIs(await pool.take("http://h/a.m4s", ""), second)
         await pool.close_all()
 
     async def test_expired_entry_is_closed_not_returned(self):
-        pool = dash_stream._PlaybackKeepAlivePool(ttl=0.01)
-        conn = AsyncMock()
+        pool = self._make_pool(ttl=0.01)
+        conn = self._mock_conn()
         await pool.give("http://h/a.m4s", "", conn)
         await asyncio.sleep(0.03)
         self.assertIsNone(await pool.take("http://h/a.m4s", ""))
         conn.close.assert_awaited()
 
     async def test_capacity_evicts_oldest(self):
-        pool = dash_stream._PlaybackKeepAlivePool(max_idle=2)
-        conns = [AsyncMock() for _ in range(3)]
+        pool = self._make_pool(max_total=2)
+        conns = [self._mock_conn() for _ in range(3)]
         for i, c in enumerate(conns):
             await pool.give(f"http://h/{i}.m4s", "", c)
             await asyncio.sleep(0.001)
@@ -184,31 +200,33 @@ class PoolTests(unittest.IsolatedAsyncioTestCase):
         await pool.close_all()
 
     async def test_concurrent_give_never_exceeds_max_idle(self):
-        pool = dash_stream._PlaybackKeepAlivePool(max_idle=2)
+        pool = self._make_pool(max_total=2)
         closed = []
         conns = [FakeCdnConnection(close_delay=0, on_close=lambda _c, idx=i: closed.append(idx)) for i in range(6)]
         await asyncio.gather(*(pool.give(f"http://h/{i}.m4s", "", c) for i, c in enumerate(conns)))
-        self.assertLessEqual(len(pool._idle), 2)
-        self.assertEqual(len(closed), 6 - len(pool._idle))
+        await asyncio.sleep(0)
+        lp = pool._get_loop_pool(create=False)
+        idle_count = sum(len(b) for b in lp.entries.values()) if lp is not None else 0
+        self.assertLessEqual(idle_count, 2)
+        self.assertEqual(len(closed), 6 - idle_count)
         await pool.close_all()
 
-    async def test_close_all_blocks_give_and_cancels_reaper(self):
-        pool = dash_stream._PlaybackKeepAlivePool(max_idle=2)
-        c1 = AsyncMock()
+    async def test_close_all_cancels_reaper_and_closes_banked(self):
+        pool = self._make_pool(max_total=2)
+        c1 = self._mock_conn()
         await pool.give("http://h/1.m4s", "", c1)
-        reaper = pool._reaper
+        lp = pool._get_loop_pool(create=False)
+        self.assertIsNotNone(lp)
+        reaper = lp.reaper
         self.assertIsNotNone(reaper)
 
         await pool.close_all()
         c1.close.assert_awaited_once()
         self.assertTrue(reaper.done())
-        self.assertIsNone(pool._reaper)
-
-        c2 = AsyncMock()
-        await pool.give("http://h/2.m4s", "", c2)
-        c2.close.assert_awaited_once()
-        self.assertEqual(len(pool._idle), 0)
-        self.assertIsNone(pool._reaper)
+        self.assertTrue(lp.closed)
+        self.assertIsNone(lp.reaper)
+        self.assertEqual(len(lp.entries), 0)
+        self.assertIsNone(pool._get_loop_pool(create=False))
 
 
 class FragmentReuseTests(unittest.IsolatedAsyncioTestCase):
@@ -224,7 +242,7 @@ class FragmentReuseTests(unittest.IsolatedAsyncioTestCase):
         await self.server.close()
 
     async def test_second_fragment_reuses_the_banked_socket(self):
-        pool = dash_stream._PlaybackKeepAlivePool()
+        pool = stream.CdnKeepAlivePool(key_fn=stream.url_pool_key, max_per_key=1, max_total=8, ttl=30.0)
         headers = {"range": "bytes=0-99", "user-agent": "test"}
 
         conn, resp, used, length, _ = await dash_stream._fetch_dash_track(
@@ -246,7 +264,7 @@ class FragmentReuseTests(unittest.IsolatedAsyncioTestCase):
         await stream.quiet_close_conn(conn2)
 
     async def test_stale_banked_socket_falls_back_to_a_fresh_connect(self):
-        pool = dash_stream._PlaybackKeepAlivePool()
+        pool = stream.CdnKeepAlivePool(key_fn=stream.url_pool_key, max_per_key=1, max_total=8, ttl=30.0)
         dead = stream.CdnConnection(self.server.url, headers={"range": "bytes=0-99"})
         await pool.give(self.server.url, "", dead)  # never connected: reuse must fail
 
@@ -323,7 +341,7 @@ class ProxyDashUnstartedGeneratorTests(unittest.IsolatedAsyncioTestCase):
 
 class TestExpiredCleanup(unittest.IsolatedAsyncioTestCase):
     async def test_shutdown_during_expired_batch_closes_remaining(self):
-        pool = dash_stream._PlaybackKeepAlivePool(ttl=0.001)
+        pool = stream.CdnKeepAlivePool(key_fn=stream.url_pool_key, max_per_key=1, max_total=8, ttl=0.001)
         started = asyncio.Event()
         calls = 0
 
@@ -334,17 +352,18 @@ class TestExpiredCleanup(unittest.IsolatedAsyncioTestCase):
                 started.set()
                 await asyncio.Event().wait()
 
-        first = type("Conn", (), {})()
+        first = type("Conn", (), {"_connected": True, "_writer": None, "_reader": None})()
         first.close = AsyncMock(side_effect=close_first)
-        second = type("Conn", (), {})()
+        second = type("Conn", (), {"_connected": True, "_writer": None, "_reader": None})()
         second.close = AsyncMock()
-        pool._idle = {("", "first"): (-1, first), ("", "second"): (-1, second)}
-        pool._reaper = asyncio.create_task(pool._reap())
+        lp = pool._get_loop_pool(create=True)
+        lp.entries = {("", "first"): [(-1, first)], ("", "second"): [(-1, second)]}
+        lp.reaper = asyncio.create_task(pool._reap(lp))
         await asyncio.wait_for(started.wait(), 1)
         await pool.close_all()
         self.assertEqual(first.close.await_count, 2)
         second.close.assert_awaited_once()
-        self.assertEqual(pool._expiring, [])
+        self.assertEqual(lp.expiring, [])
 
 
 if __name__ == "__main__":

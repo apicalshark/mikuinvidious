@@ -809,7 +809,15 @@ window.helpers = window.helpers || {
     var scope = root || document;
     if (!scope || typeof scope.querySelectorAll !== "function") return;
     scope.querySelectorAll('[data-m3-dropdown-auto="1"]').forEach(function (el) {
-      window.helpers.initM3Dropdown({ dropdown: el });
+      var opts = { dropdown: el };
+      if (el.dataset && el.dataset.m3DropdownNav === "1") {
+        opts.onChange = function (val) {
+          if (typeof val === "string" && val.startsWith("/")) {
+            window.location.assign(val);
+          }
+        };
+      }
+      window.helpers.initM3Dropdown(opts);
     });
   },
 

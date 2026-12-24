@@ -8,6 +8,7 @@ import time
 from collections import OrderedDict
 from weakref import WeakKeyDictionary
 
+from miku.core.coercion import parse_optional_int
 from miku.dash.common import (
     DASH_BODY_IDLE_TIMEOUT,
     DASH_PLAYBACK_ATTEMPT_TIMEOUT,
@@ -23,7 +24,7 @@ from miku.dash.common import (
     _parse_content_range_full,
 )
 from miku.dash.fetch import _normalize_track_urls
-from miku.dash.tracks import _coerce_nonneg_int, select_playback_audio_tracks, sort_video_codec_groups
+from miku.dash.tracks import select_playback_audio_tracks, sort_video_codec_groups
 from miku.services.network import Network
 
 TrackKey = tuple[str, int, str, int, int]
@@ -57,8 +58,8 @@ def _parse_index_range(track: dict) -> tuple[int, int] | None:
     if "-" not in raw:
         return None
     parts = raw.split("-", 1)
-    start = _coerce_nonneg_int(parts[0].strip())
-    end = _coerce_nonneg_int(parts[1].strip())
+    start = parse_optional_int(parts[0].strip(), min_value=0)
+    end = parse_optional_int(parts[1].strip(), min_value=0)
     if start is None or end is None or end < start:
         return None
     return start, end
@@ -159,11 +160,11 @@ def select_warmup_tracks(
         for track in videos:
             if not isinstance(track, dict):
                 continue
-            qn = _coerce_nonneg_int(track.get("id"))
-            cid = _coerce_nonneg_int(track.get("codecid", 0))
+            qn = parse_optional_int(track.get("id"), min_value=0)
+            cid = parse_optional_int(track.get("codecid", 0), min_value=0)
             if qn is None or qn <= 0 or qn > _WARMUP_MAX_VIDEO_QN or cid is None or _parse_index_range(track) is None:
                 continue
-            bw = _coerce_nonneg_int(track.get("bandwidth", 0)) or 0
+            bw = parse_optional_int(track.get("bandwidth", 0), min_value=0) or 0
             codec_groups.setdefault(cid, []).append((qn, cid, bw, track))
 
         for _cid, tracks in sort_video_codec_groups(codec_groups, preferred_codec):
@@ -177,11 +178,11 @@ def select_warmup_tracks(
     for track in audios:
         if not isinstance(track, dict):
             continue
-        qn = _coerce_nonneg_int(track.get("id"))
-        cid = _coerce_nonneg_int(track.get("codecid", 0))
+        qn = parse_optional_int(track.get("id"), min_value=0)
+        cid = parse_optional_int(track.get("codecid", 0), min_value=0)
         if qn is None or qn <= 0 or cid is None or _parse_index_range(track) is None:
             continue
-        bw = _coerce_nonneg_int(track.get("bandwidth", 0)) or 0
+        bw = parse_optional_int(track.get("bandwidth", 0), min_value=0) or 0
         audio_candidates.append((bw, qn, cid, track))
 
     if audio_candidates:
@@ -499,18 +500,32 @@ async def _fetch_range_into_cache(
             acquired = True
             dash_warmup_cache.mark_pending_active(track_key, start, end, token)
 
+            from miku.dash import fetch as dash_fetch
+            from miku.dash import stream as dash_stream
             from miku.dash.stream import (
                 _dash_candidate_urls,
                 _dash_conn_bankable,
                 _dash_upstream_urls,
                 _fetch_dash_track,
                 _filter_eager_safe_dash_urls,
+                _get_or_build_candidate_plan,
                 _is_non_media_content_type,
                 playback_pool,
             )
 
-            upstream_urls = _dash_upstream_urls(track)
-            candidate_urls = _order_urls_by_health(_dash_candidate_urls(track))
+            vid_key, idx_key, media_type_key, qn_key, cid_key = track_key
+            compiled_entry = dash_fetch._dash_mem.get(dash_fetch._dash_cache_key(vid_key, idx_key))
+            if (
+                compiled_entry is not None
+                and dash_stream._dash_candidate_urls is dash_stream._DEFAULT_DASH_CANDIDATE_URLS
+            ):
+                plan = _get_or_build_candidate_plan(compiled_entry, media_type_key, qn_key, cid_key, track)
+                upstream_urls = plan.upstream_urls
+                ordered = _order_urls_by_health(plan.candidate_pairs)
+                candidate_urls = [u for u, _ in ordered] if ordered and isinstance(ordered[0], tuple) else list(ordered)
+            else:
+                upstream_urls = _dash_upstream_urls(track)
+                candidate_urls = _order_urls_by_health(_dash_candidate_urls(track))
             urls, verified_safe = await _filter_eager_safe_dash_urls(candidate_urls, upstream_urls=upstream_urls)
             if not urls:
                 return None

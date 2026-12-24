@@ -146,6 +146,8 @@ assert.ok(nativeBtn, "Expected native share button when navigator.share exists")
     def test_sleep_timer_volume_boost_captions_transcript_heatmap_and_context_menu(self):
         helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
         player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+        player_ui_panels_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_panels.js"
+        player_ui_menus_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
         dom_mock_js = ROOT / "tests" / "js" / "dom_mock.js"
         script = f"""
 const fs = require("fs");
@@ -241,46 +243,69 @@ root.appendChild(settingsBtn);
 root.appendChild(settingsMenu);
 body.appendChild(root);
 
-const trHome = new MockEl("div");
-trHome.setAttribute("data-transcript-home", "");
 const trCard = new MockEl("section");
 trCard.id = "transcript-card";
+trCard.setAttribute("data-transcript-home", "");
 trCard.classList.add("hidden");
 const trToggle = new MockEl("button");
 trToggle.id = "transcript-toggle";
+trToggle.setAttribute("aria-expanded", "false");
 const trChevron = new MockEl("span");
 trChevron.id = "transcript-chevron";
 trToggle.appendChild(trChevron);
 const trBody = new MockEl("div");
 trBody.id = "transcript-body";
+trBody.setAttribute("data-transcript-content", "");
 trBody.classList.add("hidden");
+const trLangDropdown = new MockEl("div");
+trLangDropdown.id = "transcript-lang-dropdown";
+trLangDropdown.setAttribute("data-m3-dropdown", "1");
+const trLangBtn = new MockEl("button");
+trLangBtn.id = "transcript-lang-btn";
+trLangBtn.setAttribute("data-m3-dropdown-trigger", "");
+trLangBtn.setAttribute("aria-expanded", "false");
+const trLangLabel = new MockEl("span");
+trLangLabel.id = "transcript-lang-label";
+trLangLabel.setAttribute("data-m3-dropdown-label", "");
+const trLangChevron = new MockEl("span");
+trLangChevron.id = "transcript-lang-chevron";
+trLangChevron.setAttribute("data-m3-dropdown-chevron", "");
+trLangBtn.appendChild(trLangLabel);
+trLangBtn.appendChild(trLangChevron);
+const trLangMenu = new MockEl("div");
+trLangMenu.id = "transcript-lang-menu";
+trLangMenu.setAttribute("data-m3-dropdown-menu", "");
+trLangMenu.setAttribute("role", "listbox");
+trLangMenu.classList.add("hidden");
+trLangDropdown.appendChild(trLangBtn);
+trLangDropdown.appendChild(trLangMenu);
 const trSearch = new MockEl("input");
 trSearch.id = "transcript-search";
 trSearch.value = "";
 const trMatch = new MockEl("span");
 trMatch.id = "transcript-match-count";
 trMatch.classList.add("hidden");
-const trAuto = new MockEl("input");
+const trAuto = new MockEl("button");
 trAuto.id = "transcript-autoscroll";
-trAuto.checked = true;
+trAuto.setAttribute("aria-pressed", "true");
 const trList = new MockEl("div");
 trList.id = "transcript-list";
+trBody.appendChild(trLangDropdown);
 trBody.appendChild(trSearch);
 trBody.appendChild(trMatch);
 trBody.appendChild(trAuto);
 trBody.appendChild(trList);
 trCard.appendChild(trToggle);
 trCard.appendChild(trBody);
-trHome.appendChild(trCard);
-body.appendChild(trHome);
+body.appendChild(trCard);
 
-const dmHome = new MockEl("div");
-dmHome.setAttribute("data-danmaku-list-home", "");
 const dmCard = new MockEl("section");
 dmCard.id = "danmaku-list-card";
+dmCard.setAttribute("data-danmaku-list-home", "");
 dmCard.classList.add("hidden");
 const dmToggle = new MockEl("button");
 dmToggle.id = "danmaku-list-toggle";
+dmToggle.setAttribute("aria-expanded", "false");
 const dmCount = new MockEl("span");
 dmCount.id = "danmaku-list-count";
 const dmChevron = new MockEl("span");
@@ -289,13 +314,14 @@ dmToggle.appendChild(dmCount);
 dmToggle.appendChild(dmChevron);
 const dmBody = new MockEl("div");
 dmBody.id = "danmaku-list-body";
+dmBody.setAttribute("data-danmaku-list-content", "");
 dmBody.classList.add("hidden");
 const dmSearch = new MockEl("input");
 dmSearch.id = "danmaku-list-search";
 dmSearch.value = "";
-const dmFollow = new MockEl("input");
+const dmFollow = new MockEl("button");
 dmFollow.id = "danmaku-list-follow";
-dmFollow.checked = true;
+dmFollow.setAttribute("aria-pressed", "true");
 const dmViewport = new MockEl("div");
 dmViewport.id = "danmaku-list-viewport";
 dmViewport.scrollTop = 0;
@@ -311,8 +337,25 @@ dmBody.appendChild(dmFollow);
 dmBody.appendChild(dmViewport);
 dmCard.appendChild(dmToggle);
 dmCard.appendChild(dmBody);
-dmHome.appendChild(dmCard);
-body.appendChild(dmHome);
+body.appendChild(dmCard);
+
+const fsDrawer = new MockEl("aside");
+fsDrawer.setAttribute("data-player-drawer", "");
+fsDrawer.classList.add("hidden");
+const fsDrawerBody = new MockEl("div");
+fsDrawerBody.setAttribute("data-player-drawer-body", "");
+const fsDrawerTabs = new MockEl("div");
+fsDrawerTabs.setAttribute("data-player-drawer-tabs", "");
+fsDrawerTabs.classList.add("hidden");
+const fsDrawerToggle = new MockEl("button");
+fsDrawerToggle.setAttribute("data-drawer-toggle", "");
+const fsDrawerClose = new MockEl("button");
+fsDrawerClose.setAttribute("data-drawer-close", "");
+fsDrawer.appendChild(fsDrawerTabs);
+fsDrawer.appendChild(fsDrawerBody);
+fsDrawer.appendChild(fsDrawerClose);
+root.appendChild(fsDrawerToggle);
+root.appendChild(fsDrawer);
 
 function makeTrack(lang, label, cues) {{
   const listeners = {{}};
@@ -424,6 +467,8 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_panels_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
 
 const inst = win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
@@ -443,6 +488,7 @@ assert.strictEqual(video.paused, true);
 assert.strictEqual(win.MikuPlayerUI.consumeSleepTimerEnd(), false);
 
 // Task 8: Custom DOM caption stage, sanitization, dual tracks, and PiP handoff
+captionsBtn.dispatchEvent(new Event("click"));
 const zhBtn = captionsList.querySelector('button[data-caption-track="0"]');
 assert.ok(zhBtn, "Expected primary caption button 0");
 zhBtn.dispatchEvent(new Event("click"));
@@ -474,10 +520,36 @@ inst.applyCaptionOffset(0);
 assert.strictEqual(zhCue.startTime, 5);
 assert.strictEqual(zhCue.endTime, 10);
 
-// Task 4: Transcript card revealed and populated
+// Task 4: Transcript card revealed, language dropdown switches track, and auto-scroll toggles via aria-pressed
 assert.strictEqual(trCard.classList.contains("hidden"), false);
 trToggle.dispatchEvent(new Event("click"));
 assert.strictEqual(trList.querySelectorAll("button[data-transcript-cue]").length, 1);
+const firstCue = trList.querySelector("button[data-transcript-cue]");
+assert.ok(firstCue && firstCue.children[1].textContent.includes("Hello"));
+
+trLangBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(trLangMenu.classList.contains("hidden"), false, "Transcript language menu should open");
+const langOpts = trLangMenu.querySelectorAll('[role="option"]');
+assert.strictEqual(langOpts.length, 2);
+assert.strictEqual(langOpts[1].getAttribute("data-m3-option-value"), "1");
+const optClick = new Event("click", {{ bubbles: true }});
+Object.defineProperty(optClick, "target", {{ value: langOpts[1] }});
+trLangMenu.dispatchEvent(optClick);
+const switchedCue = trList.querySelector("button[data-transcript-cue]");
+assert.ok(switchedCue && switchedCue.children[1].textContent.includes("Secondary"), "Transcript should switch to English track");
+assert.strictEqual(trLangLabel.textContent, "English");
+
+let trScrollCalls = 0;
+const activeCueBtn = trList.querySelector("button[data-transcript-cue]");
+activeCueBtn.scrollIntoView = () => {{ trScrollCalls += 1; }};
+assert.strictEqual(trAuto.getAttribute("aria-pressed"), "true");
+video.currentTime = 6;
+video.dispatchEvent(new Event("timeupdate"));
+assert.strictEqual(trScrollCalls, 1, "Auto-scroll should run initially when aria-pressed=true");
+trAuto.dispatchEvent(new Event("click"));
+assert.strictEqual(trAuto.getAttribute("aria-pressed"), "false");
+trAuto.dispatchEvent(new Event("click"));
+assert.strictEqual(trAuto.getAttribute("aria-pressed"), "true");
 
 // Task 6: Scrubber heatmap SVG & virtualized Danmaku list (5,000 comments)
 const bigComments = [];
@@ -494,6 +566,46 @@ assert.strictEqual(dmCard.classList.contains("hidden"), false);
 dmToggle.dispatchEvent(new Event("click"));
 const renderedRows = dmItems.children.length;
 assert.ok(renderedRows > 0 && renderedRows < 50, "Danmaku list must be virtualized, got " + renderedRows);
+
+assert.strictEqual(dmFollow.getAttribute("aria-pressed"), "true");
+dmViewport.scrollTop = 0;
+video.currentTime = 120;
+video.dispatchEvent(new Event("timeupdate"));
+const followedTop = dmViewport.scrollTop;
+assert.ok(followedTop > 0, "Danmaku follow should scroll when aria-pressed=true");
+dmFollow.dispatchEvent(new Event("click"));
+assert.strictEqual(dmFollow.getAttribute("aria-pressed"), "false");
+dmViewport.scrollTop = 0;
+video.currentTime = 160;
+video.dispatchEvent(new Event("timeupdate"));
+assert.strictEqual(dmViewport.scrollTop, 0, "Danmaku follow must not scroll when disabled");
+dmFollow.dispatchEvent(new Event("click"));
+assert.strictEqual(dmFollow.getAttribute("aria-pressed"), "true");
+assert.ok(dmViewport.scrollTop > 0, "Danmaku follow should re-sync when re-enabled");
+
+// Fullscreen drawer reparents inner bodies and restores them to their home sections without HierarchyRequestError
+doc.fullscreenElement = root;
+fsDrawerToggle.dispatchEvent(new Event("click"));
+assert.strictEqual(fsDrawer.classList.contains("hidden"), false);
+assert.strictEqual(trBody.parentNode, fsDrawerBody);
+assert.strictEqual(dmBody.parentNode, fsDrawerBody);
+assert.strictEqual(trCard.parentNode, body);
+assert.strictEqual(dmCard.parentNode, body);
+const drawerTabBtns = fsDrawerTabs.querySelectorAll("button[data-drawer-tab]");
+assert.strictEqual(drawerTabBtns.length, 2);
+drawerTabBtns[1].dispatchEvent(new Event("click"));
+assert.strictEqual(dmBody.classList.contains("hidden"), false);
+assert.strictEqual(trBody.classList.contains("hidden"), true);
+fsDrawerClose.dispatchEvent(new Event("click"));
+assert.strictEqual(fsDrawer.classList.contains("hidden"), true);
+doc.fullscreenElement = null;
+doc.dispatchEvent(new Event("fullscreenchange"));
+assert.strictEqual(trBody.parentNode === trCard, true, "Transcript body should be restored to transcript card");
+assert.strictEqual(dmBody.parentNode === dmCard, true, "Danmaku body should be restored to danmaku card");
+assert.strictEqual(trBody.getAttribute("data-in-drawer"), null);
+assert.strictEqual(dmBody.getAttribute("data-in-drawer"), null);
+assert.strictEqual(trToggle.getAttribute("aria-expanded"), "true");
+assert.strictEqual(dmToggle.getAttribute("aria-expanded"), "true");
 
 // Task 7: Context menu opens on right-click and skips when Shift is held
 const shiftEvt = new Event("contextmenu", {{ bubbles: true, cancelable: true }});

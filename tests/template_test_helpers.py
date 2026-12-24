@@ -34,7 +34,6 @@ def create_template_env(
                 "asset_version": "1",
                 "site_url": "http://localhost:8888",
                 "default_accent": "#a85383",
-                "user_accent": "",
                 "app_version": "test",
                 "privacy_enabled": False,
                 "commit_url": "",

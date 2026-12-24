@@ -194,17 +194,32 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(render_player.await_args.kwargs["vinfo"]["title"], "Miku Chronicles - PV1")
 
         self.assertEqual(fake_redis.pipeline_executes, 1)
-        self.assertEqual(fake_redis.pipeline_batch_sizes, [3])
+        self.assertEqual(fake_redis.pipeline_batch_sizes, [4])
 
         season_key = versioned_key("pgc:season:42001")
         self.assertIn(season_key, fake_redis.store)
         stored_season = json.loads(fake_redis.store[season_key])
         self.assertEqual(
             set(stored_season.keys()),
-            {"season_id", "title", "evaluate", "cover", "pub_time", "stat", "episodes", "section", "fetched_at"},
+            {
+                "season_id",
+                "title",
+                "evaluate",
+                "cover",
+                "pub_time",
+                "stat",
+                "episodes",
+                "section",
+                "seasons",
+                "areas",
+                "styles",
+                "new_ep",
+                "rating",
+                "fetched_at",
+            },
         )
         self.assertNotIn("actors", stored_season)
-        self.assertNotIn("areas", stored_season)
+        self.assertEqual(stored_season["areas"], [{"id": 2, "name": "Japan"}])
         self.assertNotIn("rights", stored_season)
         self.assertNotIn("danmakus", stored_season["stat"])
         self.assertEqual(

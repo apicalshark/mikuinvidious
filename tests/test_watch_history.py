@@ -972,3 +972,166 @@ eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
 }});
 """
         assert_node_script(self, test_script)
+
+    def test_disabled_watch_history_reads_do_not_open_indexeddb(self):
+        player_js = WATCH_HISTORY_JS.parent / "player.js"
+        test_script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+
+const storeData = new Map();
+let openCount = 0;
+
+function createMockDb() {{
+  return {{
+    objectStoreNames: {{ contains: () => true }},
+    createObjectStore() {{ return {{ createIndex() {{}} }}; }},
+    transaction(_name, _mode) {{
+      const tx = {{ oncomplete: null, onerror: null, onabort: null }};
+      tx.objectStore = () => ({{
+        put(rec) {{
+          storeData.set(rec.key, JSON.parse(JSON.stringify(rec)));
+          const req = {{ onsuccess: null, result: rec.key }};
+          queueMicrotask(() => {{
+            if (req.onsuccess) req.onsuccess();
+            if (tx.oncomplete) tx.oncomplete();
+          }});
+          return req;
+        }},
+        get(key) {{
+          const req = {{ onsuccess: null, result: storeData.has(key) ? JSON.parse(JSON.stringify(storeData.get(key))) : undefined }};
+          queueMicrotask(() => {{
+            if (req.onsuccess) req.onsuccess();
+            if (tx.oncomplete) tx.oncomplete();
+          }});
+          return req;
+        }},
+        getAll() {{
+          const req = {{ onsuccess: null, result: Array.from(storeData.values()).map((v) => JSON.parse(JSON.stringify(v))) }};
+          queueMicrotask(() => {{
+            if (req.onsuccess) req.onsuccess();
+            if (tx.oncomplete) tx.oncomplete();
+          }});
+          return req;
+        }},
+        delete(key) {{
+          storeData.delete(key);
+          const req = {{ onsuccess: null, result: undefined }};
+          queueMicrotask(() => {{
+            if (req.onsuccess) req.onsuccess();
+            if (tx.oncomplete) tx.oncomplete();
+          }});
+          return req;
+        }},
+        clear() {{
+          storeData.clear();
+          const req = {{ onsuccess: null, result: undefined }};
+          queueMicrotask(() => {{
+            if (req.onsuccess) req.onsuccess();
+            if (tx.oncomplete) tx.oncomplete();
+          }});
+          return req;
+        }},
+      }});
+      return tx;
+    }},
+  }};
+}}
+
+globalThis.indexedDB = {{
+  open() {{
+    openCount += 1;
+    const req = {{ onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null, result: null }};
+    queueMicrotask(() => {{
+      req.result = createMockDb();
+      if (req.onsuccess) req.onsuccess();
+    }});
+    return req;
+  }},
+}};
+
+const lsMap = new Map();
+const localStorage = {{
+  getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+  setItem: (k, v) => lsMap.set(k, String(v)),
+  removeItem: (k) => lsMap.delete(k),
+}};
+
+globalThis.document = new EventTarget();
+globalThis.document.title = "Test Video - MikuInvidious";
+globalThis.window = Object.assign(new EventTarget(), {{
+  localStorage,
+  location: {{ href: "http://localhost/video/BV1xx411c7mD", search: "", hash: "" }},
+  is_live: false,
+  current_vid: "BV1xx411c7mD",
+  idx: 0,
+}});
+globalThis.localStorage = localStorage;
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
+
+const playerSrc = fs.readFileSync({str(player_js)!r}, "utf8");
+const fnStart = playerSrc.indexOf("function setupWatchHistoryAndResume(");
+const fnEnd = playerSrc.indexOf("\\nfunction ", fnStart + 1);
+assert.ok(fnStart > 0 && fnEnd > fnStart, "Could not locate setupWatchHistoryAndResume");
+const setupWatchHistoryAndResume = eval("(" + playerSrc.slice(fnStart, fnEnd) + ")");
+
+(async () => {{
+  const H = window.MikuWatchHistory;
+  assert.strictEqual(H.isEnabled(), false);
+
+  // Disabled reads must not open IndexedDB
+  assert.strictEqual(await H.getEntry("BV1xx411c7mD", 0), null);
+  const emptyMap = await H.getEntriesByVids(["BV1xx411c7mD"]);
+  assert.ok(emptyMap instanceof Map && emptyMap.size === 0);
+  assert.strictEqual(openCount, 0, "getEntry/getEntriesByVids must not open IndexedDB when disabled");
+
+  // Player setupWatchHistoryAndResume must not call getEntry or open IndexedDB when disabled
+  let getEntryCalled = 0;
+  const origGetEntry = H.getEntry;
+  H.getEntry = (...args) => {{
+    getEntryCalled += 1;
+    return origGetEntry(...args);
+  }};
+  const fakeVideo = new EventTarget();
+  setupWatchHistoryAndResume(fakeVideo);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(getEntryCalled, 0, "setupWatchHistoryAndResume must check isEnabled() before getEntry");
+  assert.strictEqual(openCount, 0, "setupWatchHistoryAndResume must not open IndexedDB when disabled");
+  H.getEntry = origGetEntry;
+
+  // Enable, save, and verify reads work
+  H.setEnabled(true);
+  await H.saveProgress({{ vid: "BV1xx411c7mD", idx: 0, title: "Demo", duration: 120, position: 45 }});
+  assert.strictEqual(openCount, 1);
+  const entry = await H.getEntry("BV1xx411c7mD", 0);
+  assert.ok(entry && entry.position === 45);
+  const mapWhenEnabled = await H.getEntriesByVids(["BV1xx411c7mD"]);
+  assert.strictEqual(mapWhenEnabled.size, 1);
+
+  // Disable again: getEntry/getEntriesByVids return empty, while /history management methods still work
+  H.setEnabled(false);
+  H._resetForTests();
+  openCount = 0;
+  assert.strictEqual(await H.getEntry("BV1xx411c7mD", 0), null);
+  assert.strictEqual((await H.getEntriesByVids(["BV1xx411c7mD"])).size, 0);
+  assert.strictEqual(openCount, 0);
+
+  const listed = await H.listEntries();
+  assert.strictEqual(listed.length, 1);
+  assert.strictEqual(openCount, 1);
+  const exported = await H.exportJson();
+  assert.ok(exported.includes("BV1xx411c7mD"));
+  assert.strictEqual(await H.removeEntry("BV1xx411c7mD:0"), true);
+  assert.strictEqual((await H.listEntries()).length, 0);
+  assert.strictEqual(await H.clearAll(), true);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)

@@ -14,6 +14,7 @@ import time
 from enum import Enum
 
 from miku.core.bili_locale import build_bili_locale_params
+from miku.core.coercion import clamp_int
 
 from .client import (
     Api,
@@ -186,6 +187,22 @@ def _apply_translated_comment(reply: dict) -> None:
             _apply_translated_comment(sub)
 
 
+def _extract_upper(data: dict) -> dict:
+    raw_upper = data.get("upper")
+    if not isinstance(raw_upper, dict):
+        return {}
+    mid = raw_upper.get("mid")
+    if isinstance(mid, bool) or mid is None:
+        return {}
+    try:
+        mid_int = int(mid)
+    except TypeError, ValueError:
+        return {}
+    if mid_int <= 0:
+        return {}
+    return {"mid": mid_int}
+
+
 async def get_comments(
     oid,
     type_,
@@ -283,20 +300,11 @@ async def get_comments(
             "size": 20,
         },
         "replies": merged,
+        "upper": _extract_upper(data),
         "next_offset": new_next_offset,
         "is_end": cursor.get("is_end", True),
         "mode": mode,
     }
-
-
-def _coerce_sub_comment_int(value, default: int, *, min_value: int = 0) -> int:
-    if isinstance(value, bool) or value is None:
-        return default
-    try:
-        parsed = int(value)
-    except TypeError, ValueError:
-        return default
-    return max(min_value, parsed)
 
 
 async def get_sub_comments(
@@ -345,9 +353,10 @@ async def get_sub_comments(
             _apply_translated_comment(reply)
     return {
         "page": {
-            "count": _coerce_sub_comment_int(page_info.get("count"), 0, min_value=0),
-            "num": _coerce_sub_comment_int(page_info.get("num"), page_index, min_value=1),
-            "size": _coerce_sub_comment_int(page_info.get("size"), 20, min_value=1),
+            "count": clamp_int(page_info.get("count"), 0, min_value=0),
+            "num": clamp_int(page_info.get("num"), page_index, min_value=1),
+            "size": clamp_int(page_info.get("size"), 20, min_value=1),
         },
         "replies": sub_replies,
+        "upper": _extract_upper(data),
     }

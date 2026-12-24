@@ -24,6 +24,8 @@ from miku.state import (
 _audio_sf = SingleflightGroup()
 _audiolist_songs_sf = SingleflightGroup()
 _audiolist_sf = SingleflightGroup()
+_audio_stream_sf = SingleflightGroup()
+_DEFAULT_AUDIO_STREAM_TTL = 1800
 
 
 _AUDIO_PAIR_SET = """
@@ -76,6 +78,97 @@ def _normalize_audio_stat(ainfo: dict) -> dict:
     }
 
 
+def _audio_stream_ttl(cache_ttl: int) -> int:
+    if cache_ttl > 0:
+        return min(_DEFAULT_AUDIO_STREAM_TTL, cache_ttl)
+    return _DEFAULT_AUDIO_STREAM_TTL
+
+
+def _extract_audio_download_url(asrc) -> str | None:
+    if not isinstance(asrc, dict):
+        return None
+    if asrc.get("cdns"):
+        return asrc["cdns"][0]
+    return asrc.get("url")
+
+
+async def _ensure_single_audio_stream_url(
+    auid: str,
+    auid_int: int,
+    *,
+    stream_ttl: int = _DEFAULT_AUDIO_STREAM_TTL,
+    audio_obj=None,
+) -> None:
+    proxy_key = f"mikuinv_{auid}_0_0"
+
+    async def _ensure() -> None:
+        try:
+            exists = await appredis.exists(proxy_key)
+        except Exception:
+            exists = False
+        if exists:
+            return
+        track = audio_obj if audio_obj is not None else audio.Audio(auid_int, credential=appcred)
+        try:
+            asrc = await track.get_download_url()
+        except Exception:
+            return
+        url = _extract_audio_download_url(asrc)
+        if url:
+            try:
+                await appredis.setex(proxy_key, stream_ttl, url)
+            except Exception:
+                pass
+
+    await _audio_stream_sf.do(proxy_key, _ensure)
+
+
+async def _ensure_playlist_audio_stream_url(
+    amid: str,
+    idx: int,
+    song_id,
+    *,
+    audio_obj=None,
+) -> None:
+    proxy_key = f"mikuinv_{amid}_{idx}_0"
+    song_key = f"mikuinv_{amid}_{idx}_0_song"
+    expected_song = str(song_id)
+
+    async def _ensure() -> None:
+        exists = False
+        cached_url = None
+        raw_song = None
+        cached_song = None
+        try:
+            cached_url, raw_song = await appredis.mget(proxy_key, song_key)
+            exists = cached_url is not None
+            cached_song = raw_song.decode() if isinstance(raw_song, bytes) else raw_song
+        except Exception:
+            exists = False
+            cached_song = None
+        if exists and cached_song == expected_song:
+            return
+        track = audio_obj if audio_obj is not None else audio.Audio(song_id, credential=appcred)
+        url = None
+        try:
+            asrc = await track.get_download_url()
+            url = _extract_audio_download_url(asrc)
+        except Exception:
+            url = None
+        if url:
+            try:
+                await appredis.eval(_AUDIO_PAIR_SET, 2, proxy_key, song_key, url, expected_song)
+            except Exception:
+                pass
+        elif exists:
+            try:
+                await appredis.eval(_AUDIO_PAIR_DELETE, 2, proxy_key, song_key, cached_url, raw_song or "")
+            except Exception:
+                pass
+
+    await _audio_stream_sf.do(f"{proxy_key}:{expected_song}", _ensure)
+
+
 @app.route("/audio/<auid>")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("audio"))
 async def audio_view(auid):
@@ -89,46 +182,21 @@ async def audio_view(auid):
 
     cache_ttl = cache_minutes("audio_minutes") * 60
     cache_key = f"audio:data:{auid}"
-    cache_hit = False
-    ainfo = None
-    acomments = {"page": {"count": 0}, "replies": []}
-    if cache_ttl > 0:
-        data = await cache_get(cache_key, cache_ttl)
-        if isinstance(data, dict) and isinstance(data.get("ainfo"), dict) and data.get("ainfo"):
-            ainfo = data["ainfo"]
-            cache_hit = True
     bili_locale = get_request_bili_locale(request.cookies)
-    if cache_hit:
-        acomments = await _fetch_audio_comments_safe(auid_int, bili_locale=bili_locale)
-    else:
+    stream_ttl = _audio_stream_ttl(cache_ttl)
+
+    async def _load_audio_meta():
+        if cache_ttl > 0:
+            data = await cache_get(cache_key, cache_ttl)
+            if isinstance(data, dict) and isinstance(data.get("ainfo"), dict) and data.get("ainfo"):
+                await _ensure_single_audio_stream_url(auid, auid_int, stream_ttl=stream_ttl)
+                return data["ainfo"], True
 
         async def _load_audio():
             a = audio.Audio(auid_int, credential=appcred)
-
-            async def get_audio_url():
-                try:
-                    exists = await appredis.exists(f"mikuinv_{auid}_{0}_0")
-                except Exception:
-                    exists = False
-                if not exists:
-                    try:
-                        asrc = await a.get_download_url()
-                    except Exception:
-                        return
-                    url = None
-                    if "cdns" in asrc and asrc["cdns"]:
-                        url = asrc["cdns"][0]
-                    elif "url" in asrc:
-                        url = asrc["url"]
-                    if url:
-                        try:
-                            await appredis.setex(f"mikuinv_{auid}_{0}_0", 1800, url)
-                        except Exception:
-                            pass
-
             results = await asyncio.gather(
                 a.get_info(),
-                get_audio_url(),
+                _ensure_single_audio_stream_url(auid, auid_int, stream_ttl=stream_ttl, audio_obj=a),
                 return_exceptions=True,
             )
             loaded_info = results[0] if isinstance(results[0], dict) else {}
@@ -136,16 +204,17 @@ async def audio_view(auid):
                 await cache_set(cache_key, {"ainfo": loaded_info}, cache_ttl)
             return loaded_info, False
 
-        audio_res, acomments = await asyncio.gather(
-            _audio_sf.do(str(auid), _load_audio),
-            _fetch_audio_comments_safe(auid_int, bili_locale=bili_locale),
-            return_exceptions=True,
-        )
-        if isinstance(audio_res, BaseException):
-            raise audio_res
-        ainfo, cache_hit = audio_res
-        if isinstance(acomments, BaseException):
-            acomments = {"page": {"count": 0}, "replies": []}
+        return await _audio_sf.do(str(auid), _load_audio)
+
+    audio_res, comments_res = await asyncio.gather(
+        _load_audio_meta(),
+        _fetch_audio_comments_safe(auid_int, bili_locale=bili_locale),
+        return_exceptions=True,
+    )
+    if isinstance(audio_res, BaseException):
+        raise audio_res
+    ainfo, cache_hit = audio_res
+    acomments = comments_res if isinstance(comments_res, dict) else {"page": {"count": 0}, "replies": []}
     vinfo = {
         "title": ainfo.get("title", auid),
         "pic": ainfo.get("cover", ""),
@@ -227,7 +296,12 @@ async def audio_list_view(amid, idx=0):
         if idx >= len(songs):
             return await render_template_with_theme("error.html", status="Playlist empty", desc="No songs found"), 404
         current_song = songs[idx]
-        acomments = await _fetch_audio_comments_safe(current_song["id"], bili_locale=bili_locale)
+        comments_res, _ = await asyncio.gather(
+            _fetch_audio_comments_safe(current_song["id"], bili_locale=bili_locale),
+            _ensure_playlist_audio_stream_url(amid, idx, current_song["id"]),
+            return_exceptions=True,
+        )
+        acomments = comments_res if isinstance(comments_res, dict) else {"page": {"count": 0}, "replies": []}
         auid = f"au{current_song['id']}"
     else:
 
@@ -251,45 +325,10 @@ async def audio_list_view(amid, idx=0):
         async def _load_audiolist():
             al = audio.AudioList(amid_int, credential=appcred)
             a = audio.Audio(song_id, credential=appcred)
-
-            async def get_audio_url():
-                proxy_key = f"mikuinv_{amid}_{idx}_0"
-                song_key = f"mikuinv_{amid}_{idx}_0_song"
-                exists = False
-                cached_song = None
-                try:
-                    cached_url, raw_song = await appredis.mget(proxy_key, song_key)
-                    exists = cached_url is not None
-                    cached_song = raw_song.decode() if isinstance(raw_song, bytes) else raw_song
-                except Exception:
-                    exists = False
-                    cached_song = None
-                if exists and cached_song == str(song_id):
-                    return
-                url = None
-                try:
-                    asrc = await a.get_download_url()
-                    if "cdns" in asrc and asrc["cdns"]:
-                        url = asrc["cdns"][0]
-                    elif "url" in asrc:
-                        url = asrc["url"]
-                except Exception:
-                    url = None
-                if url:
-                    try:
-                        await appredis.eval(_AUDIO_PAIR_SET, 2, proxy_key, song_key, url, str(song_id))
-                    except Exception:
-                        pass
-                elif exists:
-                    try:
-                        await appredis.eval(_AUDIO_PAIR_DELETE, 2, proxy_key, song_key, cached_url, raw_song or "")
-                    except Exception:
-                        pass
-
             results = await asyncio.gather(
                 a.get_info(),
                 al.get_info(),
-                get_audio_url(),
+                _ensure_playlist_audio_stream_url(amid, idx, song_id, audio_obj=a),
                 return_exceptions=True,
             )
             loaded_ainfo, loaded_list_info = (

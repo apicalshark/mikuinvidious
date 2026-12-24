@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 from miku.dash.mpd import generate_vod_mpd
 from miku.dash.tracks import (
-    _coerce_nonneg_int,
     select_playback_audio_tracks,
     sort_video_codec_groups,
 )
@@ -14,15 +14,6 @@ from miku.dash.warmup import select_warmup_tracks
 
 
 class TestDashTrackHelpers(unittest.TestCase):
-    def test_coerce_nonneg_int_edge_cases(self):
-        self.assertEqual(_coerce_nonneg_int(0), 0)
-        self.assertEqual(_coerce_nonneg_int("42"), 42)
-        self.assertIsNone(_coerce_nonneg_int(None))
-        self.assertIsNone(_coerce_nonneg_int(True))
-        self.assertIsNone(_coerce_nonneg_int(False))
-        self.assertIsNone(_coerce_nonneg_int(-1))
-        self.assertIsNone(_coerce_nonneg_int("not-int"))
-
     def test_sort_video_codec_groups_priority_and_unknown_fallback(self):
         groups = {7: ["avc"], 12: ["hevc"], 13: ["av1"], 99: ["other"]}
         self.assertEqual([cid for cid, _ in sort_video_codec_groups(groups, "auto")], [13, 12, 7, 99])
@@ -134,6 +125,48 @@ class TestDashTrackHelpers(unittest.TestCase):
                         ("audio", 30251, 0),
                     ],
                 )
+
+    def test_has_safe_dash_candidate_url_short_circuits_without_mirror_synthesis(self):
+        import miku.dash.download_track as dash_dl
+        import miku.dash.stream as dash_stream
+
+        track = {
+            "id": 80,
+            "codecid": 7,
+            "bandwidth": 1000,
+            "base_url": "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/2/3.m4s",
+            "backup_url": ["https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1/2/3.m4s"],
+        }
+        with patch.object(
+            dash_stream,
+            "_synthesize_dash_mirrors",
+            side_effect=AssertionError("should not synthesize mirrors when a raw URL is already safe"),
+        ):
+            self.assertTrue(dash_stream._has_safe_dash_candidate_url(track))
+
+        dash_data = {
+            "dash": {
+                "video": [track],
+                "audio": [
+                    {
+                        "id": 30280,
+                        "bandwidth": 192000,
+                        "base_url": "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/2/audio.m4s",
+                    }
+                ],
+            },
+            "support_formats": [{"quality": 80, "new_description": "1080P"}],
+        }
+        with patch.object(
+            dash_stream,
+            "_dash_candidate_urls",
+            side_effect=AssertionError("download option extraction should use _has_safe_dash_candidate_url"),
+        ):
+            audio_tracks = dash_dl._all_dash_audio_tracks(dash_data["dash"])
+            options = dash_dl.extract_download_options(dash_data)
+
+        self.assertEqual(len(audio_tracks), 1)
+        self.assertGreaterEqual(len(options), 1)
 
 
 if __name__ == "__main__":
