@@ -812,8 +812,9 @@ window.helpers = window.helpers || {
       var opts = { dropdown: el };
       if (el.dataset && el.dataset.m3DropdownNav === "1") {
         opts.onChange = function (val) {
-          if (typeof val === "string" && val.startsWith("/")) {
-            window.location.assign(val);
+          var target = typeof val === "string" ? val.trim() : "";
+          if (target.startsWith("/") && !target.startsWith("//")) {
+            window.location.assign(target);
           }
         };
       }
