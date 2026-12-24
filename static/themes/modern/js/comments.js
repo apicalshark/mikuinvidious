@@ -110,6 +110,133 @@
       });
     }
 
+    const MAX_CONCURRENT_COMMENT_PICS = 4;
+    const COMMENT_PIC_ROOT_MARGIN = "200px 0px";
+    let commentPicObserver = null;
+    const picQueue = [];
+    const picQueueSet = new Set();
+    const picInFlight = new Set();
+
+    function canDeferCommentPics() {
+      if (
+        typeof IntersectionObserver !== "function" ||
+        typeof document.createElement !== "function"
+      ) {
+        return false;
+      }
+      const probe = document.createElement("template");
+      return Boolean(
+        probe && probe.content && typeof probe.content.querySelectorAll === "function"
+      );
+    }
+
+    function prepareCommentFragment(html) {
+      const tpl = document.createElement("template");
+      tpl.innerHTML = html;
+      tpl.content.querySelectorAll(".comment-pic-link img[src]").forEach((img) => {
+        const src = img.getAttribute("src");
+        if (!src) return;
+        img.dataset.lazySrc = src;
+        img.removeAttribute("src");
+      });
+      return tpl.content;
+    }
+
+    function removeFromPicQueue(img) {
+      if (!picQueueSet.has(img)) return;
+      picQueueSet.delete(img);
+      const idx = picQueue.indexOf(img);
+      if (idx !== -1) picQueue.splice(idx, 1);
+    }
+
+    function pumpCommentPicQueue() {
+      while (picInFlight.size < MAX_CONCURRENT_COMMENT_PICS && picQueue.length > 0) {
+        const img = picQueue.shift();
+        picQueueSet.delete(img);
+        if (!img || !img.dataset || !img.dataset.lazySrc || img.isConnected === false) continue;
+        const targetSrc = img.dataset.lazySrc;
+        delete img.dataset.lazySrc;
+        delete img.dataset.picObserved;
+        if (commentPicObserver) commentPicObserver.unobserve(img);
+        picInFlight.add(img);
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          picInFlight.delete(img);
+          pumpCommentPicQueue();
+        };
+        if (typeof img.addEventListener === "function") {
+          img.addEventListener("load", finish, { once: true });
+          img.addEventListener("error", finish, { once: true });
+        }
+        img.setAttribute("src", targetSrc);
+        if (img.complete) finish();
+      }
+    }
+
+    function ensureCommentPicObserver() {
+      if (commentPicObserver || typeof IntersectionObserver !== "function")
+        return commentPicObserver;
+      commentPicObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const img = entry.target;
+            if (!img || !img.dataset || !img.dataset.lazySrc) {
+              if (commentPicObserver && img) commentPicObserver.unobserve(img);
+              continue;
+            }
+            if (entry.isIntersecting) {
+              if (!picInFlight.has(img) && !picQueueSet.has(img)) {
+                picQueueSet.add(img);
+                picQueue.push(img);
+              }
+            } else {
+              removeFromPicQueue(img);
+            }
+          }
+          pumpCommentPicQueue();
+        },
+        { rootMargin: COMMENT_PIC_ROOT_MARGIN }
+      );
+      return commentPicObserver;
+    }
+
+    function observeCommentPictures(root) {
+      if (!root || typeof root.querySelectorAll !== "function") return;
+      const observer = ensureCommentPicObserver();
+      if (!observer) return;
+      root.querySelectorAll(".comment-pic-link img[data-lazy-src]").forEach((img) => {
+        if (img.dataset.picObserved === "1") return;
+        img.dataset.picObserved = "1";
+        observer.observe(img);
+      });
+    }
+
+    function pauseCommentPicQueue() {
+      picQueue.length = 0;
+      picQueueSet.clear();
+      if (commentPicObserver) {
+        commentPicObserver.disconnect();
+        commentPicObserver = null;
+      }
+      if (typeof document.querySelectorAll === "function") {
+        document.querySelectorAll(".comment-pic-link img[data-pic-observed]").forEach((img) => {
+          delete img.dataset.picObserved;
+        });
+      }
+    }
+
+    function hydrateHtmlInto(container, html) {
+      if (canDeferCommentPics()) {
+        container.innerHTML = "";
+        container.appendChild(prepareCommentFragment(html));
+        observeCommentPictures(container);
+      } else {
+        container.innerHTML = html;
+      }
+    }
+
     let downloadScriptAttached = false;
 
     function loadDownloadScript(src) {
@@ -492,7 +619,7 @@
               commentsInitialLoading = false;
             }
             if (isCommentsPageHidden || ctrl?.signal?.aborted) return;
-            commentsContainer.innerHTML = html;
+            hydrateHtmlInto(commentsContainer, html);
             commentsLoaded = true;
             stripOrphanTimestamps(commentsContainer);
             applyCommentClamping(commentsContainer);
@@ -511,6 +638,7 @@
       if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
         window.addEventListener("pagehide", () => {
           isCommentsPageHidden = true;
+          pauseCommentPicQueue();
           if (commentsFetchController) {
             try {
               commentsFetchController.abort();
@@ -523,15 +651,13 @@
         });
         window.addEventListener("pageshow", (event) => {
           isCommentsPageHidden = false;
-          if (
-            event &&
-            event.persisted &&
-            !commentsLoaded &&
-            !commentsInitialLoading &&
-            !commentsFetchController
-          ) {
-            commentsContainer.innerHTML = initialCommentsHtml;
-            loadComments();
+          if (event && event.persisted) {
+            if (commentsLoaded) {
+              observeCommentPictures(commentsContainer);
+            } else if (!commentsInitialLoading && !commentsFetchController) {
+              commentsContainer.innerHTML = initialCommentsHtml;
+              loadComments();
+            }
           }
         });
       }
@@ -562,9 +688,15 @@
           return r.text();
         })
         .then((html) => {
-          const tmp = document.createElement("div");
-          tmp.innerHTML = html;
-          const pageEl = tmp.querySelector(".sub-comments-page");
+          let pageEl;
+          if (canDeferCommentPics()) {
+            const frag = prepareCommentFragment(html);
+            pageEl = frag.querySelector(".sub-comments-page");
+          } else {
+            const tmp = document.createElement("div");
+            tmp.innerHTML = html;
+            pageEl = tmp.querySelector(".sub-comments-page");
+          }
           if (!pageEl) throw new Error("Invalid sub-comment response");
           return pageEl;
         });
@@ -587,6 +719,7 @@
       });
       const more = slot.querySelector(".sub-more-btn");
       slot.insertBefore(pageEl, more || null);
+      observeCommentPictures(pageEl);
       stripOrphanTimestamps(pageEl);
       if (!slot.classList.contains("hidden")) {
         applyCommentClamping(pageEl);
@@ -774,10 +907,15 @@
         let firstNewEl = null;
         let addedCount = 0;
         if (list && cursorEl) {
-          const tmp = document.createElement("div");
-          tmp.innerHTML = html;
-          const newCursor = tmp.querySelector("#comments-cursor");
-          const items = tmp.querySelectorAll("[data-rpid]");
+          let parsedRoot;
+          if (canDeferCommentPics()) {
+            parsedRoot = prepareCommentFragment(html);
+          } else {
+            parsedRoot = document.createElement("div");
+            parsedRoot.innerHTML = html;
+          }
+          const newCursor = parsedRoot.querySelector("#comments-cursor");
+          const items = parsedRoot.querySelectorAll("[data-rpid]");
           const existing = new Set(
             Array.from(list.querySelectorAll("[data-rpid]"), (el) => el.dataset.rpid)
           );
@@ -794,6 +932,7 @@
             cursorEl.dataset.isEnd = newCursor.dataset.isEnd;
             if (newCursor.dataset.mode) cursorEl.dataset.mode = newCursor.dataset.mode;
           }
+          observeCommentPictures(list);
           stripOrphanTimestamps(list);
           applyCommentClamping(list);
         }
@@ -909,7 +1048,7 @@
           return r.text();
         })
         .then((html) => {
-          list.innerHTML = html;
+          hydrateHtmlInto(list, html);
           if (!list.querySelector("[data-rpid]")) {
             const emptyP = document.createElement("p");
             emptyP.className = "text-center text-on-surface-variant py-8";

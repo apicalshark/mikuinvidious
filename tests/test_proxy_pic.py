@@ -549,6 +549,78 @@ class TestProxyPicTDD(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(results), 150)
         self.assertTrue(all(status == 200 and body == b"ok" for status, body in results))
 
+    async def test_http2_remote_settings_without_max_concurrent_streams_unlocks_multiplexing(self):
+        """An initial remote SETTINGS frame omitting MAX_CONCURRENT_STREAMS must unlock concurrent streams."""
+        import h2.config
+        import h2.connection
+        import h2.events
+        import h2.settings
+        import httpcore
+        import httpcore._async.http2 as h2_mod
+        from miku.services.network import _ensure_safe_httpcore_http2
+
+        _ensure_safe_httpcore_http2()
+
+        class EmptySettingsH2Stream(httpcore.AsyncNetworkStream):
+            def __init__(self):
+                self.srv = h2.connection.H2Connection(config=h2.config.H2Configuration(client_side=False))
+                self.srv.initiate_connection()
+                self.srv.data_to_send()
+                self.out_q: asyncio.Queue[bytes] = asyncio.Queue()
+                self.out_q.put_nowait(b"\x00\x00\x00\x04\x00\x00\x00\x00\x00")
+                self.in_flight = 0
+                self.peak_in_flight = 0
+                self.gate = asyncio.Event()
+
+            async def read(self, max_bytes, timeout=None):
+                return await self.out_q.get()
+
+            async def write(self, buffer, timeout=None):
+                for ev in self.srv.receive_data(buffer):
+                    if isinstance(ev, h2.events.RequestReceived) and ev.stream_id in self.srv.streams:
+                        self.in_flight += 1
+                        self.peak_in_flight = max(self.peak_in_flight, self.in_flight)
+                        if self.in_flight >= 3:
+                            self.gate.set()
+                        asyncio.get_running_loop().create_task(self._reply(ev.stream_id))
+                data = self.srv.data_to_send()
+                if data:
+                    self.out_q.put_nowait(data)
+
+            async def _reply(self, stream_id: int):
+                await asyncio.wait_for(self.gate.wait(), timeout=2.0)
+                self.srv.send_headers(stream_id, [(b":status", b"200"), (b"content-type", b"image/webp")])
+                self.srv.send_data(stream_id, b"ok", end_stream=True)
+                self.in_flight -= 1
+                data = self.srv.data_to_send()
+                if data:
+                    self.out_q.put_nowait(data)
+
+            async def aclose(self):
+                pass
+
+            async def start_tls(self, *a, **kw):
+                return self
+
+            def get_extra_info(self, info):
+                return None
+
+        stream = EmptySettingsH2Stream()
+        conn = h2_mod.AsyncHTTP2Connection(httpcore.Origin(b"https", b"i0.hdslb.com", 443), stream)
+        req = httpcore.Request(b"GET", b"https://i0.hdslb.com/pic.webp", headers=[(b"host", b"i0.hdslb.com")])
+
+        async def fetch():
+            r = await conn.handle_async_request(req)
+            try:
+                return r.status, b"".join([chunk async for chunk in r.stream])
+            finally:
+                await r.aclose()
+
+        results = await asyncio.wait_for(asyncio.gather(*(fetch() for _ in range(3))), timeout=3.0)
+        self.assertEqual(results, [(200, b"ok")] * 3)
+        self.assertGreaterEqual(stream.peak_in_flight, 3)
+        self.assertGreater(conn._max_streams, 1)
+
 
 class TestProxyPicShardingAndRetry(unittest.IsolatedAsyncioTestCase):
     async def test_retry_once_on_html_response_succeeds_and_caches_original_url(self):

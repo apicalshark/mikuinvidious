@@ -208,6 +208,7 @@ def _ensure_safe_httpcore_http2() -> None:
                         async with Trace("send_connection_init", h2_mod.logger, request, sci_kwargs):
                             await self._send_connection_init(**sci_kwargs)
                         self._max_streams = 1
+                        self._received_remote_settings = False
                         self._max_streams_semaphore = _H2StreamLimiter(self._max_streams)
                         self._sent_connection_init = True
                     except BaseException as exc:
@@ -263,15 +264,21 @@ def _ensure_safe_httpcore_http2() -> None:
                 raise exc
 
         async def _receive_remote_settings_change(self, event: h2.events.RemoteSettingsChanged) -> None:
+            first_remote_settings = not getattr(self, "_received_remote_settings", False)
+            self._received_remote_settings = True
             max_concurrent_streams = event.changed_settings.get(h2.settings.SettingCodes.MAX_CONCURRENT_STREAMS)
             if max_concurrent_streams:
                 new_max_streams = min(
                     max_concurrent_streams.new_value,
                     self._h2_state.local_settings.max_concurrent_streams,
                 )
-                if new_max_streams and new_max_streams != self._max_streams:
-                    self._max_streams = new_max_streams
-                    self._max_streams_semaphore.set_max_streams(new_max_streams)
+            elif first_remote_settings and self._max_streams == 1:
+                new_max_streams = self._h2_state.local_settings.max_concurrent_streams
+            else:
+                new_max_streams = None
+            if new_max_streams and new_max_streams != self._max_streams:
+                self._max_streams = new_max_streams
+                self._max_streams_semaphore.set_max_streams(new_max_streams)
 
         async def _response_closed(self, stream_id: int) -> None:
             if self._h2_state.state_machine.state != h2.connection.ConnectionState.CLOSED:

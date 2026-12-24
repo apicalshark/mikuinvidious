@@ -1,7 +1,10 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import json
+import subprocess
 import unittest
+from pathlib import Path
 
 import miku.ui.filters  # noqa: F401
 from miku.core.url_signing import sign_pic_target
@@ -54,8 +57,14 @@ class ExtractReplyPicturesTests(unittest.TestCase):
         self.assertEqual(pics[0]["thumb"], sign_pic_target("i0.hdslb.com/bfs/new_dyn/aaa111.jpg@240w_240h_1c.webp"))
         self.assertEqual(pics[1]["thumb"], sign_pic_target("i1.hdslb.com/bfs/album/bbb222.png@240w_240h_1c.webp"))
 
-    def test_gif_keeps_original_src_for_thumb(self):
-        pics = extract_reply_pictures(
+    def test_gif_uses_resized_webp_thumb_and_keeps_original_src(self):
+        single = extract_reply_pictures({"pictures": [{"img_src": PIC_GIF, "img_width": 400, "img_height": 400}]})
+        self.assertEqual(len(single), 1)
+        self.assertTrue(single[0]["is_gif"])
+        self.assertEqual(single[0]["src"], sign_pic_target("i0.hdslb.com/bfs/new_dyn/ccc333.gif"))
+        self.assertEqual(single[0]["thumb"], sign_pic_target("i0.hdslb.com/bfs/new_dyn/ccc333.gif@480w.webp"))
+
+        grid = extract_reply_pictures(
             {
                 "pictures": [
                     {"img_src": PIC_GIF, "img_width": 400, "img_height": 400},
@@ -63,11 +72,13 @@ class ExtractReplyPicturesTests(unittest.TestCase):
                 ]
             }
         )
-        self.assertEqual(len(pics), 2)
-        self.assertTrue(pics[0]["is_gif"])
-        self.assertEqual(pics[0]["thumb"], pics[0]["src"])
-        self.assertTrue(pics[1]["is_gif"])
-        self.assertEqual(pics[1]["thumb"], pics[1]["src"])
+        self.assertEqual(len(grid), 2)
+        self.assertTrue(grid[0]["is_gif"])
+        self.assertEqual(grid[0]["src"], sign_pic_target("i0.hdslb.com/bfs/new_dyn/ccc333.gif"))
+        self.assertEqual(grid[0]["thumb"], sign_pic_target("i0.hdslb.com/bfs/new_dyn/ccc333.gif@240w_240h_1c.webp"))
+        self.assertTrue(grid[1]["is_gif"])
+        self.assertEqual(grid[1]["src"], sign_pic_target("i0.hdslb.com/bfs/new_dyn/aaa111.jpg"))
+        self.assertEqual(grid[1]["thumb"], sign_pic_target("i0.hdslb.com/bfs/new_dyn/aaa111.jpg@240w_240h_1c.webp"))
 
     def test_preserves_existing_at_suffix_without_doubling(self):
         url = "https://i0.hdslb.com/bfs/new_dyn/aaa111.jpg@300w.webp"
@@ -158,16 +169,45 @@ class CommentPicturesTemplateTests(unittest.IsolatedAsyncioTestCase):
 
         expected_full = sign_pic_target("i0.hdslb.com/bfs/new_dyn/aaa111.jpg")
         expected_thumb = sign_pic_target("i0.hdslb.com/bfs/new_dyn/aaa111.jpg@240w_240h_1c.webp")
-        expected_gif = sign_pic_target("i0.hdslb.com/bfs/new_dyn/ccc333.gif")
+        expected_gif_full = sign_pic_target("i0.hdslb.com/bfs/new_dyn/ccc333.gif")
+        expected_gif_thumb = sign_pic_target("i0.hdslb.com/bfs/new_dyn/ccc333.gif@240w_240h_1c.webp")
 
         for rendered in (html_main, html_sub):
             self.assertIn("comment-pictures", rendered)
             self.assertIn(f'data-full-src="{expected_full}"', rendered)
             self.assertIn(f'src="{expected_thumb}"', rendered)
             self.assertIn('aria-label="Bild 1 von 2 öffnen"', rendered)
-            self.assertIn(f'src="{expected_gif}"', rendered)
-            self.assertNotIn(">GIF<", rendered)
+            self.assertIn(f'data-full-src="{expected_gif_full}"', rendered)
+            self.assertIn(f'src="{expected_gif_thumb}"', rendered)
+            self.assertIn('fetchpriority="low"', rendered)
+            self.assertIn(">GIF<", rendered)
             self.assertNotIn("https://i0.hdslb.com", rendered)
+
+    async def test_single_picture_without_dimensions_has_min_size_placeholder(self):
+        reply = {
+            "rpid": 12346,
+            "member": {
+                "mid": 1,
+                "uname": "tester",
+                "avatar": "https://i0.hdslb.com/bfs/face/avatar.jpg",
+                "level_info": {"current_level": 5},
+            },
+            "content": {
+                "message": "single without dims",
+                "pictures": [{"img_src": PIC_1}],
+            },
+            "ctime": 1700000000,
+            "like": 1,
+            "rcount": 0,
+        }
+        async with app.test_request_context("/"):
+            html_main = await render_template_with_theme(
+                "components/comment_items.html",
+                vcomments={"replies": [reply], "next_offset": "", "is_end": True, "mode": 3},
+                vid="BV1xx411c7mD",
+            )
+        self.assertIn("min-h-24 min-w-24", html_main)
+        self.assertIn('fetchpriority="low"', html_main)
 
     async def test_pinned_badge_renders_for_top_reply(self):
         reply = {
@@ -311,6 +351,206 @@ class TimestampAndCollectionTests(unittest.TestCase):
 
         self.assertIsNone(extract_ugc_season({}))
         self.assertIsNone(extract_ugc_season({"ugc_season": {"sections": []}}))
+
+
+class CommentPicturesLazyLoaderTests(unittest.TestCase):
+    def test_comments_js_defers_and_bounds_comment_picture_loads(self):
+        js_path = Path(__file__).resolve().parents[1] / "static" / "themes" / "modern" / "js" / "comments.js"
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+
+function makeImg(src) {
+  const attrs = { src };
+  const listeners = {};
+  const img = {
+    tagName: "IMG",
+    dataset: {},
+    isConnected: true,
+    complete: false,
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    removeAttribute(k) { delete attrs[k]; },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    dispatch(type) {
+      const fns = (listeners[type] || []).splice(0);
+      if (type === "load" || type === "error") img.complete = true;
+      for (const fn of fns) fn();
+    },
+  };
+  return img;
+}
+
+function makeContainer(id, attrs = {}) {
+  const listeners = {};
+  return {
+    id,
+    dataset: { ...attrs },
+    innerHTML: "",
+    children: [],
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
+    getAttribute(k) { return null; },
+    setAttribute() {},
+    removeAttribute() {},
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel.includes("img[data-lazy-src]")) {
+        return this.children.filter((el) => Boolean(el.dataset && el.dataset.lazySrc));
+      }
+      return [];
+    },
+    appendChild(frag) {
+      this.children.push(...frag._imgs);
+    },
+  };
+}
+
+const observers = [];
+class MockIntersectionObserver {
+  constructor(cb, opts) {
+    this.cb = cb;
+    this.opts = opts;
+    this.observed = new Set();
+    this.disconnected = false;
+    observers.push(this);
+  }
+  observe(el) { this.observed.add(el); }
+  unobserve(el) { this.observed.delete(el); }
+  disconnect() { this.disconnected = true; this.observed.clear(); }
+  trigger(entries) { this.cb(entries); }
+}
+
+const commentsContainer = makeContainer("comments-loader-container");
+const docListeners = {};
+const winListeners = {};
+const allHydratedImgs = [];
+
+const documentObj = {
+  addEventListener(t, fn) { (docListeners[t] = docListeners[t] || []).push(fn); },
+  getElementById(id) { return id === "comments-loader-container" ? commentsContainer : null; },
+  querySelector() { return null; },
+  querySelectorAll(sel) {
+    if (sel.includes("img[data-pic-observed]")) {
+      return allHydratedImgs.filter((el) => el.dataset && el.dataset.picObserved !== undefined);
+    }
+    if (sel.includes("img[data-lazy-src]")) {
+      return allHydratedImgs.filter((el) => el.dataset && el.dataset.lazySrc);
+    }
+    return [];
+  },
+  createElement(tag) {
+    if (tag === "template") {
+      const tpl = {
+        _html: "",
+        content: {
+          _imgs: [],
+          querySelectorAll(sel) {
+            if (sel.includes("img[src]")) return this._imgs.filter((el) => el.getAttribute("src") !== null);
+            return [];
+          },
+        },
+        set innerHTML(html) {
+          this._html = html;
+          const matches = [...String(html).matchAll(/src="([^"]+)"/g)];
+          this.content._imgs = matches.map((m) => makeImg(m[1]));
+          allHydratedImgs.push(...this.content._imgs);
+        },
+        get innerHTML() { return this._html; },
+      };
+      return tpl;
+    }
+    return makeContainer(tag);
+  },
+};
+
+const htmlPayload = Array.from({ length: 8 }, (_, i) =>
+  `<a class="comment-pic-link"><img src="/proxy/pic/p${i}.webp"></a>`
+).join("");
+
+const windowObj = {
+  addEventListener(t, fn) { (winListeners[t] = winListeners[t] || []).push(fn); },
+  location: { search: "" },
+  current_vid: "BV1test",
+  idx: 1,
+  is_progressive_audio: false,
+  MikuComments: {},
+  helpers: {},
+};
+
+const ctx = {
+  window: windowObj,
+  document: documentObj,
+  IntersectionObserver: MockIntersectionObserver,
+  I18n: { t: (s) => s, n: (a, b, c) => (c === 1 ? a : b) },
+  fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve(htmlPayload) }),
+  URLSearchParams,
+  console,
+  setTimeout,
+  clearTimeout,
+};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), ctx);
+
+(async () => {
+  for (const fn of docListeners.DOMContentLoaded || []) fn();
+  await new Promise((r) => setTimeout(r, 20));
+
+  const imgs = commentsContainer.children;
+  const eagerLoaded = imgs.filter((img) => img.getAttribute("src") !== null).length;
+  const deferredCount = imgs.filter((img) => Boolean(img.dataset.lazySrc)).length;
+
+  const obs = observers[0];
+  obs.trigger(imgs.slice(0, 6).map((target) => ({ target, isIntersecting: true })));
+  const activeAfter6 = imgs.filter((img) => img.getAttribute("src") !== null).length;
+
+  obs.trigger([{ target: imgs[5], isIntersecting: false }]);
+  imgs[0].dispatch("load");
+  imgs[1].dispatch("error");
+  const loadedAfterFinish = imgs.map((img) => img.getAttribute("src") !== null);
+
+  for (const fn of winListeners.pagehide || []) fn();
+  const disconnectedOnHide = obs.disconnected;
+  const observedFlagAfterHide = imgs.filter((img) => img.dataset.picObserved !== undefined).length;
+
+  for (const fn of winListeners.pageshow || []) fn({ persisted: true });
+  const obsAfterShow = observers[1];
+  const reobservedCount = obsAfterShow ? obsAfterShow.observed.size : 0;
+
+  process.stdout.write(JSON.stringify({
+    total: imgs.length,
+    eagerLoaded,
+    deferredCount,
+    rootMargin: obs.opts.rootMargin,
+    activeAfter6,
+    loadedAfterFinish,
+    disconnectedOnHide,
+    observedFlagAfterHide,
+    reobservedCount,
+  }));
+})();
+"""
+        proc = subprocess.run(
+            ["node", "-e", script, str(js_path)],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        data = json.loads(proc.stdout)
+        self.assertEqual(data["total"], 8)
+        self.assertEqual(data["eagerLoaded"], 0)
+        self.assertEqual(data["deferredCount"], 8)
+        self.assertEqual(data["rootMargin"], "200px 0px")
+        self.assertEqual(data["activeAfter6"], 4)
+        self.assertEqual(
+            data["loadedAfterFinish"],
+            [True, True, True, True, True, False, False, False],
+        )
+        self.assertTrue(data["disconnectedOnHide"])
+        self.assertEqual(data["observedFlagAfterHide"], 0)
+        self.assertEqual(data["reobservedCount"], 3)
 
 
 if __name__ == "__main__":
