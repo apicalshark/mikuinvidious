@@ -701,3 +701,101 @@ assert.strictEqual(H.getCspNonce(), "n-123");
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_create_raf_scheduler_coalescing_sync_fallback_and_abort(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+let nextId = 1;
+const pending = new Map();
+const canceled = [];
+
+const ctx = {{
+  console,
+  Promise,
+  Map,
+  Set,
+  Date,
+  Math,
+  Number,
+  String,
+  Array,
+  Object,
+  Intl,
+  AbortController,
+  requestAnimationFrame(cb) {{
+    const id = nextId++;
+    pending.set(id, cb);
+    return id;
+  }},
+  cancelAnimationFrame(id) {{
+    canceled.push(id);
+    pending.delete(id);
+  }},
+  document: {{}},
+  window: {{ I18N: {{ locale: "en", msgs: {{}} }} }},
+}};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+const H = ctx.window.helpers;
+
+// Coalesces multiple schedule calls into a single rAF callback
+let calls = 0;
+const sched = H.createRafScheduler(() => {{ calls += 1; }});
+sched();
+sched();
+sched();
+assert.strictEqual(pending.size, 1);
+assert.strictEqual(calls, 0);
+const [[firstId, firstCb]] = Array.from(pending.entries());
+pending.delete(firstId);
+firstCb();
+assert.strictEqual(calls, 1);
+
+// Explicit cancel() cancels pending frame
+sched();
+assert.strictEqual(pending.size, 1);
+sched.cancel();
+assert.strictEqual(pending.size, 0);
+assert.strictEqual(canceled.length, 1);
+
+// AbortSignal cancels pending frame and prevents future scheduling
+const ac = new AbortController();
+let abortCalls = 0;
+const abortSched = H.createRafScheduler(() => {{ abortCalls += 1; }}, {{ signal: ac.signal }});
+abortSched();
+assert.strictEqual(pending.size, 1);
+ac.abort();
+assert.strictEqual(pending.size, 0);
+abortSched();
+assert.strictEqual(pending.size, 0);
+assert.strictEqual(abortCalls, 0);
+
+// Synchronous rAF stub does not leave a stale pending id
+ctx.requestAnimationFrame = (cb) => {{
+  cb();
+  return 999;
+}};
+let syncCalls = 0;
+const syncSched = H.createRafScheduler(() => {{ syncCalls += 1; }});
+syncSched();
+syncSched();
+assert.strictEqual(syncCalls, 2);
+
+// Missing rAF falls back to synchronous invocation
+ctx.requestAnimationFrame = undefined;
+let fallbackCalls = 0;
+const fallbackSched = H.createRafScheduler(() => {{ fallbackCalls += 1; }});
+fallbackSched();
+fallbackSched();
+assert.strictEqual(fallbackCalls, 2);
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)

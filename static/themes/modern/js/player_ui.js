@@ -2149,44 +2149,65 @@
       return visibleMenuItemsIn(settingsList);
     }
 
-    function positionSettingsMenu(viewName) {
-      if (!settingsMenu || !settingsBtn) return;
-      const isDanmakuView = viewName === "danmaku-settings";
-      const brect = settingsBtn.getBoundingClientRect();
+    function positionFloatingMenu(menu, btn, list, opts) {
+      if (!menu || !btn) return;
+      const {
+        align = "right",
+        minWidth = 224,
+        measureActiveView = false,
+        audioMaxHeight = 320,
+        maxCap = 320,
+        minHeight = 0,
+        verticalBuffer = null,
+        requirePositiveHeight = true,
+      } = opts || {};
+      const brect = btn.getBoundingClientRect();
       const crect = root.getBoundingClientRect();
-      const cs = window.getComputedStyle(settingsMenu);
-      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
-      const activeView = settingsList?.querySelector("[data-menu-view]:not([hidden])");
-      const minWidth = isDanmakuView ? 288 : 224;
-      const menuWidth = Math.max(
-        settingsMenu.offsetWidth || 0,
-        (activeView?.scrollWidth || 0) + padX,
-        minWidth
-      );
+      const cs =
+        measureActiveView || verticalBuffer === null ? window.getComputedStyle(menu) : null;
+      let contentWidth = 0;
+      if (measureActiveView) {
+        const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        const activeView = list?.querySelector("[data-menu-view]:not([hidden])");
+        contentWidth = (activeView?.scrollWidth || 0) + padX;
+      }
+      const menuWidth = Math.max(menu.offsetWidth || 0, contentWidth, minWidth);
       const containerWidth = crect.width || crect.right || 0;
-      const maxRight = Math.max(8, containerWidth - menuWidth - 8);
-      settingsMenu.style.right = clamp(crect.right - brect.right, 8, maxRight) + "px";
+      const maxOffset = Math.max(8, containerWidth - menuWidth - 8);
+      if (align === "left") {
+        menu.style.left = clamp(brect.left - crect.left, 8, maxOffset) + "px";
+        menu.style.right = "auto";
+      } else {
+        menu.style.right = clamp(crect.right - brect.right, 8, maxOffset) + "px";
+      }
       if (isAudio) {
-        settingsMenu.style.bottom = "auto";
-        settingsMenu.style.top = Math.max(48, brect.bottom - crect.top + 8) + "px";
-        if (settingsList) {
-          settingsList.style.maxHeight = "320px";
+        menu.style.bottom = "auto";
+        menu.style.top = Math.max(48, brect.bottom - crect.top + 8) + "px";
+        if (list) {
+          list.style.maxHeight = audioMaxHeight + "px";
         }
         return;
       }
-      settingsMenu.style.top = "";
+      menu.style.top = "";
       const bottom = Math.max(48, crect.bottom - brect.top + 10);
-      settingsMenu.style.bottom = bottom + "px";
-      if (settingsList && crect.height > 0) {
-        const maxCap = isDanmakuView ? 420 : 320;
-        const available =
-          crect.height -
-          bottom -
-          (parseFloat(cs.paddingTop) || 0) -
-          (parseFloat(cs.paddingBottom) || 0) -
-          8;
-        settingsList.style.maxHeight = Math.max(0, Math.min(available, maxCap)) + "px";
+      menu.style.bottom = bottom + "px";
+      if (list && (!requirePositiveHeight || crect.height > 0)) {
+        const extra =
+          verticalBuffer !== null
+            ? verticalBuffer
+            : (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) + 8;
+        const available = crect.height - bottom - extra;
+        list.style.maxHeight = Math.max(minHeight, Math.min(available, maxCap)) + "px";
       }
+    }
+
+    function positionSettingsMenu(viewName) {
+      const isDanmakuView = viewName === "danmaku-settings";
+      positionFloatingMenu(settingsMenu, settingsBtn, settingsList, {
+        minWidth: isDanmakuView ? 288 : 224,
+        measureActiveView: true,
+        maxCap: isDanmakuView ? 420 : 320,
+      });
     }
 
     function switchMenuView(name, dir) {
@@ -2865,19 +2886,12 @@
       if (!options?.skipContainerStyle) {
         applyDanmakuContainerStyle(cfg, danmakuContainer);
       }
-      const summaryVal = settingsList?.querySelector("[data-danmaku-settings-value]");
-      if (summaryVal) {
-        summaryVal.textContent = cfg.enabled === false ? I18n.t("Off") : cfg.opacity + "%";
-      }
+      syncDanmakuOpacityControls(cfg);
       getDanmakuSettingsPanels().forEach((panel) => {
         const enabledSwitch = panel.querySelector("[data-danmaku-enabled-switch]");
         if (enabledSwitch) {
           enabledSwitch.setAttribute("aria-checked", cfg.enabled !== false ? "true" : "false");
         }
-        const opacitySlider = panel.querySelector("[data-danmaku-opacity-slider]");
-        if (opacitySlider) opacitySlider.value = String(cfg.opacity);
-        const opacityValue = panel.querySelector("[data-danmaku-opacity-value]");
-        if (opacityValue) opacityValue.textContent = cfg.opacity + "%";
         queryDanmakuButtons(panel, "button[data-dm-area]", "button[data-danmaku-area]").forEach(
           (btn) => {
             const val = Number(btn.dataset.dmArea ?? btn.dataset.danmakuArea);
@@ -3424,75 +3438,73 @@
       syncMobileQualityOptions();
     }
 
-    function setAudioTracks(tracks, currentId, onSelectAudio) {
+    const AUDIO_TRACK_MENU_CFG = {
+      optionsSelector: "[data-audio-options]",
+      dataAttr: "data-audio-qn",
+      dataKey: "audioQn",
+      valueSelector: "[data-audio-value]",
+    };
+    const VIDEO_CODEC_MENU_CFG = {
+      optionsSelector: "[data-video-codec-options]",
+      rowWrapSelector: "[data-video-codec-row]",
+      dataAttr: "data-video-codec-id",
+      dataKey: "videoCodecId",
+      valueSelector: "[data-codec-value]",
+    };
+
+    function syncTrackMenuOption(currentId, cfg) {
       if (!settingsList) return;
-      const optsContainer = settingsList.querySelector("[data-audio-options]");
-      if (!optsContainer) return;
+      settingsList.querySelectorAll(`button[${cfg.dataAttr}]`).forEach((b) => {
+        const active = currentId != null && String(b.dataset[cfg.dataKey]) === String(currentId);
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-checked", active ? "true" : "false");
+      });
+      if (currentId != null) {
+        const activeBtn = settingsList.querySelector(`button[${cfg.dataAttr}="${currentId}"]`);
+        const valEl = settingsList.querySelector(cfg.valueSelector);
+        if (activeBtn && valEl) {
+          const span = activeBtn.querySelector("span");
+          if (span) valEl.textContent = span.textContent;
+        }
+      }
+      syncMobileQualityOptions();
+    }
+
+    function setTrackMenuOptions(items, currentId, onSelect, cfg) {
+      if (!settingsList) return;
+      const optsContainer = settingsList.querySelector(cfg.optionsSelector);
+      const rowWrap = cfg.rowWrapSelector ? settingsList.querySelector(cfg.rowWrapSelector) : null;
+      if (!optsContainer || (cfg.rowWrapSelector && !rowWrap)) return;
+      const list = Array.isArray(items) ? items : [];
+      if (rowWrap) {
+        rowWrap.classList.toggle("hidden", list.length <= 1);
+      }
       optsContainer.innerHTML = "";
-      for (const trk of tracks || []) {
-        const btn = makeOptionButton(trk.label, { audioQn: trk.id }, () => {
-          if (typeof onSelectAudio === "function") onSelectAudio(trk.id);
-          syncAudioTrack(trk.id);
+      for (const item of list) {
+        const btn = makeOptionButton(item.label, { [cfg.dataKey]: item.id }, () => {
+          if (typeof onSelect === "function") onSelect(item.id);
+          syncTrackMenuOption(item.id, cfg);
           closeSettings();
         });
         optsContainer.appendChild(btn);
       }
-      syncAudioTrack(currentId);
+      syncTrackMenuOption(currentId, cfg);
+    }
+
+    function setAudioTracks(tracks, currentId, onSelectAudio) {
+      setTrackMenuOptions(tracks, currentId, onSelectAudio, AUDIO_TRACK_MENU_CFG);
     }
 
     function syncAudioTrack(currentId) {
-      if (!settingsList) return;
-      settingsList.querySelectorAll("button[data-audio-qn]").forEach((b) => {
-        const active = currentId != null && String(b.dataset.audioQn) === String(currentId);
-        b.classList.toggle("active", active);
-        b.setAttribute("aria-checked", active ? "true" : "false");
-      });
-      if (currentId != null) {
-        const activeBtn = settingsList.querySelector(`button[data-audio-qn="${currentId}"]`);
-        const av = settingsList.querySelector("[data-audio-value]");
-        if (activeBtn && av) {
-          const span = activeBtn.querySelector("span");
-          if (span) av.textContent = span.textContent;
-        }
-      }
-      syncMobileQualityOptions();
+      syncTrackMenuOption(currentId, AUDIO_TRACK_MENU_CFG);
     }
 
     function setVideoCodecs(codecs, currentId, onSelectCodec) {
-      if (!settingsList) return;
-      const rowWrap = settingsList.querySelector("[data-video-codec-row]");
-      const optsContainer = settingsList.querySelector("[data-video-codec-options]");
-      if (!optsContainer || !rowWrap) return;
-      const list = Array.isArray(codecs) ? codecs : [];
-      rowWrap.classList.toggle("hidden", list.length <= 1);
-      optsContainer.innerHTML = "";
-      for (const item of list) {
-        const btn = makeOptionButton(item.label, { videoCodecId: item.id }, () => {
-          if (typeof onSelectCodec === "function") onSelectCodec(item.id);
-          syncVideoCodec(item.id);
-          closeSettings();
-        });
-        optsContainer.appendChild(btn);
-      }
-      syncVideoCodec(currentId);
+      setTrackMenuOptions(codecs, currentId, onSelectCodec, VIDEO_CODEC_MENU_CFG);
     }
 
     function syncVideoCodec(currentId) {
-      if (!settingsList) return;
-      settingsList.querySelectorAll("button[data-video-codec-id]").forEach((b) => {
-        const active = currentId != null && String(b.dataset.videoCodecId) === String(currentId);
-        b.classList.toggle("active", active);
-        b.setAttribute("aria-checked", active ? "true" : "false");
-      });
-      if (currentId != null) {
-        const activeBtn = settingsList.querySelector(`button[data-video-codec-id="${currentId}"]`);
-        const cv = settingsList.querySelector("[data-codec-value]");
-        if (activeBtn && cv) {
-          const span = activeBtn.querySelector("span");
-          if (span) cv.textContent = span.textContent;
-        }
-      }
-      syncMobileQualityOptions();
+      syncTrackMenuOption(currentId, VIDEO_CODEC_MENU_CFG);
     }
 
     function setVideoTracks(tracks, currentId, onSelectVideo) {
@@ -4162,67 +4174,21 @@
     }
 
     function positionCaptionsMenu() {
-      if (!captionsMenu || !captionsBtn) return;
-      const brect = captionsBtn.getBoundingClientRect();
-      const crect = root.getBoundingClientRect();
-      const { paddingLeft, paddingRight, paddingTop, paddingBottom } =
-        window.getComputedStyle(captionsMenu);
-      const padX = (parseFloat(paddingLeft) || 0) + (parseFloat(paddingRight) || 0);
-      const activeView = captionsList?.querySelector("[data-menu-view]:not([hidden])");
-      const menuWidth = Math.max(
-        captionsMenu.offsetWidth || 0,
-        (activeView?.scrollWidth || 0) + padX,
-        224
-      );
-      const containerWidth = crect.width || crect.right || 0;
-      const maxRight = Math.max(8, containerWidth - menuWidth - 8);
-      captionsMenu.style.right = clamp(crect.right - brect.right, 8, maxRight) + "px";
-      if (isAudio) {
-        captionsMenu.style.bottom = "auto";
-        captionsMenu.style.top = Math.max(48, brect.bottom - crect.top + 8) + "px";
-        if (captionsList) {
-          captionsList.style.maxHeight = "320px";
-        }
-        return;
-      }
-      captionsMenu.style.top = "";
-      const bottom = Math.max(48, crect.bottom - brect.top + 10);
-      captionsMenu.style.bottom = bottom + "px";
-      if (captionsList) {
-        const available =
-          crect.height -
-          bottom -
-          (parseFloat(paddingTop) || 0) -
-          (parseFloat(paddingBottom) || 0) -
-          8;
-        captionsList.style.maxHeight = Math.max(0, Math.min(available, 320)) + "px";
-      }
+      positionFloatingMenu(captionsMenu, captionsBtn, captionsList, {
+        measureActiveView: true,
+        requirePositiveHeight: false,
+      });
     }
 
     function positionChaptersMenu() {
-      if (!chaptersMenu || !chaptersBtn) return;
-      const brect = chaptersBtn.getBoundingClientRect();
-      const crect = root.getBoundingClientRect();
-      const menuWidth = Math.max(chaptersMenu.offsetWidth || 0, 320);
-      const containerWidth = crect.width || crect.right || 0;
-      const maxLeft = Math.max(8, containerWidth - menuWidth - 8);
-      chaptersMenu.style.left = clamp(brect.left - crect.left, 8, maxLeft) + "px";
-      chaptersMenu.style.right = "auto";
-      if (isAudio) {
-        chaptersMenu.style.bottom = "auto";
-        chaptersMenu.style.top = Math.max(48, brect.bottom - crect.top + 8) + "px";
-        if (chaptersList) {
-          chaptersList.style.maxHeight = "260px";
-        }
-        return;
-      }
-      chaptersMenu.style.top = "";
-      const bottom = Math.max(48, crect.bottom - brect.top + 10);
-      chaptersMenu.style.bottom = bottom + "px";
-      if (chaptersList && crect.height > 0) {
-        const available = crect.height - bottom - 56;
-        chaptersList.style.maxHeight = Math.max(80, Math.min(available, 260)) + "px";
-      }
+      positionFloatingMenu(chaptersMenu, chaptersBtn, chaptersList, {
+        align: "left",
+        minWidth: 320,
+        audioMaxHeight: 260,
+        maxCap: 260,
+        minHeight: 80,
+        verticalBuffer: 56,
+      });
     }
 
     function openChapters() {
@@ -4717,6 +4683,64 @@
       );
     }
 
+    function bindVolumeSlider(
+      slider,
+      { getPointerId, setPointerId, onDragStart, onDragEnd, keyHud }
+    ) {
+      if (!slider) return;
+      const applyVolPointer = (e) => {
+        setVolume(ratioFromPointer(slider, e.clientX), false);
+      };
+      slider.addEventListener(
+        "pointerdown",
+        (e) => {
+          e.stopPropagation();
+          if (getPointerId() !== null) return;
+          setPointerId(e.pointerId);
+          if (typeof slider.setPointerCapture === "function") {
+            slider.setPointerCapture(e.pointerId);
+          }
+          applyVolPointer(e);
+          if (onDragStart) onDragStart();
+        },
+        { signal }
+      );
+      slider.addEventListener(
+        "pointermove",
+        (e) => {
+          if (getPointerId() !== e.pointerId) return;
+          applyVolPointer(e);
+        },
+        { signal }
+      );
+      const endVolDrag = (e) => {
+        if (getPointerId() !== e.pointerId) return;
+        setPointerId(null);
+        if (
+          typeof slider.releasePointerCapture === "function" &&
+          slider.hasPointerCapture?.(e.pointerId)
+        ) {
+          slider.releasePointerCapture(e.pointerId);
+        }
+        if (onDragEnd) onDragEnd();
+      };
+      slider.addEventListener("pointerup", endVolDrag, { signal });
+      slider.addEventListener("pointercancel", endVolDrag, { signal });
+      slider.addEventListener(
+        "keydown",
+        (e) => {
+          if (e.key === "ArrowUp" || e.key === "ArrowRight") {
+            e.preventDefault();
+            setVolume((video.muted ? 0 : video.volume) + 0.05, keyHud);
+          } else if (e.key === "ArrowDown" || e.key === "ArrowLeft") {
+            e.preventDefault();
+            setVolume((video.muted ? 0 : video.volume) - 0.05, keyHud);
+          }
+        },
+        { signal }
+      );
+    }
+
     if (mobileSheet) {
       if (mobileSheetBackdrop) {
         mobileSheetBackdrop.addEventListener(
@@ -4748,57 +4772,13 @@
           { signal }
         );
       }
-      if (mobileVolumeSlider) {
-        const applyMobileVolPointer = (e) => {
-          setVolume(ratioFromPointer(mobileVolumeSlider, e.clientX), false);
-        };
-        mobileVolumeSlider.addEventListener(
-          "pointerdown",
-          (e) => {
-            e.stopPropagation();
-            if (mobileVolumePointerId !== null) return;
-            mobileVolumePointerId = e.pointerId;
-            if (typeof mobileVolumeSlider.setPointerCapture === "function") {
-              mobileVolumeSlider.setPointerCapture(e.pointerId);
-            }
-            applyMobileVolPointer(e);
-          },
-          { signal }
-        );
-        mobileVolumeSlider.addEventListener(
-          "pointermove",
-          (e) => {
-            if (mobileVolumePointerId !== e.pointerId) return;
-            applyMobileVolPointer(e);
-          },
-          { signal }
-        );
-        const endMobileVolDrag = (e) => {
-          if (mobileVolumePointerId !== e.pointerId) return;
-          mobileVolumePointerId = null;
-          if (
-            typeof mobileVolumeSlider.releasePointerCapture === "function" &&
-            mobileVolumeSlider.hasPointerCapture?.(e.pointerId)
-          ) {
-            mobileVolumeSlider.releasePointerCapture(e.pointerId);
-          }
-        };
-        mobileVolumeSlider.addEventListener("pointerup", endMobileVolDrag, { signal });
-        mobileVolumeSlider.addEventListener("pointercancel", endMobileVolDrag, { signal });
-        mobileVolumeSlider.addEventListener(
-          "keydown",
-          (e) => {
-            if (e.key === "ArrowUp" || e.key === "ArrowRight") {
-              e.preventDefault();
-              setVolume((video.muted ? 0 : video.volume) + 0.05, false);
-            } else if (e.key === "ArrowDown" || e.key === "ArrowLeft") {
-              e.preventDefault();
-              setVolume((video.muted ? 0 : video.volume) - 0.05, false);
-            }
-          },
-          { signal }
-        );
-      }
+      bindVolumeSlider(mobileVolumeSlider, {
+        getPointerId: () => mobileVolumePointerId,
+        setPointerId: (id) => {
+          mobileVolumePointerId = id;
+        },
+        keyHud: false,
+      });
       if (mobileSpeedPills && mobileSpeedPills.length) {
         mobileSpeedPills.forEach((pill) => {
           pill.addEventListener(
@@ -5008,51 +4988,14 @@
         syncMobileSheetHeight();
       }
     };
-    let viewportResizeRaf = null;
-    let viewportScrollRaf = null;
-    const scheduleViewportResize = () => {
-      if (typeof requestAnimationFrame !== "function") {
-        handleViewportResize();
-        return;
-      }
-      if (viewportResizeRaf !== null) return;
-      let ranSync = false;
-      const rafId = requestAnimationFrame(() => {
-        ranSync = true;
-        viewportResizeRaf = null;
-        if (signal?.aborted) return;
-        handleViewportResize();
-      });
-      viewportResizeRaf = ranSync ? null : (rafId ?? null);
-    };
+    const scheduleViewportResize = window.helpers.createRafScheduler(handleViewportResize, {
+      signal,
+    });
+    const runViewportScroll = window.helpers.createRafScheduler(handleViewportScroll, { signal });
     const scheduleViewportScroll = () => {
       if (!mobileSheetOpen) return;
-      if (typeof requestAnimationFrame !== "function") {
-        handleViewportScroll();
-        return;
-      }
-      if (viewportScrollRaf !== null) return;
-      let ranSync = false;
-      const rafId = requestAnimationFrame(() => {
-        ranSync = true;
-        viewportScrollRaf = null;
-        if (signal?.aborted) return;
-        handleViewportScroll();
-      });
-      viewportScrollRaf = ranSync ? null : (rafId ?? null);
+      runViewportScroll();
     };
-    if (signal && typeof signal.addEventListener === "function") {
-      signal.addEventListener("abort", () => {
-        if (viewportResizeRaf !== null && typeof cancelAnimationFrame === "function") {
-          cancelAnimationFrame(viewportResizeRaf);
-          viewportResizeRaf = null;
-        }
-        if (viewportScrollRaf !== null && typeof cancelAnimationFrame === "function") {
-          cancelAnimationFrame(viewportScrollRaf);
-          viewportScrollRaf = null;
-        }
-      });
-    }
     if (typeof window.addEventListener === "function") {
       window.addEventListener("resize", scheduleViewportResize, { signal });
       window.addEventListener("orientationchange", scheduleViewportResize, { signal });
@@ -5086,59 +5029,15 @@
       );
     }
 
-    if (volumeSlider) {
-      const applyVolPointer = (e) => {
-        setVolume(ratioFromPointer(volumeSlider, e.clientX), false);
-      };
-      volumeSlider.addEventListener(
-        "pointerdown",
-        (e) => {
-          e.stopPropagation();
-          if (volumePointerId !== null) return;
-          volumePointerId = e.pointerId;
-          if (typeof volumeSlider.setPointerCapture === "function") {
-            volumeSlider.setPointerCapture(e.pointerId);
-          }
-          applyVolPointer(e);
-          showControls(false);
-        },
-        { signal }
-      );
-      volumeSlider.addEventListener(
-        "pointermove",
-        (e) => {
-          if (volumePointerId !== e.pointerId) return;
-          applyVolPointer(e);
-        },
-        { signal }
-      );
-      const endVolDrag = (e) => {
-        if (volumePointerId !== e.pointerId) return;
-        volumePointerId = null;
-        if (
-          typeof volumeSlider.releasePointerCapture === "function" &&
-          volumeSlider.hasPointerCapture?.(e.pointerId)
-        ) {
-          volumeSlider.releasePointerCapture(e.pointerId);
-        }
-        scheduleIdle();
-      };
-      volumeSlider.addEventListener("pointerup", endVolDrag, { signal });
-      volumeSlider.addEventListener("pointercancel", endVolDrag, { signal });
-      volumeSlider.addEventListener(
-        "keydown",
-        (e) => {
-          if (e.key === "ArrowUp" || e.key === "ArrowRight") {
-            e.preventDefault();
-            setVolume((video.muted ? 0 : video.volume) + 0.05, true);
-          } else if (e.key === "ArrowDown" || e.key === "ArrowLeft") {
-            e.preventDefault();
-            setVolume((video.muted ? 0 : video.volume) - 0.05, true);
-          }
-        },
-        { signal }
-      );
-    }
+    bindVolumeSlider(volumeSlider, {
+      getPointerId: () => volumePointerId,
+      setPointerId: (id) => {
+        volumePointerId = id;
+      },
+      onDragStart: () => showControls(false),
+      onDragEnd: () => scheduleIdle(),
+      keyHud: true,
+    });
 
     if (scrubber && !isLive) {
       const ResizeObserverCtor =
@@ -6510,30 +6409,17 @@
       },
       openSettings,
       closeSettings,
-      toggleSettings,
-      openShortcuts,
-      closeShortcuts,
-      toggleShortcuts,
-      openCaptions,
-      closeCaptions,
-      toggleCaptionsMenu,
       openChapters,
       closeChapters,
       toggleChaptersMenu,
       syncDanmakuControls,
       syncDanmakuOpacityControls,
-      openDrawer,
-      closeDrawer,
-      toggleDrawer,
       setLoop,
-      toggleLoop,
       setTimelineData,
       setDanmakuActive,
       setDanmakuEnabled,
-      showHud,
       showResumeToast,
       showUpNext,
-      hideUpNext,
       setupVodMenu,
       setVideoCodecs,
       syncVideoCodec,
@@ -6543,9 +6429,6 @@
       syncVideoQuality,
       setupLiveMenu,
       syncLiveQuality,
-      openStats,
-      closeStats,
-      toggleStats,
       setStatsProvider,
     };
   }
@@ -6571,39 +6454,6 @@
     },
     closeSettings() {
       activeInstance?.closeSettings();
-    },
-    toggleSettings() {
-      activeInstance?.toggleSettings();
-    },
-    openShortcuts() {
-      activeInstance?.openShortcuts();
-    },
-    closeShortcuts(restoreFocus) {
-      activeInstance?.closeShortcuts(restoreFocus);
-    },
-    toggleShortcuts() {
-      activeInstance?.toggleShortcuts();
-    },
-    openCaptions() {
-      activeInstance?.openCaptions();
-    },
-    closeCaptions() {
-      activeInstance?.closeCaptions();
-    },
-    toggleCaptionsMenu() {
-      activeInstance?.toggleCaptionsMenu();
-    },
-    openDrawer() {
-      activeInstance?.openDrawer();
-    },
-    closeDrawer(restoreFocus) {
-      activeInstance?.closeDrawer(restoreFocus);
-    },
-    toggleDrawer() {
-      activeInstance?.toggleDrawer();
-    },
-    toggleLoop(withHud) {
-      activeInstance?.toggleLoop(withHud);
     },
     setTimelineData(data) {
       activeInstance?.setTimelineData(data);
@@ -6640,17 +6490,11 @@
     setLoop(enabled, withHud) {
       activeInstance?.setLoop(enabled, withHud);
     },
-    showHud(iconName, text) {
-      activeInstance?.showHud(iconName, text);
-    },
     showResumeToast(positionSeconds, onRestart) {
       activeInstance?.showResumeToast(positionSeconds, onRestart);
     },
     showUpNext(target, callbacks) {
       return Boolean(activeInstance?.showUpNext(target, callbacks));
-    },
-    hideUpNext() {
-      activeInstance?.hideUpNext();
     },
     setupVodMenu(options) {
       activeInstance?.setupVodMenu(options);
@@ -6679,15 +6523,6 @@
     syncLiveQuality(labelText) {
       activeInstance?.syncLiveQuality(labelText);
     },
-    openStats() {
-      activeInstance?.openStats();
-    },
-    closeStats() {
-      activeInstance?.closeStats();
-    },
-    toggleStats() {
-      activeInstance?.toggleStats();
-    },
     setStatsProvider(fn) {
       statsProvider = typeof fn === "function" ? fn : null;
       activeInstance?.setStatsProvider(statsProvider);
@@ -6695,7 +6530,6 @@
     applyDanmakuScale(dm) {
       return applyDanmakuScaleToInstance(dm);
     },
-    getDanmakuScale,
   };
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -6781,21 +6615,7 @@
         const descRo = new ResizeObserver(syncVisibility);
         descRo.observe(desc);
       } else {
-        let descResizeRaf = null;
-        window.addEventListener("resize", () => {
-          if (typeof requestAnimationFrame !== "function") {
-            syncVisibility();
-            return;
-          }
-          if (descResizeRaf !== null) return;
-          let ranSync = false;
-          const rafId = requestAnimationFrame(() => {
-            ranSync = true;
-            descResizeRaf = null;
-            syncVisibility();
-          });
-          descResizeRaf = ranSync ? null : (rafId ?? null);
-        });
+        window.addEventListener("resize", window.helpers.createRafScheduler(syncVisibility));
       }
       window.addEventListener("load", syncVisibility);
     });

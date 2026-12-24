@@ -1578,6 +1578,72 @@ window.helpers = window.helpers || {
     promises.set(cacheKey, promise);
     return promise;
   },
+
+  createRafScheduler: function (callback, options) {
+    const signal = options && options.signal ? options.signal : null;
+    let rafId = null;
+
+    function getRaf() {
+      if (typeof requestAnimationFrame === "function") return requestAnimationFrame;
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        return window.requestAnimationFrame.bind(window);
+      }
+      if (
+        typeof globalThis !== "undefined" &&
+        typeof globalThis.requestAnimationFrame === "function"
+      ) {
+        return globalThis.requestAnimationFrame.bind(globalThis);
+      }
+      return null;
+    }
+
+    function getCancelRaf() {
+      if (typeof cancelAnimationFrame === "function") return cancelAnimationFrame;
+      if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+        return window.cancelAnimationFrame.bind(window);
+      }
+      if (
+        typeof globalThis !== "undefined" &&
+        typeof globalThis.cancelAnimationFrame === "function"
+      ) {
+        return globalThis.cancelAnimationFrame.bind(globalThis);
+      }
+      return null;
+    }
+
+    function cancel() {
+      if (rafId !== null) {
+        const cancelRaf = getCancelRaf();
+        if (cancelRaf) cancelRaf(rafId);
+        rafId = null;
+      }
+    }
+
+    if (signal && typeof signal.addEventListener === "function") {
+      signal.addEventListener("abort", cancel, { once: true });
+    }
+
+    function schedule() {
+      if (signal && signal.aborted) return;
+      const raf = getRaf();
+      if (!raf) {
+        callback();
+        return;
+      }
+      if (rafId !== null) return;
+      let ranSync = false;
+      const id = raf(function () {
+        ranSync = true;
+        rafId = null;
+        if (signal && signal.aborted) return;
+        callback();
+      });
+      rafId = ranSync ? null : (id ?? null);
+    }
+
+    schedule.cancel = cancel;
+    return schedule;
+  },
 };
 
 // Minimal gettext-style lookup against the server-injected catalog

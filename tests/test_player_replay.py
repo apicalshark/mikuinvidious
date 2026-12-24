@@ -993,6 +993,7 @@ const ctx = {{
   toggleDanmaku: () => {{}},
 }};
 
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
 vm.runInNewContext(
   slice + "\\nthis.initMikuPlayer = initMikuPlayer; this.initDanmaku = initDanmaku; this.destroyDanmaku = destroyDanmaku;",
   ctx
@@ -1109,11 +1110,15 @@ vm.runInNewContext(
 const fs = require("fs");
 const vm = require("vm");
 const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const storageStart = src.indexOf("const QUALITY_STORAGE_KEY =");
+const storageEnd = src.indexOf("\\nfunction selectSavedSource(", storageStart);
 const overlayStart = src.indexOf("function _dataAttrToDatasetKey(");
 const recoveryEnd = src.indexOf("\\nclass LiveStreamManager {{", overlayStart);
 const start = src.indexOf("class DashPlayerManager {{");
 const end = src.indexOf("\\nclass ", start + 1);
 const classSrc =
+  src.slice(storageStart, storageEnd) +
+  "\\n" +
   src.slice(overlayStart, recoveryEnd) +
   "\\n" +
   (end > start ? src.slice(start, end) : src.slice(start));

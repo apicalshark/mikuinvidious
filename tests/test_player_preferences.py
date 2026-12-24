@@ -287,6 +287,7 @@ const pDoc = new EventTarget();
 pDoc.getElementById = () => null;
 const pWin = new EventTarget();
 pWin.is_live = true;
+pWin.helpers = window.helpers;
 pWin.MikuPlayerUI = window.MikuPlayerUI;
 
 const ctx = {{
@@ -335,11 +336,15 @@ const fs = require("fs");
 const vm = require("vm");
 
 const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const storageStart = src.indexOf("const QUALITY_STORAGE_KEY =");
+const storageEnd = src.indexOf("\\nfunction selectSavedSource(", storageStart);
 const overlayStart = src.indexOf("function _dataAttrToDatasetKey(");
 const recoveryEnd = src.indexOf("\\nclass LiveStreamManager {{", overlayStart);
 const start = src.indexOf("class DashPlayerManager {{");
 const end = src.indexOf("\\nclass ", start + 1);
 const classSrc =
+  src.slice(storageStart, storageEnd) +
+  "\\n" +
   src.slice(overlayStart, recoveryEnd) +
   "\\n" +
   (end > start ? src.slice(start, end) : src.slice(start));
@@ -348,6 +353,7 @@ const store = new Map();
 const localStorageMock = {{
   getItem: (k) => store.get(k) ?? null,
   setItem: (k, v) => {{ store.set(k, String(v)); }},
+  removeItem: (k) => {{ store.delete(k); }},
 }};
 
 function makeManager(reps, cookie = "") {{
