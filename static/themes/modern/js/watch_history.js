@@ -331,8 +331,16 @@
     return record;
   }
 
+  async function canReadExistingDb() {
+    if (dbPromise || lsGet(DB_EXISTS_MARKER_KEY) === "1") {
+      return true;
+    }
+    return hasExistingDb();
+  }
+
   async function getEntry(vid, idx) {
     if (!isEnabled()) return null;
+    if (!(await canReadExistingDb())) return null;
     const key = makeKey(vid, idx);
     const entry = await runTx("readonly", (store) => store.get(key));
     return entry ? normalizeRecord(entry) : null;
@@ -351,6 +359,7 @@
       uniqueVids.push(vid);
     }
     if (uniqueVids.length === 0) return result;
+    if (!(await canReadExistingDb())) return result;
     const db = await openDb();
     if (!db) return result;
     return new Promise((resolve) => {
@@ -398,6 +407,7 @@
       uniqueKeys.push(key);
     }
     if (uniqueKeys.length === 0) return result;
+    if (!(await canReadExistingDb())) return result;
     const db = await openDb();
     if (!db) return result;
     return new Promise((resolve) => {
@@ -440,8 +450,38 @@
   }
 
   async function clearAll() {
-    await runTx("readwrite", (store) => store.clear());
+    if (await canReadExistingDb()) {
+      await runTx("readwrite", (store) => store.clear());
+    }
     lsRemove(DB_EXISTS_MARKER_KEY);
+    const activePromise = dbPromise;
+    dbPromise = null;
+    if (activePromise) {
+      try {
+        const db = await activePromise;
+        if (db && typeof db.close === "function") {
+          db.close();
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    if (isIndexedDbSupported() && typeof indexedDB.deleteDatabase === "function") {
+      await new Promise((resolve) => {
+        try {
+          const req = indexedDB.deleteDatabase(DB_NAME);
+          if (!req || typeof req !== "object") {
+            resolve();
+            return;
+          }
+          req.onsuccess = () => resolve();
+          req.onerror = () => resolve();
+          req.onblocked = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
     return true;
   }
 

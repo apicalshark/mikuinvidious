@@ -2280,6 +2280,129 @@ class TestStreamTrackBodyWriteBatching(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(total_c, 5)
         self.assertEqual(rec3.writes, [])
 
+    async def test_open_cdn_track_bounds_handshake_timeout_and_notes_bad_mirror(self):
+        import miku.dash.common as dash_common
+        import miku.dash.download_track as dt_mod
+
+        dash_common._mirror_health.clear()
+        url = "https://upos-sz-mirrorbad.bilivideo.com/upgcxcode/v.m4s"
+        captured_read_timeouts: list[float] = []
+
+        class _HangingConn:
+            def __init__(self, target_url, headers=None, proxy_url=None, pinned_ips=None, read_timeout=30.0):
+                captured_read_timeouts.append(read_timeout)
+                self.closed = False
+
+            async def connect(self):
+                await asyncio.sleep(10)
+
+            async def close(self):
+                self.closed = True
+
+        with (
+            patch.object(
+                dash_common,
+                "_resolve_safe_dash_ips",
+                AsyncMock(return_value=("upos-sz-mirrorbad.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(dt_mod, "CdnConnection", _HangingConn),
+            patch.object(dt_mod, "_note_mirror_bad") as mock_bad,
+        ):
+            with self.assertRaises(TimeoutError):
+                await dt_mod._open_cdn_track(url, {}, None, attempt_timeout=0.02, read_timeout=12.5)
+        self.assertEqual(captured_read_timeouts, [12.5])
+        mock_bad.assert_called_once_with("upos-sz-mirrorbad.bilivideo.com")
+
+        # CancelledError must NOT mark mirror bad
+        class _CancelConn:
+            def __init__(self, *args, **kwargs):
+                self.closed = False
+
+            async def connect(self):
+                raise asyncio.CancelledError()
+
+            async def close(self):
+                self.closed = True
+
+        with (
+            patch.object(
+                dash_common,
+                "_resolve_safe_dash_ips",
+                AsyncMock(return_value=("upos-sz-mirrorbad.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(dt_mod, "CdnConnection", _CancelConn),
+            patch.object(dt_mod, "_note_mirror_bad") as mock_bad2,
+        ):
+            with self.assertRaises(asyncio.CancelledError):
+                await dt_mod._open_cdn_track(url, {}, None, attempt_timeout=1.0)
+        mock_bad2.assert_not_called()
+
+    async def test_peek_content_length_orders_healthy_mirrors_respects_budget_and_durl_cancel(self):
+        import miku.dash.common as dash_common
+
+        dash_common._mirror_health.clear()
+        bad_url = "https://upos-sz-mirrorbad.bilivideo.com/upgcxcode/v.m4s"
+        good_url = "https://upos-sz-mirrorgood.bilivideo.com/upgcxcode/v.m4s"
+        extra_url = "https://upos-sz-mirrorextra.bilivideo.com/upgcxcode/v.m4s"
+        dash_common._note_mirror_bad("upos-sz-mirrorbad.bilivideo.com")
+
+        tried: list[str] = []
+
+        async def fake_open(url, headers, proxy_url, cancel_event=None, **kwargs):
+            tried.append(url)
+            if url == good_url:
+                conn = MagicMock()
+                conn.close = AsyncMock()
+                rh = MagicMock(status_code=206, headers={"content-range": "bytes 0-0/4096"})
+                return conn, rh
+            raise TimeoutError("timed out")
+
+        with (
+            patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(download_job, "_open_cdn_track_cancellable", side_effect=fake_open),
+        ):
+            size = await download_job._peek_content_length([bad_url, good_url], {}, None)
+        self.assertEqual(size, 4096)
+        self.assertEqual(tried, [good_url])
+
+        # Budget cap stops after _PEEK_MIN_MIRRORS when total budget is exceeded
+        tried.clear()
+        dash_common._mirror_health.clear()
+        clock = iter([0.0, 0.0, 1.0, 20.0, 25.0])
+
+        async def fake_all_fail(url, headers, proxy_url, cancel_event=None, **kwargs):
+            tried.append(url)
+            raise TimeoutError("slow")
+
+        with (
+            patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(download_job, "_open_cdn_track_cancellable", side_effect=fake_all_fail),
+            patch.object(download_job.time, "monotonic", side_effect=lambda: next(clock, 30.0)),
+        ):
+            size_none = await download_job._peek_content_length([bad_url, good_url, extra_url], {}, None)
+        self.assertEqual(size_none, 0)
+        self.assertEqual(len(tried), download_job._PEEK_MIN_MIRRORS)
+
+        # _run_durl_job passes cancel_event=job.cancel_event to _peek_content_length
+        job = download_job._DownloadJob("BV1xx411c7mD", 0, 80, mode="video")
+        peek_mock = AsyncMock(side_effect=download_job._JobCancelled("stop"))
+        with (
+            patch.object(download_job, "_make_video", return_value=MagicMock()),
+            patch.object(
+                download_job,
+                "video_get_dash_for_qn",
+                AsyncMock(return_value={"durl": [{"url": good_url, "size": 0}]}),
+            ),
+            patch.object(download_job, "_resolve_durl_download", AsyncMock(return_value=(good_url, 80, ".mp4"))),
+            patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(download_job, "_peek_content_length", peek_mock),
+            patch.object(download_job.tempfile, "mkdtemp", return_value="/tmp/miku_dl_test_noop"),
+        ):
+            with self.assertRaises(download_job._JobCancelled):
+                await download_job._run_durl_job(job)
+        self.assertIs(peek_mock.await_args.kwargs.get("cancel_event"), job.cancel_event)
+
 
 if __name__ == "__main__":
     unittest.main()

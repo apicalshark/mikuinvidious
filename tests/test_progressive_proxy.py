@@ -10,12 +10,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import miku.core.dns_cache as dns_cache
 import miku.media.proxy as proxy
+import miku.services.cache as svc_cache
 from fake_cdn import FakeCdnConnection, make_cdn_response
 from miku.app import app
 
 
 class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        svc_cache._breakers.clear()
+        proxy._proxy_host_health.clear()
         dns_cache.clear_cache()
         await proxy.progressive_keepalive_pool.close_all()
         await proxy.hls_keepalive_pool.close_all()
@@ -26,6 +29,8 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         await proxy.progressive_keepalive_pool.close_all()
         await proxy.hls_keepalive_pool.close_all()
         proxy.direct_stream_slots.reset()
+        proxy._proxy_host_health.clear()
+        svc_cache._breakers.clear()
 
     async def test_proxy_video_caches_dns_within_ttl_pins_ips_and_preserves_default_uncached(self):
         host = "upos-sz-mirrorcos.bilivideo.com"
@@ -254,6 +259,7 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
                                 self.assertEqual(first, b"12345")
                                 await it.aclose()
 
+                await asyncio.sleep(0)
                 self.assertTrue(conn.closed)
                 self.assertIsNone(await proxy.progressive_keepalive_pool.take(video_url, None))
 
@@ -554,6 +560,7 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(asyncio.CancelledError):
                     await proxy.proxy_main("video/BV1xx411c7mD_0_80.mp4")
 
+        await asyncio.sleep(0)
         self.assertTrue(unhanded_conn.closed)
         self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
 
@@ -571,6 +578,15 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 503)
         self.assertEqual(video_get.await_count, 1)
 
+        # Breaker is now open on proxy.appredis: subsequent live request short-circuits to 503.
+        short_circuited_mget = AsyncMock(side_effect=redis_err)
+        with patch.object(proxy.appredis, "mget", short_circuited_mget):
+            async with app.test_request_context("/proxy/live/12345", headers={"X-Real-IP": "10.2.0.10"}):
+                resp = await proxy.proxy_main("live/12345")
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(short_circuited_mget.await_count, 0)
+
+        svc_cache._breakers.clear()
         live_mget = AsyncMock(side_effect=redis_err)
         with patch.object(proxy.appredis, "mget", live_mget):
             async with app.test_request_context("/proxy/live/12345", headers={"X-Real-IP": "10.2.0.10"}):
@@ -578,6 +594,7 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 503)
         self.assertEqual(live_mget.await_count, 1)
 
+        svc_cache._breakers.clear()
         live_fmt_mget = AsyncMock(side_effect=redis_err)
         with patch.object(proxy.appredis, "mget", live_fmt_mget):
             async with app.test_request_context("/proxy/live/12345?format=flv", headers={"X-Real-IP": "10.2.0.10"}):
@@ -596,6 +613,7 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(bak_name)
         self.assertIs(prefetched_bak, proxy._UNSET)
 
+        svc_cache._breakers.clear()
         with (
             patch.object(
                 proxy.appredis, "mget", AsyncMock(side_effect=[[None] * (2 * len(proxy.ScreenResolution)), redis_err])
@@ -607,6 +625,7 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(bak_name2)
         self.assertIs(prefetched_bak2, proxy._UNSET)
 
+        svc_cache._breakers.clear()
         with (
             patch.object(proxy.appredis, "mget", AsyncMock(return_value=[None] * (2 * len(proxy.ScreenResolution)))),
             patch.object(proxy.appredis, "scan", AsyncMock(side_effect=redis_err)),
@@ -683,6 +702,7 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         for status_code, expect_primary_deleted in ((404, True), (410, True), (503, False)):
             with self.subTest(status_code=status_code):
                 await proxy.progressive_keepalive_pool.close_all()
+                proxy._proxy_host_health.clear()
                 primary_conn = FakeCdnConnection(url=primary_url, connected=True)
                 primary_rh = make_cdn_response(status_code)
                 bak_conn = FakeCdnConnection(url=bak_url, connected=True, chunks=[b"BACK"])
@@ -1038,6 +1058,161 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
                 resp_fail = await proxy.proxy_main("video/BV1memTest01_0_64")
         self.assertEqual(resp_fail.status_code, 502)
         self.assertIsNone(dash_fetch._durl_mem_get(mem_name))
+
+    async def test_cooled_primary_bypasses_to_healthy_backup_and_falls_back_when_all_cooled(self):
+        primary_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
+        bak_url = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4?e=1"
+        primary_host = "upos-sz-mirrorcos.bilivideo.com"
+
+        # 1. HLS failover skips cooled primary when healthy backup exists, and falls back to primary if backup fails
+        hls_primary = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/100/index.m3u8"
+        hls_backup = "https://d1--ov-gotcha208.bilivideo.com/live-bvc/100/index.m3u8"
+        proxy._note_proxy_host_bad("d1--ov-gotcha207.bilivideo.com")
+        dialed: list[str] = []
+
+        async def fake_hls_handshake(url, hdrs, *args, **kwargs):
+            dialed.append(url)
+            if url == hls_backup:
+                return FakeCdnConnection(url=url, connected=True), make_cdn_response(200, {})
+            return None, None
+
+        with (
+            patch.object(
+                proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "d1--ov-gotcha208.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(proxy, "_call_pooled_handshake_with_timeout", side_effect=fake_hls_handshake),
+        ):
+            conn, rh, final_url, err = await proxy._connect_hls_with_failover(hls_primary, [hls_backup], {}, None)
+        self.assertIsNotNone(conn)
+        self.assertIsNone(err)
+        self.assertEqual(final_url, hls_backup)
+        self.assertEqual(dialed, [hls_backup])
+
+        # Last-resort fallback to cooled primary when backup fails
+        dialed.clear()
+        proxy._proxy_host_health.clear()
+        proxy._note_proxy_host_bad("d1--ov-gotcha207.bilivideo.com")
+
+        async def fake_hls_backup_fails(url, hdrs, *args, **kwargs):
+            dialed.append(url)
+            if url == hls_primary:
+                return FakeCdnConnection(url=url, connected=True), make_cdn_response(200, {})
+            return None, None
+
+        with (
+            patch.object(
+                proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "d1--ov-gotcha207.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(proxy, "_call_pooled_handshake_with_timeout", side_effect=fake_hls_backup_fails),
+        ):
+            conn2, rh2, final_url2, err2 = await proxy._connect_hls_with_failover(hls_primary, [hls_backup], {}, None)
+        self.assertIsNotNone(conn2)
+        self.assertIsNone(err2)
+        self.assertEqual(final_url2, hls_primary)
+        self.assertEqual(dialed, [hls_backup, hls_primary])
+
+        # 2. Progressive primary bypasses cooled primary to healthy backup, and healthy primary clears cooldown
+        proxy._proxy_host_health.clear()
+        proxy._note_proxy_host_bad(primary_host)
+        redis_map = {
+            "mikuinv_BV1coolTest1_0_80": primary_url.encode(),
+            "mikuinv_BV1coolTest1_0_80_bak": bak_url.encode(),
+        }
+
+        async def fake_redis_get(key):
+            return redis_map.get(key)
+
+        bak_conn = FakeCdnConnection(url=bak_url, connected=True, chunks=[b"FAST"])
+        bak_rh = make_cdn_response(206, {"content-type": "video/mp4", "content-length": "4"})
+        primary_mock = AsyncMock(side_effect=AssertionError("cooled primary should be bypassed"))
+        with (
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, primary_host, ("1.2.3.4",)))),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "_call_pooled_handshake_with_timeout", primary_mock),
+            patch.object(proxy, "_try_backup_url", AsyncMock(return_value=(bak_conn, bak_rh, bak_url))),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1coolTest1_0_80.mp4", headers={"X-Real-IP": "10.2.0.17"}
+            ):
+                resp = await proxy.proxy_main("video/BV1coolTest1_0_80.mp4")
+                self.assertEqual(resp.status_code, 206)
+                async with resp.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+                self.assertEqual(data, b"FAST")
+        primary_mock.assert_not_awaited()
+
+        # Successful primary handshake clears cooldown via _note_proxy_host_ok
+        proxy._proxy_host_health.clear()
+        proxy._note_proxy_host_bad(primary_host)
+        ok_conn = FakeCdnConnection(url=primary_url, connected=True, chunks=[b"OK"])
+        ok_rh = make_cdn_response(200, {"content-type": "video/mp4", "content-length": "2"})
+        with (
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, primary_host, ("1.2.3.4",)))),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", AsyncMock(side_effect=[primary_url.encode(), None])),
+            patch.object(proxy, "_synthesize_progressive_mirrors", return_value=[]),
+            patch.object(proxy, "_call_pooled_handshake_with_timeout", AsyncMock(return_value=(ok_conn, ok_rh))),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1coolTest1_0_80.mp4", headers={"X-Real-IP": "10.2.0.17"}
+            ):
+                resp_ok = await proxy.proxy_main("video/BV1coolTest1_0_80.mp4")
+                self.assertEqual(resp_ok.status_code, 200)
+                async with resp_ok.response as body:
+                    _ = b"".join([c async for c in aiter(body)])
+        self.assertFalse(proxy._is_proxy_host_cooled_down(primary_host))
+
+    async def test_slow_close_offloaded_during_stream_abort_and_failover(self):
+        video_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
+        release = asyncio.Event()
+        close_started = asyncio.Event()
+
+        async def slow_close(_conn):
+            close_started.set()
+            await release.wait()
+
+        conn = FakeCdnConnection(
+            url=video_url,
+            connected=True,
+            chunks=[b"12345", ConnectionResetError("cut")],
+            on_close=slow_close,
+        )
+        rh = make_cdn_response(
+            206, {"content-type": "video/mp4", "content-length": "10", "content-range": "bytes 0-9/10"}
+        )
+        with (
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", AsyncMock(return_value=video_url.encode())),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(conn, rh))),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1slowClose_0_80.mp4",
+                headers={"X-Real-IP": "10.2.0.18", "Range": "bytes=0-"},
+            ):
+                resp = await proxy.proxy_main("video/BV1slowClose_0_80.mp4")
+
+                async def _drain():
+                    async with resp.response as body:
+                        return b"".join([c async for c in aiter(body)])
+
+                data = await asyncio.wait_for(_drain(), timeout=0.2)
+                self.assertEqual(data, b"12345")
+
+        # Slot is released immediately even while slow_close is still pending
+        self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
+        await asyncio.wait_for(close_started.wait(), timeout=0.2)
+        release.set()
+        await asyncio.sleep(0)
+        self.assertTrue(conn.closed)
 
 
 if __name__ == "__main__":

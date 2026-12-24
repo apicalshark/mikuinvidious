@@ -53,6 +53,17 @@ class ThemeTemplateTests(unittest.TestCase):
         src = BASE_HTML.read_text()
         self.assertIn('<meta name="asset-version" content="{{ asset_version }}" />', src)
 
+    def test_prose_css_split_from_main_css(self):
+        main_css = (ROOT / "static" / "themes" / "modern" / "css" / "main.css").read_text(encoding="utf-8")
+        prose_css = (ROOT / "static" / "themes" / "modern" / "css" / "prose.css").read_text(encoding="utf-8")
+        read_html = (ROOT / "templates" / "themes" / "modern" / "read.html").read_text(encoding="utf-8")
+        bangumi_html = (ROOT / "templates" / "themes" / "modern" / "bangumi_view.html").read_text(encoding="utf-8")
+
+        self.assertNotIn(".prose", main_css)
+        self.assertIn(".prose", prose_css)
+        self.assertIn("/static/themes/modern/css/prose.css?v={{ asset_version }}", read_html)
+        self.assertNotIn("prose", bangumi_html)
+
     def test_prepaint_script_is_valid_js(self):
         import subprocess
         import tempfile

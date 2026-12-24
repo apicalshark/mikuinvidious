@@ -651,6 +651,14 @@ def url_pool_key(url: str, proxy_url: str | None) -> tuple[str, str]:
     return (proxy_url or "", url)
 
 
+def url_request_path(url: str) -> str:
+    parsed = urlparse(url)
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    return path
+
+
 def origin_pool_key(url: str, proxy_url: str | None) -> tuple[str, str, str, int] | None:
     try:
         parsed = urlparse(url)

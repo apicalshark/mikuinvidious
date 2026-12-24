@@ -114,14 +114,12 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_inflight.clear()
-        dash_fetch._dash_redis_until = 0.0
 
     async def asyncTearDown(self) -> None:
         svc_pgc.clear_pgc_singleflight()
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_inflight.clear()
-        dash_fetch._dash_redis_until = 0.0
 
     async def test_sequential_episodes_and_sibling_player_hydration_reuse_single_upstream_fetch(self):
         fake_redis = FakeRedis()

@@ -27,6 +27,14 @@ def _configure_env() -> None:
         sys.path.insert(0, tests_str)
 
 
+class _IsolatedTestResult(unittest.TextTestResult):
+    def startTest(self, test) -> None:
+        cache_mod = sys.modules.get("miku.services.cache")
+        if cache_mod is not None and hasattr(cache_mod, "_breakers"):
+            cache_mod._breakers.clear()
+        super().startTest(test)
+
+
 def _run_module_batch(module_names: list[str]) -> tuple[bool, str, int, list[tuple[str, str]]]:
     _configure_env()
 
@@ -38,7 +46,7 @@ def _run_module_batch(module_names: list[str]) -> tuple[bool, str, int, list[tup
             suite.addTests(loader.loadTestsFromName(name))
 
     runner_buf = io.StringIO()
-    runner = unittest.TextTestRunner(stream=runner_buf, verbosity=0, buffer=True)
+    runner = unittest.TextTestRunner(stream=runner_buf, verbosity=0, buffer=True, resultclass=_IsolatedTestResult)
     result = runner.run(suite)
     skipped = [(test.id() if hasattr(test, "id") else str(test), reason) for test, reason in result.skipped]
     if not result.wasSuccessful():

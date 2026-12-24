@@ -205,6 +205,7 @@ class AdditionalBoundaries(unittest.IsolatedAsyncioTestCase):
                 ["https://example.com/a"], {}, "", tmp + "/track", 10, "test", cancel_event=event
             )
             self.assertEqual(result, dash_download_track._DOWNLOAD_CANCELLED)
+            await asyncio.sleep(0)
             conn.close.assert_awaited_once()
 
     async def test_keepalive_reuse_succeeds_and_closes_on_cancellation(self):
@@ -1630,6 +1631,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
                 )
             self.assertEqual(used, url_b)
             self.assertIs(conn, conn_b_overlap_fallback)
+            await asyncio.sleep(0)
             conn_a_large_overlap.close.assert_awaited_once()
         finally:
             dash_common._mirror_health.clear()

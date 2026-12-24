@@ -74,7 +74,6 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_inflight.clear()
-        dash_fetch._dash_redis_until = 0.0
         dash_mpd._manifest_fresh_at.clear()
         dash_mpd._manifest_failed_at.clear()
         dash_mpd._manifest_refreshing.clear()
@@ -84,7 +83,6 @@ class DashCacheLoaderTests(unittest.IsolatedAsyncioTestCase):
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_inflight.clear()
-        dash_fetch._dash_redis_until = 0.0
         dash_mpd._manifest_fresh_at.clear()
         dash_mpd._manifest_failed_at.clear()
         dash_mpd._manifest_refreshing.clear()
@@ -403,7 +401,6 @@ class DashCompiledCachePlanTests(unittest.IsolatedAsyncioTestCase):
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_inflight.clear()
-        dash_fetch._dash_redis_until = 0.0
         dash_common._mirror_health.clear()
         dash_common._mirror_latency.clear()
         dash_common._mirror_calibrated.clear()
@@ -415,7 +412,6 @@ class DashCompiledCachePlanTests(unittest.IsolatedAsyncioTestCase):
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_inflight.clear()
-        dash_fetch._dash_redis_until = 0.0
         dash_common._mirror_health.clear()
         dash_common._mirror_latency.clear()
         dash_common._mirror_calibrated.clear()

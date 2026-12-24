@@ -490,7 +490,9 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
 class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         import miku.media.proxy as proxy
+        import miku.services.cache as svc_cache
 
+        svc_cache._breakers.clear()
         proxy.direct_stream_slots.reset()
         proxy.live_stream_slots.reset()
         proxy._proxy_host_health.clear()
@@ -499,12 +501,14 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         import miku.media.proxy as proxy
+        import miku.services.cache as svc_cache
 
         proxy.direct_stream_slots.reset()
         proxy.live_stream_slots.reset()
         proxy._proxy_host_health.clear()
         await proxy.progressive_keepalive_pool.close_all()
         await proxy.hls_keepalive_pool.close_all()
+        svc_cache._breakers.clear()
 
     async def test_first_live_quality_entry_skips_bak_keys(self):
         import miku.media.proxy as proxy
@@ -629,6 +633,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(unsafe_bak, attempted)
 
         # Now test HTTP 403 -> ticket refresh 403 -> backup rotation succeeds
+        proxy._proxy_host_health.clear()
         attempted.clear()
         checked.clear()
         bad_conn = FakeCdnConnection(debug_body=b"forbidden")
@@ -1014,6 +1019,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         # Unconditional request: failover rejects unexpected 304 from backup and continues to 200 mirror
         await proxy.progressive_keepalive_pool.close_all()
+        proxy._proxy_host_health.clear()
         primary_conn2 = conditional_cls(primary_80)
         tried_urls.clear()
         with (

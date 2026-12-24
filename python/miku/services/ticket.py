@@ -15,6 +15,7 @@ from typing import Any
 
 from miku.api.client import get_bili_ticket
 from miku.core.coercion import coerce_int
+from miku.services.cache import run_with_breaker
 
 
 class TicketManager:
@@ -29,6 +30,47 @@ class TicketManager:
     _inflight_gen: int = 0
     _fail_until: float = 0.0
     TICKET_FAIL_COOLDOWN: float = 30.0
+    _bg_tasks: set[asyncio.Task] = set()
+
+    @classmethod
+    def _spawn_redis_task(cls, coro) -> asyncio.Task:
+        task = asyncio.create_task(coro)
+        cls._bg_tasks.add(task)
+        task.add_done_callback(cls._bg_tasks.discard)
+        return task
+
+    @classmethod
+    async def _delete_ticket_in_redis(cls, redis_client: Any, expected_gen: int) -> None:
+        async with cls._redis_lock:
+            if expected_gen != cls._generation:
+                return
+            await run_with_breaker(
+                redis_client,
+                lambda: redis_client.delete("miku_bili_ticket", "miku_bili_ticket_expiry"),
+            )
+
+    @classmethod
+    async def _cache_ticket_in_redis(
+        cls,
+        redis_client: Any,
+        ticket: str,
+        expiry_ts: int,
+        expected_gen: int,
+    ) -> None:
+        async with cls._redis_lock:
+            if expected_gen != cls._generation:
+                return
+            real_ttl = expiry_ts - int(time.time())
+            if real_ttl <= 0:
+                return
+
+            async def _write() -> None:
+                pipe = redis_client.pipeline(transaction=False)
+                pipe.setex("miku_bili_ticket", real_ttl, ticket)
+                pipe.setex("miku_bili_ticket_expiry", real_ttl, str(expiry_ts))
+                await pipe.execute()
+
+            await run_with_breaker(redis_client, _write)
 
     @classmethod
     def _generate_trace_id(cls) -> str:
@@ -111,20 +153,16 @@ class TicketManager:
         try:
             if force_refresh:
                 if redis_client:
-                    async with cls._redis_lock:
-                        try:
-                            await redis_client.delete("miku_bili_ticket", "miku_bili_ticket_expiry")
-                        except Exception:
-                            pass
+                    cls._spawn_redis_task(cls._delete_ticket_in_redis(redis_client, fetch_gen))
             else:
                 cached_ticket, cached_expiry = None, None
                 if redis_client:
-                    try:
-                        cached_ticket, cached_expiry = await redis_client.mget(
-                            "miku_bili_ticket", "miku_bili_ticket_expiry"
-                        )
-                    except Exception:
-                        cached_ticket, cached_expiry = None, None
+                    pair = await run_with_breaker(
+                        redis_client,
+                        lambda: redis_client.mget("miku_bili_ticket", "miku_bili_ticket_expiry"),
+                    )
+                    if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                        cached_ticket, cached_expiry = pair
 
                 cached_expiry_int = coerce_int(cached_expiry, default=0)
                 if cached_ticket and cached_expiry_int and int(time.time()) < cached_expiry_int - 60:
@@ -152,17 +190,7 @@ class TicketManager:
                 fut.set_result(ticket)
 
             if ticket and not cached and redis_client and fetch_gen == cls._generation:
-                async with cls._redis_lock:
-                    if fetch_gen == cls._generation:
-                        try:
-                            real_ttl = expiry_ts - int(time.time())
-                            if real_ttl > 0:
-                                pipe = redis_client.pipeline(transaction=False)
-                                pipe.setex("miku_bili_ticket", real_ttl, ticket)
-                                pipe.setex("miku_bili_ticket_expiry", real_ttl, str(expiry_ts))
-                                await pipe.execute()
-                        except Exception as e:
-                            print(f"[Ticket] Error caching ticket in Redis: {e}")
+                cls._spawn_redis_task(cls._cache_ticket_in_redis(redis_client, ticket, expiry_ts, fetch_gen))
 
     @classmethod
     async def attach_cdn_headers(

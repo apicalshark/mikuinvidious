@@ -2,6 +2,8 @@
 {% from "macros.html" import m3_dropdown %}
 {% from "themes/modern/components/user_meta.html" import avatar_with_pendant, level_badge %}
 {% block head %}
+    <link rel="stylesheet"
+          href="/static/themes/modern/css/prose.css?v={{ asset_version }}" />
     {% set bili_opus_id = opus_id if (opus_id is defined and opus_id) else (arinfo.get('opus_id') or (cid if is_opus else '')) %}
     {% if bili_opus_id %}
         <link rel="alternate"

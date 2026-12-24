@@ -221,6 +221,20 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
 
 
 class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import miku.media.proxy as proxy
+        import miku.services.cache as svc_cache
+
+        svc_cache._breakers.clear()
+        proxy._proxy_host_health.clear()
+
+    async def asyncTearDown(self):
+        import miku.media.proxy as proxy
+        import miku.services.cache as svc_cache
+
+        proxy._proxy_host_health.clear()
+        svc_cache._breakers.clear()
+
     async def test_proxy_live_hls_follows_redirect_and_rewrites_playlist(self):
         initial_url = "https://live.bilibili.com/xlive/play.m3u8?room=1"
         cdn_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8?expires=1795091193"
@@ -1160,6 +1174,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
         import miku.media.proxy as proxy
 
         dns_cache.clear_cache()
+        proxy._proxy_host_health.clear()
         await proxy.hls_keepalive_pool.close_all()
         proxy.direct_stream_slots.reset()
 
@@ -1167,6 +1182,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
         import miku.media.proxy as proxy
 
         dns_cache.clear_cache()
+        proxy._proxy_host_health.clear()
         await proxy.hls_keepalive_pool.close_all()
         proxy.direct_stream_slots.reset()
 
@@ -1581,6 +1597,7 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(asyncio.CancelledError):
                     await proxy.proxy_live_hls()
 
+        await asyncio.sleep(0)
         self.assertTrue(conn.closed)
         self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
 
@@ -1644,6 +1661,8 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
         backup_seen_headers: list[dict] = []
 
         async def fake_backup_handshake(url, hdrs, *args, **kwargs):
+            if url == primary_url:
+                return None, None
             backup_seen_headers.append(dict(hdrs))
             return FakeCdnConnection(connected=True), make_cdn_response(200, {})
 

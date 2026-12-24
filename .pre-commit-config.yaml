@@ -39,7 +39,7 @@ repos:
         entry: npx --no-install prettier --check
         language: system
         files: ^(static/themes/modern/(js/.*\.js|css/.*\.css)|tools/.*\.js|tests/js/.*\.js|eslint\.config\.js)$
-        exclude: (^static/themes/modern/css/main\.css$|\.min\.(js|css)$)
+        exclude: (^static/themes/modern/css/(main|prose)\.css$|\.min\.(js|css)$)
 
       - id: djlint-check
         name: djlint --check --lint

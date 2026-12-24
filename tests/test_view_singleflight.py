@@ -1026,6 +1026,9 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         )
         fake_track.get_download_url = AsyncMock(return_value={"cdns": []})
 
+        import miku.services.cache as svc_cache
+
+        svc_cache._breakers.clear()
         with (
             patch.object(views_audio, "cache_minutes", return_value=0),
             patch.object(views_audio.audio, "AudioList", return_value=fake_al),
@@ -1071,6 +1074,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         new_track.get_download_url = AsyncMock(return_value={"cdns": ["https://example.com/song200.mp3"]})
         render_al_mock = AsyncMock(return_value="<html>new</html>")
         pair_write = AsyncMock()
+        svc_cache._breakers.clear()
         with (
             patch.object(views_audio, "cache_minutes", return_value=10),
             patch.object(views_audio, "cache_get", AsyncMock(side_effect=[None, None, stale_song_cache])),

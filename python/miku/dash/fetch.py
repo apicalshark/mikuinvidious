@@ -18,6 +18,7 @@ from miku.dash.common import (
     DASH_PGC_CTX_TTL,
     _extract_ep_id,
 )
+from miku.services.cache import run_with_breaker
 from miku.services.credential import is_cred_active
 from miku.state import appredis, safe_json_loads
 
@@ -576,7 +577,8 @@ async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict |
     _durl_mem_put(durl_key, url)
     backups = durl[0].get("backup_url", []) or []
     backup_url = backups[0] if backups and backups[0] != url else None
-    try:
+
+    async def _write_durl() -> None:
         if backup_url:
             async with appredis.pipeline(transaction=False) as pipe:
                 pipe.setex(durl_key, 1800, url)
@@ -584,8 +586,8 @@ async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict |
                 await pipe.execute()
         else:
             await appredis.setex(durl_key, 1800, url)
-    except Exception as exc:
-        print(f"[DashProxy] could not cache durl for {vid}:{idx}:qn={actual_qn} ({exc.__class__.__name__})")
+
+    await run_with_breaker(appredis, _write_durl)
     return {"quality": actual_qn, "new_description": desc, "ext": ext}
 
 
@@ -624,10 +626,10 @@ _durl_sf: SingleflightGroup[list] = SingleflightGroup()
 async def _cache_durl_supported_list(vid: str, idx: int, supported: list) -> None:
     if not supported:
         return
-    try:
-        await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
-    except Exception as exc:
-        print(f"[DashProxy] could not cache durl list for {vid}:{idx} ({exc.__class__.__name__})")
+    await run_with_breaker(
+        appredis,
+        lambda: appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported)),
+    )
 
 
 async def fetch_durl_supported_src(
@@ -784,8 +786,14 @@ async def _resolve_durl_download(v, vid: str, idx: int, qual: int, play_data: di
             continue
         qn, ext = _choose_durl_entry(supported, qual)
         durl_key = f"mikuinv_{vid}_{idx}_{qn}"
-        url = await _dash_redis_get(durl_key)
-        if not url and (force or time.monotonic() < _dash_redis_until):
+        url = await run_with_breaker(
+            appredis,
+            lambda k=durl_key: appredis.get(k),
+            default=_DASH_REDIS_UNAVAILABLE,
+        )
+        if url is _DASH_REDIS_UNAVAILABLE:
+            url = _durl_mem_get(durl_key)
+        elif not url and force:
             url = _durl_mem_get(durl_key)
         if url:
             if isinstance(url, bytes):
@@ -812,9 +820,7 @@ _DASH_MISS_TTL = 30
 # the entry explicitly.
 _DASH_MEM_TTL = 30.0
 _DASH_MEM_MAX = 64
-# After a Redis failure, skip Redis for this long instead of paying one failed
-# call per fragment. Fragments keep working from the memory copy meanwhile.
-_DASH_REDIS_COOLDOWN = 30.0
+_DASH_REDIS_UNAVAILABLE = object()
 
 
 @dataclass(slots=True)
@@ -839,7 +845,6 @@ class _CompiledDashEntry:
 
 
 _dash_mem: _BoundedTtlCache[_CompiledDashEntry] = _BoundedTtlCache(ttl=_DASH_MEM_TTL, max_size=_DASH_MEM_MAX)
-_dash_redis_until = 0.0
 
 _DASH_PGC_CTX_MEM_TTL = float(DASH_PGC_CTX_TTL)
 _DASH_PGC_CTX_MEM_MAX = 256
@@ -879,10 +884,10 @@ async def _save_dash_pgc_context(vid, idx, *, ep_id=None, cid=None) -> None:
         ctx["cid"] = norm_cid
     ctx_key = _dash_pgc_ctx_key(vid, idx)
     _dash_pgc_ctx_mem_put(ctx_key, ctx)
-    try:
-        await appredis.setex(ctx_key, DASH_PGC_CTX_TTL, pydantic_core.to_json(ctx))
-    except Exception as exc:
-        print(f"[DashProxy] could not cache PGC context for {vid}:{idx} ({exc.__class__.__name__})")
+    await run_with_breaker(
+        appredis,
+        lambda: appredis.setex(ctx_key, DASH_PGC_CTX_TTL, pydantic_core.to_json(ctx)),
+    )
 
 
 _UNSET = object()
@@ -941,10 +946,10 @@ async def cache_dash_data(vid, idx, data: dict | None) -> bool:
         return False
     key = _dash_cache_key(vid, idx)
     _dash_mem_put(key, data)
-    try:
-        await appredis.setex(key, DASH_CACHE_TTL, pydantic_core.to_json(data))
-    except Exception as exc:
-        print(f"[DashProxy] could not cache dash for {vid}:{idx} ({exc.__class__.__name__})")
+    await run_with_breaker(
+        appredis,
+        lambda: appredis.setex(key, DASH_CACHE_TTL, pydantic_core.to_json(data)),
+    )
     return True
 
 
@@ -1001,39 +1006,15 @@ def _dash_mem_put(cache_name: str, data: dict, *, entry: _CompiledDashEntry | No
 
 
 async def _dash_redis_get(key: str):
-    """Bounded Redis GET for the dash payload; ``None`` on miss *or* failure.
-
-    Never raises: the playback path must degrade to a playurl fetch, not to a
-    500. A failure opens a cooldown window so repeated fragments do not each
-    pay the client's connect/timeout budget.
-    """
-    global _dash_redis_until
-    if time.monotonic() < _dash_redis_until:
-        return None
-    try:
-        value = await appredis.get(key)
-    except Exception as exc:
-        _dash_redis_until = time.monotonic() + _DASH_REDIS_COOLDOWN
-        print(f"[DashProxy] Redis unavailable for dash cache ({exc.__class__.__name__}); using process memory")
-        return None
-    _dash_redis_until = 0.0  # a live Redis clears the cooldown
-    return value
+    """Bounded Redis GET for the dash payload; ``None`` on miss *or* failure."""
+    return await run_with_breaker(appredis, lambda: appredis.get(key), default=None)
 
 
 async def _dash_redis_mget(keys: list[str] | tuple[str, ...]) -> list:
     """Bounded Redis MGET for dash cache keys; ``[None, ...]`` on failure/cooldown."""
-    global _dash_redis_until
     if not keys:
         return []
-    if time.monotonic() < _dash_redis_until:
-        return [None] * len(keys)
-    try:
-        values = await appredis.mget(keys)
-    except Exception as exc:
-        _dash_redis_until = time.monotonic() + _DASH_REDIS_COOLDOWN
-        print(f"[DashProxy] Redis unavailable for dash cache ({exc.__class__.__name__}); using process memory")
-        return [None] * len(keys)
-    _dash_redis_until = 0.0
+    values = await run_with_breaker(appredis, lambda: appredis.mget(keys), default=None)
     if not isinstance(values, (list, tuple)) or len(values) != len(keys):
         return [None] * len(keys)
     return list(values)
@@ -1058,10 +1039,7 @@ async def _fetch_and_cache_dash_data(vid, idx, key, *, ep_id=None, cid=None, pre
         print(f"[DashProxy] Fetching dash for {vid}:{idx} timed out")
         data = None
     if not isinstance(data, dict) or not data.get("dash"):
-        try:
-            await appredis.setex(f"{key}:miss", _DASH_MISS_TTL, "1")
-        except Exception:
-            pass
+        await run_with_breaker(appredis, lambda: appredis.setex(f"{key}:miss", _DASH_MISS_TTL, "1"))
         if _is_final_play_data(data):
             return data
         return None
@@ -1115,10 +1093,7 @@ async def _load_dash_data(
                 compiled = _compile_dash_entry(data)
                 if compiled.is_stale(_DASH_EXPIRY_SKEW):
                     print(f"[DashProxy] cached playurl for {vid}:{idx} expired, refetching")
-                    try:
-                        await appredis.delete(key)
-                    except Exception:
-                        pass
+                    await run_with_breaker(appredis, lambda: appredis.delete(key))
                 else:
                     _dash_mem_put(key, data, entry=compiled)
                     if ep_id is not None or cid is not None:
@@ -1175,10 +1150,7 @@ async def _refresh_dash_data(vid, idx, *, ep_id=None, cid=None) -> dict | None:
     key = _dash_cache_key(vid, idx)
     # Recovery must not be answered from the copy it is trying to replace.
     _dash_mem.pop(key, None)
-    try:
-        await appredis.delete(key, f"{key}:miss")
-    except Exception:
-        pass
+    await run_with_breaker(appredis, lambda: appredis.delete(key, f"{key}:miss"))
     return await _load_dash_data(vid, idx, ep_id=ep_id, cid=cid, skip_cache_read=True)
 
 

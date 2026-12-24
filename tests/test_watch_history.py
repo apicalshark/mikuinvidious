@@ -1143,3 +1143,110 @@ const setupWatchHistoryAndResume = eval("(" + playerSrc.slice(fnStart, fnEnd) + 
 }});
 """
         assert_node_script(self, test_script)
+
+    def test_guarded_reads_and_clear_all_delete_db(self):
+        test_script = f"""
+const fs = require("fs");
+const assert = require("assert");
+
+let openCount = 0;
+let closeCount = 0;
+let deleteCount = 0;
+let dbExists = false;
+const storeData = new Map();
+
+const db = {{
+  objectStoreNames: {{ contains: (n) => n === "history" }},
+  createObjectStore: () => ({{ createIndex() {{}} }}),
+  transaction() {{
+    const store = {{
+      put(val) {{
+        const req = {{ onsuccess: null, result: val.key }};
+        storeData.set(val.key, JSON.parse(JSON.stringify(val)));
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+      get(key) {{
+        const req = {{ onsuccess: null, result: storeData.get(key) }};
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+      clear() {{
+        const req = {{ onsuccess: null, result: undefined }};
+        storeData.clear();
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+    }};
+    const tx = {{ oncomplete: null, onerror: null, onabort: null, objectStore: () => store }};
+    queueMicrotask(() => queueMicrotask(() => tx.oncomplete && tx.oncomplete()));
+    return tx;
+  }},
+  close() {{
+    closeCount += 1;
+  }},
+}};
+
+const lsMap = new Map();
+globalThis.window = {{
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+}};
+globalThis.localStorage = globalThis.window.localStorage;
+globalThis.indexedDB = {{
+  databases: () => Promise.resolve(dbExists ? [{{ name: "miku_watch_history", version: 1 }}] : []),
+  open() {{
+    openCount += 1;
+    dbExists = true;
+    const req = {{ result: db, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null }};
+    queueMicrotask(() => req.onsuccess && req.onsuccess());
+    return req;
+  }},
+  deleteDatabase(name) {{
+    assert.strictEqual(name, "miku_watch_history");
+    deleteCount += 1;
+    dbExists = false;
+    const req = {{ onsuccess: null, onerror: null, onblocked: null }};
+    queueMicrotask(() => req.onsuccess && req.onsuccess());
+    return req;
+  }},
+}};
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
+
+(async () => {{
+  const H = window.MikuWatchHistory;
+  H.setEnabled(true);
+
+  assert.strictEqual(await H.getEntry("BV1xx411c7mD", 0), null);
+  assert.strictEqual((await H.getEntriesByVids(["BV1xx411c7mD"])).size, 0);
+  assert.strictEqual((await H.getEntriesByKeys(["BV1xx411c7mD:0"])).size, 0);
+  assert.strictEqual(openCount, 0, "Enabled reads must not open IndexedDB when DB is absent");
+
+  await H.saveProgress({{ vid: "BV1xx411c7mD", idx: 0, title: "Demo", duration: 100, position: 30 }});
+  assert.strictEqual(openCount, 1);
+  assert.strictEqual(lsMap.get(H.DB_EXISTS_MARKER_KEY), "1");
+
+  await H.clearAll();
+  assert.strictEqual(closeCount, 1, "clearAll must close the cached DB connection");
+  assert.strictEqual(deleteCount, 1, "clearAll must call indexedDB.deleteDatabase");
+  assert.strictEqual(lsMap.has(H.DB_EXISTS_MARKER_KEY), false);
+
+  // Subsequent reads after clearAll must not recreate IndexedDB
+  openCount = 0;
+  assert.strictEqual(await H.getEntry("BV1xx411c7mD", 0), null);
+  assert.strictEqual((await H.getEntriesByVids(["BV1xx411c7mD"])).size, 0);
+  assert.strictEqual((await H.getEntriesByKeys(["BV1xx411c7mD:0"])).size, 0);
+  assert.strictEqual(openCount, 0, "Reads after clearAll must not recreate IndexedDB");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)

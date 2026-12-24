@@ -28,7 +28,13 @@ from miku.dash.common import (
     _note_mirror_ok,
 )
 from miku.dash.fetch import _playurl_url_expiry
-from miku.media.stream import CdnConnectError, CdnConnection, CdnProtocolError, CdnTimeoutError
+from miku.media.stream import (
+    CdnConnectError,
+    CdnConnection,
+    CdnProtocolError,
+    CdnTimeoutError,
+    schedule_discarded_conn_close,
+)
 
 _PROBE_RANGE_BYTES = 262144
 _PROBE_TIMEOUT_SEC = 2.5
@@ -245,10 +251,7 @@ async def _probe_single_url(
             }
         finally:
             if conn is not None:
-                try:
-                    await conn.close()
-                except Exception:
-                    pass
+                schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
 
 
 async def _probe_single_host(

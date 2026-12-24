@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Unit tests for user space, article reader, and pagination routes."""
 
+import asyncio
 import http.server
 import io
 import json
@@ -736,6 +737,9 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mock_client.send.await_count, 5)
 
     async def test_author_view_enriches_articles_with_opus_links(self):
+        import asyncio
+
+        import miku.state as miku_state
         import miku.ui.filters as filters  # noqa: F401
 
         uinfo = {"mid": 519487206, "name": "Tester", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
@@ -759,19 +763,56 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
             "offset": "",
             "has_more": False,
         }
+
+        # 1. With caching disabled, request path skips upstream opus pagination and links to /read/cv<id>
+        get_opus_uncached = AsyncMock(return_value=opus_feed)
         with (
             patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
             patch.object(user.User, "get_articles", AsyncMock(return_value=uarts)),
-            patch.object(user.User, "get_opus_articles", AsyncMock(return_value=opus_feed)),
+            patch.object(user.User, "get_opus_articles", get_opus_uncached),
             patch.object(views_space, "cache_minutes", return_value=0),
         ):
             async with app.test_request_context("/author/519487206"):
                 html = await views_space.author_view("519487206")
+        self.assertIn("/read/cv7376731", html)
+        get_opus_uncached.assert_not_awaited()
 
-        self.assertIn("/opus/428546721494533554", html)
-        self.assertIn("https://www.bilibili.com/opus/428546721494533554", html)
-        self.assertNotIn("/read/opus", html)
-        self.assertNotIn("/read/cv7376731", html)
+        # 2. With caching enabled, cold request returns immediately even while get_opus_articles blocks,
+        #    and background warmer enriches author:data:v2:{mid} for subsequent requests.
+        fake_redis = FakeRedis()
+        opus_gate = asyncio.Event()
+        opus_started = asyncio.Event()
+
+        async def slow_get_opus(self, offset="", feed_type="article"):
+            opus_started.set()
+            await opus_gate.wait()
+            return opus_feed
+
+        with (
+            patch.object(miku_state, "appredis", fake_redis),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user.User, "get_articles", AsyncMock(return_value=uarts)),
+            patch.object(user.User, "get_opus_articles", slow_get_opus),
+            patch.object(views_space, "cache_minutes", return_value=30),
+        ):
+            async with app.test_request_context("/author/519487206"):
+                cold_resp = await asyncio.wait_for(views_space.author_view("519487206"), timeout=0.5)
+            cold_html = (await cold_resp.get_data()).decode("utf-8")
+            self.assertIn("/read/cv7376731", cold_html)
+
+            await asyncio.wait_for(opus_started.wait(), timeout=0.5)
+            opus_gate.set()
+            if views_space._background_tasks:
+                await asyncio.gather(*list(views_space._background_tasks))
+
+            async with app.test_request_context("/author/519487206"):
+                warm_resp = await views_space.author_view("519487206")
+            warm_html = (await warm_resp.get_data()).decode("utf-8")
+
+        self.assertIn("/opus/428546721494533554", warm_html)
+        self.assertIn("https://www.bilibili.com/opus/428546721494533554", warm_html)
+        self.assertNotIn("/read/opus", warm_html)
+        self.assertNotIn("/read/cv7376731", warm_html)
 
     async def test_read_rejects_read_opus_alias_with_404(self):
         async with app.test_request_context("/read/opus733063343227535376"):
@@ -905,12 +946,18 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
                 async with app.test_request_context(f"/author/519487206?i={pn}"):
                     resp = await views_space.author_view("519487206")
                 self.assertEqual(resp.status_code, 200)
-                body = (await resp.get_data()).decode("utf-8")
+                if views_space._background_tasks:
+                    await asyncio.gather(*list(views_space._background_tasks))
+                async with app.test_request_context(f"/author/519487206?i={pn}"):
+                    resp_warm = await views_space.author_view("519487206")
+                body = (await resp_warm.get_data()).decode("utf-8")
                 self.assertIn(f"/opus/9000{pn}", body)
 
             async with app.test_request_context("/author/519487206?i=6"):
                 resp6 = await views_space.author_view("519487206")
             self.assertEqual(resp6.status_code, 200)
+            if views_space._background_tasks:
+                await asyncio.gather(*list(views_space._background_tasks))
 
         self.assertEqual(seen_offsets, ["", "off1", "off2", "off3", "off4"])
         self.assertEqual(fake_redis.pipeline_executes, 5)
@@ -971,12 +1018,18 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
             async with app.test_request_context("/author/519487206?i=4"):
                 resp4 = await views_space.author_view("519487206")
             self.assertEqual(resp4.status_code, 200)
-            self.assertIn("/opus/81004", (await resp4.get_data()).decode("utf-8"))
+            if views_space._background_tasks:
+                await asyncio.gather(*list(views_space._background_tasks))
             self.assertEqual(opus_calls, 4)
+
+            async with app.test_request_context("/author/519487206?i=4"):
+                resp4_warm = await views_space.author_view("519487206")
+            self.assertIn("/opus/81004", (await resp4_warm.get_data()).decode("utf-8"))
 
             async with app.test_request_context("/author/519487206?i=2"):
                 resp2 = await views_space.author_view("519487206")
             self.assertEqual(resp2.status_code, 200)
+            self.assertEqual(len(views_space._background_tasks), 0)
             self.assertIn("/opus/81002", (await resp2.get_data()).decode("utf-8"))
             self.assertEqual(opus_calls, 4)
 
@@ -1067,13 +1120,17 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
                 async with app.test_request_context(f"/author/519487206?i={pn}"):
                     return await views_space.author_view("519487206")
 
-            t2 = asyncio.create_task(req_page(2))
+            resp2_cold = await req_page(2)
+            self.assertEqual(resp2_cold.status_code, 200)
             await first_started.wait()
-            t3 = asyncio.create_task(req_page(3))
+            resp3_cold = await req_page(3)
+            self.assertEqual(resp3_cold.status_code, 200)
             await asyncio.sleep(0)
             await asyncio.sleep(0)
             release_first.set()
-            resp2, resp3 = await asyncio.gather(t2, t3)
+            if views_space._background_tasks:
+                await asyncio.gather(*list(views_space._background_tasks))
+            resp2, resp3 = await asyncio.gather(req_page(2), req_page(3))
 
         self.assertEqual(seen_offsets, ["", "c1", "c2"])
         body2 = (await resp2.get_data()).decode("utf-8")
@@ -1121,10 +1178,12 @@ class ArticleViewLoggingTests(unittest.IsolatedAsyncioTestCase):
         ):
             async with app.test_request_context("/author/519487206"):
                 resp = await views_space.author_view("519487206")
+            if views_space._background_tasks:
+                await asyncio.gather(*list(views_space._background_tasks))
 
         self.assertEqual(resp.status_code, 200)
         body = (await resp.get_data()).decode("utf-8")
-        self.assertIn("/opus/428546721494533554", body)
+        self.assertIn("/read/cv7376731", body)
 
     async def test_resolve_cv_opus_id_skips_ambiguous_title_fallback(self):
         mock_resp = AsyncMock()
@@ -1591,20 +1650,27 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(set_mock.await_count, 1)
 
     async def test_author_view_combines_equal_ttl_writes_and_overlaps_distinct_ttl_writes(self):
+        import asyncio
+
         uinfo = {"mid": 777, "name": "Writer", "face": ""}
         articles = {"articles": [{"id": 1001, "title": "Art 1"}]}
         opus_items = [{"opus_id": "888001", "content": "Art 1"}]
+        cached_opus = {"items": opus_items, "pages_fetched": 1, "offset": "", "has_more": False}
         render = AsyncMock(return_value="<html>author</html>")
 
-        # Case 1: equal TTLs -> single cache_mset combining opus_map + author payload
+        async def fake_cache_get(key, max_age):
+            if key == "author:opus:v1:777":
+                return cached_opus
+            return None
+
+        # Case 1: equal TTLs with warm opus cache -> single cache_mset combining opus_map + author payload
         mset_equal = AsyncMock()
         set_equal = AsyncMock()
         with (
             patch.object(views_space, "cache_minutes", return_value=15),
-            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_get", side_effect=fake_cache_get),
             patch.object(views_space, "cache_mset", mset_equal),
             patch.object(views_space, "cache_set", set_equal),
-            patch.object(views_space, "_load_author_opus_items", AsyncMock(return_value=opus_items)),
             patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
             patch.object(
                 user.User, "get_articles", AsyncMock(return_value={"articles": [{"id": 1001, "title": "Art 1"}]})
@@ -1613,6 +1679,8 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         ):
             async with app.test_request_context("/author/777"):
                 resp_eq = await views_space.author_view("777")
+            if views_space._background_tasks:
+                await asyncio.gather(*list(views_space._background_tasks))
 
         self.assertEqual(resp_eq.status_code, 200)
         mset_equal.assert_awaited_once()
@@ -1621,7 +1689,7 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("author:data:v2:777", written_equal)
         set_equal.assert_not_awaited()
 
-        # Case 2: distinct TTLs -> warm_entries via cache_mset and author payload via cache_set
+        # Case 2: distinct TTLs with warm opus cache -> warm_entries via cache_mset and author payload via cache_set
         mset_diff = AsyncMock()
         set_diff = AsyncMock()
 
@@ -1630,16 +1698,17 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(views_space, "cache_minutes", side_effect=distinct_minutes),
-            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_get", side_effect=fake_cache_get),
             patch.object(views_space, "cache_mset", mset_diff),
             patch.object(views_space, "cache_set", set_diff),
-            patch.object(views_space, "_load_author_opus_items", AsyncMock(return_value=opus_items)),
             patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
             patch.object(user.User, "get_articles", AsyncMock(return_value=articles)),
             patch.object(views_space, "render_template_with_theme", render),
         ):
             async with app.test_request_context("/author/777"):
                 resp_diff = await views_space.author_view("777")
+            if views_space._background_tasks:
+                await asyncio.gather(*list(views_space._background_tasks))
 
         self.assertEqual(resp_diff.status_code, 200)
         mset_diff.assert_awaited_once()

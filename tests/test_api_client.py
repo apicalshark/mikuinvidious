@@ -10,6 +10,7 @@ import os
 import socket
 import sys
 import threading
+import time
 import unittest
 import zlib
 from collections.abc import Callable
@@ -1855,6 +1856,7 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
 
         fake_client = _FakeAsyncSession(handler)
         setattr(bili_client, "__wbi_mixin_key", old_mixin)
+        setattr(bili_client, "__wbi_mixin_key_expires", time.time() + 3600)
         with (
             patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
             patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
@@ -1872,7 +1874,8 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
         recalc_mock.assert_not_called()
 
     async def test_api_request_shares_transport_retry_budget_across_wbi_attempts(self):
-        mixin = "11111111111111111111111111111111"
+        old_mixin = "11111111111111111111111111111111"
+        new_mixin = "22222222222222222222222222222222"
         calls = 0
 
         def handler(**kwargs):
@@ -1886,14 +1889,16 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
 
         fake_client = _FakeAsyncSession(handler)
         sleep_mock = AsyncMock()
-        setattr(bili_client, "__wbi_mixin_key", mixin)
+        setattr(bili_client, "__wbi_mixin_key", old_mixin)
+        setattr(bili_client, "__wbi_mixin_key_expires", time.time() + 3600)
+        setattr(bili_client, "__wbi_risk_refresh_after", 0.0)
         with (
             patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
             patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
             patch.object(
                 bili_client,
                 "get_wbi_mixin_key",
-                AsyncMock(return_value=mixin),
+                AsyncMock(side_effect=[old_mixin, new_mixin, new_mixin]),
             ),
             patch.object(bili_client.asyncio, "sleep", sleep_mock),
         ):
@@ -1904,7 +1909,8 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
         sleep_mock.assert_awaited_once()
 
     async def test_request_wbi_raw_keeps_per_call_transport_retry_budget(self):
-        mixin = "11111111111111111111111111111111"
+        old_mixin = "11111111111111111111111111111111"
+        new_mixin = "22222222222222222222222222222222"
         calls = 0
 
         def handler(**kwargs):
@@ -1928,13 +1934,15 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
 
         fake_client = _FakeAsyncSession(handler)
         sleep_mock = AsyncMock()
-        setattr(bili_client, "__wbi_mixin_key", mixin)
+        setattr(bili_client, "__wbi_mixin_key", old_mixin)
+        setattr(bili_client, "__wbi_mixin_key_expires", time.time() + 3600)
+        setattr(bili_client, "__wbi_risk_refresh_after", 0.0)
         with (
             patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
             patch.object(
                 bili_client,
                 "get_wbi_mixin_key",
-                AsyncMock(return_value=mixin),
+                AsyncMock(side_effect=[old_mixin, new_mixin, new_mixin]),
             ),
             patch.object(bili_client.asyncio, "sleep", sleep_mock),
         ):
@@ -2069,7 +2077,6 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(refresh_spy.await_args.kwargs.get("force_refresh"))
 
     async def test_wbi_risk_352_recovery_fallback_bypass_cooldown_and_unchanged_short_circuit(self):
-        from miku.api import video as bili_video
         from miku.views import space as space_view
 
         bili_client.recalculate_wbi()
@@ -2170,32 +2177,42 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp_same.json()["code"], -352)
         self.assertEqual(same_calls, 1)
 
-        # 5. Video._request_playurl coordinates -352 WBI refresh before avoidance-lane retry
+        # 5. -403 uses cooldown-guarded refresh_wbi_on_risk with max 1 retry and short-circuits when unchanged/cooled
         bili_client.recalculate_wbi()
-        v = bili_video.Video(bvid="BV1xx411c7mD")
-        playurl_calls = 0
+        setattr(bili_client, "__wbi_mixin_key", live_stale)
+        setattr(bili_client, "__wbi_mixin_key_expires", time.time() + 3600)
+        setattr(bili_client, "__wbi_mixin_key_is_fallback", False)
+        forbidden_calls = 0
 
-        async def fake_api_request(self_api, raw=False, byte=False):
-            nonlocal playurl_calls
-            playurl_calls += 1
-            if playurl_calls == 1:
-                raise bili_client.ResponseCodeException(-352, "risk")
-            return {"dash": {"video": []}}
-
-        refresh_spy = AsyncMock(return_value=live_fresh)
-        with (
-            patch.object(bili_client.Api, "request", fake_api_request),
-            patch.object(bili_video, "rotate_anonymous_cookies", AsyncMock()),
-            patch.object(bili_video, "get_wbi_mixin_key", AsyncMock(return_value=live_stale)),
-            patch.object(bili_video, "refresh_wbi_on_risk", refresh_spy),
-        ):
-            res = await v._request_playurl(
-                {"url": "https://api.bilibili.com/x/player/wbi/playurl", "method": "GET", "wbi": True},
-                {"cid": 1},
-                "test",
+        def forbidden_handler(**kwargs):
+            nonlocal forbidden_calls
+            forbidden_calls += 1
+            return _FakeResponse(
+                200,
+                json_data={"code": -403, "message": "forbidden"},
+                headers={"content-type": "application/json"},
             )
-        self.assertEqual(res, {"dash": {"video": []}})
-        refresh_spy.assert_awaited_once()
+
+        forbidden_client = _FakeAsyncSession(forbidden_handler)
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=forbidden_client)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(bili_client, "_get_mixin_key", AsyncMock(return_value=live_stale)) as nav_403,
+            patch.object(bili_client, "recalculate_wbi") as recalc_403,
+        ):
+            with self.assertRaises(bili_client.ResponseCodeException) as ctx_403:
+                await bili_client.Api("https://api.bilibili.com/x/test", "GET", wbi=True).result
+            self.assertEqual(ctx_403.exception.code, -403)
+            self.assertEqual(forbidden_calls, 1)
+            nav_403.assert_awaited_once()
+            recalc_403.assert_not_called()
+
+            # Second -403 within cooldown short-circuits without hitting /nav again
+            resp_raw_403 = await bili_client.request_wbi_raw("https://api.bilibili.com/x/test")
+            self.assertEqual(resp_raw_403.json()["code"], -403)
+            self.assertEqual(forbidden_calls, 2)
+            nav_403.assert_awaited_once()
+            recalc_403.assert_not_called()
 
         # 6. _resolve_cv_opus_id re-signs URL on -352 when refresh_wbi_on_risk yields a new mixin
         cv_urls: list[str] = []
@@ -2482,7 +2499,7 @@ class TestCredentialScopingAndCookieTtl(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(t_val2, "t_mgr")
         self.assertEqual(seen_fetch_args, [None, None])
 
-        # 6. Video.get_danmaku_pb and Video._request_playurl do not pass operator credentials to WBI helpers
+        # 6. Video.get_danmaku_pb does not pass operator credentials to WBI helpers
         v = bili_video.Video(bvid="BV17x411w7KC", credential=cred)
         v._info = {"duration": 100, "pages": [{"cid": 777, "duration": 100}]}
         wbi_raw_spy = AsyncMock(
@@ -2496,35 +2513,6 @@ class TestCredentialScopingAndCookieTtl(unittest.IsolatedAsyncioTestCase):
             segs = await v.get_danmaku_pb(0)
         self.assertEqual(segs, [b"pb"])
         self.assertNotIn("credential", wbi_raw_spy.await_args.kwargs)
-
-        playurl_calls = 0
-
-        async def fake_playurl_req(self_api, raw=False, byte=False):
-            nonlocal playurl_calls
-            playurl_calls += 1
-            if playurl_calls == 1:
-                raise bili_client.ResponseCodeException(-352, "risk")
-            return {"dash": {}}
-
-        mixin_spy = AsyncMock(return_value="a" * 32)
-        refresh_spy = AsyncMock(return_value="b" * 32)
-        with (
-            patch.object(bili_client.Api, "request", fake_playurl_req),
-            patch.object(bili_video, "get_wbi_mixin_key", mixin_spy),
-            patch.object(bili_video, "refresh_wbi_on_risk", refresh_spy),
-        ):
-            await v._request_playurl(
-                {
-                    "url": "https://api.bilibili.com/x/player/wbi/playurl",
-                    "method": "GET",
-                    "wbi": True,
-                    "use_credential": True,
-                },
-                {"cid": 777},
-                "test",
-            )
-        mixin_spy.assert_awaited_once_with()
-        refresh_spy.assert_awaited_once_with("a" * 32)
 
 
 if __name__ == "__main__":

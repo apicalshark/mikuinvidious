@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "A free as in freedom frontend for Bilibili.",
   "scripts": {
-    "build:css": "tailwindcss -i static/themes/modern/css/tailwind-input.css -o static/themes/modern/css/main.css --minify",
+    "build:css": "tailwindcss -i static/themes/modern/css/tailwind-input.css -o static/themes/modern/css/main.css --minify && tailwindcss -i static/themes/modern/css/prose-input.css -o static/themes/modern/css/prose.css --minify",
     "check:css": "node tools/check-css.js",
     "build:js": "node tools/build-js.js",
     "check:js": "node tools/check-js.js",

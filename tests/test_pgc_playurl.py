@@ -361,7 +361,6 @@ class TestPgcPlayurlApiTransport(unittest.IsolatedAsyncioTestCase):
 
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
-        dash_fetch._dash_redis_until = 0.0
         self.addCleanup(dash_fetch._dash_mem.clear)
         self.addCleanup(dash_fetch._dash_pgc_ctx_mem.clear)
         with (

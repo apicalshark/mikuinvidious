@@ -972,13 +972,6 @@ async def _sign_wbi_url(
     return request_url, mixin
 
 
-def _invalidate_wbi_if_unchanged(mixin: str) -> bool:
-    if __wbi_mixin_key == mixin:
-        recalculate_wbi()
-        return True
-    return False
-
-
 async def _send_with_transient_retries(
     client: AsyncSession,
     method: str,
@@ -1045,12 +1038,12 @@ async def request_wbi_raw(
     timeout: float | tuple[float, float] | None = None,
     retries: int = _DEFAULT_GET_RETRIES,
 ):
-    """Execute a WBI-signed raw GET request with up to 3 attempts on JSON ``code == -403``."""
+    """Execute a WBI-signed raw GET request with up to 1 cooldown-guarded retry on JSON ``code`` ``-403`` / ``-352``."""
     parsed_url = urlsplit(url)
     session = client if client is not None else await get_bili_client()
     coerced_params = _coerce_request_mapping(params)
 
-    wbi_retries = 3
+    wbi_retries = 2
     risk_retries_used = 0
     resp = None
     for attempt in range(wbi_retries):
@@ -1072,10 +1065,7 @@ async def request_wbi_raw(
                 payload = None
             if isinstance(payload, dict) and attempt < wbi_retries - 1:
                 resp_code = payload.get("code")
-                if resp_code == -403:
-                    _invalidate_wbi_if_unchanged(mixin)
-                    continue
-                if resp_code == -352 and risk_retries_used < 1:
+                if resp_code in (-403, -352) and risk_retries_used < 1:
                     refreshed = await refresh_wbi_on_risk(mixin)
                     if refreshed is not None:
                         risk_retries_used += 1
@@ -1154,8 +1144,8 @@ class Api:
         params, data = self._prepare_params()
         parsed_url = urlsplit(self.url) if self.wbi else None
 
-        # Wbi signing (with -403 / -352 retry)
-        wbi_retries = 3
+        # Wbi signing (with cooldown-guarded -403 / -352 retry)
+        wbi_retries = 2
         risk_retries_used = 0
         transport_retries_left = self.retries if self.method == "GET" else 0
         for attempt in range(wbi_retries):
@@ -1227,10 +1217,7 @@ class Api:
                     return self._process_response(resp, raw)
                 except ResponseCodeException as e:
                     if self.wbi and attempt < wbi_retries - 1:
-                        if e.code == -403:
-                            _invalidate_wbi_if_unchanged(mixin)
-                            continue
-                        if e.code == -352 and risk_retries_used < 1:
+                        if e.code in (-403, -352) and risk_retries_used < 1:
                             refreshed = await refresh_wbi_on_risk(mixin)
                             if refreshed is not None:
                                 risk_retries_used += 1

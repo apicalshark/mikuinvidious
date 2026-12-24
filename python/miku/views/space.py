@@ -135,6 +135,15 @@ _author_sf = SingleflightGroup()
 _author_opus_sf = SingleflightGroup()
 _article_sf = SingleflightGroup()
 _article_neg_cache = BoundedNegativeCache(ttl_seconds=60.0)
+_background_tasks: set[asyncio.Task] = set()
+_AUTHOR_OPUS_BG_TIMEOUT = 20.0
+
+
+def _spawn_background_task(coro) -> asyncio.Task:
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return task
 
 
 async def _fetch_space_upstream(
@@ -753,6 +762,36 @@ def _normalize_author_articles(uarticles, pn, ps: int = 20, uinfo=None) -> dict:
     }
 
 
+def _is_opus_cursor_sufficient(state: dict | None, target_pages: int) -> bool:
+    depth = min(max(int(target_pages), 0), _AUTHOR_OPUS_MAX_PAGES)
+    if depth <= 0:
+        return True
+    return state is not None and (state["pages_fetched"] >= depth or not state["has_more"] or not state["offset"])
+
+
+async def _write_author_cache_payload(
+    cache_key: str,
+    author_payload: dict,
+    warm_entries: dict[str, dict[str, str]],
+    *,
+    can_cache_author: bool,
+    cache_ttl: int,
+    article_ttl: int,
+) -> None:
+    if can_cache_author and warm_entries:
+        if article_ttl == cache_ttl:
+            await cache_mset({**warm_entries, cache_key: author_payload}, cache_ttl)
+        else:
+            await asyncio.gather(
+                cache_mset(warm_entries, article_ttl),
+                cache_set(cache_key, author_payload, cache_ttl),
+            )
+    elif can_cache_author:
+        await cache_set(cache_key, author_payload, cache_ttl)
+    elif warm_entries:
+        await cache_mset(warm_entries, article_ttl)
+
+
 @app.route("/author/<mid>")
 @app.route("/author/<mid>/")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("author"))
@@ -790,26 +829,30 @@ async def author_view(mid):
 
         async def _load_author():
             u = user.User(mid, credential=appcred)
-            opus_coro = (
-                _load_author_opus_items(u, mid, pn, cache_ttl)
-                if pn <= _AUTHOR_OPUS_MAX_PAGES
+            opus_cache_coro = (
+                cache_get(_author_opus_cache_key(mid), cache_ttl)
+                if pn <= _AUTHOR_OPUS_MAX_PAGES and use_cache
                 else asyncio.sleep(0, result=None)
             )
             articles_kwargs: dict[str, object] = {"pn": pn, "ps": 20}
             if sort != "publish_time":
                 articles_kwargs["order"] = _AUTHOR_SORT_MAP[sort]
-            loaded_uinfo, loaded_uarticles, loaded_opus_items = await asyncio.gather(
+            loaded_uinfo, loaded_uarticles, raw_opus_state = await asyncio.gather(
                 u.get_user_info(),
                 u.get_articles(**articles_kwargs),
-                opus_coro,
+                opus_cache_coro,
                 return_exceptions=True,
             )
             if isinstance(loaded_uinfo, BaseException):
                 raise loaded_uinfo
             if isinstance(loaded_uarticles, BaseException):
                 raise loaded_uarticles
+            cached_opus_state = (
+                _parse_opus_cursor_state(raw_opus_state) if not isinstance(raw_opus_state, BaseException) else None
+            )
+            cached_opus_items = cached_opus_state["items"] if cached_opus_state is not None else None
             article_ttl = cache_minutes("article_minutes") * 60
-            warm_entries = _collect_author_opus_warm_entries(loaded_uarticles, loaded_opus_items, article_ttl)
+            warm_entries = _collect_author_opus_warm_entries(loaded_uarticles, cached_opus_items, article_ttl)
             loaded_uarticles = _normalize_author_articles(loaded_uarticles, pn=pn, ps=20, uinfo=loaded_uinfo)
             can_cache_author = (
                 use_cache
@@ -818,18 +861,48 @@ async def author_view(mid):
                 and isinstance(loaded_uarticles, dict)
             )
             author_payload = {"uinfo": loaded_uinfo, "uarticles": loaded_uarticles}
-            if can_cache_author and warm_entries:
-                if article_ttl == cache_ttl:
-                    await cache_mset({**warm_entries, cache_key: author_payload}, cache_ttl)
-                else:
-                    await asyncio.gather(
-                        cache_mset(warm_entries, article_ttl),
-                        cache_set(cache_key, author_payload, cache_ttl),
-                    )
-            elif can_cache_author:
-                await cache_set(cache_key, author_payload, cache_ttl)
-            elif warm_entries:
-                await cache_mset(warm_entries, article_ttl)
+            await _write_author_cache_payload(
+                cache_key,
+                author_payload,
+                warm_entries,
+                can_cache_author=can_cache_author,
+                cache_ttl=cache_ttl,
+                article_ttl=article_ttl,
+            )
+            if (
+                pn <= _AUTHOR_OPUS_MAX_PAGES
+                and (use_cache or article_ttl > 0)
+                and not _is_opus_cursor_sufficient(cached_opus_state, pn)
+            ):
+                bg_uarticles = {
+                    **loaded_uarticles,
+                    "articles": [dict(a) for a in loaded_uarticles.get("articles", []) if isinstance(a, dict)],
+                }
+
+                async def _warm_author_opus_bg() -> None:
+                    try:
+                        async with asyncio.timeout(_AUTHOR_OPUS_BG_TIMEOUT):
+                            opus_items = await _load_author_opus_items(u, mid, pn, cache_ttl)
+                            if not opus_items:
+                                return
+                            bg_warm_entries = _collect_author_opus_warm_entries(bg_uarticles, opus_items, article_ttl)
+                            if not bg_warm_entries and not can_cache_author:
+                                return
+                            enriched_uarticles = _normalize_author_articles(
+                                bg_uarticles, pn=pn, ps=20, uinfo=loaded_uinfo
+                            )
+                            await _write_author_cache_payload(
+                                cache_key,
+                                {"uinfo": loaded_uinfo, "uarticles": enriched_uarticles},
+                                bg_warm_entries,
+                                can_cache_author=can_cache_author,
+                                cache_ttl=cache_ttl,
+                                article_ttl=article_ttl,
+                            )
+                    except Exception:
+                        pass
+
+                _spawn_background_task(_warm_author_opus_bg())
             return loaded_uinfo, loaded_uarticles, False
 
         sf_key = f"{mid}:{pn}" if sort == "publish_time" else f"{mid}:{pn}:{sort}"

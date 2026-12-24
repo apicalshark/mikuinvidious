@@ -1,8 +1,6 @@
 @import "tailwindcss" source(none);
 @import "./ionicons-subset.css";
 
-@plugin "@tailwindcss/typography";
-
 /* Restore v3 behavior: pointer cursor on buttons (v4 preflight dropped it) */
 @layer base {
   :root {

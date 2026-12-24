@@ -103,6 +103,10 @@ class TestApiInputValidation(unittest.IsolatedAsyncioTestCase):
 
 
 class TestVideoGaiaRetry(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        video.reset_risk_cooldowns()
+        self.addCleanup(video.reset_risk_cooldowns)
+
     async def test_request_playurl_retries_on_minus_352(self):
         fake_api = FakeApi.factory(
             responses=[
@@ -125,6 +129,54 @@ class TestVideoGaiaRetry(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[1]["isGaiaAvoided"], "true")
         self.assertEqual(calls[1]["try_look"], 1)
         self.assertEqual(res, {"dash": {"video": []}})
+
+    async def test_request_playurl_skips_duplicate_avoidance_retry_when_already_avoided(self):
+        fake_api = FakeApi.factory(
+            responses=[
+                {"v_voucher": "voucher_1"},
+            ]
+        )
+        v = video.Video(bvid="BV17x411w7KC")
+        with patch.object(video, "Api", fake_api):
+            res = await v._request_playurl(
+                {"url": "https://api.bilibili.com/x/player/wbi/playurl", "method": "GET", "wbi": True},
+                {"bvid": "BV17x411w7KC", "cid": 123, "isGaiaAvoided": "true"},
+                "get_dash_playurl",
+            )
+        self.assertEqual(len(fake_api.calls), 1)
+        self.assertEqual(res, {"v_voucher": "voucher_1"})
+
+    async def test_player_v2_risk_cooldown_bypasses_primary_and_scopes_credentials(self):
+        fake_api = FakeApi.factory(
+            responses=[
+                # 1st anon call: primary -352 -> avoidance succeeds
+                ResponseCodeException(-352, "risk"),
+                {"view_points": [{"from": 0}]},
+                # 2nd anon call: cooldown active -> skips primary, calls avoidance directly
+                {"view_points": [{"from": 10}]},
+                # 3rd auth call: separate credential scope -> tries primary first
+                {"subtitle": {"subtitles": [{"lan": "en"}]}},
+            ]
+        )
+        v_anon = video.Video(bvid="BV17x411w7KC")
+        v_auth = video.Video(bvid="BV17x411w7KC", credential=video.Credential(sessdata="sess_1"))
+
+        with (
+            patch.object(video, "Api", fake_api),
+            patch.object(video, "rotate_anonymous_cookies", AsyncMock()),
+        ):
+            res1 = await v_anon.get_player_v2(cid=123, use_credential=False)
+            res2 = await v_anon.get_player_v2(cid=123, use_credential=False)
+            res3 = await v_auth.get_player_v2(cid=123, use_credential=True)
+
+        self.assertEqual(res1, {"view_points": [{"from": 0}]})
+        self.assertEqual(res2, {"view_points": [{"from": 10}]})
+        self.assertEqual(res3, {"subtitle": {"subtitles": [{"lan": "en"}]}})
+        self.assertEqual(len(fake_api.calls), 4)
+        self.assertEqual(fake_api.calls[0].params["isGaiaAvoided"], "false")
+        self.assertEqual(fake_api.calls[1].params["isGaiaAvoided"], "true")
+        self.assertEqual(fake_api.calls[2].params["isGaiaAvoided"], "true")
+        self.assertEqual(fake_api.calls[3].params["isGaiaAvoided"], "false")
 
 
 class TestUserDegradedAndBangumiResolve(unittest.IsolatedAsyncioTestCase):

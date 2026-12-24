@@ -1067,19 +1067,21 @@ class TestOwnerMeta(unittest.IsolatedAsyncioTestCase):
 class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         import miku.dash.fetch as dash_fetch
+        import miku.services.cache as svc_cache
 
+        svc_cache._breakers.clear()
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_inflight.clear()
-        dash_fetch._dash_redis_until = 0.0
 
     async def asyncTearDown(self):
         import miku.dash.fetch as dash_fetch
+        import miku.services.cache as svc_cache
 
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_inflight.clear()
-        dash_fetch._dash_redis_until = 0.0
+        svc_cache._breakers.clear()
 
     def _sample_dash(self):
         return {
@@ -1315,7 +1317,6 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
 
         fake_video.get_info.reset_mock()
         dash_fetch._dash_mem.clear()
-        dash_fetch._dash_redis_until = 0.0
         cache_get_mock = AsyncMock(return_value={"vinfo": {"title": "Should Not Read", "pic": ""}})
         with (
             patch.object(views_video.video, "Video", return_value=fake_video),
