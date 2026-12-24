@@ -1816,6 +1816,8 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bili_client._coerce_request_mapping(None), {})
 
     async def test_api_request_guards_403_recalculate_wbi_when_mixin_already_changed(self):
+        old_mixin = "11111111111111111111111111111111"
+        new_mixin = "22222222222222222222222222222222"
         calls = 0
 
         def handler(**kwargs):
@@ -1823,19 +1825,19 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
             calls += 1
             if calls == 1:
                 # Simulate another coroutine rotating the mixin key while this request was in flight
-                setattr(bili_client, "__wbi_mixin_key", "fedcba9876543210fedcba9876543210")
+                setattr(bili_client, "__wbi_mixin_key", new_mixin)
                 return _FakeResponse(200, json_data={"code": -403, "message": "wbi mismatch"})
             return _FakeResponse(200, json_data={"code": 0, "data": {"ok": True}})
 
         fake_client = _FakeAsyncSession(handler)
-        setattr(bili_client, "__wbi_mixin_key", "0123456789abcdef0123456789abcdef")
+        setattr(bili_client, "__wbi_mixin_key", old_mixin)
         with (
             patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
             patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
             patch.object(
                 bili_client,
                 "get_wbi_mixin_key",
-                AsyncMock(side_effect=["0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"]),
+                AsyncMock(side_effect=[old_mixin, new_mixin]),
             ),
             patch.object(bili_client, "recalculate_wbi") as recalc_mock,
         ):
@@ -1846,6 +1848,7 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
         recalc_mock.assert_not_called()
 
     async def test_api_request_shares_transport_retry_budget_across_wbi_attempts(self):
+        mixin = "11111111111111111111111111111111"
         calls = 0
 
         def handler(**kwargs):
@@ -1859,14 +1862,14 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
 
         fake_client = _FakeAsyncSession(handler)
         sleep_mock = AsyncMock()
-        setattr(bili_client, "__wbi_mixin_key", "0123456789abcdef0123456789abcdef")
+        setattr(bili_client, "__wbi_mixin_key", mixin)
         with (
             patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
             patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
             patch.object(
                 bili_client,
                 "get_wbi_mixin_key",
-                AsyncMock(return_value="0123456789abcdef0123456789abcdef"),
+                AsyncMock(return_value=mixin),
             ),
             patch.object(bili_client.asyncio, "sleep", sleep_mock),
         ):
@@ -1877,6 +1880,7 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
         sleep_mock.assert_awaited_once()
 
     async def test_request_wbi_raw_keeps_per_call_transport_retry_budget(self):
+        mixin = "11111111111111111111111111111111"
         calls = 0
 
         def handler(**kwargs):
@@ -1900,13 +1904,13 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
 
         fake_client = _FakeAsyncSession(handler)
         sleep_mock = AsyncMock()
-        setattr(bili_client, "__wbi_mixin_key", "0123456789abcdef0123456789abcdef")
+        setattr(bili_client, "__wbi_mixin_key", mixin)
         with (
             patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
             patch.object(
                 bili_client,
                 "get_wbi_mixin_key",
-                AsyncMock(return_value="0123456789abcdef0123456789abcdef"),
+                AsyncMock(return_value=mixin),
             ),
             patch.object(bili_client.asyncio, "sleep", sleep_mock),
         ):

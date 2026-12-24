@@ -510,9 +510,9 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         redis_err = redis.exceptions.ConnectionError("Redis connection refused")
 
         with patch.object(proxy.appredis, "mget", AsyncMock(side_effect=redis_err)):
-            url, bak_key, prefetched_bak = await proxy._first_live_quality_entry("12345", "flv")
+            url, bak_name, prefetched_bak = await proxy._first_live_quality_entry("12345", "flv")
         self.assertIs(url, proxy._REDIS_GET_ERROR)
-        self.assertIsNone(bak_key)
+        self.assertIsNone(bak_name)
         self.assertIs(prefetched_bak, proxy._UNSET)
 
         with (
@@ -521,18 +521,18 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
             ),
             patch.object(proxy.appredis, "scan", AsyncMock(return_value=(0, [b"miku_live_flv_12345_custom"]))),
         ):
-            url2, bak_key2, prefetched_bak2 = await proxy._first_live_quality_entry("12345", "flv")
+            url2, bak_name2, prefetched_bak2 = await proxy._first_live_quality_entry("12345", "flv")
         self.assertIs(url2, proxy._REDIS_GET_ERROR)
-        self.assertIsNone(bak_key2)
+        self.assertIsNone(bak_name2)
         self.assertIs(prefetched_bak2, proxy._UNSET)
 
         with (
             patch.object(proxy.appredis, "mget", AsyncMock(return_value=[None] * (2 * len(proxy.ScreenResolution)))),
             patch.object(proxy.appredis, "scan", AsyncMock(side_effect=redis_err)),
         ):
-            url3, bak_key3, prefetched_bak3 = await proxy._first_live_quality_entry("12345", "flv")
+            url3, bak_name3, prefetched_bak3 = await proxy._first_live_quality_entry("12345", "flv")
         self.assertIs(url3, proxy._REDIS_GET_ERROR)
-        self.assertIsNone(bak_key3)
+        self.assertIsNone(bak_name3)
         self.assertIs(prefetched_bak3, proxy._UNSET)
 
     async def test_progressive_failover_reaches_synthesized_mirrors_when_redis_fails(self):
