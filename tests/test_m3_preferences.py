@@ -186,7 +186,8 @@ const context = {{
             return [s.slice(0, i), s.slice(i + 1)];
           }})
       );
-      map.set(k, v);
+      if (/max-age=0/i.test(String(val))) map.delete(k);
+      else map.set(k, v);
       cookieStore = Array.from(map.entries()).map(([mk, mv]) => mk + "=" + mv).join("; ");
     }},
     getElementById(id) {{ return elements.get(id) || null; }},
@@ -227,8 +228,9 @@ vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), context);
   assert.strictEqual(bestAudio.getAttribute("aria-checked"), "false");
   assert.strictEqual(bestAudio.innerText, "Off");
   assert.strictEqual(bestAudio.classList.contains("is-on"), false);
-  assert.strictEqual(context.helpers.storage.get("best_audio"), "0");
-  assert.ok(cookieStore.includes("best_audio=0"));
+  assert.strictEqual(context.helpers.readClientBoolPref("best_audio", true), false);
+  assert.strictEqual(storageMap.get("best_audio"), "0");
+  assert.ok(!cookieStore.includes("best_audio=0"), "best_audio must not be written to cookies");
   assert.strictEqual(reloadCalls, 0);
 
   const lockVideo = elements.get("toggle_lock_video");
@@ -236,9 +238,17 @@ vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), context);
   lockVideo.click();
   assert.strictEqual(lockVideo.getAttribute("aria-checked"), "true");
   assert.strictEqual(lockVideo.innerText, "On");
-  assert.strictEqual(context.helpers.storage.get("lock_video"), "1");
-  assert.ok(cookieStore.includes("lock_video=1"));
+  assert.strictEqual(context.helpers.readClientBoolPref("lock_video", false), true);
+  assert.strictEqual(storageMap.get("lock_video"), "1");
+  assert.ok(!cookieStore.includes("lock_video=1"), "lock_video must not be written to cookies");
   assert.strictEqual(reloadCalls, 0);
+
+  // Legacy cookie migration: reading a legacy cookie migrates to localStorage and expires cookie
+  storageMap.delete("lock_video");
+  cookieStore = "lock_video=1";
+  assert.strictEqual(context.helpers.readClientBoolPref("lock_video", false), true);
+  assert.strictEqual(storageMap.get("lock_video"), "1");
+  assert.ok(!cookieStore.includes("lock_video=1"), "legacy lock_video cookie must be expired after migration");
 
   const openccBtn = elements.get("toggle_opencc");
   openccBtn.click();

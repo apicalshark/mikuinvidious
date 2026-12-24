@@ -199,8 +199,8 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
             {"proxy": {"proxy_url": "socks5://api:1080", "media_proxy_url": None, "media_direct": False}},
             clear=False,
         ):
-            self.assertEqual(Network.get_proxy(), "socks5://api:1080")
-            self.assertEqual(Network.get_media_proxy(), "socks5://api:1080")
+            self.assertEqual(Network.get_proxy(), "socks5h://api:1080")
+            self.assertEqual(Network.get_media_proxy(), "socks5h://api:1080")
 
         with (
             patch.dict(
@@ -210,7 +210,7 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
             ),
             patch.object(Network, "get_proxy", return_value="socks5://mocked:1080") as mock_get_proxy,
         ):
-            self.assertEqual(Network.get_media_proxy(), "socks5://mocked:1080")
+            self.assertEqual(Network.get_media_proxy(), "socks5h://mocked:1080")
             mock_get_proxy.assert_called_once_with()
 
     def test_media_proxy_url_overrides_proxy_url(self) -> None:
@@ -225,7 +225,7 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
             },
             clear=False,
         ):
-            self.assertEqual(Network.get_proxy(), "socks5://api:1080")
+            self.assertEqual(Network.get_proxy(), "socks5h://api:1080")
             self.assertEqual(Network.get_media_proxy(), "http://media:8080")
 
     def test_media_direct_overrides_proxy_url_and_media_proxy_url(self) -> None:
@@ -240,7 +240,7 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
             },
             clear=False,
         ):
-            self.assertEqual(Network.get_proxy(), "socks5://api:1080")
+            self.assertEqual(Network.get_proxy(), "socks5h://api:1080")
             self.assertIsNone(Network.get_media_proxy())
 
     def test_set_media_proxy_precedence_and_clear(self) -> None:

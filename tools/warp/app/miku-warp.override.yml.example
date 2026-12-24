@@ -6,15 +6,15 @@
 # Kept out of the main compose.yml so direct (proxyless) users are unaffected.
 #
 # The app speaks SOCKS5 natively, so no gost/HTTP hop is needed:
-# HTTP_PROXY=socks5://microwarp:1080 covers API + media traffic.
+# HTTP_PROXY=socks5h://microwarp:1080 covers API + media traffic.
 services:
   app:
     networks:
       - default
       - warp-net
     environment:
-      - HTTP_PROXY=socks5://microwarp:1080
-      - HTTPS_PROXY=socks5://microwarp:1080
+      - HTTP_PROXY=socks5h://microwarp:1080
+      - HTTPS_PROXY=socks5h://microwarp:1080
 
 networks:
   warp-net:

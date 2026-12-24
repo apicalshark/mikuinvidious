@@ -110,15 +110,10 @@ def detect_locale(default_locale: str = "en") -> str:
     return locale
 
 
-async def render_template_with_theme(fp: str, *, include_csrf: bool = False, **kwargs: Any) -> str:
+async def render_template_with_theme(fp: str, **kwargs: Any) -> str:
     """Render a template with theming, accent color, and localization support."""
     import miku.state as shared
     from miku.ui.i18n import get_translator
-
-    if include_csrf and "csrf_token" not in kwargs:
-        from miku.core.csrf import get_csrf_token
-
-        kwargs["csrf_token"] = await get_csrf_token()
 
     explicit_theme = kwargs.pop("theme", None)
     t = detect_theme(theme_override=explicit_theme if isinstance(explicit_theme, str) else None)

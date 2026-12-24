@@ -15,13 +15,13 @@
         (window.download_options.audios && window.download_options.audios.length > 0) ||
         (window.download_options.progressive && window.download_options.progressive.length > 0))
     );
-    if (window.MikuDownload && typeof window.MikuDownload.setOptions === "function") {
+    if (window.MikuDownload && typeof window.MikuDownload.setOptions === "function")
       window.MikuDownload.setOptions(window.download_options || null);
-    }
     if (btn) {
       const form = btn.closest("form");
-      const hasDirectUrl = Boolean(form && form.dataset && form.dataset.directUrl);
-      btn.disabled = !(hasOptions || hasDirectUrl);
+      btn.removeAttribute("aria-busy");
+      btn.removeAttribute("title");
+      btn.disabled = !(hasOptions || Boolean(form && form.dataset && form.dataset.directUrl));
     }
   }
 
@@ -298,7 +298,33 @@
           promise: timelinePromise,
         });
 
-        if (!window.is_audio && window.danmaku_url) {
+        const hasMse =
+          typeof MediaSource !== "undefined" || typeof window.ManagedMediaSource !== "undefined";
+        if (hasMse && !window.is_live && !window.is_progressive_audio) {
+          if (typeof window.loadStreamingScript === "function") {
+            window.loadStreamingScript("dash").catch(() => {});
+          } else if (
+            window.helpers &&
+            typeof window.helpers.loadScript === "function" &&
+            typeof window.helpers.versionedUrl === "function"
+          ) {
+            const dashUrl = window.helpers.versionedUrl("/static/vjs/dash.min.js");
+            window.helpers
+              .loadScript("dash", dashUrl, {
+                async: true,
+                isReady: () => typeof window.dashjs !== "undefined",
+                notReadyMessage: "Streaming library dash loaded without registering global",
+                loadErrorMessage: `Failed to load ${dashUrl}`,
+              })
+              .catch(() => {});
+          }
+        }
+
+        const danmakuEnabled =
+          window.helpers && typeof window.helpers.isDanmakuEnabled === "function"
+            ? window.helpers.isDanmakuEnabled()
+            : true;
+        if (!window.is_audio && window.danmaku_url && danmakuEnabled) {
           const danmakuUrl = String(window.danmaku_url);
           const danmakuCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
           const danmakuOpts = danmakuCtrl ? { signal: danmakuCtrl.signal } : undefined;

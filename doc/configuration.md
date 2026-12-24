@@ -100,7 +100,7 @@ Outbound network proxy for upstream Bilibili APIs and separate media/image CDN r
 
 | Key | Environment Variable | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `proxy_url` | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` | (None) | Proxy URL (e.g. `socks5://127.0.0.1:1080` for Cloudflare WARP or HTTP proxy) for upstream Bilibili API requests, and fallback for media requests when `media_proxy_url` / `media_direct` are unset. Required on datacenter IPs to bypass HTTP 412 / `-352` risk control. |
+| `proxy_url` | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` | (None) | Proxy URL (e.g. `socks5h://127.0.0.1:1080` for Cloudflare WARP or HTTP proxy) for upstream Bilibili API requests, and fallback for media requests when `media_proxy_url` / `media_direct` are unset. `socks5h://` tunnels DNS lookups through the proxy (plain `socks5://` is automatically upgraded to remote DNS resolution). Required on datacenter IPs to bypass HTTP 412 / `-352` risk control. |
 | `media_proxy_url` | `MEDIA_PROXY_URL` | (None) | Optional separate proxy URL for media streaming and image proxying (`Network.get_media_proxy()` across DASH, progressive VOD, live FLV/HLS, downloads, and `/proxy/pic/`). |
 | `media_direct` | `MEDIA_DIRECT` | `false` | When `true`, forces media streaming and image proxying to connect directly (`proxy=None`), overriding both `proxy_url` and `media_proxy_url` while keeping API requests on `proxy_url`. |
 

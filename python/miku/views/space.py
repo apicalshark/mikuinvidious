@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-import copy
 import datetime
 import re
 import urllib.parse
@@ -247,16 +246,19 @@ async def space_view(mid):
     if not isinstance(uvids, dict):
         uvids = {}
     else:
-        uvids = copy.deepcopy(uvids)
+        uvids = dict(uvids)
     raw_list = uvids.get("list")
-    list_obj = raw_list if isinstance(raw_list, dict) else {}
+    list_obj = dict(raw_list) if isinstance(raw_list, dict) else {}
     raw_vlist = list_obj.get("vlist")
-    vlist = raw_vlist if isinstance(raw_vlist, list) else []
+    vlist = list(raw_vlist[:28] if pn == 1 else raw_vlist) if isinstance(raw_vlist, list) else []
+    uname = uinfo.get("name", "")
+    if uname:
+        vlist = [{**v, "author": uname} if isinstance(v, dict) and not v.get("author") else v for v in vlist]
     list_obj["vlist"] = vlist
     uvids["list"] = list_obj
 
     raw_page = uvids.get("page")
-    page = raw_page if isinstance(raw_page, dict) else {"count": 0, "pn": pn, "ps": 28}
+    page = dict(raw_page) if isinstance(raw_page, dict) else {"count": 0, "pn": pn, "ps": 28}
     try:
         page["pn"] = int(page.get("pn", pn))
     except TypeError, ValueError:
@@ -269,17 +271,9 @@ async def space_view(mid):
         page["count"] = int(page.get("count", 0))
     except TypeError, ValueError:
         page["count"] = 0
-    if pn == 1:
-        if len(vlist) > 28:
-            vlist = vlist[:28]
-            list_obj["vlist"] = vlist
-        if page["ps"] > 28:
-            page["ps"] = 28
+    if pn == 1 and page["ps"] > 28:
+        page["ps"] = 28
     uvids["page"] = page
-    uname = uinfo.get("name", "")
-    for v in vlist:
-        if isinstance(v, dict) and not v.get("author") and uname:
-            v["author"] = uname
     # Warn only when content is actually missing: a throttle blip that the
     # fallback covered (full list) needs no banner; an empty list after risk
     # control is "throttled", not "this channel has no videos".
@@ -604,6 +598,69 @@ async def _enrich_author_articles_with_opus(uarticles: dict, opus_items, article
         await cache_mset(warm_entries, article_ttl)
 
 
+def _coerce_author_int(value, default: int, *, min_value: int = 0) -> int:
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        parsed = int(value)
+    except TypeError, ValueError:
+        return default
+    return max(min_value, parsed)
+
+
+def _normalize_author_articles(uarticles, pn, ps: int = 20, uinfo=None) -> dict:
+    payload = uarticles if isinstance(uarticles, dict) else {}
+    norm_pn = _coerce_author_int(payload.get("pn"), _coerce_author_int(pn, 1, min_value=1), min_value=1)
+    norm_ps = _coerce_author_int(payload.get("ps"), _coerce_author_int(ps, 20, min_value=1), min_value=1)
+    norm_count = _coerce_author_int(payload.get("count"), 0, min_value=0)
+    uinfo_dict = uinfo if isinstance(uinfo, dict) else {}
+    fallback_name = uinfo_dict.get("name") if isinstance(uinfo_dict.get("name"), str) else ""
+    fallback_mid = uinfo_dict.get("mid") if uinfo_dict.get("mid") is not None else ""
+
+    raw_articles = payload.get("articles")
+    normalized_articles: list[dict] = []
+    if isinstance(raw_articles, list):
+        for item in raw_articles:
+            if not isinstance(item, dict):
+                continue
+            raw_title = item.get("title")
+            title = raw_title if isinstance(raw_title, str) else ""
+            raw_id = item.get("id")
+            art_id = "" if raw_id is None else raw_id
+            raw_pub = item.get("publish_time")
+            publish_time = "" if raw_pub is None else raw_pub
+            raw_imgs = item.get("image_urls")
+            image_urls = [u for u in raw_imgs if isinstance(u, str) and u] if isinstance(raw_imgs, list) else []
+            raw_author = item.get("author")
+            author_dict = dict(raw_author) if isinstance(raw_author, dict) else {}
+            if not isinstance(author_dict.get("name"), str) or not author_dict.get("name"):
+                author_dict["name"] = fallback_name
+            if author_dict.get("mid") is None or author_dict.get("mid") == "":
+                author_dict["mid"] = fallback_mid
+            raw_stats = item.get("stats")
+            stats_dict = dict(raw_stats) if isinstance(raw_stats, dict) else {}
+            if stats_dict.get("view") is None:
+                stats_dict["view"] = ""
+            normalized_articles.append(
+                {
+                    **item,
+                    "title": title,
+                    "id": art_id,
+                    "publish_time": publish_time,
+                    "image_urls": image_urls,
+                    "author": author_dict,
+                    "stats": stats_dict,
+                }
+            )
+    return {
+        **payload,
+        "pn": norm_pn,
+        "ps": norm_ps,
+        "count": norm_count,
+        "articles": normalized_articles,
+    }
+
+
 @app.route("/author/<mid>")
 @app.route("/author/<mid>/")
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("author"))
@@ -654,11 +711,13 @@ async def author_view(mid):
                 raise loaded_uarticles
             article_ttl = cache_minutes("article_minutes") * 60
             await _enrich_author_articles_with_opus(loaded_uarticles, loaded_opus_items, article_ttl)
+            loaded_uarticles = _normalize_author_articles(loaded_uarticles, pn=pn, ps=20, uinfo=loaded_uinfo)
             if use_cache and isinstance(loaded_uinfo, dict) and loaded_uinfo and isinstance(loaded_uarticles, dict):
                 await cache_set(cache_key, {"uinfo": loaded_uinfo, "uarticles": loaded_uarticles}, cache_ttl)
             return loaded_uinfo, loaded_uarticles, False
 
         uinfo, uarticles, cache_hit = await _author_sf.do(f"{mid}:{pn}", _load_author)
+    uarticles = _normalize_author_articles(uarticles, pn=pn, ps=20, uinfo=uinfo)
     html = await render_template_with_theme("author.html", uinfo=uinfo, uarts=uarticles)
     return html_cache_response(html, cache_ttl if use_cache else 0, cache_hit)
 

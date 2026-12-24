@@ -1,7 +1,7 @@
 # MicroWARP for the containerized app (shared-network variant).
 #
 # Same tunnel as ../compose.yml.example, but microwarp joins the external
-# warp-net so the miku_app container reaches it at socks5://microwarp:1080
+# warp-net so the miku_app container reaches it at socks5h://microwarp:1080
 # with pure container-to-container traffic — no host port exposure involved
 # (the 127.0.0.1 publishes below stay for host-local debugging only).
 #

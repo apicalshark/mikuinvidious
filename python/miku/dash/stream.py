@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from quart import Response, request
 
 from miku.core.dns_cache import get_pinned_ips
+from miku.core.fingerprints import apply_forwarded_client_headers
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import get_client_ip, rate_limits
 from miku.core.url_signing import verify_dash_track_sig
@@ -89,17 +90,45 @@ from miku.media.stream import (
 from miku.state import UPSTREAM_RESPONSE_BLACKLIST, Network, TicketManager
 
 
-def _dash_upstream_urls(track: dict) -> frozenset[str]:
-    urls: list[str] = []
+def _extract_dash_track_urls(track: dict) -> tuple[str | None, list[str]]:
     primary = track.get("base_url") or track.get("baseUrl")
-    if isinstance(primary, str) and primary:
-        urls.append(primary)
+    if not isinstance(primary, str) or not primary:
+        primary = None
     backups = track.get("backup_url") or track.get("backupUrl") or []
     if isinstance(backups, str):
         backups = [backups]
-    if isinstance(backups, list):
-        urls.extend(u for u in backups if isinstance(u, str) and u)
-    return frozenset(urls)
+    if not isinstance(backups, list):
+        backups = []
+    backup_list = [u for u in backups if isinstance(u, str) and u]
+    return primary, backup_list
+
+
+def _resolve_dash_raw_urls_and_seed(track: dict) -> tuple[list[str], str | None]:
+    primary, backups = _extract_dash_track_urls(track)
+    raw_urls: list[str] = []
+    stable = _pick_stable_dash_url(primary, backups)
+    if stable:
+        raw_urls.append(stable)
+    for url in [primary, *backups]:
+        if isinstance(url, str) and url and url not in raw_urls:
+            raw_urls.append(url)
+    seed_url = next(
+        (
+            u
+            for u in raw_urls
+            if _is_rewritable_bilivideo_host(urlparse(u).hostname)
+            and not _is_mcdn_url(u)
+            and not _is_dead_dash_url(u)
+            and _is_safe_dash_url(u)
+        ),
+        None,
+    )
+    return raw_urls, seed_url
+
+
+def _dash_upstream_urls(track: dict) -> frozenset[str]:
+    primary, backups = _extract_dash_track_urls(track)
+    return frozenset([primary, *backups] if primary else backups)
 
 
 def _dash_candidate_urls(track: dict) -> list:
@@ -112,32 +141,7 @@ def _dash_candidate_urls(track: dict) -> list:
     hot) and Tier 2 mainland fallbacks behind Akamai. M-CDN (PCDN) edges stay
     last-resort.
     """
-    primary = track.get("base_url") or track.get("baseUrl")
-    backups = track.get("backup_url") or track.get("backupUrl") or []
-    if isinstance(backups, str):
-        backups = [backups]
-    if not isinstance(backups, list):
-        backups = []
-
-    raw_urls = []
-    stable = _pick_stable_dash_url(primary, backups)
-    if stable:
-        raw_urls.append(stable)
-    for url in [primary, *backups]:
-        if isinstance(url, str) and url and url not in raw_urls:
-            raw_urls.append(url)
-
-    seed_url = next(
-        (
-            u
-            for u in raw_urls
-            if _is_rewritable_bilivideo_host(urlparse(u).hostname)
-            and not _is_mcdn_url(u)
-            and not _is_dead_dash_url(u)
-            and _is_safe_dash_url(u)
-        ),
-        None,
-    )
+    raw_urls, seed_url = _resolve_dash_raw_urls_and_seed(track)
     tier1_syn, tier2_syn = _synthesize_dash_mirrors(seed_url) if seed_url else ([], [])
     region = _get_dash_cdn_region()
 
@@ -201,28 +205,8 @@ _DEFAULT_DASH_CANDIDATE_URLS = _dash_candidate_urls
 
 
 def _find_track_host_lock_key(track: dict) -> str:
-    primary = track.get("base_url") or track.get("baseUrl")
-    backups = track.get("backup_url") or track.get("backupUrl") or []
-    if isinstance(backups, str):
-        backups = [backups]
-    if not isinstance(backups, list):
-        backups = []
-    raw_urls = []
-    stable = _pick_stable_dash_url(primary, backups)
-    if stable:
-        raw_urls.append(stable)
-    for url in [primary, *backups]:
-        if isinstance(url, str) and url and url not in raw_urls:
-            raw_urls.append(url)
-    for url in raw_urls:
-        if (
-            _is_rewritable_bilivideo_host(urlparse(url).hostname)
-            and not _is_mcdn_url(url)
-            and not _is_dead_dash_url(url)
-            and _is_safe_dash_url(url)
-        ):
-            return _host_lock_key(url)
-    return ""
+    _, seed_url = _resolve_dash_raw_urls_and_seed(track)
+    return _host_lock_key(seed_url) if seed_url else ""
 
 
 def _build_static_candidate_plan(
@@ -437,15 +421,7 @@ async def _dash_handshake(conn: CdnConnection):
 
 async def _refresh_dash_ticket(headers: dict) -> dict:
     """Refresh the bili ticket after a 403-class response. Returns updated headers."""
-    headers = dict(headers)
-    ticket = await TicketManager.get_ticket(force_refresh=True)
-    if ticket:
-        headers["x-bili-ticket"] = ticket
-    else:
-        headers.pop("x-bili-ticket", None)
-    headers["session_id"] = TicketManager._generate_session_id()
-    headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
-    return headers
+    return await TicketManager.refresh_cdn_headers(headers, copy=True)
 
 
 class _DashUpstreamError(Exception):
@@ -1836,10 +1812,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
 
         headers = await _build_dash_cdn_headers()
 
-        # Forward runtime conditional headers from the browser player
-        for k, v in request.headers.items():
-            if k.lower() in ["x-playback-session-id", "if-modified-since", "if-none-match"]:
-                headers[k.lower()] = v
+        apply_forwarded_client_headers(headers, request.headers, "dash_track")
 
         headers["range"] = f"bytes={parsed_range[0]}-{parsed_range[1]}"
 

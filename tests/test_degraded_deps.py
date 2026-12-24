@@ -792,19 +792,18 @@ class TestProxyLiveDisconnectRedisOutage(unittest.IsolatedAsyncioTestCase):
         client = app.test_client()
 
         with (
-            patch("miku.core.csrf.validate_csrf_token", AsyncMock(return_value=True)),
             patch.object(proxy.appredis, "get", redis_get),
             patch.dict(proxy.live_manager.streams, {"https://live.example/s.flv": fake_stream}, clear=True),
         ):
             resp = await client.post(
                 "/proxy/live/disconnect?room_id=100&cid=cid-outage-1",
-                headers={"X-CSRF-Token": "tok"},
+                headers={"Sec-Fetch-Site": "same-origin"},
             )
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(removed), 1)
         self.assertEqual(removed[0][0], "cid-outage-1")
-        self.assertEqual(redis_get.await_count, 1)
+        self.assertEqual(redis_get.await_count, 0)
 
 
 class ProgressiveDurlRedisOutageTests(_DashCase):

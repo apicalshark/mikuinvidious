@@ -11,6 +11,8 @@
   var active = null;
   var activeForm = null;
   var rawOptions = null;
+  var defaultBtnLabel = null;
+  var selectedSubtitleUrl = "";
 
   var state = {
     videos: [],
@@ -20,6 +22,116 @@
     selectedAudioId: "",
     selectedProgId: "",
   };
+
+  function getDownloadButtonLabelEl() {
+    var btn = document.getElementById("download-btn");
+    if (!btn) return null;
+    var span = btn.querySelector ? btn.querySelector("span") : null;
+    return span || btn;
+  }
+
+  function setDownloadButtonStatus(text) {
+    var btn = document.getElementById("download-btn");
+    var labelEl = getDownloadButtonLabelEl();
+    if (!btn || !labelEl) return;
+    if (defaultBtnLabel === null) {
+      defaultBtnLabel = labelEl.textContent || I18n.t("Download");
+    }
+    if (text) {
+      labelEl.textContent = text;
+      btn.setAttribute("data-download-active", "1");
+    } else {
+      labelEl.textContent = defaultBtnLabel;
+      btn.removeAttribute("data-download-active");
+    }
+  }
+
+  function sanitizeFilenameBase(raw) {
+    var str = String(raw || window.current_vid || "video");
+    var cleaned = "";
+    for (var i = 0; i < str.length; i++) {
+      var code = str.charCodeAt(i);
+      cleaned += code < 32 ? "_" : str.charAt(i);
+    }
+    var base = cleaned.replace(/[\\/:*?"<>|]+/g, "_").trim();
+    return (base || "video").slice(0, 80);
+  }
+
+  function isSameOriginUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== "string") return false;
+    var trimmed = rawUrl.trim();
+    if (!trimmed) return false;
+    if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+    try {
+      var parsed = new URL(trimmed, window.location ? window.location.origin : "http://localhost");
+      var origin = window.location ? window.location.origin : "http://localhost";
+      return parsed.origin === origin;
+    } catch {
+      return false;
+    }
+  }
+
+  function collectCompanionAssets() {
+    var subtitles = [];
+    var video = document.getElementById("player");
+    if (video && typeof video.querySelectorAll === "function") {
+      var tracks = video.querySelectorAll('track[kind="subtitles"]');
+      for (var i = 0; i < tracks.length; i += 1) {
+        var tr = tracks[i];
+        var src = tr.getAttribute ? tr.getAttribute("src") : tr.src;
+        if (!isSameOriginUrl(src)) continue;
+        var srclang = (tr.getAttribute ? tr.getAttribute("srclang") : tr.srclang) || "sub";
+        var label = (tr.getAttribute ? tr.getAttribute("label") : tr.label) || srclang;
+        subtitles.push({ url: src, srclang: srclang, label: label });
+      }
+    }
+    var danmakuUrl = isSameOriginUrl(window.danmaku_url) ? String(window.danmaku_url) : "";
+    var coverUrl =
+      window.media_meta && isSameOriginUrl(window.media_meta.artwork)
+        ? String(window.media_meta.artwork)
+        : "";
+    return {
+      subtitles: subtitles,
+      danmakuUrl: danmakuUrl,
+      coverUrl: coverUrl,
+    };
+  }
+
+  async function downloadCompanionAsset(url, filename, buttonEl) {
+    if (!isSameOriginUrl(url)) return;
+    if (buttonEl) buttonEl.disabled = true;
+    try {
+      var resp = await fetch(url, { credentials: "same-origin" });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      var blob = await resp.blob();
+      var objectUrl =
+        typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+          ? URL.createObjectURL(blob)
+          : "";
+      if (!objectUrl) throw new Error("Blob URL unavailable");
+      var a = document.createElement("a");
+      a.href = objectUrl;
+      a.setAttribute("download", filename);
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        a.remove();
+        if (typeof URL.revokeObjectURL === "function") {
+          URL.revokeObjectURL(objectUrl);
+        }
+      }, 1000);
+    } catch {
+      if (window.helpers && typeof window.helpers.showSnackbar === "function") {
+        window.helpers.showSnackbar(I18n.t("Download failed"), {
+          tone: "error",
+          duration: 2500,
+        });
+      }
+    } finally {
+      if (buttonEl) buttonEl.disabled = false;
+    }
+  }
 
   function fmtBytes(n) {
     if (!n || n <= 0) return "0 B";
@@ -46,15 +158,13 @@
 
   function pinBestAudio() {
     try {
-      if (typeof helpers !== "undefined" && helpers.storage) {
-        var v = helpers.storage.get("best_audio");
-        if (v === "0") return false;
-        if (v === "1") return true;
+      if (typeof helpers !== "undefined" && typeof helpers.readClientBoolPref === "function") {
+        return helpers.readClientBoolPref("best_audio", true);
       }
     } catch {
       return true;
     }
-    return !/(?:^|;\s*)best_audio=0(?:;|$)/.test(document.cookie || "");
+    return true;
   }
 
   function getUseTitleFilename() {
@@ -394,7 +504,59 @@
     startBtn.textContent = I18n.t("Start download");
 
     summaryBox.append(summaryRow, titleToggleLabel, startBtn);
-    pickerPane.append(fieldsWrap, emptyMsg, summaryBox);
+
+    var companionCard = document.createElement("div");
+    companionCard.id = "miku-dl-companion-card";
+    companionCard.className =
+      "hidden rounded-2xl bg-surface-container px-4 py-3 space-y-2.5 border border-outline-variant/20";
+
+    var companionHeading = document.createElement("div");
+    companionHeading.className = "flex items-center gap-1.5 text-xs font-semibold text-on-surface";
+    var companionIcon = document.createElement("i");
+    companionIcon.className = "icon ion-md-folder-open text-primary";
+    companionIcon.setAttribute("aria-hidden", "true");
+    var companionTitle = document.createElement("span");
+    companionTitle.textContent = I18n.t("Companion assets");
+    companionHeading.append(companionIcon, companionTitle);
+
+    var companionSubRow = document.createElement("div");
+    companionSubRow.className = "hidden flex items-center gap-2";
+    var subField = createDropdownField(
+      "miku-dl-subtitle-select",
+      "ion-ios-paper",
+      I18n.t("Subtitles")
+    );
+    subField.wrap.className = "relative flex-1 min-w-0";
+    subField.headLabel.parentNode.parentNode.classList.add("hidden");
+    subField.trigger.className =
+      "w-full flex items-center justify-between gap-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-3 py-2 text-left text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer";
+    subField.primaryText.className = "text-xs font-medium truncate";
+    var subDownloadBtn = document.createElement("button");
+    subDownloadBtn.type = "button";
+    subDownloadBtn.id = "miku-dl-sub-btn";
+    subDownloadBtn.className = "md3-button md3-button-tonal text-xs px-3 py-2 shrink-0";
+    subDownloadBtn.textContent = I18n.t("VTT");
+    companionSubRow.append(subField.wrap, subDownloadBtn);
+
+    var companionButtonsRow = document.createElement("div");
+    companionButtonsRow.className = "flex flex-wrap gap-2";
+
+    var danmakuAssetBtn = document.createElement("button");
+    danmakuAssetBtn.type = "button";
+    danmakuAssetBtn.id = "miku-dl-danmaku-btn";
+    danmakuAssetBtn.className = "hidden md3-button md3-button-tonal text-xs px-3 py-2 flex-1";
+    danmakuAssetBtn.textContent = I18n.t("Danmaku XML");
+
+    var coverAssetBtn = document.createElement("button");
+    coverAssetBtn.type = "button";
+    coverAssetBtn.id = "miku-dl-cover-btn";
+    coverAssetBtn.className = "hidden md3-button md3-button-tonal text-xs px-3 py-2 flex-1";
+    coverAssetBtn.textContent = I18n.t("Cover image");
+
+    companionButtonsRow.append(danmakuAssetBtn, coverAssetBtn);
+    companionCard.append(companionHeading, companionSubRow, companionButtonsRow);
+
+    pickerPane.append(fieldsWrap, emptyMsg, summaryBox, companionCard);
 
     var progressPane = document.createElement("div");
     progressPane.className = "hidden space-y-4";
@@ -494,6 +656,12 @@
       containerBadge: containerBadge,
       titleToggle: titleToggle,
       startBtn: startBtn,
+      companionCard: companionCard,
+      companionSubRow: companionSubRow,
+      subField: subField,
+      subDownloadBtn: subDownloadBtn,
+      danmakuAssetBtn: danmakuAssetBtn,
+      coverAssetBtn: coverAssetBtn,
       progressPane: progressPane,
       selectedBadge: selectedBadge,
       status: statusEl,
@@ -521,6 +689,34 @@
     startBtn.addEventListener("click", function () {
       startSelectedDownload();
     });
+    subDownloadBtn.addEventListener("click", function () {
+      var assets = collectCompanionAssets();
+      var chosen =
+        assets.subtitles.find(function (item) {
+          return item.url === selectedSubtitleUrl;
+        }) || assets.subtitles[0];
+      if (!chosen) return;
+      var base = sanitizeFilenameBase(
+        (activeForm && activeForm.dataset.title) || window.current_vid
+      );
+      downloadCompanionAsset(chosen.url, base + "." + chosen.srclang + ".vtt", subDownloadBtn);
+    });
+    danmakuAssetBtn.addEventListener("click", function () {
+      var assets = collectCompanionAssets();
+      if (!assets.danmakuUrl) return;
+      var base = sanitizeFilenameBase(
+        (activeForm && activeForm.dataset.title) || window.current_vid
+      );
+      downloadCompanionAsset(assets.danmakuUrl, base + ".xml", danmakuAssetBtn);
+    });
+    coverAssetBtn.addEventListener("click", function () {
+      var assets = collectCompanionAssets();
+      if (!assets.coverUrl) return;
+      var base = sanitizeFilenameBase(
+        (activeForm && activeForm.dataset.title) || window.current_vid
+      );
+      downloadCompanionAsset(assets.coverUrl, base + ".jpg", coverAssetBtn);
+    });
     window.helpers.bindModalDialog({
       backdrop: backdrop,
       dialog: dialog,
@@ -532,6 +728,10 @@
         }
         if (audioField.controller && audioField.controller.isOpen()) {
           audioField.controller.close(true);
+          return true;
+        }
+        if (subField.controller && subField.controller.isOpen()) {
+          subField.controller.close(true);
           return true;
         }
         return false;
@@ -699,8 +899,44 @@
     }
   }
 
+  function renderCompanionAssets() {
+    var d = ensureSheet();
+    var assets = collectCompanionAssets();
+    var hasSub = assets.subtitles.length > 0;
+    var hasDm = Boolean(assets.danmakuUrl);
+    var hasCover = Boolean(assets.coverUrl);
+    var hasAny = hasSub || hasDm || hasCover;
+    d.companionCard.classList.toggle("hidden", !hasAny);
+    if (!hasAny) return;
+
+    d.companionSubRow.classList.toggle("hidden", !hasSub);
+    if (hasSub) {
+      if (
+        !assets.subtitles.some(function (item) {
+          return item.url === selectedSubtitleUrl;
+        })
+      ) {
+        selectedSubtitleUrl = assets.subtitles[0].url;
+      }
+      var subItems = assets.subtitles.map(function (item) {
+        return {
+          value: item.url,
+          label: item.label,
+          subtext: "",
+          recommended: false,
+        };
+      });
+      renderDropdownOptions(d.subField, subItems, selectedSubtitleUrl, function (val) {
+        selectedSubtitleUrl = val;
+      });
+    }
+    d.danmakuAssetBtn.classList.toggle("hidden", !hasDm);
+    d.coverAssetBtn.classList.toggle("hidden", !hasCover);
+  }
+
   function renderPicker() {
     var d = ensureSheet();
+    renderCompanionAssets();
     var hasVideos = state.videos.length > 0;
     var hasAudios = state.audios.length > 0;
     var hasDash = hasVideos || hasAudios;
@@ -995,10 +1231,12 @@
       label = I18n.t("Queued... (server download slots are limited)");
       setBar(null);
       stepIdx = 0;
+      setDownloadButtonStatus(I18n.t("Queued..."));
     } else if (st.state === "resolving") {
       label = I18n.t("Resolving stream info...");
       setBar(null);
       stepIdx = 0;
+      setDownloadButtonStatus(I18n.t("Preparing..."));
     } else if (st.state === "downloading") {
       stepIdx = 1;
       if (st.note) {
@@ -1011,6 +1249,15 @@
         label = I18n.t("Downloading...");
         setBar(null);
       }
+      if (st.percent !== null && st.percent !== undefined) {
+        setDownloadButtonStatus(
+          I18n.t("Downloading %(percent)s%", {
+            percent: Math.round(Math.max(0, Math.min(100, st.percent))),
+          })
+        );
+      } else {
+        setDownloadButtonStatus(I18n.t("Downloading..."));
+      }
     } else if (st.state === "muxing") {
       stepIdx = 2;
       var activeMode = st.mode || (active && active.mode);
@@ -1022,18 +1269,22 @@
         label = I18n.t("Muxing... (merging audio and video, please wait)");
       }
       setBar(null);
+      setDownloadButtonStatus(I18n.t("Finalizing..."));
     } else if (st.state === "ready") {
       stepIdx = 2;
       label = I18n.t("Done, download started in browser");
       setBar(100);
+      setDownloadButtonStatus(null);
     } else if (st.state === "cancelled") {
       label = I18n.t("Cancelled");
       setBar(0);
+      setDownloadButtonStatus(null);
     } else if (st.state === "error") {
       label = st.error
         ? I18n.t("Download failed: %(error)s", { error: st.error })
         : I18n.t("Download failed");
       setBar(0);
+      setDownloadButtonStatus(null);
     }
 
     d.status.textContent = label;
@@ -1175,14 +1426,11 @@
     }, 1000);
   }
 
-  async function sendCancelRequest(jobId, csrf) {
+  async function sendCancelRequest(jobId) {
     if (!jobId) return;
     try {
-      var body = new FormData();
-      body.append("csrf_token", csrf || "");
       await fetch("/download/cancel/" + encodeURIComponent(jobId), {
         method: "POST",
-        body: body,
         credentials: "same-origin",
       });
     } catch (err) {
@@ -1194,7 +1442,6 @@
     if (!active || active.terminal) return;
     var current = active;
     var jobId = current.jobId;
-    var csrf = current.csrf;
     stopPolling();
     current.cancelled = true;
     current.terminal = true;
@@ -1206,7 +1453,7 @@
       }
     }
     if (jobId) {
-      await sendCancelRequest(jobId, csrf);
+      await sendCancelRequest(jobId);
     }
     if (active !== current || active.jobId !== jobId) return;
     if (!silent) render({ state: "cancelled" });
@@ -1217,18 +1464,13 @@
   }
 
   function onCloseButton() {
-    if (active && !active.terminal) {
-      cancelActive(false);
-    }
     hideDialog();
   }
 
   function onPageHide() {
     if (active && !active.terminal && active.jobId) {
-      var body = new FormData();
-      body.append("csrf_token", active.csrf);
       try {
-        navigator.sendBeacon("/download/cancel/" + encodeURIComponent(active.jobId), body);
+        navigator.sendBeacon("/download/cancel/" + encodeURIComponent(active.jobId));
       } catch (err) {
         void err;
       }
@@ -1313,7 +1555,6 @@
     if (active && !active.terminal) await cancelActive(true);
 
     var data = new FormData(activeForm);
-    var csrf = data.get("csrf_token") || "";
     var useTitle = sheet && sheet.titleToggle ? sheet.titleToggle.checked : getUseTitleFilename();
     if (!useTitle) {
       data.delete("title");
@@ -1337,6 +1578,7 @@
     showProgressPane(choice.mode, selectedBadge);
     var d = ensureSheet();
     d.status.textContent = I18n.t("Creating download task...");
+    setDownloadButtonStatus(I18n.t("Preparing..."));
     if (window.helpers && typeof window.helpers.announce === "function") {
       window.helpers.announce(d.status.textContent, "polite");
     }
@@ -1345,7 +1587,6 @@
 
     var current = {
       jobId: null,
-      csrf: csrf,
       mode: choice.mode,
       selectedLabel: selectedBadge,
       timer: null,
@@ -1377,7 +1618,7 @@
       });
       if (active !== current || current.cancelled || current.terminal) {
         if (payload && payload.job_id) {
-          sendCancelRequest(payload.job_id, csrf);
+          sendCancelRequest(payload.job_id);
         }
         return;
       }

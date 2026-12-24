@@ -545,20 +545,36 @@ async def _stream_track_body(conn, file_obj, total: int, max_bytes: int, progres
     Raises ``_TrackCut`` (carrying the bytes streamed so far) on connection
     cuts so the caller can resume with ``Range`` instead of restarting.
     """
+    pending = bytearray()
+
+    async def _flush_pending() -> None:
+        nonlocal total
+        if not pending:
+            return
+        batch = bytes(pending)
+        pending.clear()
+        await asyncio.to_thread(file_obj.write, batch)
+        total += len(batch)
+
     try:
         async for chunk in conn.iter_chunks():
             if cancel_event is not None and cancel_event.is_set():
                 return total, "cancelled"
-            prospective_total = total + len(chunk)
+            if not chunk:
+                continue
+            prospective_total = total + len(pending) + len(chunk)
             if prospective_total > max_bytes:
                 print(f"[DashProxy] downloaded bytes {prospective_total} exceeded limit {max_bytes}")
                 return total, "fatal"
-            await asyncio.to_thread(file_obj.write, chunk)
-            total = prospective_total
+            pending.extend(chunk)
             if progress_cb is not None:
                 progress_cb(len(chunk))
+            if len(pending) >= _DOWNLOAD_WRITE_BATCH:
+                await _flush_pending()
+        await _flush_pending()
         return total, "done"
     except _RETRYABLE_TRACK_ERRORS as exc:
+        await _flush_pending()
         raise _TrackCut(total, file_obj, exc) from exc
 
 

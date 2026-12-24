@@ -270,7 +270,16 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
                             "quality": 80,
                             "accept_quality": [80, 64],
                             "support_formats": [{"quality": 80, "new_description": "1080P 高清"}],
-                            "dash": {"video": [{"id": 80, "baseUrl": "https://cdn.example/v.m4s"}], "audio": []},
+                            "dash": {
+                                "video": [
+                                    {
+                                        "id": 80,
+                                        "baseUrl": "https://cdn.example/v.m4s",
+                                        "SegmentBase": {"indexRange": "900-2000"},
+                                    }
+                                ],
+                                "audio": [],
+                            },
                         }
                     },
                 }
@@ -752,7 +761,7 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(shared.appconf["site"], {"site_allow_download": True}),
             patch.dict(shared.appconf["rate_limit"], {"enabled": False}),
-            patch("miku.core.csrf.validate_csrf_token", return_value=True),
+            patch("miku.core.csrf.is_same_origin_request", return_value=True),
             patch("miku.dash.download_job.create_download_job", new=AsyncMock(return_value="job-123")) as create_mock,
         ):
             client = app.test_client()
@@ -2165,7 +2174,7 @@ class TestDownloadsAllowed(unittest.TestCase):
 class TestAudioBareIdDownloadRedirect(unittest.IsolatedAsyncioTestCase):
     async def test_dl_redirect_accepts_bare_numeric_audio_ids_and_rejects_invalid(self):
         client = app.test_client()
-        with patch("miku.core.csrf.validate_csrf_token", AsyncMock(return_value=True)):
+        with patch("miku.core.csrf.is_same_origin_request", return_value=True):
             resp_xhr = await client.post(
                 "/download",
                 form={"id": "12345", "cvid": "0", "qual": "0", "csrf_token": "tok"},
@@ -2188,6 +2197,88 @@ class TestAudioBareIdDownloadRedirect(unittest.IsolatedAsyncioTestCase):
                         form={"id": bad_id, "cvid": "0", "qual": "0", "csrf_token": "tok"},
                     )
                     self.assertEqual(resp_bad.status_code, 400)
+
+
+class TestStreamTrackBodyWriteBatching(unittest.IsolatedAsyncioTestCase):
+    async def test_batches_writes_to_1mib_and_reports_progress_per_chunk(self):
+        import miku.dash.download_track as dt_mod
+
+        class _FakeConn:
+            def __init__(self, chunks):
+                self._chunks = chunks
+
+            async def iter_chunks(self):
+                for c in self._chunks:
+                    yield c
+
+        class _RecorderFile:
+            def __init__(self):
+                self.writes: list[bytes] = []
+
+            def write(self, data):
+                assert isinstance(data, bytes)
+                self.writes.append(data)
+                return len(data)
+
+        chunk_size = 256 * 1024
+        chunks = [bytes([i % 256]) * chunk_size for i in range(9)]  # 2.25 MiB -> 3 writes (1 MiB, 1 MiB, 256 KiB)
+        rec = _RecorderFile()
+        progress: list[int] = []
+        total, outcome = await dt_mod._stream_track_body(
+            _FakeConn(chunks), rec, 0, 10 * 1024 * 1024, progress.append, None
+        )
+        self.assertEqual(outcome, "done")
+        self.assertEqual(total, 9 * chunk_size)
+        self.assertEqual(progress, [chunk_size] * 9)
+        self.assertEqual([len(w) for w in rec.writes], [1024 * 1024, 1024 * 1024, 256 * 1024])
+        self.assertEqual(b"".join(rec.writes), b"".join(chunks))
+
+    async def test_flushes_pending_before_raising_track_cut_and_enforces_max_bytes_and_cancel(self):
+        import miku.dash.download_track as dt_mod
+        from miku.dash.common import _TrackCut
+        from miku.media.stream import CdnProtocolError
+
+        class _CuttingConn:
+            async def iter_chunks(self):
+                yield b"aaaa"
+                yield b"bbbb"
+                raise CdnProtocolError("cut mid-stream")
+
+        class _RecorderFile:
+            def __init__(self):
+                self.writes: list[bytes] = []
+
+            def write(self, data):
+                assert isinstance(data, bytes)
+                self.writes.append(data)
+                return len(data)
+
+        rec = _RecorderFile()
+        with self.assertRaises(_TrackCut) as ctx:
+            await dt_mod._stream_track_body(_CuttingConn(), rec, 10, 1024, None, None)
+        self.assertEqual(ctx.exception.total, 18)
+        self.assertEqual(rec.writes, [b"aaaabbbb"])
+
+        # Oversize check includes pending bytes
+        class _TwoChunkConn:
+            async def iter_chunks(self):
+                yield b"123456"
+                yield b"789012"
+
+        rec2 = _RecorderFile()
+        total, outcome = await dt_mod._stream_track_body(_TwoChunkConn(), rec2, 0, 10, None, None)
+        self.assertEqual(outcome, "fatal")
+        self.assertEqual(total, 0)
+        self.assertEqual(rec2.writes, [])
+
+        # Cancel event returns cancelled without flushing
+        cancel = asyncio.Event()
+        cancel.set()
+        rec3 = _RecorderFile()
+        total_c, outcome_c = await dt_mod._stream_track_body(_TwoChunkConn(), rec3, 5, 100, None, cancel)
+        self.assertEqual(outcome_c, "cancelled")
+        self.assertEqual(total_c, 5)
+        self.assertEqual(rec3.writes, [])
 
 
 if __name__ == "__main__":

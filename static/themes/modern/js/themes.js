@@ -122,34 +122,29 @@ function initPreferences() {
   }
   setTheme(storedTheme);
 
-  function readCookiePrefEnabled(storageKey, defaultEnabled) {
-    const stored =
-      typeof helpers !== "undefined" && helpers.storage
-        ? helpers.storage.get(storageKey)
-        : undefined;
-    const raw = stored !== undefined && stored !== null ? stored : getCookie(storageKey);
-    if (raw === "0" || raw === 0 || raw === false) return false;
-    if (raw === "1" || raw === 1 || raw === true) return true;
-    return defaultEnabled;
-  }
-
-  function writeCookiePref(storageKey, enabled) {
-    const val = enabled ? "1" : "0";
-    if (typeof helpers !== "undefined" && helpers.storage) {
-      helpers.storage.set(storageKey, val);
+  function readClientBoolPref(storageKey, defaultEnabled) {
+    if (typeof helpers !== "undefined" && typeof helpers.readClientBoolPref === "function") {
+      return helpers.readClientBoolPref(storageKey, defaultEnabled);
     }
-    const secureFlag = location.protocol === "https:" ? "; Secure" : "";
-    document.cookie =
-      storageKey +
-      "=" +
-      val +
-      "; path=/; max-age=" +
-      3600 * 24 * 30 +
-      "; SameSite=Lax" +
-      secureFlag;
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw === "0") return false;
+      if (raw === "1") return true;
+    } catch {}
+    return Boolean(defaultEnabled);
   }
 
-  const openccPref = readCookiePrefEnabled("opencc", false);
+  function writeClientBoolPref(storageKey, enabled) {
+    if (typeof helpers !== "undefined" && typeof helpers.writeClientBoolPref === "function") {
+      helpers.writeClientBoolPref(storageKey, enabled);
+      return;
+    }
+    try {
+      localStorage.setItem(storageKey, enabled ? "1" : "0");
+    } catch {}
+  }
+
+  const openccPref = readClientBoolPref("opencc", false);
   let openccObserver = null;
   let openccConverter = null;
   let openccEnabled = false;
@@ -303,10 +298,10 @@ function initPreferences() {
       el.setAttribute("aria-checked", enabled ? "true" : "false");
       el.innerText = enabled ? I18n.t("On") : I18n.t("Off");
     };
-    renderBtn(readCookiePrefEnabled(storageKey, defaultEnabled));
+    renderBtn(readClientBoolPref(storageKey, defaultEnabled));
     el.addEventListener("click", () => {
-      const next = !readCookiePrefEnabled(storageKey, defaultEnabled);
-      writeCookiePref(storageKey, next);
+      const next = !readClientBoolPref(storageKey, defaultEnabled);
+      writeClientBoolPref(storageKey, next);
       renderBtn(next);
       if (typeof onChange === "function") {
         onChange(next);
@@ -497,7 +492,7 @@ function initPreferences() {
     });
   }
 
-  initLocalToggle("toggle_watch_history", "miku_watch_history_enabled", true);
+  initLocalToggle("toggle_watch_history", "miku_watch_history_enabled", false);
   initLocalToggle("toggle_auto_resume", "miku_watch_history_auto_resume", true);
 
   initPrefDropdown({
@@ -509,7 +504,7 @@ function initPreferences() {
     optionAttr: "data-history-retention-value",
     storageKey: "miku_watch_history_retention",
     allowedValues: ["1h", "6h", "12h", "24h", "3d", "7d", "14d", "30d", "60d", "never"],
-    defaultValue: "never",
+    defaultValue: "30d",
     localOnly: true,
   });
 
@@ -719,14 +714,14 @@ function initPreferences() {
 
   const searchForm = document.querySelector('form[action="/search"]');
   if (searchForm) {
-    if (readCookiePrefEnabled("search_opencc", false)) {
+    if (readClientBoolPref("search_opencc", false)) {
       preloadSearchOpenCC();
     }
     let resubmitting = false;
     let submitHeld = false;
     searchForm.addEventListener("submit", function (e) {
       if (resubmitting) return;
-      if (!readCookiePrefEnabled("search_opencc", false)) return;
+      if (!readClientBoolPref("search_opencc", false)) return;
       if (s2sConverter) {
         const sb = document.getElementById("searchbox");
         if (sb) sb.value = s2sConverter(sb.value);
@@ -738,7 +733,7 @@ function initPreferences() {
       preloadSearchOpenCC().then(function () {
         resubmitting = true;
         try {
-          if (readCookiePrefEnabled("search_opencc", false) && s2sConverter) {
+          if (readClientBoolPref("search_opencc", false) && s2sConverter) {
             const sb2 = document.getElementById("searchbox");
             if (sb2) sb2.value = s2sConverter(sb2.value);
           }
@@ -793,23 +788,17 @@ async function setLanguage(lang) {
     }
   };
 
-  const csrfToken =
-    document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") ||
-    document.querySelector('input[name="csrf_token"]')?.value;
-  if (!csrfToken) {
-    reloadClean();
-    return;
-  }
-  // Send POST /set_lang to keep server session/cookies in sync
+  // Send POST /set_lang to keep server cookies in sync
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 10000);
   try {
     await fetch("/set_lang", {
       method: "POST",
+      credentials: "same-origin",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
       },
-      body: "lang=" + encodeURIComponent(lang) + "&csrf_token=" + encodeURIComponent(csrfToken),
+      body: "lang=" + encodeURIComponent(lang),
       signal: controller.signal,
     });
   } catch {

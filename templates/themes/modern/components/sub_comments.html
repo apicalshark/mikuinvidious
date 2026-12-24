@@ -1,19 +1,26 @@
 {% from "themes/modern/components/comment_card.html" import comment_card with context %}
+{% set page = sub_comments.get('page') if sub_comments is mapping and sub_comments.get('page') is mapping else {} %}
+{% set page_num = (page.get('num') or 1)|int %}
+{% set page_size = (page.get('size') or 20)|int %}
+{% set page_count = (page.get('count') or 0)|int %}
+{% set replies = sub_comments.get('replies') if sub_comments is mapping else [] %}
 <div class="sub-comments-page mt-3 space-y-3 border-on-surface/10"
-     data-page="{{ sub_comments['page']['num'] }}"
-     data-count="{{ sub_comments['page']['count'] }}"
-     data-is-end="{{ 'true' if sub_comments['page']['num'] * sub_comments['page']['size'] >= sub_comments['page']['count'] else 'false' }}">
-    {% if sub_comments["replies"] %}
-        {% for rep in sub_comments['replies'] %}
-            {{ comment_card(
-                rep,
-                gap_class="gap-4",
-                avatar_size_class="w-7 h-7",
-                img_suffix="@32w_32h.webp",
-                body_space_class="space-y-0.5",
-                uname_class="font-semibold text-xs",
-                meta_class="gap-x-3 text-on-surface-variant/60 pt-0.5"
-            ) }}
+     data-page="{{ page_num }}"
+     data-count="{{ page_count }}"
+     data-is-end="{{ 'true' if page_num * page_size >= page_count else 'false' }}">
+    {% if replies is iterable and replies is not string and replies is not mapping %}
+        {% for rep in replies %}
+            {% if rep is mapping %}
+                {{ comment_card(
+                    rep,
+                    gap_class="gap-4",
+                    avatar_size_class="w-7 h-7",
+                    img_suffix="@32w_32h.webp",
+                    body_space_class="space-y-0.5",
+                    uname_class="font-semibold text-xs",
+                    meta_class="gap-x-3 text-on-surface-variant/60 pt-0.5"
+                ) }}
+            {% endif %}
         {% endfor %}
     {% endif %}
 </div>

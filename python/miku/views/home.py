@@ -21,6 +21,7 @@ from miku.media.b23_resolver import (
     clean_bilibili_url,
     extract_b23_or_bili_url,
     resolve_b23_target,
+    strip_bilibili_tracking_params,
 )
 from miku.state import (
     app,
@@ -65,6 +66,9 @@ def _is_healthy_search_payload(payload, search_type=None) -> bool:
         return False
     page = payload.get("page")
     if not isinstance(page, int) or isinstance(page, bool):
+        return False
+    num_pages = payload.get("numPages")
+    if not isinstance(num_pages, int) or isinstance(num_pages, bool):
         return False
     result = payload.get("result")
     if search_type == search.SearchObjectType.LIVE:
@@ -117,6 +121,7 @@ async def bili_locale_redirect(locale, rest=""):
         qs = request.query_string.decode("utf-8", errors="ignore")
         if _has_control_chars(qs):
             return redirect("/")
+        qs = strip_bilibili_tracking_params(qs, path=target)
         if qs:
             target = f"{target}?{qs}"
     parsed = urlparse(target)
@@ -209,6 +214,8 @@ async def search_view():
         cleaned = clean_bilibili_url(extracted_url)
         if cleaned.get("type") != "unknown" and cleaned.get("local_path"):
             return redirect(cleaned["local_path"])
+        if cleaned.get("clean_url"):
+            q = q.replace(extracted_url, cleaned["clean_url"], 1)
 
     if not extracted_url and not re.search(r"https?://", q, re.I):
         q_stripped = q.strip()
@@ -378,7 +385,6 @@ async def convert_view():
 
     return await render_template_with_theme(
         "convert.html",
-        include_csrf=True,
         url=url,
         result=result,
         error=error,

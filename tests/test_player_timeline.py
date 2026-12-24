@@ -14,6 +14,7 @@ from miku.media.transformers import extract_ugc_season
 from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
+HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 COMMENTS_JS = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 
@@ -570,7 +571,7 @@ function runHarness(opts) {{
   }}
 
   const ctx = {{
-    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
     encodeURIComponent,
     AbortController,
     Map,
@@ -601,6 +602,7 @@ function runHarness(opts) {{
   }};
 
   const sharedCtx = vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), sharedCtx);
   vm.runInContext(playerSrc, sharedCtx);
   vm.runInContext(commentsSrc, sharedCtx);
 

@@ -1548,6 +1548,71 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         fetch_owner_mock.assert_not_awaited()
         self.assertEqual(render_mock.await_args.kwargs["owner_info"], embedded_owner)
 
+    async def test_video_related_sliced_and_projected_before_caching(self):
+        raw_related = [
+            "invalid-entry",
+            {"title": "Missing bvid"},
+            *[
+                {
+                    "bvid": f"BV1rel0000{i:02d}",
+                    "title": f"Related {i}",
+                    "pic": f"https://i0.hdslb.com/bfs/archive/{i}.jpg",
+                    "duration": 100 + i,
+                    "owner": {"mid": i, "name": f"Owner {i}", "face": "https://i0.hdslb.com/face.jpg"},
+                    "stat": {"view": 500 + i, "like": 10, "danmaku": 3},
+                    "desc": "heavy description payload",
+                    "dimension": {"width": 1920, "height": 1080},
+                }
+                for i in range(25)
+            ],
+        ]
+        fake_video = MagicMock()
+        fake_video.get_info = AsyncMock(
+            return_value={
+                "bvid": "BV1xx411c7mD",
+                "title": "Main",
+                "owner": {"name": "Up", "mid": 88005},
+                "pages": [{"page": 1, "part": "P1", "cid": 100}],
+            }
+        )
+        fake_video.get_tags = AsyncMock(return_value=[])
+        fake_video.get_related = AsyncMock(return_value=raw_related)
+        cache_set_mock = AsyncMock()
+        render_mock = AsyncMock(return_value="<html>ok</html>")
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_video, "cache_set", cache_set_mock),
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+        ):
+            async with app.test_request_context("/video/BV1xx411c7mD"):
+                resp = await views_video.video_view("BV1xx411c7mD")
+
+        self.assertEqual(resp.status_code, 200)
+        cache_set_mock.assert_awaited_once()
+        written_related = cache_set_mock.await_args.args[1]["vrelated"]
+        self.assertEqual(len(written_related), views_video._VIDEO_RELATED_LIMIT)
+        self.assertEqual(
+            written_related[0],
+            {
+                "bvid": "BV1rel000000",
+                "title": "Related 0",
+                "pic": "https://i0.hdslb.com/bfs/archive/0.jpg",
+                "duration": 100,
+                "owner": {"name": "Owner 0"},
+                "stat": {"view": 500},
+            },
+        )
+        self.assertEqual(written_related[-1]["bvid"], "BV1rel000014")
+        for item in written_related:
+            self.assertEqual(set(item.keys()), {"bvid", "title", "pic", "duration", "owner", "stat"})
+            self.assertEqual(set(item["owner"].keys()), {"name"})
+            self.assertEqual(set(item["stat"].keys()), {"view"})
+
     async def test_fetch_owner_meta_coalesces_concurrent_misses(self):
         views_video._owner_meta_neg_cache.clear()
         gate = _SlowGate()

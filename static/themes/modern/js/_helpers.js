@@ -113,6 +113,97 @@ window.helpers = window.helpers || {
     return cookieStorage;
   })(),
 
+  readClientBoolPref: function (key, defaultEnabled) {
+    function parseBool(raw) {
+      if (raw === "0" || raw === 0 || raw === false) return false;
+      if (raw === "1" || raw === 1 || raw === true) return true;
+      if (typeof raw === "string" && raw.length > 0) {
+        try {
+          const parsed = JSON.parse(decodeURIComponent(raw));
+          if (parsed === "0" || parsed === 0 || parsed === false) return false;
+          if (parsed === "1" || parsed === 1 || parsed === true) return true;
+        } catch {}
+      }
+      return null;
+    }
+
+    function readLegacyCookie(cookieKey) {
+      let rawCookie;
+      try {
+        rawCookie = document.cookie || "";
+      } catch {
+        return null;
+      }
+      if (!rawCookie) return null;
+      const prefix = cookieKey + "=";
+      const parts = rawCookie.split(";");
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i].trim();
+        if (part.startsWith(prefix)) {
+          return part.slice(prefix.length);
+        }
+      }
+      return null;
+    }
+
+    function expireLegacyCookie(cookieKey) {
+      try {
+        const secureFlag =
+          typeof location !== "undefined" && location && location.protocol === "https:"
+            ? "; Secure"
+            : "";
+        document.cookie = cookieKey + "=; max-age=0; path=/; SameSite=Lax" + secureFlag;
+      } catch {}
+    }
+
+    let lsVal = null;
+    try {
+      const rawLs = localStorage.getItem(key);
+      if (rawLs !== null && rawLs !== undefined) {
+        lsVal = parseBool(rawLs);
+      }
+    } catch {}
+
+    const legacyRaw = readLegacyCookie(key);
+    if (legacyRaw !== null) {
+      const legacyVal = parseBool(legacyRaw);
+      let migrated = lsVal !== null;
+      if (lsVal === null && legacyVal !== null) {
+        try {
+          localStorage.setItem(key, legacyVal ? "1" : "0");
+          migrated = true;
+        } catch {}
+      }
+      if (migrated) {
+        expireLegacyCookie(key);
+      }
+      if (lsVal !== null) return lsVal;
+      if (legacyVal !== null) return legacyVal;
+      return Boolean(defaultEnabled);
+    }
+
+    return lsVal !== null ? lsVal : Boolean(defaultEnabled);
+  },
+
+  writeClientBoolPref: function (key, enabled) {
+    const val = enabled ? "1" : "0";
+    try {
+      localStorage.setItem(key, val);
+    } catch {}
+    try {
+      const rawCookie = document.cookie || "";
+      const prefix = key + "=";
+      const hasLegacy = rawCookie.split(";").some((part) => part.trim().startsWith(prefix));
+      if (hasLegacy) {
+        const secureFlag =
+          typeof location !== "undefined" && location && location.protocol === "https:"
+            ? "; Secure"
+            : "";
+        document.cookie = key + "=; max-age=0; path=/; SameSite=Lax" + secureFlag;
+      }
+    } catch {}
+  },
+
   cleanQualityLabel: function (text) {
     if (!text) return "";
     return String(text)
@@ -1293,6 +1384,7 @@ window.helpers = window.helpers || {
       var normalized = {
         version: 1,
         enabled: obj.enabled !== false,
+        showHeatmap: obj.showHeatmap !== false,
         opacity: opacity,
         area: area,
         speed: speed,
@@ -1411,6 +1503,23 @@ window.helpers = window.helpers || {
     return basePath + sep + "v=" + encodeURIComponent(version);
   },
 
+  isDanmakuEnabled: function () {
+    var savedLegacy = null;
+    try {
+      savedLegacy = localStorage.getItem("miku_player_danmaku");
+    } catch {}
+    if (savedLegacy === "0") return false;
+    if (savedLegacy === "1") return true;
+    if (
+      window.helpers &&
+      window.helpers.danmakuSettings &&
+      typeof window.helpers.danmakuSettings.load === "function"
+    ) {
+      return window.helpers.danmakuSettings.load().enabled !== false;
+    }
+    return true;
+  },
+
   loadScript: function (key, src, options) {
     var opts = options && typeof options === "object" ? options : {};
     var isReady = typeof opts.isReady === "function" ? opts.isReady : null;
@@ -1429,20 +1538,19 @@ window.helpers = window.helpers || {
         new Error(opts.loadErrorMessage || "Cannot load script: " + (cacheKey || "unknown"))
       );
     }
-    var promise = new Promise(function (resolve, reject) {
-      var target = document.head || document.body || document.documentElement;
-      if (!target || typeof target.appendChild !== "function") {
-        promises.delete(cacheKey);
-        reject(new Error("No DOM container to load " + src));
-        return;
-      }
-      var script = document.createElement("script");
-      script.src = src;
-      if (opts.async) script.async = true;
-      if (opts.defer) script.defer = true;
-      var nonce = window.helpers.getCspNonce();
-      if (nonce) script.nonce = nonce;
+    var target = document.head || document.body || document.documentElement;
+    if (!target || typeof target.appendChild !== "function") {
+      return Promise.reject(new Error("No DOM container to load " + src));
+    }
+    var script = document.createElement("script");
+    script.src = src;
+    if (opts.async) script.async = true;
+    if (opts.defer) script.defer = true;
+    var nonce = window.helpers.getCspNonce();
+    if (nonce) script.nonce = nonce;
 
+    var handleErrorRef = null;
+    var promise = new Promise(function (resolve, reject) {
       var settled = false;
       function cleanup() {
         script.onload = null;
@@ -1457,7 +1565,7 @@ window.helpers = window.helpers || {
         settled = true;
         cleanup();
         if (isReady && !isReady()) {
-          promises.delete(cacheKey);
+          if (promises.get(cacheKey) === promise) promises.delete(cacheKey);
           if (typeof script.remove === "function") script.remove();
           reject(
             new Error(opts.notReadyMessage || "Script " + cacheKey + " loaded without readiness")
@@ -1470,22 +1578,93 @@ window.helpers = window.helpers || {
         if (settled) return;
         settled = true;
         cleanup();
-        promises.delete(cacheKey);
+        if (promises.get(cacheKey) === promise) promises.delete(cacheKey);
         if (typeof script.remove === "function") script.remove();
         reject(
           err instanceof Error ? err : new Error(opts.loadErrorMessage || "Failed to load " + src)
         );
       }
+      handleErrorRef = handleError;
       script.onload = handleLoad;
       script.onerror = handleError;
       if (typeof script.addEventListener === "function") {
         script.addEventListener("load", handleLoad);
         script.addEventListener("error", handleError);
       }
-      target.appendChild(script);
     });
     promises.set(cacheKey, promise);
+    try {
+      target.appendChild(script);
+    } catch (err) {
+      if (handleErrorRef) handleErrorRef(err);
+    }
     return promise;
+  },
+
+  createRafScheduler: function (callback, options) {
+    const signal = options && options.signal ? options.signal : null;
+    let rafId = null;
+
+    function getRaf() {
+      if (typeof requestAnimationFrame === "function") return requestAnimationFrame;
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        return window.requestAnimationFrame.bind(window);
+      }
+      if (
+        typeof globalThis !== "undefined" &&
+        typeof globalThis.requestAnimationFrame === "function"
+      ) {
+        return globalThis.requestAnimationFrame.bind(globalThis);
+      }
+      return null;
+    }
+
+    function getCancelRaf() {
+      if (typeof cancelAnimationFrame === "function") return cancelAnimationFrame;
+      if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+        return window.cancelAnimationFrame.bind(window);
+      }
+      if (
+        typeof globalThis !== "undefined" &&
+        typeof globalThis.cancelAnimationFrame === "function"
+      ) {
+        return globalThis.cancelAnimationFrame.bind(globalThis);
+      }
+      return null;
+    }
+
+    function cancel() {
+      if (rafId !== null) {
+        const cancelRaf = getCancelRaf();
+        if (cancelRaf) cancelRaf(rafId);
+        rafId = null;
+      }
+    }
+
+    if (signal && typeof signal.addEventListener === "function") {
+      signal.addEventListener("abort", cancel, { once: true });
+    }
+
+    function schedule() {
+      if (signal && signal.aborted) return;
+      const raf = getRaf();
+      if (!raf) {
+        callback();
+        return;
+      }
+      if (rafId !== null) return;
+      let ranSync = false;
+      const id = raf(function () {
+        ranSync = true;
+        rafId = null;
+        if (signal && signal.aborted) return;
+        callback();
+      });
+      rafId = ranSync ? null : (id ?? null);
+    }
+
+    schedule.cancel = cancel;
+    return schedule;
   },
 };
 

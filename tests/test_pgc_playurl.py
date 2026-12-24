@@ -90,7 +90,10 @@ class TestParsePgcPlayurl(unittest.TestCase):
                     "quality": 80,
                     "accept_quality": [80, 64],
                     "support_formats": [{"quality": 80, "new_description": "1080P"}],
-                    "dash": {"video": [{"id": 80}], "audio": []},
+                    "dash": {
+                        "video": [{"id": 80, "SegmentBase": {"indexRange": "900-2000"}}],
+                        "audio": [],
+                    },
                 },
             },
         }
@@ -773,6 +776,108 @@ class TestCachedVideoMetadataInDashHelpers(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(captured["params"]["ep_id"], "777888")
         self.assertEqual(double.get_info_cached.await_count, 2)
         double.get_info.assert_not_awaited()
+
+    async def test_unplayable_code_zero_pgc_falls_back_to_ugc_and_skips_pgc_context(self):
+        unplayable_pgc = {
+            "code": 0,
+            "result": {
+                "video_info": {
+                    "quality": 80,
+                    "support_formats": [{"quality": 80, "new_description": "1080P"}],
+                    "dash": {"video": [{"id": 80}], "audio": []},
+                    "durl": [],
+                    "durls": [],
+                }
+            },
+        }
+        self.assertIsNone(dash_fetch._parse_pgc_playurl(unplayable_pgc))
+
+        valid_ugc = {
+            "code": 0,
+            "dash": {
+                "video": [{"id": 80, "SegmentBase": {"indexRange": "900-2000"}}],
+                "audio": [],
+            },
+            "durl": [],
+            "support_formats": [{"quality": 80, "new_description": "1080P"}],
+            "quality": 80,
+            "accept_quality": [80],
+        }
+
+        class _FakeVideo:
+            def get_bvid(self):
+                return "BV1xx411c7mD"
+
+            def get_aid(self):
+                return 170001
+
+            async def get_dash_playurl(self, page_index=0, cid=None, qn=120):
+                return valid_ugc
+
+        save_ctx = AsyncMock()
+        with (
+            patch.object(dash_fetch, "_make_video", return_value=_FakeVideo()),
+            patch.object(dash_fetch, "_fetch_pgc_playurl", AsyncMock(return_value=unplayable_pgc)),
+            patch.object(dash_fetch, "_save_dash_pgc_context", save_ctx),
+        ):
+            res = await dash_fetch._video_get_dash_for_qn_uncached("BV1xx411c7mD", 0, ep_id=12345, cid=555)
+
+        self.assertEqual(res["code"], 0)
+        self.assertTrue(dash_fetch.has_valid_dash_tracks(res))
+        save_ctx.assert_awaited_once()
+
+        # When UGC is also unplayable, _save_dash_pgc_context must NOT be called at all
+        save_ctx.reset_mock()
+
+        class _UnplayableUgcVideo(_FakeVideo):
+            async def get_dash_playurl(self, page_index=0, cid=None, qn=120):
+                return {"code": 0, "dash": {}, "durl": []}
+
+        with (
+            patch.object(dash_fetch, "_make_video", return_value=_UnplayableUgcVideo()),
+            patch.object(dash_fetch, "_fetch_pgc_playurl", AsyncMock(return_value=unplayable_pgc)),
+            patch.object(dash_fetch, "_save_dash_pgc_context", save_ctx),
+        ):
+            res_fail = await dash_fetch._video_get_dash_for_qn_uncached("BV1xx411c7mD", 0, ep_id=12345, cid=555)
+
+        self.assertNotEqual(res_fail.get("code"), 0)
+        save_ctx.assert_not_awaited()
+
+    async def test_unplayable_ugc_with_support_formats_only_falls_back_to_pgc(self):
+        unplayable_ugc = {
+            "code": 0,
+            "dash": {"video": [{"id": 80}], "audio": []},
+            "durl": [],
+            "support_formats": [{"quality": 80, "new_description": "1080P"}],
+        }
+        playable_pgc = {
+            "code": 0,
+            "result": {
+                "video_info": {
+                    "quality": 64,
+                    "durl": [{"url": "https://cdn.example/pgc64.mp4"}],
+                }
+            },
+        }
+
+        class _FakeVideo:
+            def get_bvid(self):
+                return "BV1xx411c7mD"
+
+            def get_aid(self):
+                return 170001
+
+            async def get_dash_playurl(self, page_index=0, cid=None, qn=120):
+                return unplayable_ugc
+
+        with (
+            patch.object(dash_fetch, "_make_video", return_value=_FakeVideo()),
+            patch.object(dash_fetch, "_fetch_pgc_playurl", AsyncMock(return_value=playable_pgc)),
+        ):
+            res = await dash_fetch._video_get_dash_for_qn_uncached("BV1xx411c7mD", 0, ep_id=None, cid=555)
+
+        self.assertEqual(res["code"], 0)
+        self.assertEqual(res["durl"][0]["url"], "https://cdn.example/pgc64.mp4")
 
 
 if __name__ == "__main__":

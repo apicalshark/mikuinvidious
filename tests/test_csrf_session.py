@@ -1,13 +1,12 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import re
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from miku.app import app
-from miku.core.csrf import get_csrf_token, validate_csrf_token
+from miku.core.csrf import is_same_origin_request
 from miku.state import appconf
 from quart.sessions import SecureCookieSessionInterface
 
@@ -18,28 +17,81 @@ def _vary_contains_cookie(resp) -> bool:
     return "cookie" in tokens
 
 
-class TestCsrfSession(unittest.IsolatedAsyncioTestCase):
+class TestStatelessCsrf(unittest.IsolatedAsyncioTestCase):
     async def test_session_interface_is_secure_cookie(self):
         """Verify that the default session interface is SecureCookieSessionInterface."""
         self.assertIsInstance(app.session_interface, SecureCookieSessionInterface)
         self.assertEqual(app.config.get("SESSION_COOKIE_SAMESITE"), "Lax")
         self.assertTrue(app.config.get("SESSION_COOKIE_HTTPONLY"))
 
-    async def test_csrf_token_lifecycle_with_secure_cookie(self):
-        """Verify CSRF token generation and validation across secure cookie session."""
-        async with app.test_request_context("/"):
-            token = await get_csrf_token()
-            self.assertTrue(bool(token))
-            self.assertEqual(len(token), 64)
-            self.assertTrue(await validate_csrf_token(token))
-            self.assertFalse(await validate_csrf_token("invalid_token"))
-            self.assertFalse(await validate_csrf_token(""))
+    async def test_is_same_origin_request_fetch_metadata_and_origin_fallback(self):
+        # 1. Sec-Fetch-Site: same-origin succeeds
+        async with app.test_request_context("/set_lang", method="POST", headers={"Sec-Fetch-Site": "same-origin"}):
+            self.assertTrue(is_same_origin_request())
 
-    async def test_readonly_pages_and_404_emit_no_session_cookie_or_vary(self):
+        # 2. Cross-site / same-site / none Sec-Fetch-Site fails even if Origin matches
+        for bad_sfs in ("cross-site", "same-site", "none", "invalid"):
+            with self.subTest(sec_fetch_site=bad_sfs):
+                async with app.test_request_context(
+                    "/set_lang",
+                    method="POST",
+                    headers={"Sec-Fetch-Site": bad_sfs, "Origin": "http://localhost"},
+                ):
+                    self.assertFalse(is_same_origin_request())
+
+        # 3. Absent Sec-Fetch-Site: matching Origin succeeds
+        async with app.test_request_context(
+            "/set_lang",
+            method="POST",
+            scheme="https",
+            headers={"Host": "miku.example", "Origin": "https://miku.example"},
+        ):
+            self.assertTrue(is_same_origin_request())
+
+        # 4. Absent Sec-Fetch-Site: mismatched scheme/host/port or null Origin fails
+        for bad_origin in (
+            "http://miku.example",
+            "https://evil.example",
+            "https://miku.example:8443",
+            "null",
+            "not-a-url",
+        ):
+            with self.subTest(origin=bad_origin):
+                async with app.test_request_context(
+                    "/set_lang",
+                    method="POST",
+                    scheme="https",
+                    headers={"Host": "miku.example", "Origin": bad_origin},
+                ):
+                    self.assertFalse(is_same_origin_request())
+
+        # 5. Absent Sec-Fetch-Site & Origin: matching Referer succeeds, mismatched fails
+        async with app.test_request_context(
+            "/set_lang",
+            method="POST",
+            scheme="https",
+            headers={"Host": "miku.example", "Referer": "https://miku.example/preferences"},
+        ):
+            self.assertTrue(is_same_origin_request())
+
+        async with app.test_request_context(
+            "/set_lang",
+            method="POST",
+            scheme="https",
+            headers={"Host": "miku.example", "Referer": "https://evil.example/preferences"},
+        ):
+            self.assertFalse(is_same_origin_request())
+
+        # 6. All three headers absent: fail closed
+        async with app.test_request_context("/set_lang", method="POST"):
+            self.assertFalse(is_same_origin_request())
+
+    async def test_readonly_and_form_pages_emit_no_session_cookie_or_vary(self):
         for path, expected_status in (
             ("/licenses", 200),
             ("/history", 200),
             ("/preferences", 200),
+            ("/convert", 200),
             ("/nonexistent-page-404", 404),
         ):
             with self.subTest(path=path):
@@ -50,17 +102,7 @@ class TestCsrfSession(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(_vary_contains_cookie(resp), f"Unexpected Vary: Cookie on {path}")
                 html = await resp.get_data(as_text=True)
                 self.assertNotIn('name="csrf-token"', html)
-
-    async def test_readonly_page_with_existing_session_cookie_omits_vary_cookie(self):
-        client = app.test_client()
-        convert_resp = await client.get("/convert")
-        self.assertEqual(convert_resp.status_code, 200)
-        self.assertTrue(any("session=" in c for c in convert_resp.headers.getlist("Set-Cookie")))
-
-        licenses_resp = await client.get("/licenses")
-        self.assertEqual(licenses_resp.status_code, 200)
-        self.assertEqual(licenses_resp.headers.getlist("Set-Cookie"), [])
-        self.assertFalse(_vary_contains_cookie(licenses_resp))
+                self.assertNotIn('name="csrf_token"', html)
 
     async def test_ajax_fragment_routes_emit_no_session_cookie_or_vary(self):
         empty_comments = SimpleNamespace(data={"page": {"count": 0}, "replies": []}, comments_closed=False)
@@ -108,22 +150,7 @@ class TestCsrfSession(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(resp.headers.getlist("Set-Cookie"), [])
                     self.assertFalse(_vary_contains_cookie(resp), f"Unexpected Vary: Cookie on {path}")
 
-    async def test_convert_page_emits_csrf_meta_and_hidden_input(self):
-        client = app.test_client()
-        resp = await client.get("/convert")
-        self.assertEqual(resp.status_code, 200)
-        self.assertTrue(any("session=" in c for c in resp.headers.getlist("Set-Cookie")))
-        self.assertTrue(_vary_contains_cookie(resp))
-
-        html = await resp.get_data(as_text=True)
-        meta_match = re.search(r'<meta\s+name="csrf-token"\s+content="([0-9a-f]{64})"', html)
-        input_match = re.search(r'<input\s+type="hidden"\s+name="csrf_token"\s+value="([0-9a-f]{64})"', html)
-        self.assertIsNotNone(meta_match)
-        self.assertIsNotNone(input_match)
-        assert meta_match is not None and input_match is not None
-        self.assertEqual(meta_match.group(1), input_match.group(1))
-
-    async def test_video_page_csrf_scoped_by_downloads_allowed(self):
+    async def test_video_page_emits_no_session_cookie_or_csrf_markup(self):
         fake_outcome = {
             "vinfo": {
                 "bvid": "BV1xx411c7mD",
@@ -144,27 +171,19 @@ class TestCsrfSession(unittest.IsolatedAsyncioTestCase):
         }
 
         with patch("miku.views.video._video_sf.do", new=AsyncMock(return_value=fake_outcome)):
-            with patch.dict(appconf["site"], {"site_allow_download": True}):
-                client = app.test_client()
-                resp = await client.get("/video/BV1xx411c7mD")
-                self.assertEqual(resp.status_code, 200)
-                self.assertTrue(any("session=" in c for c in resp.headers.getlist("Set-Cookie")))
-                self.assertTrue(_vary_contains_cookie(resp))
-                html = await resp.get_data(as_text=True)
-                self.assertRegex(html, r'<meta\s+name="csrf-token"\s+content="[0-9a-f]{64}"')
-                self.assertRegex(html, r'<input\s+type="hidden"\s+name="csrf_token"\s+value="[0-9a-f]{64}"')
+            for allow_dl in (True, False):
+                with self.subTest(site_allow_download=allow_dl):
+                    with patch.dict(appconf["site"], {"site_allow_download": allow_dl}):
+                        client = app.test_client()
+                        resp = await client.get("/video/BV1xx411c7mD")
+                        self.assertEqual(resp.status_code, 200)
+                        self.assertEqual(resp.headers.getlist("Set-Cookie"), [])
+                        self.assertFalse(_vary_contains_cookie(resp))
+                        html = await resp.get_data(as_text=True)
+                        self.assertNotIn('name="csrf-token"', html)
+                        self.assertNotIn('name="csrf_token"', html)
 
-            with patch.dict(appconf["site"], {"site_allow_download": False}):
-                client = app.test_client()
-                resp = await client.get("/video/BV1xx411c7mD")
-                self.assertEqual(resp.status_code, 200)
-                self.assertEqual(resp.headers.getlist("Set-Cookie"), [])
-                self.assertFalse(_vary_contains_cookie(resp))
-                html = await resp.get_data(as_text=True)
-                self.assertNotIn('name="csrf-token"', html)
-                self.assertNotIn('name="csrf_token"', html)
-
-    async def test_live_page_emits_csrf_token_even_when_downloads_disabled(self):
+    async def test_live_page_emits_no_session_cookie_or_csrf_markup(self):
         cached_live = {
             "vinfo": {
                 "bvid": "12345",
@@ -186,39 +205,48 @@ class TestCsrfSession(unittest.IsolatedAsyncioTestCase):
             client = app.test_client()
             resp = await client.get("/live/12345")
             self.assertEqual(resp.status_code, 200)
-            self.assertTrue(any("session=" in c for c in resp.headers.getlist("Set-Cookie")))
-            self.assertTrue(_vary_contains_cookie(resp))
+            self.assertEqual(resp.headers.getlist("Set-Cookie"), [])
+            self.assertFalse(_vary_contains_cookie(resp))
             html = await resp.get_data(as_text=True)
-            self.assertRegex(html, r'<meta\s+name="csrf-token"\s+content="[0-9a-f]{64}"')
+            self.assertNotIn('name="csrf-token"', html)
 
-    async def test_all_csrf_protected_post_routes_reject_missing_token(self):
+    async def test_all_csrf_protected_post_routes_reject_missing_and_cross_site_headers(self):
         client = app.test_client()
-        for path, kwargs in (
+        routes = (
             ("/set_lang", {"form": {"lang": "en"}}),
             ("/download", {"form": {"id": "BV1xx411c7mD", "cvid": "0", "qual": "80"}}),
             ("/convert", {"form": {"url": "https://b23.tv/abc123"}}),
             ("/api/convert", {"json": {"url": "https://b23.tv/abc123"}}),
             ("/download/cancel/testjob", {}),
             ("/proxy/live/disconnect", {"form": {}}),
-        ):
-            with self.subTest(path=path):
+        )
+        for path, kwargs in routes:
+            with self.subTest(path=path, case="missing_headers"):
                 resp = await client.post(path, **kwargs)
                 self.assertEqual(resp.status_code, 403)
+            with self.subTest(path=path, case="cross_site"):
+                resp = await client.post(
+                    path,
+                    headers={"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"},
+                    **kwargs,
+                )
+                self.assertEqual(resp.status_code, 403)
 
-    async def test_validate_csrf_token_rejects_non_ascii_and_non_string_tokens(self):
-        async with app.test_request_context("/"):
-            await get_csrf_token()
-            for bad_token in ("你好", "tok\u00e9n", "\ud800", None, 12345, b"bytes-token"):
-                with self.subTest(bad_token=bad_token):
-                    self.assertFalse(await validate_csrf_token(bad_token))
-
-    async def test_non_ascii_csrf_token_returns_403_not_500(self):
+    async def test_same_origin_post_routes_succeed_without_session_cookie(self):
         client = app.test_client()
-        init_resp = await client.get("/convert")
-        self.assertEqual(init_resp.status_code, 200)
+        resp_lang = await client.post(
+            "/set_lang",
+            headers={"Sec-Fetch-Site": "same-origin"},
+            form={"lang": "en"},
+        )
+        self.assertEqual(resp_lang.status_code, 302)
+        self.assertFalse(any("session=" in c for c in resp_lang.headers.getlist("Set-Cookie")))
 
-        resp_lang = await client.post("/set_lang", form={"lang": "en", "csrf_token": "你好"})
-        self.assertEqual(resp_lang.status_code, 403)
-
-        resp_disconnect = await client.post("/proxy/live/disconnect", form={"csrf_token": "你好"})
-        self.assertEqual(resp_disconnect.status_code, 403)
+        with patch("miku.media.proxy.appredis.get", new=AsyncMock(return_value=None)):
+            resp_disconnect = await client.post(
+                "/proxy/live/disconnect?room_id=12345&cid=test-cid",
+                headers={"Sec-Fetch-Site": "same-origin"},
+                form={},
+            )
+        self.assertEqual(resp_disconnect.status_code, 404)
+        self.assertEqual(resp_disconnect.headers.getlist("Set-Cookie"), [])

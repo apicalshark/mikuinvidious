@@ -176,6 +176,28 @@ const H = window.MikuWatchHistory;
 (async () => {{
   const now = Date.now();
 
+  if (H.isEnabled() !== false) {{
+    throw new Error("Expected watch history to default to opt-in (false)");
+  }}
+  if (H.getRetention() !== "30d") {{
+    throw new Error("Expected default watch history retention to be 30d, got " + H.getRetention());
+  }}
+  const optInBlocked = await H.saveProgress({{
+    vid: "BV1xx411c7mD",
+    idx: 0,
+    title: "Blocked before opt-in",
+    duration: 100,
+    position: 20,
+    watchedAt: now,
+  }});
+  if (optInBlocked !== null) {{
+    throw new Error("Expected saveProgress to return null before opt-in");
+  }}
+  H.setEnabled(true);
+  if (H.isEnabled() !== true) {{
+    throw new Error("Expected setEnabled(true) to enable watch history");
+  }}
+
   const IMAGE_FIELDS = ["thumbnail", "authorAvatar", "pic", "cover", "avatar", "face"];
   function assertNoImageFields(obj, label) {{
     for (const f of IMAGE_FIELDS) {{

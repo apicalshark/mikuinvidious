@@ -2495,6 +2495,29 @@ class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("ETag", resp.headers)
         self.assertNotIn("Last-Modified", resp.headers)
 
+    def test_extract_dash_track_urls_and_resolve_seed_helpers(self):
+        mcdn = "https://1-2-3-4.mcdn.bilivideo.cn:4483/upgcxcode/seg.m4s?os=mcdn"
+        cosov = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/seg.m4s?os=upos"
+        aliov = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/seg.m4s?os=upos"
+
+        primary, backups = dash_stream._extract_dash_track_urls({"baseUrl": mcdn, "backupUrl": cosov})
+        self.assertEqual(primary, mcdn)
+        self.assertEqual(backups, [cosov])
+
+        primary_bad, backups_bad = dash_stream._extract_dash_track_urls({"base_url": "", "backup_url": 123})
+        self.assertIsNone(primary_bad)
+        self.assertEqual(backups_bad, [])
+
+        track = {"base_url": mcdn, "backup_url": [cosov, aliov, ""]}
+        self.assertEqual(dash_stream._dash_upstream_urls(track), frozenset({mcdn, cosov, aliov}))
+
+        raw_urls, seed = dash_stream._resolve_dash_raw_urls_and_seed(track)
+        self.assertEqual(seed, cosov)
+        self.assertIn(mcdn, raw_urls)
+        self.assertIn(cosov, raw_urls)
+        self.assertEqual(dash_stream._find_track_host_lock_key(track), dash_common._host_lock_key(cosov))
+        self.assertEqual(dash_stream._find_track_host_lock_key({"base_url": mcdn}), "")
+
 
 if __name__ == "__main__":
     unittest.main()

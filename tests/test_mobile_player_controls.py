@@ -2040,3 +2040,163 @@ if (!cancelledRafs.includes(pendingId)) {{
 }}
 """
         assert_node_script(self, script)
+
+    def test_gesture_volume_swipe_caches_rect_batches_raf_and_defers_storage(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const storage = new Map();
+let volumeWrites = 0;
+const localStorageMock = {{
+  getItem: (k) => storage.get(k) ?? null,
+  setItem: (k, v) => {{
+    if (k === "miku_player_volume") volumeWrites += 1;
+    storage.set(k, String(v));
+  }},
+  removeItem: (k) => storage.delete(k),
+}};
+
+const rafQueue = [];
+let nextRafId = 1;
+const cancelledRafs = [];
+const scheduleRaf = (fn) => {{
+  const id = nextRafId++;
+  rafQueue.push({{ id, fn }});
+  return id;
+}};
+const cancelRaf = (id) => {{
+  cancelledRafs.push(id);
+  const idx = rafQueue.findIndex((item) => item.id === id);
+  if (idx >= 0) rafQueue.splice(idx, 1);
+}};
+const flushRaf = () => {{
+  const batch = rafQueue.splice(0, rafQueue.length);
+  for (const item of batch) item.fn();
+}};
+
+const doc = new EventTarget();
+doc.cookie = "";
+doc.getElementById = () => null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+const win = new EventTarget();
+win.document = doc;
+win.localStorage = localStorageMock;
+win.I18n = {{ t: (k) => k }};
+win.requestAnimationFrame = scheduleRaf;
+win.cancelAnimationFrame = cancelRaf;
+
+const ctx = {{
+  console,
+  window: win,
+  document: doc,
+  localStorage: localStorageMock,
+  Element: MockEl,
+  Event: globalThis.Event,
+  EventTarget,
+  AbortController,
+  requestAnimationFrame: scheduleRaf,
+  cancelAnimationFrame: cancelRaf,
+  setTimeout,
+  clearTimeout,
+  I18n: win.I18n,
+  performance: {{ now: () => 0 }},
+}};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
+
+let gestureRectReads = 0;
+const gestureLayer = new MockEl("div");
+gestureLayer.getBoundingClientRect = () => {{
+  gestureRectReads += 1;
+  return {{ left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300 }};
+}};
+const hudPill = new MockEl("div");
+const hudIcon = new MockEl("span");
+let hudIconWrites = 0;
+let _hudHtml = "";
+Object.defineProperty(hudIcon, "innerHTML", {{
+  get: () => _hudHtml,
+  set: (v) => {{
+    hudIconWrites += 1;
+    _hudHtml = v;
+  }},
+}});
+const hudText = new MockEl("span");
+
+const root = new MockEl("div");
+root.querySelector = (sel) => {{
+  if (sel === "[data-player-gesture-layer]") return gestureLayer;
+  if (sel === "[data-player-hud-pill]") return hudPill;
+  if (sel === "[data-player-hud-icon]") return hudIcon;
+  if (sel === "[data-player-hud-text]") return hudText;
+  return null;
+}};
+root.querySelectorAll = () => [];
+doc.fullscreenElement = root;
+
+const video = new MockEl("video");
+video.volume = 0.5;
+video.muted = false;
+video.duration = 120;
+video.currentTime = 0;
+video.paused = false;
+video.buffered = {{ length: 0 }};
+
+win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+// Right-half vertical touch swipe -> volume mode
+const down = new globalThis.Event("pointerdown");
+down.pointerType = "touch";
+down.pointerId = 7;
+down.clientX = 300;
+down.clientY = 200;
+gestureLayer.dispatchEvent(down);
+assert.strictEqual(gestureRectReads, 1, "pointerdown should cache gestureLayer rect once");
+
+for (const y of [170, 150, 130]) {{
+  const move = new globalThis.Event("pointermove");
+  move.pointerType = "touch";
+  move.pointerId = 7;
+  move.clientX = 300;
+  move.clientY = y;
+  gestureLayer.dispatchEvent(move);
+}}
+assert.strictEqual(rafQueue.length, 1, "Multiple touch pointermoves must coalesce into 1 rAF");
+assert.strictEqual(gestureRectReads, 1, "Touch pointermove must reuse cached gesture rect");
+assert.strictEqual(volumeWrites, 0, "Active volume swipe must not write localStorage");
+
+flushRaf();
+assert.ok(video.volume > 0.5, "Swiping up on right half must increase volume");
+assert.strictEqual(gestureRectReads, 1, "rAF touch handler must reuse cached rect");
+assert.strictEqual(volumeWrites, 0, "rAF volume swipe must still defer storage write");
+const hudWritesAfterFirstFrame = hudIconWrites;
+
+// Second frame with same volume icon must not rewrite hudIcon.innerHTML
+const move2 = new globalThis.Event("pointermove");
+move2.pointerType = "touch";
+move2.pointerId = 7;
+move2.clientX = 300;
+move2.clientY = 120;
+gestureLayer.dispatchEvent(move2);
+flushRaf();
+assert.strictEqual(hudIconWrites, hudWritesAfterFirstFrame, "Repeated persistent HUD volume icon must be memoized");
+
+// pointerup finishes gesture and persists volume once
+const up = new globalThis.Event("pointerup");
+up.pointerType = "touch";
+up.pointerId = 7;
+up.clientX = 300;
+up.clientY = 120;
+gestureLayer.dispatchEvent(up);
+assert.strictEqual(volumeWrites, 1, "Touch swipe completion must persist volume once");
+
+win.MikuPlayerUI.destroy();
+"""
+        assert_node_script(self, script)

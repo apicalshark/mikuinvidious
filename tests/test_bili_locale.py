@@ -247,7 +247,20 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
                 return []
 
             async def get_related(self, *, bili_locale=None):
-                return [{"bvid": "BVrel", "title": "原相关", "translated_title": "Translated Related"}]
+                return [
+                    {
+                        "bvid": f"BVrel{i:02d}",
+                        "title": f"原相关{i}",
+                        "translated_title": f"Translated Related {i}",
+                        "pic": f"https://i0.hdslb.com/bfs/archive/r{i}.jpg",
+                        "duration": 60 + i,
+                        "owner": {"mid": 10 + i, "name": f"Author {i}", "face": "https://i0.hdslb.com/face.jpg"},
+                        "stat": {"view": 100 + i, "like": 5, "danmaku": 9},
+                        "desc": "unused heavy desc",
+                        "rights": {"bp": 0},
+                    }
+                    for i in range(20)
+                ]
 
             async def get_pages(self):
                 return [{"page": 1, "part": "Хоп"}]
@@ -274,7 +287,20 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(mock_cache_set.await_args.args[0], "video:data:BV17x411w7KC:0:en")
         self.assertEqual(captured_ctx["vset"][0]["part"], "Hop")
-        self.assertEqual(captured_ctx["vrelated"][0]["title"], "Translated Related")
+        self.assertEqual(captured_ctx["vrelated"][0]["title"], "Translated Related 0")
+        cached_related = mock_cache_set.await_args.args[1]["vrelated"]
+        self.assertEqual(len(cached_related), views_video._VIDEO_RELATED_LIMIT)
+        self.assertEqual(
+            cached_related[0],
+            {
+                "bvid": "BVrel00",
+                "title": "Translated Related 0",
+                "pic": "https://i0.hdslb.com/bfs/archive/r0.jpg",
+                "duration": 60,
+                "owner": {"name": "Author 0"},
+                "stat": {"view": 100},
+            },
+        )
 
     async def test_space_and_search_forward_bili_locale(self):
         fake_space_api = FakeApi.factory(response={"list": {"vlist": [{"bvid": "BV1", "title": "Translated"}]}})

@@ -504,7 +504,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         await proxy.progressive_keepalive_pool.close_all()
         await proxy.hls_keepalive_pool.close_all()
 
-    async def test_first_live_quality_url_skips_bak_keys(self):
+    async def test_first_live_quality_entry_skips_bak_keys(self):
         import miku.media.proxy as proxy
 
         scan = AsyncMock(return_value=(0, [b"miku_live_flv_123_custom_bak", b"miku_live_flv_123_custom"]))
@@ -523,9 +523,11 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             return out
 
         with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", side_effect=fake_mget):
-            result = await proxy._first_live_quality_url("123", fmt="flv")
+            url, bak_key, prefetched_bak = await proxy._first_live_quality_entry("123", fmt="flv")
 
-        self.assertEqual(result, b"https://d1--ov-gotcha207.bilivideo.com/live.flv")
+        self.assertEqual(url, b"https://d1--ov-gotcha207.bilivideo.com/live.flv")
+        self.assertEqual(bak_key, "miku_live_flv_123_custom_bak")
+        self.assertEqual(prefetched_bak, b'["https://d1--cn-gotcha207.bilivideo.com/live.flv"]')
         self.assertEqual(len(seen_mgets), 2)
         self.assertEqual(seen_mgets[1], ["miku_live_flv_123_custom", "miku_live_flv_123_custom_bak"])
 
@@ -1115,6 +1117,107 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sub_headers.get("x-bili-ticket"), "tkt_live")
         self.assertEqual(sub_headers.get("buvid"), "b3_live")
         self.assertEqual(sub_headers.get("buvid4"), "b4_live")
+
+    async def test_live_stream_failover_and_redirect_use_dns_cache(self):
+        import miku.media.proxy as proxy
+        from miku.media.live_manager import LiveStream
+
+        primary_url = "https://d1--cn-gotcha01.bilivideo.com/live-bvc/primary.flv"
+        backup_url = "https://d1--ov-gotcha01.bilivideo.com/live-bvc/backup.flv"
+        redirect_url = "https://d1--ov-gotcha02.bilivideo.com/live-bvc/redirected.flv"
+        resolve_calls: list[tuple[str, dict]] = []
+
+        async def fake_resolve(url, **kwargs):
+            resolve_calls.append((url, dict(kwargs)))
+            return True, "host", ("93.184.216.34",)
+
+        class _FakeStreamResp:
+            def __init__(self, status_code, headers=None, chunks=()):
+                self.status_code = status_code
+                self.headers = headers or {}
+                self._chunks = list(chunks)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def aiter_bytes(self, chunk_size=16384):
+                for c in self._chunks:
+                    yield c
+
+        class _FakeClient:
+            def stream(self, method, url, **kwargs):
+                if url == primary_url:
+                    return _FakeStreamResp(502)
+                if url == backup_url:
+                    return _FakeStreamResp(302, headers={"location": redirect_url})
+                if url == redirect_url:
+                    return _FakeStreamResp(200, chunks=[b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"])
+                raise AssertionError(f"Unexpected stream URL: {url}")
+
+        stream = LiveStream(primary_url, {}, {}, backup_urls=[backup_url])
+        stream.add_client("cid-dns-1")
+        stream.is_running = True
+        with (
+            patch.object(proxy, "_resolve_safe_proxy_ips", side_effect=fake_resolve),
+            patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=_FakeClient())),
+        ):
+            await stream._stream_loop()
+
+        self.assertEqual(
+            resolve_calls,
+            [
+                (backup_url, {"use_dns_cache": True}),
+                (redirect_url, {"use_dns_cache": True}),
+            ],
+        )
+
+    async def test_live_manager_local_client_index_disconnect_and_cleanup(self):
+        from miku.media.live_manager import LiveStream, LiveStreamManager
+
+        mgr = LiveStreamManager()
+        s1 = LiveStream(
+            "https://live.example/1.flv",
+            {},
+            {},
+            on_client_added=mgr._register_client,
+            on_client_removed=mgr._unregister_client,
+        )
+        s2 = LiveStream(
+            "https://live.example/2.flv",
+            {},
+            {},
+            on_client_added=mgr._register_client,
+            on_client_removed=mgr._unregister_client,
+        )
+        mgr.streams[s1.url] = s1
+        mgr.streams[s2.url] = s2
+
+        q1 = s1.add_client("cid-a")
+        self.assertIs(mgr._client_streams.get("cid-a"), s1)
+
+        # Re-registering same cid on s2, then removing from s1 must not delete s2's index entry
+        s2.add_client("cid-a")
+        self.assertIs(mgr._client_streams.get("cid-a"), s2)
+        s1.remove_client("cid-a", reason="old")
+        self.assertIs(mgr._client_streams.get("cid-a"), s2)
+        self.assertIsNone(q1.get_nowait())
+
+        # O(1) disconnect_client removes from s2 and clears index
+        self.assertTrue(mgr.disconnect_client("cid-a", reason="Client Ping"))
+        self.assertNotIn("cid-a", s2.clients)
+        self.assertNotIn("cid-a", mgr._client_streams)
+        self.assertFalse(mgr.disconnect_client("cid-a", reason="Client Ping"))
+
+        # Fallback scan works if a stream was registered without callbacks
+        s3 = LiveStream("https://live.example/3.flv", {}, {})
+        mgr.streams[s3.url] = s3
+        s3.add_client("cid-unindexed")
+        self.assertNotIn("cid-unindexed", mgr._client_streams)
+        self.assertTrue(mgr.disconnect_client("cid-unindexed", reason="Client Ping"))
+        self.assertNotIn("cid-unindexed", s3.clients)
 
 
 if __name__ == "__main__":

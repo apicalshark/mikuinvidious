@@ -701,3 +701,202 @@ assert.strictEqual(H.getCspNonce(), "n-123");
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_create_raf_scheduler_coalescing_sync_fallback_and_abort(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+let nextId = 1;
+const pending = new Map();
+const canceled = [];
+
+const ctx = {{
+  console,
+  Promise,
+  Map,
+  Set,
+  Date,
+  Math,
+  Number,
+  String,
+  Array,
+  Object,
+  Intl,
+  AbortController,
+  requestAnimationFrame(cb) {{
+    const id = nextId++;
+    pending.set(id, cb);
+    return id;
+  }},
+  cancelAnimationFrame(id) {{
+    canceled.push(id);
+    pending.delete(id);
+  }},
+  document: {{}},
+  window: {{ I18N: {{ locale: "en", msgs: {{}} }} }},
+}};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+const H = ctx.window.helpers;
+
+// Coalesces multiple schedule calls into a single rAF callback
+let calls = 0;
+const sched = H.createRafScheduler(() => {{ calls += 1; }});
+sched();
+sched();
+sched();
+assert.strictEqual(pending.size, 1);
+assert.strictEqual(calls, 0);
+const [[firstId, firstCb]] = Array.from(pending.entries());
+pending.delete(firstId);
+firstCb();
+assert.strictEqual(calls, 1);
+
+// Explicit cancel() cancels pending frame
+sched();
+assert.strictEqual(pending.size, 1);
+sched.cancel();
+assert.strictEqual(pending.size, 0);
+assert.strictEqual(canceled.length, 1);
+
+// AbortSignal cancels pending frame and prevents future scheduling
+const ac = new AbortController();
+let abortCalls = 0;
+const abortSched = H.createRafScheduler(() => {{ abortCalls += 1; }}, {{ signal: ac.signal }});
+abortSched();
+assert.strictEqual(pending.size, 1);
+ac.abort();
+assert.strictEqual(pending.size, 0);
+abortSched();
+assert.strictEqual(pending.size, 0);
+assert.strictEqual(abortCalls, 0);
+
+// Synchronous rAF stub does not leave a stale pending id
+ctx.requestAnimationFrame = (cb) => {{
+  cb();
+  return 999;
+}};
+let syncCalls = 0;
+const syncSched = H.createRafScheduler(() => {{ syncCalls += 1; }});
+syncSched();
+syncSched();
+assert.strictEqual(syncCalls, 2);
+
+// Missing rAF falls back to synchronous invocation
+ctx.requestAnimationFrame = undefined;
+let fallbackCalls = 0;
+const fallbackSched = H.createRafScheduler(() => {{ fallbackCalls += 1; }});
+fallbackSched();
+fallbackSched();
+assert.strictEqual(fallbackCalls, 2);
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_load_script_registers_promise_before_append_and_evicts_on_sync_failures(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(dom_mock)!r});
+
+let appendMode = "sync_error";
+const head = new MockEl("head");
+const origAppend = head.appendChild.bind(head);
+head.appendChild = (el) => {{
+  origAppend(el);
+  if (appendMode === "sync_error") {{
+    el.onerror(new Error("sync load error"));
+  }} else if (appendMode === "sync_throw") {{
+    throw new Error("appendChild threw");
+  }}
+  return el;
+}};
+
+const doc = Object.assign(new globalThis.EventTarget(), {{
+  head,
+  body: null,
+  documentElement: head,
+  createElement: (tag) => new MockEl(tag),
+  querySelector: () => null,
+}});
+
+const win = Object.assign(new globalThis.EventTarget(), {{}});
+const ctx = vm.createContext({{
+  console,
+  Promise,
+  Map,
+  Set,
+  Error,
+  encodeURIComponent,
+  decodeURIComponent,
+  setTimeout,
+  clearTimeout,
+  document: doc,
+  window: win,
+}});
+ctx.globalThis = ctx;
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+const H = win.helpers;
+
+(async () => {{
+  // 1. Synchronous onerror during appendChild rejects and does NOT leave a poisoned cache entry
+  appendMode = "sync_error";
+  let err1 = null;
+  try {{
+    await H.loadScript("syncErrKey", "/static/fail.js");
+  }} catch (e) {{
+    err1 = e;
+  }}
+  assert.ok(err1, "expected rejection on sync onerror");
+  assert.strictEqual(H._scriptPromises.has("syncErrKey"), false, "cache entry must be evicted after sync onerror");
+
+  // 2. Synchronous throw from appendChild rejects and evicts cache entry
+  appendMode = "sync_throw";
+  let err2 = null;
+  try {{
+    await H.loadScript("syncThrowKey", "/static/throw.js");
+  }} catch (e) {{
+    err2 = e;
+  }}
+  assert.ok(err2, "expected rejection on appendChild throw");
+  assert.strictEqual(H._scriptPromises.has("syncThrowKey"), false, "cache entry must be evicted after appendChild throw");
+
+  // 3. Subsequent retry succeeds cleanly
+  appendMode = "normal";
+  const pOk = H.loadScript("syncErrKey", "/static/ok.js");
+  assert.strictEqual(H._scriptPromises.get("syncErrKey"), pOk);
+  head.children[head.children.length - 1].onload();
+  await pOk;
+
+  // 4. Missing DOM container rejects cleanly without caching
+  doc.head = null;
+  doc.body = null;
+  doc.documentElement = null;
+  let err3 = null;
+  try {{
+    await H.loadScript("noTargetKey", "/static/missing.js");
+  }} catch (e) {{
+    err3 = e;
+  }}
+  assert.ok(err3, "expected rejection when DOM container is missing");
+  assert.strictEqual(H._scriptPromises.has("noTargetKey"), false, "missing container should not cache promise");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)

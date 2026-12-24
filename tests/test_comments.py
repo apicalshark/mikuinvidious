@@ -1230,5 +1230,65 @@ dom.document.dispatchEvent(new globalThis.Event("DOMContentLoaded"));
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
 
 
+class SubCommentsAndNullAuthorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_get_sub_comments_coerces_page_and_filters_non_dict_replies(self):
+        import miku.api.comment as comment_api
+
+        raw_api_payload = {
+            "page": {"count": "12", "num": None, "size": True},
+            "replies": [None, "bad", {"rpid": 101, "content": {"message": "hi"}}],
+        }
+
+        class _FakeApi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            async def result(self):
+                return raw_api_payload
+
+        with (
+            patch.object(comment_api, "_ensure_numeric_oid", AsyncMock(return_value=12345)),
+            patch.object(comment_api, "Api", _FakeApi),
+        ):
+            out = await comment_api.get_sub_comments("12345", 999, page_index=2)
+
+        self.assertEqual(out["page"], {"count": 12, "num": 2, "size": 20})
+        self.assertEqual(len(out["replies"]), 1)
+        self.assertEqual(out["replies"][0]["rpid"], 101)
+
+    async def test_api_component_sub_comments_renders_malformed_page_and_null_member(self):
+        import miku.views.video as views_video
+        from miku.app import app
+
+        malformed = {
+            "page": {"num": None, "size": "bad", "count": "5"},
+            "replies": [
+                "not-a-dict",
+                {"rpid": 501, "member": None, "content": {"message": "ghost comment"}, "like": None},
+                {"member": {"mid": "", "uname": ""}, "content": {"message": "anon reply"}},
+            ],
+        }
+        client = app.test_client()
+        with patch.object(views_video, "get_sub_comments_cached", AsyncMock(return_value=malformed)):
+            resp = await client.get(
+                "/api/component/comments/BV1xx411c7mD/999?page=1",
+                headers={"Accept-Language": "en"},
+            )
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn('data-page="1"', body)
+        self.assertIn('data-count="5"', body)
+        self.assertIn('data-is-end="true"', body)
+        self.assertIn("ghost comment", body)
+        self.assertIn("anon reply", body)
+        self.assertIn("Unknown user", body)
+        self.assertNotIn("/space/None", body)
+
+
 if __name__ == "__main__":
     unittest.main()

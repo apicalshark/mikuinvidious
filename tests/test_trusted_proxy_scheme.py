@@ -5,9 +5,7 @@
 from __future__ import annotations
 
 import asyncio
-import re
 import unittest
-from http.cookies import SimpleCookie
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -260,34 +258,6 @@ class TestTrustedProxySchemeMiddleware(unittest.IsolatedAsyncioTestCase):
 
 
 class TestAppSchemeSecurityHeadersAndCookies(unittest.IsolatedAsyncioTestCase):
-    async def _fetch_csrf_and_session(
-        self,
-        *,
-        client: tuple[str, int],
-        extra_headers: list[tuple[bytes, bytes]] | None = None,
-    ) -> tuple[str, str]:
-        status, headers, body = await _call_asgi(
-            miku_app.asgi_app,
-            "GET",
-            "/convert",
-            client=client,
-            headers=extra_headers,
-        )
-        self.assertEqual(status, 200)
-        html = body.decode("utf-8", errors="replace")
-        match = re.search(r'<meta\s+name="csrf-token"\s+content="([^"]+)"', html)
-        self.assertIsNotNone(match, "Expected csrf-token meta tag on /convert")
-        assert match is not None
-        csrf_token = match.group(1)
-
-        cookie_pairs: list[str] = []
-        for raw_cookie in _header_values(headers, "set-cookie"):
-            parsed = SimpleCookie()
-            parsed.load(raw_cookie)
-            for name, morsel in parsed.items():
-                cookie_pairs.append(f"{name}={morsel.value}")
-        return csrf_token, "; ".join(cookie_pairs)
-
     def _assert_lang_cookie_secure(self, headers: list[tuple[bytes, bytes]], expected_secure: bool) -> None:
         lang_cookies = [c for c in _header_values(headers, "set-cookie") if c.startswith("lang=")]
         self.assertTrue(lang_cookies, f"Expected lang Set-Cookie header, got {_header_values(headers, 'set-cookie')}")
@@ -309,8 +279,7 @@ class TestAppSchemeSecurityHeadersAndCookies(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(_header_values(headers, "strict-transport-security"), [])
             self._assert_lang_cookie_secure(headers, expected_secure=False)
 
-            csrf_token, cookie_header = await self._fetch_csrf_and_session(client=("127.0.0.1", 43210))
-            form_body = urlencode({"lang": "zh-CN", "csrf_token": csrf_token}).encode("utf-8")
+            form_body = urlencode({"lang": "zh-CN"}).encode("utf-8")
             post_status, post_headers, _ = await _call_asgi(
                 miku_app.asgi_app,
                 "POST",
@@ -319,7 +288,7 @@ class TestAppSchemeSecurityHeadersAndCookies(unittest.IsolatedAsyncioTestCase):
                 headers=[
                     (b"content-type", b"application/x-www-form-urlencoded"),
                     (b"content-length", str(len(form_body)).encode("ascii")),
-                    (b"cookie", cookie_header.encode("latin-1")),
+                    (b"origin", b"http://localhost"),
                     (b"x-forwarded-proto", b"https"),
                 ],
                 body=form_body,
@@ -345,11 +314,7 @@ class TestAppSchemeSecurityHeadersAndCookies(unittest.IsolatedAsyncioTestCase):
             )
             self._assert_lang_cookie_secure(headers, expected_secure=True)
 
-            csrf_token, cookie_header = await self._fetch_csrf_and_session(
-                client=("10.0.0.1", 43210),
-                extra_headers=[(b"x-forwarded-proto", b"https")],
-            )
-            form_body = urlencode({"lang": "zh-CN", "csrf_token": csrf_token}).encode("utf-8")
+            form_body = urlencode({"lang": "zh-CN"}).encode("utf-8")
             post_status, post_headers, _ = await _call_asgi(
                 miku_app.asgi_app,
                 "POST",
@@ -358,7 +323,7 @@ class TestAppSchemeSecurityHeadersAndCookies(unittest.IsolatedAsyncioTestCase):
                 headers=[
                     (b"content-type", b"application/x-www-form-urlencoded"),
                     (b"content-length", str(len(form_body)).encode("ascii")),
-                    (b"cookie", cookie_header.encode("latin-1")),
+                    (b"origin", b"https://localhost"),
                     (b"x-forwarded-proto", b"https"),
                 ],
                 body=form_body,

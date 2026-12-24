@@ -2,7 +2,6 @@
 {% from 'themes/modern/components/m3_components.html' import m3_empty_state, m3_pagination with context %}
 {% block head %}
     <title>{{ _("Search") }} - MikuInvidious</title>
-    <meta name="referrer" content="never" />
 {% endblock %}
 {% block content %}
     <h1 class="text-2xl md:text-3xl font-bold text-on-surface tracking-tight mb-4">
@@ -46,7 +45,9 @@
                 <a href="/space/{{ u['mid'] }}"
                    class="group bg-surface-container-low rounded-2xl p-6 flex flex-col items-center hover:bg-surface-container transition-all duration-300 hover:shadow-lg hover:-translate-y-1 ring-1 ring-surface-variant/10">
                     <div class="relative w-20 h-20 mb-4">
-                        <img src="{{ u['upic']|pic }}"
+                        <img loading="{{ 'eager' if loop.index0 < 6 else 'lazy' }}"
+                             decoding="async"
+                             src="{{ u['upic']|pic_avatar }}"
                              alt="{{ u['uname'] }}"
                              class="w-full h-full rounded-full object-cover group-hover:opacity-90 transition-opacity" />
                     </div>
@@ -56,8 +57,10 @@
             {% endfor %}
         </div>
         <!-- Pagination -->
-        {% set prev_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (sinfo['page'] - 1) ~ '&t=user&sort=' ~ ((sort or 'fans')|urlencode)) if sinfo['page'] > 1 else '' %}
-        {% set next_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (sinfo['page'] + 1) ~ '&t=user&sort=' ~ ((sort or 'fans')|urlencode)) if sinfo['numPages'] > sinfo['page'] else '' %}
+        {% set current_page = sinfo.get('page') or 0 %}
+        {% set total_pages = sinfo.get('numPages') or 0 %}
+        {% set prev_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (current_page - 1) ~ '&t=user&sort=' ~ ((sort or 'fans')|urlencode)) if current_page > 1 else '' %}
+        {% set next_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (current_page + 1) ~ '&t=user&sort=' ~ ((sort or 'fans')|urlencode)) if total_pages > current_page else '' %}
         {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
     {% endif %}
 {% endblock %}

@@ -28,7 +28,7 @@ services:
       # QUART_SECRET_KEY: when unset, an ephemeral key is generated in python/miku/core/app.py at startup.
       # Recommend setting QUART_SECRET_KEY in production so sessions and CSRF tokens survive restarts.
       # Nyaa Search functionality
-      - NYAA_BANGUMI=true
+      - NYAA_BANGUMI=false
       # Bilibili Credentials (Optional)
       - SESSDATA=
       - BILI_JCT=

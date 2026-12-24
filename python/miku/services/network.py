@@ -375,11 +375,13 @@ class Network:
     @classmethod
     def get_proxy(cls) -> str | None:
         """Return the active proxy URL."""
+        from miku.api.client import normalize_proxy_url
+
         if cls._proxy_url is not None:
-            return cls._proxy_url or None
+            return normalize_proxy_url(cls._proxy_url)
         import miku.state as shared
 
-        return shared.appconf.get("proxy", {}).get("proxy_url") or None
+        return normalize_proxy_url(shared.appconf.get("proxy", {}).get("proxy_url"))
 
     @classmethod
     def set_media_proxy(cls, proxy_url: str | None) -> None:
@@ -390,8 +392,10 @@ class Network:
     @classmethod
     def get_media_proxy(cls) -> str | None:
         """Return the active proxy URL for media and image requests."""
+        from miku.api.client import normalize_proxy_url
+
         if cls._media_proxy_url is not None:
-            return cls._media_proxy_url or None
+            return normalize_proxy_url(cls._media_proxy_url)
         import miku.state as shared
 
         proxy_conf = shared.appconf.get("proxy")
@@ -405,8 +409,8 @@ class Network:
             if isinstance(media_proxy_url, str):
                 media_proxy_url = media_proxy_url.strip()
             if media_proxy_url:
-                return media_proxy_url
-        return cls.get_proxy()
+                return normalize_proxy_url(media_proxy_url)
+        return normalize_proxy_url(cls.get_proxy())
 
     @classmethod
     async def _get_or_create_client(
@@ -496,16 +500,19 @@ async def close_global_client() -> None:
 
 def configure_bilibili_api_proxy(proxy_url: str | None) -> None:
     """Configure global proxying for bilibili_api requests."""
-    if proxy_url:
+    from miku.api.client import normalize_proxy_url
+
+    normalized = normalize_proxy_url(proxy_url)
+    if normalized:
         from urllib.parse import urlparse
 
-        parsed = urlparse(proxy_url)
+        parsed = urlparse(normalized)
         host_port = parsed.hostname or "<configured>"
         if parsed.port:
             host_port = f"{host_port}:{parsed.port}"
         scheme = f"{parsed.scheme}://" if parsed.scheme else ""
         print(f"[Init] Setting global proxy for bilibili_api: {scheme}{host_port}")
-        request_settings.set_proxy(proxy_url)
+        request_settings.set_proxy(normalized)
     else:
         request_settings.set_proxy("")
         print("[Init] No proxy URL found in config.toml or env vars, using direct connection.")

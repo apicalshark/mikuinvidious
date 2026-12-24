@@ -1573,3 +1573,51 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(dash_warmup.dash_warmup_cache.get(tk, 100, 109), (b"ABCDEFGHIJ", 1000))
         finally:
             dash_warmup.dash_warmup_cache.invalidate_video("BV1badcr", 0)
+
+    async def test_warmup_cache_track_indexing_cleanup_and_bounded_expiry(self):
+        cache = dash_warmup.DashWarmupCache()
+        now_t = 1000.0
+        with patch("miku.dash.warmup.time.monotonic", side_effect=lambda: now_t):
+            # Populate 400 distinct tracks
+            for i in range(400):
+                tk = (f"BV1scale{i:04d}", 0, "video", 80, 7)
+                self.assertTrue(cache.put(tk, 0, 9, b"0123456789", total_size=100, ttl=10.0, max_bytes=1024 * 1024))
+            self.assertEqual(len(cache._entries_by_track), 400)
+
+            target_tk = ("BV1scale0123", 0, "video", 80, 7)
+            self.assertEqual(cache.get(target_tk, 2, 5), (b"2345", 100))
+
+            # Pending index tracks per-track buckets and cleans empty buckets on end_pending
+            pend_tk = ("BV1pend0001", 0, "audio", 30280, 0)
+            tok = cache.begin_pending(pend_tk, 0, 100, active=True)
+            self.assertIsNotNone(tok)
+            self.assertIn(pend_tk, cache._pending_by_track)
+            self.assertTrue(cache.is_cached_or_pending(pend_tk, 10, 50))
+            cache.end_pending(pend_tk, 0, 100, token=tok)
+            self.assertNotIn(pend_tk, cache._pending_by_track)
+
+            # Invalidation deletes empty buckets
+            cache.invalidate_video("BV1scale0123", 0)
+            self.assertNotIn(target_tk, cache._entries_by_track)
+
+            # Bounded expiry: advance past TTL and put one new entry -> bounded steps evict a slice, not a full scan
+            now_t = 1020.0
+            fresh_tk = ("BV1fresh0001", 0, "video", 80, 7)
+            self.assertTrue(cache.put(fresh_tk, 0, 9, b"ABCDEFGHIJ", ttl=60.0, max_bytes=1024 * 1024))
+            # Expired entry on another track is lazily evicted on get() and its bucket deleted
+            expired_tk = ("BV1scale0399", 0, "video", 80, 7)
+            self.assertIsNone(cache.get(expired_tk, 0, 5))
+            self.assertNotIn(expired_tk, cache._entries_by_track)
+            self.assertEqual(cache.get(fresh_tk, 0, 9), (b"ABCDEFGHIJ", None))
+
+            # Budget eviction deletes empty track buckets
+            tiny_tk = ("BV1tiny0001", 0, "video", 80, 7)
+            self.assertTrue(cache.put(tiny_tk, 0, 4, b"12345", ttl=60.0, max_bytes=5))
+            self.assertEqual(set(cache._entries_by_track.keys()), {tiny_tk})
+            self.assertEqual(cache.total_bytes, 5)
+
+        await cache.close()
+        self.assertEqual(cache._entries_by_track, {})
+        self.assertEqual(cache._pending_by_track, {})
+        self.assertEqual(cache._expiry_heap, [])
+        self.assertEqual(cache.total_bytes, 0)

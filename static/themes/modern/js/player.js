@@ -35,6 +35,9 @@ function loadStreamingScript(kind) {
     loadErrorMessage: `Failed to load ${url}`,
   });
 }
+if (typeof window !== "undefined") {
+  window.loadStreamingScript = loadStreamingScript;
+}
 
 function playerStorageGet(key) {
   try {
@@ -47,6 +50,14 @@ function playerStorageGet(key) {
 function playerStorageSet(key, value) {
   try {
     localStorage.setItem(key, value);
+  } catch {
+    /* ignore */
+  }
+}
+
+function playerStorageRemove(key) {
+  try {
+    localStorage.removeItem(key);
   } catch {
     /* ignore */
   }
@@ -686,21 +697,7 @@ class LiveStreamManager {
         const vqn = match[2] || "default";
         const pingParams = new URLSearchParams({ room_id: roomId, vqn: vqn, cid: this.clientId });
         const pingUrl = `/proxy/live/disconnect?${pingParams.toString()}`;
-        // sendBeacon can't set headers, so the CSRF token goes in the body
-        // (form-urlencoded Blob keeps it out of access logs). Without it the
-        // ping 403s and the slot lingers until the grace-period reaper.
-        const csrfToken =
-          document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
-        if (csrfToken) {
-          navigator.sendBeacon(
-            pingUrl,
-            new Blob([new URLSearchParams({ csrf_token: csrfToken }).toString()], {
-              type: "application/x-www-form-urlencoded",
-            })
-          );
-        } else {
-          navigator.sendBeacon(pingUrl);
-        }
+        navigator.sendBeacon(pingUrl);
       }
     };
     window.addEventListener("pagehide", this._pingHandler);
@@ -1235,8 +1232,13 @@ class DashPlayerManager {
         this._decodeErrorCount = 0;
         this._segErrStreak = 0;
         this._lastFreshMpdAt = 0;
+        this._nativeFallbackAttempted = false;
         this._failedVideoCodecs.clear();
         this.isReconnecting = false;
+        if (!this._hasMediaSourceSupport()) {
+          this.fallbackToNative();
+          return;
+        }
         if (typeof dashjs === "undefined") {
           if (typeof loadStreamingScript === "function") {
             loadStreamingScript("dash")
@@ -1246,12 +1248,10 @@ class DashPlayerManager {
               })
               .catch((err) => {
                 console.error("[DashManager] Failed to reload dash.js on retry:", err);
-                this.recovery.video = this.video;
-                this.recovery.failImmediately();
+                this.fallbackToNative();
               });
           } else {
-            this.recovery.video = this.video;
-            this.recovery.failImmediately();
+            this.fallbackToNative();
           }
           return;
         }
@@ -1822,54 +1822,8 @@ class DashPlayerManager {
     return best;
   }
 
-  _storageGet(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  }
-
-  _storageSet(key, value) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      /* ignore */
-    }
-  }
-
-  _storageRemove(key) {
-    try {
-      localStorage.removeItem(key);
-    } catch {
-      /* ignore */
-    }
-  }
-
   _isAutoVideoMode() {
     return !this._manualVideoLock && !this._lockVideo();
-  }
-
-  _bestVideoRep(reps) {
-    let best = null;
-    for (const r of reps || []) {
-      if (best == null) {
-        best = r;
-        continue;
-      }
-      const qDiff = Number(this._repQn(r) || 0) - Number(this._repQn(best) || 0);
-      if (qDiff !== 0) {
-        if (qDiff > 0) best = r;
-        continue;
-      }
-      const hDiff = Number(r.height || 0) - Number(best.height || 0);
-      if (hDiff !== 0) {
-        if (hDiff > 0) best = r;
-        continue;
-      }
-      if (Number(r.bandwidth || 0) > Number(best.bandwidth || 0)) best = r;
-    }
-    return best;
   }
 
   _findNearestRep(reps, targetQn) {
@@ -1903,16 +1857,9 @@ class DashPlayerManager {
     return bestLe || bestGt;
   }
 
-  _savedVideoQn() {
-    const raw = this._storageGet("miku_player_quality");
-    if (raw == null || raw === "") return null;
-    const qn = parseInt(raw, 10);
-    return Number.isFinite(qn) && qn > 0 ? qn : null;
-  }
-
   _applySavedQuality() {
     if (!this.player || window.is_audio) return false;
-    const savedQn = this._savedVideoQn();
+    const savedQn = getSavedQualityQn();
     if (savedQn == null) return false;
     try {
       const vreps = this.player.getRepresentationsByType("video") || [];
@@ -1957,15 +1904,27 @@ class DashPlayerManager {
     // "Lock video resolution" defaults OFF: only an explicit "1" opts in
     // (fresh visitors keep ABR). Mirrors _pinBestAudio with inverted default.
     try {
-      if (typeof helpers !== "undefined" && helpers.storage) {
-        const v = helpers.storage.get("lock_video");
-        if (v === "0") return false;
-        if (v === "1") return true;
+      const h =
+        (typeof window !== "undefined" && window.helpers) ||
+        (typeof helpers !== "undefined" ? helpers : null);
+      if (h && typeof h.readClientBoolPref === "function") {
+        return h.readClientBoolPref("lock_video", false);
+      }
+      if (typeof localStorage !== "undefined") {
+        const stored = localStorage.getItem("lock_video");
+        if (stored === "1") return true;
+        if (stored === "0") return false;
+      }
+      if (
+        typeof document !== "undefined" &&
+        /(?:^|;\s*)lock_video=1(?:;|$)/.test(document.cookie || "")
+      ) {
+        return true;
       }
     } catch (e) {
       console.warn("[DashManager] Could not read lock_video pref:", e);
     }
-    return /(?:^|;\s*)lock_video=1(?:;|$)/.test(document.cookie || "");
+    return false;
   }
 
   _applyLockVideo() {
@@ -2007,15 +1966,27 @@ class DashPlayerManager {
     // "Pin best audio quality" defaults ON: only an explicit "0" opts out
     // (fresh visitors get the best track with no action needed).
     try {
-      if (typeof helpers !== "undefined" && helpers.storage) {
-        const v = helpers.storage.get("best_audio");
-        if (v === "0") return false;
-        if (v === "1") return true;
+      const h =
+        (typeof window !== "undefined" && window.helpers) ||
+        (typeof helpers !== "undefined" ? helpers : null);
+      if (h && typeof h.readClientBoolPref === "function") {
+        return h.readClientBoolPref("best_audio", true);
+      }
+      if (typeof localStorage !== "undefined") {
+        const stored = localStorage.getItem("best_audio");
+        if (stored === "0") return false;
+        if (stored === "1") return true;
+      }
+      if (
+        typeof document !== "undefined" &&
+        /(?:^|;\s*)best_audio=0(?:;|$)/.test(document.cookie || "")
+      ) {
+        return false;
       }
     } catch (e) {
       console.warn("[DashManager] Could not read best_audio pref:", e);
     }
-    return !/(?:^|;\s*)best_audio=0(?:;|$)/.test(document.cookie || "");
+    return true;
   }
 
   _applyTierAudio() {
@@ -2292,7 +2263,7 @@ class DashPlayerManager {
   }
 
   setAutoQuality() {
-    this._storageRemove("miku_player_quality");
+    playerStorageRemove(QUALITY_STORAGE_KEY);
     this._manualVideoLock = false;
     this._restoreSeekCaps();
     if (this.player) {
@@ -2342,7 +2313,7 @@ class DashPlayerManager {
       if (source?.persist !== false) {
         const chosenQn = this._repQn(target) ?? parseInt(source?.quality, 10);
         if (Number.isFinite(chosenQn) && chosenQn > 0) {
-          this._storageSet("miku_player_quality", String(chosenQn));
+          playerStorageSet(QUALITY_STORAGE_KEY, String(chosenQn));
         }
       }
       this.player.updateSettings({
@@ -2525,6 +2496,12 @@ class DashPlayerManager {
     }
     this._nativeFallbackAttempted = true;
     this.isReconnecting = false;
+    const resumeTargetTime =
+      this._resumeTargetTime > 0
+        ? this._resumeTargetTime
+        : !this._initialSeekApplied && this._initialStartTime > 0
+          ? this._initialStartTime
+          : 0;
     this.destroy(false);
 
     const failNow = () => {
@@ -2566,22 +2543,94 @@ class DashPlayerManager {
         const doc = new DOMParser().parseFromString(html, "text/html");
         const videoEl = doc.querySelector("video[src]");
         const progressiveSrc = videoEl ? videoEl.getAttribute("src") : "";
-        if (!progressiveSrc) {
+        let parsedState = null;
+        const stateEl = doc.querySelector("script[data-player-state]");
+        if (stateEl && stateEl.textContent) {
+          try {
+            parsedState = JSON.parse(stateEl.textContent);
+          } catch {
+            parsedState = null;
+          }
+        }
+        let nextSupportedSrc =
+          parsedState &&
+          Array.isArray(parsedState.supported_src) &&
+          parsedState.supported_src.length > 0
+            ? parsedState.supported_src
+            : null;
+        if (!nextSupportedSrc && progressiveSrc) {
+          const match = /_(\d+)(\.[a-z0-9]+)?(?:[?#]|$)/i.exec(progressiveSrc);
+          const parsedQn = match ? parseInt(match[1], 10) : 0;
+          const parsedExt = match && match[2] ? match[2] : "";
+          nextSupportedSrc = [
+            {
+              quality: Number.isFinite(parsedQn) ? parsedQn : 0,
+              new_description: parsedQn > 0 ? String(parsedQn) : "",
+              ext: parsedExt,
+            },
+          ];
+        }
+        if (!progressiveSrc && (!nextSupportedSrc || nextSupportedSrc.length === 0)) {
           failNow();
           return;
         }
         if (window.dashManager === this) {
           window.dashManager = null;
         }
+        window.supported_src = nextSupportedSrc || [];
+        window.download_options =
+          parsedState && "download_options" in parsedState ? parsedState.download_options : null;
         window.is_dash = false;
+        window.dash_url = "";
         this.destroy(true);
         if (this.video) {
           if (typeof this.video.removeAttribute === "function") {
             this.video.removeAttribute("data-dash-url");
           }
-          this.video.src = progressiveSrc;
+          const label =
+            typeof document !== "undefined" && typeof document.getElementById === "function"
+              ? document.getElementById("current-quality-label")
+              : null;
+          let targetSrc = progressiveSrc;
+          let targetDesc = "";
+          if (
+            !window.is_audio &&
+            Array.isArray(window.supported_src) &&
+            window.supported_src.length > 0
+          ) {
+            const savedQn = typeof getSavedQualityQn === "function" ? getSavedQualityQn() : null;
+            const savedMatch =
+              savedQn != null && typeof selectSavedSource === "function"
+                ? selectSavedSource(window.supported_src, savedQn)
+                : null;
+            if (savedMatch) {
+              const ext = savedMatch.ext || "";
+              targetSrc = `/proxy/video/${window.current_vid}_${window.idx}_${savedMatch.quality}${ext}`;
+              targetDesc = savedMatch.new_description || "";
+            } else if (window.supported_src[0] && window.supported_src[0].new_description) {
+              targetDesc = window.supported_src[0].new_description;
+            }
+          }
+          if (!targetSrc && window.supported_src[0]) {
+            const first = window.supported_src[0];
+            targetSrc = `/proxy/video/${window.current_vid}_${window.idx}_${first.quality}${first.ext || ""}`;
+          }
+          if (label && targetDesc) {
+            label.innerText = targetDesc;
+          }
+          this.video.src = targetSrc;
+          if (typeof setupVodQuality === "function") {
+            setupVodQuality(this.video, label);
+          }
           if (typeof this.video.load === "function") {
             this.video.load();
+          }
+          if (resumeTargetTime > 0 && typeof scheduleInitialSeek === "function") {
+            scheduleInitialSeek(this.video, resumeTargetTime);
+          }
+          if (!window.vodBufferController && typeof VodBufferController === "function") {
+            window.vodBufferController = new VodBufferController(this.video);
+            window.vodBufferController.start();
           }
           if (typeof attachNativeErrorRecovery === "function") {
             attachNativeErrorRecovery(this.video);
@@ -2752,8 +2801,11 @@ class VodBufferController {
   start() {
     this.lastTime = this.video.currentTime;
     this.stuckDuration = 0;
-    if (this.checkInterval) clearInterval(this.checkInterval);
-    this.checkInterval = setInterval(() => this.checkBuffer(), this.CHECK_INTERVAL_MS);
+    if (this.checkInterval && typeof clearInterval === "function")
+      clearInterval(this.checkInterval);
+    if (typeof setInterval === "function") {
+      this.checkInterval = setInterval(() => this.checkBuffer(), this.CHECK_INTERVAL_MS);
+    }
   }
 
   stop() {
@@ -3362,13 +3414,15 @@ function claimWatchPrefetch(kind, vid, idx, url) {
 let danmakuFetchController = null;
 let danmakuListenerController = null;
 let danmakuResizeObserver = null;
-let danmakuResizeRaf = null;
+let danmakuResizeScheduler = null;
 let danmakuFullscreenTimer = null;
 let danmakuSettingsUnsub = null;
 let danmakuGeneration = 0;
+let ensureDanmakuMountedFn = null;
 
 function destroyDanmaku() {
   danmakuGeneration += 1;
+  ensureDanmakuMountedFn = null;
   if (typeof danmakuSettingsUnsub === "function") {
     danmakuSettingsUnsub();
     danmakuSettingsUnsub = null;
@@ -3389,11 +3443,9 @@ function destroyDanmaku() {
     danmakuResizeObserver.disconnect();
     danmakuResizeObserver = null;
   }
-  if (danmakuResizeRaf !== null) {
-    if (typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(danmakuResizeRaf);
-    }
-    danmakuResizeRaf = null;
+  if (danmakuResizeScheduler) {
+    danmakuResizeScheduler.cancel();
+    danmakuResizeScheduler = null;
   }
   if (window.dm) {
     if (typeof window.dm.destroy === "function") {
@@ -3401,6 +3453,7 @@ function destroyDanmaku() {
     }
     window.dm = null;
   }
+  window.MikuPlayerUI?.setDanmakuData?.([], []);
 }
 
 function initDanmaku(video, container, controller) {
@@ -3409,7 +3462,20 @@ function initDanmaku(video, container, controller) {
 
   const generation = danmakuGeneration;
   let rawDanmakuComments = [];
+  let danmakuDataLoaded = false;
+  let mountPromise = null;
   let listenersBound = false;
+
+  const loadDanmakuScript = () => {
+    if (typeof Danmaku !== "undefined") return Promise.resolve();
+    const url = window.helpers.versionedUrl("/static/danmakujs/danmaku.min.js");
+    return window.helpers.loadScript("danmaku", url, {
+      async: true,
+      isReady: () => typeof Danmaku !== "undefined",
+      notReadyMessage: "Danmaku library loaded without registering global",
+      loadErrorMessage: `Failed to load ${url}`,
+    });
+  };
 
   const getSettings = () =>
     window.MikuPlayerUI?.getDanmakuSettings?.() || {
@@ -3421,6 +3487,16 @@ function initDanmaku(video, container, controller) {
       types: { scrolling: true, top: true, bottom: true, colored: true },
       keywords: [],
     };
+
+  const isDanmakuEnabled = () => {
+    if (typeof window.helpers?.isDanmakuEnabled === "function") {
+      return window.helpers.isDanmakuEnabled();
+    }
+    const savedLegacy = playerStorageGet(DANMAKU_STORAGE_KEY);
+    if (savedLegacy === "0") return false;
+    if (savedLegacy === "1") return true;
+    return getSettings().enabled !== false;
+  };
 
   const getSpeedPx = (speedKey) => window.MikuPlayerUI?.getDanmakuSpeedPx?.(speedKey) || 144;
 
@@ -3457,6 +3533,41 @@ function initDanmaku(video, container, controller) {
       }
     }
     return { all, filtered };
+  };
+
+  const computeDanmakuHistogram = (comments, duration) => {
+    if (!Array.isArray(comments) || comments.length === 0) return [];
+    let dur = Number(duration);
+    if (!Number.isFinite(dur) || dur <= 0) {
+      let maxT = 0;
+      for (let i = 0; i < comments.length; i++) {
+        const t = Number(comments[i].time) || 0;
+        if (t > maxT) maxT = t;
+      }
+      dur = maxT > 0 ? maxT : 60;
+    }
+    const buckets = Math.max(60, Math.min(100, Math.round(dur / 10) || 80));
+    const hist = new Array(buckets).fill(0);
+    for (let i = 0; i < comments.length; i++) {
+      const t = Number(comments[i].time);
+      if (!Number.isFinite(t) || t < 0) continue;
+      const idx = Math.min(buckets - 1, Math.max(0, Math.floor((t / dur) * buckets)));
+      hist[idx]++;
+    }
+    return hist;
+  };
+
+  const publishDanmakuData = (cfg, prefiltered) => {
+    if (window.is_live) return;
+    let filtered = prefiltered;
+    if (!Array.isArray(filtered)) {
+      const source = Array.isArray(window.dm?._mikuAllComments)
+        ? window.dm._mikuAllComments
+        : prepareDanmakuComments(rawDanmakuComments, cfg).all;
+      filtered = source.filter((c) => shouldShow(c, cfg));
+    }
+    const hist = computeDanmakuHistogram(filtered, video.duration);
+    window.MikuPlayerUI?.setDanmakuData?.(filtered, hist);
   };
 
   const applyOpacity = (cfg) => {
@@ -3497,34 +3608,11 @@ function initDanmaku(video, container, controller) {
     window.dm.resize();
   };
 
+  const runUpdateSize = window.helpers.createRafScheduler(updateSize);
+  danmakuResizeScheduler = runUpdateSize;
   const scheduleUpdateSize = () => {
     if (generation !== danmakuGeneration) return;
-    if (typeof requestAnimationFrame !== "function") {
-      updateSize();
-      return;
-    }
-    if (danmakuResizeRaf !== null) return;
-    let ranSync = false;
-    const rafId = requestAnimationFrame(() => {
-      ranSync = true;
-      danmakuResizeRaf = null;
-      updateSize();
-    });
-    danmakuResizeRaf = ranSync ? null : (rafId ?? null);
-  };
-
-  const pruneLiveRunningComments = (cfg) => {
-    const dm = window.dm;
-    if (!dm || !dm._ || !Array.isArray(dm._.runningList)) return;
-    for (let i = dm._.runningList.length - 1; i >= 0; i--) {
-      const c = dm._.runningList[i];
-      if (!shouldShow(c, cfg)) {
-        if (c.node && c.node.parentNode) {
-          c.node.parentNode.removeChild(c.node);
-        }
-        dm._.runningList.splice(i, 1);
-      }
-    }
+    runUpdateSize();
   };
 
   const mountDanmakuInstance = (cfg) => {
@@ -3546,11 +3634,11 @@ function initDanmaku(video, container, controller) {
     });
     if (prepared.all) {
       window.dm._mikuAllComments = prepared.all;
+      publishDanmakuData(cfg, prepared.filtered);
     }
 
-    const savedLegacy = playerStorageGet(DANMAKU_STORAGE_KEY);
     const danmakuEnabled =
-      savedLegacy === "0" ? false : savedLegacy === "1" ? true : cfg.enabled !== false;
+      typeof window.dm_status === "boolean" ? window.dm_status : isDanmakuEnabled();
     window.dm_status = danmakuEnabled;
     applyOpacity(cfg);
     if (typeof window.MikuPlayerUI?.applyDanmakuPreferences === "function") {
@@ -3573,7 +3661,7 @@ function initDanmaku(video, container, controller) {
   };
 
   const startDanmaku = (ds) => {
-    if (generation !== danmakuGeneration) return;
+    if (generation !== danmakuGeneration || window.dm_status !== true) return;
     rawDanmakuComments = Array.isArray(ds) ? ds : [];
     const initialCfg = getSettings();
     mountDanmakuInstance(initialCfg);
@@ -3592,7 +3680,21 @@ function initDanmaku(video, container, controller) {
         window.addEventListener("resize", scheduleUpdateSize, { signal });
       }
 
-      video.addEventListener("loadedmetadata", scheduleUpdateSize, { signal });
+      video.addEventListener(
+        "loadedmetadata",
+        () => {
+          scheduleUpdateSize();
+          publishDanmakuData(getSettings());
+        },
+        { signal }
+      );
+      video.addEventListener(
+        "durationchange",
+        () => {
+          publishDanmakuData(getSettings());
+        },
+        { signal }
+      );
       video.addEventListener("resize", scheduleUpdateSize, { signal });
 
       const onFullscreenChange = () => {
@@ -3608,74 +3710,30 @@ function initDanmaku(video, container, controller) {
         document.addEventListener(evt, onFullscreenChange, { signal });
       });
 
-      if (typeof danmakuSettingsUnsub === "function") {
-        danmakuSettingsUnsub();
-        danmakuSettingsUnsub = null;
-      }
-      danmakuSettingsUnsub =
-        window.MikuPlayerUI?.onDanmakuSettingsChange?.((cfg, reason) => {
-          if (!window.dm) return;
-          if (reason === "opacity") {
-            applyOpacity(cfg);
-            return;
-          }
-          if (reason === "area") {
-            updateSize();
-            return;
-          }
-          if (reason === "speed") {
-            window.dm.speed = getSpeedPx(cfg.speed);
-            return;
-          }
-          if (reason === "size") {
-            return;
-          }
-          if (reason === "filter") {
-            if (window.is_live) {
-              pruneLiveRunningComments(cfg);
-            }
-            return;
-          }
-          if (reason === "storage") {
-            applyOpacity(cfg);
-            window.dm.speed = getSpeedPx(cfg.speed);
-            if (window.is_live) {
-              pruneLiveRunningComments(cfg);
-            }
-            if (cfg.enabled !== window.dm_status) {
-              window.dm_status = cfg.enabled;
-              if (window.dm_status) window.dm.show();
-              else window.dm.hide();
-              window.MikuPlayerUI?.setDanmakuActive?.(window.dm_status);
-            }
-            updateSize();
-          }
-        }) || null;
       signal.addEventListener(
         "abort",
         () => {
-          if (danmakuResizeRaf !== null) {
-            if (typeof cancelAnimationFrame === "function") {
-              cancelAnimationFrame(danmakuResizeRaf);
-            }
-            danmakuResizeRaf = null;
-          }
-          if (typeof danmakuSettingsUnsub === "function") {
-            danmakuSettingsUnsub();
-            danmakuSettingsUnsub = null;
-          }
+          runUpdateSize.cancel();
         },
         { once: true }
       );
     }
   };
 
-  if (window.is_live) {
-    startDanmaku([]);
-  } else {
+  const ensureDanmakuMounted = () => {
+    if (generation !== danmakuGeneration || window.dm) {
+      return Promise.resolve();
+    }
+    if (mountPromise) {
+      return mountPromise;
+    }
+
+    const scriptPromise = loadDanmakuScript();
+    let fetchAc = null;
+    let dataPromise;
     const danmakuUrl = video?.dataset?.danmakuUrl;
-    if (!danmakuUrl) {
-      startDanmaku([]);
+    if (window.is_live || !danmakuUrl || danmakuDataLoaded) {
+      dataPromise = Promise.resolve(rawDanmakuComments);
     } else {
       const prefetchedDanmaku = claimWatchPrefetch(
         "danmaku",
@@ -3683,21 +3741,18 @@ function initDanmaku(video, container, controller) {
         window.idx || 0,
         danmakuUrl
       );
-      const fetchAc = prefetchedDanmaku
-        ? prefetchedDanmaku.controller || null
-        : new AbortController();
+      fetchAc = prefetchedDanmaku ? prefetchedDanmaku.controller || null : new AbortController();
       danmakuFetchController = fetchAc;
-      const danmakuPromise = prefetchedDanmaku
+      const rawFetchPromise = prefetchedDanmaku
         ? prefetchedDanmaku.promise
         : fetch(danmakuUrl, { signal: fetchAc.signal }).then((r) => {
             if (!r.ok) throw new Error("Danmaku HTTP " + r.status);
             return r.json();
           });
-      danmakuPromise
+      dataPromise = rawFetchPromise
         .then((ds) => {
-          if (generation !== danmakuGeneration || fetchAc?.signal?.aborted) return;
           if (danmakuFetchController === fetchAc) danmakuFetchController = null;
-          startDanmaku(Array.isArray(ds) ? ds : []);
+          return Array.isArray(ds) ? ds : [];
         })
         .catch((err) => {
           if (danmakuFetchController === fetchAc) danmakuFetchController = null;
@@ -3706,12 +3761,99 @@ function initDanmaku(video, container, controller) {
             generation !== danmakuGeneration ||
             fetchAc?.signal?.aborted
           ) {
-            return;
+            throw err;
           }
           console.warn("Failed to load danmaku:", err);
-          startDanmaku([]);
+          return [];
         });
     }
+
+    const pending = Promise.all([scriptPromise, dataPromise])
+      .then(([, ds]) => {
+        if (mountPromise === pending) mountPromise = null;
+        if (generation !== danmakuGeneration || fetchAc?.signal?.aborted) return;
+        rawDanmakuComments = Array.isArray(ds) ? ds : [];
+        danmakuDataLoaded = true;
+        if (window.dm_status !== true) return;
+        startDanmaku(rawDanmakuComments);
+      })
+      .catch((err) => {
+        if (mountPromise === pending) mountPromise = null;
+        if (
+          err?.name === "AbortError" ||
+          generation !== danmakuGeneration ||
+          fetchAc?.signal?.aborted
+        ) {
+          return;
+        }
+        console.warn("Failed to load danmaku:", err);
+      });
+    mountPromise = pending;
+    return pending;
+  };
+
+  ensureDanmakuMountedFn = ensureDanmakuMounted;
+
+  window.dm_status = isDanmakuEnabled();
+  window.MikuPlayerUI?.setDanmakuActive?.(window.dm_status);
+
+  if (typeof danmakuSettingsUnsub === "function") {
+    danmakuSettingsUnsub();
+    danmakuSettingsUnsub = null;
+  }
+  danmakuSettingsUnsub =
+    window.MikuPlayerUI?.onDanmakuSettingsChange?.((cfg, reason) => {
+      if (generation !== danmakuGeneration) return;
+      if (reason === "enabled") {
+        if (cfg.enabled && !window.dm) {
+          ensureDanmakuMounted();
+        }
+        return;
+      }
+      if (reason === "storage") {
+        if (cfg.enabled !== window.dm_status) {
+          window.dm_status = cfg.enabled;
+          window.MikuPlayerUI?.setDanmakuActive?.(window.dm_status);
+          if (window.dm_status) {
+            if (window.dm) window.dm.show();
+            else {
+              ensureDanmakuMounted();
+              return;
+            }
+          } else if (window.dm) {
+            window.dm.hide();
+          }
+        }
+        if (!window.dm) return;
+        applyOpacity(cfg);
+        window.dm.speed = getSpeedPx(cfg.speed);
+        updateSize();
+        return;
+      }
+      if (!window.dm) return;
+      if (reason === "opacity") {
+        applyOpacity(cfg);
+        return;
+      }
+      if (reason === "area") {
+        updateSize();
+        return;
+      }
+      if (reason === "speed") {
+        window.dm.speed = getSpeedPx(cfg.speed);
+        return;
+      }
+      if (reason === "size") {
+        return;
+      }
+      if (reason === "filter" || reason === "reset" || reason === "heatmap") {
+        publishDanmakuData(cfg);
+        return;
+      }
+    }) || null;
+
+  if (window.dm_status === true) {
+    ensureDanmakuMounted();
   }
 }
 
@@ -3816,12 +3958,19 @@ function mountLiveHlsPlayer(video, hlsUrl, label) {
     });
 
     hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
-      if (hls.autoLevelEnabled) {
-        const level = hls.levels[data.level];
-        const autoText = I18n.t("Auto (%(height)sp)", { height: level.height });
-        if (label) label.innerText = autoText;
-        window.MikuPlayerUI?.syncLiveQuality(autoText);
-      }
+      if (!hls.autoLevelEnabled) return;
+      if (!data || !Array.isArray(hls.levels)) return;
+      const levelIdx = data.level;
+      if (!Number.isInteger(levelIdx) || levelIdx < 0 || levelIdx >= hls.levels.length) return;
+      const level = hls.levels[levelIdx];
+      if (!level) return;
+      const height = Number(level.height);
+      const autoText =
+        Number.isFinite(height) && height > 0
+          ? I18n.t("Auto (%(height)sp)", { height })
+          : I18n.t("Auto");
+      if (label) label.innerText = autoText;
+      window.MikuPlayerUI?.syncLiveQuality(autoText);
     });
   } else if (
     typeof video.canPlayType === "function" &&
@@ -4059,6 +4208,8 @@ function toggleDanmaku(forceEnabled) {
     } else {
       window.dm.hide();
     }
+  } else if (nextEnabled && typeof ensureDanmakuMountedFn === "function") {
+    ensureDanmakuMountedFn();
   }
   playerStorageSet(DANMAKU_STORAGE_KEY, nextEnabled ? "1" : "0");
   if (typeof window.MikuPlayerUI?.setDanmakuEnabled === "function") {
@@ -4383,6 +4534,22 @@ function setupAutoNext(video) {
       }
     }
 
+    const readPlaylistItemMeta = (el, fallbackTitle, fallbackPic = "") => {
+      let title = fallbackTitle;
+      let pic = fallbackPic;
+      let duration = "";
+      if (el) {
+        const pEl = el.querySelector ? el.querySelector("p") : null;
+        if (pEl && pEl.textContent) title = pEl.textContent.trim();
+        const imgEl = el.querySelector ? el.querySelector("img") : null;
+        const imgSrc = imgEl ? imgEl.getAttribute("src") : "";
+        if (imgSrc && imgSrc.startsWith("/proxy/pic/")) pic = imgSrc;
+        const spanEl = el.querySelector ? el.querySelector("span") : null;
+        if (spanEl && spanEl.textContent) duration = spanEl.textContent.trim();
+      }
+      return { title, pic, duration };
+    };
+
     if (window.idx + 1 < window.total_pages) {
       const nextIdx = window.idx + 1;
       const url =
@@ -4390,24 +4557,17 @@ function setupAutoNext(video) {
         (vid.startsWith("am")
           ? `/audio_list/${vid}:${nextIdx}?ato=1`
           : `/video/${vid}:${nextIdx}${isAudio ? "?listen=1&ato=1" : "?ato=1"}`);
-      let title = window.media_meta?.title || vid;
-      let pic = window.media_meta?.artwork || "";
-      let duration = "";
-      if (typeof document.querySelectorAll === "function") {
-        const partItems = document.querySelectorAll(
-          '[data-playlist-panel="parts"] a[data-playlist-item]'
-        );
-        const nextEl = partItems[nextIdx];
-        if (nextEl) {
-          const pEl = nextEl.querySelector ? nextEl.querySelector("p") : null;
-          if (pEl && pEl.textContent) title = pEl.textContent.trim();
-          const imgEl = nextEl.querySelector ? nextEl.querySelector("img") : null;
-          const imgSrc = imgEl ? imgEl.getAttribute("src") : "";
-          if (imgSrc && imgSrc.startsWith("/proxy/pic/")) pic = imgSrc;
-          const spanEl = nextEl.querySelector ? nextEl.querySelector("span") : null;
-          if (spanEl && spanEl.textContent) duration = spanEl.textContent.trim();
-        }
-      }
+      const nextEl =
+        typeof document.querySelectorAll === "function"
+          ? document.querySelectorAll('[data-playlist-panel="parts"] a[data-playlist-item]')[
+              nextIdx
+            ]
+          : null;
+      const { title, pic, duration } = readPlaylistItemMeta(
+        nextEl,
+        window.media_meta?.title || vid,
+        window.media_meta?.artwork || ""
+      );
       return {
         source: "part",
         bvid: vid,
@@ -4423,29 +4583,19 @@ function setupAutoNext(video) {
       typeof document.querySelector === "function"
         ? document.querySelector('[data-playlist-panel="collection"]')
         : null;
+    const findCollectionItem = (predicate) => {
+      if (!colPanel || typeof colPanel.querySelectorAll !== "function") return null;
+      return Array.from(colPanel.querySelectorAll("a[data-playlist-item]")).find(predicate) || null;
+    };
     const nextColUrlBase = colPanel?.dataset?.nextUrl || "";
     const nextColEpId = colPanel?.dataset?.nextEpId || "";
     if (nextColUrlBase) {
       const targetId = nextColEpId ? `ep${nextColEpId}` : nextColUrlBase;
-      let title = targetId;
-      let pic = "";
-      let duration = "";
-      if (colPanel && typeof colPanel.querySelectorAll === "function") {
-        const eps = Array.from(colPanel.querySelectorAll("a[data-playlist-item]"));
-        const match = eps.find((a) => {
-          const href = a.getAttribute("href") || "";
-          return href === nextColUrlBase || href.startsWith(`${nextColUrlBase}?`);
-        });
-        if (match) {
-          const pEl = match.querySelector ? match.querySelector("p") : null;
-          if (pEl && pEl.textContent) title = pEl.textContent.trim();
-          const imgEl = match.querySelector ? match.querySelector("img") : null;
-          const imgSrc = imgEl ? imgEl.getAttribute("src") : "";
-          if (imgSrc && imgSrc.startsWith("/proxy/pic/")) pic = imgSrc;
-          const spanEl = match.querySelector ? match.querySelector("span") : null;
-          if (spanEl && spanEl.textContent) duration = spanEl.textContent.trim();
-        }
-      }
+      const match = findCollectionItem((a) => {
+        const href = a.getAttribute("href") || "";
+        return href === nextColUrlBase || href.startsWith(`${nextColUrlBase}?`);
+      });
+      const { title, pic, duration } = readPlaylistItemMeta(match, targetId);
       const suffix = isAudio ? "?listen=1&ato=1" : "?ato=1";
       return {
         source: "collection",
@@ -4460,25 +4610,11 @@ function setupAutoNext(video) {
 
     const nextColBvid = colPanel?.dataset?.nextBvid || "";
     if (nextColBvid) {
-      let title = nextColBvid;
-      let pic = "";
-      let duration = "";
-      if (colPanel && typeof colPanel.querySelectorAll === "function") {
-        const eps = Array.from(colPanel.querySelectorAll("a[data-playlist-item]"));
-        const match = eps.find((a) => {
-          const href = a.getAttribute("href") || "";
-          return href.includes("/video/" + nextColBvid);
-        });
-        if (match) {
-          const pEl = match.querySelector ? match.querySelector("p") : null;
-          if (pEl && pEl.textContent) title = pEl.textContent.trim();
-          const imgEl = match.querySelector ? match.querySelector("img") : null;
-          const imgSrc = imgEl ? imgEl.getAttribute("src") : "";
-          if (imgSrc && imgSrc.startsWith("/proxy/pic/")) pic = imgSrc;
-          const spanEl = match.querySelector ? match.querySelector("span") : null;
-          if (spanEl && spanEl.textContent) duration = spanEl.textContent.trim();
-        }
-      }
+      const match = findCollectionItem((a) => {
+        const href = a.getAttribute("href") || "";
+        return href.includes("/video/" + nextColBvid);
+      });
+      const { title, pic, duration } = readPlaylistItemMeta(match, nextColBvid);
       return {
         source: "collection",
         bvid: nextColBvid,
@@ -4521,6 +4657,9 @@ function setupAutoNext(video) {
   if (!video._autoNextBound) {
     video._autoNextBound = true;
     video.addEventListener("ended", function () {
+      if (window.MikuPlayerUI?.consumeSleepTimerEnd?.()) {
+        return;
+      }
       if (video.loop) {
         video.currentTime = 0;
         const p = video.play();
@@ -4633,6 +4772,8 @@ function teardownMikuPlayerForBfcache() {
     window.vodBufferController = null;
   }
   destroyDanmaku();
+  window.MikuPlayerUI?.setSleepTimer?.("off", false);
+  window.MikuPlayerUI?.setVolumeBoost?.(1, false);
   if (video) {
     try {
       if (typeof video.pause === "function") video.pause();

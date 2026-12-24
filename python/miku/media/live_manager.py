@@ -101,11 +101,13 @@ def expand_live_url_candidates(
 class LiveStream:
     MAX_CLIENT_OVERFLOWS = 3
 
-    def __init__(self, url, headers, cookies, backup_urls=None):
+    def __init__(self, url, headers, cookies, backup_urls=None, *, on_client_added=None, on_client_removed=None):
         self.url = url
         self.active_url = url
         self.headers = headers
         self.cookies = cookies
+        self._on_client_added = on_client_added
+        self._on_client_removed = on_client_removed
         self._candidates: list[str] = []
         seen: set[str] = set()
         for candidate in (url, *(backup_urls or ())):
@@ -274,7 +276,9 @@ class LiveStream:
                     if candidate_url != self.url:
                         import miku.media.proxy as media_proxy
 
-                        ok, pinned_host, pinned_ips = await media_proxy._resolve_safe_proxy_ips(candidate_url)
+                        ok, pinned_host, pinned_ips = await media_proxy._resolve_safe_proxy_ips(
+                            candidate_url, use_dns_cache=True
+                        )
                         if not ok:
                             print(f"[LiveManager] Unsafe backup URL skipped: {candidate_url[:80]}")
                             self._blocked_urls.add(candidate_url)
@@ -312,7 +316,7 @@ class LiveStream:
                                     import miku.media.proxy as media_proxy
 
                                     ok, next_pinned_host, next_pinned_ips = await media_proxy._resolve_safe_proxy_ips(
-                                        next_url
+                                        next_url, use_dns_cache=True
                                     )
                                     if not ok:
                                         print(f"[LiveManager] Unsafe redirect blocked: {next_url[:80]}")
@@ -462,11 +466,15 @@ class LiveStream:
                 except asyncio.CancelledError:
                     pass
 
+            remaining_cids = list(self.clients.keys())
             for q in list(self.clients.values()):
                 self._force_put_nowait(q, None)
             self.clients.clear()
             self._client_overflows.clear()
             self._client_prev_qsize.clear()
+            if self._on_client_removed is not None:
+                for cid in remaining_cids:
+                    self._on_client_removed(cid, self)
 
     @staticmethod
     def _drain_queue(q):
@@ -510,6 +518,8 @@ class LiveStream:
         q = asyncio.Queue(maxsize=256)  # Increased queue size
         self._send_burst(q, send_flv_header=True)
         self.clients[client_id] = q
+        if self._on_client_added is not None:
+            self._on_client_added(client_id, self)
         self._client_overflows.pop(client_id, None)
         self._client_prev_qsize[client_id] = q.qsize()
         print(f"[LiveManager] Client connected: {client_id}. Total clients: {len(self.clients)}")
@@ -521,6 +531,8 @@ class LiveStream:
         self._client_prev_qsize.pop(client_id, None)
         if client_id in self.clients:
             q = self.clients.pop(client_id)
+            if self._on_client_removed is not None:
+                self._on_client_removed(client_id, self)
             self._force_put_nowait(q, None)
             print(
                 f"[LiveManager] Client disconnected: {client_id} (Reason: {reason}). Total clients: {len(self.clients)}"
@@ -531,8 +543,30 @@ class LiveStream:
 class LiveStreamManager:
     def __init__(self):
         self.streams = {}  # url -> LiveStream
+        self._client_streams: dict[str, LiveStream] = {}
         self.lock = asyncio.Lock()
         self._cleanup_task = None
+
+    def _register_client(self, client_id: str, stream: LiveStream) -> None:
+        self._client_streams[client_id] = stream
+
+    def _unregister_client(self, client_id: str, stream: LiveStream) -> None:
+        if self._client_streams.get(client_id) is stream:
+            self._client_streams.pop(client_id, None)
+
+    def disconnect_client(self, client_id: str, reason: str = "Client Ping") -> bool:
+        stream = self._client_streams.get(client_id)
+        if stream is not None:
+            if client_id in stream.clients:
+                stream.remove_client(client_id, reason=reason)
+                return True
+            if self._client_streams.get(client_id) is stream:
+                self._client_streams.pop(client_id, None)
+        for candidate in list(self.streams.values()):
+            if client_id in candidate.clients:
+                candidate.remove_client(client_id, reason=reason)
+                return True
+        return False
 
     async def _cleanup_loop(self):
         """Periodically remove inactive streams from the manager."""
@@ -542,7 +576,11 @@ class LiveStreamManager:
                 to_remove = [url for url, s in self.streams.items() if not s.is_running]
                 for url in to_remove:
                     print(f"[LiveManager] Cleaning up stale stream: {url[:50]}")
-                    del self.streams[url]
+                    stale_stream = self.streams.pop(url, None)
+                    if stale_stream is not None:
+                        stale_cids = [cid for cid, s in self._client_streams.items() if s is stale_stream]
+                        for cid in stale_cids:
+                            self._client_streams.pop(cid, None)
 
     async def subscribe(self, url, headers, cookies, client_id, backup_urls=None):
         async with self.lock:
@@ -551,7 +589,14 @@ class LiveStreamManager:
 
             if url not in self.streams or not self.streams[url].is_running:
                 print(f"[LiveManager] Creating new LiveStream instance for: {url[:50]}...")
-                stream = LiveStream(url, headers, cookies, backup_urls=backup_urls)
+                stream = LiveStream(
+                    url,
+                    headers,
+                    cookies,
+                    backup_urls=backup_urls,
+                    on_client_added=self._register_client,
+                    on_client_removed=self._unregister_client,
+                )
                 self.streams[url] = stream
                 await stream.start()
             elif backup_urls:

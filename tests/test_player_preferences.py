@@ -287,6 +287,7 @@ const pDoc = new EventTarget();
 pDoc.getElementById = () => null;
 const pWin = new EventTarget();
 pWin.is_live = true;
+pWin.helpers = window.helpers;
 pWin.MikuPlayerUI = window.MikuPlayerUI;
 
 const ctx = {{
@@ -307,25 +308,31 @@ const video = new MockEl("video");
 video.paused = false;
 const container = new MockEl("div");
 const controller = new MockEl("div");
-ctx.initDanmaku(video, container, controller);
+(async () => {{
+  ctx.initDanmaku(video, container, controller);
 
-if (pWin.dm_status !== false || hideCalls !== 1 || showCalls !== 0) {{
-  throw new Error("Expected initDanmaku to respect miku_player_danmaku=0");
-}}
+  if (pWin.dm_status !== false || pWin.dm || hideCalls !== 0 || showCalls !== 0) {{
+    throw new Error("Expected initDanmaku to stay unmounted when miku_player_danmaku=0");
+  }}
 
-pWin.toggleDanmaku();
-if (pWin.dm_status !== true || showCalls !== 1 || store.get("miku_player_danmaku") !== "1") {{
-  throw new Error("Expected toggleDanmaku to enable danmaku and persist '1'");
-}}
-if (dmBtn.getAttribute("aria-pressed") !== "true") {{
-  throw new Error("Expected danmaku button aria-pressed='true' after toggle on");
-}}
+  pWin.toggleDanmaku();
+  await new Promise((r) => setTimeout(r, 0));
+  if (pWin.dm_status !== true || !pWin.dm || showCalls !== 1 || store.get("miku_player_danmaku") !== "1") {{
+    throw new Error("Expected toggleDanmaku to lazily mount, show danmaku, and persist '1'");
+  }}
+  if (dmBtn.getAttribute("aria-pressed") !== "true") {{
+    throw new Error("Expected danmaku button aria-pressed='true' after toggle on");
+  }}
 
-pWin.toggleDanmaku();
-if (pWin.dm_status !== false || hideCalls !== 2 || store.get("miku_player_danmaku") !== "0") {{
-  throw new Error("Expected second toggleDanmaku to hide danmaku and persist '0'");
-}}
-window.MikuPlayerUI.destroy();
+  pWin.toggleDanmaku();
+  if (pWin.dm_status !== false || hideCalls !== 1 || store.get("miku_player_danmaku") !== "0") {{
+    throw new Error("Expected second toggleDanmaku to hide danmaku and persist '0'");
+  }}
+  window.MikuPlayerUI.destroy();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
 """
         self._run_node(script)
 
@@ -335,11 +342,15 @@ const fs = require("fs");
 const vm = require("vm");
 
 const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const storageStart = src.indexOf("const QUALITY_STORAGE_KEY =");
+const storageEnd = src.indexOf("\\nfunction selectSavedSource(", storageStart);
 const overlayStart = src.indexOf("function _dataAttrToDatasetKey(");
 const recoveryEnd = src.indexOf("\\nclass LiveStreamManager {{", overlayStart);
 const start = src.indexOf("class DashPlayerManager {{");
 const end = src.indexOf("\\nclass ", start + 1);
 const classSrc =
+  src.slice(storageStart, storageEnd) +
+  "\\n" +
   src.slice(overlayStart, recoveryEnd) +
   "\\n" +
   (end > start ? src.slice(start, end) : src.slice(start));
@@ -348,6 +359,7 @@ const store = new Map();
 const localStorageMock = {{
   getItem: (k) => store.get(k) ?? null,
   setItem: (k, v) => {{ store.set(k, String(v)); }},
+  removeItem: (k) => {{ store.delete(k); }},
 }};
 
 function makeManager(reps, cookie = "") {{

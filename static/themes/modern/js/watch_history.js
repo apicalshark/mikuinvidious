@@ -53,8 +53,10 @@
     }
   }
 
+  const DEFAULT_RETENTION = "30d";
+
   function isEnabled() {
-    return lsGet(PREF_ENABLED_KEY) !== "0";
+    return lsGet(PREF_ENABLED_KEY) === "1";
   }
 
   function setEnabled(enabled) {
@@ -71,12 +73,12 @@
 
   function getRetention() {
     const val = (lsGet(PREF_RETENTION_KEY) || "").toLowerCase();
-    return ALLOWED_RETENTION_VALUES.includes(val) ? val : "never";
+    return ALLOWED_RETENTION_VALUES.includes(val) ? val : DEFAULT_RETENTION;
   }
 
   function setRetention(value) {
     const normalized = String(value || "").toLowerCase();
-    const valid = ALLOWED_RETENTION_VALUES.includes(normalized) ? normalized : "never";
+    const valid = ALLOWED_RETENTION_VALUES.includes(normalized) ? normalized : DEFAULT_RETENTION;
     return lsSet(PREF_RETENTION_KEY, valid);
   }
 
@@ -365,6 +367,7 @@
   }
 
   async function purgeExpired(nowMs) {
+    if (lsGet(PREF_RETENTION_KEY) === null && !isEnabled()) return 0;
     const maxAgeMs = getRetentionMs();
     if (maxAgeMs === null) return 0;
     const cutoff = (typeof nowMs === "number" ? nowMs : Date.now()) - maxAgeMs;

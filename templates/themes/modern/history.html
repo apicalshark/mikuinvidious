@@ -16,7 +16,6 @@
 {% set initial_tab = active_tab|default('history') %}
 {% block head %}
     <title>{{ _("Subscriptions") if initial_tab == 'subscriptions' else _("Watch History") }} - MikuInvidious</title>
-    <meta name="referrer" content="never" />
 {% endblock %}
 {% block content %}
     <div id="library-page"
@@ -177,6 +176,9 @@
                    class="text-sm text-on-surface-variant max-w-sm">
                     {{ _("Videos you watch will appear here, stored privately in your browser.") }}
                 </p>
+                <button id="history-enable-btn"
+                        type="button"
+                        class="hidden md3-button md3-button-filled mt-4">{{ _("Enable watch history") }}</button>
             </div>
 
             <dialog id="history-clear-dialog"

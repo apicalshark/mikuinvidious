@@ -20,6 +20,7 @@ from quart import Blueprint, Response, has_request_context, request
 
 from miku import state as shared
 from miku.api.live import ScreenResolution
+from miku.core.csrf import csrf_protect
 from miku.core.dns_cache import (
     ALLOWED_PROXY_DOMAINS,
     UNSET_PROXY,
@@ -28,6 +29,7 @@ from miku.core.dns_cache import (
     pinned_dns_context,
     resolve_safe_url_ips,
 )
+from miku.core.fingerprints import apply_forwarded_client_headers
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit, rate_limits
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
@@ -48,7 +50,6 @@ from miku.media.stream import (
     quiet_close_conn,
     schedule_discarded_conn_close,
 )
-from miku.services.credential import apply_cdn_cred_headers
 from miku.state import (
     UPSTREAM_RESPONSE_BLACKLIST,
     Network,
@@ -1503,12 +1504,6 @@ async def _first_live_quality_entry(room_id: str, fmt: str | None = None):
     return None, None, _UNSET
 
 
-async def _first_live_quality_url(room_id: str, fmt: str | None = None):
-    """Fallback lookup for ``/proxy/live/<room>`` without a quality."""
-    url, _, _ = await _first_live_quality_entry(room_id, fmt)
-    return url
-
-
 def _is_live_hls_url(url: str) -> bool:
     path = urlparse(url).path.lower()
     if ".m3u8" in path:
@@ -1684,13 +1679,7 @@ async def _connect_hls_with_failover(
     if conn is not None:
         if resp_headers.status_code in [403, 412, 514]:
             await conn.close()
-            ticket = await TicketManager.get_ticket(force_refresh=True)
-            if ticket:
-                headers["x-bili-ticket"] = ticket
-            else:
-                headers.pop("x-bili-ticket", None)
-            headers["session_id"] = TicketManager._generate_session_id()
-            headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
+            await TicketManager.refresh_cdn_headers(headers)
             conn, resp_headers = await _cdn_handshake(primary_url, headers, proxy_url, "live-hls ticket retry")
 
         if conn is not None and resp_headers.status_code in (301, 302, 303, 307, 308):
@@ -1772,19 +1761,13 @@ async def proxy_live_hls():
     conn = None
     try:
         headers = get_common_headers(appconf["bili"]).copy()
-        ticket = await TicketManager.get_ticket()
-        headers["session_id"] = TicketManager._generate_session_id()
-        headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
-        apply_cdn_cred_headers(headers, shared.appcred, ticket)
+        await TicketManager.attach_cdn_headers(headers, shared.appcred)
 
-        forward_headers = (
-            ("x-playback-session-id",)
-            if _is_hls_playlist_url(target_url)
-            else ("range", "if-range", "x-playback-session-id")
+        apply_forwarded_client_headers(
+            headers,
+            request.headers,
+            "live_hls_playlist" if _is_hls_playlist_url(target_url) else "live_hls_segment",
         )
-        for k, v in request.headers.items():
-            if k.lower() in forward_headers:
-                headers[k.lower()] = v
 
         proxy_url = Network.get_media_proxy()
         live_conf = appconf.get("live") if isinstance(appconf, dict) else None
@@ -1942,23 +1925,17 @@ async def proxy_main(subpath):
             headers = get_cdn_headers(referer=appconf["bili"].get("referer", "https://www.bilibili.com"))
 
         # Add Bili-Ticket, dynamic session/trace IDs, and active credentials
-        ticket = await TicketManager.get_ticket()
-        headers["session_id"] = TicketManager._generate_session_id()
-        headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
-        apply_cdn_cred_headers(headers, shared.appcred, ticket)
+        await TicketManager.attach_cdn_headers(headers, shared.appcred)
 
         is_hls_live = is_live and (_is_live_hls_url(url) or request.args.get("format") == "hls")
 
-        # Forward headers from client
         if is_hls_live:
-            forward_headers = ("x-playback-session-id",)
+            forward_profile = "live_hls_playlist"
         elif is_live:
-            forward_headers = ("range", "if-range", "x-playback-session-id")
+            forward_profile = "live_flv"
         else:
-            forward_headers = ("range", "if-range", "x-playback-session-id", "if-modified-since", "if-none-match")
-        for k, v in request.headers.items():
-            if k.lower() in forward_headers:
-                headers[k.lower()] = v
+            forward_profile = "progressive_vod"
+        apply_forwarded_client_headers(headers, request.headers, forward_profile)
 
         if is_live and not is_hls_live:
             live_slot = live_stream_slots.try_acquire(get_client_ip(request))
@@ -2082,13 +2059,7 @@ async def proxy_main(subpath):
                         pass
                     print(f"[Proxy] CDN returned {resp_headers.status_code}. Refreshing ticket and retrying...")
                     await conn.close()
-                    ticket = await TicketManager.get_ticket(force_refresh=True)
-                    if ticket:
-                        headers["x-bili-ticket"] = ticket
-                    else:
-                        headers.pop("x-bili-ticket", None)
-                    headers["session_id"] = TicketManager._generate_session_id()
-                    headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
+                    await TicketManager.refresh_cdn_headers(headers)
                     with pinned_dns_context(pinned_host, pinned_ips):
                         conn, resp_headers = await _cdn_handshake(url, headers, proxy_url, "ticket-refresh retry")
                     if resp_headers is not None:
@@ -2262,54 +2233,17 @@ async def proxy_main(subpath):
 
 
 @proxy_bp.route("/proxy/live/disconnect", methods=["POST"])
+@csrf_protect()
 @rate_limit(**RATE_LIMITS["strict"])
 async def proxy_live_disconnect():
     """Manual disconnect ping for live streams to clean up resources immediately."""
-    from miku.core.csrf import validate_csrf_token
-
-    token = request.headers.get("X-CSRF-Token") or request.args.get("csrf_token")
-    if not token and request.mimetype == "application/x-www-form-urlencoded":
-        # Unload beacons (sendBeacon) can't set headers, so player.js puts
-        # the token in a form-urlencoded body instead of the query string
-        # (keeps per-session tokens out of access logs).
-        token = (await request.form).get("csrf_token")
-    if not await validate_csrf_token(token):
-        return Response("CSRF token validation failed", status=403)
-
     room_id = request.args.get("room_id")
-    vqn = request.args.get("vqn", "default")
     client_id = request.args.get("cid")
 
     if not room_id or not client_id:
         return Response("Missing room_id or cid", status=400)
 
-    scoped_key = f"miku_live_flv_{room_id}_{vqn}" if vqn != "default" else f"miku_live_flv_{room_id}"
-    url = await _safe_redis_get(scoped_key, default=_REDIS_GET_ERROR)
-    if url is _REDIS_GET_ERROR:
-        url = None
-    elif not url:
-        redis_key = f"miku_live_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{room_id}"
-        url = await _safe_redis_get(redis_key)
-
-    if url:
-        if isinstance(url, bytes):
-            url = url.decode()
-        stream = live_manager.streams.get(url)
-        # Only short-circuit when this generation actually owns the cid;
-        # otherwise fall through to the scan (a no-op remove would mask a
-        # stale slot on a rotated generation as success).
-        if stream is not None and client_id in stream.clients:
-            stream.remove_client(client_id, reason="Client Ping")
-            return Response("OK", status=200)
-
-    # Fallback: the redis key is overwritten with a freshly-signed play URL
-    # on every page load, so a delayed beacon can name a cid whose stream
-    # generation no longer matches redis. cids are 128-bit random, hence
-    # globally unique — scan for the owning stream directly instead of
-    # leaving the stale slot to the grace-period reaper.
-    for stream in list(live_manager.streams.values()):
-        if client_id in stream.clients:
-            stream.remove_client(client_id, reason="Client Ping (stale generation)")
-            return Response("OK", status=200)
+    if live_manager.disconnect_client(client_id, reason="Client Ping"):
+        return Response("OK", status=200)
 
     return Response("Stream not found", status=404)

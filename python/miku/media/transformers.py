@@ -107,17 +107,18 @@ def transform_video_card(data):
         if not bvid:
             return None
 
+        owner = data.get("owner") if isinstance(data.get("owner"), dict) else {}
+        stat = data.get("stat") if isinstance(data.get("stat"), dict) else {}
+
         return {
             "bvid": bvid,
             "title": strip_search_highlight(data.get("translated_title") or data.get("title", "")),
             "pic": data.get("pic", "") or data.get("cover", ""),
             "duration": format_duration(data.get("duration") or data.get("length")),
-            "author": strip_search_highlight(
-                data.get("owner", {}).get("name") or data.get("author") or data.get("upname", "Unknown")
-            ),
-            "author_id": data.get("owner", {}).get("mid") or data.get("mid") or data.get("upmid", 0),
-            "views": data.get("stat", {}).get("view") or data.get("play") or 0,
-            "danmaku": data.get("stat", {}).get("danmaku") or data.get("video_review") or 0,
+            "author": strip_search_highlight(owner.get("name") or data.get("author") or data.get("upname", "Unknown")),
+            "author_id": owner.get("mid") or data.get("mid") or data.get("upmid", 0),
+            "views": stat.get("view") or data.get("play") or 0,
+            "danmaku": stat.get("danmaku") or data.get("video_review") or 0,
             "published": data.get("pubdate") or data.get("created") or 0,
             # Category label (mirrors live cards' area_name) + raw tag list
             # from the video search API (`typename` e.g. 手机游戏, `tag` is a
@@ -141,7 +142,8 @@ def transform_live_card(data):
         uname = strip_search_highlight(data.get("uname") or data.get("name") or "")
         face = data.get("face") or data.get("uface")
         uid = data.get("uid") or data.get("mid")
-        online = data.get("online") or data.get("watched_show", {}).get("num") or 0
+        watched_show = data.get("watched_show") if isinstance(data.get("watched_show"), dict) else {}
+        online = data.get("online") or watched_show.get("num") or 0
         area_name = strip_search_highlight(data.get("area_name") or data.get("cate_name") or "")
 
         return {

@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        {% if csrf_token %}<meta name="csrf-token" content="{{ csrf_token }}" />{% endif %}
+        <meta name="referrer" content="no-referrer" />
         <meta name="csp-nonce" content="{{ csp_nonce }}" />
         <meta name="asset-version" content="{{ asset_version }}" />
         <meta name="default-accent"
@@ -335,17 +335,21 @@
                             <i class="icon ion-logo-github text-xl" aria-hidden="true"></i>
                             {% if site_modified_source_code_url %}
                                 <a href="https://0xacab.org/johnxina/mikuinvidious"
+                                   rel="noopener noreferrer"
                                    class="hover:text-primary transition-colors font-medium">{{ _("Original source code") }}</a> /
                                 <a href="{{ site_modified_source_code_url }}"
+                                   rel="noopener noreferrer"
                                    class="hover:text-primary transition-colors font-medium">{{ _("Modified source code") }}</a>
                             {% else %}
                                 <a href="https://0xacab.org/johnxina/mikuinvidious"
+                                   rel="noopener noreferrer"
                                    class="hover:text-primary transition-colors font-medium">{{ _("Source code") }}</a>
                             {% endif %}
                         </div>
                         <div class="flex items-center justify-center md:justify-start gap-2">
                             <i class="icon ion-ios-paper text-xl" aria-hidden="true"></i>
                             <a href="https://apicalshark.github.io/mikuinvidious/"
+                               rel="noopener noreferrer"
                                class="hover:text-primary transition-colors font-medium">{{ _("Documentation") }}</a>
                         </div>
                         <div class="flex items-center justify-center md:justify-start gap-2">
@@ -357,6 +361,7 @@
                     <div class="flex flex-col gap-4">
                         <div>
                             <a href="https://0xacab.org/johnxina/mikuinvidious/-/blob/no-masters/LICENSE"
+                               rel="noopener noreferrer"
                                class="hover:text-primary transition-colors font-medium">{{ _("Proudly released under AGPLv3") }}</a>
                         </div>
                         <div class="flex items-center justify-center md:justify-start gap-2">

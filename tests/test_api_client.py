@@ -1294,63 +1294,35 @@ class TestCurlDnsFallback(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ticket, "fallback_ticket")
         self.assertEqual(anon_cookies["buvid3"], "spi_b3")
         self.assertEqual(anon_cookies["buvid4"], "spi_b4")
-        self.assertEqual(expires, 1700000000 + 3600)
+        self.assertEqual(expires, 1700000000.0 + bili_client._ANONYMOUS_COOKIE_TTL)
         self.assertEqual(
             captured_urls,
             [
                 bili_client._NAV_URL,
                 bili_client._TICKET_URL,
                 bili_client._SPI_URL,
-                bili_client._TICKET_URL,
             ],
         )
 
-    async def test_fetch_anonymous_cookies_validates_ttl_and_omits_bili_ticket(self):
+    async def test_fetch_anonymous_cookies_skips_gen_web_ticket_and_sets_ttl(self):
         now = 1700000000.25
-        for bad_ttl in (True, False, 0, -10, "not-a-number"):
-            with self.subTest(ttl=bad_ttl):
+        seen_urls: list[str] = []
 
-                def handler(*, method, url, ttl_value=bad_ttl, **kwargs):
-                    if url == bili_client._SPI_URL:
-                        return _FakeResponse(status_code=200, json_data={"code": 0, "data": {"b_3": "b3", "b_4": "b4"}})
-                    if url == bili_client._TICKET_URL:
-                        return _FakeResponse(
-                            status_code=200,
-                            json_data={"code": 0, "data": {"ticket": "secret_ticket", "ttl": ttl_value}},
-                        )
-                    raise AssertionError(f"Unexpected URL: {url}")
+        def handler(*, method, url, **kwargs):
+            seen_urls.append(url)
+            if url == bili_client._SPI_URL:
+                return _FakeResponse(status_code=200, json_data={"code": 0, "data": {"b_3": "b3", "b_4": "b4"}})
+            raise AssertionError(f"Unexpected URL: {url}")
 
-                fake_client = _FakeAsyncSession(handler)
-                with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)):
-                    cookies, expires = await bili_client._fetch_anonymous_cookies(now)
+        fake_client = _FakeAsyncSession(handler)
+        with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)):
+            cookies, expires = await bili_client._fetch_anonymous_cookies(now)
 
-                self.assertEqual(expires, int(now) + bili_client._DEFAULT_BILI_TICKET_TTL)
-                self.assertNotIn("bili_ticket", cookies)
-
-    async def test_fetch_anonymous_cookies_exception_and_non_dict_json_fallback(self):
-        now = 1700000000.5
-        for label, ticket_resp in (
-            ("non_dict_payload", _FakeResponse(status_code=200, json_data=["unexpected"])),
-            ("non_dict_data", _FakeResponse(status_code=200, json_data={"code": 0, "data": ["unexpected"]})),
-            ("network_error", RuntimeError("ticket endpoint down")),
-        ):
-            with self.subTest(case=label):
-
-                def handler(*, method, url, resp=ticket_resp, **kwargs):
-                    if url == bili_client._SPI_URL:
-                        return _FakeResponse(status_code=200, json_data={"code": 0, "data": {"b_3": "b3", "b_4": "b4"}})
-                    if url == bili_client._TICKET_URL:
-                        if isinstance(resp, Exception):
-                            raise resp
-                        return resp
-                    raise AssertionError(f"Unexpected URL: {url}")
-
-                fake_client = _FakeAsyncSession(handler)
-                with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)):
-                    cookies, expires = await bili_client._fetch_anonymous_cookies(now)
-
-                self.assertEqual(expires, now + 60)
-                self.assertNotIn("bili_ticket", cookies)
+        self.assertEqual(seen_urls, [bili_client._SPI_URL])
+        self.assertEqual(expires, now + bili_client._ANONYMOUS_COOKIE_TTL)
+        self.assertNotIn("bili_ticket", cookies)
+        self.assertEqual(cookies["buvid3"], "b3")
+        self.assertEqual(cookies["buvid4"], "b4")
 
     async def test_dns_fallback_skipped_when_proxy_configured(self):
         bili_client.request_settings.set_proxy("http://127.0.0.1:18080")
@@ -1483,7 +1455,7 @@ class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase
                         if isinstance(_spi, Exception):
                             raise _spi
                         return _spi
-                    return _FakeResponse(200, json_data={"code": 0, "data": {"ticket": "tkt", "ttl": 259200}})
+                    raise AssertionError(f"Unexpected URL: {url}")
 
                 fake_client = _FakeAsyncSession(handler)
                 with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)):
@@ -1493,9 +1465,9 @@ class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase
                 self.assertTrue(cookies.get("buvid3"))
                 self.assertTrue(cookies.get("buvid4"))
                 if label == "valid_spi":
-                    self.assertGreater(expires, now + 60)
+                    self.assertEqual(expires, now + bili_client._ANONYMOUS_COOKIE_TTL)
                 else:
-                    self.assertLessEqual(expires, now + 60)
+                    self.assertEqual(expires, now + 60)
 
     async def test_rotate_anonymous_cookies_throttles_and_coalesces(self):
         fetch_calls = 0
@@ -1785,6 +1757,200 @@ class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase
             # 5. close_bili_client closes remaining cached fallback sessions
             await bili_client.close_bili_client()
             self.assertEqual(closed_sessions, [1, 2, 3])
+
+
+class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        bili_client.recalculate_wbi()
+
+    def tearDown(self):
+        bili_client.recalculate_wbi()
+
+    def test_api_init_rejects_removed_parameters_and_omits_dead_attributes(self):
+        api = bili_client.Api("https://api.bilibili.com/x/test", "GET")
+        for removed_attr in ("dm", "sign", "files"):
+            self.assertFalse(hasattr(api, removed_attr))
+        for removed_kwarg in (
+            {"comment": "unused"},
+            {"dm": True},
+            {"sign": True},
+            {"files": {}},
+            {"unknown_extra": 1},
+        ):
+            with self.subTest(kwarg=removed_kwarg), self.assertRaises(TypeError):
+                bili_client.Api("https://api.bilibili.com/x/test", "GET", **removed_kwarg)
+
+    def test_coerce_request_mapping_drops_none_and_converts_booleans(self):
+        self.assertEqual(
+            bili_client._coerce_request_mapping({"a": None, "b": True, "c": False, "d": 42, "e": "ok"}),
+            {"b": 1, "c": 0, "d": 42, "e": "ok"},
+        )
+        self.assertEqual(bili_client._coerce_request_mapping(None), {})
+
+    async def test_api_request_guards_403_recalculate_wbi_when_mixin_already_changed(self):
+        old_mixin = "11111111111111111111111111111111"
+        new_mixin = "22222222222222222222222222222222"
+        calls = 0
+
+        def handler(**kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                # Simulate another coroutine rotating the mixin key while this request was in flight
+                setattr(bili_client, "__wbi_mixin_key", new_mixin)
+                return _FakeResponse(200, json_data={"code": -403, "message": "wbi mismatch"})
+            return _FakeResponse(200, json_data={"code": 0, "data": {"ok": True}})
+
+        fake_client = _FakeAsyncSession(handler)
+        setattr(bili_client, "__wbi_mixin_key", old_mixin)
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(
+                bili_client,
+                "get_wbi_mixin_key",
+                AsyncMock(side_effect=[old_mixin, new_mixin]),
+            ),
+            patch.object(bili_client, "recalculate_wbi") as recalc_mock,
+        ):
+            res = await bili_client.Api("https://api.bilibili.com/x/test", "GET", wbi=True).result
+
+        self.assertEqual(res, {"ok": True})
+        self.assertEqual(calls, 2)
+        recalc_mock.assert_not_called()
+
+    async def test_api_request_shares_transport_retry_budget_across_wbi_attempts(self):
+        mixin = "11111111111111111111111111111111"
+        calls = 0
+
+        def handler(**kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise curl_exceptions.Timeout("first transient")
+            if calls == 2:
+                return _FakeResponse(200, json_data={"code": -403, "message": "wbi mismatch"})
+            raise curl_exceptions.Timeout("second transient exhausts shared budget")
+
+        fake_client = _FakeAsyncSession(handler)
+        sleep_mock = AsyncMock()
+        setattr(bili_client, "__wbi_mixin_key", mixin)
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(
+                bili_client,
+                "get_wbi_mixin_key",
+                AsyncMock(return_value=mixin),
+            ),
+            patch.object(bili_client.asyncio, "sleep", sleep_mock),
+        ):
+            with self.assertRaises(curl_exceptions.Timeout):
+                await bili_client.Api("https://api.bilibili.com/x/test", "GET", wbi=True, retries=1).result
+
+        self.assertEqual(calls, 3)
+        sleep_mock.assert_awaited_once()
+
+    async def test_request_wbi_raw_keeps_per_call_transport_retry_budget(self):
+        mixin = "11111111111111111111111111111111"
+        calls = 0
+
+        def handler(**kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise curl_exceptions.Timeout("first attempt transient")
+            if calls == 2:
+                return _FakeResponse(
+                    200,
+                    json_data={"code": -403, "message": "wbi mismatch"},
+                    headers={"content-type": "application/json"},
+                )
+            if calls == 3:
+                raise curl_exceptions.Timeout("second attempt gets fresh retry budget")
+            return _FakeResponse(
+                200,
+                json_data={"code": 0, "data": {"ok": True}},
+                headers={"content-type": "application/json"},
+            )
+
+        fake_client = _FakeAsyncSession(handler)
+        sleep_mock = AsyncMock()
+        setattr(bili_client, "__wbi_mixin_key", mixin)
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(
+                bili_client,
+                "get_wbi_mixin_key",
+                AsyncMock(return_value=mixin),
+            ),
+            patch.object(bili_client.asyncio, "sleep", sleep_mock),
+        ):
+            resp = await bili_client.request_wbi_raw("https://api.bilibili.com/x/test", retries=1)
+
+        self.assertEqual(resp.json(), {"code": 0, "data": {"ok": True}})
+        self.assertEqual(calls, 4)
+        self.assertEqual(sleep_mock.await_count, 2)
+
+    async def test_cached_dns_fallback_replay_restricted_to_safe_methods_and_evicts_refreshed(self):
+        loop = asyncio.get_running_loop()
+        target = ("api.bilibili.com", 443)
+        url = "https://api.bilibili.com/x/test"
+
+        # 1. POST on cached fallback fails -> evicts cached entry, does NOT replay
+        cached_post_client = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(curl_exceptions.Timeout("boom")))
+        cached_post_entry = bili_client._FallbackClientEntry(
+            client=cached_post_client, resolve_entry="api.bilibili.com:443:1.2.3.4", expires_at=float("inf")
+        )
+        resolve_mock = AsyncMock()
+        evict_mock = AsyncMock()
+        with (
+            patch.object(bili_client.request_settings, "get_proxy", return_value=""),
+            patch.object(bili_client, "_get_live_fallback_entry", return_value=cached_post_entry),
+            patch.object(bili_client, "_evict_fallback_client", evict_mock),
+            patch.object(bili_client, "_resolve_fallback_entry_for_target", resolve_mock),
+        ):
+            with self.assertRaises(curl_exceptions.Timeout):
+                await bili_client._request_with_dns_fallback(_FakeAsyncSession(lambda **kw: None), "POST", url)
+        evict_mock.assert_awaited_once_with(loop, target, cached_post_entry)
+        resolve_mock.assert_not_awaited()
+
+        # 2. GET on cached fallback fails -> replays on refreshed entry; refreshed failure evicts refreshed entry
+        cached_get_client = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(curl_exceptions.Timeout("first")))
+        refreshed_client = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(curl_exceptions.Timeout("second")))
+        cached_get_entry = bili_client._FallbackClientEntry(
+            client=cached_get_client, resolve_entry="api.bilibili.com:443:1.2.3.4", expires_at=float("inf")
+        )
+        refreshed_entry = bili_client._FallbackClientEntry(
+            client=refreshed_client, resolve_entry="api.bilibili.com:443:5.6.7.8", expires_at=float("inf")
+        )
+        evict_mock2 = AsyncMock()
+        with (
+            patch.object(bili_client.request_settings, "get_proxy", return_value=""),
+            patch.object(bili_client, "_get_live_fallback_entry", return_value=cached_get_entry),
+            patch.object(bili_client, "_evict_fallback_client", evict_mock2),
+            patch.object(bili_client, "_resolve_fallback_entry_for_target", AsyncMock(return_value=refreshed_entry)),
+        ):
+            with self.assertRaises(curl_exceptions.Timeout):
+                await bili_client._request_with_dns_fallback(_FakeAsyncSession(lambda **kw: None), "get", url)
+        self.assertEqual(evict_mock2.await_count, 2)
+        self.assertEqual(evict_mock2.await_args_list[0].args, (loop, target, cached_get_entry))
+        self.assertEqual(evict_mock2.await_args_list[1].args, (loop, target, refreshed_entry))
+
+        # 3. Direct primary-client DNSError fallback remains active for POST
+        primary_client = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(curl_exceptions.DNSError("dns")))
+        fb_ok_resp = _FakeResponse(200, json_data={"code": 0})
+        fb_ok_client = _FakeAsyncSession(lambda **kwargs: fb_ok_resp)
+        fb_ok_entry = bili_client._FallbackClientEntry(
+            client=fb_ok_client, resolve_entry="api.bilibili.com:443:1.2.3.4", expires_at=float("inf")
+        )
+        with (
+            patch.object(bili_client.request_settings, "get_proxy", return_value=""),
+            patch.object(bili_client, "_get_live_fallback_entry", return_value=None),
+            patch.object(bili_client, "_resolve_fallback_entry_for_target", AsyncMock(return_value=fb_ok_entry)),
+        ):
+            res = await bili_client._request_with_dns_fallback(primary_client, "POST", url)
+        self.assertIs(res, fb_ok_resp)
 
 
 if __name__ == "__main__":

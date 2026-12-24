@@ -325,6 +325,12 @@ eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(WATCH_PROGRESS_CARDS_JS)!r}, "utf8"));
 
 (async () => {{
+  const optInCount = await window.MikuWatchProgressCards.hydrate(root);
+  if (optInCount !== 0 || mockIdb.stats().txCount !== 0) {{
+    throw new Error("Expected hydration to skip before watch history opt-in");
+  }}
+  window.MikuWatchHistory.setEnabled(true);
+
   const count = await window.MikuWatchProgressCards.hydrate(root);
   if (count !== 3) {{
     throw new Error("Expected 3 hydrated cards (partial + 2 completed), got " + count);

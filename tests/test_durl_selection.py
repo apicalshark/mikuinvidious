@@ -198,6 +198,54 @@ class PgcDurlsFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(seen_play_data[1][1]["durl"])
         self.assertIsNone(seen_play_data[1][1]["durls"])
 
+    async def test_fetch_single_durl_pgc_accepts_downgraded_durls_when_no_top_level_durl(self):
+        fake_v = MagicMock()
+        fake_v.credential = None
+        pgc_resp = {
+            "code": 0,
+            "result": {
+                "video_info": {
+                    "quality": 64,
+                    "durls": [
+                        {"quality": True, "durl": [{"url": "https://cdn.example/bool.mp4"}]},
+                        {"quality": 80, "durl": [{"url": ""}]},
+                        {"quality": 32, "durl": [{"url": "https://cdn.example/32.mp4"}]},
+                        {"quality": 64, "durl": [{"url": "https://cdn.example/64.mp4"}]},
+                    ],
+                }
+            },
+        }
+        with patch.object(dash_fetch, "_fetch_pgc_playurl", AsyncMock(return_value=pgc_resp)):
+            downgraded = await dash_fetch._fetch_single_durl_pgc(fake_v, {"avid": 1, "qn": 80}, ep_id=999)
+            all_above = await dash_fetch._fetch_single_durl_pgc(fake_v, {"avid": 1, "qn": 16}, ep_id=999)
+            no_target = await dash_fetch._fetch_single_durl_pgc(fake_v, {"avid": 1}, ep_id=999)
+
+        self.assertEqual(downgraded["quality"], 64)
+        self.assertEqual(downgraded["durl"][0]["url"], "https://cdn.example/64.mp4")
+        self.assertEqual(all_above["quality"], 64)
+        self.assertEqual(no_target["quality"], 64)
+
+    def test_durl_quality_list_prioritizes_accept_quality_and_includes_reported_quality(self):
+        play_data = {
+            "quality": 16,
+            "accept_quality": [64, 32],
+            "support_formats": [
+                {"quality": 120, "new_description": "4K"},
+                {"quality": 116, "new_description": "1080P60"},
+                {"quality": 112, "new_description": "1080P+"},
+                {"quality": 80, "new_description": "1080P"},
+                {"quality": 64, "new_description": "720P"},
+                {"quality": 32, "new_description": "480P"},
+                {"quality": 16, "new_description": "360P"},
+            ],
+        }
+        picked = dash_fetch._durl_quality_list(play_data, max_qualities=4)
+        qns = [qn for qn, _ in picked]
+        self.assertEqual(len(picked), 4)
+        self.assertIn(64, qns)
+        self.assertIn(32, qns)
+        self.assertIn(16, qns)
+
 
 if __name__ == "__main__":
     unittest.main()

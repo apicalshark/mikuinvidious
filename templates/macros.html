@@ -3,14 +3,17 @@
     {% set _part_label = ('P' ~ _part_pages[idx]['page'] ~ ': ' ~ _part_pages[idx]['part']) if (_part_pages and _part_pages|length > 1 and not is_live and idx < _part_pages|length) else '' %}
     {% set _owner_name = (vinfo.get('owner') or {}).get('name', '') if vinfo is mapping else '' %}
     {% set _track_title = vinfo.get('title', '') if vinfo is mapping else '' %}
-    {% set _cover_pic = (vinfo['pic']|pic) if (vinfo is mapping and vinfo.get('pic')) else '' %}
+    {% set _cover_raw = vinfo['pic'] if (vinfo is mapping and vinfo.get('pic')) else '' %}
+    {% set _cover_backdrop = (_cover_raw|pic_backdrop) if _cover_raw else '' %}
+    {% set _cover_thumb = (_cover_raw|pic_thumb_sm) if _cover_raw else '' %}
     <div id="player-wrapper"
          {% if is_audio %}data-audio-mode="true"{% endif %}
          class="{% if is_audio %}miku-audio-card relative w-full text-on-surface dark:text-white md:rounded-3xl rounded-none{% else %}relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video max-h-[85vh]{% endif %}">
         {% if is_audio %}
             <div class="miku-audio-backdrop pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
-                {% if _cover_pic %}
-                    <img src="{{ _cover_pic }}"
+                {% if _cover_backdrop %}
+                    <img decoding="async"
+                         src="{{ _cover_backdrop }}"
                          alt=""
                          aria-hidden="true"
                          class="miku-audio-bg-art h-full w-full object-cover blur-2xl scale-125" />
@@ -43,8 +46,9 @@
             {% if is_audio %}
                 <div class="relative z-10 flex items-start gap-3.5 md:gap-4">
                     <div class="miku-audio-cover size-20 sm:size-24 rounded-xl overflow-hidden shrink-0 shadow-md ring-1 ring-black/10 dark:ring-white/15 bg-black/5 dark:bg-white/10">
-                        {% if _cover_pic %}
-                            <img src="{{ _cover_pic }}"
+                        {% if _cover_thumb %}
+                            <img decoding="async"
+                                 src="{{ _cover_thumb }}"
                                  alt="{{ _track_title }}"
                                  class="h-full w-full object-cover" />
                         {% endif %}
@@ -141,6 +145,13 @@
                      aria-hidden="true"
                      class="absolute inset-0 pointer-events-none z-10 overflow-hidden"></div>
                 <div data-player-gesture-layer class="absolute inset-0 z-15"></div>
+            {% endif %}
+            {% if not is_live %}
+                <div id="miku-caption-stage"
+                     data-caption-stage
+                     aria-live="off"
+                     class="{{ 'miku-caption-band hidden relative z-10 min-h-10 rounded-xl px-3 py-2 text-center' if is_audio else 'miku-caption-stage hidden pointer-events-none absolute inset-x-0 bottom-4 z-15 flex flex-col items-center justify-end gap-1 px-4 text-center' }}">
+                </div>
             {% endif %}
             <div data-player-spinner
                  class="hidden pointer-events-none absolute inset-0 z-20 items-center justify-center">
@@ -275,6 +286,12 @@
                                  aria-valuemax="0"
                                  aria-valuenow="0"
                                  class="group/slider relative flex {{ 'h-11' if is_audio else 'h-5 before:absolute before:-top-5 before:-bottom-1 before:inset-x-0' }} w-full cursor-pointer touch-none items-center outline-none">
+                                {% if not is_audio %}
+                                    <div data-scrubber-heatmap
+                                         aria-hidden="true"
+                                         class="miku-scrubber-heatmap hidden pointer-events-none absolute inset-x-0 bottom-full mb-0.5 h-[22px] overflow-hidden opacity-0 transition-opacity duration-150 motion-reduce:transition-none">
+                                    </div>
+                                {% endif %}
                                 <div data-scrubber-track
                                      class="relative {{ 'miku-audio-track h-1.5' if is_audio else 'h-1 bg-white/25' }} w-full origin-center overflow-hidden rounded-full transition-transform duration-150 ease-out motion-reduce:transition-none group-data-[pointing]/slider:scale-y-150 group-data-[dragging]/slider:scale-y-150">
                                     <div data-scrubber-buffer
@@ -296,6 +313,8 @@
                                          class="hidden max-w-44 truncate text-[11px] font-medium text-white/95 text-center">
                                     </div>
                                     <div data-scrubber-time class="text-center tabular-nums">0:00</div>
+                                    <div data-scrubber-density
+                                         class="hidden text-[10px] text-white/75 text-center tabular-nums"></div>
                                 </div>
                             </div>
                         </div>
@@ -831,6 +850,16 @@
                     </dd>
                 </dl>
             </div>
+            {% if not is_audio %}
+                <div id="miku-player-context-menu"
+                     data-player-context-menu
+                     role="menu"
+                     aria-label="{{ _('Player actions') }}"
+                     hidden
+                     inert
+                     class="hidden absolute z-45 min-w-52 max-w-[calc(100%-1rem)] rounded-2xl p-1.5 shadow-2xl ring-1 ring-white/15 bg-[#121214] dark:bg-black text-xs text-white">
+                </div>
+            {% endif %}
             <div id="quality-menu"
                  inert
                  role="menu"
@@ -1048,6 +1077,9 @@
                             </svg>
                         </button>
                     </div>
+                    <div data-player-drawer-tabs
+                         role="tablist"
+                         class="hidden shrink-0 items-center gap-1 px-3 py-2 border-b border-white/10"></div>
                     <div data-player-drawer-body
                          class="flex-1 min-h-0 flex flex-col overflow-hidden"></div>
                 </aside>
@@ -1141,6 +1173,20 @@
                                 <span data-mobile-volume-readout
                                       class="w-9 shrink-0 text-right text-xs font-medium text-white/85 tabular-nums">100%</span>
                             </div>
+                            <div data-mobile-boost-section class="flex min-w-0 flex-col gap-1.5">
+                                <span class="text-[11px] font-medium text-white/60">{{ _("Volume boost") }}</span>
+                                <div data-mobile-boost-pills
+                                     class="grid min-w-0 grid-cols-4 gap-1 rounded-lg bg-white/[0.06] p-1">
+                                    {% for boost_val, boost_lbl in [('1', _('Off')), ('1.5', '150%'), ('2', '200%'), ('3', '300%')] %}
+                                        <button type="button"
+                                                data-mobile-boost-level="{{ boost_val }}"
+                                                aria-pressed="{{ 'true' if boost_val == '1' else 'false' }}"
+                                                class="h-7 min-w-0 rounded-md px-1 text-xs font-medium text-white/80 tabular-nums transition-colors hover:text-white active:scale-95">
+                                            {{ boost_lbl }}
+                                        </button>
+                                    {% endfor %}
+                                </div>
+                            </div>
                             {% if not is_live %}
                                 <div class="flex min-w-0 flex-col gap-1.5">
                                     <span class="text-[11px] font-medium text-white/60">{{ _("Playback speed") }}</span>
@@ -1216,7 +1262,7 @@
                             </div>
                         {% endmacro %}
                         <div data-mobile-options-card
-                             class="{{ 'hidden' if is_audio else 'flex' }} min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] divide-y divide-white/[0.08]">
+                             class="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] divide-y divide-white/[0.08]">
                             <div data-mobile-quality-section
                                  class="{{ 'hidden' if is_audio else 'flex' }} min-w-0 flex-col">
                                 {% call _mobile_settings_expandable_row('data-mobile-quality-row', _('Quality'), 'data-mobile-quality-chevron', 'data-mobile-quality-value', _('Auto')) %}
@@ -1324,6 +1370,23 @@
                                     <div data-mobile-danmaku-settings-panel class="hidden min-w-0 flex-col"></div>
                                 </div>
                             {% endif %}
+                            <div data-mobile-sleep-section class="flex min-w-0 flex-col">
+                                {% call _mobile_settings_expandable_row('data-mobile-sleep-row', _('Sleep timer'), 'data-mobile-sleep-chevron', 'data-mobile-sleep-value', _('Off')) %}
+                                    <svg class="size-4 shrink-0 text-white/75"
+                                         viewBox="0 0 24 24"
+                                         fill="none"
+                                         stroke="currentColor"
+                                         stroke-width="2"
+                                         stroke-linecap="round"
+                                         stroke-linejoin="round"
+                                         aria-hidden="true">
+                                        <circle cx="12" cy="12" r="9" />
+                                        <polyline points="12 7 12 12 15 15" />
+                                    </svg>
+                                {% endcall %}
+                                <div data-mobile-sleep-options
+                                     class="hidden min-w-0 flex-wrap gap-1.5 px-3 pt-0.5 pb-2.5"></div>
+                            </div>
                             {% call _mobile_settings_switch_row('data-mobile-stats-switch', 'data-mobile-stats-knob', 'data-mobile-stats-check', _('Stats for nerds'), _('Stats for nerds')) %}
                                 <svg class="size-4 shrink-0 text-white/75"
                                      viewBox="0 0 24 24"
@@ -1369,6 +1432,45 @@
                         <div data-mobile-captions-tracks
                              class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] divide-y divide-white/[0.08]">
                         </div>
+                        <div data-mobile-secondary-caption-section
+                             class="hidden min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+                            {% call _mobile_settings_expandable_row('data-mobile-secondary-caption-row', _('Secondary track'), 'data-mobile-secondary-caption-chevron', 'data-mobile-secondary-caption-value', _('Off')) %}
+                                <svg class="size-4 shrink-0 text-white/75"
+                                     viewBox="0 0 24 24"
+                                     fill="none"
+                                     stroke="currentColor"
+                                     stroke-width="2"
+                                     stroke-linecap="round"
+                                     stroke-linejoin="round"
+                                     aria-hidden="true">
+                                    <rect x="2" y="4" width="20" height="16" rx="2" />
+                                    <path d="M7 15h10M7 11h6" />
+                                </svg>
+                            {% endcall %}
+                            <div data-mobile-secondary-caption-options
+                                 class="hidden min-w-0 flex-col divide-y divide-white/[0.06] border-t border-white/[0.08]">
+                            </div>
+                        </div>
+                        <div data-mobile-transcript-section
+                             class="hidden min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+                            {% call _mobile_settings_expandable_row('data-mobile-transcript-row', _('Transcript'), 'data-mobile-transcript-chevron') %}
+                                <svg class="size-4 shrink-0 text-white/75"
+                                     viewBox="0 0 24 24"
+                                     fill="none"
+                                     stroke="currentColor"
+                                     stroke-width="2"
+                                     stroke-linecap="round"
+                                     stroke-linejoin="round"
+                                     aria-hidden="true">
+                                    <line x1="4" y1="6" x2="20" y2="6" />
+                                    <line x1="4" y1="12" x2="20" y2="12" />
+                                    <line x1="4" y1="18" x2="14" y2="18" />
+                                </svg>
+                            {% endcall %}
+                            <div data-mobile-transcript-panel
+                                 class="hidden min-w-0 flex-col max-h-56 overflow-y-auto overscroll-contain custom-scrollbar border-t border-white/[0.08] p-2 gap-1">
+                            </div>
+                        </div>
                         <div class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
                             {% call _mobile_settings_expandable_row('data-mobile-caption-settings-row', _('Caption settings'), 'data-mobile-caption-settings-chevron') %}
                                 <svg class="size-4 shrink-0 text-white/75"
@@ -1406,6 +1508,8 @@
                 </button>
             </div>
         </div>
+        <script type="application/json"
+                data-player-state>{{ {"supported_src": supported_src or [], "download_options": download_options} | tojson }}</script>
         <script nonce="{{ csp_nonce }}">window.supported_src = {{ supported_src | tojson if supported_src else '[]' }}; window.is_dash = {{ 'true' if is_dash else 'false' }}; window.dash_url = {{ dash_url | tojson }}; window.download_options = {{ download_options | tojson if download_options else 'null' }};</script>
     </div>
 {% endmacro %}

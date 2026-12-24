@@ -26,7 +26,6 @@ from miku.media.cdn import (
     synthesize_bilivideo_mirrors,
 )
 from miku.media.stream import CdnConnectError, CdnProtocolError, CdnTimeoutError
-from miku.services.credential import apply_cdn_cred_headers
 from miku.state import TicketManager, appconf
 
 dash_proxy_bp = Blueprint("dash_proxy", __name__)
@@ -740,11 +739,7 @@ async def _build_dash_cdn_headers() -> dict:
     from miku.core.fingerprints import get_cdn_headers
 
     headers = get_cdn_headers(referer=appconf["bili"].get("referer", "https://www.bilibili.com"))
-    ticket = await TicketManager.get_ticket()
-    headers["session_id"] = TicketManager._generate_session_id()
-    headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
-    apply_cdn_cred_headers(headers, shared.appcred, ticket)
-    return headers
+    return await TicketManager.attach_cdn_headers(headers, shared.appcred)
 
 
 def _parse_content_range_start(headers) -> int | None:
@@ -771,16 +766,7 @@ def _shift_dash_range(orig_range: str | None, yielded: int) -> str | None:
     invisible to the player: response headers were already emitted from the
     first attempt.
     """
-    if not yielded:
-        return None
-    m = re.match(r"bytes=(\d+)-(\d*)$", (orig_range or "").strip())
-    if not m:
-        return f"bytes={yielded}-"
-    new_start = int(m.group(1)) + yielded
-    end_raw = m.group(2)
-    if end_raw and new_start > int(end_raw):
-        return None
-    return f"bytes={new_start}-{end_raw}"
+    return _shift_dash_range_with_overlap(orig_range, yielded, 0)[0]
 
 
 def _shift_dash_range_with_overlap(orig_range: str | None, yielded: int, overlap: int) -> tuple[str | None, int]:
@@ -888,19 +874,40 @@ _mirror_calibrated: dict[str, list] = {}
 _mirror_throughput_ts: dict[str, float] = {}
 
 
+def _evict_mirror_cache(
+    cache: dict,
+    *,
+    now: float,
+    stale_sec: float,
+    ts_getter,
+    on_evict=None,
+) -> None:
+    if len(cache) <= _MIRROR_HEALTH_MAX:
+        return
+    cutoff = now - stale_sec
+    for h in [h for h, entry in cache.items() if ts_getter(entry) < cutoff]:
+        del cache[h]
+        if on_evict is not None:
+            on_evict(h)
+    if len(cache) > _MIRROR_HEALTH_MAX:
+        overflow = len(cache) - _MIRROR_HEALTH_MAX
+        for h, _ in sorted(cache.items(), key=lambda item: ts_getter(item[1]))[:overflow]:
+            del cache[h]
+            if on_evict is not None:
+                on_evict(h)
+
+
 def _note_mirror_calibrated(host: str | None, latency_ms: float):
     if not host or not latency_ms or latency_ms <= 0:
         return
     now = time.monotonic()
     _mirror_calibrated[host] = [float(latency_ms), now]
-    if len(_mirror_calibrated) > _MIRROR_HEALTH_MAX:
-        cutoff = now - _MIRROR_CALIBRATED_STALE_SEC
-        for h in [h for h, (_, ts) in _mirror_calibrated.items() if ts < cutoff]:
-            del _mirror_calibrated[h]
-        if len(_mirror_calibrated) > _MIRROR_HEALTH_MAX:
-            overflow = len(_mirror_calibrated) - _MIRROR_HEALTH_MAX
-            for h, _ in sorted(_mirror_calibrated.items(), key=lambda item: item[1][1])[:overflow]:
-                del _mirror_calibrated[h]
+    _evict_mirror_cache(
+        _mirror_calibrated,
+        now=now,
+        stale_sec=_MIRROR_CALIBRATED_STALE_SEC,
+        ts_getter=lambda entry: entry[1],
+    )
 
 
 def _note_mirror_latency(host: str | None, latency_ms: float):
@@ -914,14 +921,12 @@ def _note_mirror_latency(host: str | None, latency_ms: float):
     else:
         l_entry[0] = l_entry[0] * (1.0 - _MIRROR_EWMA_ALPHA) + lat * _MIRROR_EWMA_ALPHA
         l_entry[1] = now
-    if len(_mirror_latency) > _MIRROR_HEALTH_MAX:
-        cutoff = now - _MIRROR_LATENCY_STALE_SEC
-        for h in [h for h, (_, ts) in _mirror_latency.items() if ts < cutoff]:
-            del _mirror_latency[h]
-        if len(_mirror_latency) > _MIRROR_HEALTH_MAX:
-            overflow = len(_mirror_latency) - _MIRROR_HEALTH_MAX
-            for h, _ in sorted(_mirror_latency.items(), key=lambda item: item[1][1])[:overflow]:
-                del _mirror_latency[h]
+    _evict_mirror_cache(
+        _mirror_latency,
+        now=now,
+        stale_sec=_MIRROR_LATENCY_STALE_SEC,
+        ts_getter=lambda entry: entry[1],
+    )
 
 
 def _clear_mirror_ewma(host: str):
@@ -935,16 +940,13 @@ def _clear_mirror_ewma(host: str):
 
 def _note_mirror_throughput_ts(host: str, now: float):
     _mirror_throughput_ts[host] = now
-    if len(_mirror_throughput_ts) > _MIRROR_HEALTH_MAX:
-        cutoff = now - _MIRROR_THROUGHPUT_STALE_SEC
-        for h in [h for h, ts in _mirror_throughput_ts.items() if ts < cutoff]:
-            del _mirror_throughput_ts[h]
-            _clear_mirror_ewma(h)
-        if len(_mirror_throughput_ts) > _MIRROR_HEALTH_MAX:
-            overflow = len(_mirror_throughput_ts) - _MIRROR_HEALTH_MAX
-            for h, _ in sorted(_mirror_throughput_ts.items(), key=lambda item: item[1])[:overflow]:
-                del _mirror_throughput_ts[h]
-                _clear_mirror_ewma(h)
+    _evict_mirror_cache(
+        _mirror_throughput_ts,
+        now=now,
+        stale_sec=_MIRROR_THROUGHPUT_STALE_SEC,
+        ts_getter=lambda ts: ts,
+        on_evict=_clear_mirror_ewma,
+    )
 
 
 def _note_mirror_ok(host: str | None, bytes_served: int = 0, elapsed_sec: float = 0.0, latency_ms: float = 0.0):

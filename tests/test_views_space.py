@@ -1380,6 +1380,97 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         recover_mock.assert_awaited_once_with("12345")
         self.assertEqual(render_mock.await_args.kwargs["uinfo"], recovered)
 
+    async def test_normalize_author_articles_and_render_author_view_with_malformed_payload(self):
+        uinfo = {"mid": 12345, "name": "MikuAuthor", "face": "", "sign": ""}
+        malformed_articles = {
+            "pn": True,
+            "ps": 0,
+            "count": -5,
+            "articles": [
+                "not-a-dict",
+                {
+                    "id": 9876,
+                    "title": "Partial Article",
+                    "publish_time": None,
+                    "image_urls": None,
+                    "author": None,
+                    "stats": None,
+                },
+            ],
+        }
+        normalized = views_space._normalize_author_articles(malformed_articles, pn=2, ps=20, uinfo=uinfo)
+        self.assertEqual(normalized["pn"], 2)
+        self.assertEqual(normalized["ps"], 1)
+        self.assertEqual(normalized["count"], 0)
+        self.assertEqual(len(normalized["articles"]), 1)
+        art = normalized["articles"][0]
+        self.assertEqual(art["author"], {"name": "MikuAuthor", "mid": 12345})
+        self.assertEqual(art["stats"]["view"], "")
+        self.assertEqual(art["image_urls"], [])
+
+        client = app.test_client()
+        with (
+            patch.object(views_space, "cache_minutes", return_value=10),
+            patch.object(
+                views_space,
+                "cache_get",
+                AsyncMock(return_value={"uinfo": uinfo, "uarticles": malformed_articles}),
+            ),
+        ):
+            resp = await client.get("/author/12345")
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn("Partial Article", body)
+        self.assertIn("MikuAuthor", body)
+
+    async def test_space_view_shallow_copy_isolates_cached_uvids_without_deepcopy(self):
+        import copy as copy_mod
+
+        uinfo = {"mid": 54321, "name": "ShallowCreator", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
+        original_vlist = [
+            {
+                "bvid": f"BV1sp00000{i:02d}",
+                "title": f"Vid {i}",
+                "author": "" if i % 2 == 0 else "ExistingAuthor",
+            }
+            for i in range(30)
+        ]
+        cached_uvids = {
+            "list": {"vlist": original_vlist, "tlist": {"1": {"count": 30}}},
+            "page": {"pn": "1", "ps": "30", "count": "30"},
+        }
+        snapshot_before = copy_mod.deepcopy(cached_uvids)
+        captured = {}
+
+        async def fake_render(template, **kwargs):
+            captured.update(kwargs)
+            return "<html>ok</html>"
+
+        with (
+            patch.object(views_space, "cache_minutes", return_value=10),
+            patch.object(views_space, "_read_space_data", AsyncMock(return_value=(uinfo, cached_uvids))),
+            patch.object(views_space, "render_template_with_theme", fake_render),
+            patch("copy.deepcopy", side_effect=AssertionError("deepcopy should not be called")),
+        ):
+            async with app.test_request_context("/space/54321"):
+                resp = await views_space.space_view("54321")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(cached_uvids, snapshot_before)
+        self.assertEqual(len(cached_uvids["list"]["vlist"]), 30)
+        self.assertEqual(cached_uvids["list"]["vlist"][0]["author"], "")
+        self.assertEqual(cached_uvids["page"]["ps"], "30")
+
+        rendered_uvids = captured["uvids"]
+        self.assertEqual(len(rendered_uvids["list"]["vlist"]), 28)
+        self.assertEqual(rendered_uvids["page"], {"pn": 1, "ps": 28, "count": 30})
+        self.assertEqual(rendered_uvids["list"]["vlist"][0]["author"], "ShallowCreator")
+        self.assertIsNot(rendered_uvids["list"]["vlist"][0], original_vlist[0])
+        # Entries with existing author are shared (copy-on-write)
+        self.assertIs(rendered_uvids["list"]["vlist"][1], original_vlist[1])
+        self.assertFalse(hasattr(views_space, "copy"))
+
 
 if __name__ == "__main__":
     unittest.main()

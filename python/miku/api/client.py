@@ -50,6 +50,7 @@ __all__ = [
     "Api",
     "close_bili_client",
     "get_bili_client",
+    "normalize_proxy_url",
     "request_settings",
     "get_bili_ticket",
     "refresh_bili_ticket",
@@ -173,15 +174,27 @@ __bili_ticket_expires = 0
 _proxy = ""
 
 
+def normalize_proxy_url(proxy_url: str | None) -> str | None:
+    """Upgrade plain socks5:// proxy URLs to remote-DNS socks5h:// by default."""
+    if not proxy_url:
+        return None
+    raw = proxy_url.strip()
+    if not raw:
+        return None
+    parsed = urlsplit(raw)
+    if parsed.scheme.lower() == "socks5":
+        return urlunsplit(("socks5h", parsed.netloc, parsed.path, parsed.query, parsed.fragment))
+    return raw
+
+
 class RequestSettings:
     """Global mutable request settings (mainly proxy routing)."""
 
     def set_proxy(self, proxy: str):
         global _proxy
-        _proxy = proxy
+        _proxy = normalize_proxy_url(proxy) or ""
 
     def get_proxy(self) -> str:
-        global _proxy
         return _proxy
 
     def set(self, key, value):
@@ -271,7 +284,7 @@ def _build_bili_session(
     return AsyncSession(
         impersonate=CURL_IMPERSONATE,
         default_headers=False,
-        proxy=proxy,
+        proxy=normalize_proxy_url(proxy),
         trust_env=False,
         timeout=(15.0, 30.0),
         allow_redirects=False,
@@ -432,6 +445,9 @@ async def _resolve_fallback_entry_for_target(
     return await _get_or_create_fallback_client(loop, target, resolve_entry)
 
 
+_SAFE_DNS_FALLBACK_REPLAY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
 async def _request_with_dns_fallback(
     client: AsyncSession,
     method: str,
@@ -442,6 +458,7 @@ async def _request_with_dns_fallback(
     loop = asyncio.get_running_loop()
     proxy = request_settings.get_proxy()
     target = None if proxy else _parse_resolve_target(url)
+    normalized_method = method.strip().upper() if isinstance(method, str) else ""
     if target is not None:
         cached_entry = _get_live_fallback_entry(loop, target)
         if cached_entry is not None:
@@ -449,10 +466,16 @@ async def _request_with_dns_fallback(
                 return await cached_entry.client.request(method=method, url=url, **kwargs)
             except curl_exceptions.RequestException:
                 await _evict_fallback_client(loop, target, cached_entry)
+                if normalized_method not in _SAFE_DNS_FALLBACK_REPLAY_METHODS:
+                    raise
                 refreshed_entry = await _resolve_fallback_entry_for_target(loop, target)
                 if refreshed_entry is None:
                     raise
-                return await refreshed_entry.client.request(method=method, url=url, **kwargs)
+                try:
+                    return await refreshed_entry.client.request(method=method, url=url, **kwargs)
+                except curl_exceptions.RequestException:
+                    await _evict_fallback_client(loop, target, refreshed_entry)
+                    raise
 
     try:
         return await client.request(method=method, url=url, **kwargs)
@@ -677,6 +700,7 @@ def refresh_bili_ticket():
 
 _anonymous_cookies: dict[str, str] = {}
 _anonymous_cookies_expires: float = 0
+_ANONYMOUS_COOKIE_TTL = 259200
 _ANON_ROTATE_COOLDOWN: float = 30.0
 _anonymous_cookies_last_rotated: float = 0.0
 
@@ -741,27 +765,12 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
     cookies["ogv_device_support_hdr"] = "0"
     cookies["b_lsid"] = _generate_b_lsid()
 
-    # Step 3: Generate bili_ticket via HMAC-SHA256 -> GenWebTicket.
-    # NOTE: we do NOT send the bili_ticket as a cookie to Bilibili's web API.
-    # Sending it triggers Bilibili's anti-bot "v_voucher" precheck, which returns
-    # an empty result (e.g. numResults=None) for wbi endpoints like search. This
-    # matches upstream bilibili-api-python's default (enable_bili_ticket=False),
-    # which never sent a bili_ticket cookie. The x-bili-ticket HEADER (for CDN /
-    # DASH proxy) is managed separately by shared.TicketManager.
-    try:
-        ts = int(now)
-        resp = await _post_web_ticket(client, ts, HEADERS)
-        payload = resp.json()
-        if not isinstance(payload, dict):
-            raise ValueError("GenWebTicket response is not a JSON object")
-        ticket_data = payload.get("data") or {}
-        if not isinstance(ticket_data, dict):
-            raise ValueError("GenWebTicket data is not a JSON object")
-        expires = ts + _parse_positive_ttl(ticket_data.get("ttl"))
-    except Exception:
-        expires = now + 60  # retry in 60s
-    if not spi_ok:
-        expires = min(expires, now + 60)
+    # NOTE: we intentionally do NOT call GenWebTicket or send bili_ticket as a
+    # cookie to Bilibili's web API. Sending it triggers Bilibili's anti-bot
+    # "v_voucher" precheck, which returns empty results for wbi endpoints like
+    # search. The x-bili-ticket HEADER (for CDN / DASH proxy) is managed
+    # separately by shared.TicketManager via get_bili_ticket().
+    expires = now + _ANONYMOUS_COOKIE_TTL if spi_ok else now + 60
     return cookies, expires
 
 
@@ -771,8 +780,6 @@ async def rotate_anonymous_cookies() -> dict[str, str] | None:
     Coalesces concurrent rotations through ``_get_anon_sf()`` and returns
     the refreshed cookie dict, or ``None`` when throttled by cooldown.
     """
-    global _anonymous_cookies, _anonymous_cookies_expires, _anonymous_cookies_last_rotated
-
     now_mono = time.monotonic()
     if _anonymous_cookies_last_rotated and (now_mono - _anonymous_cookies_last_rotated) < _ANON_ROTATE_COOLDOWN:
         return None
@@ -798,10 +805,8 @@ async def _get_anonymous_cookies() -> dict[str, str]:
 
     Returns a dict with keys: buvid3, buvid4, b_nut, b_lsid, _uuid, buvid_fp.
     Never includes ``bili_ticket`` (which triggers web anti-bot prechecks).
-    Caches until the GenWebTicket-derived expiry timestamp.
+    Caches for ``_ANONYMOUS_COOKIE_TTL`` seconds (or 60s when ``/spi`` fails).
     """
-    global _anonymous_cookies, _anonymous_cookies_expires
-
     now = time.time()
     if _anonymous_cookies and _anonymous_cookies_expires > now:
         return _anonymous_cookies
@@ -827,6 +832,56 @@ async def _get_anonymous_cookies() -> dict[str, str]:
 _TRANSIENT_TRANSPORT_ERRORS = (curl_exceptions.Timeout, curl_exceptions.ConnectionError)
 _DEFAULT_GET_RETRIES = 1
 _TRANSIENT_RETRY_BACKOFF = 0.15
+
+
+def _coerce_request_mapping(mapping: dict[str, Any] | None) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if not mapping:
+        return out
+    for k, v in mapping.items():
+        if v is None:
+            continue
+        out[k] = int(v) if isinstance(v, bool) else v
+    return out
+
+
+async def _sign_wbi_url(
+    parsed_url,
+    params: dict[str, Any],
+    credential: Credential | None = None,
+) -> tuple[str, str]:
+    request_params: dict[str, Any] = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
+    request_params.update(params)
+    mixin = await get_wbi_mixin_key(credential)
+    signed = _enc_wbi(request_params, mixin)
+    request_url = urlunsplit(parsed_url._replace(query=encode_wbi_query(signed)))
+    return request_url, mixin
+
+
+def _invalidate_wbi_if_unchanged(mixin: str) -> bool:
+    if __wbi_mixin_key == mixin:
+        recalculate_wbi()
+        return True
+    return False
+
+
+async def _send_with_transient_retries(
+    client: AsyncSession,
+    method: str,
+    url: str,
+    *,
+    request_kwargs: dict[str, Any],
+    retries_left: int,
+) -> tuple[Any, int]:
+    while True:
+        try:
+            resp = await _request_with_dns_fallback(client, method, url, **request_kwargs)
+            return resp, retries_left
+        except _TRANSIENT_TRANSPORT_ERRORS:
+            if retries_left <= 0:
+                raise
+            retries_left -= 1
+            await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF)
 
 
 async def request_raw(
@@ -856,14 +911,14 @@ async def request_raw(
     if quote is not None:
         request_kwargs["quote"] = quote
 
-    while True:
-        try:
-            return await _request_with_dns_fallback(session, method_upper, url, **request_kwargs)
-        except _TRANSIENT_TRANSPORT_ERRORS:
-            if transport_retries_left <= 0:
-                raise
-            transport_retries_left -= 1
-            await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF)
+    resp, _ = await _send_with_transient_retries(
+        session,
+        method_upper,
+        url,
+        request_kwargs=request_kwargs,
+        retries_left=transport_retries_left,
+    )
+    return resp
 
 
 async def request_wbi_raw(
@@ -879,19 +934,12 @@ async def request_wbi_raw(
     """Execute a WBI-signed raw GET request with up to 3 attempts on JSON ``code == -403``."""
     parsed_url = urlsplit(url)
     session = client if client is not None else await get_bili_client()
-    base_params: dict[str, Any] = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
-    if params:
-        for k, v in params.items():
-            if v is None:
-                continue
-            base_params[k] = int(v) if isinstance(v, bool) else v
+    coerced_params = _coerce_request_mapping(params)
 
     wbi_retries = 3
     resp = None
     for attempt in range(wbi_retries):
-        mixin = await get_wbi_mixin_key(credential)
-        signed = _enc_wbi(dict(base_params), mixin)
-        request_url = urlunsplit(parsed_url._replace(query=encode_wbi_query(signed)))
+        request_url, mixin = await _sign_wbi_url(parsed_url, coerced_params, credential)
         resp = await request_raw(
             "GET",
             request_url,
@@ -908,8 +956,7 @@ async def request_wbi_raw(
             except Exception:
                 payload = None
             if isinstance(payload, dict) and payload.get("code") == -403 and attempt < wbi_retries - 1:
-                if __wbi_mixin_key == mixin:
-                    recalculate_wbi()
+                _invalidate_wbi_if_unchanged(mixin)
                 continue
         return resp
     return resp
@@ -929,37 +976,29 @@ class Api:
         self,
         url,
         method,
-        comment="",
         wbi=False,
-        dm=False,
         verify=False,
         no_csrf=False,
         json_body=False,
         ignore_code=False,
-        sign=False,
         data=None,
         params=None,
-        files=None,
         headers=None,
         credential=None,
         curl=False,
         send_cookies: bool = True,
         timeout: float | tuple[float, float] | None = None,
         retries: int = _DEFAULT_GET_RETRIES,
-        **kwargs,
     ):
         self.url = url
         self.method = method.upper()
         self.wbi = wbi
-        self.dm = dm
         self.verify = verify
         self.no_csrf = no_csrf
         self.json_body = json_body
         self.ignore_code = ignore_code
-        self.sign = sign
         self.params = dict(params or {})
         self.data = dict(data or {})
-        self.files = dict(files or {})
         self.headers = dict(headers or {})
         self.credential = credential if credential is not None else Credential()
         # curl=True routes through the shared Chrome-impersonating client
@@ -979,17 +1018,7 @@ class Api:
         return self
 
     def _prepare_params(self):
-        params = {}
-        data = {}
-        for k, v in self.params.items():
-            if v is None:
-                continue
-            params[k] = int(v) if isinstance(v, bool) else v
-        for k, v in self.data.items():
-            if v is None:
-                continue
-            data[k] = int(v) if isinstance(v, bool) else v
-        return params, data
+        return _coerce_request_mapping(self.params), _coerce_request_mapping(self.data)
 
     async def request(self, raw=False, byte=False):
         if self.verify:
@@ -1004,13 +1033,10 @@ class Api:
         wbi_retries = 3
         transport_retries_left = self.retries if self.method == "GET" else 0
         for attempt in range(wbi_retries):
+            mixin = ""
             if self.wbi:
                 assert parsed_url is not None
-                request_params: dict[str, Any] = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
-                request_params.update(params)
-                mixin = await get_wbi_mixin_key(self.credential)
-                request_params = _enc_wbi(request_params, mixin)
-                request_url = urlunsplit(parsed_url._replace(query=encode_wbi_query(request_params)))
+                request_url, mixin = await _sign_wbi_url(parsed_url, params, self.credential)
                 wire_params = None
             else:
                 request_url = self.url
@@ -1062,22 +1088,20 @@ class Api:
                 request_kwargs["quote"] = False
             if self.timeout is not None:
                 request_kwargs["timeout"] = self.timeout
-            while True:
-                try:
-                    resp = await _request_with_dns_fallback(client, self.method, request_url, **request_kwargs)
-                    break
-                except _TRANSIENT_TRANSPORT_ERRORS:
-                    if transport_retries_left <= 0:
-                        raise
-                    transport_retries_left -= 1
-                    await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF)
+            resp, transport_retries_left = await _send_with_transient_retries(
+                client,
+                self.method,
+                request_url,
+                request_kwargs=request_kwargs,
+                retries_left=transport_retries_left,
+            )
 
             if not byte:
                 try:
                     return self._process_response(resp, raw)
                 except ResponseCodeException as e:
                     if e.code == -403 and self.wbi and attempt < wbi_retries - 1:
-                        recalculate_wbi()
+                        _invalidate_wbi_if_unchanged(mixin)
                         continue
                     raise e
             else:

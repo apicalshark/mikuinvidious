@@ -2,17 +2,49 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit, urlunsplit
 
 from jinja2 import Undefined, UndefinedError
 from markupsafe import Markup
 
 import miku.media.transformers as transformers
+from miku.core.dns_cache import ALLOWED_PROXY_DOMAINS, is_allowed_url_host
 from miku.core.url_signing import (
     build_signed_pic_url,
     sign_danmaku_url,
     sign_subtitle_vtt_url,
 )
 from miku.state import app
+
+_PIC_POSTER_SUFFIX = "@360w_480h_1c.webp"
+_PIC_THUMB_SM_SUFFIX = "@192w.webp"
+_PIC_AVATAR_SUFFIX = "@160w_160h_1c.webp"
+_PIC_PENDANT_SUFFIX = "@144w_144h.webp"
+_PIC_BACKDROP_SUFFIX = "@160w.webp"
+
+
+def _append_bili_resize_suffix(url, suffix: str):
+    """Insert a Bilibili ``@...`` resize suffix before query/fragment when safe."""
+    if not url or not isinstance(url, str) or not suffix:
+        return url
+    trimmed = url.strip()
+    if not trimmed:
+        return url
+    probe_url = "https:" + trimmed if trimmed.startswith("//") else trimmed
+    if is_allowed_url_host(probe_url, ALLOWED_PROXY_DOMAINS) is None:
+        return url
+    try:
+        parts = urlsplit(trimmed)
+    except ValueError:
+        return url
+    path = parts.path or ""
+    if not path or "@" in path or path.lower().endswith(".gif"):
+        return url
+    return urlunsplit((parts.scheme, parts.netloc, path + suffix, parts.query, parts.fragment))
+
+
+def _signed_resized_pic_url(url, suffix: str) -> str:
+    return build_signed_pic_url(_append_bili_resize_suffix(url, suffix))
 
 
 # Convert a timestamp to a humand readable date format.
@@ -44,9 +76,11 @@ def _jinja2_filter_intsep(i):
 # Convert a duration in seconds to human readable duration.
 @app.template_filter("secdur")
 def __jinja2_filter_secdur(delta_t):
+    if delta_t is None or isinstance(delta_t, Undefined):
+        return "0:00:00"
     try:
         return str(timedelta(seconds=int(delta_t)))
-    except ValueError, TypeError:
+    except ValueError, TypeError, UndefinedError:
         return "0:00:00"
 
 
@@ -54,6 +88,31 @@ def __jinja2_filter_secdur(delta_t):
 @app.template_filter("pic")
 def __jinja2_filter_pic(url):
     return build_signed_pic_url(url)
+
+
+@app.template_filter("pic_poster")
+def __jinja2_filter_pic_poster(url):
+    return _signed_resized_pic_url(url, _PIC_POSTER_SUFFIX)
+
+
+@app.template_filter("pic_thumb_sm")
+def __jinja2_filter_pic_thumb_sm(url):
+    return _signed_resized_pic_url(url, _PIC_THUMB_SM_SUFFIX)
+
+
+@app.template_filter("pic_avatar")
+def __jinja2_filter_pic_avatar(url):
+    return _signed_resized_pic_url(url, _PIC_AVATAR_SUFFIX)
+
+
+@app.template_filter("pic_pendant")
+def __jinja2_filter_pic_pendant(url):
+    return _signed_resized_pic_url(url, _PIC_PENDANT_SUFFIX)
+
+
+@app.template_filter("pic_backdrop")
+def __jinja2_filter_pic_backdrop(url):
+    return _signed_resized_pic_url(url, _PIC_BACKDROP_SUFFIX)
 
 
 @app.template_filter("danmaku_url")
