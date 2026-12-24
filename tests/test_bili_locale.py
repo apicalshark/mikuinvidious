@@ -686,8 +686,8 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_get_danmaku_pb_retries_wbi_403_json_via_shared_helper(self):
         import miku.api.client as bili_client
 
-        old_key = "0123456789abcdef0123456789abcdef"
-        new_key = "fedcba9876543210fedcba9876543210"
+        old_mixin = "0123456789abcdef0123456789abcdef"
+        new_mixin = "fedcba9876543210fedcba9876543210"
         seen_quotes: list[bool | None] = []
         attempts_by_seg: dict[int, int] = {}
 
@@ -716,7 +716,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         async def fake_get_mixin(credential=None):
             nonlocal fetch_key_calls
             fetch_key_calls += 1
-            return old_key if fetch_key_calls == 1 else new_key
+            return old_mixin if fetch_key_calls == 1 else new_mixin
 
         bili_client.recalculate_wbi()
         self.addCleanup(bili_client.recalculate_wbi)
