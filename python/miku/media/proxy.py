@@ -705,6 +705,19 @@ _FALLBACK_MIRROR_ORDER = (
     "i2.hdslb.com",
     "i0.hdslb.com",
 )
+_NON_BFS_MAX_RETRIES = 2
+_NON_BFS_RETRY_BACKOFF_SECONDS = (0.15, 0.4)
+_SAME_URL_RETRYABLE_STATUSES = frozenset({500, 502, 503, 504})
+_SAME_URL_RETRYABLE_ERRORS = (
+    httpx.RemoteProtocolError,
+    httpx.ReadError,
+    httpx.WriteError,
+    httpx.ReadTimeout,
+    httpcore.RemoteProtocolError,
+    httpcore.ReadError,
+    httpcore.WriteError,
+    httpcore.ReadTimeout,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1073,6 +1086,7 @@ async def _fetch_with_origin_guard(
     *,
     can_retry: bool,
     origin_locks: weakref.WeakKeyDictionary[object, dict[str, asyncio.Lock]],
+    same_url_retry: bool = False,
 ) -> tuple[_ImageResult | None, bool]:
     """Fetch an image while serializing only cold-origin H2 handshake setup."""
     parsed = urlparse(target_url)
@@ -1119,6 +1133,7 @@ async def _fetch_with_origin_guard(
                 headers,
                 can_retry=can_retry,
                 release_handshake=release_handshake if locked else None,
+                same_url_retry=same_url_retry,
             )
     finally:
         release_handshake()
@@ -1132,6 +1147,7 @@ async def _fetch_image_once(
     *,
     can_retry: bool,
     release_handshake: Callable[[], None] | None = None,
+    same_url_retry: bool = False,
 ) -> tuple[_ImageResult | None, bool]:
     """Fetch an image from one mirror. Returns (result_or_none, should_retry)."""
     resp = None
@@ -1191,8 +1207,9 @@ async def _fetch_image_once(
         if resp.status_code != 200:
             status_code = resp.status_code
             await resp.aclose()
-            if can_retry:
-                print(f"[Proxy] Image upstream returned {status_code} from {current_url}, retrying alternate mirror")
+            if can_retry and (not same_url_retry or status_code in _SAME_URL_RETRYABLE_STATUSES):
+                retry_target = "same URL" if same_url_retry else "alternate mirror"
+                print(f"[Proxy] Image upstream returned {status_code} from {current_url}, retrying {retry_target}")
                 return None, True
             final_status = 502 if status_code >= 500 else status_code
             return _ImageResult(final_status, b"Upstream error", "text/plain; charset=utf-8"), False
@@ -1204,7 +1221,7 @@ async def _fetch_image_once(
         content_type = _BARE_IMAGE_TYPES.get(content_type, content_type)
         if content_type not in _ALLOWED_IMAGE_TYPES:
             await resp.aclose()
-            if can_retry:
+            if can_retry and not same_url_retry:
                 print(f"[Proxy] Invalid Content-Type ({content_type}) from {current_url}, retrying alternate mirror")
                 return None, True
             print(f"[Proxy] Invalid Content-Type for image: {content_type}")
@@ -1233,6 +1250,8 @@ async def _fetch_image_once(
             await resp.aclose()
 
         content = b"".join(chunks)
+        if not content:
+            raise httpx.RemoteProtocolError("Upstream returned empty image body")
 
         # Store to disk cache under the original request URL key
         image_cache.schedule_set(original_url, content, content_type)
@@ -1255,8 +1274,9 @@ async def _fetch_image_once(
             with contextlib.suppress(Exception):
                 await resp.aclose()
         err = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
-        if can_retry:
-            print(f"[Proxy] Image fetch error from {current_url} ({err}), retrying alternate mirror")
+        if can_retry and (not same_url_retry or isinstance(e, _SAME_URL_RETRYABLE_ERRORS)):
+            retry_target = "same URL" if same_url_retry else "alternate mirror"
+            print(f"[Proxy] Image fetch error from {current_url} ({err}), retrying {retry_target}")
             return None, True
         print(f"[Proxy] Error in render_proxy_pic for {original_url}: {err}")
         return _ImageResult(502, b"Upstream error", "text/plain; charset=utf-8"), False
@@ -1273,6 +1293,29 @@ async def _run_singleflight_fetch(url: str, state: _LoopImageState) -> _ImageRes
     primary_host = parsed.netloc.lower()
     bfs_eligible = primary_host in _BFS_IMAGE_CDNS and parsed.path.startswith("/bfs/")
 
+    if not bfs_eligible:
+        max_attempts = 1 + _NON_BFS_MAX_RETRIES
+        for attempt in range(max_attempts):
+            has_more = attempt < max_attempts - 1
+            with pinned_dns_context(pinned_host, pinned_ips):
+                result, should_retry = await _fetch_with_origin_guard(
+                    client,
+                    url,
+                    url,
+                    headers,
+                    can_retry=has_more,
+                    origin_locks=state.origin_locks,
+                    same_url_retry=True,
+                )
+            if not should_retry and result is not None:
+                return result
+            if not has_more:
+                break
+            backoff = _NON_BFS_RETRY_BACKOFF_SECONDS[min(attempt, len(_NON_BFS_RETRY_BACKOFF_SECONDS) - 1)]
+            if backoff > 0:
+                await asyncio.sleep(backoff)
+        return _ImageResult(502, b"Upstream error", "text/plain; charset=utf-8")
+
     coordinator = state.coordinator
     coordinator.enter_primary()
     try:
@@ -1282,7 +1325,7 @@ async def _run_singleflight_fetch(url: str, state: _LoopImageState) -> _ImageRes
                 url,
                 url,
                 headers,
-                can_retry=bfs_eligible,
+                can_retry=True,
                 origin_locks=state.origin_locks,
             )
     finally:
@@ -1290,9 +1333,6 @@ async def _run_singleflight_fetch(url: str, state: _LoopImageState) -> _ImageRes
 
     if not should_retry and result is not None:
         return result
-
-    if not bfs_eligible:
-        return _ImageResult(502, b"Upstream error", "text/plain; charset=utf-8")
 
     retry_future = coordinator.loop.create_future()
     item = _RetryItem(
