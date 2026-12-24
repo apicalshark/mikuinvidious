@@ -415,11 +415,7 @@ class LiveStream:
                                                     disconnected_client_ids.append(cid)
                                                 else:
                                                     self._client_overflows[cid] = overflows
-                                                    while not q.empty():
-                                                        try:
-                                                            q.get_nowait()
-                                                        except asyncio.QueueEmpty:
-                                                            break
+                                                    self._drain_queue(q)
                                                     self._send_burst(q, send_flv_header=False)
                                                     self._client_prev_qsize[cid] = q.qsize()
                                             except Exception:
@@ -459,19 +455,7 @@ class LiveStream:
             if stream_ended_naturally and self.clients:
                 stream_ended_tag = self._create_stream_ended_tag()
                 for q in list(self.clients.values()):
-                    try:
-                        q.put_nowait(stream_ended_tag)
-                    except asyncio.QueueFull:
-                        # Clear space and retry to ensure end signal is delivered
-                        while not q.empty():
-                            try:
-                                q.get_nowait()
-                            except Exception:
-                                break
-                        try:
-                            q.put_nowait(stream_ended_tag)
-                        except Exception:
-                            pass
+                    self._force_put_nowait(q, stream_ended_tag)
                 # Give frontend time to process the signal before closing
                 try:
                     await asyncio.sleep(0.1)
@@ -479,23 +463,31 @@ class LiveStream:
                     pass
 
             for q in list(self.clients.values()):
-                try:
-                    q.put_nowait(None)
-                except asyncio.QueueFull:
-                    while not q.empty():
-                        try:
-                            q.get_nowait()
-                        except Exception:
-                            break
-                    try:
-                        q.put_nowait(None)
-                    except Exception:
-                        pass
-                except Exception:
-                    pass
+                self._force_put_nowait(q, None)
             self.clients.clear()
             self._client_overflows.clear()
             self._client_prev_qsize.clear()
+
+    @staticmethod
+    def _drain_queue(q):
+        while not q.empty():
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+
+    @staticmethod
+    def _force_put_nowait(q, item):
+        try:
+            q.put_nowait(item)
+        except asyncio.QueueFull:
+            LiveStream._drain_queue(q)
+            try:
+                q.put_nowait(item)
+            except Exception:
+                pass
+        except Exception:
+            pass
 
     def _send_burst(self, q, send_flv_header=True):
         """Sends the latest headers and buffer to a client."""
@@ -529,22 +521,7 @@ class LiveStream:
         self._client_prev_qsize.pop(client_id, None)
         if client_id in self.clients:
             q = self.clients.pop(client_id)
-            # If the queue is waiting for data, waking it up with None
-            try:
-                q.put_nowait(None)
-            except asyncio.QueueFull:
-                # Clear queue and force None to ensure generator exits
-                while not q.empty():
-                    try:
-                        q.get_nowait()
-                    except Exception:
-                        break
-                try:
-                    q.put_nowait(None)
-                except Exception:
-                    pass
-            except Exception:
-                pass
+            self._force_put_nowait(q, None)
             print(
                 f"[LiveManager] Client disconnected: {client_id} (Reason: {reason}). Total clients: {len(self.clients)}"
             )

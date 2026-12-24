@@ -15,7 +15,7 @@ plus one metadata entry per catalog::
 
 ``order[i]`` is the CLDR category for ``msgstr[i]`` (derived at build time by
 evaluating the PO ``Plural-Forms`` header against Babel tags), so both the
-Python server (``i18n.ngettext_msg``) and the JS helper (``I18n.n`` via
+Python server (``i18n.get_translator(locale).ngettext``) and the JS helper (``I18n.n`` via
 ``Intl.PluralRules``) resolve the right form for any n. Empty msgstr falls
 back to msgid (English source) at lookup time.
 

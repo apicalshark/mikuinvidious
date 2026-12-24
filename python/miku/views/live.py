@@ -516,6 +516,15 @@ def _extract_live_candidates(play_data, *, cdn_route: str | None = None) -> tupl
 _live_room_sf: SingleflightGroup[dict] = SingleflightGroup(cancel_on_empty=False)
 
 
+def _is_valid_live_room_payload(payload) -> bool:
+    return (
+        isinstance(payload, dict)
+        and isinstance(payload.get("vinfo"), dict)
+        and isinstance(payload.get("supported_src"), list)
+        and bool(payload.get("supported_src"))
+    )
+
+
 async def _build_live_room_data(
     room_id: int, cache_key: str, *, prefer_hls: bool | None = None, check_cache: bool = True
 ) -> dict:
@@ -524,12 +533,7 @@ async def _build_live_room_data(
     cdn_route = _get_live_cdn_route()
     if check_cache and LIVE_ROOM_CACHE_TTL > 0:
         cached = await cache_get(cache_key, LIVE_ROOM_CACHE_TTL)
-        if (
-            isinstance(cached, dict)
-            and isinstance(cached.get("vinfo"), dict)
-            and isinstance(cached.get("supported_src"), list)
-            and cached.get("supported_src")
-        ):
+        if _is_valid_live_room_payload(cached):
             return cached
 
     room = live.LiveRoom(room_id, credential=appcred)
@@ -729,38 +733,22 @@ async def live_room_view(room_id):
     try:
         prefer_hls = _resolve_prefer_hls(request.cookies.get("live_backend"))
         cache_key = f"live:room:{room_id}:{'hls' if prefer_hls else 'flv'}"
+        cache_hit = False
+        room_data = None
         if LIVE_ROOM_CACHE_TTL > 0:
             cached = await cache_get(cache_key, LIVE_ROOM_CACHE_TTL)
-            if (
-                isinstance(cached, dict)
-                and isinstance(cached.get("vinfo"), dict)
-                and isinstance(cached.get("supported_src"), list)
-                and cached.get("supported_src")
-            ):
-                html = await render_template_with_theme(
-                    "video.html",
-                    include_csrf=True,
-                    vid=str(room_id),
-                    vinfo=cached["vinfo"],
-                    vcomments={"page": {"count": 0}, "replies": []},
-                    vrelated=[],
-                    keywords="",
-                    supported_src=_sanitize_supported_src(cached["supported_src"]),
-                    ato=False,
-                    idx=0,
-                    vset=[],
-                    is_live=True,
-                    live_format=cached.get("live_format", "flv"),
-                )
-                return Response(html, status=200, content_type="text/html", headers={"X-Cache": "HIT"})
+            if _is_valid_live_room_payload(cached):
+                room_data = cached
+                cache_hit = True
 
-        inflight_key = (room_id, prefer_hls)
-        room_data = await _live_room_sf.do(
-            inflight_key,
-            lambda: _build_live_room_data(room_id, cache_key, prefer_hls=prefer_hls, check_cache=False),
-        )
+        if room_data is None:
+            inflight_key = (room_id, prefer_hls)
+            room_data = await _live_room_sf.do(
+                inflight_key,
+                lambda: _build_live_room_data(room_id, cache_key, prefer_hls=prefer_hls, check_cache=False),
+            )
 
-        return await render_template_with_theme(
+        html = await render_template_with_theme(
             "video.html",
             include_csrf=True,
             vid=str(room_id),
@@ -775,6 +763,7 @@ async def live_room_view(room_id):
             is_live=True,
             live_format=room_data.get("live_format", "flv"),
         )
+        return html_cache_response(html, LIVE_ROOM_CACHE_TTL, cache_hit)
     except Exception as e:
         import traceback
 

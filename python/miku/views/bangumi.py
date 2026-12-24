@@ -8,7 +8,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from quart import Blueprint, Response, jsonify, redirect, request, url_for
+from quart import Blueprint, jsonify, redirect, request, url_for
 from zhconv_rs import zhconv
 
 import miku.state as shared
@@ -155,88 +155,80 @@ async def bangumi_view(ssid):
         ):
             meta, episodes = data["meta"], data["episodes"]
             cache_hit = True
-    if cache_hit:
-        html = await shared.render_template_with_theme(
-            "bangumi_view.html",
-            meta=meta,
-            episodes=episodes,
-            ssid=ssid,
-            nyaa_enabled=shared.appconf["site"]["nyaa_bangumi"],
-        )
-        return Response(html, status=200, content_type="text/html", headers={"X-Cache": "HIT"})
+    if not cache_hit:
 
-    async def _load_bangumi():
-        b = bangumi.Bangumi(ssid=ssid, credential=shared.appcred)
-        try:
-            async with asyncio.timeout(10.0):
-                meta_data = await b.get_meta()
-            if not meta_data:
-                raise Exception("Bilibili returned no valid bangumi metadata")
-
-            raw_media = meta_data.get("media") if isinstance(meta_data, dict) else None
-            loaded_meta = raw_media if isinstance(raw_media, dict) else {}
-            raw_eps = []
-
+        async def _load_bangumi():
+            b = bangumi.Bangumi(ssid=ssid, credential=shared.appcred)
             try:
-                eps_data = await b.get_episode_list()
-                if isinstance(eps_data, dict):
-                    main_section = eps_data.get("main_section")
-                    main_eps = main_section.get("episodes") if isinstance(main_section, dict) else None
-                    if isinstance(main_eps, list):
-                        raw_eps = list(main_eps)
-                    if not raw_eps:
-                        sections = eps_data.get("section")
-                        if isinstance(sections, list):
-                            for section in sections:
-                                if not isinstance(section, dict):
-                                    continue
-                                sec_eps = section.get("episodes")
-                                if isinstance(sec_eps, list):
-                                    raw_eps.extend(sec_eps)
-            except Exception as e_eps:
-                print(f"[Bangumi] Warning: Could not fetch episodes for ssid {ssid}: {e_eps}")
+                async with asyncio.timeout(10.0):
+                    meta_data = await b.get_meta()
+                if not meta_data:
+                    raise Exception("Bilibili returned no valid bangumi metadata")
 
-            if not raw_eps and loaded_meta:
-                meta_eps = loaded_meta.get("episodes")
-                raw_eps = list(meta_eps) if isinstance(meta_eps, list) else []
+                raw_media = meta_data.get("media") if isinstance(meta_data, dict) else None
+                loaded_meta = raw_media if isinstance(raw_media, dict) else {}
+                raw_eps = []
 
-            if not raw_eps and not loaded_meta:
-                raise Exception(
-                    "Bilibili returned empty bangumi data; the content may be removed or region-restricted."
-                )
+                try:
+                    eps_data = await b.get_episode_list()
+                    if isinstance(eps_data, dict):
+                        main_section = eps_data.get("main_section")
+                        main_eps = main_section.get("episodes") if isinstance(main_section, dict) else None
+                        if isinstance(main_eps, list):
+                            raw_eps = list(main_eps)
+                        if not raw_eps:
+                            sections = eps_data.get("section")
+                            if isinstance(sections, list):
+                                for section in sections:
+                                    if not isinstance(section, dict):
+                                        continue
+                                    sec_eps = section.get("episodes")
+                                    if isinstance(sec_eps, list):
+                                        raw_eps.extend(sec_eps)
+                except Exception as e_eps:
+                    print(f"[Bangumi] Warning: Could not fetch episodes for ssid {ssid}: {e_eps}")
 
-            loaded_eps = []
-            for ep_item in raw_eps:
-                if not isinstance(ep_item, dict):
-                    continue
-                loaded_eps.append(
-                    {
-                        "title": ep_item.get("title"),
-                        "long_title": ep_item.get("long_title"),
-                        "bvid": ep_item.get("bvid") or (av2bv(ep_item.get("aid")) if ep_item.get("aid") else None),
-                        "aid": ep_item.get("aid"),
-                        "ep_id": ep_item.get("id"),
-                    }
-                )
-        except Exception as e:
-            print(f"[Bangumi] Error fetching ssid {ssid}: {e}")
-            return None, None, False, e
+                if not raw_eps and loaded_meta:
+                    meta_eps = loaded_meta.get("episodes")
+                    raw_eps = list(meta_eps) if isinstance(meta_eps, list) else []
 
-        if cache_ttl > 0 and isinstance(loaded_meta, dict) and loaded_meta:
-            await shared.cache_set(cache_key, {"meta": loaded_meta, "episodes": loaded_eps}, cache_ttl)
-        return loaded_meta, loaded_eps, False, None
+                if not raw_eps and not loaded_meta:
+                    raise Exception(
+                        "Bilibili returned empty bangumi data; the content may be removed or region-restricted."
+                    )
 
-    meta, episodes, cache_hit, err = await _bangumi_sf.do(str(ssid), _load_bangumi)
-    if err is not None:
-        return (
-            await shared.render_template_with_theme(
-                "error.html",
-                status="Bangumi load failed",
-                desc="Backend server sent an invalid response",
-                suggest="This content is usually unavailable in your region or has been removed by Bilibili. Please try again later.",
-            ),
-            500,
-        )
+                loaded_eps = []
+                for ep_item in raw_eps:
+                    if not isinstance(ep_item, dict):
+                        continue
+                    loaded_eps.append(
+                        {
+                            "title": ep_item.get("title"),
+                            "long_title": ep_item.get("long_title"),
+                            "bvid": ep_item.get("bvid") or (av2bv(ep_item.get("aid")) if ep_item.get("aid") else None),
+                            "aid": ep_item.get("aid"),
+                            "ep_id": ep_item.get("id"),
+                        }
+                    )
+            except Exception as e:
+                print(f"[Bangumi] Error fetching ssid {ssid}: {e}")
+                return None, None, e
+
+            if cache_ttl > 0 and isinstance(loaded_meta, dict) and loaded_meta:
+                await shared.cache_set(cache_key, {"meta": loaded_meta, "episodes": loaded_eps}, cache_ttl)
+            return loaded_meta, loaded_eps, None
+
+        meta, episodes, err = await _bangumi_sf.do(str(ssid), _load_bangumi)
+        if err is not None:
+            return (
+                await shared.render_template_with_theme(
+                    "error.html",
+                    status="Bangumi load failed",
+                    desc="Backend server sent an invalid response",
+                    suggest="This content is usually unavailable in your region or has been removed by Bilibili. Please try again later.",
+                ),
+                500,
+            )
 
     html = await shared.render_template_with_theme(
         "bangumi_view.html",
@@ -245,11 +237,7 @@ async def bangumi_view(ssid):
         ssid=ssid,
         nyaa_enabled=shared.appconf["site"]["nyaa_bangumi"],
     )
-    if cache_ttl > 0 and cache_hit:
-        return Response(html, status=200, content_type="text/html", headers={"X-Cache": "HIT"})
-    if cache_ttl > 0:
-        return Response(html, status=200, content_type="text/html", headers={"X-Cache": "MISS"})
-    return html
+    return html_cache_response(html, cache_ttl, cache_hit)
 
 
 @bangumi_bp.route("/play/ss<int:ssid>")

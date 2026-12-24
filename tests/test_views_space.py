@@ -1332,6 +1332,54 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn('data-error-action="retry"', html)
                 self.assertIn("Retry", html)
 
+    async def test_paginated_and_search_partial_video_failure_preserves_profile_and_classifies_risk(self):
+        from miku.api.exceptions import ResponseCodeException
+
+        uinfo = {"mid": 12345, "name": "MikuChan", "face": "", "sign": ""}
+        cases = [
+            ("/space/12345?i=2", ResponseCodeException(-352, "risk"), "risk-control", True, False),
+            ("/space/12345?q=miku", RuntimeError("network"), None, False, True),
+        ]
+        for path, exc, expected_header, expected_degraded, expected_load_failed in cases:
+            with self.subTest(path=path):
+                recover_mock = AsyncMock()
+                render_mock = AsyncMock(return_value="<html>ok</html>")
+                with (
+                    patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+                    patch.object(user.User, "get_videos", AsyncMock(side_effect=exc)),
+                    patch.object(views_space, "_recover_space_profile", recover_mock),
+                    patch.object(views_space, "cache_minutes", return_value=0),
+                    patch.object(views_space, "render_template_with_theme", render_mock),
+                ):
+                    async with app.test_request_context(path):
+                        resp = await views_space.space_view("12345")
+
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.headers.get("X-Degraded"), expected_header)
+                recover_mock.assert_not_awaited()
+                kwargs = render_mock.await_args.kwargs
+                self.assertEqual(kwargs["uinfo"], uinfo)
+                self.assertEqual(kwargs["degraded"], expected_degraded)
+                self.assertEqual(kwargs["load_failed"], expected_load_failed)
+
+    async def test_paginated_empty_dict_profile_triggers_recovery(self):
+        recovered = {"mid": 12345, "name": "RecoveredChan", "face": "", "sign": ""}
+        recover_mock = AsyncMock(return_value=recovered)
+        render_mock = AsyncMock(return_value="<html>ok</html>")
+        with (
+            patch.object(user.User, "get_user_info", AsyncMock(return_value={})),
+            patch.object(user.User, "get_videos", AsyncMock(return_value={"list": {"vlist": []}})),
+            patch.object(views_space, "_recover_space_profile", recover_mock),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "render_template_with_theme", render_mock),
+        ):
+            async with app.test_request_context("/space/12345?i=2"):
+                resp = await views_space.space_view("12345")
+
+        self.assertEqual(resp.status_code, 200)
+        recover_mock.assert_awaited_once_with("12345")
+        self.assertEqual(render_mock.await_args.kwargs["uinfo"], recovered)
+
 
 if __name__ == "__main__":
     unittest.main()

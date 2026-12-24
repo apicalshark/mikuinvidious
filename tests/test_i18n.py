@@ -103,7 +103,8 @@ class I18nPluralTests(unittest.TestCase):
         _clear_babel_caches()
         i18n.set_supported_locales(",".join(self._orig_supported) if self._orig_supported else None)
 
-    def test_ngettext_msg_cldr_plural_selection_uk_en_de(self):
+    def test_ngettext_cldr_plural_selection_uk_en_de(self):
+        uk_translator = i18n.get_translator("uk")
         uk_cases = [
             (0, "%(count)s відповідей"),
             (1, "%(count)s відповідь"),
@@ -119,10 +120,11 @@ class I18nPluralTests(unittest.TestCase):
         for n, expected in uk_cases:
             with self.subTest(locale="uk", n=n):
                 self.assertEqual(
-                    i18n.ngettext_msg("uk", "%(count)s reply", "%(count)s replies", n),
+                    uk_translator.ngettext("%(count)s reply", "%(count)s replies", n),
                     expected,
                 )
 
+        en_translator = i18n.get_translator("en")
         en_cases = [
             (0, "%(count)s replies"),
             (1, "%(count)s reply"),
@@ -131,10 +133,11 @@ class I18nPluralTests(unittest.TestCase):
         for n, expected in en_cases:
             with self.subTest(locale="en", n=n):
                 self.assertEqual(
-                    i18n.ngettext_msg("en", "%(count)s reply", "%(count)s replies", n),
+                    en_translator.ngettext("%(count)s reply", "%(count)s replies", n),
                     expected,
                 )
 
+        de_translator = i18n.get_translator("de")
         de_cases = [
             (0, "%(count)s Antworten"),
             (1, "%(count)s Antwort"),
@@ -143,16 +146,17 @@ class I18nPluralTests(unittest.TestCase):
         for n, expected in de_cases:
             with self.subTest(locale="de", n=n):
                 self.assertEqual(
-                    i18n.ngettext_msg("de", "%(count)s reply", "%(count)s replies", n),
+                    de_translator.ngettext("%(count)s reply", "%(count)s replies", n),
                     expected,
                 )
 
-    def test_plural_tag_fallback_for_unknown_locale(self):
-        self.assertEqual(i18n._plural_tag("xx-INVALID", 1), "one")
-        self.assertEqual(i18n._plural_tag("xx-INVALID", 0), "other")
-        self.assertEqual(i18n._plural_tag("xx-INVALID", 2), "other")
+    def test_ngettext_fallback_for_unknown_locale(self):
+        translator = i18n.get_translator("xx-INVALID")
+        self.assertEqual(translator.ngettext("%(count)s reply", "%(count)s replies", 1), "%(count)s reply")
+        self.assertEqual(translator.ngettext("%(count)s reply", "%(count)s replies", 0), "%(count)s replies")
+        self.assertEqual(translator.ngettext("%(count)s reply", "%(count)s replies", 2), "%(count)s replies")
 
-    def test_ngettext_msg_caches_babel_locale_parse(self):
+    def test_get_translator_caches_babel_locale_parse(self):
         _clear_babel_caches()
         real_parse = babel.Locale.parse
         parse_calls: list[str] = []
@@ -163,27 +167,11 @@ class I18nPluralTests(unittest.TestCase):
 
         with patch.object(babel.Locale, "parse", side_effect=counting_parse):
             for n in (0, 1, 2, 3, 4, 5, 11, 21, 22, 25):
-                i18n.ngettext_msg("uk", "%(count)s reply", "%(count)s replies", n)
+                i18n.get_translator("uk").ngettext("%(count)s reply", "%(count)s replies", n)
             for n in (0, 1, 2, 5):
-                i18n.ngettext_msg("de", "%(count)s reply", "%(count)s replies", n)
+                i18n.get_translator("de").ngettext("%(count)s reply", "%(count)s replies", n)
 
         self.assertEqual(parse_calls, ["uk", "de"])
-
-    def test_get_translator_matches_gettext_and_ngettext_for_all_shipped_locales(self):
-        counts = (0, 1, 2, 3, 4, 5, 11, 21, 22, 25)
-        msgids = ("", "Likes", "Preferences", "Unknown string not in catalog")
-        for locale in (*i18n.supported_locales(), "xx-INVALID"):
-            translator = i18n.get_translator(locale)
-            for msgid in msgids:
-                with self.subTest(locale=locale, msgid=msgid):
-                    self.assertEqual(translator.gettext(msgid), i18n.gettext_msg(locale, msgid))
-            for n in counts:
-                with self.subTest(locale=locale, n=n):
-                    self.assertEqual(
-                        translator.ngettext("%(count)s reply", "%(count)s replies", n),
-                        i18n.ngettext_msg(locale, "%(count)s reply", "%(count)s replies", n),
-                    )
-            self.assertIs(translator.catalog, i18n.get_json_catalog(locale))
 
     def test_set_supported_locales_clears_translator_cache(self):
         ja_translator = i18n.get_translator("ja")
@@ -195,24 +183,24 @@ class I18nPluralTests(unittest.TestCase):
         self.assertIsNot(fallback_translator, ja_translator)
 
     def test_canonical_cached_locale_fast_paths_without_normalize_supported(self):
-        uk_catalog = i18n.get_json_catalog("uk")
-        zh_catalog = i18n.get_json_catalog("zh-CN")
         uk_translator = i18n.get_translator("uk")
+        zh_translator = i18n.get_translator("zh-CN")
+        uk_catalog = uk_translator.catalog
+        zh_catalog = zh_translator.catalog
 
         with patch.object(i18n, "normalize_supported", side_effect=AssertionError("normalize_supported called")):
-            self.assertIs(i18n.get_json_catalog("uk"), uk_catalog)
-            self.assertIs(i18n.get_json_catalog("zh-CN"), zh_catalog)
             self.assertIs(i18n.get_translator("uk"), uk_translator)
-            self.assertEqual(i18n.gettext_msg("uk", "Likes"), uk_translator.gettext("Likes"))
+            self.assertIs(i18n.get_translator("uk").catalog, uk_catalog)
+            self.assertIs(i18n.get_translator("zh-CN").catalog, zh_catalog)
             self.assertEqual(
-                i18n.ngettext_msg("uk", "%(count)s reply", "%(count)s replies", 2),
+                i18n.get_translator("uk").ngettext("%(count)s reply", "%(count)s replies", 2),
                 "%(count)s відповіді",
             )
 
         i18n.set_supported_locales("en,de")
-        self.assertIs(i18n.get_json_catalog("uk"), i18n.get_json_catalog("en"))
+        self.assertIs(i18n.get_translator("uk").catalog, i18n.get_translator("en").catalog)
 
-    def test_gettext_msg_and_ngettext_msg_empty_list_entry_fall_back_safely(self):
+    def test_translator_empty_list_entry_fall_back_safely(self):
         i18n._JSON_CACHE["en"] = {
             "empty_list_key": [],
             "empty_first_key": [""],
@@ -221,15 +209,10 @@ class I18nPluralTests(unittest.TestCase):
         i18n._TRANSLATOR_CACHE.clear()
         translator = i18n.get_translator("en")
 
-        self.assertEqual(i18n.gettext_msg("en", "empty_list_key"), "empty_list_key")
-        self.assertEqual(i18n.gettext_msg("en", "empty_list_key"), translator.gettext("empty_list_key"))
-        self.assertEqual(i18n.gettext_msg("en", "empty_first_key"), "empty_first_key")
-        self.assertEqual(i18n.ngettext_msg("en", "plural_empty", "plural_empties", 1), "plural_empty")
-        self.assertEqual(i18n.ngettext_msg("en", "plural_empty", "plural_empties", 2), "plural_empties")
-        self.assertEqual(
-            i18n.ngettext_msg("en", "plural_empty", "plural_empties", 2),
-            translator.ngettext("plural_empty", "plural_empties", 2),
-        )
+        self.assertEqual(translator.gettext("empty_list_key"), "empty_list_key")
+        self.assertEqual(translator.gettext("empty_first_key"), "empty_first_key")
+        self.assertEqual(translator.ngettext("plural_empty", "plural_empties", 1), "plural_empty")
+        self.assertEqual(translator.ngettext("plural_empty", "plural_empties", 2), "plural_empties")
 
 
 _TRANSLATED_RENDER_KWARGS = frozenset({"status", "desc", "suggest", "message", "error"})
@@ -341,7 +324,7 @@ class I18nCatalogCoverageTests(unittest.TestCase):
         for msgid in shortcut_msgids:
             self.assertIn(msgid, pot_msgids)
         for locale in ("de", "ja", "ko", "uk", "zh-CN", "zh-TW"):
-            catalog = i18n.get_json_catalog(locale)
+            catalog = i18n.get_translator(locale).catalog
             for msgid in shortcut_msgids:
                 with self.subTest(locale=locale, msgid=msgid):
                     self.assertTrue(catalog.get(msgid), f"Missing {msgid!r} in {locale} catalog")
@@ -376,7 +359,7 @@ class I18nRuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
             "Failed to reach b23.tv. Please try again later.",
         )
         for locale in ("de", "ja", "ko", "uk", "zh-CN", "zh-TW"):
-            catalog = i18n.get_json_catalog(locale)
+            catalog = i18n.get_translator(locale).catalog
             for msgid in converter_msgids:
                 with self.subTest(locale=locale, msgid=msgid):
                     self.assertTrue(catalog.get(msgid), f"Missing {msgid!r} in {locale} catalog")

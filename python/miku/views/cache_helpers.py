@@ -17,14 +17,21 @@ def is_nonempty_list_payload(payload: Any) -> bool:
     return isinstance(payload, dict) and isinstance(payload.get("list"), list) and bool(payload["list"])
 
 
-def html_cache_response(html: str, cache_ttl: int, cache_hit: bool | str) -> Response | str:
+def html_cache_response(
+    html: str,
+    cache_ttl: int,
+    cache_hit: bool | str,
+    *,
+    degraded: bool = False,
+    always_response: bool = False,
+) -> Response | str:
+    headers: dict[str, str] = {}
     if cache_ttl > 0:
-        return Response(
-            html,
-            status=200,
-            content_type="text/html",
-            headers={"X-Cache": "STALE" if cache_hit == "STALE" else ("HIT" if cache_hit else "MISS")},
-        )
+        headers["X-Cache"] = "STALE" if cache_hit == "STALE" else ("HIT" if cache_hit else "MISS")
+    if degraded:
+        headers["X-Degraded"] = "risk-control"
+    if headers or always_response:
+        return Response(html, status=200, content_type="text/html", headers=headers)
     return html
 
 

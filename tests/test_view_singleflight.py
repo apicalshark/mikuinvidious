@@ -619,6 +619,38 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
                         await views_space.space_json_feed("123")
                     self.assertEqual(gate.calls, 1)
 
+    async def test_paginated_and_search_space_profile_recovery_is_coalesced(self):
+        for path, missing in (("/space/123?i=2", None), ("/space/123?q=miku", {})):
+            with self.subTest(path=path, missing=missing):
+                gate = _SlowGate()
+
+                async def recover(mid, gate=gate):
+                    gate.calls += 1
+                    gate.started.set()
+                    await gate.release.wait()
+                    return {"mid": 123, "name": "Recovered"}
+
+                with (
+                    patch.object(views_space, "cache_minutes", return_value=0),
+                    patch.object(
+                        views_space,
+                        "_fetch_space_upstream",
+                        AsyncMock(return_value=(missing, {"list": {"vlist": []}}, False, False)),
+                    ),
+                    patch.object(views_space, "_recover_space_profile", side_effect=recover),
+                    patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="ok")),
+                ):
+
+                    async def html(path=path):
+                        async with app.test_request_context(path):
+                            return await views_space.space_view("123")
+
+                    responses = await self._run_coalesced(
+                        [html() for _ in range(5)], gate, sf=views_space._space_profile_sf, sf_key="123"
+                    )
+                    self.assertTrue(all(r.status_code == 200 for r in responses))
+                    self.assertEqual(gate.calls, 1)
+
     async def test_read_view_coalesces_scrapes_and_negative_caches_only_404(self):
         gate = _SlowGate()
         opus_html = (

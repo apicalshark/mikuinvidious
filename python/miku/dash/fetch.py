@@ -338,27 +338,58 @@ def _durl_quality_list(play_data: dict | None, max_qualities: int) -> list[tuple
     return qualities
 
 
+class _BoundedTtlCache[V]:
+    def __init__(self, *, ttl: float, max_size: int) -> None:
+        self._ttl = ttl
+        self._max_size = max_size
+        self._entries: dict[str, tuple[float, V]] = {}
+
+    def get(self, cache_name: str) -> V | None:
+        entry = self._entries.get(cache_name)
+        if entry is None:
+            return None
+        stored_at, value = entry
+        if time.monotonic() - stored_at >= self._ttl:
+            self._entries.pop(cache_name, None)
+            return None
+        return value
+
+    def put(self, cache_name: str, value: V, *, now: float | None = None) -> float:
+        stored_at = time.monotonic() if now is None else now
+        self._entries[cache_name] = (stored_at, value)
+        while len(self._entries) > self._max_size:
+            oldest = min(self._entries, key=lambda k: self._entries[k][0])
+            self._entries.pop(oldest, None)
+        return stored_at
+
+    def pop(self, cache_name: str, default=None):
+        entry = self._entries.pop(cache_name, None)
+        return default if entry is None else entry[1]
+
+    def clear(self) -> None:
+        self._entries.clear()
+
+    def __contains__(self, cache_name: object) -> bool:
+        return cache_name in self._entries
+
+    def __getitem__(self, cache_name: str) -> V:
+        return self._entries[cache_name][1]
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+
 _DURL_MEM_TTL = 1800.0
 _DURL_MEM_MAX = 256
-_durl_mem: dict[str, tuple[float, str]] = {}
+_durl_mem: _BoundedTtlCache[str] = _BoundedTtlCache(ttl=_DURL_MEM_TTL, max_size=_DURL_MEM_MAX)
 
 
 def _durl_mem_get(cache_key: str) -> str | None:
-    entry = _durl_mem.get(cache_key)
-    if entry is None:
-        return None
-    stored_at, url = entry
-    if time.monotonic() - stored_at >= _DURL_MEM_TTL:
-        _durl_mem.pop(cache_key, None)
-        return None
-    return url
+    return _durl_mem.get(cache_key)
 
 
 def _durl_mem_put(cache_key: str, url: str) -> None:
-    _durl_mem[cache_key] = (time.monotonic(), url)
-    while len(_durl_mem) > _DURL_MEM_MAX:
-        oldest = min(_durl_mem, key=lambda k: _durl_mem[k][0])
-        _durl_mem.pop(oldest, None)
+    _durl_mem.put(cache_key, url)
 
 
 async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict | None) -> dict | None:
@@ -605,12 +636,14 @@ class _CompiledDashEntry:
         return _lookup_track(self.data, media_type, qn, cid)
 
 
-_dash_mem: dict[str, _CompiledDashEntry] = {}
+_dash_mem: _BoundedTtlCache[_CompiledDashEntry] = _BoundedTtlCache(ttl=_DASH_MEM_TTL, max_size=_DASH_MEM_MAX)
 _dash_redis_until = 0.0
 
 _DASH_PGC_CTX_MEM_TTL = float(DASH_PGC_CTX_TTL)
 _DASH_PGC_CTX_MEM_MAX = 256
-_dash_pgc_ctx_mem: dict[str, tuple[float, dict[str, int]]] = {}
+_dash_pgc_ctx_mem: _BoundedTtlCache[dict[str, int]] = _BoundedTtlCache(
+    ttl=_DASH_PGC_CTX_MEM_TTL, max_size=_DASH_PGC_CTX_MEM_MAX
+)
 
 
 def _dash_cache_key(vid, idx) -> str:
@@ -637,22 +670,13 @@ def _is_final_play_data(data) -> bool:
 
 
 def _dash_pgc_ctx_mem_get(ctx_key: str) -> dict[str, int] | None:
-    hit = _dash_pgc_ctx_mem.get(ctx_key)
-    if hit is None:
-        return None
-    if time.monotonic() - hit[0] >= _DASH_PGC_CTX_MEM_TTL:
-        _dash_pgc_ctx_mem.pop(ctx_key, None)
-        return None
-    return hit[1]
+    return _dash_pgc_ctx_mem.get(ctx_key)
 
 
 def _dash_pgc_ctx_mem_put(ctx_key: str, ctx: dict[str, int]) -> None:
     if not ctx:
         return
-    _dash_pgc_ctx_mem[ctx_key] = (time.monotonic(), dict(ctx))
-    while len(_dash_pgc_ctx_mem) > _DASH_PGC_CTX_MEM_MAX:
-        oldest = min(_dash_pgc_ctx_mem, key=lambda k: _dash_pgc_ctx_mem[k][0])
-        _dash_pgc_ctx_mem.pop(oldest, None)
+    _dash_pgc_ctx_mem.put(ctx_key, dict(ctx))
 
 
 async def _save_dash_pgc_context(vid, idx, *, ep_id=None, cid=None) -> None:
@@ -771,32 +795,24 @@ def _compile_dash_entry(data: dict) -> _CompiledDashEntry:
     )
 
 
-def _dash_mem_get_entry(key: str) -> _CompiledDashEntry | None:
-    entry = _dash_mem.get(key)
-    if entry is None:
-        return None
-    if time.monotonic() - entry.stored_at >= _DASH_MEM_TTL:
-        _dash_mem.pop(key, None)
-        return None
-    return entry
+def _dash_mem_get_entry(cache_name: str) -> _CompiledDashEntry | None:
+    return _dash_mem.get(cache_name)
 
 
-def _dash_mem_get_entry_for_data(key: str, data: dict | None) -> _CompiledDashEntry | None:
+def _dash_mem_get_entry_for_data(cache_name: str, data: dict | None) -> _CompiledDashEntry | None:
     if data is None:
         return None
-    entry = _dash_mem_get_entry(key)
+    entry = _dash_mem_get_entry(cache_name)
     if entry is not None and entry.data is data:
         return entry
     return None
 
 
-def _dash_mem_put(key: str, data: dict, *, entry: _CompiledDashEntry | None = None) -> _CompiledDashEntry:
+def _dash_mem_put(cache_name: str, data: dict, *, entry: _CompiledDashEntry | None = None) -> _CompiledDashEntry:
     compiled = _compile_dash_entry(data) if entry is None else entry
-    compiled.stored_at = time.monotonic()
-    _dash_mem[key] = compiled
-    while len(_dash_mem) > _DASH_MEM_MAX:
-        oldest = min(_dash_mem, key=lambda k: _dash_mem[k].stored_at)
-        _dash_mem.pop(oldest, None)
+    now = time.monotonic()
+    compiled.stored_at = now
+    _dash_mem.put(cache_name, compiled, now=now)
     return compiled
 
 

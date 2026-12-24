@@ -1397,6 +1397,63 @@ class TestCurlDnsFallback(unittest.IsolatedAsyncioTestCase):
                         ).result
                 self.assertIs(ctx.exception, orig_err)
 
+    async def test_video_resolve_cid_and_prepare_danmaku_request(self):
+        from miku.api import video as video_module
+        from miku.api.credential import Credential
+        from miku.api.exceptions import ArgsException
+        from miku.api.video import Video
+
+        v = Video(bvid="BV17x411w7KC", credential=Credential(sessdata="s1", bili_ticket="secret_tkt"))
+        with self.assertRaises(ArgsException):
+            await v._resolve_cid(None, None)
+
+        # Explicit falsy cid=0 must not trigger _get_cid_by_index
+        with patch.object(v, "_get_cid_by_index", AsyncMock(side_effect=AssertionError("should not lookup"))):
+            self.assertEqual(await v._resolve_cid(None, 0), 0)
+            self.assertEqual(await v._resolve_cid(0, 999), 999)
+
+        with patch.object(v, "_get_cid_by_index", AsyncMock(return_value=12345)) as lookup:
+            self.assertEqual(await v._resolve_cid(2, None), 12345)
+            lookup.assert_awaited_once_with(2)
+
+        fake_client = object()
+        with (
+            patch.object(video_module, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(
+                video_module,
+                "_get_anonymous_cookies",
+                AsyncMock(return_value={"buvid3": "b3", "bili_ticket": "anon_tkt"}),
+            ),
+        ):
+            client, headers = await v._prepare_danmaku_request()
+
+        self.assertIs(client, fake_client)
+        self.assertEqual(headers["Referer"], "https://www.bilibili.com/video/BV17x411w7KC")
+        self.assertIn("SESSDATA=s1", headers["Cookie"])
+        self.assertIn("buvid3=b3", headers["Cookie"])
+        self.assertIn("opus-goback=1", headers["Cookie"])
+        self.assertNotIn("bili_ticket", headers["Cookie"])
+
+    async def test_get_danmaku_pb_duration_lookup_respects_initial_cid(self):
+        from miku.api.video import Video
+
+        v = Video(bvid="BV17x411w7KC")
+        v._info = {"pages": [{"cid": 555, "duration": 120}], "duration": 120}
+
+        # When cid is provided explicitly (even falsy 0), cached duration is not read and returns []
+        with patch.object(v, "_get_cid_by_index", AsyncMock(side_effect=AssertionError("should not lookup"))):
+            res_explicit = await v.get_danmaku_pb(page_index=0, cid=0)
+        self.assertEqual(res_explicit, [])
+        self.assertTrue(v._danmaku_pb_incomplete)
+
+        # When cid starts as None, _resolve_cid looks up cid and duration is read from self._info
+        with (
+            patch.object(v, "_get_cid_by_index", AsyncMock(return_value=555)),
+            patch.object(v, "_prepare_danmaku_request", AsyncMock(side_effect=RuntimeError("reached_fetch"))),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "reached_fetch"):
+                await v.get_danmaku_pb(page_index=0, cid=None)
+
 
 if __name__ == "__main__":
     unittest.main()

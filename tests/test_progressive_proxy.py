@@ -276,6 +276,13 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         primary_403 = FakeCdnConnection(url=primary_url, connected=True, debug_body=b"403")
         rh_403 = make_cdn_response(403)
 
+        real_cdn_handshake = proxy._cdn_handshake
+
+        async def scoped_cdn_handshake(target_url, headers, proxy_url, label):
+            if target_url == primary_url:
+                return primary_403, rh_403
+            return await real_cdn_handshake(target_url, headers, proxy_url, label)
+
         with (
             patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_gai),
             patch.object(proxy.Network, "get_media_proxy", return_value=None),
@@ -283,7 +290,7 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
             patch.object(proxy.appredis, "delete", AsyncMock(return_value=1)),
             patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_403, rh_403))),
-            patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(primary_403, rh_403))),
+            patch.object(proxy, "_cdn_handshake", side_effect=scoped_cdn_handshake),
             patch.object(proxy, "CdnConnection", mirror_cls),
         ):
             async with app.test_request_context(
@@ -433,14 +440,19 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(created_conns), 1)
         self.assertTrue(created_conns[0].closed)
 
-        # 2. _progressive_handshake_with_pool closes pooled connection on CancelledError
+        # 2. _pooled_cdn_handshake closes pooled connection on CancelledError
         pooled_conn = MagicMock()
         pooled_conn.next_request = AsyncMock(side_effect=asyncio.CancelledError())
         pooled_conn.close = AsyncMock()
         with patch.object(proxy.progressive_keepalive_pool, "take", AsyncMock(return_value=pooled_conn)):
             with self.assertRaises(asyncio.CancelledError):
-                await proxy._progressive_handshake_with_pool(
-                    "https://upos-sz-mirrorcos.bilivideo.com/v.mp4", {}, None, "test"
+                await proxy._pooled_cdn_handshake(
+                    "https://upos-sz-mirrorcos.bilivideo.com/v.mp4",
+                    {},
+                    None,
+                    "test",
+                    pool=proxy.progressive_keepalive_pool,
+                    accept_status=lambda code: not proxy._is_progressive_pool_retryable_status(code),
                 )
         pooled_conn.close.assert_awaited_once()
 
@@ -452,7 +464,7 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy.appredis, "get", AsyncMock(return_value=vod_url.encode())),
             patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, "host", ["93.184.216.34"]))),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
-            patch.object(proxy, "_progressive_handshake_with_pool", AsyncMock(return_value=(unhanded_conn, rh_403))),
+            patch.object(proxy, "_pooled_cdn_handshake", AsyncMock(return_value=(unhanded_conn, rh_403))),
             patch.object(unhanded_conn, "read_debug_body", AsyncMock(side_effect=asyncio.CancelledError())),
         ):
             async with app.test_request_context(

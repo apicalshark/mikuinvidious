@@ -774,6 +774,38 @@ class DashCompiledCachePlanTests(unittest.IsolatedAsyncioTestCase):
             dash_fetch._durl_mem_get(f"mikuinv_{self.vid}_0_64"), "https://upos-sz-mirrorcos.bilivideo.com/prog.mp4"
         )
 
+    def test_bounded_ttl_cache_expiration_eviction_and_container_ops(self):
+        cache: dash_fetch._BoundedTtlCache[str] = dash_fetch._BoundedTtlCache(ttl=10.0, max_size=2)
+        now = 100.0
+        with patch.object(dash_fetch.time, "monotonic", side_effect=lambda: now):
+            cache.put("a", "val-a")
+            now = 101.0
+            cache.put("b", "val-b")
+            self.assertEqual(len(cache), 2)
+            self.assertIn("a", cache)
+            self.assertEqual(cache["a"], "val-a")
+            self.assertEqual(cache.get("a"), "val-a")
+
+            # Exceeding max_size evicts the oldest entry ("a")
+            now = 102.0
+            cache.put("c", "val-c")
+            self.assertEqual(len(cache), 2)
+            self.assertNotIn("a", cache)
+            self.assertEqual(cache.get("b"), "val-b")
+            self.assertEqual(cache.get("c"), "val-c")
+
+            # Expiration at >= ttl drops the expired entry
+            now = 111.0
+            self.assertIsNone(cache.get("b"))
+            self.assertNotIn("b", cache)
+            self.assertEqual(cache.get("c"), "val-c")
+
+            self.assertEqual(cache.pop("c"), "val-c")
+            self.assertIsNone(cache.pop("c"))
+            cache.put("d", "val-d")
+            cache.clear()
+            self.assertEqual(len(cache), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

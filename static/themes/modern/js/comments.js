@@ -111,41 +111,15 @@
       });
     }
 
-    let downloadScriptPromise = null;
     let downloadScriptAttached = false;
 
     function loadDownloadScript(src) {
-      if (window.MikuDownload) return Promise.resolve(window.MikuDownload);
-      if (downloadScriptPromise) return downloadScriptPromise;
-      downloadScriptPromise = new Promise((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = src;
-        const nonce =
-          document.querySelector('meta[name="csp-nonce"]')?.getAttribute("content") || "";
-        if (nonce) script.nonce = nonce;
-        script.addEventListener(
-          "load",
-          () => {
-            if (window.MikuDownload) {
-              resolve(window.MikuDownload);
-            } else {
-              downloadScriptPromise = null;
-              reject(new Error("MikuDownload unavailable after script load"));
-            }
-          },
-          { once: true }
-        );
-        script.addEventListener(
-          "error",
-          () => {
-            downloadScriptPromise = null;
-            reject(new Error("Failed to load download script"));
-          },
-          { once: true }
-        );
-        (document.head || document.documentElement).appendChild(script);
+      return window.helpers.loadScript("download", src, {
+        isReady: () => Boolean(window.MikuDownload),
+        getResult: () => window.MikuDownload,
+        notReadyMessage: "MikuDownload unavailable after script load",
+        loadErrorMessage: "Failed to load download script",
       });
-      return downloadScriptPromise;
     }
 
     const dlForm = document.getElementById("download-form");
@@ -186,8 +160,7 @@
 
     if (window.is_live) return;
 
-    const cspNonce =
-      document.querySelector('meta[name="csp-nonce"]')?.getAttribute("content") || "";
+    const cspNonce = window.helpers?.getCspNonce?.() || "";
     const headers = cspNonce ? { "X-CSP-Nonce": cspNonce } : {};
 
     const playerWrapper = document.getElementById("player-placeholder-wrapper");
@@ -956,6 +929,100 @@
     stripOrphanTimestamps(document);
     applyCommentClamping(document);
 
+    function getActiveSortMode() {
+      return (
+        document.getElementById("comments-cursor")?.dataset.mode ||
+        document.querySelector(".comment-sort-btn.text-primary")?.dataset.sort ||
+        "3"
+      );
+    }
+
+    function reloadCommentsList({
+      vid,
+      idx,
+      commentType = "",
+      targetMode,
+      onBeforeFetch,
+      onError,
+    }) {
+      if (commentsLoading) return;
+      const list = document.getElementById("comments-list");
+      const moreContainer = document.getElementById("comments-load-more-container");
+      const moreBtn = document.getElementById("comments-load-more-btn");
+      const moreLabel = moreBtn ? moreBtn.querySelector("span") : null;
+      if (!vid || !list) return;
+
+      const resolvedTargetMode = String(targetMode || "3");
+      const typeParam = commentType ? `&type=${encodeURIComponent(commentType)}` : "";
+
+      commentsLoading = true;
+      if (typeof onBeforeFetch === "function") onBeforeFetch(resolvedTargetMode);
+      setSortLoadingState(list, true);
+      fetch(
+        `/api/component/comments/${vid}/${idx}/more?mode=${encodeURIComponent(resolvedTargetMode)}${typeParam}`,
+        { headers }
+      )
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.text();
+        })
+        .then((html) => {
+          list.innerHTML = html;
+          if (!list.querySelector("[data-rpid]")) {
+            const emptyP = document.createElement("p");
+            emptyP.className = "text-center text-on-surface-variant py-8";
+            emptyP.textContent = MSG_NO_COMMENTS_YET;
+            list.appendChild(emptyP);
+          }
+          stripOrphanTimestamps(list);
+          applyCommentClamping(list);
+          const cursorEl = document.getElementById("comments-cursor");
+          const activeMode = cursorEl?.dataset.mode || resolvedTargetMode;
+          paintSortButtons(activeMode);
+          setSortErrorBanner("", activeMode);
+          const hasMore =
+            cursorEl && cursorEl.dataset.isEnd !== "true" && Boolean(cursorEl.dataset.nextOffset);
+          if (moreContainer) moreContainer.classList.toggle("hidden", !hasMore);
+          setLoadMoreErrorState(moreBtn, false);
+          if (moreBtn) moreBtn.disabled = false;
+          if (moreLabel) moreLabel.textContent = MSG_LOAD_MORE_COMMENTS;
+        })
+        .catch((err) => {
+          if (typeof onError === "function") onError(err, resolvedTargetMode);
+        })
+        .finally(() => {
+          commentsLoading = false;
+          setSortLoadingState(list, false);
+        });
+    }
+
+    function switchCommentSort(sortMode, barEl) {
+      const bar = barEl || document.getElementById("comments-sort-bar");
+      const vid = bar?.dataset.vid || window.current_vid;
+      const idx = bar?.dataset.idx !== undefined ? bar.dataset.idx : window.idx || 0;
+      const commentType = bar?.dataset.commentType || "";
+      const targetMode = String(sortMode || "3");
+      const prevMode = getActiveSortMode();
+
+      reloadCommentsList({
+        vid,
+        idx,
+        commentType,
+        targetMode,
+        onBeforeFetch: (mode) => {
+          setSortErrorBanner("", mode);
+          paintSortButtons(mode);
+        },
+        onError: (err, mode) => {
+          console.error("[comments] sort switch failed:", err);
+          paintSortButtons(prevMode);
+          const errorMsg = mode === "2" ? MSG_SORT_FAILED_NEWEST : MSG_SORT_FAILED_HOT;
+          setSortErrorBanner(errorMsg, mode);
+          announce(errorMsg, "assertive");
+        },
+      });
+    }
+
     document.addEventListener("click", function (e) {
       const tsBtn = e.target.closest(".comment-timestamp");
       if (tsBtn) {
@@ -1005,70 +1072,6 @@
         }
       }
 
-      function switchCommentSort(sortMode, barEl) {
-        if (commentsLoading) return;
-        const bar = barEl || document.getElementById("comments-sort-bar");
-        const vid = bar?.dataset.vid || window.current_vid;
-        const idx = bar?.dataset.idx !== undefined ? bar.dataset.idx : window.idx || 0;
-        const commentType = bar?.dataset.commentType || "";
-        const typeParam = commentType ? `&type=${encodeURIComponent(commentType)}` : "";
-        const targetMode = String(sortMode || "3");
-        const list = document.getElementById("comments-list");
-        const moreContainer = document.getElementById("comments-load-more-container");
-        const moreBtn = document.getElementById("comments-load-more-btn");
-        const moreLabel = moreBtn ? moreBtn.querySelector("span") : null;
-        if (!vid || !list) return;
-
-        const prevMode =
-          document.getElementById("comments-cursor")?.dataset.mode ||
-          document.querySelector(".comment-sort-btn.text-primary")?.dataset.sort ||
-          "3";
-        commentsLoading = true;
-        setSortErrorBanner("", targetMode);
-        setSortLoadingState(list, true);
-        paintSortButtons(targetMode);
-        fetch(
-          `/api/component/comments/${vid}/${idx}/more?mode=${encodeURIComponent(targetMode)}${typeParam}`,
-          { headers }
-        )
-          .then((r) => {
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            return r.text();
-          })
-          .then((html) => {
-            list.innerHTML = html;
-            if (!list.querySelector("[data-rpid]")) {
-              const emptyP = document.createElement("p");
-              emptyP.className = "text-center text-on-surface-variant py-8";
-              emptyP.textContent = MSG_NO_COMMENTS_YET;
-              list.appendChild(emptyP);
-            }
-            stripOrphanTimestamps(list);
-            applyCommentClamping(list);
-            const cursorEl = document.getElementById("comments-cursor");
-            const activeMode = cursorEl?.dataset.mode || targetMode;
-            paintSortButtons(activeMode);
-            setSortErrorBanner("", activeMode);
-            const hasMore =
-              cursorEl && cursorEl.dataset.isEnd !== "true" && Boolean(cursorEl.dataset.nextOffset);
-            if (moreContainer) moreContainer.classList.toggle("hidden", !hasMore);
-            setLoadMoreErrorState(moreBtn, false);
-            if (moreBtn) moreBtn.disabled = false;
-            if (moreLabel) moreLabel.textContent = MSG_LOAD_MORE_COMMENTS;
-          })
-          .catch((err) => {
-            console.error("[comments] sort switch failed:", err);
-            paintSortButtons(prevMode);
-            const errorMsg = targetMode === "2" ? MSG_SORT_FAILED_NEWEST : MSG_SORT_FAILED_HOT;
-            setSortErrorBanner(errorMsg, targetMode);
-            announce(errorMsg, "assertive");
-          })
-          .finally(() => {
-            commentsLoading = false;
-            setSortLoadingState(list, false);
-          });
-      }
-
       const sortBtn = e.target.closest(".comment-sort-btn");
       if (sortBtn) {
         switchCommentSort(sortBtn.dataset.sort || "3", sortBtn.closest("#comments-sort-bar"));
@@ -1086,7 +1089,6 @@
 
       const inlineRetryBtn = e.target.closest("[data-comments-inline-retry]");
       if (inlineRetryBtn) {
-        if (commentsLoading) return;
         const bar = document.getElementById("comments-sort-bar");
         const vid = inlineRetryBtn.dataset.vid || bar?.dataset.vid || window.current_vid;
         const idx =
@@ -1096,58 +1098,24 @@
               ? bar.dataset.idx
               : window.idx || 0;
         const commentType = inlineRetryBtn.dataset.commentType || bar?.dataset.commentType || "";
-        const typeParam = commentType ? `&type=${encodeURIComponent(commentType)}` : "";
-        const activeMode =
-          document.getElementById("comments-cursor")?.dataset.mode ||
-          document.querySelector(".comment-sort-btn.text-primary")?.dataset.sort ||
-          "3";
-        const list = document.getElementById("comments-list");
-        const moreContainer = document.getElementById("comments-load-more-container");
-        const moreBtn = document.getElementById("comments-load-more-btn");
-        const moreLabel = moreBtn ? moreBtn.querySelector("span") : null;
-        if (!vid || !list) return;
-
         const retryLabel = inlineRetryBtn.querySelector("span");
-        commentsLoading = true;
-        inlineRetryBtn.disabled = true;
-        if (retryLabel) retryLabel.textContent = MSG_LOADING_DOTS;
-        setSortLoadingState(list, true);
-        fetch(
-          `/api/component/comments/${vid}/${idx}/more?mode=${encodeURIComponent(activeMode)}${typeParam}`,
-          { headers }
-        )
-          .then((r) => {
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            return r.text();
-          })
-          .then((html) => {
-            list.innerHTML = html;
-            if (!list.querySelector("[data-rpid]")) {
-              const emptyP = document.createElement("p");
-              emptyP.className = "text-center text-on-surface-variant py-8";
-              emptyP.textContent = MSG_NO_COMMENTS_YET;
-              list.appendChild(emptyP);
-            }
-            stripOrphanTimestamps(list);
-            applyCommentClamping(list);
-            const cursorEl = document.getElementById("comments-cursor");
-            const hasMore =
-              cursorEl && cursorEl.dataset.isEnd !== "true" && Boolean(cursorEl.dataset.nextOffset);
-            if (moreContainer) moreContainer.classList.toggle("hidden", !hasMore);
-            setLoadMoreErrorState(moreBtn, false);
-            if (moreBtn) moreBtn.disabled = false;
-            if (moreLabel) moreLabel.textContent = MSG_LOAD_MORE_COMMENTS;
-          })
-          .catch((err) => {
+
+        reloadCommentsList({
+          vid,
+          idx,
+          commentType,
+          targetMode: getActiveSortMode(),
+          onBeforeFetch: () => {
+            inlineRetryBtn.disabled = true;
+            if (retryLabel) retryLabel.textContent = MSG_LOADING_DOTS;
+          },
+          onError: (err) => {
             console.error("[comments] inline retry failed:", err);
             inlineRetryBtn.disabled = false;
             if (retryLabel) retryLabel.textContent = MSG_RETRY;
             announce(MSG_LOAD_FAILED, "assertive");
-          })
-          .finally(() => {
-            commentsLoading = false;
-            setSortLoadingState(list, false);
-          });
+          },
+        });
         return;
       }
 

@@ -204,7 +204,7 @@ class StreamRecoveryTests(unittest.TestCase):
     def test_live_stream_manager_caps_retries_and_handles_manual_retry_and_stream_end(self):
         script = _build_harness(
             """
-const mgr = new ctx.LiveStreamManager(video, "/proxy/live/12345_10000?format=flv", null, null);
+const mgr = new ctx.LiveStreamManager(video, "/proxy/live/12345_10000?format=flv");
 mgr.init();
 assert(mpegtsPlayers.length === 1, "expected initial mpegts player");
 
@@ -346,7 +346,7 @@ assert(activeTimers().length === 0, "expected no timers after VOD destroy");
             """
 win.is_live = true;
 win.live_format = "hls";
-ctx.mountLiveHlsPlayer(video, "/proxy/live/12345_10000?format=hls", null, null);
+ctx.mountLiveHlsPlayer(video, "/proxy/live/12345_10000?format=hls", null);
 assert(hlsInstances.length === 1, "expected initial Hls instance");
 const hls1 = hlsInstances[0];
 const onErr1 = hls1.handlers.get("hlsError");
@@ -489,10 +489,12 @@ const ctx = {{
 }};
 ctx.globalThis = ctx;
 
-const exported = vm.runInNewContext(
+const vmCtx = vm.createContext(ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), vmCtx);
+const exported = vm.runInContext(
   fs.readFileSync({str(player_js)!r}, "utf8") +
-    "\\n;({{ VodStreamManager, setupVodQuality, _streamingScriptPromises }});",
-  ctx
+    "\\n;({{ VodStreamManager, setupVodQuality }});",
+  vmCtx
 );
 
 // 1. VodStreamManager.init() must not throw when mpegts is undefined
@@ -501,7 +503,7 @@ standalone.init();
 assert.strictEqual(standalone.player, null);
 
 // 2. setupVodQuality() switching to .flv lazy-loads mpegts.js, binds loadedmetadata, and updates label
-exported.setupVodQuality(video, null, label);
+exported.setupVodQuality(video, label);
 assert.strictEqual(typeof onSelectVideoCb, "function");
 onSelectVideoCb({{ quality: 80, new_description: "1080P", ext: ".flv" }});
 assert.strictEqual(label.innerText, "1080P");
@@ -514,7 +516,7 @@ video.dispatchEvent(new globalThis.Event("loadedmetadata"));
 assert.strictEqual(video.currentTime, 42);
 
 // Now finish loading mpegts.js
-ctx.mpegts = {{
+vmCtx.mpegts = {{
   isSupported: () => true,
   Events: {{ ERROR: "error" }},
   createPlayer(cfg) {{
@@ -539,12 +541,12 @@ appendedScripts[0].onload();
   assert.ok(mpegtsCreated[0].cfg.url.endsWith("/proxy/video/BV1test_0_80.flv"));
 
   // 3. Stale switch away before mpegts load completes cancels stale init
-  delete ctx.mpegts;
-  exported._streamingScriptPromises.clear();
+  delete vmCtx.mpegts;
+  win.helpers._scriptPromises.clear();
   onSelectVideoCb({{ quality: 80, new_description: "1080P", ext: ".flv" }});
   assert.strictEqual(appendedScripts.length, 2);
   onSelectVideoCb({{ quality: 64, new_description: "720P", ext: ".mp4" }});
-  ctx.mpegts = {{
+  vmCtx.mpegts = {{
     isSupported: () => true,
     Events: {{ ERROR: "error" }},
     createPlayer() {{
@@ -643,10 +645,14 @@ function runScenario(mode) {{
   ctx.globalThis = ctx;
 
   let recoveryCalls = 0;
-  vm.runInNewContext(
+  const vmCtx = vm.createContext(
+    Object.assign(ctx, {{ __recoveryHook: () => {{ recoveryCalls += 1; }} }})
+  );
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), vmCtx);
+  vm.runInContext(
     fs.readFileSync({str(player_js)!r}, "utf8") +
       "\\ntriggerNativeRecovery = () => {{ __recoveryHook(); }};",
-    Object.assign(ctx, {{ __recoveryHook: () => {{ recoveryCalls += 1; }} }})
+    vmCtx
   );
 
   win.initMikuPlayer();
@@ -655,7 +661,7 @@ function runScenario(mode) {{
   if (mode === "network_error") {{
     appendedScripts[0].onerror(new Error("network failed"));
   }} else {{
-    ctx.mpegts = {{ isSupported: () => false }};
+    vmCtx.mpegts = {{ isSupported: () => false }};
     appendedScripts[0].onload();
   }}
 

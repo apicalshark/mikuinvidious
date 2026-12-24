@@ -447,6 +447,45 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("stalled", stream.clients)
         self.assertNotIn("stalled", stream._client_overflows)
 
+    async def test_stream_ended_tag_and_remove_client_deliver_sentinels_on_full_queue(self):
+        from miku.media.live_manager import LiveStream
+
+        url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/ended.flv"
+        stream = LiveStream(url, {}, {})
+
+        full_q: asyncio.Queue = asyncio.Queue(maxsize=1)
+        full_q.put_nowait(b"stale-chunk")
+        stream.clients["client-a"] = full_q
+        stream.remove_client("client-a", reason="test")
+        self.assertNotIn("client-a", stream.clients)
+        self.assertIsNone(full_q.get_nowait())
+
+        ended_tag = stream._create_stream_ended_tag()
+        teardown_q: asyncio.Queue = asyncio.Queue(maxsize=1)
+        teardown_q.put_nowait(b"old-data")
+        stream._force_put_nowait(teardown_q, ended_tag)
+        self.assertEqual(teardown_q.get_nowait(), ended_tag)
+
+        class NaturalEndStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+
+        stream2 = LiveStream(url, {}, {})
+        stream2.is_running = True
+        q2: asyncio.Queue = asyncio.Queue(maxsize=1)
+        q2.put_nowait(b"preexisting")
+        stream2.clients["client-b"] = q2
+        stream2._client_prev_qsize["client-b"] = 1
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _req: httpx.Response(200, stream=NaturalEndStream()))
+        ) as client:
+            with patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=client)):
+                await asyncio.wait_for(stream2._stream_loop(), timeout=2.0)
+
+        self.assertEqual(q2.qsize(), 1)
+        self.assertIsNone(q2.get_nowait())
+
 
 class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -686,13 +725,20 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         async def fake_redis_get(key):
             return redis_map.get(key)
 
+        real_cdn_handshake = proxy._cdn_handshake
+
+        async def scoped_cdn_handshake(target_url, headers, proxy_url, label):
+            if target_url == primary_80:
+                return primary_conn, rh_403
+            return await real_cdn_handshake(target_url, headers, proxy_url, label)
+
         with (
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
             patch.object(proxy.appredis, "delete", AsyncMock(return_value=1)),
             patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
             patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
             patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(primary_conn, rh_403))),
-            patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(primary_conn, rh_403))),
+            patch.object(proxy, "_cdn_handshake", side_effect=scoped_cdn_handshake),
             patch.object(proxy, "CdnConnection", tracking_vod_cls),
         ):
             async with app.test_request_context(
@@ -986,7 +1032,9 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         primary_vod = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/video.mp4?e=1"
         tried_mirrors = []
 
-        async def fake_handshake(target_url, headers, proxy_url, label="", *, establish=False):
+        async def fake_handshake(
+            target_url, headers, proxy_url, label="", *, pool=None, accept_status=None, use_pool=True, establish=False
+        ):
             tried_mirrors.append(target_url)
             rh = CdnResponse()
             rh.status_code = 200
@@ -996,7 +1044,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(proxy.appredis, "get", AsyncMock(side_effect=redis.exceptions.ConnectionError("redis down"))),
             patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, "host", ["93.184.216.34"]))),
-            patch.object(proxy, "_progressive_handshake_with_pool", side_effect=fake_handshake),
+            patch.object(proxy, "_pooled_cdn_handshake", side_effect=fake_handshake),
         ):
             conn, rh, used_url = await proxy._try_backup_url("BV1xx411c7mD", 0, 80, {}, None, primary_url=primary_vod)
 

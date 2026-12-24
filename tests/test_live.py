@@ -712,6 +712,7 @@ class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
         ):
             resp = await self.client.get("/live/4366430")
             self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers.get("X-Cache"), "MISS")
             text = await resp.get_data(as_text=True)
             self.assertEqual(text, "<html>Live Rendered</html>")
 

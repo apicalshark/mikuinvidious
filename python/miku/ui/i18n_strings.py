@@ -4,10 +4,10 @@
 
 Views pass English literals as ``status``/``desc``/``suggest``/``message``/``error``
 kwargs; :func:`shared.render_template_with_theme` translates them at the
-render choke point via ``gettext_msg``. This module is never imported —
+render choke point via ``get_translator(locale).gettext``. This module is never imported —
 it exists so ``pybabel extract`` picks these msgids up into ``messages.pot``.
 Upstream/dynamic strings (video titles, ``f"Backend error: {e.msg}"``) are
-intentionally absent: ``gettext_msg`` returns unknown msgids unchanged.
+intentionally absent: ``get_translator(locale).gettext`` returns unknown msgids unchanged.
 """
 
 _ = lambda s: s  # noqa: E731

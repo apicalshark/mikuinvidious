@@ -1124,6 +1124,64 @@ dom.document.dispatchEvent(new globalThis.Event("DOMContentLoaded"));
   assertEq(moreBtn.dataset.error, "1", "pagination error data flag");
   assertEq(moreBtn.classList.contains("md3-button-tonal"), false, "tonal removed on error");
   assertEq(moreIcon.classList.contains("ion-md-refresh"), true, "refresh icon on error");
+
+  // Exercise [data-comments-inline-retry]: loading state -> failure recovery -> successful reload
+  const inlineRetryBtn = new MockEl("button");
+  inlineRetryBtn.setAttribute("data-comments-inline-retry", "1");
+  inlineRetryBtn.setAttribute("data-vid", "BV1xx411c7xx");
+  inlineRetryBtn.setAttribute("data-idx", "0");
+  inlineRetryBtn.setAttribute("data-comment-type", "1");
+  const inlineRetrySpan = new MockEl("span", {{ textContent: "Retry" }});
+  inlineRetryBtn.append(inlineRetrySpan);
+  list.append(inlineRetryBtn);
+
+  const inlineEv = new globalThis.Event("click");
+  Object.defineProperty(inlineEv, "target", {{ value: inlineRetryBtn }});
+  dom.document.dispatchEvent(inlineEv);
+
+  assertEq(inlineRetryBtn.disabled, true, "inline retry button disabled while loading");
+  assertEq(inlineRetrySpan.textContent, "Loading...", "inline retry label set to Loading...");
+  assertEq(list.getAttribute("aria-busy"), "true", "list aria-busy during inline retry");
+
+  // Failure restores button state and clears loading indicators
+  resolveFetch({{ ok: false, status: 502, text: async () => "" }});
+  await new Promise((r) => setTimeout(r, 20));
+  assertEq(inlineRetryBtn.disabled, false, "inline retry re-enabled on failure");
+  assertEq(inlineRetrySpan.textContent, "Retry", "inline retry label restored on failure");
+  assertEq(list.getAttribute("aria-busy"), null, "aria-busy cleared after inline retry failure");
+
+  // Second inline retry succeeds -> renders comments, syncs sort buttons, clears sort error banner & resets load-more
+  dom.document.dispatchEvent(inlineEv);
+  const newCursor = new MockEl("div", {{ id: "comments-cursor" }});
+  newCursor.setAttribute("data-next-offset", "page3");
+  newCursor.setAttribute("data-is-end", "false");
+  newCursor.setAttribute("data-mode", "2");
+  const newItem = new MockEl("div");
+  newItem.setAttribute("data-rpid", "999");
+  resolveFetch({{
+    ok: true,
+    status: 200,
+    text: async () => "ok",
+  }});
+  const origInnerHtmlDesc = Object.getOwnPropertyDescriptor(MockEl.prototype, "innerHTML");
+  Object.defineProperty(list, "innerHTML", {{
+    configurable: true,
+    get() {{ return origInnerHtmlDesc.get.call(this); }},
+    set(v) {{
+      origInnerHtmlDesc.set.call(this, v);
+      this.children = [];
+      this.append(newItem, newCursor);
+    }},
+  }});
+  await new Promise((r) => setTimeout(r, 20));
+
+  assertEq(list.getAttribute("aria-busy"), null, "aria-busy cleared after inline retry success");
+  assertEq(errorBanner.classList.contains("hidden"), true, "stale sort error banner cleared on inline retry success");
+  assertEq(newestBtn.getAttribute("aria-pressed"), "true", "sort buttons synced to cursor mode on inline retry success");
+  assertEq(moreContainer.classList.contains("hidden"), false, "load-more container visible when hasMore");
+  assertEq(moreBtn.disabled, false, "load-more button enabled after inline retry success");
+  assertEq(moreBtn.dataset.error, undefined, "load-more error flag cleared after inline retry success");
+  assertEq(moreSpan.textContent, "Load more comments", "load-more label reset after inline retry success");
 }})().catch((err) => {{
   console.error(err);
   process.exit(1);

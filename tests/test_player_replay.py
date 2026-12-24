@@ -3080,7 +3080,7 @@ const fakeWindow = {{
   }},
 }};
 
-const ctx = {{
+const ctx = vm.createContext({{
   console,
   encodeURIComponent,
   AbortController,
@@ -3105,9 +3105,10 @@ const ctx = {{
       }}
     }});
   }},
-}};
+}});
 
-vm.runInNewContext(src, ctx);
+vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+vm.runInContext(src, ctx);
 docListeners.get("DOMContentLoaded")();
 
 if (playerFetchCount !== 1 || !playerFetchSignals[0]) {{
@@ -3244,8 +3245,8 @@ function runCase(fn) {{
     ),
   }};
 
-  const ctx = {{
-    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+  const ctx = vm.createContext({{
+    console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
     URL,
     URLSearchParams,
     Date,
@@ -3258,8 +3259,9 @@ function runCase(fn) {{
     document: fakeDoc,
     window: fakeWindow,
     HTMLMediaElement: {{ prototype: {{}} }},
-  }};
-  vm.runInNewContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+  }});
+  vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+  vm.runInContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
   const origFallback = ctx.DashPlayerManager.prototype.fallbackToNative;
   ctx.DashPlayerManager.prototype.fallbackToNative = function () {{
     fallbackCalls += 1;
@@ -3428,8 +3430,8 @@ function runCase(fn) {{
   FakeHls.Events = {{ MANIFEST_PARSED: "mp", ERROR: "err", LEVEL_SWITCHED: "ls" }};
   FakeHls.ErrorTypes = {{ NETWORK_ERROR: "net", MEDIA_ERROR: "media" }};
 
-  const ctx = {{
-    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+  const ctx = vm.createContext({{
+    console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
     URL,
     URLSearchParams,
     Date,
@@ -3440,8 +3442,9 @@ function runCase(fn) {{
     document: fakeDoc,
     window: fakeWindow,
     HTMLMediaElement: {{ prototype: {{}} }},
-  }};
-  vm.runInNewContext(src, ctx);
+  }});
+  vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+  vm.runInContext(src, ctx);
   return fn({{ ctx, fakeWindow, video, scripts, hlsCreated, FakeHls, windowListeners }});
 }}
 
