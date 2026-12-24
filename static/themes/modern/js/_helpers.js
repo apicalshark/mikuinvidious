@@ -1520,20 +1520,19 @@ window.helpers = window.helpers || {
         new Error(opts.loadErrorMessage || "Cannot load script: " + (cacheKey || "unknown"))
       );
     }
-    var promise = new Promise(function (resolve, reject) {
-      var target = document.head || document.body || document.documentElement;
-      if (!target || typeof target.appendChild !== "function") {
-        promises.delete(cacheKey);
-        reject(new Error("No DOM container to load " + src));
-        return;
-      }
-      var script = document.createElement("script");
-      script.src = src;
-      if (opts.async) script.async = true;
-      if (opts.defer) script.defer = true;
-      var nonce = window.helpers.getCspNonce();
-      if (nonce) script.nonce = nonce;
+    var target = document.head || document.body || document.documentElement;
+    if (!target || typeof target.appendChild !== "function") {
+      return Promise.reject(new Error("No DOM container to load " + src));
+    }
+    var script = document.createElement("script");
+    script.src = src;
+    if (opts.async) script.async = true;
+    if (opts.defer) script.defer = true;
+    var nonce = window.helpers.getCspNonce();
+    if (nonce) script.nonce = nonce;
 
+    var handleErrorRef = null;
+    var promise = new Promise(function (resolve, reject) {
       var settled = false;
       function cleanup() {
         script.onload = null;
@@ -1548,7 +1547,7 @@ window.helpers = window.helpers || {
         settled = true;
         cleanup();
         if (isReady && !isReady()) {
-          promises.delete(cacheKey);
+          if (promises.get(cacheKey) === promise) promises.delete(cacheKey);
           if (typeof script.remove === "function") script.remove();
           reject(
             new Error(opts.notReadyMessage || "Script " + cacheKey + " loaded without readiness")
@@ -1561,21 +1560,26 @@ window.helpers = window.helpers || {
         if (settled) return;
         settled = true;
         cleanup();
-        promises.delete(cacheKey);
+        if (promises.get(cacheKey) === promise) promises.delete(cacheKey);
         if (typeof script.remove === "function") script.remove();
         reject(
           err instanceof Error ? err : new Error(opts.loadErrorMessage || "Failed to load " + src)
         );
       }
+      handleErrorRef = handleError;
       script.onload = handleLoad;
       script.onerror = handleError;
       if (typeof script.addEventListener === "function") {
         script.addEventListener("load", handleLoad);
         script.addEventListener("error", handleError);
       }
-      target.appendChild(script);
     });
     promises.set(cacheKey, promise);
+    try {
+      target.appendChild(script);
+    } catch (err) {
+      if (handleErrorRef) handleErrorRef(err);
+    }
     return promise;
   },
 

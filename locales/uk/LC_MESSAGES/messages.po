@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: MikuInvidious 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-24 06:31+0000\n"
+"POT-Creation-Date: 2026-12-24 07:16+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: uk\n"
@@ -158,11 +158,11 @@ msgstr "Не вдалося завантажити відео"
 msgid "Resolving video URL..."
 msgstr "Визначення URL-адреси відео..."
 
-#: static/themes/modern/js/player_ui.js:2540
-#: static/themes/modern/js/player_ui.js:3285
-#: static/themes/modern/js/player_ui.js:3330
-#: static/themes/modern/js/player_ui.js:3566
-#: static/themes/modern/js/player_ui.js:3588 templates/macros.html:807
+#: static/themes/modern/js/player_ui.js:2561
+#: static/themes/modern/js/player_ui.js:3299
+#: static/themes/modern/js/player_ui.js:3344
+#: static/themes/modern/js/player_ui.js:3578
+#: static/themes/modern/js/player_ui.js:3600 templates/macros.html:807
 msgid "Resolution"
 msgstr "Якість"
 
@@ -206,7 +206,7 @@ msgstr "Простір Bilibili"
 msgid "Videos"
 msgstr "Відео"
 
-#: templates/themes/modern/author.html:10
+#: templates/themes/modern/author.html:16
 #: templates/themes/modern/components/creator_profile.html:80
 #: templates/themes/modern/read.html:14 templates/themes/modern/search.html:24
 #: templates/themes/modern/search_article.html:22
@@ -234,7 +234,7 @@ msgstr "Попередня сторінка"
 msgid "Next page"
 msgstr "Наступна сторінка"
 
-#: templates/themes/modern/author.html:36
+#: templates/themes/modern/author.html:50
 msgid "This user has no articles yet."
 msgstr "У цього користувача поки немає статей."
 
@@ -400,8 +400,8 @@ msgstr "Чиста URL-адреса Bilibili (без відстеження)"
 msgid "Copy clean URL"
 msgstr "Копіювати чисту URL-адресу"
 
-#: static/themes/modern/js/player_ui.js:2618
-#: static/themes/modern/js/player_ui.js:2642
+#: static/themes/modern/js/player_ui.js:2639
+#: static/themes/modern/js/player_ui.js:2663
 #: static/themes/modern/js/share.js:188 static/themes/modern/js/share.js:335
 #: templates/macros.html:772 templates/themes/modern/convert.html:84
 #: templates/themes/modern/convert.html:105
@@ -457,7 +457,7 @@ msgid "Search"
 msgstr "Пошук"
 
 #: static/themes/modern/js/comments.js:230
-#: static/themes/modern/js/player.js:260 templates/macros.html:30
+#: static/themes/modern/js/player.js:268 templates/macros.html:30
 #: templates/themes/modern/components/m3_components.html:131
 #: templates/themes/modern/components/m3_components.html:132
 #: templates/themes/modern/video.html:273
@@ -475,7 +475,7 @@ msgstr "Аудіорежим"
 #: static/themes/modern/js/subscriptions.js:755
 #: templates/themes/modern/components/m3_components.html:194
 #: templates/themes/modern/video.html:179
-#: templates/themes/modern/video.html:629
+#: templates/themes/modern/video.html:636
 msgid "views"
 msgstr "переглядів"
 
@@ -664,7 +664,7 @@ msgstr "У цього користувача поки немає відео."
 msgid "Online"
 msgstr "Онлайн"
 
-#: templates/themes/modern/components/comment_card.html:29
+#: templates/themes/modern/components/comment_card.html:46
 #: templates/themes/modern/read.html:56 templates/themes/modern/video.html:181
 msgid "Likes"
 msgstr "Вподобайки"
@@ -744,7 +744,7 @@ msgid "Load more comments"
 msgstr "Завантажити більше коментарів"
 
 #: static/themes/modern/js/comments.js:35
-#: static/themes/modern/js/player.js:2620
+#: static/themes/modern/js/player.js:2684
 msgid "Load failed"
 msgstr "Не вдалося завантажити"
 
@@ -763,7 +763,7 @@ msgstr "Завантажити аудіо"
 
 #: static/themes/modern/js/comments.js:75
 #: static/themes/modern/js/comments.js:78
-#: templates/themes/modern/components/comment_card.html:41
+#: templates/themes/modern/components/comment_card.html:58
 #, python-format
 msgid "%(count)s reply"
 msgid_plural "%(count)s replies"
@@ -807,7 +807,7 @@ msgstr "Завантажити відео"
 #: static/themes/modern/js/download.js:249
 #: static/themes/modern/js/download.js:252
 #: static/themes/modern/js/download.js:462
-#: static/themes/modern/js/player_ui.js:5947
+#: static/themes/modern/js/player_ui.js:5846
 #: static/themes/modern/js/share.js:127 templates/macros.html:725
 #: templates/macros.html:776 templates/macros.html:1035
 #: templates/macros.html:1036 templates/macros.html:1074
@@ -820,7 +820,7 @@ msgid "If the download does not start automatically, click here to retry"
 msgstr "Якщо завантаження не почалося автоматично, натисніть тут, щоб спробувати знову"
 
 #: static/themes/modern/js/download.js:458 templates/macros.html:240
-#: templates/themes/modern/history.html:197
+#: templates/themes/modern/history.html:195
 msgid "Cancel"
 msgstr "Скасувати"
 
@@ -861,57 +861,57 @@ msgstr "Втрачено з’єднання із сервером, спробу
 msgid "Creating download task..."
 msgstr "Створення завдання завантаження..."
 
-#: static/themes/modern/js/player.js:913
+#: static/themes/modern/js/player.js:921
 msgid "Stream ended"
 msgstr "Потік завершено"
 
-#: static/themes/modern/js/player.js:914 static/themes/modern/js/player.js:925
+#: static/themes/modern/js/player.js:922 static/themes/modern/js/player.js:933
 msgid "Live stream has ended"
 msgstr "Трансляція завершилася"
 
-#: static/themes/modern/js/player.js:2348
-#: static/themes/modern/js/player.js:3803
+#: static/themes/modern/js/player.js:2334
+#: static/themes/modern/js/player.js:3840
 #, python-format
 msgid "Auto (%(height)sp)"
 msgstr "Авто (%(height)sp)"
 
-#: static/themes/modern/js/player.js:2254
-#: static/themes/modern/js/player.js:2351
-#: static/themes/modern/js/player.js:3927
-#: static/themes/modern/js/player_ui.js:3505 templates/macros.html:1222
+#: static/themes/modern/js/player.js:2240
+#: static/themes/modern/js/player.js:2337
+#: static/themes/modern/js/player.js:3841
+#: static/themes/modern/js/player.js:3964
+#: static/themes/modern/js/player_ui.js:3517 templates/macros.html:1222
 #: templates/macros.html:1240 templates/macros.html:1259
 msgid "Auto"
 msgstr "Авто"
 
-#: static/themes/modern/js/player_ui.js:3289
-#: static/themes/modern/js/player_ui.js:3395 templates/macros.html:1259
+#: static/themes/modern/js/player_ui.js:3303
+#: static/themes/modern/js/player_ui.js:3409 templates/macros.html:1259
 msgid "Audio"
 msgstr "Аудіо"
 
-#: static/themes/modern/js/player_ui.js:2759
-#: static/themes/modern/js/player_ui.js:3294
-#: static/themes/modern/js/player_ui.js:5970 templates/macros.html:539
+#: static/themes/modern/js/player_ui.js:2780
+#: static/themes/modern/js/player_ui.js:3308
+#: static/themes/modern/js/player_ui.js:5869 templates/macros.html:539
 #: templates/macros.html:540 templates/macros.html:889
 #: templates/macros.html:1146
 msgid "Playback speed"
 msgstr "Швидкість відтворення"
 
 #: static/themes/modern/js/player_ui.js:2097
-#: static/themes/modern/js/player_ui.js:2375
-#: static/themes/modern/js/player_ui.js:2402
-#: static/themes/modern/js/player_ui.js:6212
+#: static/themes/modern/js/player_ui.js:2396
+#: static/themes/modern/js/player_ui.js:2423
+#: static/themes/modern/js/player_ui.js:6111
 #: static/themes/modern/js/themes.js:299 static/themes/modern/js/themes.js:481
 msgid "On"
 msgstr "Увімк"
 
 #: static/themes/modern/js/player_ui.js:2097
-#: static/themes/modern/js/player_ui.js:2375
-#: static/themes/modern/js/player_ui.js:2402
-#: static/themes/modern/js/player_ui.js:2849
+#: static/themes/modern/js/player_ui.js:2396
+#: static/themes/modern/js/player_ui.js:2423
 #: static/themes/modern/js/player_ui.js:2870
-#: static/themes/modern/js/player_ui.js:4044
-#: static/themes/modern/js/player_ui.js:4079
-#: static/themes/modern/js/player_ui.js:6212
+#: static/themes/modern/js/player_ui.js:4056
+#: static/themes/modern/js/player_ui.js:4091
+#: static/themes/modern/js/player_ui.js:6111
 #: static/themes/modern/js/themes.js:299 static/themes/modern/js/themes.js:481
 msgid "Off"
 msgstr "Вимк"
@@ -956,8 +956,8 @@ msgid "Pinned"
 msgstr "Закріплено"
 
 #: static/themes/modern/js/comments.js:32
-#: static/themes/modern/js/player_ui.js:6766
-#: static/themes/modern/js/player_ui.js:6822
+#: static/themes/modern/js/player_ui.js:6600
+#: static/themes/modern/js/player_ui.js:6642
 #: templates/themes/modern/video.html:325
 #: templates/themes/modern/video.html:328
 msgid "Show more"
@@ -987,17 +987,17 @@ msgstr "Вимкнути звук"
 msgid "Settings"
 msgstr "Налаштування"
 
-#: static/themes/modern/js/player_ui.js:4603 templates/macros.html:628
+#: static/themes/modern/js/player_ui.js:4569 templates/macros.html:628
 #: templates/macros.html:629 templates/macros.html:966
 msgid "Picture-in-Picture"
 msgstr "Картинка в картинці"
 
-#: static/themes/modern/js/player_ui.js:4642 templates/macros.html:646
+#: static/themes/modern/js/player_ui.js:4608 templates/macros.html:646
 #: templates/macros.html:647 templates/macros.html:962
 msgid "Theater mode"
 msgstr "Режим кінотеатру"
 
-#: static/themes/modern/js/player_ui.js:4560 templates/macros.html:675
+#: static/themes/modern/js/player_ui.js:4526 templates/macros.html:675
 #: templates/macros.html:676 templates/macros.html:958
 msgid "Fullscreen"
 msgstr "На весь екран"
@@ -1017,27 +1017,27 @@ msgstr "Пауза"
 msgid "Unmute"
 msgstr "Увімкнути звук"
 
-#: static/themes/modern/js/player_ui.js:4560
+#: static/themes/modern/js/player_ui.js:4526
 msgid "Exit fullscreen"
 msgstr "Вийти з повноекранного режиму"
 
 #: static/themes/modern/js/player_ui.js:90
-#: static/themes/modern/js/player_ui.js:3084
+#: static/themes/modern/js/player_ui.js:3098
 msgid "Small"
 msgstr "Малий"
 
 #: static/themes/modern/js/player_ui.js:91
-#: static/themes/modern/js/player_ui.js:3086
+#: static/themes/modern/js/player_ui.js:3100
 msgid "Large"
 msgstr "Великий"
 
 #: static/themes/modern/js/player_ui.js:92
-#: static/themes/modern/js/player_ui.js:3085
+#: static/themes/modern/js/player_ui.js:3099
 msgid "Medium"
 msgstr "Середній"
 
-#: static/themes/modern/js/player_ui.js:3843
-#: static/themes/modern/js/player_ui.js:3847 templates/macros.html:548
+#: static/themes/modern/js/player_ui.js:3855
+#: static/themes/modern/js/player_ui.js:3859 templates/macros.html:548
 #: templates/macros.html:549 templates/macros.html:751
 #: templates/macros.html:970
 msgid "Captions"
@@ -1068,7 +1068,7 @@ msgid "Finalize"
 msgstr "Завершення"
 
 #: static/themes/modern/js/download.js:454
-#: static/themes/modern/js/player_ui.js:2293
+#: static/themes/modern/js/player_ui.js:2314
 msgid "Back"
 msgstr "Назад"
 
@@ -1129,8 +1129,8 @@ msgstr "Лише відео (без звуку)"
 msgid "Remuxing video, please wait..."
 msgstr "Перемуксування відео, зачекайте..."
 
-#: static/themes/modern/js/player_ui.js:3335
-#: static/themes/modern/js/player_ui.js:3381 templates/macros.html:1240
+#: static/themes/modern/js/player_ui.js:3349
+#: static/themes/modern/js/player_ui.js:3395 templates/macros.html:1240
 msgid "Codec"
 msgstr "Кодек"
 
@@ -1161,7 +1161,7 @@ msgstr "Використовувати назву відео як ім'я фай
 #: static/themes/modern/js/comments.js:214
 #: static/themes/modern/js/comments.js:396
 #: static/themes/modern/js/comments.js:570
-#: static/themes/modern/js/player.js:235
+#: static/themes/modern/js/player.js:243
 #: templates/themes/modern/components/meta_part.html:44
 #: templates/themes/modern/components/meta_part.html:65
 #: templates/themes/modern/error.html:21 templates/themes/modern/space.html:50
@@ -1219,7 +1219,7 @@ msgstr "Перегляди"
 msgid "Video description"
 msgstr "Опис відео"
 
-#: templates/themes/modern/components/comment_card.html:7
+#: templates/themes/modern/components/comment_card.html:15
 #, python-format
 msgid "View %(name)s profile"
 msgstr "Переглянути профіль %(name)s"
@@ -1299,13 +1299,13 @@ msgstr "Чат трансляції призупинено"
 msgid "Live chat resumed"
 msgstr "Чат трансляції відновлено"
 
-#: static/themes/modern/js/player_ui.js:6765
-#: static/themes/modern/js/player_ui.js:6821
+#: static/themes/modern/js/player_ui.js:6599
+#: static/themes/modern/js/player_ui.js:6641
 #: templates/themes/modern/video.html:326
 msgid "Show less"
 msgstr "Згорнути"
 
-#: static/themes/modern/js/player_ui.js:4642
+#: static/themes/modern/js/player_ui.js:4608
 msgid "Exit theater mode"
 msgstr "Вийти з режиму кінотеатру"
 
@@ -1334,104 +1334,104 @@ msgstr "Попередня частина"
 msgid "Next part"
 msgstr "Наступна частина"
 
-#: static/themes/modern/js/player_ui.js:2360
-#: static/themes/modern/js/player_ui.js:3313
-#: static/themes/modern/js/player_ui.js:5966 templates/macros.html:496
+#: static/themes/modern/js/player_ui.js:2381
+#: static/themes/modern/js/player_ui.js:3327
+#: static/themes/modern/js/player_ui.js:5865 templates/macros.html:496
 #: templates/macros.html:497 templates/macros.html:930
 #: templates/macros.html:1276
 msgid "Loop"
 msgstr "Повтор"
 
-#: static/themes/modern/js/player_ui.js:3240
-#: static/themes/modern/js/player_ui.js:3253
-#: static/themes/modern/js/player_ui.js:3304
-#: static/themes/modern/js/player_ui.js:3573 templates/macros.html:1307
+#: static/themes/modern/js/player_ui.js:3254
+#: static/themes/modern/js/player_ui.js:3267
+#: static/themes/modern/js/player_ui.js:3318
+#: static/themes/modern/js/player_ui.js:3585 templates/macros.html:1307
 msgid "Danmaku settings"
 msgstr "Налаштування данмаку"
 
-#: static/themes/modern/js/player_ui.js:3222
+#: static/themes/modern/js/player_ui.js:3236
 msgid "Reset defaults"
 msgstr "Скинути до типових"
 
-#: static/themes/modern/js/player_ui.js:2960
-#: static/themes/modern/js/player_ui.js:2970
+#: static/themes/modern/js/player_ui.js:2974
+#: static/themes/modern/js/player_ui.js:2984
 msgid "Show danmaku"
 msgstr "Показувати данмаку"
 
-#: static/themes/modern/js/player_ui.js:2963
+#: static/themes/modern/js/player_ui.js:2977
 msgid "Preference saved"
 msgstr "Налаштування збережено"
 
-#: static/themes/modern/js/player_ui.js:2995
-#: static/themes/modern/js/player_ui.js:3011
+#: static/themes/modern/js/player_ui.js:3009
+#: static/themes/modern/js/player_ui.js:3025
 msgid "Opacity"
 msgstr "Непрозорість"
 
-#: static/themes/modern/js/player_ui.js:3068
+#: static/themes/modern/js/player_ui.js:3082
 msgid "Display area"
 msgstr "Область показу"
 
-#: static/themes/modern/js/player_ui.js:3081
-#: static/themes/modern/js/player_ui.js:3956
+#: static/themes/modern/js/player_ui.js:3095
+#: static/themes/modern/js/player_ui.js:3968
 msgid "Font size"
 msgstr "Розмір шрифту"
 
-#: static/themes/modern/js/player_ui.js:3098
+#: static/themes/modern/js/player_ui.js:3112
 msgid "Scroll speed"
 msgstr "Швидкість прокручування"
 
-#: static/themes/modern/js/player_ui.js:3101
+#: static/themes/modern/js/player_ui.js:3115
 msgid "Slow"
 msgstr "Повільно"
 
-#: static/themes/modern/js/player_ui.js:3102
+#: static/themes/modern/js/player_ui.js:3116
 msgid "Normal"
 msgstr "Звичайно"
 
-#: static/themes/modern/js/player_ui.js:3103
+#: static/themes/modern/js/player_ui.js:3117
 msgid "Fast"
 msgstr "Швидко"
 
-#: static/themes/modern/js/player_ui.js:3121
-#: static/themes/modern/js/player_ui.js:3125
+#: static/themes/modern/js/player_ui.js:3135
+#: static/themes/modern/js/player_ui.js:3139
 msgid "Filter types"
 msgstr "Фільтр типів"
 
-#: static/themes/modern/js/player_ui.js:3127
+#: static/themes/modern/js/player_ui.js:3141
 msgid "Scrolling"
 msgstr "Рухомі"
 
-#: static/themes/modern/js/player_ui.js:3128
+#: static/themes/modern/js/player_ui.js:3142
 msgid "Top"
 msgstr "Зверху"
 
-#: static/themes/modern/js/player_ui.js:3129
+#: static/themes/modern/js/player_ui.js:3143
 msgid "Bottom"
 msgstr "Знизу"
 
-#: static/themes/modern/js/player_ui.js:3130
+#: static/themes/modern/js/player_ui.js:3144
 msgid "Colored"
 msgstr "Кольорові"
 
-#: static/themes/modern/js/player_ui.js:3159
+#: static/themes/modern/js/player_ui.js:3173
 msgid "Keyword blocklist"
 msgstr "Чорний список ключових слів"
 
-#: static/themes/modern/js/player_ui.js:3164
+#: static/themes/modern/js/player_ui.js:3178
 msgid "Manage on Preferences →"
 msgstr "Керувати в Налаштуваннях →"
 
-#: static/themes/modern/js/player_ui.js:3175
+#: static/themes/modern/js/player_ui.js:3189
 msgid "Add keyword..."
 msgstr "Додати ключове слово..."
 
-#: static/themes/modern/js/player_ui.js:3183
+#: static/themes/modern/js/player_ui.js:3197
 #: templates/themes/modern/pref.html:408
 msgid "Add"
 msgstr "Додати"
 
-#: static/themes/modern/js/player_ui.js:5926
-#: static/themes/modern/js/player_ui.js:5941 templates/macros.html:854
+#: static/themes/modern/js/player_ui.js:5825
+#: static/themes/modern/js/player_ui.js:5840 templates/macros.html:854
 #: templates/macros.html:978
 msgid "Keyboard shortcuts"
 msgstr "Гарячі клавіші"
@@ -1448,7 +1448,7 @@ msgstr "Закрити гарячі клавіші"
 msgid "Playback"
 msgstr "Відтворення"
 
-#: static/themes/modern/js/player_ui.js:5963 templates/macros.html:882
+#: static/themes/modern/js/player_ui.js:5862 templates/macros.html:882
 msgid "Play / Pause"
 msgstr "Відтворення / Пауза"
 
@@ -1488,8 +1488,8 @@ msgstr "Попередня частина / епізод"
 msgid "Next part / episode"
 msgstr "Наступна частина / епізод"
 
-#: static/themes/modern/js/player_ui.js:3843
-#: static/themes/modern/js/player_ui.js:3847 templates/macros.html:1059
+#: static/themes/modern/js/player_ui.js:3855
+#: static/themes/modern/js/player_ui.js:3859 templates/macros.html:1059
 #: templates/macros.html:1071
 msgid "Player Controls"
 msgstr "Керування плеєром"
@@ -1534,12 +1534,12 @@ msgid "Export"
 msgstr "Експорт"
 
 #: templates/themes/modern/history.html:91
-#: templates/themes/modern/history.html:221
+#: templates/themes/modern/history.html:219
 msgid "Import"
 msgstr "Імпорт"
 
 #: templates/themes/modern/history.html:101
-#: templates/themes/modern/history.html:200
+#: templates/themes/modern/history.html:198
 #: templates/themes/modern/pref.html:394
 msgid "Clear all"
 msgstr "Очистити все"
@@ -1583,11 +1583,11 @@ msgstr "Історія переглядів порожня"
 msgid "Videos you watch will appear here, stored privately in your browser."
 msgstr "Переглянуті відео з'являтимуться тут і зберігатимуться приватно у вашому браузері."
 
-#: templates/themes/modern/history.html:190
+#: templates/themes/modern/history.html:188
 msgid "Clear watch history?"
 msgstr "Очистити історію переглядів?"
 
-#: templates/themes/modern/history.html:192
+#: templates/themes/modern/history.html:190
 msgid ""
 "This removes all locally saved watch history and resume positions from this "
 "browser. This action cannot be undone."
@@ -1697,7 +1697,7 @@ msgstr "Додати заблоковане слово..."
 msgid "No blocked keywords yet."
 msgstr "Заблокованих ключових слів ще немає."
 
-#: templates/themes/modern/history.html:231
+#: templates/themes/modern/history.html:229
 msgid "Export JSON"
 msgstr "Експортувати JSON"
 
@@ -1712,49 +1712,49 @@ msgstr "Підписатися"
 msgid "JSON Feed"
 msgstr "JSON-стрічка"
 
-#: templates/themes/modern/history.html:215
+#: templates/themes/modern/history.html:213
 msgid "Refresh"
 msgstr "Оновити"
 
-#: templates/themes/modern/history.html:236
+#: templates/themes/modern/history.html:234
 msgid "Creator filter"
 msgstr "Фільтр авторів"
 
-#: templates/themes/modern/history.html:250
+#: templates/themes/modern/history.html:248
 msgid "Loading subscriptions..."
 msgstr "Завантаження підписок..."
 
-#: templates/themes/modern/history.html:258
+#: templates/themes/modern/history.html:256
 msgid "No subscriptions yet"
 msgstr "Підписок ще немає"
 
-#: templates/themes/modern/history.html:266
+#: templates/themes/modern/history.html:264
 msgid "Browse home"
 msgstr "Перейти на головну"
 
-#: templates/themes/modern/history.html:278
+#: templates/themes/modern/history.html:276
 msgid "Subscribed videos"
 msgstr "Відео з підписок"
 
-#: static/themes/modern/js/_helpers.js:966
+#: static/themes/modern/js/_helpers.js:970
 msgid "Just now"
 msgstr "Щойно"
 
-#: static/themes/modern/js/_helpers.js:968
+#: static/themes/modern/js/_helpers.js:972
 #, python-format
 msgid "%(count)s min ago"
 msgstr "%(count)s хв тому"
 
-#: static/themes/modern/js/_helpers.js:970
+#: static/themes/modern/js/_helpers.js:974
 #, python-format
 msgid "%(count)s hr ago"
 msgstr "%(count)s год тому"
 
-#: static/themes/modern/js/_helpers.js:972
+#: static/themes/modern/js/_helpers.js:976
 msgid "Yesterday"
 msgstr "Учора"
 
-#: static/themes/modern/js/_helpers.js:973
+#: static/themes/modern/js/_helpers.js:977
 #, python-format
 msgid "%(count)s days ago"
 msgstr "%(count)s дн. тому"
@@ -1848,33 +1848,33 @@ msgstr "Екран заблоковано"
 msgid "Screen unlocked"
 msgstr "Екран розблоковано"
 
-#: static/themes/modern/js/player_ui.js:2360
+#: static/themes/modern/js/player_ui.js:2381
 msgid "Loop: On"
 msgstr "Повтор: Увімк."
 
-#: static/themes/modern/js/player_ui.js:4114
-#: static/themes/modern/js/player_ui.js:4145 templates/macros.html:1373
+#: static/themes/modern/js/player_ui.js:4126
+#: static/themes/modern/js/player_ui.js:4157 templates/macros.html:1373
 msgid "Caption settings"
 msgstr "Налаштування субтитрів"
 
-#: static/themes/modern/js/player_ui.js:3969
+#: static/themes/modern/js/player_ui.js:3981
 msgid "Background opacity"
 msgstr "Непрозорість фону"
 
-#: static/themes/modern/js/player_ui.js:3982
+#: static/themes/modern/js/player_ui.js:3994
 msgid "Position"
 msgstr "Положення"
 
-#: static/themes/modern/js/player_ui.js:4005
+#: static/themes/modern/js/player_ui.js:4017
 msgid "Reset to defaults"
 msgstr "Скинути до типових"
 
-#: static/themes/modern/js/player_ui.js:6258
+#: static/themes/modern/js/player_ui.js:6157
 #, python-format
 msgid "Resumed at %(time)s"
 msgstr "Продовжено з %(time)s"
 
-#: static/themes/modern/js/player_ui.js:6268
+#: static/themes/modern/js/player_ui.js:6167
 msgid "Start over"
 msgstr "Почати спочатку"
 
@@ -1902,7 +1902,7 @@ msgstr "Час початку"
 msgid "Link copied to clipboard"
 msgstr "Посилання скопійовано до буфера обміну"
 
-#: static/themes/modern/js/player_ui.js:2639
+#: static/themes/modern/js/player_ui.js:2660
 #: static/themes/modern/js/share.js:332
 msgid "Copied"
 msgstr "Скопійовано"
@@ -1945,13 +1945,13 @@ msgstr "Розділи бібліотеки"
 msgid "Sort by"
 msgstr "Сортувати за"
 
-#: templates/themes/modern/history.html:260
+#: templates/themes/modern/history.html:258
 msgid ""
 "Click Subscribe on any creator's channel or video page to follow their "
 "uploads locally in your browser, or import a JSON subscription list."
 msgstr "Натисніть «Підписатися» на сторінці каналу чи відео автора, щоб відстежувати його завантаження локально у браузері, або імпортуйте список підписок JSON."
 
-#: templates/themes/modern/history.html:272
+#: templates/themes/modern/history.html:270
 msgid "Import JSON"
 msgstr "Імпортувати JSON"
 
@@ -1959,7 +1959,7 @@ msgstr "Імпортувати JSON"
 msgid "Tracking paused"
 msgstr "Запис призупинено"
 
-#: static/themes/modern/js/player_ui.js:2817
+#: static/themes/modern/js/player_ui.js:2838
 msgid "Remove"
 msgstr "Видалити"
 
@@ -2116,43 +2116,43 @@ msgstr "Автовідтворення"
 msgid "Play now"
 msgstr "Відтворити зараз"
 
-#: static/themes/modern/js/player_ui.js:2695 templates/macros.html:763
+#: static/themes/modern/js/player_ui.js:2716 templates/macros.html:763
 #: templates/macros.html:767 templates/macros.html:1327
 msgid "Stats for nerds"
 msgstr "Статистика для фахівців"
 
-#: static/themes/modern/js/player_ui.js:2537 templates/macros.html:793
+#: static/themes/modern/js/player_ui.js:2558 templates/macros.html:793
 msgid "Engine"
 msgstr "Рушій"
 
-#: static/themes/modern/js/player_ui.js:2473 templates/macros.html:795
+#: static/themes/modern/js/player_ui.js:2494 templates/macros.html:795
 #: templates/macros.html:800 templates/macros.html:805
 #: templates/macros.html:810 templates/macros.html:815
 #: templates/macros.html:820 templates/macros.html:825
 msgid "N/A"
 msgstr "Н/Д"
 
-#: static/themes/modern/js/player_ui.js:2538 templates/macros.html:797
+#: static/themes/modern/js/player_ui.js:2559 templates/macros.html:797
 msgid "Video codec"
 msgstr "Відеокодек"
 
-#: static/themes/modern/js/player_ui.js:2539 templates/macros.html:802
+#: static/themes/modern/js/player_ui.js:2560 templates/macros.html:802
 msgid "Audio codec"
 msgstr "Аудіокодек"
 
-#: static/themes/modern/js/player_ui.js:2541 templates/macros.html:812
+#: static/themes/modern/js/player_ui.js:2562 templates/macros.html:812
 msgid "Viewport"
 msgstr "Область перегляду"
 
-#: static/themes/modern/js/player_ui.js:2542 templates/macros.html:817
+#: static/themes/modern/js/player_ui.js:2563 templates/macros.html:817
 msgid "Dropped frames"
 msgstr "Пропущені кадри"
 
-#: static/themes/modern/js/player_ui.js:2543 templates/macros.html:822
+#: static/themes/modern/js/player_ui.js:2564 templates/macros.html:822
 msgid "Buffer ahead"
 msgstr "Буфер попереду"
 
-#: static/themes/modern/js/player_ui.js:2544 templates/macros.html:827
+#: static/themes/modern/js/player_ui.js:2565 templates/macros.html:827
 msgid "Reconnects"
 msgstr "Перепідключення"
 
@@ -2185,8 +2185,8 @@ msgstr "Черга порожня"
 #: static/themes/modern/js/watch_queue.js:251
 #: templates/themes/modern/components/m3_components.html:147
 #: templates/themes/modern/components/m3_components.html:148
-#: templates/themes/modern/video.html:641
-#: templates/themes/modern/video.html:642
+#: templates/themes/modern/video.html:648
+#: templates/themes/modern/video.html:649
 msgid "Add to queue"
 msgstr "Додати в чергу"
 
@@ -2201,7 +2201,7 @@ msgid "Up Next: %(title)s"
 msgstr "Далі: %(title)s"
 
 #: static/themes/modern/js/player_ui.js:1186
-#: static/themes/modern/js/player_ui.js:6028
+#: static/themes/modern/js/player_ui.js:5927
 msgid "Autoplay canceled"
 msgstr "Автовідтворення скасовано"
 
@@ -2310,47 +2310,47 @@ msgstr "Непідтримуваний формат експорту"
 msgid "User not found"
 msgstr "Користувача не знайдено"
 
-#: static/themes/modern/js/player_ui.js:5964
+#: static/themes/modern/js/player_ui.js:5863
 msgid "Seek ±5s"
 msgstr "Перемотування ±5 с"
 
-#: static/themes/modern/js/player_ui.js:5965
+#: static/themes/modern/js/player_ui.js:5864
 msgid "Seek ±10s"
 msgstr "Перемотування ±10 с"
 
-#: static/themes/modern/js/player_ui.js:5967
+#: static/themes/modern/js/player_ui.js:5866
 msgid "Frame step (paused)"
 msgstr "Крок по кадрах (на паузі)"
 
-#: static/themes/modern/js/player_ui.js:5968
+#: static/themes/modern/js/player_ui.js:5867
 msgid "Start / End"
 msgstr "Початок / Кінець"
 
-#: static/themes/modern/js/player_ui.js:5969
+#: static/themes/modern/js/player_ui.js:5868
 msgid "Jump to 0% – 90%"
 msgstr "Перейти до 0% – 90%"
 
-#: static/themes/modern/js/player_ui.js:5971
+#: static/themes/modern/js/player_ui.js:5870
 msgid "Volume (focused)"
 msgstr "Гучність (у фокусі)"
 
-#: static/themes/modern/js/player_ui.js:5972
+#: static/themes/modern/js/player_ui.js:5871
 msgid "Mute / Unmute"
 msgstr "Вимкнути / Увімкнути звук"
 
-#: static/themes/modern/js/player_ui.js:5973
+#: static/themes/modern/js/player_ui.js:5872
 msgid "Fullscreen / Theater / PiP"
 msgstr "На весь екран / Кінотеатр / PiP"
 
-#: static/themes/modern/js/player_ui.js:5974
+#: static/themes/modern/js/player_ui.js:5873
 msgid "Captions / Danmaku"
 msgstr "Субтитри / Данмаку"
 
-#: static/themes/modern/js/player_ui.js:5975
+#: static/themes/modern/js/player_ui.js:5874
 msgid "Next / Previous"
 msgstr "Наступне / Попереднє"
 
-#: static/themes/modern/js/player_ui.js:5976
+#: static/themes/modern/js/player_ui.js:5875
 msgid "Toggle shortcuts"
 msgstr "Показати / Сховати гарячі клавіші"
 
@@ -2698,16 +2698,16 @@ msgstr "Перепідключення чату трансляції"
 msgid "Connected. Waiting for messages..."
 msgstr "Підключено. Очікування повідомлень..."
 
-#: static/themes/modern/js/player.js:421
+#: static/themes/modern/js/player.js:429
 #, python-format
 msgid "Reconnecting (%(attempt)s/%(max)s)..."
 msgstr "Повторне підключення (%(attempt)s/%(max)s)..."
 
-#: static/themes/modern/js/player.js:470
+#: static/themes/modern/js/player.js:478
 msgid "Retry now"
 msgstr "Спробувати зараз"
 
-#: static/themes/modern/js/player.js:508
+#: static/themes/modern/js/player.js:516
 msgid "Playback failed. Please try again."
 msgstr "Помилка відтворення. Спробуйте ще раз."
 
@@ -2784,7 +2784,7 @@ msgstr "Шукати торенти та magnet-посилання на Nyaa з�
 msgid "Search Nyaa"
 msgstr "Шукати на Nyaa"
 
-#: templates/themes/modern/history.html:182
+#: templates/themes/modern/history.html:181
 msgid "Enable watch history"
 msgstr "Увімкнути історію переглядів"
 
@@ -2801,6 +2801,10 @@ msgstr "З міркувань конфіденційності історія п
 #: static/themes/modern/js/history_page.js:461
 msgid "Watch history enabled locally in this browser."
 msgstr "Історію переглядів увімкнено локально в цьому браузері."
+
+#: templates/themes/modern/components/comment_card.html:6
+msgid "Unknown user"
+msgstr "Невідомий користувач"
 
 #~ msgid "No articles yet"
 #~ msgstr "Статей поки немає"

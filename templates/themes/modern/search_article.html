@@ -57,8 +57,10 @@
             {% endfor %}
         </div>
         <!-- Pagination -->
-        {% set prev_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (sinfo['page'] - 1) ~ '&t=article&sort=' ~ ((sort or '')|urlencode)) if sinfo['page'] > 1 else '' %}
-        {% set next_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (sinfo['page'] + 1) ~ '&t=article&sort=' ~ ((sort or '')|urlencode)) if sinfo['numPages'] > sinfo['page'] else '' %}
+        {% set current_page = sinfo.get('page') or 0 %}
+        {% set total_pages = sinfo.get('numPages') or 0 %}
+        {% set prev_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (current_page - 1) ~ '&t=article&sort=' ~ ((sort or '')|urlencode)) if current_page > 1 else '' %}
+        {% set next_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (current_page + 1) ~ '&t=article&sort=' ~ ((sort or '')|urlencode)) if total_pages > current_page else '' %}
         {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
     {% endif %}
 {% endblock %}

@@ -1260,6 +1260,314 @@ assert.strictEqual(s3.calls.reconnect.length, 1, "Expected 3rd error with ABR on
 """
         assert_node_script(self, script)
 
+    def test_live_hls_level_switched_guards_invalid_levels_and_heights(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const src = fs.readFileSync({str(player_js)!r}, "utf8");
+
+const events = new Map();
+let currentLevels = [];
+const qualityLabel = {{ innerText: "Initial" }};
+const syncedLabels = [];
+const video = {{
+  id: "player",
+  src: "",
+  paused: false,
+  currentTime: 0,
+  addEventListener() {{}},
+  removeEventListener() {{}},
+  play() {{ return Promise.resolve(); }},
+}};
+
+function FakeHls() {{
+  return {{
+    autoLevelEnabled: true,
+    get levels() {{ return currentLevels; }},
+    loadSource() {{}},
+    attachMedia() {{}},
+    on(ev, fn) {{ events.set(ev, fn); }},
+    destroy() {{}},
+  }};
+}}
+FakeHls.isSupported = () => true;
+FakeHls.Events = {{
+  MANIFEST_PARSED: "manifestParsed",
+  LEVEL_SWITCHED: "levelSwitched",
+  ERROR: "error",
+}};
+
+const doc = {{
+  cookie: "",
+  getElementById(id) {{
+    if (id === "player") return video;
+    if (id === "current-quality-label") return qualityLabel;
+    return null;
+  }},
+  querySelector() {{ return null; }},
+  querySelectorAll() {{ return []; }},
+  addEventListener() {{}},
+}};
+const win = {{
+  location: {{ href: "https://miku.test/live/123", search: "" }},
+  is_live: true,
+  is_dash: false,
+  is_audio: false,
+  MikuPlayerUI: {{
+    syncLiveQuality(txt) {{ syncedLabels.push(txt); }},
+  }},
+  addEventListener() {{}},
+  removeEventListener() {{}},
+}};
+const ctx = {{
+  console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
+  I18n: {{
+    t: (k, vars) => {{
+      if (k === "Auto") return "AutoTranslated";
+      if (k === "Auto (%(height)sp)") return "Auto (" + vars.height + "p)";
+      return k;
+    }},
+  }},
+  Hls: FakeHls,
+  document: doc,
+  window: win,
+  URL,
+  URLSearchParams,
+  Date,
+  HTMLMediaElement: {{ prototype: {{}} }},
+  setTimeout,
+  clearTimeout,
+}};
+vm.runInNewContext(src + "\\nthis.mountLiveHlsPlayer = mountLiveHlsPlayer;", ctx);
+
+ctx.mountLiveHlsPlayer(video, "/proxy/live/123.m3u8", qualityLabel);
+const onLevelSwitched = events.get("levelSwitched");
+assert.strictEqual(typeof onLevelSwitched, "function");
+
+// 1. Null / malformed event data does not throw or overwrite label
+onLevelSwitched(null, null);
+onLevelSwitched("levelSwitched", {{ level: -1 }});
+onLevelSwitched("levelSwitched", {{ level: 1.5 }});
+assert.strictEqual(qualityLabel.innerText, "Initial");
+
+// 2. Non-array levels or out-of-bounds index safely ignored
+currentLevels = null;
+onLevelSwitched("levelSwitched", {{ level: 0 }});
+assert.strictEqual(qualityLabel.innerText, "Initial");
+
+currentLevels = [null, {{ height: 0 }}, {{ height: 720 }}];
+onLevelSwitched("levelSwitched", {{ level: 99 }});
+onLevelSwitched("levelSwitched", {{ level: 0 }});
+assert.strictEqual(qualityLabel.innerText, "Initial");
+
+// 3. Zero/missing height falls back to localized Auto
+onLevelSwitched("levelSwitched", {{ level: 1 }});
+assert.strictEqual(qualityLabel.innerText, "AutoTranslated");
+
+// 4. Positive height formats as Auto (<height>p)
+onLevelSwitched("levelSwitched", {{ level: 2 }});
+assert.strictEqual(qualityLabel.innerText, "Auto (720p)");
+assert.deepStrictEqual(syncedLabels, ["AutoTranslated", "Auto (720p)"]);
+"""
+        assert_node_script(self, script)
+
+    def test_dash_fallback_to_native_handoffs_player_state_and_manual_retry_resets(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const src = fs.readFileSync({str(player_js)!r}, "utf8");
+
+function makeEnv({{ hasMse = false, scriptLoadFails = false, playerStateJson = null }}) {{
+  let retryBtnClick = null;
+  let vodMenuOpts = null;
+  let loadCalls = 0;
+  const videoListeners = new Map();
+  const qualityLabel = {{ innerText: "DASH" }};
+  const container = {{
+    querySelector() {{ return null; }},
+    appendChild() {{}},
+  }};
+  const video = {{
+    id: "player",
+    src: "",
+    currentTime: 42,
+    paused: false,
+    seeking: false,
+    readyState: 1,
+    duration: 120,
+    onerror: null,
+    closest(sel) {{ return sel === "#miku-player" ? container : null; }},
+    addEventListener(ev, fn) {{
+      const list = videoListeners.get(ev) || [];
+      list.push(fn);
+      videoListeners.set(ev, list);
+    }},
+    removeEventListener() {{}},
+    removeAttribute(attr) {{ if (attr === "src") this.src = ""; }},
+    load() {{ loadCalls += 1; }},
+    play() {{ return Promise.resolve(); }},
+    pause() {{}},
+  }};
+  const doc = {{
+    cookie: "video_quality=80",
+    createElement(tag) {{
+      return {{
+        tagName: tag.toUpperCase(),
+        style: {{}},
+        dataset: {{}},
+        setAttribute() {{}},
+        append() {{}},
+        remove() {{}},
+        addEventListener(ev, fn) {{ if (tag === "button" && ev === "click") retryBtnClick = fn; }},
+      }};
+    }},
+    getElementById(id) {{
+      if (id === "player") return video;
+      if (id === "current-quality-label") return qualityLabel;
+      return null;
+    }},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    addEventListener() {{}},
+  }};
+  const win = {{
+    location: {{ href: "https://miku.test/video/BV1handoff", search: "", origin: "https://miku.test" }},
+    current_vid: "BV1handoff",
+    idx: 0,
+    is_audio: false,
+    is_live: false,
+    is_dash: true,
+    dash_url: "/video/dash/s/sig/BV1handoff/0/manifest.mpd",
+    supported_src: [],
+    download_options: null,
+    MikuPlayerUI: {{
+      setupVodMenu(opts) {{ vodMenuOpts = opts; }},
+    }},
+    helpers: {{
+      versionedUrl(u) {{ return u; }},
+      storage: {{
+        get(k) {{ return k === "miku_player_quality" ? "80" : null; }},
+        set() {{}},
+        remove() {{}},
+      }},
+      loadScript() {{
+        return scriptLoadFails ? Promise.reject(new Error("script failed")) : Promise.resolve();
+      }},
+    }},
+    addEventListener() {{}},
+    removeEventListener() {{}},
+  }};
+  if (hasMse) win.MediaSource = function () {{}};
+
+  const statePayload = playerStateJson || JSON.stringify({{
+    supported_src: [
+      {{ quality: 80, new_description: "1080P", ext: ".mp4" }},
+      {{ quality: 64, new_description: "720P", ext: ".mp4" }},
+    ],
+    download_options: {{ mp4: "/proxy/video/BV1handoff_0_80.mp4" }},
+  }});
+  const html = '<script type="application/json" data-player-state>' + statePayload + '</script><video id="player" src="/proxy/video/BV1handoff_0_64.mp4"></video>';
+
+  const fetchedUrls = [];
+  const ctx = {{
+    console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
+    URL,
+    URLSearchParams,
+    Date,
+    AbortController,
+    DOMParser: function () {{
+      return {{
+        parseFromString(rawHtml) {{
+          const mVid = /<video[^>]*src="([^"]+)"/.exec(rawHtml || "");
+          const mState = /<script[^>]*data-player-state[^>]*>([\\s\\S]*?)<\\/script>/.exec(rawHtml || "");
+          return {{
+            querySelector(sel) {{
+              if (sel === "video[src]" && mVid) {{
+                return {{ getAttribute: (a) => (a === "src" ? mVid[1] : null) }};
+              }}
+              if (sel === "script[data-player-state]" && mState) {{
+                return {{ textContent: mState[1] }};
+              }}
+              return null;
+            }},
+          }};
+        }},
+      }};
+    }},
+    fetch: async (url) => {{
+      fetchedUrls.push(url);
+      return {{ ok: true, status: 200, text: async () => html }};
+    }},
+    document: doc,
+    window: win,
+    localStorage: {{
+      getItem(k) {{ return k === "miku_player_quality" ? "80" : null; }},
+      setItem() {{}},
+      removeItem() {{}},
+    }},
+    HTMLMediaElement: {{ prototype: {{}} }},
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {{}},
+  }};
+  vm.runInNewContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+  return {{
+    ctx,
+    win,
+    video,
+    qualityLabel,
+    fetchedUrls,
+    getVodMenuOpts: () => vodMenuOpts,
+    getLoadCalls: () => loadCalls,
+    getRetryBtnClick: () => retryBtnClick,
+    videoListeners,
+  }};
+}}
+
+(async () => {{
+  // 1. fallbackToNative syncs supported_src, download_options, flags, quality menu, and seek
+  const env1 = makeEnv({{ hasMse: false }});
+  const mgr1 = new env1.ctx.DashPlayerManager(env1.video, "/video/dash/s/sig/BV1handoff/0/manifest.mpd");
+  env1.win.dashManager = mgr1;
+  mgr1.init();
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.strictEqual(env1.win.is_dash, false);
+  assert.strictEqual(env1.win.dash_url, "");
+  assert.strictEqual(env1.win.supported_src.length, 2);
+  assert.strictEqual(env1.win.download_options.mp4, "/proxy/video/BV1handoff_0_80.mp4");
+  assert.strictEqual(env1.video.src, "/proxy/video/BV1handoff_0_80.mp4");
+  assert.strictEqual(env1.qualityLabel.innerText, "1080P");
+  assert.ok(env1.getVodMenuOpts(), "expected setupVodQuality to wire MikuPlayerUI.setupVodMenu");
+  assert.strictEqual(env1.getLoadCalls(), 1);
+  assert.ok(env1.win.vodBufferController, "expected vodBufferController to be started");
+
+  // 2. onManualRetry resets _nativeFallbackAttempted and falls back to native when dash script load fails
+  const env2 = makeEnv({{ hasMse: true, scriptLoadFails: true }});
+  const mgr2 = new env2.ctx.DashPlayerManager(env2.video, "/video/dash/s/sig/BV1handoff/0/manifest.mpd");
+  mgr2._nativeFallbackAttempted = true;
+  mgr2.recovery.failImmediately();
+  const retryClick = env2.getRetryBtnClick();
+  assert.strictEqual(typeof retryClick, "function");
+  retryClick();
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.strictEqual(env2.fetchedUrls.length, 1);
+  assert.ok(env2.fetchedUrls[0].includes("progressive=1"));
+  assert.strictEqual(env2.win.is_dash, false);
+  assert.strictEqual(env2.video.src, "/proxy/video/BV1handoff_0_80.mp4");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

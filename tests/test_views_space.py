@@ -1380,6 +1380,50 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         recover_mock.assert_awaited_once_with("12345")
         self.assertEqual(render_mock.await_args.kwargs["uinfo"], recovered)
 
+    async def test_normalize_author_articles_and_render_author_view_with_malformed_payload(self):
+        uinfo = {"mid": 12345, "name": "MikuAuthor", "face": "", "sign": ""}
+        malformed_articles = {
+            "pn": True,
+            "ps": 0,
+            "count": -5,
+            "articles": [
+                "not-a-dict",
+                {
+                    "id": 9876,
+                    "title": "Partial Article",
+                    "publish_time": None,
+                    "image_urls": None,
+                    "author": None,
+                    "stats": None,
+                },
+            ],
+        }
+        normalized = views_space._normalize_author_articles(malformed_articles, pn=2, ps=20, uinfo=uinfo)
+        self.assertEqual(normalized["pn"], 2)
+        self.assertEqual(normalized["ps"], 1)
+        self.assertEqual(normalized["count"], 0)
+        self.assertEqual(len(normalized["articles"]), 1)
+        art = normalized["articles"][0]
+        self.assertEqual(art["author"], {"name": "MikuAuthor", "mid": 12345})
+        self.assertEqual(art["stats"]["view"], "")
+        self.assertEqual(art["image_urls"], [])
+
+        client = app.test_client()
+        with (
+            patch.object(views_space, "cache_minutes", return_value=10),
+            patch.object(
+                views_space,
+                "cache_get",
+                AsyncMock(return_value={"uinfo": uinfo, "uarticles": malformed_articles}),
+            ),
+        ):
+            resp = await client.get("/author/12345")
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn("Partial Article", body)
+        self.assertIn("MikuAuthor", body)
+
 
 if __name__ == "__main__":
     unittest.main()

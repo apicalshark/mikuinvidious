@@ -1863,3 +1863,74 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
             resp = await client.get("/video/BV1xx411c7mD")
 
         self.assertEqual(resp.status_code, 404)
+
+    async def test_normalize_related_videos_and_secdur_and_video_template_guards(self):
+        from unittest.mock import AsyncMock, patch
+
+        import miku.ui.filters as ui_filters
+        import miku.views.video as views_video
+        from jinja2 import Undefined
+        from miku.app import app
+
+        secdur = getattr(ui_filters, "__jinja2_filter_secdur")
+        self.assertEqual(secdur(None), "0:00:00")
+        self.assertEqual(secdur(Undefined(name="duration")), "0:00:00")
+        self.assertEqual(secdur(95), "0:01:35")
+
+        raw_related = [
+            "not-a-dict",
+            {"title": "Missing bvid"},
+            {"bvid": 12345, "title": "Non-str bvid"},
+            {"bvid": "   ", "title": "Blank bvid"},
+            {
+                "bvid": "BV1aa1111111",
+                "title": None,
+                "pic": None,
+                "duration": None,
+                "owner": None,
+                "stat": None,
+            },
+            {
+                "bvid": "BV1bb2222222",
+                "title": "Valid Rec",
+                "pic": "https://i0.hdslb.com/bfs/archive/rec.jpg",
+                "duration": 120,
+                "owner": {"name": "AuthorB"},
+                "stat": {"view": 4200},
+            },
+        ]
+        normalized = views_video._normalize_related_videos(raw_related)
+        self.assertEqual([item["bvid"] for item in normalized], ["BV1aa1111111", "BV1bb2222222"])
+        self.assertEqual(normalized[0]["title"], "")
+        self.assertEqual(normalized[0]["pic"], "")
+        self.assertEqual(normalized[0]["duration"], 0)
+        self.assertEqual(normalized[0]["owner"], {"name": ""})
+        self.assertEqual(normalized[0]["stat"], {})
+
+        cached_payload = {
+            "vinfo": {
+                "bvid": "BV1xx411c7mD",
+                "title": "Main Video",
+                "pic": "",
+                "owner": {"mid": 1, "name": "Uploader", "face": ""},
+                "stat": {"view": 10, "like": 1, "coin": 0, "favorite": 0, "danmaku": 0},
+                "pubdate": 1700000000,
+                "desc": "",
+            },
+            "vtags": [],
+            "vrelated": raw_related,
+            "vset": [{"page": 1, "part": "P1"}],
+            "owner_info": {},
+        }
+        client = app.test_client()
+        with (
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=cached_payload)),
+        ):
+            resp = await client.get("/video/BV1xx411c7mD")
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn("BV1aa1111111", body)
+        self.assertIn("Valid Rec", body)
+        self.assertNotIn("None@320w", body)

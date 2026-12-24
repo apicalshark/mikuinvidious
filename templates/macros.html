@@ -1406,6 +1406,8 @@
                 </button>
             </div>
         </div>
+        <script type="application/json"
+                data-player-state>{{ {"supported_src": supported_src or [], "download_options": download_options} | tojson }}</script>
         <script nonce="{{ csp_nonce }}">window.supported_src = {{ supported_src | tojson if supported_src else '[]' }}; window.is_dash = {{ 'true' if is_dash else 'false' }}; window.dash_url = {{ dash_url | tojson }}; window.download_options = {{ download_options | tojson if download_options else 'null' }};</script>
     </div>
 {% endmacro %}

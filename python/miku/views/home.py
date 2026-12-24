@@ -67,6 +67,9 @@ def _is_healthy_search_payload(payload, search_type=None) -> bool:
     page = payload.get("page")
     if not isinstance(page, int) or isinstance(page, bool):
         return False
+    num_pages = payload.get("numPages")
+    if not isinstance(num_pages, int) or isinstance(num_pages, bool):
+        return False
     result = payload.get("result")
     if search_type == search.SearchObjectType.LIVE:
         return isinstance(result, dict) and isinstance(result.get("live_room"), list)

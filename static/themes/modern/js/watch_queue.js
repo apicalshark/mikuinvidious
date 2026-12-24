@@ -675,7 +675,11 @@
 
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("storage", function (e) {
-      if (!e || e.key === STORAGE_KEY) {
+      if (e && e.storageArea && e.storageArea !== window.localStorage) {
+        return;
+      }
+      if (!e || e.key === null || e.key === STORAGE_KEY) {
+        clearedSnapshot = null;
         invalidateCache();
         const items = load();
         syncButtons(items);

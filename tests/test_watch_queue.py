@@ -964,6 +964,39 @@ storageEvt.key = "miku_watch_queue_v1";
 win.dispatchEvent(storageEvt);
 if (getItemCalls !== 2) throw new Error("Expected cache invalidation on storage event, got " + getItemCalls);
 if (!Q.has("BV1dd0000004") || Q.has("BV1bb0000002")) throw new Error("Expected cross-tab state after storage event");
+
+// Non-localStorage storageArea events (e.g. sessionStorage) are ignored
+const sessionStorageArea = {{ getItem() {{ return null; }} }};
+const sessionEvt = new globalThis.Event("storage");
+sessionEvt.key = null;
+sessionEvt.storageArea = sessionStorageArea;
+win.dispatchEvent(sessionEvt);
+if (getItemCalls !== 2) throw new Error("Expected sessionStorage event to be ignored, got " + getItemCalls);
+if (!Q.has("BV1dd0000004")) throw new Error("Expected queue cache unchanged after sessionStorage event");
+
+// localStorage.clear() fires storage event with key === null -> invalidates cache and clears Undo snapshot
+let snackbarAction = null;
+win.helpers.showSnackbar = function (_msg, opts) {{
+  snackbarAction = opts && opts.onAction ? opts.onAction : null;
+}};
+const clearBtn = new MockEl("button", {{ id: "watch-queue-clear" }});
+clearBtn.closest = (sel) => (sel.includes("#watch-queue-clear") ? clearBtn : null);
+const clearClick = new globalThis.Event("click");
+Object.defineProperty(clearClick, "target", {{ value: clearBtn }});
+doc.dispatchEvent(clearClick);
+if (typeof snackbarAction !== "function") throw new Error("Expected Undo snackbar action after clear");
+
+store.clear();
+const clearAllEvt = new globalThis.Event("storage");
+clearAllEvt.key = null;
+clearAllEvt.storageArea = win.localStorage;
+win.dispatchEvent(clearAllEvt);
+if (getItemCalls !== 3) throw new Error("Expected cache invalidation on key=null storage event, got " + getItemCalls);
+if (Q.load().length !== 0) throw new Error("Expected empty queue after localStorage.clear() storage event");
+
+// Clicking Undo after cross-tab clear must not resurrect clearedSnapshot
+snackbarAction();
+if (Q.load().length !== 0) throw new Error("Expected Undo after cross-tab invalidation not to restore cleared items");
 """
         self._run_node(script)
 

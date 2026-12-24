@@ -270,7 +270,16 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
                             "quality": 80,
                             "accept_quality": [80, 64],
                             "support_formats": [{"quality": 80, "new_description": "1080P 高清"}],
-                            "dash": {"video": [{"id": 80, "baseUrl": "https://cdn.example/v.m4s"}], "audio": []},
+                            "dash": {
+                                "video": [
+                                    {
+                                        "id": 80,
+                                        "baseUrl": "https://cdn.example/v.m4s",
+                                        "SegmentBase": {"indexRange": "900-2000"},
+                                    }
+                                ],
+                                "audio": [],
+                            },
                         }
                     },
                 }

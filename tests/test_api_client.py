@@ -1920,6 +1920,66 @@ class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, 4)
         self.assertEqual(sleep_mock.await_count, 2)
 
+    async def test_cached_dns_fallback_replay_restricted_to_safe_methods_and_evicts_refreshed(self):
+        loop = asyncio.get_running_loop()
+        target = ("api.bilibili.com", 443)
+        url = "https://api.bilibili.com/x/test"
+
+        # 1. POST on cached fallback fails -> evicts cached entry, does NOT replay
+        cached_post_client = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(curl_exceptions.Timeout("boom")))
+        cached_post_entry = bili_client._FallbackClientEntry(
+            client=cached_post_client, resolve_entry="api.bilibili.com:443:1.2.3.4", expires_at=float("inf")
+        )
+        resolve_mock = AsyncMock()
+        evict_mock = AsyncMock()
+        with (
+            patch.object(bili_client.request_settings, "get_proxy", return_value=""),
+            patch.object(bili_client, "_get_live_fallback_entry", return_value=cached_post_entry),
+            patch.object(bili_client, "_evict_fallback_client", evict_mock),
+            patch.object(bili_client, "_resolve_fallback_entry_for_target", resolve_mock),
+        ):
+            with self.assertRaises(curl_exceptions.Timeout):
+                await bili_client._request_with_dns_fallback(_FakeAsyncSession(lambda **kw: None), "POST", url)
+        evict_mock.assert_awaited_once_with(loop, target, cached_post_entry)
+        resolve_mock.assert_not_awaited()
+
+        # 2. GET on cached fallback fails -> replays on refreshed entry; refreshed failure evicts refreshed entry
+        cached_get_client = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(curl_exceptions.Timeout("first")))
+        refreshed_client = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(curl_exceptions.Timeout("second")))
+        cached_get_entry = bili_client._FallbackClientEntry(
+            client=cached_get_client, resolve_entry="api.bilibili.com:443:1.2.3.4", expires_at=float("inf")
+        )
+        refreshed_entry = bili_client._FallbackClientEntry(
+            client=refreshed_client, resolve_entry="api.bilibili.com:443:5.6.7.8", expires_at=float("inf")
+        )
+        evict_mock2 = AsyncMock()
+        with (
+            patch.object(bili_client.request_settings, "get_proxy", return_value=""),
+            patch.object(bili_client, "_get_live_fallback_entry", return_value=cached_get_entry),
+            patch.object(bili_client, "_evict_fallback_client", evict_mock2),
+            patch.object(bili_client, "_resolve_fallback_entry_for_target", AsyncMock(return_value=refreshed_entry)),
+        ):
+            with self.assertRaises(curl_exceptions.Timeout):
+                await bili_client._request_with_dns_fallback(_FakeAsyncSession(lambda **kw: None), "get", url)
+        self.assertEqual(evict_mock2.await_count, 2)
+        self.assertEqual(evict_mock2.await_args_list[0].args, (loop, target, cached_get_entry))
+        self.assertEqual(evict_mock2.await_args_list[1].args, (loop, target, refreshed_entry))
+
+        # 3. Direct primary-client DNSError fallback remains active for POST
+        primary_client = _FakeAsyncSession(lambda **kwargs: (_ for _ in ()).throw(curl_exceptions.DNSError("dns")))
+        fb_ok_resp = _FakeResponse(200, json_data={"code": 0})
+        fb_ok_client = _FakeAsyncSession(lambda **kwargs: fb_ok_resp)
+        fb_ok_entry = bili_client._FallbackClientEntry(
+            client=fb_ok_client, resolve_entry="api.bilibili.com:443:1.2.3.4", expires_at=float("inf")
+        )
+        with (
+            patch.object(bili_client.request_settings, "get_proxy", return_value=""),
+            patch.object(bili_client, "_get_live_fallback_entry", return_value=None),
+            patch.object(bili_client, "_resolve_fallback_entry_for_target", AsyncMock(return_value=fb_ok_entry)),
+        ):
+            res = await bili_client._request_with_dns_fallback(primary_client, "POST", url)
+        self.assertIs(res, fb_ok_resp)
+
 
 if __name__ == "__main__":
     unittest.main()

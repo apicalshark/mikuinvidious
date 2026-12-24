@@ -103,3 +103,64 @@ class SearchAndHomeNullPayloadTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(resp.status_code, 200)
                 cache_set_mock.assert_not_awaited()
+
+    async def test_search_rejects_invalid_numpages_across_tabs_and_uses_stale_fallback(self):
+        import miku.views.home as views_home
+
+        client = app.test_client()
+        for search_type in ("video", "live", "article", "user"):
+            base_result = {"live_room": []} if search_type == "live" else []
+            for bad_payload in (
+                {"result": base_result, "page": 1, "numResults": 0},
+                {"result": base_result, "page": 1, "numPages": None, "numResults": 0},
+                {"result": base_result, "page": 1, "numPages": True, "numResults": 0},
+                {"result": base_result, "page": 1, "numPages": "3", "numResults": 0},
+            ):
+                with self.subTest(search_type=search_type, bad_payload=bad_payload):
+                    cache_set_mock = AsyncMock()
+                    with (
+                        patch.object(views_home.search, "search_by_type", AsyncMock(return_value=bad_payload)),
+                        patch.object(views_home, "cache_minutes", return_value=5),
+                        patch.object(views_home, "cache_get", AsyncMock(return_value=None)),
+                        patch.object(views_home, "cache_get_stale", AsyncMock(return_value=(None, False))),
+                        patch.object(views_home, "cache_set", cache_set_mock),
+                    ):
+                        resp = await client.get("/search", query_string={"q": "miku", "t": search_type})
+
+                    self.assertEqual(resp.status_code, 200)
+                    cache_set_mock.assert_not_awaited()
+
+        stale_video = {
+            "result": [
+                {
+                    "bvid": "BV1xx411c7mD",
+                    "title": "Stale Search Result",
+                    "pic": "",
+                    "duration": "1:00",
+                    "author": "Miku",
+                    "mid": 1,
+                    "play": 100,
+                }
+            ],
+            "page": 1,
+            "numPages": 2,
+            "numResults": 1,
+        }
+        cache_set_mock = AsyncMock()
+        with (
+            patch.object(
+                views_home.search,
+                "search_by_type",
+                AsyncMock(return_value={"result": [], "page": 1, "numPages": None, "numResults": 0}),
+            ),
+            patch.object(views_home, "cache_minutes", return_value=5),
+            patch.object(views_home, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_home, "cache_get_stale", AsyncMock(return_value=({"payload": stale_video}, True))),
+            patch.object(views_home, "cache_set", cache_set_mock),
+        ):
+            resp = await client.get("/search", query_string={"q": "miku", "t": "video"})
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn("Stale Search Result", body)
+        cache_set_mock.assert_not_awaited()

@@ -1229,8 +1229,13 @@ class DashPlayerManager {
         this._decodeErrorCount = 0;
         this._segErrStreak = 0;
         this._lastFreshMpdAt = 0;
+        this._nativeFallbackAttempted = false;
         this._failedVideoCodecs.clear();
         this.isReconnecting = false;
+        if (!this._hasMediaSourceSupport()) {
+          this.fallbackToNative();
+          return;
+        }
         if (typeof dashjs === "undefined") {
           if (typeof loadStreamingScript === "function") {
             loadStreamingScript("dash")
@@ -1240,12 +1245,10 @@ class DashPlayerManager {
               })
               .catch((err) => {
                 console.error("[DashManager] Failed to reload dash.js on retry:", err);
-                this.recovery.video = this.video;
-                this.recovery.failImmediately();
+                this.fallbackToNative();
               });
           } else {
-            this.recovery.video = this.video;
-            this.recovery.failImmediately();
+            this.fallbackToNative();
           }
           return;
         }
@@ -2490,6 +2493,12 @@ class DashPlayerManager {
     }
     this._nativeFallbackAttempted = true;
     this.isReconnecting = false;
+    const resumeTargetTime =
+      this._resumeTargetTime > 0
+        ? this._resumeTargetTime
+        : !this._initialSeekApplied && this._initialStartTime > 0
+          ? this._initialStartTime
+          : 0;
     this.destroy(false);
 
     const failNow = () => {
@@ -2531,22 +2540,94 @@ class DashPlayerManager {
         const doc = new DOMParser().parseFromString(html, "text/html");
         const videoEl = doc.querySelector("video[src]");
         const progressiveSrc = videoEl ? videoEl.getAttribute("src") : "";
-        if (!progressiveSrc) {
+        let parsedState = null;
+        const stateEl = doc.querySelector("script[data-player-state]");
+        if (stateEl && stateEl.textContent) {
+          try {
+            parsedState = JSON.parse(stateEl.textContent);
+          } catch {
+            parsedState = null;
+          }
+        }
+        let nextSupportedSrc =
+          parsedState &&
+          Array.isArray(parsedState.supported_src) &&
+          parsedState.supported_src.length > 0
+            ? parsedState.supported_src
+            : null;
+        if (!nextSupportedSrc && progressiveSrc) {
+          const match = /_(\d+)(\.[a-z0-9]+)?(?:[?#]|$)/i.exec(progressiveSrc);
+          const parsedQn = match ? parseInt(match[1], 10) : 0;
+          const parsedExt = match && match[2] ? match[2] : "";
+          nextSupportedSrc = [
+            {
+              quality: Number.isFinite(parsedQn) ? parsedQn : 0,
+              new_description: parsedQn > 0 ? String(parsedQn) : "",
+              ext: parsedExt,
+            },
+          ];
+        }
+        if (!progressiveSrc && (!nextSupportedSrc || nextSupportedSrc.length === 0)) {
           failNow();
           return;
         }
         if (window.dashManager === this) {
           window.dashManager = null;
         }
+        window.supported_src = nextSupportedSrc || [];
+        window.download_options =
+          parsedState && "download_options" in parsedState ? parsedState.download_options : null;
         window.is_dash = false;
+        window.dash_url = "";
         this.destroy(true);
         if (this.video) {
           if (typeof this.video.removeAttribute === "function") {
             this.video.removeAttribute("data-dash-url");
           }
-          this.video.src = progressiveSrc;
+          const label =
+            typeof document !== "undefined" && typeof document.getElementById === "function"
+              ? document.getElementById("current-quality-label")
+              : null;
+          let targetSrc = progressiveSrc;
+          let targetDesc = "";
+          if (
+            !window.is_audio &&
+            Array.isArray(window.supported_src) &&
+            window.supported_src.length > 0
+          ) {
+            const savedQn = typeof getSavedQualityQn === "function" ? getSavedQualityQn() : null;
+            const savedMatch =
+              savedQn != null && typeof selectSavedSource === "function"
+                ? selectSavedSource(window.supported_src, savedQn)
+                : null;
+            if (savedMatch) {
+              const ext = savedMatch.ext || "";
+              targetSrc = `/proxy/video/${window.current_vid}_${window.idx}_${savedMatch.quality}${ext}`;
+              targetDesc = savedMatch.new_description || "";
+            } else if (window.supported_src[0] && window.supported_src[0].new_description) {
+              targetDesc = window.supported_src[0].new_description;
+            }
+          }
+          if (!targetSrc && window.supported_src[0]) {
+            const first = window.supported_src[0];
+            targetSrc = `/proxy/video/${window.current_vid}_${window.idx}_${first.quality}${first.ext || ""}`;
+          }
+          if (label && targetDesc) {
+            label.innerText = targetDesc;
+          }
+          this.video.src = targetSrc;
+          if (typeof setupVodQuality === "function") {
+            setupVodQuality(this.video, label);
+          }
           if (typeof this.video.load === "function") {
             this.video.load();
+          }
+          if (resumeTargetTime > 0 && typeof scheduleInitialSeek === "function") {
+            scheduleInitialSeek(this.video, resumeTargetTime);
+          }
+          if (!window.vodBufferController && typeof VodBufferController === "function") {
+            window.vodBufferController = new VodBufferController(this.video);
+            window.vodBufferController.start();
           }
           if (typeof attachNativeErrorRecovery === "function") {
             attachNativeErrorRecovery(this.video);
@@ -2717,8 +2798,11 @@ class VodBufferController {
   start() {
     this.lastTime = this.video.currentTime;
     this.stuckDuration = 0;
-    if (this.checkInterval) clearInterval(this.checkInterval);
-    this.checkInterval = setInterval(() => this.checkBuffer(), this.CHECK_INTERVAL_MS);
+    if (this.checkInterval && typeof clearInterval === "function")
+      clearInterval(this.checkInterval);
+    if (typeof setInterval === "function") {
+      this.checkInterval = setInterval(() => this.checkBuffer(), this.CHECK_INTERVAL_MS);
+    }
   }
 
   stop() {
@@ -3745,12 +3829,19 @@ function mountLiveHlsPlayer(video, hlsUrl, label) {
     });
 
     hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
-      if (hls.autoLevelEnabled) {
-        const level = hls.levels[data.level];
-        const autoText = I18n.t("Auto (%(height)sp)", { height: level.height });
-        if (label) label.innerText = autoText;
-        window.MikuPlayerUI?.syncLiveQuality(autoText);
-      }
+      if (!hls.autoLevelEnabled) return;
+      if (!data || !Array.isArray(hls.levels)) return;
+      const levelIdx = data.level;
+      if (!Number.isInteger(levelIdx) || levelIdx < 0 || levelIdx >= hls.levels.length) return;
+      const level = hls.levels[levelIdx];
+      if (!level) return;
+      const height = Number(level.height);
+      const autoText =
+        Number.isFinite(height) && height > 0
+          ? I18n.t("Auto (%(height)sp)", { height })
+          : I18n.t("Auto");
+      if (label) label.innerText = autoText;
+      window.MikuPlayerUI?.syncLiveQuality(autoText);
     });
   } else if (
     typeof video.canPlayType === "function" &&

@@ -1,39 +1,56 @@
 {% from "themes/modern/components/user_meta.html" import avatar_with_pendant, level_badge, pinned_badge with context %}
 {% from "themes/modern/components/comment_pictures.html" import reply_pictures with context %}
 {% macro comment_card(rep, gap_class="gap-5", avatar_size_class="w-10 h-10", img_suffix="@48w_48h.webp", body_space_class="space-y-1", uname_class="font-bold text-sm", meta_class="gap-x-4 text-on-surface-variant/70 pt-1", show_pinned=false, show_replies=false) %}
-    <div class="flex {{ gap_class }} group" data-rpid="{{ rep['rpid'] }}">
-        {% set mvip = rep['member'].get('vip') %}
-        <a href="/space/{{ rep['member']['mid'] }}"
-           aria-label="{{ _('View %(name)s profile')|format(name=rep['member']['uname']) }}"
-           class="shrink-0 group-hover:opacity-90 transition-opacity">
-            {{ avatar_with_pendant(rep['member']['avatar'], rep['member'].get('pendant'), vip=mvip, size_class=avatar_size_class, img_suffix=img_suffix, compact_pendant=true, decorative_vip=true) }}
-        </a>
+    {% set member = rep.get('member') if rep.get('member') is mapping else {} %}
+    {% set member_mid = member.get('mid') %}
+    {% set member_uname = member.get('uname') or _('Unknown user') %}
+    {% set mvip = member.get('vip') %}
+    {% set member_level_info = member.get('level_info') if member.get('level_info') is mapping else {} %}
+    {% set rep_rpid = rep.get('rpid', '') %}
+    {% set rep_content = rep.get('content') %}
+    {% set rep_like = rep.get('like', 0) %}
+    <div class="flex {{ gap_class }} group" data-rpid="{{ rep_rpid }}">
+        {% if member_mid %}
+            <a href="/space/{{ member_mid }}"
+               aria-label="{{ _('View %(name)s profile')|format(name=member_uname) }}"
+               class="shrink-0 group-hover:opacity-90 transition-opacity">
+                {{ avatar_with_pendant(member.get('avatar'), member.get('pendant'), vip=mvip, size_class=avatar_size_class, img_suffix=img_suffix, compact_pendant=true, decorative_vip=true) }}
+            </a>
+        {% else %}
+            <span class="shrink-0">
+                {{ avatar_with_pendant(member.get('avatar'), member.get('pendant'), vip=mvip, size_class=avatar_size_class, img_suffix=img_suffix, compact_pendant=true, decorative_vip=true) }}
+            </span>
+        {% endif %}
         <div class="grow {{ body_space_class }}">
             {% set is_vip = mvip is mapping and mvip.get('vipStatus') == 1 and mvip.get('nickname_color') %}
             <div class="flex items-center gap-1.5 flex-wrap">
-                <a href="/space/{{ rep['member']['mid'] }}"
-                   class="{{ uname_class }} {{ 'bili-vip-name' if is_vip else 'text-on-surface' }} hover:text-primary transition-colors">{{ rep['member']['uname'] }}</a>
-                {{ level_badge((rep['member'].get('level_info') or {}).get('current_level'), rep['member'].get('is_senior_member')) }}
+                {% if member_mid %}
+                    <a href="/space/{{ member_mid }}"
+                       class="{{ uname_class }} {{ 'bili-vip-name' if is_vip else 'text-on-surface' }} hover:text-primary transition-colors">{{ member_uname }}</a>
+                {% else %}
+                    <span class="{{ uname_class }} text-on-surface">{{ member_uname }}</span>
+                {% endif %}
+                {{ level_badge(member_level_info.get('current_level'), member.get('is_senior_member')) }}
                 {% if show_pinned %}{{ pinned_badge(rep) }}{% endif %}
             </div>
-            <p class="comment-text text-sm text-on-surface leading-relaxed wrap-break-word whitespace-pre-line">{{ rep['content']|reply_content(linkify_timestamps=(comment_type|default(1) == 1)) }}</p>
-            {{ reply_pictures(rep['content']) }}
+            <p class="comment-text text-sm text-on-surface leading-relaxed wrap-break-word whitespace-pre-line">{{ rep_content|reply_content(linkify_timestamps=(comment_type|default(1) == 1)) }}</p>
+            {{ reply_pictures(rep_content) }}
             <div class="flex items-center flex-wrap gap-y-1 text-xs {{ meta_class }}">
                 {% set cdate = rep.get('ctime')|date %}
-                {% set rctrl = rep.get('reply_control') or {} %}
+                {% set rctrl = rep.get('reply_control') if rep.get('reply_control') is mapping else {} %}
                 {% set tdesc = rctrl.get('time_desc') %}
                 {% if cdate or tdesc %}<span>{{ cdate or tdesc }}</span>{% endif %}
                 {% if rctrl.get("location") %}
                     <span>{{ rctrl['location'] }}</span>
                 {% endif %}
-                <span class="flex items-center gap-1 hover:text-primary transition-colors cursor-default"><i class="icon ion-ios-thumbs-up" aria-hidden="true"></i><span class="sr-only">{{ _("Likes") }}: </span>{{ rep['like']|intsep }}</span>
+                <span class="flex items-center gap-1 hover:text-primary transition-colors cursor-default"><i class="icon ion-ios-thumbs-up" aria-hidden="true"></i><span class="sr-only">{{ _("Likes") }}: </span>{{ rep_like|intsep }}</span>
                 {% if show_replies %}
                     {% set rcount = rep.get('rcount') or 0 %}
                     {% if rcount > 0 %}
                         <button type="button"
                                 class="sub-comment-toggle flex items-center gap-1 min-h-6 py-1 hover:text-primary transition-colors cursor-pointer"
                                 data-vid="{{ comment_vid|default(vid) }}"
-                                data-root="{{ rep['rpid'] }}"
+                                data-root="{{ rep_rpid }}"
                                 data-count="{{ rcount }}"
                                 data-comment-type="{{ comment_type|default(1) }}"
                                 data-expanded="0"
@@ -44,7 +61,7 @@
                 {% endif %}
             </div>
             {% if show_replies %}
-                <div class="sub-comment-slot" data-root="{{ rep['rpid'] }}"></div>
+                <div class="sub-comment-slot" data-root="{{ rep_rpid }}"></div>
             {% endif %}
         </div>
     </div>

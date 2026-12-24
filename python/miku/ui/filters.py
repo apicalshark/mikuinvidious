@@ -44,9 +44,11 @@ def _jinja2_filter_intsep(i):
 # Convert a duration in seconds to human readable duration.
 @app.template_filter("secdur")
 def __jinja2_filter_secdur(delta_t):
+    if delta_t is None or isinstance(delta_t, Undefined):
+        return "0:00:00"
     try:
         return str(timedelta(seconds=int(delta_t)))
-    except ValueError, TypeError:
+    except ValueError, TypeError, UndefinedError:
         return "0:00:00"
 
 

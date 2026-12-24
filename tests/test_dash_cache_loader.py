@@ -929,6 +929,23 @@ class DashCompiledCachePlanTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((url, qn, ext), (fresh_url, 64, ".mp4"))
         self.assertGreaterEqual(fetch_spy.await_count, 1)
 
+    def test_is_final_play_data_requires_playable_media_or_paywall(self):
+        self.assertFalse(dash_fetch._is_final_play_data({"code": 0, "dash": {"video": [{"id": 80}]}, "durl": []}))
+        self.assertFalse(dash_fetch._is_final_play_data({"code": 0, "durl": [{"url": ""}]}))
+        self.assertFalse(dash_fetch._is_final_play_data({"code": 0, "durls": [{"quality": 64, "durl": []}]}))
+        self.assertTrue(dash_fetch._is_final_play_data({"code": -10403, "paywall": True}))
+        self.assertTrue(
+            dash_fetch._is_final_play_data(
+                {"code": 0, "dash": {"video": [{"id": 80, "SegmentBase": {"indexRange": "0-10"}}]}}
+            )
+        )
+        self.assertTrue(dash_fetch._is_final_play_data({"code": 0, "durl": [{"url": "https://cdn.example/a.mp4"}]}))
+        self.assertTrue(
+            dash_fetch._is_final_play_data(
+                {"code": 0, "durls": [{"quality": 64, "durl": [{"url": "https://cdn.example/b.mp4"}]}]}
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

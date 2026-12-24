@@ -289,6 +289,16 @@ async def get_comments(
     }
 
 
+def _coerce_sub_comment_int(value, default: int, *, min_value: int = 0) -> int:
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        parsed = int(value)
+    except TypeError, ValueError:
+        return default
+    return max(min_value, parsed)
+
+
 async def get_sub_comments(
     oid, root_rpid, type_=1, page_index=1, credential=None, bili_locale: str | None = None
 ) -> dict:
@@ -326,17 +336,18 @@ async def get_sub_comments(
         .result
     )
     data = data if isinstance(data, dict) else {}
-    page_info = data.get("page") or {}
-    sub_replies = data.get("replies") or []
+    raw_page = data.get("page")
+    page_info = raw_page if isinstance(raw_page, dict) else {}
+    raw_replies = data.get("replies")
+    sub_replies = [r for r in raw_replies if isinstance(r, dict)] if isinstance(raw_replies, list) else []
     if locale_params:
         for reply in sub_replies:
-            if isinstance(reply, dict):
-                _apply_translated_comment(reply)
+            _apply_translated_comment(reply)
     return {
         "page": {
-            "count": page_info.get("count", 0),
-            "num": page_info.get("num", page_index),
-            "size": page_info.get("size", 20),
+            "count": _coerce_sub_comment_int(page_info.get("count"), 0, min_value=0),
+            "num": _coerce_sub_comment_int(page_info.get("num"), page_index, min_value=1),
+            "size": _coerce_sub_comment_int(page_info.get("size"), 20, min_value=1),
         },
         "replies": sub_replies,
     }

@@ -445,6 +445,9 @@ async def _resolve_fallback_entry_for_target(
     return await _get_or_create_fallback_client(loop, target, resolve_entry)
 
 
+_SAFE_DNS_FALLBACK_REPLAY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
 async def _request_with_dns_fallback(
     client: AsyncSession,
     method: str,
@@ -455,6 +458,7 @@ async def _request_with_dns_fallback(
     loop = asyncio.get_running_loop()
     proxy = request_settings.get_proxy()
     target = None if proxy else _parse_resolve_target(url)
+    normalized_method = method.strip().upper() if isinstance(method, str) else ""
     if target is not None:
         cached_entry = _get_live_fallback_entry(loop, target)
         if cached_entry is not None:
@@ -462,10 +466,16 @@ async def _request_with_dns_fallback(
                 return await cached_entry.client.request(method=method, url=url, **kwargs)
             except curl_exceptions.RequestException:
                 await _evict_fallback_client(loop, target, cached_entry)
+                if normalized_method not in _SAFE_DNS_FALLBACK_REPLAY_METHODS:
+                    raise
                 refreshed_entry = await _resolve_fallback_entry_for_target(loop, target)
                 if refreshed_entry is None:
                     raise
-                return await refreshed_entry.client.request(method=method, url=url, **kwargs)
+                try:
+                    return await refreshed_entry.client.request(method=method, url=url, **kwargs)
+                except curl_exceptions.RequestException:
+                    await _evict_fallback_client(loop, target, refreshed_entry)
+                    raise
 
     try:
         return await client.request(method=method, url=url, **kwargs)

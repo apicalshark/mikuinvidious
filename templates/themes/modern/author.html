@@ -5,31 +5,45 @@
     {{ creator_head_meta(uinfo) }}
 {% endblock %}
 {% block content %}
+    {% set uarts_map = uarts if uarts is mapping else {} %}
+    {% set uinfo_map = uinfo if uinfo is mapping else {} %}
+    {% set articles = uarts_map.get('articles') if uarts_map.get('articles') is iterable and uarts_map.get('articles') is not string and uarts_map.get('articles') is not mapping else [] %}
+    {% set arts_count = uarts_map.get('count', 0) %}
+    {% set arts_pn = (uarts_map.get('pn') or 1)|int %}
+    {% set arts_ps = (uarts_map.get('ps') or 20)|int %}
     {{ creator_profile_header(uinfo, mode="author") }}
     <div class="flex items-center gap-3 mb-6">
         <h2 class="text-xl font-bold text-on-surface">{{ _("Articles") }}</h2>
-        {{ m3_count_badge(uarts['count']) }}
+        {{ m3_count_badge(arts_count) }}
     </div>
-    {% if uarts["articles"] %}
+    {% if articles %}
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {% for a in uarts['articles'] %}
-                {{ m3_article_card(
-                    title=a['title'],
-                    url=('/opus/' ~ a['opus_id'] if a.get('opus_id') else '/read/cv' ~ a['id']),
-                    pic=(a['image_urls'][0] if a.get('image_urls') else ''),
-                    author=a['author']['name'],
-                    author_id=a['author']['mid'],
-                    published=a['publish_time'],
-                    views=a['stats']['view'],
-                    external_url=('https://www.bilibili.com/' ~ ('opus/' ~ a['opus_id'] if a.get('opus_id') else 'read/cv' ~ a['id'])),
-                    loading='eager' if loop.index0 < 4 else 'lazy',
-                    fetchpriority='high' if loop.index0 == 0 else ''
-                ) }}
+            {% for a in articles %}
+                {% if a is mapping %}
+                    {% set a_author = a.get('author') if a.get('author') is mapping else {} %}
+                    {% set a_stats = a.get('stats') if a.get('stats') is mapping else {} %}
+                    {% set a_images = a.get('image_urls') if a.get('image_urls') is iterable and a.get('image_urls') is not string and a.get('image_urls') is not mapping else [] %}
+                    {% set a_id = a.get('id', '') %}
+                    {% set a_opus = a.get('opus_id') %}
+                    {{ m3_article_card(
+                        title=a.get('title', ''),
+                        url=('/opus/' ~ a_opus if a_opus else '/read/cv' ~ a_id),
+                        pic=(a_images[0] if a_images else ''),
+                        author=a_author.get('name', ''),
+                        author_id=a_author.get('mid', ''),
+                        published=a.get('publish_time', ''),
+                        views=a_stats.get('view', ''),
+                        external_url=('https://www.bilibili.com/' ~ ('opus/' ~ a_opus if a_opus else 'read/cv' ~ a_id)),
+                        loading='eager' if loop.index0 < 4 else 'lazy',
+                        fetchpriority='high' if loop.index0 == 0 else ''
+                    ) }}
+                {% endif %}
             {% endfor %}
         </div>
         <!-- Pagination -->
-        {% set prev_url = ('/author/' ~ uinfo['mid'] ~ '?i=' ~ (uarts['pn'] - 1)) if uarts['pn'] > 1 else '' %}
-        {% set next_url = ('/author/' ~ uinfo['mid'] ~ '?i=' ~ (uarts['pn'] + 1)) if uarts['pn'] * uarts['ps'] < uarts['count'] else '' %}
+        {% set author_mid = uinfo_map.get('mid', '') %}
+        {% set prev_url = ('/author/' ~ author_mid ~ '?i=' ~ (arts_pn - 1)) if arts_pn > 1 else '' %}
+        {% set next_url = ('/author/' ~ author_mid ~ '?i=' ~ (arts_pn + 1)) if arts_pn * arts_ps < arts_count else '' %}
         {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
     {% else %}
         <p class="col-span-full text-center text-sm text-on-surface-variant opacity-70 py-8">

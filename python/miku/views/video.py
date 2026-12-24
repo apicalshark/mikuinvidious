@@ -630,6 +630,31 @@ async def api_component_meta_more(vid, idx):
     return (body, 503) if failed else body
 
 
+def _coerce_sub_comment_page_int(value, default: int, *, min_value: int = 0) -> int:
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        parsed = int(value)
+    except TypeError, ValueError:
+        return default
+    return max(min_value, parsed)
+
+
+def _normalize_sub_comments(payload: dict, *, default_page: int = 1) -> dict:
+    raw_page = payload.get("page")
+    page_info = raw_page if isinstance(raw_page, dict) else {}
+    raw_replies = payload.get("replies")
+    replies = [r for r in raw_replies if isinstance(r, dict)] if isinstance(raw_replies, list) else []
+    return {
+        "page": {
+            "count": _coerce_sub_comment_page_int(page_info.get("count"), 0, min_value=0),
+            "num": _coerce_sub_comment_page_int(page_info.get("num"), default_page, min_value=1),
+            "size": _coerce_sub_comment_page_int(page_info.get("size"), 20, min_value=1),
+        },
+        "replies": replies,
+    }
+
+
 @app.route("/api/component/comments/<vid>/<int:rpid>")
 @rate_limit(**RATE_LIMITS["loose"], key_func=_component_ip_key)
 async def api_component_sub_comments(vid, rpid):
@@ -660,7 +685,7 @@ async def api_component_sub_comments(vid, rpid):
 
     return await render_template_with_theme(
         "components/sub_comments.html",
-        sub_comments=result,
+        sub_comments=_normalize_sub_comments(result, default_page=page),
         parent_rpid=rpid,
         comment_type=comment_type,
     )
@@ -679,6 +704,46 @@ async def video_view(vid, idx=None):
         return Response("Invalid video index", status=400)
     is_audio = request.args.get("listen") == "1"
     return await _render_video_page(vid, parsed_idx, is_audio=is_audio)
+
+
+def _normalize_related_videos(raw_related) -> list[dict]:
+    if not isinstance(raw_related, list):
+        return []
+    normalized: list[dict] = []
+    for item in raw_related:
+        if not isinstance(item, dict):
+            continue
+        raw_bvid = item.get("bvid")
+        if not isinstance(raw_bvid, str):
+            continue
+        bvid = raw_bvid.strip()
+        if not bvid:
+            continue
+        raw_title = item.get("title")
+        title = raw_title if isinstance(raw_title, str) else ""
+        raw_pic = item.get("pic")
+        pic = raw_pic if isinstance(raw_pic, str) else ""
+        duration = item.get("duration")
+        if duration is None:
+            duration = 0
+        raw_owner = item.get("owner")
+        owner = dict(raw_owner) if isinstance(raw_owner, dict) else {}
+        if not isinstance(owner.get("name"), str):
+            owner["name"] = ""
+        raw_stat = item.get("stat")
+        stat = dict(raw_stat) if isinstance(raw_stat, dict) else {}
+        normalized.append(
+            {
+                **item,
+                "bvid": bvid,
+                "title": title,
+                "pic": pic,
+                "duration": duration,
+                "owner": owner,
+                "stat": stat,
+            }
+        )
+    return normalized
 
 
 async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
@@ -708,11 +773,11 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         if stale:
             data, is_stale = await cache_get_stale(cache_key, cache_ttl)
             if _is_valid_video_cache(data):
-                return data, is_stale
+                return {**data, "vrelated": _normalize_related_videos(data.get("vrelated"))}, is_stale
             return None, False
         data = await cache_get(cache_key, cache_ttl)
         if _is_valid_video_cache(data):
-            return data, False
+            return {**data, "vrelated": _normalize_related_videos(data.get("vrelated"))}, False
         return None, False
 
     async def _load_video():
@@ -837,6 +902,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                 else item
                 for item in loaded_vrelated
             ]
+        loaded_vrelated = _normalize_related_videos(loaded_vrelated)
         loaded_vset = pages_res if pages_ok else [{"page": 1, "part": vid}]
         if bili_locale and isinstance(loaded_vinfo.get("pages"), list):
             translated_parts = {
@@ -939,7 +1005,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         vinfo=vinfo,
         owner_info=owner_info,
         vcomments=vcomments,
-        vrelated=vrelated[:15],
+        vrelated=_normalize_related_videos(vrelated)[:15],
         keywords=",".join(x.get("tag_name", "") for x in vtags if isinstance(x, dict)),
         vtags=vtags,
         supported_src=supported_src,
