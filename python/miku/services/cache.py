@@ -206,7 +206,7 @@ def versioned_key(key: str, version: int = CACHE_SCHEMA_VERSION) -> str:
     return f"miku_v{version}:{key}"
 
 
-async def _run_with_breaker(
+async def run_with_breaker(
     redis_client: Any,
     op: Callable[[], Awaitable[Any]],
     *,
@@ -264,7 +264,7 @@ async def cache_get(redis_client, key: str, max_age_seconds: float) -> dict[str,
     corrupt JSON, legacy entries without a stamp, pre-versioning keys) is
     a silent miss so the caller falls back to live data instead of 500ing.
     """
-    raw = await _run_with_breaker(redis_client, lambda: redis_client.get(versioned_key(key)))
+    raw = await run_with_breaker(redis_client, lambda: redis_client.get(versioned_key(key)))
     data, _ = _decode_entry(raw, now=time.time(), max_age_seconds=max_age_seconds)
     return data
 
@@ -278,7 +278,7 @@ async def cache_mget(
     key_list = list(keys)
     if not key_list:
         return []
-    raws = await _run_with_breaker(
+    raws = await run_with_breaker(
         redis_client,
         lambda: redis_client.mget([versioned_key(k) for k in key_list]),
     )
@@ -301,7 +301,7 @@ async def cache_get_stale(
     ``is_stale=True`` for degraded serving when upstream fails; anything
     older/unreadable returns ``(None, False)``.
     """
-    raw = await _run_with_breaker(redis_client, lambda: redis_client.get(versioned_key(key)))
+    raw = await run_with_breaker(redis_client, lambda: redis_client.get(versioned_key(key)))
     return _decode_entry(
         raw,
         now=time.time(),
@@ -327,7 +327,7 @@ async def cache_set(redis_client, key: str, payload: dict[str, Any], ttl_seconds
             ex=ttl_seconds + CACHE_STALE_GRACE_SECONDS,
         )
 
-    await _run_with_breaker(redis_client, _write)
+    await run_with_breaker(redis_client, _write)
 
 
 async def cache_mset(
@@ -358,4 +358,4 @@ async def cache_mset(
             for vkey, value in encoded:
                 await redis_client.set(vkey, value, ex=expiry)
 
-    await _run_with_breaker(redis_client, _write_many)
+    await run_with_breaker(redis_client, _write_many)

@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 import miku.app
 import miku.views.bangumi as views_bangumi
 import miku.views.video as views_video
+from fake_video import FakeVideo
 from quart import Response
 
 
@@ -53,22 +54,6 @@ class VideoPageQueryTests(unittest.IsolatedAsyncioTestCase):
             {"page": 2, "part": "Part 2"},
         ]
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self):
-                return fake_vinfo
-
-            async def get_tags(self, page_index=0):
-                return []
-
-            async def get_related(self):
-                return []
-
-            async def get_pages(self):
-                return fake_vset
-
         captured_ctx = {}
         mock_cache_set = AsyncMock()
         mock_precache_dash = AsyncMock(return_value={})
@@ -80,7 +65,11 @@ class VideoPageQueryTests(unittest.IsolatedAsyncioTestCase):
 
         client = miku.app.app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(
+                views_video.video,
+                "Video",
+                FakeVideo.factory(info=fake_vinfo, tags=[], related=[], pages=fake_vset),
+            ),
             patch.object(views_video, "cache_minutes", return_value=5),
             patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
             patch.object(views_video, "cache_set", mock_cache_set),

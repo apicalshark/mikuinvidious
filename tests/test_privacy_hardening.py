@@ -21,6 +21,9 @@ HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 BANGUMI_JS = ROOT / "static" / "themes" / "modern" / "js" / "bangumi.js"
 WATCH_HISTORY_JS = ROOT / "static" / "themes" / "modern" / "js" / "watch_history.js"
 HISTORY_PAGE_JS = ROOT / "static" / "themes" / "modern" / "js" / "history_page.js"
+READER_JS = ROOT / "static" / "themes" / "modern" / "js" / "reader.js"
+PLAYER_UI_MENUS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
+SHARE_JS = ROOT / "static" / "themes" / "modern" / "js" / "share.js"
 
 
 class TestProxyClientHeaderForwarding(unittest.TestCase):
@@ -724,3 +727,311 @@ class TestPrivacyHeaders(unittest.IsolatedAsyncioTestCase):
             self.assertIn("accelerometer=()", text, rel_path)
             self.assertIn('Cross-Origin-Resource-Policy "same-origin"', text, rel_path)
             self.assertIn('Referrer-Policy "no-referrer"', text, rel_path)
+
+
+class TestReaderPassiveStorageHardening(unittest.TestCase):
+    def test_reader_js_does_not_write_localstorage_on_passive_load_and_persists_on_change(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+function runReaderEnv(initialStorage) {{
+  const lsMap = new Map(Object.entries(initialStorage || {{}}));
+  const setCalls = [];
+  const callbacks = {{}};
+
+  const article = new MockEl("article");
+  article.id = "main-article";
+  article.offsetHeight = 1000;
+  article.getBoundingClientRect = () => ({{ top: 0 }});
+
+  const fontDropdown = new MockEl("div");
+  fontDropdown.id = "reader-font-size";
+  const widthDropdown = new MockEl("div");
+  widthDropdown.id = "reader-line-width";
+
+  const byId = {{
+    "main-article": article,
+    "reader-font-size": fontDropdown,
+    "reader-line-width": widthDropdown,
+  }};
+
+  const doc = new EventTarget();
+  doc.getElementById = (id) => byId[id] || null;
+  doc.querySelector = () => null;
+  doc.querySelectorAll = () => [];
+  doc.createElement = (tag) => new MockEl(tag);
+
+  const win = {{
+    innerHeight: 800,
+    localStorage: {{
+      getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+      setItem: (k, v) => {{
+        setCalls.push([k, String(v)]);
+        lsMap.set(k, String(v));
+      }},
+      removeItem: (k) => lsMap.delete(k),
+    }},
+    addEventListener() {{}},
+    requestAnimationFrame(cb) {{ cb(); }},
+    helpers: {{
+      announce() {{}},
+      initM3Dropdown({{ dropdown, onChange }}) {{
+        callbacks[dropdown.id] = onChange;
+        return {{
+          setValue() {{}},
+        }};
+      }},
+    }},
+    I18n: {{ t: (s) => s }},
+  }};
+
+  globalThis.document = doc;
+  globalThis.window = win;
+  globalThis.localStorage = win.localStorage;
+  globalThis.I18n = win.I18n;
+
+  eval(fs.readFileSync({str(READER_JS)!r}, "utf8"));
+  doc.dispatchEvent(new Event("DOMContentLoaded"));
+
+  return {{ article, lsMap, setCalls, callbacks }};
+}}
+
+// 1. Passive load with empty localStorage writes zero keys and applies default classes
+const e1 = runReaderEnv({{}});
+assert.strictEqual(e1.setCalls.length, 0, "Passive load must not call localStorage.setItem");
+assert.strictEqual(e1.lsMap.size, 0, "Passive load must leave localStorage empty");
+assert.strictEqual(e1.article.classList.contains("prose-lg"), true);
+assert.strictEqual(e1.article.classList.contains("max-w-2xl"), true);
+
+// 2. Explicit dropdown onChange persists selection (even with extra initM3Dropdown args)
+e1.callbacks["reader-font-size"]("xl", "xl", {{}});
+e1.callbacks["reader-line-width"]("wide", "wide", {{}});
+assert.deepStrictEqual(e1.setCalls, [
+  ["miku_reader_font_size", "xl"],
+  ["miku_reader_line_width", "wide"],
+]);
+assert.strictEqual(e1.article.classList.contains("prose-xl"), true);
+assert.strictEqual(e1.article.classList.contains("max-w-4xl"), true);
+
+// 3. Passive load with saved preferences hydrates classes without rewriting localStorage
+const e2 = runReaderEnv({{
+  miku_reader_font_size: "sm",
+  miku_reader_line_width: "narrow",
+}});
+assert.strictEqual(e2.setCalls.length, 0, "Hydrating saved prefs must not call localStorage.setItem");
+assert.strictEqual(e2.article.classList.contains("prose-sm"), true);
+assert.strictEqual(e2.article.classList.contains("max-w-xl"), true);
+"""
+        assert_node_script(self, script)
+
+
+class TestPlayerContextMenuUrlCleaning(unittest.TestCase):
+    def test_context_menu_copies_canonical_urls_without_tracking_params(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+async function runCopyCase({{
+  href,
+  origin = "https://miku.example",
+  pathname,
+  vid = "",
+  idx = 0,
+  isLive = false,
+  isAudio = false,
+  isProgressiveAudio = false,
+  epId = "",
+  currentTime = 42.7,
+  withShareLoaded = false,
+  withTime = false,
+}}) {{
+  const copied = [];
+  const doc = new EventTarget();
+  doc.createElement = (tag) => new MockEl(tag);
+  doc.querySelector = () => null;
+  doc.querySelectorAll = () => [];
+  doc.getElementById = () => null;
+  doc.body = new MockEl("body");
+
+  const win = {{
+    location: {{
+      href: href || origin + pathname + "?spm_id_from=333.999.0.0&vd_source=deadbeef&buvid=xyz&utm_source=app",
+      origin,
+      pathname,
+    }},
+    current_vid: vid,
+    idx,
+    is_live: isLive,
+    is_audio: isAudio,
+    is_progressive_audio: isProgressiveAudio,
+    ep_id: epId,
+    helpers: {{
+      copyToClipboard: async (text) => {{
+        copied.push(text);
+        return true;
+      }},
+      formatDuration: () => "00:42",
+      bindModalDialog: () => {{}},
+    }},
+    I18n: {{ t: (s) => s }},
+    addEventListener() {{}},
+  }};
+
+  globalThis.document = doc;
+  globalThis.window = win;
+  globalThis.I18n = win.I18n;
+  globalThis.navigator = {{}};
+
+  if (withShareLoaded) {{
+    eval(fs.readFileSync({str(SHARE_JS)!r}, "utf8"));
+  }}
+  eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
+
+  const root = new MockEl("div");
+  root.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 800, height: 450 }});
+  const contextMenuEl = new MockEl("div");
+  contextMenuEl.getBoundingClientRect = () => ({{ width: 200, height: 200 }});
+  const video = {{ currentTime, loop: false }};
+
+  const ctrl = win.MikuPlayerUIMenus.createContextMenuController({{
+    root,
+    video,
+    contextMenuEl,
+    isLive,
+    isAudio,
+    MENU_ICONS: {{ loop: "", check: "", copy: "", image: "", download: "" }},
+    clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
+    toggleLoop: () => {{}},
+    toggleStats: () => {{}},
+    showHud: () => {{}},
+    isSettingsOpen: () => false,
+    closeSettings: () => {{}},
+    isCaptionsOpen: () => false,
+    closeCaptions: () => {{}},
+    isChaptersOpen: () => false,
+    closeChapters: () => {{}},
+  }});
+
+  ctrl.open(20, 20);
+  const action = withTime ? "copy-url-time" : "copy-url";
+  const btn = contextMenuEl.children.find((el) => el.dataset && el.dataset.contextAction === action);
+  assert.ok(btn, "Expected context menu button for action " + action);
+  btn.dispatchEvent(new Event("click"));
+  await new Promise((r) => setTimeout(r, 5));
+  return copied[0];
+}}
+
+(async () => {{
+  for (const withShareLoaded of [false, true]) {{
+    // 1. Standard video with tracking params stripped
+    assert.strictEqual(
+      await runCopyCase({{
+        pathname: "/video/BV1xx411c7mD",
+        vid: "BV1xx411c7mD",
+        withShareLoaded,
+        withTime: false,
+      }}),
+      "https://miku.example/video/BV1xx411c7mD"
+    );
+
+    // 2. Multi-page video with timestamp
+    assert.strictEqual(
+      await runCopyCase({{
+        pathname: "/video/BV1xx411c7mD:2",
+        vid: "BV1xx411c7mD",
+        idx: 2,
+        currentTime: 95.9,
+        withShareLoaded,
+        withTime: true,
+      }}),
+      "https://miku.example/video/BV1xx411c7mD:2?t=95"
+    );
+
+    // 3. Non-progressive audio mode preserves listen=1 and strips tracking params
+    assert.strictEqual(
+      await runCopyCase({{
+        pathname: "/video/BV1xx411c7mD",
+        vid: "BV1xx411c7mD",
+        isAudio: true,
+        isProgressiveAudio: false,
+        currentTime: 30,
+        withShareLoaded,
+        withTime: true,
+      }}),
+      "https://miku.example/video/BV1xx411c7mD?listen=1&t=30"
+    );
+
+    // 4. Progressive audio single track & audio list
+    assert.strictEqual(
+      await runCopyCase({{
+        pathname: "/audio/au12345",
+        vid: "au12345",
+        isAudio: true,
+        isProgressiveAudio: true,
+        withShareLoaded,
+        withTime: false,
+      }}),
+      "https://miku.example/audio/au12345"
+    );
+    assert.strictEqual(
+      await runCopyCase({{
+        pathname: "/audio_list/am98765:3",
+        vid: "am98765",
+        idx: 3,
+        isAudio: true,
+        isProgressiveAudio: true,
+        currentTime: 18,
+        withShareLoaded,
+        withTime: true,
+      }}),
+      "https://miku.example/audio_list/am98765:3?t=18"
+    );
+
+    // 5. Bangumi episode
+    assert.strictEqual(
+      await runCopyCase({{
+        pathname: "/bangumi/play/ep1001",
+        vid: "BV1xx411c7mD",
+        epId: "1001",
+        currentTime: 61,
+        withShareLoaded,
+        withTime: true,
+      }}),
+      "https://miku.example/bangumi/play/ep1001?t=61"
+    );
+
+    // 6. Live room strips tracking params
+    assert.strictEqual(
+      await runCopyCase({{
+        pathname: "/live/21144080",
+        vid: "21144080",
+        isLive: true,
+        withShareLoaded,
+        withTime: false,
+      }}),
+      "https://miku.example/live/21144080"
+    );
+
+    // 7. Empty IDs fall back to origin + pathname with empty query
+    assert.strictEqual(
+      await runCopyCase({{
+        pathname: "/video/BV1fallback",
+        vid: "",
+        epId: "",
+        withShareLoaded,
+        withTime: false,
+      }}),
+      "https://miku.example/video/BV1fallback"
+    );
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)

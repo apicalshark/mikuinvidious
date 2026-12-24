@@ -248,6 +248,13 @@ class User:
                     if primary_empty_or_gated and lease is not None:
                         lease.record_failure()
                     return cursor_res
+            if tid != 0 or order != "pubdate":
+                if primary_empty_or_gated and not self._videos_load_failed:
+                    self._videos_degraded = True
+                return {
+                    "list": {"vlist": []},
+                    "page": {"count": 0, "pn": pn, "ps": ps},
+                }
             fallback_res = await self.get_videos_fallback(pn=pn, ps=ps, keyword=keyword)
             if fallback_res.get("list", {}).get("vlist"):
                 if primary_empty_or_gated and lease is not None:

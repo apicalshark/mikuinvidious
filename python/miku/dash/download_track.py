@@ -19,11 +19,14 @@ from miku.dash.common import (
     _SLOW_WINDOW_KBPS,
     _SLOW_WINDOW_STRIKES,
     _TRACK_DOWNLOAD_RETRY_DELAYS,
+    DASH_ATTEMPT_TIMEOUT,
+    DASH_BODY_IDLE_TIMEOUT,
     _is_safe_dash_url_async,
     _JobCancelled,
     _max_download_track_bytes,
     _note_mirror_bad,
     _note_mirror_ok,
+    _order_urls_by_health,
     _pace_delay,
     _parse_content_range_full,
     _segment_mirror_order,
@@ -39,7 +42,13 @@ from miku.dash.stream import (
     _SlowDashBody,
     _yield_dash_body,
 )
-from miku.media.stream import CdnConnectError, CdnConnection, CdnProtocolError, CdnTimeoutError
+from miku.media.stream import (
+    CdnConnectError,
+    CdnConnection,
+    CdnProtocolError,
+    CdnTimeoutError,
+    schedule_discarded_conn_close,
+)
 from miku.state import TicketManager
 
 _DOWNLOAD_SEGMENT_SIZE = 32 * 1024 * 1024
@@ -289,7 +298,14 @@ def _pick_download_tracks(
     return video, audio
 
 
-async def _open_cdn_track(url: str, headers: dict, proxy_url: str):
+async def _open_cdn_track(
+    url: str,
+    headers: dict,
+    proxy_url: str,
+    *,
+    attempt_timeout: float = DASH_ATTEMPT_TIMEOUT,
+    read_timeout: float = DASH_BODY_IDLE_TIMEOUT,
+):
     """Connect + send request + read headers, with one bili_ticket refresh retry.
 
     Returns ``(conn, resp_headers)``; the caller owns ``conn.close()``.
@@ -301,12 +317,18 @@ async def _open_cdn_track(url: str, headers: dict, proxy_url: str):
         raise CdnConnectError("Unsafe DASH target URL")
     pinned_ips = None if proxy_url else resolved[1]
     headers = dict(headers)
-    conn = CdnConnection(url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips)
+    host = urlparse(url).hostname or ""
+    conn = CdnConnection(url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips, read_timeout=read_timeout)
     try:
-        await conn.connect()
-        await conn.send_request()
-        resp_headers = await conn.read_response_headers()
-    except BaseException:
+        async with asyncio.timeout(attempt_timeout):
+            await conn.connect()
+            await conn.send_request()
+            resp_headers = await conn.read_response_headers()
+    except BaseException as exc:
+        if not isinstance(exc, asyncio.CancelledError) and isinstance(
+            exc, (TimeoutError, CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError)
+        ):
+            _note_mirror_bad(host)
         await conn.close()
         raise
     if resp_headers.status_code in (403, 412, 514):
@@ -316,12 +338,19 @@ async def _open_cdn_track(url: str, headers: dict, proxy_url: str):
             headers["x-bili-ticket"] = ticket
         else:
             headers.pop("x-bili-ticket", None)
-        conn = CdnConnection(url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips)
+        conn = CdnConnection(
+            url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips, read_timeout=read_timeout
+        )
         try:
-            await conn.connect()
-            await conn.send_request()
-            resp_headers = await conn.read_response_headers()
-        except BaseException:
+            async with asyncio.timeout(attempt_timeout):
+                await conn.connect()
+                await conn.send_request()
+                resp_headers = await conn.read_response_headers()
+        except BaseException as exc:
+            if not isinstance(exc, asyncio.CancelledError) and isinstance(
+                exc, (TimeoutError, CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError)
+            ):
+                _note_mirror_bad(host)
             await conn.close()
             raise
     return conn, resp_headers
@@ -391,6 +420,7 @@ async def _download_track_to_file(
     if not candidates:
         print("[DashProxy] track download error: no candidate URLs")
         return -1
+    candidates = _order_urls_by_health(candidates)
     if max_bytes is None:
         max_bytes = _max_download_track_bytes()
     total = 0
@@ -424,6 +454,7 @@ async def _download_track_to_file(
                     rewind_cb,
                 )
             except _CUT_ERRORS as exc:
+                _note_mirror_bad(urlparse(current_url).hostname or "")
                 if isinstance(exc, _TrackCut):
                     # Keep the bytes streamed before the cut so we resume, not restart.
                     total, file_obj = exc.total, exc.file_obj
@@ -889,6 +920,7 @@ async def _download_track_segmented(
                 span_left = span - seg_done
                 use_conn = conn
                 status = resp_headers.status_code
+                rejected_exc: _DashUpstreamError | None = None
                 if isinstance(conn, _ResumedDashConn):
                     pass
                 elif status == 206:
@@ -900,11 +932,7 @@ async def _download_track_segmented(
                             exact_206 = True
                         else:
                             print(f"[DashProxy] {seg_label} 206 without exact length, trying next mirror")
-                            try:
-                                await conn.close()
-                            except Exception:
-                                pass
-                            continue
+                            rejected_exc = _DashUpstreamError(f"{seg_label} 206 without exact length")
                     elif rs is not None and re is not None and rs < want <= re:
                         skip = want - rs
                         if skip <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
@@ -917,23 +945,13 @@ async def _download_track_segmented(
                                 f"trying next mirror"
                             )
                             _note_mirror_bad(seg_host)
-                            try:
-                                await conn.close()
-                            except Exception:
-                                pass
-                            start_idx = (start_idx + 1) % len(order)
-                            pending = order[start_idx:] + order[:start_idx]
-                            continue
+                            rejected_exc = _DashUpstreamError(f"{seg_label} resume overlap too large ({skip} bytes)")
                     else:
                         print(
                             f"[DashProxy] {seg_label} offset mismatch "
                             f"(want {want}, got {resp_headers.headers.get('content-range')}), trying next mirror"
                         )
-                        try:
-                            await conn.close()
-                        except Exception:
-                            pass
-                        continue
+                        rejected_exc = _DashUpstreamError(f"{seg_label} offset mismatch")
                 elif status == 200:
                     try:
                         full_len = int(str(resp_headers.headers.get("content-length") or "").strip())
@@ -949,19 +967,26 @@ async def _download_track_segmented(
                                 f"(prefix {want} > {_DASH_SALVAGE_MAX_DISCARD_BYTES}), trying next mirror"
                             )
                         _note_mirror_bad(seg_host)
-                        try:
-                            await conn.close()
-                        except Exception:
-                            pass
-                        start_idx = (start_idx + 1) % len(order)
-                        pending = order[start_idx:] + order[:start_idx]
-                        continue
+                        rejected_exc = _DashUpstreamError(f"{seg_label} rejected HTTP 200 response")
                 else:
+                    rejected_exc = _DashUpstreamError(f"{seg_label} unexpected HTTP {status}")
+                if rejected_exc is not None:
                     try:
                         await conn.close()
                     except Exception:
                         pass
-                    continue
+                    pending = [u for u in pending if u != used]
+                    if pending:
+                        continue
+                    decision = await _await_track_retry(
+                        seg_attempt, cancel_event, note_cb, rejected_exc, label=seg_label
+                    )
+                    if decision == "retry":
+                        seg_attempt += 1
+                        start_idx = (start_idx + 1) % len(order)
+                        pending = order[start_idx:] + order[:start_idx]
+                        continue
+                    return _DOWNLOAD_CANCELLED if decision == "cancelled" else -1
                 win_t0 = None
                 win_bytes = 0
                 stream_complete = False
@@ -1010,10 +1035,7 @@ async def _download_track_segmented(
                         if stream_complete and seg_done >= span and use_conn is conn and exact_206:
                             keepalive = (conn, used)
                         else:
-                            try:
-                                await use_conn.close()
-                            except Exception:
-                                pass
+                            schedule_discarded_conn_close(asyncio.get_running_loop(), use_conn)
                 except (
                     _SlowDashBody,
                     CdnConnectError,

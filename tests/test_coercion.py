@@ -48,6 +48,11 @@ class TestCoercion(unittest.TestCase):
         self.assertEqual(clamp_int(True, 20, min_value=1), 20)
         self.assertEqual(clamp_int("bad", 20, min_value=1), 20)
         self.assertEqual(clamp_int(float("inf"), 20, min_value=1), 20)
+        self.assertEqual(clamp_int(50, 10, min_value=0, max_value=16), 16)
+        self.assertEqual(clamp_int(16, 10, min_value=1, max_value=16), 16)
+        self.assertEqual(clamp_int(0, 10, min_value=1, max_value=16), 1)
+        self.assertEqual(clamp_int("bad", 10, min_value=1, max_value=16), 10)
+        self.assertEqual(clamp_int(None, 10, min_value=1, max_value=16), 10)
 
 
 if __name__ == "__main__":

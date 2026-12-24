@@ -18,11 +18,7 @@
   }
 
   function sanitizeText(value, maxLen) {
-    if (value === null || value === undefined) return "";
-    return String(value)
-      .replace(/\p{Cc}/gu, "")
-      .trim()
-      .slice(0, maxLen || 120);
+    return window.helpers.sanitizeText(value, maxLen || 120);
   }
 
   function formatCreatorId(mid) {
@@ -630,6 +626,39 @@
       }
     }
 
+    function reconcileFilterState(channels) {
+      const prevGroup = selectedGroup;
+      const info = getDistinctGroups(channels);
+      if (!info.groups.length) {
+        selectedGroup = "all";
+      } else if (selectedGroup === UNGROUPED_KEY && !info.hasUngrouped) {
+        selectedGroup = "all";
+      } else if (
+        selectedGroup !== "all" &&
+        selectedGroup !== UNGROUPED_KEY &&
+        !info.groups.includes(selectedGroup)
+      ) {
+        selectedGroup = "all";
+      }
+      if (
+        selectedCreator !== "all" &&
+        !channels.some(function (c) {
+          return c.mid === selectedCreator && channelMatchesGroup(c);
+        })
+      ) {
+        selectedCreator = "all";
+      }
+      if (
+        editingGroupMid &&
+        !channels.some(function (c) {
+          return c.mid === editingGroupMid && channelMatchesGroup(c);
+        })
+      ) {
+        closeGroupEditor(false);
+      }
+      return selectedGroup !== prevGroup;
+    }
+
     function applyCreatorGroup(mid, nextGroup) {
       const clean = sanitizeText(nextGroup || "", 60);
       setSubscriptionGroup(mid, clean);
@@ -638,6 +667,7 @@
         return Object.assign({}, item, { group: clean });
       });
       closeGroupEditor(false);
+      reconcileFilterState(currentChannels);
       renderGroupStrip(currentChannels);
       renderCreatorStrip(currentChannels);
       renderVideoGrid();
@@ -788,14 +818,7 @@
         btn.addEventListener("click", function () {
           if (selectedGroup === value) return;
           selectedGroup = value;
-          if (
-            selectedCreator !== "all" &&
-            !currentChannels.some(function (c) {
-              return c.mid === selectedCreator && channelMatchesGroup(c);
-            })
-          ) {
-            selectedCreator = "all";
-          }
+          reconcileFilterState(currentChannels);
           renderGroupStrip(currentChannels);
           renderCreatorStrip(currentChannels);
           renderVideoGrid();
@@ -1044,17 +1067,22 @@
             if (refreshBtn) refreshBtn.disabled = false;
           }
           updateCreatorCount(remaining);
+          const groupChanged = reconcileFilterState(remaining);
           renderGroupStrip(remaining);
-          chip.remove();
-          creatorChipMap.delete(ch.mid);
           if (!remaining.length) {
             closeGroupEditor(false);
             stripEl.textContent = "";
             stripEl.classList.add("hidden");
             allCreatorsBtn = null;
             creatorChipMap.clear();
-          } else if (wasSelected) {
-            applyChipSelection("all", true);
+          } else if (groupChanged) {
+            renderCreatorStrip(remaining);
+          } else {
+            chip.remove();
+            creatorChipMap.delete(ch.mid);
+            if (wasSelected) {
+              applyChipSelection("all", true);
+            }
           }
           renderDegradedBanner();
           renderVideoGrid();
@@ -1099,6 +1127,7 @@
                   }
                   if (emptyEl) emptyEl.classList.add("hidden");
                   updateCreatorCount(currentChannels);
+                  reconcileFilterState(currentChannels);
                   renderGroupStrip(currentChannels);
                   renderCreatorStrip(currentChannels);
                   renderDegradedBanner();

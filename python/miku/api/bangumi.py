@@ -54,7 +54,7 @@ API = {
 
 
 class Bangumi:
-    def __init__(self, ssid=None, media_id=None, epid=None, credential=None, **kwargs):
+    def __init__(self, ssid=None, media_id=None, epid=None, credential=None):
         self.ssid = parse_positive_id(ssid, "ssid") if ssid is not None else None
         self.media_id = parse_positive_id(media_id, "media_id") if media_id is not None else None
         self.epid = parse_positive_id(epid, "epid") if epid is not None else None

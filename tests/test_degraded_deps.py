@@ -25,6 +25,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import miku.core.dns_cache as dns_cache
 import miku.dash.fetch as dash_fetch
+import miku.services.cache as svc_cache
 import miku.state as shared
 
 
@@ -39,16 +40,16 @@ class _DashCase(unittest.IsolatedAsyncioTestCase):
     """Shared harness: stub the video client and count Redis/upstream calls."""
 
     async def asyncSetUp(self):
+        svc_cache._breakers.clear()
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
-        dash_fetch._dash_redis_until = 0.0
         self.redis_gets = 0
         self.fetches = 0
 
     async def asyncTearDown(self):
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
-        dash_fetch._dash_redis_until = 0.0
+        svc_cache._breakers.clear()
 
     def _redis(self, value=None, error=None):
         async def get(key):
@@ -109,11 +110,16 @@ class DashMemoryCacheTests(_DashCase):
         self.assertEqual(self.fetches, 1)
 
     async def test_redis_failure_opens_a_cooldown_window(self):
+        from miku.services import cache as svc_cache
+
+        self.assertEqual(svc_cache.DEFAULT_CACHE_COOLDOWN_SECONDS, 3.0)
         payload = _payload()
         with self._redis(error=ConnectionError("redis down")), self._upstream(payload):
             await dash_fetch._load_dash_data("BV1TxxC6vEo4", 0)
             after_failure = self.redis_gets
-            self.assertGreater(dash_fetch._dash_redis_until, time.monotonic())
+            breaker = svc_cache._get_breaker(dash_fetch.appredis)
+            self.assertIsNotNone(breaker)
+            self.assertEqual(breaker.state, svc_cache.CircuitState.OPEN)
             dash_fetch._dash_mem.clear()  # force the Redis path again
             await dash_fetch._load_dash_data("BV1TxxC6vEo4", 0)
 
@@ -121,18 +127,92 @@ class DashMemoryCacheTests(_DashCase):
         self.assertEqual(self.fetches, 2, "the payload is still refetched, just without Redis")
 
     async def test_successful_redis_call_clears_the_cooldown(self):
+        from miku.services import cache as svc_cache
+
         with self._redis(), self._upstream(_payload()):
-            dash_fetch._dash_redis_until = time.monotonic() + 60
+            breaker = svc_cache._get_breaker(dash_fetch.appredis)
+            assert breaker is not None
+            breaker.state = svc_cache.CircuitState.OPEN
+            breaker.open_until = time.monotonic() + 60
             await dash_fetch._load_dash_data("BV1TxxC6vEo4", 0)
             self.assertEqual(self.redis_gets, 0, "cooldown must skip Redis")
 
-            dash_fetch._dash_redis_until = time.monotonic() + 60
             await dash_fetch._dash_redis_get("probe")  # inside the window: skipped
             self.assertEqual(self.redis_gets, 0)
 
-            dash_fetch._dash_redis_until = 0.0
+            breaker.open_until = 0.0
             await dash_fetch._load_dash_data("BV1TxxC6vEo5", 0)
+            self.assertEqual(breaker.state, svc_cache.CircuitState.CLOSED)
         self.assertEqual(self.redis_gets, 1, "a live Redis is used again via a single batched MGET")
+
+    async def test_ticket_manager_get_ticket_does_not_block_on_redis_writes(self):
+        from miku.services.ticket import TicketManager
+
+        saved = (
+            TicketManager._ticket,
+            TicketManager._expiry,
+            TicketManager._inflight,
+            TicketManager._generation,
+            TicketManager._inflight_gen,
+            TicketManager._fail_until,
+        )
+        TicketManager._ticket = None
+        TicketManager._expiry = 0
+        TicketManager._inflight = None
+        TicketManager._fail_until = 0.0
+
+        release_write = asyncio.Event()
+        delete_started = asyncio.Event()
+        write_started = asyncio.Event()
+
+        class _SlowWritePipe:
+            def setex(self, *args, **kwargs):
+                return self
+
+            async def execute(self):
+                write_started.set()
+                await release_write.wait()
+                return [True, True]
+
+        slow_redis = AsyncMock()
+        slow_redis.mget = AsyncMock(return_value=[None, None])
+
+        async def _slow_delete(*args, **kwargs):
+            delete_started.set()
+            await release_write.wait()
+            return 2
+
+        slow_redis.delete = AsyncMock(side_effect=_slow_delete)
+        slow_redis.pipeline = MagicMock(return_value=_SlowWritePipe())
+
+        try:
+            with patch.object(
+                TicketManager,
+                "_fetch_new_ticket",
+                AsyncMock(return_value=("fresh_jwt", int(time.time()) + 3600)),
+            ):
+                t1 = await asyncio.wait_for(
+                    TicketManager.get_ticket(force_refresh=True, redis_client=slow_redis),
+                    timeout=0.5,
+                )
+            self.assertEqual(t1, "fresh_jwt")
+            await asyncio.wait_for(delete_started.wait(), timeout=0.5)
+            release_write.set()
+            if TicketManager._bg_tasks:
+                await asyncio.gather(*list(TicketManager._bg_tasks))
+            self.assertTrue(write_started.is_set())
+        finally:
+            release_write.set()
+            if TicketManager._bg_tasks:
+                await asyncio.gather(*list(TicketManager._bg_tasks), return_exceptions=True)
+            (
+                TicketManager._ticket,
+                TicketManager._expiry,
+                TicketManager._inflight,
+                TicketManager._generation,
+                TicketManager._inflight_gen,
+                TicketManager._fail_until,
+            ) = saved
 
     async def test_refresh_drops_the_memory_copy(self):
         old = _payload()
@@ -384,10 +464,11 @@ class TicketCooldownTests(unittest.IsolatedAsyncioTestCase):
             new = asyncio.create_task(manager.get_ticket(force_refresh=True))
             await asyncio.sleep(0)
             self.assertFalse(manager._lock.locked())
-            self.assertIsNone(manager._ticket)
+            self.assertEqual(await asyncio.wait_for(new, 1), "new")
             old_publish_release.set()
             self.assertEqual(await asyncio.wait_for(old, 1), "old")
-            self.assertEqual(await asyncio.wait_for(new, 1), "new")
+            if manager._bg_tasks:
+                await asyncio.wait_for(asyncio.gather(*list(manager._bg_tasks)), 1)
 
         self.assertEqual(manager._ticket, "new")
         self.assertEqual(store["miku_bili_ticket"], "new")
@@ -436,6 +517,8 @@ class TicketCooldownTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(await asyncio.wait_for(old, 1), "old")
             self.assertEqual(await asyncio.wait_for(new, 1), "new")
+            if manager._bg_tasks:
+                await asyncio.wait_for(asyncio.gather(*list(manager._bg_tasks)), 1)
 
         self.assertEqual(manager._ticket, "new")
         self.assertEqual(store["miku_bili_ticket"], "new")
@@ -772,6 +855,12 @@ class TestDNSClearOwnership(unittest.IsolatedAsyncioTestCase):
 
 
 class TestProxyLiveDisconnectRedisOutage(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        svc_cache._breakers.clear()
+
+    async def asyncTearDown(self):
+        svc_cache._breakers.clear()
+
     async def test_proxy_live_disconnect_cleans_in_memory_stream_when_redis_errors(self):
         import miku.media.proxy as proxy
         import redis.exceptions

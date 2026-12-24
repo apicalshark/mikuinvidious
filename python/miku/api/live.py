@@ -24,6 +24,7 @@ from miku.core.coercion import coerce_int
 from .client import (
     HEADERS,
     Api,
+    _get_anonymous_cookies,
     build_chrome_headers,
     request_settings,
 )
@@ -86,7 +87,6 @@ class LiveRoom:
             if isinstance(real_room_id, int) and not isinstance(real_room_id, bool) and real_room_id > 0
             else None
         )
-        self._ruid = None
 
     def _live_headers(self) -> dict:
         """Browser-exact headers for live pages (origin + room referer)."""
@@ -102,7 +102,6 @@ class LiveRoom:
             "curl": True,
         }
         resp = await Api(**api, credential=self.credential).update_params(**params).result
-        self._ruid = resp.get("uid")
         self._real_id = resp.get("room_id")
         return resp
 
@@ -111,7 +110,7 @@ class LiveRoom:
             await self.get_room_play_info()
         return self._real_id
 
-    async def get_danmu_info(self) -> dict:
+    async def get_danmu_info(self, use_credential: bool = False) -> dict:
         params = {"id": await self.get_room_id(), "type": 0, "web_location": "444.8"}
         api = {
             "url": "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo",
@@ -120,6 +119,7 @@ class LiveRoom:
             "wbi": True,
             "headers": self._live_headers(),
             "curl": True,
+            "use_credential": bool(use_credential),
         }
         return await Api(**api, credential=self.credential).update_params(**params).result
 
@@ -287,15 +287,15 @@ class LiveDanmaku:
     def __init__(
         self,
         room_display_id,
-        debug=False,
         credential=None,
         max_retry=5,
         retry_after=1.0,
         real_room_id: int | None = None,
-        **kwargs,
+        use_credential: bool = False,
     ):
         self.room_display_id = room_display_id
         self.credential = credential if credential is not None else Credential()
+        self.use_credential = bool(use_credential)
         self.max_retry = max_retry
         self.retry_after = retry_after
         self._handlers = {}
@@ -304,7 +304,6 @@ class LiveDanmaku:
         self._session = None
         self._connector = None
         self._heartbeat_task = None
-        self._status = 0
         self._real_id = (
             real_room_id
             if isinstance(real_room_id, int) and not isinstance(real_room_id, bool) and real_room_id > 0
@@ -359,23 +358,51 @@ class LiveDanmaku:
                 await ws.close()
             except Exception:
                 pass
-        self._status = 0
 
     async def connect(self) -> None:
         room = LiveRoom(self.room_display_id, credential=self.credential, real_room_id=self._real_id)
         self._real_id = await room.get_room_id()
-        conf = await room.get_danmu_info()
+        conf = await room.get_danmu_info(use_credential=self.use_credential)
+        if not isinstance(conf, dict) or not isinstance(conf.get("token"), str):
+            self.err_reason = "Invalid live danmaku configuration"
+            return
         token = conf["token"]
-        hosts = [h for h in conf["host_list"] if h.get("wss_port")]
+        raw_hosts = conf.get("host_list")
+        if not isinstance(raw_hosts, list):
+            self.err_reason = "No live danmaku hosts available"
+            return
+        hosts: list[tuple[str, int]] = []
+        for entry in raw_hosts:
+            if not isinstance(entry, dict):
+                continue
+            host_name = entry.get("host")
+            wss_port = entry.get("wss_port")
+            if (
+                isinstance(host_name, str)
+                and host_name
+                and isinstance(wss_port, int)
+                and not isinstance(wss_port, bool)
+                and 1 <= wss_port <= 65535
+            ):
+                hosts.append((host_name, wss_port))
         if not hosts:
             self.err_reason = "No live danmaku hosts available"
             return
 
         head = _base_headers()
-        buvid = self.credential.buvid3 if self.credential.has_buvid3() else ""
+        if self.use_credential:
+            uid = coerce_int(getattr(self.credential, "dedeuserid", 0), 0, min_value=0)
+            buvid = self.credential.buvid3 if self.credential.has_buvid3() else ""
+        else:
+            uid = 0
+            try:
+                anon_cookies = await _get_anonymous_cookies()
+                buvid = str((anon_cookies or {}).get("buvid3") or "")
+            except Exception:
+                buvid = ""
         verify = json.dumps(
             {
-                "uid": coerce_int(getattr(self.credential, "dedeuserid", 0), 0, min_value=0),
+                "uid": uid,
                 "roomid": self._real_id,
                 "protover": 3,
                 "platform": "web",
@@ -402,14 +429,13 @@ class LiveDanmaku:
                 trust_env=False,
             )
             for attempt in range(total_rounds):
-                for host in hosts:
-                    uri = f"wss://{host['host']}:{host['wss_port']}/sub"
+                for host_name, wss_port in hosts:
+                    uri = f"wss://{host_name}:{wss_port}/sub"
                     try:
                         self._ws = await self._session.ws_connect(uri, timeout=ws_timeout)
                         await self._ws.send_bytes(
                             self._pack(verify, self.PROTOCOL_VERSION_HEARTBEAT, self.DATAPACK_TYPE_VERIFY)
                         )
-                        self._status = 2
                         self._heartbeat_task = asyncio.create_task(self._heartbeat())
                         await self._recv_loop()
                         ok = True
@@ -579,7 +605,6 @@ class LiveDanmaku:
             except Exception:
                 pass
         self._ws = None
-        self._status = 0
         for task in list(self._tasks):
             if not task.done():
                 task.cancel()

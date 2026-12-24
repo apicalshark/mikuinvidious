@@ -889,7 +889,7 @@
     let pointerInBar = false;
     let scrubPointerId = null;
     let pendingSeekTime = null;
-    let scrubRafId = null;
+    let scrubberMoveScheduler = null;
     let pendingPointerClientX = null;
     let cachedScrubberRect = null;
     let cachedTooltipWidth = 0;
@@ -916,6 +916,7 @@
     let secondaryCaptionTrack = null;
     let inPipCaptionHandoff = false;
     let mobileSheetOpen = false;
+    let mobileSheetOpener = null;
     let mobileSheetMode = "settings";
     let menuInvoker = null;
     let helpDialog = null;
@@ -1577,28 +1578,8 @@
       }
     }
 
-    function getRaf() {
-      if (typeof requestAnimationFrame === "function") return requestAnimationFrame;
-      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-        return window.requestAnimationFrame;
-      }
-      return null;
-    }
-
-    function getCancelRaf() {
-      if (typeof cancelAnimationFrame === "function") return cancelAnimationFrame;
-      if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
-        return window.cancelAnimationFrame;
-      }
-      return null;
-    }
-
     function cancelScrubberMoveFrame() {
-      if (scrubRafId !== null) {
-        const cancelRaf = getCancelRaf();
-        if (cancelRaf) cancelRaf(scrubRafId);
-        scrubRafId = null;
-      }
+      scrubberMoveScheduler?.cancel();
       pendingPointerClientX = null;
     }
 
@@ -2824,13 +2805,16 @@
       left.appendChild(labelSpan);
       btn.appendChild(left);
 
-      const right = document.createElement("span");
-      right.className = "ml-auto flex items-center gap-1 text-white/55";
-      const valSpan = document.createElement("span");
-      valSpan.className = "max-w-28 truncate";
-      valSpan.setAttribute(valueAttr, "1");
-      right.appendChild(valSpan);
-      btn.appendChild(right);
+      let right = null;
+      if (valueAttr) {
+        right = document.createElement("span");
+        right.className = "ml-auto flex items-center gap-1 text-white/55";
+        const valSpan = document.createElement("span");
+        valSpan.className = "max-w-28 truncate";
+        valSpan.setAttribute(valueAttr, "1");
+        right.appendChild(valSpan);
+        btn.appendChild(right);
+      }
       return { btn, right };
     }
 
@@ -2896,11 +2880,15 @@
         }
       });
       frag.appendChild(btn);
+      frag.appendChild(makeMenuSeparator());
+      return frag;
+    }
+
+    function makeMenuSeparator() {
       const sep = document.createElement("div");
       sep.setAttribute("role", "separator");
       sep.className = "my-1 h-px bg-white/10";
-      frag.appendChild(sep);
-      return frag;
+      return sep;
     }
 
     function makeOptionButton(labelText, datasetMap, onClick) {
@@ -2942,21 +2930,23 @@
       return btn;
     }
 
-    function syncSwitchVisual(sw, knob, chk, active) {
-      if (sw) {
-        sw.setAttribute("aria-checked", active ? "true" : "false");
-        sw.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
-        sw.classList.toggle("justify-end", active);
-        sw.classList.toggle("bg-white/20", !active);
-        sw.classList.toggle("justify-start", !active);
+    function applySwitchVisual(el, knob, active, knobOff) {
+      if (el) {
+        el.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
+        el.classList.toggle("justify-end", active);
+        el.classList.toggle("bg-white/20", !active);
+        el.classList.toggle("justify-start", !active);
       }
       if (knob) {
         knob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
-        knob.classList.toggle("bg-white/70", !active);
+        knob.classList.toggle(knobOff, !active);
       }
-      if (chk) {
-        chk.classList.toggle("hidden", !active);
-      }
+    }
+
+    function syncSwitchVisual(sw, knob, chk, active) {
+      if (sw) sw.setAttribute("aria-checked", active ? "true" : "false");
+      applySwitchVisual(sw, knob, active, "bg-white/70");
+      if (chk) chk.classList.toggle("hidden", !active);
     }
 
     function syncMirrorState() {
@@ -3092,33 +3082,14 @@
           row.setAttribute("aria-checked", active ? "true" : "false");
           row.classList.toggle("active", active);
         }
-        const track = settingsList.querySelector("[data-stats-switch-track]");
-        if (track) {
-          track.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
-          track.classList.toggle("justify-end", active);
-          track.classList.toggle("bg-white/20", !active);
-          track.classList.toggle("justify-start", !active);
-        }
-        const knob = settingsList.querySelector("[data-stats-switch-knob]");
-        if (knob) {
-          knob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
-          knob.classList.toggle("bg-white/80", !active);
-        }
+        applySwitchVisual(
+          settingsList.querySelector("[data-stats-switch-track]"),
+          settingsList.querySelector("[data-stats-switch-knob]"),
+          active,
+          "bg-white/80"
+        );
       }
-      if (mobileStatsSwitch) {
-        mobileStatsSwitch.setAttribute("aria-checked", active ? "true" : "false");
-        mobileStatsSwitch.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
-        mobileStatsSwitch.classList.toggle("justify-end", active);
-        mobileStatsSwitch.classList.toggle("bg-white/20", !active);
-        mobileStatsSwitch.classList.toggle("justify-start", !active);
-      }
-      if (mobileStatsKnob) {
-        mobileStatsKnob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
-        mobileStatsKnob.classList.toggle("bg-white/70", !active);
-      }
-      if (mobileStatsCheck) {
-        mobileStatsCheck.classList.toggle("hidden", !active);
-      }
+      syncSwitchVisual(mobileStatsSwitch, mobileStatsKnob, mobileStatsCheck, active);
     }
 
     function openStats() {
@@ -3162,12 +3133,27 @@
     }
 
     function appendStatsMenuItem(container) {
-      window.MikuPlayerUIMenus?.appendStatsMenuItem?.(container, {
-        statsOverlay,
-        isOpen: statsOpen,
-        iconHtml: MENU_ICONS.stats,
-        onToggle: toggleStats,
-      });
+      if (!container || !statsOverlay) return;
+      container.appendChild(makeMenuSeparator());
+      const btn = makeMenuToggleRow(
+        "stats",
+        I18n.t("Stats for nerds"),
+        "data-stats-toggle",
+        "",
+        toggleStats
+      );
+      if (statsOpen) btn.setAttribute("aria-checked", "true");
+      const track = document.createElement("span");
+      track.setAttribute("data-stats-switch-track", "1");
+      track.setAttribute("aria-hidden", "true");
+      track.className =
+        "flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-white/20 p-0.5 transition-colors duration-200";
+      const knob = document.createElement("span");
+      knob.setAttribute("data-stats-switch-knob", "1");
+      knob.className = "block size-4 rounded-full bg-white/80 shadow-sm transition-transform";
+      track.appendChild(knob);
+      btn.appendChild(track);
+      container.appendChild(btn);
     }
     function syncSpeedMenu() {
       const cur = clampPlaybackRate(video.playbackRate);
@@ -4049,55 +4035,60 @@
       });
     }
 
+    function getFocusables(container) {
+      return container
+        ? Array.from(
+            container.querySelectorAll(
+              'button:not([disabled]),a[href],input:not([disabled]),[tabindex]:not([tabindex="-1"])'
+            )
+          ).filter((el) => !el.hidden && !el.closest?.("[hidden],.hidden"))
+        : [];
+    }
+
     function openMobileSheet(modeOrOpts) {
       if (!mobileSheet) return;
       const sheetOpts = modeOrOpts && typeof modeOrOpts === "object" ? modeOrOpts : null;
-      const mode = typeof modeOrOpts === "string" ? modeOrOpts : sheetOpts?.mode;
-      const nextMode = mode === "captions" ? "captions" : "settings";
+      const isCap = (typeof modeOrOpts === "string" ? modeOrOpts : sheetOpts?.mode) === "captions";
+      const nextMode = isCap ? "captions" : "settings";
+      if (!mobileSheetOpen) {
+        const active = document.activeElement;
+        mobileSheetOpener =
+          active && active !== document.body ? active : isCap ? captionsBtn : settingsBtn;
+      }
       if (shortcutsOpen) closeShortcuts(false);
       if (chaptersOpen) closeChapters(false);
-      if (nextMode === "settings" && captionsOpen && !mobileSheetOpen) closeCaptions();
-      if (nextMode === "captions" && settingsOpen && !mobileSheetOpen) closeSettings();
+      if (!isCap && captionsOpen && !mobileSheetOpen) closeCaptions();
+      if (isCap && settingsOpen && !mobileSheetOpen) closeSettings();
       mobileSheetMode = nextMode;
       showControls(false);
-      if (mobileSheetTitle) {
-        mobileSheetTitle.textContent =
-          nextMode === "captions" ? I18n.t("Captions") : I18n.t("Player Controls");
-      }
-      mobileSheet.setAttribute(
-        "aria-label",
-        nextMode === "captions" ? I18n.t("Captions") : I18n.t("Player Controls")
-      );
+      const sheetLabel = isCap ? I18n.t("Captions") : I18n.t("Player Controls");
+      if (mobileSheetTitle) mobileSheetTitle.textContent = sheetLabel;
+      mobileSheet.setAttribute("aria-label", sheetLabel);
       if (mobileSheetSettings) {
-        mobileSheetSettings.classList.toggle("hidden", nextMode === "captions");
-        mobileSheetSettings.classList.toggle("flex", nextMode !== "captions");
+        mobileSheetSettings.classList.toggle("hidden", isCap);
+        mobileSheetSettings.classList.toggle("flex", !isCap);
       }
       if (mobileSheetCaptions) {
-        mobileSheetCaptions.classList.toggle("hidden", nextMode !== "captions");
-        mobileSheetCaptions.classList.toggle("flex", nextMode === "captions");
+        mobileSheetCaptions.classList.toggle("hidden", !isCap);
+        mobileSheetCaptions.classList.toggle("flex", isCap);
       }
       withMenus(ensureMobileExtrasBound);
       const copyFrameBtn = mobileSheet.querySelector("[data-mobile-action-copy-frame]");
       if (copyFrameBtn) {
         const canCopy =
           typeof navigator !== "undefined" &&
-          Boolean(navigator.clipboard) &&
-          typeof navigator.clipboard.write === "function" &&
+          typeof navigator.clipboard?.write === "function" &&
           typeof ClipboardItem !== "undefined";
         copyFrameBtn.classList.toggle("hidden", !canCopy);
         copyFrameBtn.classList.toggle("inline-flex", canCopy);
       }
-      if (nextMode === "captions") {
+      if (isCap) {
         withMenus(() => {
           getCaptionsMenuCtrl()?.buildMobileCaptionsContent();
           syncCaptionsState();
           syncCaptionStyleUI();
           syncCaptionOffsetUI();
         });
-        captionsOpen = true;
-        settingsOpen = false;
-        if (captionsBtn) captionsBtn.setAttribute("aria-expanded", "true");
-        if (settingsBtn) settingsBtn.setAttribute("aria-expanded", "false");
       } else {
         syncVolumeState();
         syncSpeedMenu();
@@ -4109,21 +4100,25 @@
         if (sheetOpts?.expandChapters && timelineData.chapters.length > 0) {
           setMobileChaptersExpanded(true);
         }
-        settingsOpen = true;
-        captionsOpen = false;
-        if (settingsBtn) settingsBtn.setAttribute("aria-expanded", "true");
-        if (captionsBtn) captionsBtn.setAttribute("aria-expanded", "false");
       }
+      captionsOpen = isCap;
+      settingsOpen = !isCap;
+      captionsBtn?.setAttribute("aria-expanded", String(isCap));
+      settingsBtn?.setAttribute("aria-expanded", String(!isCap));
       if (mobileSheetPanel) mobileSheetPanel.style.transform = "";
       syncMobileSheetHeight();
       mobileSheet.classList.remove("hidden");
       mobileSheet.classList.add("flex");
       mobileSheet.inert = false;
       mobileSheetOpen = true;
+      (getFocusables(mobileSheet)[0] || mobileSheetClose || mobileSheetPanel)?.focus?.();
     }
 
     function closeMobileSheet() {
       if (!mobileSheet) return;
+      const prevMode = mobileSheetMode;
+      const opener = mobileSheetOpener;
+      mobileSheetOpener = null;
       if (mobileSheetPanel) mobileSheetPanel.style.transform = "";
       clearMobileSheetHeight();
       mobileSheet.classList.add("hidden");
@@ -4147,8 +4142,14 @@
         mobileCaptionSettingsPanel,
         mobileCaptionSettingsChevron
       );
-      if (settingsBtn) settingsBtn.setAttribute("aria-expanded", "false");
-      if (captionsBtn) captionsBtn.setAttribute("aria-expanded", "false");
+      settingsBtn?.setAttribute("aria-expanded", "false");
+      captionsBtn?.setAttribute("aria-expanded", "false");
+      (opener && opener.isConnected !== false
+        ? opener
+        : prevMode === "captions"
+          ? captionsBtn
+          : settingsBtn
+      )?.focus?.();
       scheduleIdle();
     }
 
@@ -5259,23 +5260,19 @@
         updateScrubberVisual(pendingSeekTime, dur);
       };
 
-      const scheduleScrubberPointerMove = (clientX) => {
-        pendingPointerClientX = clientX;
-        const raf = getRaf();
-        if (!raf) {
-          const x = pendingPointerClientX;
-          pendingPointerClientX = null;
-          applyScrubberPointerMove(x);
-          return;
-        }
-        if (scrubRafId !== null) return;
-        scrubRafId = raf(() => {
-          scrubRafId = null;
+      scrubberMoveScheduler = window.helpers.createRafScheduler(
+        () => {
           if (pendingPointerClientX === null) return;
           const x = pendingPointerClientX;
           pendingPointerClientX = null;
           applyScrubberPointerMove(x);
-        });
+        },
+        { signal }
+      );
+
+      const scheduleScrubberPointerMove = (clientX) => {
+        pendingPointerClientX = clientX;
+        scrubberMoveScheduler();
       };
 
       scrubber.addEventListener(
@@ -5857,6 +5854,10 @@
           }
           hidePersistentHud();
         }
+        if (!commitSeek || longPressActive || swipeMode !== null || touchMoved) {
+          lastTapAt = 0;
+          lastTapRegion = null;
+        }
         swipeMode = null;
         touchPointerId = null;
         touchMoved = false;
@@ -5956,9 +5957,10 @@
               }
               preLongPressRate = video.playbackRate || 1;
               longPressActive = true;
-              video.playbackRate = 2;
+              const targetRate = preLongPressRate < 2 ? 2 : 3;
+              video.playbackRate = targetRate;
               syncSpeedMenu();
-              showPersistentHud("speed", "2x");
+              showPersistentHud("speed", formatPlaybackRate(targetRate));
             }, LONG_PRESS_DELAY_MS);
           }
         },
@@ -6040,13 +6042,13 @@
                 clearTimeout(clickTimer);
                 clickTimer = null;
               }
-              lastTapAt = 0;
-              lastTapRegion = null;
-              if (region === "left" && !isLive) {
-                seekBy(-10, true);
-              } else if (region === "right" && !isLive) {
-                seekBy(10, true);
+              if ((region === "left" || region === "right") && !isLive) {
+                lastTapAt = now;
+                lastTapRegion = region;
+                seekBy(region === "left" ? -10 : 10, true);
               } else {
+                lastTapAt = 0;
+                lastTapRegion = null;
                 togglePlay(true);
               }
               return;
@@ -6120,17 +6122,12 @@
             closeShortcuts(true);
           } else if (e.key === "Tab") {
             const dlg = shortcutsModal || helpDialog;
-            if (dlg) {
-              trapTab(
-                dlg,
-                Array.from(
-                  dlg.querySelectorAll(
-                    'button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])'
-                  )
-                ).filter((el) => !el.hidden && !el.closest?.("[hidden]"))
-              );
-            }
+            if (dlg) trapTab(dlg, getFocusables(dlg));
           }
+          return;
+        }
+        if (mobileSheetOpen && e.key === "Tab") {
+          trapTab(mobileSheet, getFocusables(mobileSheet));
           return;
         }
         if (drawerOpen) {

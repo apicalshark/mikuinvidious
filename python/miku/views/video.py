@@ -14,7 +14,7 @@ from miku.api import comment, user, video
 from miku.api.bvid import av2bv
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.coercion import clamp_int
-from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit
+from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.core.url_signing import build_signed_pic_url, resign_pic_url, sign_dash_manifest_url
 from miku.dash.common import _is_valid_vid
@@ -34,7 +34,7 @@ from miku.state import (
     cache_set,
     render_template_with_theme,
 )
-from miku.views.cache_helpers import html_cache_response
+from miku.views.cache_helpers import html_cache_response, is_entry_within_ttl
 
 _DEFAULT_CACHE_GET = cache_get
 _DEFAULT_CACHE_MGET = cache_mget
@@ -92,16 +92,6 @@ async def _fetch_owner_meta(vinfo: dict) -> dict:
         return meta
 
     return await _owner_meta_sf.do(mid_key, _load_owner_meta)
-
-
-async def _component_ip_key(req) -> str:
-    """One coarse bucket per client IP across all ``/api/component/*`` routes.
-
-    The default ``ip:path`` key embeds the vid, so a crawler walking video
-    ids got a fresh allowance per video; this caps the IP as a whole while
-    the per-path limit keeps throttling repeat hits on one video.
-    """
-    return f"{get_client_ip(req)}:component"
 
 
 # Comment routes are also reached from video_listen.html, which serves audio
@@ -185,7 +175,7 @@ def _video_data_cache_key(canonical_vid: str, bili_locale: str | None = None) ->
 
 
 @app.route("/api/component/player/<vid>/<int:idx>")
-@rate_limit(**RATE_LIMITS["loose"], key_func=_component_ip_key)
+@rate_limit(**RATE_LIMITS["loose"], key_func=ip_family_key("component"))
 async def api_component_player(vid, idx):
     if not _is_valid_vid(vid):
         return _bad_vid_response()
@@ -252,19 +242,25 @@ async def api_component_player(vid, idx):
 
     audio_only = request.args.get("audio_only") == "1"
     force_progressive = request.args.get("progressive") == "1"
-    paywall = bool((dash_data or {}).get("paywall"))
+    paywall = bool(dash_data.get("paywall")) if isinstance(dash_data, dict) else False
     is_dash = False if force_progressive else has_valid_dash_tracks(dash_data)
     dash_url = sign_dash_manifest_url(vid, idx, audio_only=audio_only) if is_dash else ""
-    dash_video_tracks = ((dash_data or {}).get("dash") or {}).get("video") or []
-    dash_tracks_by_quality = {}
-    for track in dash_video_tracks:
-        if not isinstance(track, dict):
-            continue
-        quality = track.get("id")
-        segment_base = track.get("SegmentBase") or {}
-        if quality is not None and segment_base.get("indexRange"):
-            dash_tracks_by_quality.setdefault(str(quality), track)
     if is_dash:
+        dash = dash_data.get("dash") if isinstance(dash_data, dict) else None
+        dash_video_tracks = dash.get("video") if isinstance(dash, dict) else None
+        if not isinstance(dash_video_tracks, list):
+            dash_video_tracks = []
+        dash_tracks_by_quality = {}
+        for track in dash_video_tracks:
+            if not isinstance(track, dict):
+                continue
+            quality = track.get("id")
+            segment_base = track.get("SegmentBase")
+            if quality is not None and isinstance(segment_base, dict) and segment_base.get("indexRange"):
+                dash_tracks_by_quality.setdefault(str(quality), track)
+        support_formats = dash_data.get("support_formats") if isinstance(dash_data, dict) else None
+        if not isinstance(support_formats, list):
+            support_formats = []
         # Only offer qualities backed by an actual track in the manifest.
         # support_formats advertises every quality (e.g. 4K) even when the
         # playurl response carries no playable track for it (anonymous
@@ -276,7 +272,7 @@ async def api_component_player(vid, idx):
                 "new_description": f.get("new_description") or f.get("display_desc") or "",
                 "bandwidth": (dash_tracks_by_quality.get(str(f.get("quality"))) or {}).get("bandwidth"),
             }
-            for f in (dash_data or {}).get("support_formats") or []
+            for f in support_formats
             if isinstance(f, dict) and f.get("quality") is not None and str(f.get("quality")) in dash_tracks_by_quality
         ]
         download_options = extract_download_options(dash_data)
@@ -443,21 +439,6 @@ def _extract_cached_cid(cached, idx: int) -> int | None:
     return None
 
 
-def _is_entry_within_ttl(entry, max_age_seconds: float, *, now: float) -> bool:
-    if not isinstance(entry, dict):
-        return False
-    fetched_at = entry.get("fetched_at")
-    if fetched_at is None:
-        return True
-    if isinstance(fetched_at, bool):
-        return False
-    try:
-        age = now - float(fetched_at)
-    except TypeError, ValueError:
-        return False
-    return 0 <= age <= max_age_seconds
-
-
 async def _batch_cache_get(keys: tuple[str, ...], max_age_seconds: float) -> list[dict | None]:
     if not keys:
         return []
@@ -524,20 +505,11 @@ def _is_fresh_timeline_cache(cached, empty_ttl: int) -> bool:
         return False
     if cached.get("storyboard") is not None or cached.get("chapters"):
         return True
-    fetched_at = cached.get("fetched_at")
-    if fetched_at is None:
-        return True
-    if isinstance(fetched_at, bool):
-        return False
-    try:
-        age = time.time() - float(fetched_at)
-    except TypeError, ValueError:
-        return False
-    return 0 <= age <= empty_ttl
+    return is_entry_within_ttl(cached, empty_ttl, now=time.time())
 
 
 @app.route("/api/component/timeline/<vid>/<int:idx>")
-@rate_limit(**RATE_LIMITS["loose"], key_func=_component_ip_key)
+@rate_limit(**RATE_LIMITS["loose"], key_func=ip_family_key("component"))
 async def api_component_timeline(vid, idx):
     if not _is_valid_vid(vid):
         return _bad_vid_response()
@@ -562,12 +534,12 @@ async def api_component_timeline(vid, idx):
         now = time.time()
         cached = None
         for raw_timeline in batch[: len(timeline_keys)]:
-            candidate = raw_timeline if _is_entry_within_ttl(raw_timeline, ttl, now=now) else None
+            candidate = raw_timeline if is_entry_within_ttl(raw_timeline, ttl, now=now) else None
             if _is_fresh_timeline_cache(candidate, empty_ttl):
                 cached = candidate
                 break
         prefetched_video_entries = [
-            entry if _is_entry_within_ttl(entry, video_ttl, now=now) else None for entry in batch[len(timeline_keys) :]
+            entry if is_entry_within_ttl(entry, video_ttl, now=now) else None for entry in batch[len(timeline_keys) :]
         ]
     else:
         cached = await cache_get(full_cache_key, ttl)
@@ -654,7 +626,7 @@ async def api_component_timeline(vid, idx):
 
 
 @app.route("/api/component/meta/<vid>/<int:idx>")
-@rate_limit(**RATE_LIMITS["loose"], key_func=_component_ip_key)
+@rate_limit(**RATE_LIMITS["loose"], key_func=ip_family_key("component"))
 async def api_component_meta(vid, idx):
     if not _is_valid_vid(vid):
         return _bad_vid_response()
@@ -700,7 +672,7 @@ async def api_component_meta(vid, idx):
 
 
 @app.route("/api/component/comments/<vid>/<int:idx>/more")
-@rate_limit(**RATE_LIMITS["loose"], key_func=_component_ip_key)
+@rate_limit(**RATE_LIMITS["loose"], key_func=ip_family_key("component"))
 async def api_component_meta_more(vid, idx):
     """Fetch the next page of top-level comments (infinite scroll, matching PipePipe)."""
     if not _is_valid_comment_oid(vid):
@@ -773,7 +745,7 @@ def _normalize_sub_comments(payload: dict, *, default_page: int = 1) -> dict:
 
 
 @app.route("/api/component/comments/<vid>/<int:rpid>")
-@rate_limit(**RATE_LIMITS["loose"], key_func=_component_ip_key)
+@rate_limit(**RATE_LIMITS["loose"], key_func=ip_family_key("component"))
 async def api_component_sub_comments(vid, rpid):
     """Return rendered sub-comment HTML for a given parent comment."""
     if not _is_valid_comment_oid(vid):

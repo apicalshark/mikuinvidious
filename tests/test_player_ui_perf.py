@@ -617,6 +617,160 @@ assert.ok(
 """
         assert_node_script(self, script)
 
+    def test_vod_settings_renders_stats_for_nerds_with_deferred_menus_and_lazy_loads_on_click(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment, createMockStorage }} = require({str(DOM_MOCK_PATH)!r});
+
+function runScenario(isAudio) {{
+  const root = new MockEl("div");
+  root.id = "player-wrapper";
+  root.getBoundingClientRect = () => ({{ left: 0, top: 0, right: 800, bottom: 450, width: 800, height: 450 }});
+
+  const settingsBtn = new MockEl("button");
+  settingsBtn.id = "quality-btn";
+  const settingsMenu = new MockEl("div");
+  settingsMenu.id = "quality-menu";
+  settingsMenu.classList.add("hidden");
+  const settingsList = new MockEl("div");
+  settingsList.id = "quality-list";
+  settingsMenu.appendChild(settingsList);
+
+  const statsOverlay = new MockEl("div");
+  statsOverlay.id = "player-stats-overlay";
+  statsOverlay.setAttribute("data-stats-overlay", "1");
+  statsOverlay.hidden = true;
+  statsOverlay.classList.add("hidden");
+
+  const video = new MockEl("video");
+  video.id = "player";
+  video.duration = 120;
+  video.currentTime = 0;
+  video.paused = true;
+  video.playbackRate = 1;
+  video.textTracks = [];
+  video.textTracks.addEventListener = () => {{}};
+
+  root.appendChild(settingsBtn);
+  root.appendChild(settingsMenu);
+  root.appendChild(statsOverlay);
+
+  const scriptEl = new MockEl("script");
+  scriptEl.id = "miku-player-ui-script";
+  scriptEl.dataset.playerUiMenusSrc = "/static/themes/modern/dist/js/player_ui_menus.min.js?v=test";
+
+  const body = new MockEl("body");
+  body.appendChild(root);
+  body.appendChild(scriptEl);
+
+  const doc = Object.assign(new EventTarget(), {{
+    body,
+    baseURI: "http://localhost:8000/video/BV1xx411c7mD",
+    activeElement: null,
+    fullscreenElement: null,
+    createElement: (tag) => new MockEl(tag),
+    createDocumentFragment: () => createMockFragment(),
+    getElementById: (id) => body.querySelector("#" + id),
+    querySelector: (sel) => body.querySelector(sel),
+    querySelectorAll: (sel) => body.querySelectorAll(sel),
+  }});
+
+  const loadCalls = [];
+  const win = Object.assign(new EventTarget(), {{
+    document: doc,
+    localStorage: createMockStorage(),
+    Element: MockEl,
+    Event,
+    CustomEvent,
+    AbortController,
+    URL,
+    I18n: {{ t: (k) => k }},
+    innerWidth: 1280,
+    innerHeight: 720,
+    matchMedia: () => ({{ matches: false }}),
+    getComputedStyle: () => ({{ paddingTop: "0px", paddingBottom: "0px", paddingLeft: "0px", paddingRight: "0px" }}),
+    requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    performance: {{ now: () => 0 }},
+  }});
+  win.window = win;
+  win.globalThis = win;
+
+  const ctx = vm.createContext(win);
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+  win.helpers.loadScript = (id, src) => {{
+    loadCalls.push({{ id, src }});
+    if (id === "miku-player-ui-menus") {{
+      vm.runInContext(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"), ctx);
+      return Promise.resolve(win.MikuPlayerUIMenus);
+    }}
+    return Promise.reject(new Error("Unexpected script: " + id));
+  }};
+
+  vm.runInContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
+  const ui = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio }});
+  ui.setupVodMenu({{
+    sources: [{{ quality: 80, new_description: "1080P" }}],
+    isDash: true,
+    isAudio,
+  }});
+
+  assert.strictEqual(win.MikuPlayerUIMenus, undefined, "player_ui_menus must remain deferred during setupVodMenu");
+  assert.strictEqual(loadCalls.length, 0, "setupVodMenu must not load player_ui_menus.js");
+
+  // Open desktop settings menu synchronously without loading player_ui_menus.js
+  settingsBtn.dispatchEvent(new Event("click"));
+  assert.strictEqual(loadCalls.length, 0, "Opening settings menu must not trigger network load of player_ui_menus.js");
+
+  const statsBtn = settingsList.querySelector("[data-stats-toggle]");
+  assert.ok(statsBtn, "Stats for nerds row must exist in settings main view (isAudio=" + isAudio + ")");
+  assert.strictEqual(statsBtn.getAttribute("role"), "menuitemcheckbox");
+  assert.strictEqual(statsBtn.getAttribute("aria-checked"), "false");
+  assert.ok(statsBtn.querySelector("[data-stats-switch-track]"));
+  assert.ok(statsBtn.querySelector("[data-stats-switch-knob]"));
+
+  // Clicking Stats for nerds lazy-loads player_ui_menus.js, opens overlay, and sets aria-checked=true
+  statsBtn.dispatchEvent(new Event("click"));
+  return new Promise((resolve) => setTimeout(resolve, 10)).then(() => {{
+    assert.strictEqual(loadCalls.length, 1, "Clicking Stats for nerds must lazy-load player_ui_menus.js");
+    assert.strictEqual(loadCalls[0].id, "miku-player-ui-menus");
+    assert.strictEqual(statsOverlay.hidden, false, "Stats overlay must open on click");
+    assert.strictEqual(statsBtn.getAttribute("aria-checked"), "true", "Stats switch must reflect open state");
+    ui.destroy();
+  }});
+}}
+
+Promise.resolve()
+  .then(() => runScenario(false))
+  .then(() => runScenario(true))
+  .catch((err) => {{
+    console.error(err);
+    process.exit(1);
+  }});
+"""
+        assert_node_script(self, script)
+
+    def test_touch_danmaku_actions_and_scoped_dark_overlay_tokens(self):
+        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player.css").read_text(encoding="utf-8")
+        media_idx = player_css.index("@media (hover: none), (pointer: coarse)")
+        media_block = player_css[media_idx : media_idx + 400]
+        self.assertIn('[data-danmaku-row] button[data-danmaku-action="copy"]', media_block)
+        self.assertIn('[data-danmaku-row] button[data-danmaku-action="block"]', media_block)
+        self.assertIn("opacity: 1;", media_block)
+
+        overlay_idx = player_css.index("[data-player-drawer],\n[data-mobile-sheet-panel]")
+        overlay_block = player_css[overlay_idx : player_css.index("}", overlay_idx) + 1]
+        self.assertIn("--md-sys-color-surface-container:", overlay_block)
+        self.assertIn("--md-sys-color-on-surface:", overlay_block)
+        self.assertIn("--md-sys-color-on-surface-variant:", overlay_block)
+        self.assertIn("--md-sys-color-outline-variant:", overlay_block)
+
 
 if __name__ == "__main__":
     unittest.main()

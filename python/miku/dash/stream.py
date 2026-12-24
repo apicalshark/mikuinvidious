@@ -11,7 +11,7 @@ from quart import Response, request
 from miku.core.dns_cache import get_pinned_ips
 from miku.core.fingerprints import apply_forwarded_client_headers
 from miku.core.ip_slots import PerIpSlotLimiter
-from miku.core.rate_limit import get_client_ip, rate_limits
+from miku.core.rate_limit import get_client_ip, ip_family_key, rate_limits
 from miku.core.url_signing import verify_dash_track_sig
 from miku.dash.common import (
     _CONTENT_RANGE_RE,
@@ -40,8 +40,6 @@ from miku.dash.common import (
     _interleave_by_pool,
     _is_dead_dash_url,
     _is_host_lock_key_active,
-    _is_mcdn_url,
-    _is_rewritable_bilivideo_host,
     _is_safe_dash_url,
     _is_safe_dash_url_async,
     _is_tier1_direct_dash_url,
@@ -78,6 +76,7 @@ from miku.dash.fetch import (
 )
 from miku.dash.probe import _is_valid_extra_probe_url, _is_valid_probe_sample, maybe_schedule_dash_probe
 from miku.dash.warmup import dash_warmup_cache, schedule_next_segment_prefetch
+from miku.media.cdn import is_mcdn_url, is_rewritable_bilivideo_host
 from miku.media.stream import (
     CdnConnectError,
     CdnConnection,
@@ -86,9 +85,10 @@ from miku.media.stream import (
     CdnTimeoutError,
     discard_close_tasks,
     finalize_stream_generator,
+    origin_pool_key,
     quiet_close_conn,
     schedule_discarded_conn_close,
-    url_pool_key,
+    url_request_path,
 )
 from miku.state import UPSTREAM_RESPONSE_BLACKLIST, Network, TicketManager
 
@@ -119,8 +119,8 @@ def _resolve_dash_raw_urls_and_seed(track: dict) -> tuple[list[str], str | None]
         (
             u
             for u in raw_urls
-            if _is_rewritable_bilivideo_host(urlparse(u).hostname)
-            and not _is_mcdn_url(u)
+            if is_rewritable_bilivideo_host(urlparse(u).hostname)
+            and not is_mcdn_url(u)
             and not _is_dead_dash_url(u)
             and _is_safe_dash_url(u)
         ),
@@ -171,7 +171,7 @@ def _dash_candidate_urls(track: dict) -> list:
             isinstance(url, str)
             and url
             and _is_tier1_direct_dash_url(url, region=region)
-            and not _is_mcdn_url(url)
+            and not is_mcdn_url(url)
             and not _is_dead_dash_url(url)
         ):
             raw_direct_set.add(url)
@@ -179,7 +179,7 @@ def _dash_candidate_urls(track: dict) -> list:
         if not isinstance(url, str) or not url or url in seen or not _is_safe_dash_url(url):
             continue
         seen.add(url)
-        if _is_mcdn_url(url):
+        if is_mcdn_url(url):
             mcdn_urls.append(url)
         elif _is_dead_dash_url(url):
             dead_urls.append(url)
@@ -289,12 +289,13 @@ def _get_or_build_candidate_plan(
 # with a fresh connection (mirror health is untouched — a closed idle socket
 # says nothing about the edge).
 
-_POOL_MAX_IDLE = 8
+_POOL_MAX_PER_ORIGIN = 4
+_POOL_MAX_IDLE = 32
 _POOL_IDLE_TTL = 30.0
 
 playback_pool = CdnKeepAlivePool(
-    key_fn=url_pool_key,
-    max_per_key=1,
+    key_fn=origin_pool_key,
+    max_per_key=_POOL_MAX_PER_ORIGIN,
     max_total=_POOL_MAX_IDLE,
     ttl=_POOL_IDLE_TTL,
 )
@@ -353,7 +354,7 @@ async def _fetch_dash_attempt(url: str, headers: dict, proxy_url: str, timeout: 
             resp_headers = await _dash_handshake(conn)
         return conn, resp_headers
     except BaseException:
-        await conn.close()
+        schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
         raise
 
 
@@ -830,7 +831,7 @@ async def _failover_dash_conn(
                         f"(got {start}-{end}, need through {required_end}), trying next mirror"
                     )
                     _take(used)
-                    await quiet_close_conn(conn)
+                    schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
                     last_error = RuntimeError(f"resume range too short on {used}")
                     continue
                 if expected is None or (start == expected and not verify_tail):
@@ -870,13 +871,13 @@ async def _failover_dash_conn(
                         f"trying next mirror"
                     )
                     _take(used)
-                    await quiet_close_conn(conn)
+                    schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
                     last_error = RuntimeError(f"resume overlap too large ({skip} bytes) on {used}")
                     continue
             elif status == 416:
                 total = _parse_416_total(resp_headers.headers.get("content-range"))
                 _take(used)
-                await quiet_close_conn(conn)
+                schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
                 if expected is not None and total is not None and expected >= total:
                     raise _DashUpstreamError(
                         f"resume offset {expected} past EOF (total {total}) for {label}",
@@ -1182,7 +1183,6 @@ async def _fetch_dash_track(
     seen_403_pools: set[str] = {p for h in seen_403_hosts if (p := _dash_host_pool(h))}
     rewrite_403_pools: set[str] = set()
     forbidden_seen = bool(seen_403_hosts)
-    pooled_checked = False
     hedged_used = False
     hedged_urls: set[str] = set()
     handshake_timeout = attempt_timeout or DASH_ATTEMPT_TIMEOUT
@@ -1234,13 +1234,12 @@ async def _fetch_dash_track(
                 verified_safe_urls.add(url)
             tried += 1
             conn = resp_headers = None
-            if reuse_pool is not None and not pooled_checked:
-                pooled_checked = True
+            if reuse_pool is not None:
                 reused = await reuse_pool.take(url, proxy_url)
                 if reused is not None:
                     try:
                         async with asyncio.timeout(handshake_timeout):
-                            resp_headers = await reused.next_request(headers)
+                            resp_headers = await reused.next_request(headers, path=url_request_path(url))
                         conn = reused
                     except (CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError, TimeoutError) as exc:
                         reason = str(exc) or type(exc).__name__
@@ -1561,6 +1560,7 @@ async def _retry_proxy_with_fresh_playurl(
             proxy_url,
             label,
             attempt_timeout=attempt_timeout,
+            reuse_pool=playback_pool,
             mirror_budget=mirror_budget,
             forbidden_403_hosts=forbidden_403_hosts,
             upstream_urls=new_upstream_urls,
@@ -1571,11 +1571,6 @@ async def _retry_proxy_with_fresh_playurl(
         print(f"[DashProxy] {label} fresh playurl also failed: {exc}")
         return None
     return fetched, new_urls, track
-
-
-async def _dash_ip_key(req) -> str:
-    """Coarse per-IP bucket across all DASH fragment requests (abuse guard)."""
-    return f"{get_client_ip(req)}:dash"
 
 
 async def _dash_frag_key(req) -> str:
@@ -1633,7 +1628,7 @@ async def proxy_dash(vid, idx, media_type, qn, cid, sig=None):
 
 
 @rate_limits(
-    {"limit": 600, "window": 60, "key_func": _dash_ip_key},
+    {"limit": 600, "window": 60, "key_func": ip_family_key("dash")},
     {"limit": 100, "window": 60, "key_func": _dash_frag_key},
 )
 async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
@@ -1832,10 +1827,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                                         del tail[: len(tail) - overlap_cap]
                             yield chunk
                     except asyncio.CancelledError, GeneratorExit:
-                        try:
-                            await conn.close()
-                        except Exception:
-                            pass
+                        schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
                         print(f"[DashProxy] {label} {host} client disconnected after {yielded} bytes")
                         raise
                     except (
@@ -1846,10 +1838,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                         OSError,
                         TimeoutError,
                     ) as exc:
-                        try:
-                            await conn.close()
-                        except Exception:
-                            pass
+                        schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
                         _note_mirror_bad(host)
                         kind = "body too slow" if isinstance(exc, _SlowDashBody) else "mid-body cut"
                         if not pending:
@@ -1894,7 +1883,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                         # next fragment instead of paying another handshake.
                         await playback_pool.give(used_url, proxy_url, conn)
                     else:
-                        await quiet_close_conn(conn)
+                        schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
                     return
             finally:
                 slot.release()
@@ -1938,7 +1927,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
             host_part = f" {host}" if host != "-" else ""
             print(f"[DashProxy] {vid}:{idx} {media_type}/{qn}/{cid}{host_part} abandoned after {elapsed:.1f}s")
         if conn is not None:
-            await conn.close()
+            schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
         raise
     except Exception as exc:
         print(
@@ -1946,7 +1935,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
             f"after {time.monotonic() - started:.1f}s: {exc}"
         )
         if conn is not None:
-            await conn.close()
+            schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
         return Response("Upstream error", status=502)
     finally:
         if not stream_handed_off:

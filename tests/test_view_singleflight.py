@@ -936,7 +936,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         gate = _SlowGate()
         svc_pgc.clear_pgc_singleflight()
 
-        async def fake_upstream(_ssid, _cred):
+        async def fake_upstream(*, ep_id=None, season_id=None, credential=None):
             gate.calls += 1
             gate.started.set()
             await gate.release.wait()
@@ -950,7 +950,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
-            patch.object(svc_pgc, "_fetch_season_upstream_by_ssid", AsyncMock(side_effect=fake_upstream)),
+            patch.object(svc_pgc, "_fetch_season_upstream", AsyncMock(side_effect=fake_upstream)),
             patch.object(views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<html>bg</html>")),
         ):
 
@@ -1026,6 +1026,9 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         )
         fake_track.get_download_url = AsyncMock(return_value={"cdns": []})
 
+        import miku.services.cache as svc_cache
+
+        svc_cache._breakers.clear()
         with (
             patch.object(views_audio, "cache_minutes", return_value=0),
             patch.object(views_audio.audio, "AudioList", return_value=fake_al),
@@ -1071,6 +1074,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         new_track.get_download_url = AsyncMock(return_value={"cdns": ["https://example.com/song200.mp3"]})
         render_al_mock = AsyncMock(return_value="<html>new</html>")
         pair_write = AsyncMock()
+        svc_cache._breakers.clear()
         with (
             patch.object(views_audio, "cache_minutes", return_value=10),
             patch.object(views_audio, "cache_get", AsyncMock(side_effect=[None, None, stale_song_cache])),

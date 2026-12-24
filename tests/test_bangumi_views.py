@@ -398,7 +398,8 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
             "fetched_at": now - (views_bangumi.NYAA_CACHE_TTL + 60),
         }
         fresh_bg = {
-            "meta": {"title": "Miku Chronicles"},
+            "season_id": 42001,
+            "title": "Miku Chronicles",
             "fetched_at": now - 10,
         }
         mget_mock = AsyncMock(return_value=[expired_nyaa, fresh_bg])
@@ -422,8 +423,45 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 200)
         mget_mock.assert_awaited_once()
         mget_keys = mget_mock.await_args.args[0]
-        self.assertEqual(mget_keys, ("nyaa:data:v1:42001", "bangumi:data:42001"))
+        self.assertEqual(mget_keys, ("nyaa:data:v1:42001", "pgc:season:42001"))
         self.assertGreaterEqual(search_mock.await_count, 1)
+
+    async def test_build_nyaa_data_reads_pgc_season_cache_and_falls_back_to_get_meta(self):
+        # Direct cache_get hit on pgc:season:{ssid} skips b.get_meta()
+        get_hit = AsyncMock(return_value={"season_id": 42002, "title": "Cached Season Title"})
+        set_mock = AsyncMock()
+        search_mock = AsyncMock(return_value=[])
+        get_meta_fail = AsyncMock(side_effect=AssertionError("should not call get_meta on cache hit"))
+
+        with (
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=60),
+            patch.object(views_bangumi.shared, "cache_get", get_hit),
+            patch.object(views_bangumi.shared, "cache_set", set_mock),
+            patch.object(views_bangumi, "search_nyaa", search_mock),
+            patch.object(views_bangumi.bangumi.Bangumi, "get_meta", get_meta_fail),
+        ):
+            data, _ = await views_bangumi._build_nyaa_data(42002, "nyaa:data:v1:42002")
+
+        self.assertIsNotNone(data)
+        get_hit.assert_awaited_once_with("pgc:season:42002", 3600)
+        self.assertEqual(data["search_query"], "Cached Season Title")
+
+        # Missing or empty-title cache entry falls back to b.get_meta()
+        for cached_val in (None, {"season_id": 42003, "title": ""}, {"season_id": 42003, "title": 123}):
+            with self.subTest(cached_val=cached_val):
+                get_miss = AsyncMock(return_value=cached_val)
+                get_meta_ok = AsyncMock(return_value={"media": {"title": "Upstream Fallback Title"}})
+                with (
+                    patch.object(views_bangumi.shared, "cache_minutes", return_value=60),
+                    patch.object(views_bangumi.shared, "cache_get", get_miss),
+                    patch.object(views_bangumi.shared, "cache_set", AsyncMock()),
+                    patch.object(views_bangumi, "search_nyaa", AsyncMock(return_value=[])),
+                    patch.object(views_bangumi.bangumi.Bangumi, "get_meta", get_meta_ok),
+                ):
+                    data_fb, _ = await views_bangumi._build_nyaa_data(42003, "nyaa:data:v1:42003")
+                self.assertIsNotNone(data_fb)
+                get_meta_ok.assert_awaited_once()
+                self.assertEqual(data_fb["search_query"], "Upstream Fallback Title")
 
 
 if __name__ == "__main__":

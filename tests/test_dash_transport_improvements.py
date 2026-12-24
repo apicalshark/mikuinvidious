@@ -1187,6 +1187,7 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
                 require_full_coverage=True,
             )
             self.assertEqual(used, url_full)
+            await asyncio.sleep(0)
             self.assertTrue(short_conn.closed)
             chunks = [c async for c in resumed.iter_chunks()]
             self.assertEqual(b"".join(chunks), b"Y" * 100)

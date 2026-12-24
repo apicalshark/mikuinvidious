@@ -30,18 +30,12 @@
     return out;
   }
 
-  function announce(msg, politeness) {
-    if (window.helpers && typeof window.helpers.announce === "function") {
-      window.helpers.announce(msg, politeness || "polite");
-    }
-  }
-
   function showSnackbar(msg, opts) {
     if (window.helpers && typeof window.helpers.showSnackbar === "function") {
       return window.helpers.showSnackbar(msg, opts);
     }
     const level = opts && opts.tone === "error" ? "assertive" : "polite";
-    announce(msg, level);
+    window.helpers?.announce?.(msg, level);
     return null;
   }
 
@@ -60,11 +54,7 @@
   }
 
   function sanitizeText(value, maxLen) {
-    if (value === null || value === undefined) return "";
-    return String(value)
-      .replace(/\p{Cc}/gu, "")
-      .trim()
-      .slice(0, maxLen || 200);
+    return window.helpers.sanitizeText(value, maxLen || 200);
   }
 
   function sanitizePic(raw) {
@@ -511,7 +501,7 @@
       if (!bvid) return;
       if (has(bvid)) {
         remove(bvid);
-        announce(t("Removed from queue"));
+        window.helpers?.announce?.(t("Removed from queue"), "polite");
       } else {
         const res = add({
           bvid: bvid,
@@ -521,7 +511,7 @@
           pic: addBtn.dataset.pic || "",
         });
         if (res.added) {
-          announce(t("Added to queue"));
+          window.helpers?.announce?.(t("Added to queue"), "polite");
         } else if (res.reason === "full") {
           const fullMsg = t("Watch queue is full (%(max)s/%(max)s)", { max: MAX_ITEMS });
           showSnackbar(fullMsg, { tone: "error", duration: 4000 });
@@ -536,7 +526,7 @@
       const bvid = upBtn.dataset.queueMoveUp;
       const container = upBtn.closest("#watch-queue-list, #global-queue-list");
       move(bvid, -1);
-      announce(t("Moved up in queue"));
+      window.helpers?.announce?.(t("Moved up in queue"), "polite");
       restoreReorderFocus(container, bvid, -1);
       return;
     }
@@ -547,7 +537,7 @@
       const bvid = downBtn.dataset.queueMoveDown;
       const container = downBtn.closest("#watch-queue-list, #global-queue-list");
       move(bvid, 1);
-      announce(t("Moved down in queue"));
+      window.helpers?.announce?.(t("Moved down in queue"), "polite");
       restoreReorderFocus(container, bvid, 1);
       return;
     }
@@ -556,7 +546,7 @@
     if (removeBtn) {
       e.preventDefault();
       remove(removeBtn.dataset.queueRemove);
-      announce(t("Removed from queue"));
+      window.helpers?.announce?.(t("Removed from queue"), "polite");
       return;
     }
 
@@ -578,7 +568,7 @@
           const itemsToRestore = clearedSnapshot.slice();
           clearedSnapshot = null;
           save(itemsToRestore);
-          announce(restoredMsg);
+          window.helpers?.announce?.(restoredMsg, "polite");
         },
         onExpire: function () {
           clearedSnapshot = null;
@@ -595,7 +585,7 @@
       const isAudio = Boolean(window.is_audio && !window.is_progressive_audio);
       const url = resolveWatchUrl(first.bvid, { isAudio: isAudio, ato: true });
       consume(first.bvid);
-      announce(t("Playing queue"));
+      window.helpers?.announce?.(t("Playing queue"), "polite");
       const popover = document.getElementById("global-queue-popover");
       if (popover && typeof popover.hidePopover === "function") {
         try {
@@ -631,9 +621,12 @@
           const latest = load();
           renderSidebar(latest);
           if (latest.length > 0) {
-            announce(t("Watch Queue (%(count)s)", { count: latest.length }));
+            window.helpers?.announce?.(
+              t("Watch Queue (%(count)s)", { count: latest.length }),
+              "polite"
+            );
           } else {
-            announce(t("Queue is empty"));
+            window.helpers?.announce?.(t("Queue is empty"), "polite");
           }
         }
       });

@@ -94,12 +94,24 @@ function writeThemePreference(theme) {
   }
 }
 
+function clearThemePreference() {
+  try {
+    localStorage.removeItem(STORAGE_KEY_THEME);
+  } catch {
+    /* ignore */
+  }
+  expireLegacyThemeCookie();
+}
+
+var syncThemeModeRadios = function () {};
+
 function handleThemeToggle(e) {
   if (e) e.preventDefault();
   const isDarkTheme = document.documentElement.classList.contains("dark");
   const newTheme = isDarkTheme ? THEME_LIGHT : THEME_DARK;
   setTheme(newTheme);
   writeThemePreference(newTheme);
+  syncThemeModeRadios();
 }
 
 if (toggle_theme) toggle_theme.addEventListener("click", handleThemeToggle);
@@ -161,15 +173,39 @@ function setTheme(theme) {
     document.documentElement.classList.remove("dark");
     document.documentElement.classList.add("light");
   }
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute("content", isDark ? "#000000" : "#ffffff");
+  }
   if (window.M3Theme) {
     window.M3Theme.applyTokens(null, isDark);
   }
+}
+
+try {
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    const colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const onColorSchemeChange = function (e) {
+      if (readThemePreference() === null) {
+        setTheme(e && e.matches ? THEME_DARK : THEME_LIGHT);
+        syncThemeModeRadios();
+      }
+    };
+    if (colorSchemeQuery && typeof colorSchemeQuery.addEventListener === "function") {
+      colorSchemeQuery.addEventListener("change", onColorSchemeChange);
+    } else if (colorSchemeQuery && typeof colorSchemeQuery.addListener === "function") {
+      colorSchemeQuery.addListener(onColorSchemeChange);
+    }
+  }
+} catch {
+  /* ignore */
 }
 
 // Handles theme change event caused by other tab
 addEventListener("storage", function (e) {
   if (e.key === STORAGE_KEY_THEME) {
     setTheme(readThemePreference() || resolveSystemTheme());
+    syncThemeModeRadios();
   }
 });
 
@@ -591,11 +627,76 @@ function initPreferences() {
     window.helpers.initAutoM3Dropdowns();
   }
 
+  const themeModeGroup = document.getElementById("m3-theme-mode-group");
+  if (themeModeGroup) {
+    const modeRadios = Array.from(
+      themeModeGroup.querySelectorAll('[role="radio"][data-theme-mode]')
+    );
+    const updateThemeModeRadios = function () {
+      const currentMode = readThemePreference() || "system";
+      let activeIdx = -1;
+      modeRadios.forEach((btn, idx) => {
+        const isActive = btn.dataset.themeMode === currentMode;
+        if (isActive) activeIdx = idx;
+        btn.setAttribute("aria-checked", isActive ? "true" : "false");
+        btn.classList.toggle("bg-secondary-container", isActive);
+        btn.classList.toggle("text-on-secondary-container", isActive);
+        btn.classList.toggle("font-semibold", isActive);
+        btn.classList.toggle("text-on-surface-variant", !isActive);
+        btn.classList.toggle("hover:bg-surface-container-high", !isActive);
+        btn.classList.toggle("hover:text-on-surface", !isActive);
+        const check = btn.querySelector("[data-theme-mode-check]");
+        if (check) check.classList.toggle("hidden", !isActive);
+      });
+      const focusIdx = activeIdx >= 0 ? activeIdx : 0;
+      modeRadios.forEach((btn, idx) => {
+        btn.tabIndex = idx === focusIdx ? 0 : -1;
+      });
+    };
+    const selectThemeMode = function (btn, moveFocus) {
+      if (!btn) return;
+      const mode = btn.dataset.themeMode;
+      if (mode === "system") {
+        clearThemePreference();
+        setTheme(resolveSystemTheme());
+      } else if (mode === THEME_LIGHT || mode === THEME_DARK) {
+        writeThemePreference(mode);
+        setTheme(mode);
+      }
+      updateThemeModeRadios();
+      if (moveFocus) btn.focus();
+    };
+    syncThemeModeRadios = updateThemeModeRadios;
+    updateThemeModeRadios();
+    modeRadios.forEach((btn, index) => {
+      btn.addEventListener("click", () => {
+        selectThemeMode(btn, false);
+      });
+      btn.addEventListener("keydown", (e) => {
+        if (!modeRadios.length) return;
+        let nextIndex = -1;
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+          nextIndex = (index + 1) % modeRadios.length;
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+          nextIndex = (index - 1 + modeRadios.length) % modeRadios.length;
+        } else if (e.key === "Home") {
+          nextIndex = 0;
+        } else if (e.key === "End") {
+          nextIndex = modeRadios.length - 1;
+        }
+        if (nextIndex >= 0) {
+          e.preventDefault();
+          selectThemeMode(modeRadios[nextIndex], true);
+        }
+      });
+    });
+  }
+
   // Material You Palette Picker
   const seedPicker = document.getElementById("m3-seed-picker");
   if (seedPicker && window.M3Theme) {
     const currentSeed = window.M3Theme.getStoredSeed();
-    const radioSwatches = Array.from(seedPicker.querySelectorAll('[role="radio"]'));
+    const radioSwatches = Array.from(seedPicker.querySelectorAll('.m3-seed-swatch[role="radio"]'));
     const resetSeedBtn = document.getElementById("m3-reset-seed");
     const customColorInput = document.getElementById("m3-custom-color");
 

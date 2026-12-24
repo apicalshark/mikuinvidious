@@ -232,6 +232,7 @@ class TestProgressiveProxyFlood(unittest.IsolatedAsyncioTestCase):
                 async with r.response as b:
                     _ = [c async for c in aiter(b)]
         self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
+        await asyncio.sleep(0)
         self.assertTrue(all(c.closed for c in conns))
 
     async def test_upstream_failure_releases_slot(self):
@@ -279,6 +280,7 @@ class TestProgressiveProxyFlood(unittest.IsolatedAsyncioTestCase):
                         chunks = [c async for c in aiter(body)]
                     # Received partial chunk before truncation, no exception raised
                     self.assertEqual(chunks, [b"x" * 10])
+                    await asyncio.sleep(0)
                     self.assertTrue(conn.closed)
                     self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
 
@@ -308,6 +310,7 @@ class TestProgressiveProxyFlood(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(type(exc)):
                         async with resp.response as body:
                             _ = [c async for c in aiter(body)]
+                    await asyncio.sleep(0)
                     self.assertTrue(conn.closed)
                     self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
 
@@ -858,7 +861,7 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
         import miku.views.bangumi as views_bangumi
         from miku.app import app
 
-        store = {"bangumi:data:11": {"meta": {"title": "Cached Title"}}}
+        store = {"pgc:season:11": {"season_id": 11, "title": "Cached Title"}}
         torrent = MagicMock(title="[CHS] Cached Title", magnet_url="magnet", seeders=3, leechers=0, size="2G")
         search = AsyncMock(return_value=[torrent])
         bg_cls = MagicMock()

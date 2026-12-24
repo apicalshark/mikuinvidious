@@ -521,3 +521,47 @@ class TestB23CachingAndSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertIn("b23:resolve:v1:acg.tv:sameid1", store)
         self.assertIn("b23:resolve:v1:b22.top:sameid1", store)
         self.assertEqual(fake_client.get.await_count, 2)
+
+
+class TestB23HelperFunctions(unittest.TestCase):
+    def test_is_bilibili_domain(self):
+        from miku.media.b23_resolver import is_bilibili_domain
+
+        self.assertTrue(is_bilibili_domain("bilibili.com"))
+        self.assertTrue(is_bilibili_domain("www.bilibili.com"))
+        self.assertTrue(is_bilibili_domain("SPACE.BILIBILI.COM"))
+        self.assertFalse(is_bilibili_domain(""))
+        self.assertFalse(is_bilibili_domain("notbilibili.com"))
+        self.assertFalse(is_bilibili_domain("bilibili.com.evil.example"))
+        self.assertFalse(is_bilibili_domain("b23.tv"))
+
+    def test_rewrite_parsed_shortlink_distinguishes_non_shortlink_and_invalid_shortlink(self):
+        from urllib.parse import urlparse
+
+        from miku.media.b23_resolver import rewrite_parsed_shortlink
+
+        self.assertEqual(
+            rewrite_parsed_shortlink(urlparse("https://www.bilibili.com/video/BV1xx411c7mD")), (False, None)
+        )
+        self.assertEqual(rewrite_parsed_shortlink(urlparse("https://example.com/abcdef")), (False, None))
+
+        self.assertEqual(rewrite_parsed_shortlink(urlparse("https://b23.tv/abc123")), (True, "/b23/abc123"))
+        self.assertEqual(
+            rewrite_parsed_shortlink(urlparse("https://acg.tv/abc123/#frag")),
+            (True, "/b23/abc123?host=acg.tv#frag"),
+        )
+        self.assertEqual(
+            rewrite_parsed_shortlink(urlparse("https://b22.top/abc123")),
+            (True, "/b23/abc123?host=b22.top"),
+        )
+
+        # Invalid shortlink shapes return (True, None)
+        for bad_url in (
+            "ftp://b23.tv/abc123",
+            "https://b23.tv/",
+            "https://b23.tv/a/b",
+            "https://b23.tv/short",
+            "https://b23.tv//abc123",
+        ):
+            with self.subTest(bad_url=bad_url):
+                self.assertEqual(rewrite_parsed_shortlink(urlparse(bad_url)), (True, None))

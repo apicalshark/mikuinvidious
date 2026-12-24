@@ -312,6 +312,51 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp.headers.get("Location"), "/video/BV1xx411c7mD?param=test")
 
+    async def test_malformed_referer_falls_back_to_preferences_and_sets_cookie(self):
+        client = app.test_client()
+
+        for headers in (
+            {"Origin": "http://localhost", "Referer": "http://[invalid"},
+            {"Sec-Fetch-Site": "same-origin", "Referer": "http://[::1]:bad/video"},
+        ):
+            with self.subTest(headers=headers):
+                resp = await client.post("/set_lang", headers=headers, form={"lang": "en"})
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp.headers.get("Location"), "/preferences")
+                self.assertIn("lang=en", resp.headers.get("Set-Cookie", ""))
+
+
+class TestPlayerComponentMalformedDash(unittest.IsolatedAsyncioTestCase):
+    async def test_malformed_dash_falls_back_to_progressive_with_http_200(self):
+        import miku.dash.fetch as dash_fetch
+        import miku.views.video as views_video
+        from miku.api import video as video_api
+
+        client = app.test_client()
+        malformed_payloads = [
+            {"dash": ["bad"]},
+            {"dash": {"video": 123, "audio": "bad"}},
+            {"dash": {"video": [{"id": 80, "SegmentBase": ["bad"]}]}},
+            "not-a-dict",
+        ]
+        fake_vinfo = {"title": "Test Video", "pic": "", "pages": [{"cid": 111, "part": "P1"}]}
+        fake_progressive = [{"quality": 64, "new_description": "720P", "ext": ".mp4"}]
+
+        for payload in malformed_payloads:
+            for query in ("", "?progressive=1"):
+                with self.subTest(payload=payload, query=query):
+                    with (
+                        patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+                        patch.object(video_api.Video, "get_info", AsyncMock(return_value=fake_vinfo)),
+                        patch.object(dash_fetch, "_load_dash_data", AsyncMock(return_value=payload)),
+                        patch.object(views_video, "_get_subtitles", AsyncMock(return_value=[])),
+                        patch.object(
+                            views_video, "_resolve_progressive_sources", AsyncMock(return_value=fake_progressive)
+                        ),
+                    ):
+                        resp = await client.get(f"/api/component/player/BV1xx411c7mD/0{query}")
+                    self.assertEqual(resp.status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

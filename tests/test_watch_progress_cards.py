@@ -140,6 +140,8 @@ function createMockIndexedDB(initialRows) {{
   let txCount = 0;
   let lastMode = null;
   let getCount = 0;
+  let openCount = 0;
+  const hasDb = initialRows.length > 0;
 
   const db = {{
     objectStoreNames: {{ contains: () => true }},
@@ -170,8 +172,10 @@ function createMockIndexedDB(initialRows) {{
   }};
 
   return {{
-    stats: () => ({{ txCount, lastMode, getCount }}),
+    stats: () => ({{ txCount, lastMode, getCount, openCount }}),
+    databases: () => Promise.resolve(hasDb ? [{{ name: "miku_watch_history", version: 1 }}] : []),
     open() {{
+      openCount += 1;
       const req = {{ result: db, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null }};
       queueMicrotask(() => req.onsuccess && req.onsuccess());
       return req;
@@ -416,6 +420,51 @@ eval(fs.readFileSync({str(WATCH_PROGRESS_CARDS_JS)!r}, "utf8"));
   const emptyCount = await window.MikuWatchProgressCards.hydrate(emptyRoot);
   if (emptyCount !== 0 || mockIdb.stats().txCount !== txBeforeEmpty) {{
     throw new Error("Page with zero cards must not open IndexedDB");
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_enabled_without_existing_db_skips_indexeddb_open(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        test_script = f"""
+const fs = require("fs");
+let openCount = 0;
+const lsMap = new Map([["miku_watch_history_enabled", "1"]]);
+globalThis.window = {{
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+}};
+globalThis.localStorage = globalThis.window.localStorage;
+globalThis.indexedDB = {{
+  databases: () => Promise.resolve([]),
+  open() {{
+    openCount += 1;
+    throw new Error("indexedDB.open must not be called when database does not exist");
+  }},
+}};
+eval(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
+
+(async () => {{
+  const H = window.MikuWatchHistory;
+  const byVids = await H.getEntriesByVids(["BV1pa411c7mD"]);
+  const byKeys = await H.getEntriesByKeys(["BV1pa411c7mD:0"]);
+  const single = await H.getEntry("BV1pa411c7mD", 0);
+  if (byVids.size !== 0 || byKeys.size !== 0 || single !== null || openCount !== 0) {{
+    throw new Error("Expected empty results with 0 indexedDB.open calls, got openCount=" + openCount);
   }}
 }})().catch((err) => {{
   console.error(err);

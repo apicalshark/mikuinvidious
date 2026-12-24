@@ -15,6 +15,7 @@ SURFACE_ACC_INFO = "/x/space/wbi/acc/info"
 SURFACE_ARC_SEARCH = "/x/space/wbi/arc/search"
 SURFACE_APP_CURSOR = "/x/v2/space/archive/cursor"
 SURFACE_REPLY_WBI_MAIN = "/x/v2/reply/wbi/main"
+SURFACE_PLAYER_V2 = "/x/player/wbi/v2"
 
 DEFAULT_BASE_COOLDOWN = 60.0
 DEFAULT_MAX_COOLDOWN = 900.0

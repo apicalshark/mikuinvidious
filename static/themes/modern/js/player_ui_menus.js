@@ -1044,33 +1044,78 @@
     let contextMenuInvoker = null;
 
     function buildShareableVideoUrl(withTime) {
-      const curTime = withTime ? Math.floor(Number(video.currentTime) || 0) : 0;
-      if (window.MikuShare && typeof window.MikuShare.buildShareUrl === "function") {
-        const shareBtn = document.querySelector("[data-share-trigger]");
-        const vid = shareBtn?.dataset?.shareVid || window.current_vid || "";
-        const epId = shareBtn?.dataset?.shareEpId || "";
-        if (vid || epId) {
-          return window.MikuShare.buildShareUrl({
-            destination: "miku",
-            origin: window.location?.origin || "",
-            pathname: window.location?.pathname || "",
-            vid,
-            epId,
-            includeStart: Boolean(withTime && curTime > 0),
-            startSeconds: curTime,
-          });
-        }
+      const effectiveIsLive = Boolean(isLive || window.is_live);
+      const effectiveIsAudio = Boolean(isAudio || window.is_audio);
+      const isProgressiveAudio = Boolean(window.is_progressive_audio);
+      const vid = String(window.current_vid || "");
+      const rawIdx = Number(window.idx) || 0;
+      const idx = Number.isInteger(rawIdx) && rawIdx > 0 ? rawIdx : 0;
+      const epId = String(window.ep_id || "");
+      const origin = String(window.location?.origin || "");
+      const pathname = String(window.location?.pathname || "");
+      const curTime = !effectiveIsLive && withTime ? Math.floor(Number(video.currentTime) || 0) : 0;
+      const includeStart = !effectiveIsLive && Boolean(withTime && curTime > 0);
+
+      if (
+        (vid || epId) &&
+        window.MikuShare &&
+        typeof window.MikuShare.buildShareUrl === "function"
+      ) {
+        return window.MikuShare.buildShareUrl({
+          destination: "miku",
+          vid,
+          idx,
+          isLive: effectiveIsLive,
+          isAudio: effectiveIsAudio,
+          isProgressiveAudio,
+          epId,
+          pathname,
+          origin,
+          includeStart,
+          startSeconds: includeStart ? curTime : null,
+        });
       }
-      try {
-        const url = new URL(window.location.href);
-        if (withTime && curTime > 0) {
-          url.searchParams.set("t", String(curTime));
+
+      let basePath;
+      if (effectiveIsLive && vid) {
+        basePath = "/live/" + encodeURIComponent(vid);
+      } else if (isProgressiveAudio && vid) {
+        if (vid.indexOf("am") === 0) {
+          basePath = "/audio_list/" + encodeURIComponent(vid) + (idx > 0 ? ":" + idx : "");
         } else {
-          url.searchParams.delete("t");
+          basePath = "/audio/" + encodeURIComponent(vid);
+        }
+      } else if (epId && pathname.indexOf("/bangumi/play/") === 0) {
+        basePath = "/bangumi/play/ep" + encodeURIComponent(epId);
+      } else if (vid) {
+        basePath = "/video/" + encodeURIComponent(vid) + (idx > 0 ? ":" + idx : "");
+      } else if (epId) {
+        basePath = "/bangumi/play/ep" + encodeURIComponent(epId);
+      } else {
+        basePath = pathname || "/";
+      }
+
+      try {
+        const url = new URL(basePath, origin || "http://localhost");
+        url.search = "";
+        url.hash = "";
+        if (effectiveIsAudio && !isProgressiveAudio && !effectiveIsLive) {
+          url.searchParams.set("listen", "1");
+        }
+        if (includeStart) {
+          url.searchParams.set("t", String(curTime));
         }
         return url.toString();
       } catch {
-        return window.location.href;
+        const params = new URLSearchParams();
+        if (effectiveIsAudio && !isProgressiveAudio && !effectiveIsLive) {
+          params.set("listen", "1");
+        }
+        if (includeStart) {
+          params.set("t", String(curTime));
+        }
+        const qs = params.toString();
+        return origin + basePath + (qs ? "?" + qs : "");
       }
     }
 
@@ -2627,10 +2672,46 @@
         runMenuAction("copyVideoUrl", true);
       });
       if (mobileSheetPanel) {
+        const SHEET_DRAG_DEADZONE_PX = 8;
         let dragPtr = null;
         let dragStartY = 0;
         let dragDeltaY = 0;
         let dragOnHandle = false;
+        let dragActive = false;
+        let dragCaptured = false;
+        const hasScrolledAncestor = (target) => {
+          let node = target;
+          while (node) {
+            if (node.scrollTop > 0) return true;
+            if (node === mobileSheetPanel) break;
+            node = node.parentElement || node.parentNode || null;
+          }
+          return mobileSheetPanel.scrollTop > 0;
+        };
+        const captureDrag = (ptrId) => {
+          if (dragCaptured || typeof mobileSheetPanel.setPointerCapture !== "function") return;
+          try {
+            mobileSheetPanel.setPointerCapture(ptrId);
+            dragCaptured = true;
+          } catch {}
+        };
+        const releaseDrag = (ptrId) => {
+          if (!dragCaptured) return;
+          dragCaptured = false;
+          if (typeof mobileSheetPanel.releasePointerCapture !== "function") return;
+          try {
+            mobileSheetPanel.releasePointerCapture(ptrId);
+          } catch {}
+        };
+        const cancelDrag = () => {
+          const ptr = dragPtr;
+          dragPtr = null;
+          dragOnHandle = false;
+          dragActive = false;
+          dragDeltaY = 0;
+          if (ptr !== null) releaseDrag(ptr);
+          mobileSheetPanel.style.transform = "";
+        };
         mobileSheetPanel.addEventListener(
           "pointerdown",
           (e) => {
@@ -2645,11 +2726,13 @@
               mobileSheetHandle &&
               (e.target === mobileSheetHandle || mobileSheetHandle.contains?.(e.target))
             );
-            if (!onHandle && mobileSheetPanel.scrollTop > 0) return;
+            if (!onHandle && hasScrolledAncestor(e.target)) return;
             dragOnHandle = onHandle;
+            dragActive = onHandle;
             dragPtr = e.pointerId;
             dragStartY = e.clientY;
             dragDeltaY = 0;
+            if (onHandle) captureDrag(e.pointerId);
           },
           { signal }
         );
@@ -2657,18 +2740,26 @@
           "pointermove",
           (e) => {
             if (dragPtr !== e.pointerId) return;
-            if (!dragOnHandle && mobileSheetPanel.scrollTop > 0) {
-              dragPtr = null;
-              dragDeltaY = 0;
-              mobileSheetPanel.style.transform = "";
+            if (!dragOnHandle && hasScrolledAncestor(e.target)) {
+              cancelDrag();
               return;
             }
             const dy = e.clientY - dragStartY;
+            if (!dragOnHandle && !dragActive) {
+              if (dy < -8) {
+                cancelDrag();
+                return;
+              }
+              if (dy < SHEET_DRAG_DEADZONE_PX) return;
+              dragActive = true;
+              captureDrag(e.pointerId);
+            }
             if (dy > 0) {
               dragDeltaY = dy;
               mobileSheetPanel.style.transform = `translateY(${dy}px)`;
             } else if (!dragOnHandle && dy < -8) {
-              dragPtr = null;
+              cancelDrag();
+            } else {
               dragDeltaY = 0;
               mobileSheetPanel.style.transform = "";
             }
@@ -2676,15 +2767,30 @@
           { signal }
         );
         const endDrag = (e) => {
-          if (dragPtr !== e.pointerId) return;
+          if (dragPtr === null) return;
+          if (e && e.pointerId !== undefined && e.pointerId !== dragPtr) return;
+          const ptr = dragPtr;
+          const shouldDismiss =
+            dragActive &&
+            e?.type !== "pointercancel" &&
+            e?.type !== "blur" &&
+            dragDeltaY >= SHEET_DISMISS_THRESHOLD_PX;
           dragPtr = null;
           dragOnHandle = false;
-          if (dragDeltaY >= SHEET_DISMISS_THRESHOLD_PX) closeMobileSheet();
-          else mobileSheetPanel.style.transform = "";
+          dragActive = false;
           dragDeltaY = 0;
+          releaseDrag(ptr);
+          if (shouldDismiss) closeMobileSheet();
+          else mobileSheetPanel.style.transform = "";
         };
         mobileSheetPanel.addEventListener("pointerup", endDrag, { signal });
         mobileSheetPanel.addEventListener("pointercancel", endDrag, { signal });
+        mobileSheetPanel.addEventListener("lostpointercapture", endDrag, { signal });
+        if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+          window.addEventListener("pointerup", endDrag, { signal });
+          window.addEventListener("pointercancel", endDrag, { signal });
+          window.addEventListener("blur", endDrag, { signal });
+        }
       }
     }
 
@@ -2873,50 +2979,6 @@
     };
   }
 
-  function appendStatsMenuItem(container, opts) {
-    if (!container || !opts || !opts.statsOverlay) return;
-    const sep = document.createElement("div");
-    sep.setAttribute("role", "separator");
-    sep.className = "my-1 h-px bg-white/10";
-    container.appendChild(sep);
-
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.setAttribute("role", "menuitemcheckbox");
-    btn.setAttribute("aria-checked", opts.isOpen ? "true" : "false");
-    btn.setAttribute("data-stats-toggle", "1");
-    btn.className =
-      "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-    const left = document.createElement("span");
-    left.className = "flex items-center gap-2.5 min-w-0";
-    const iconWrap = document.createElement("span");
-    iconWrap.className = "inline-flex items-center justify-center";
-    iconWrap.innerHTML = opts.iconHtml || "";
-    left.appendChild(iconWrap);
-    const labelSpan = document.createElement("span");
-    labelSpan.className = "truncate";
-    labelSpan.textContent = I18n.t("Stats for nerds");
-    left.appendChild(labelSpan);
-    btn.appendChild(left);
-
-    const track = document.createElement("span");
-    track.setAttribute("data-stats-switch-track", "1");
-    track.setAttribute("aria-hidden", "true");
-    track.className =
-      "flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-white/20 p-0.5 transition-colors duration-200";
-    const knob = document.createElement("span");
-    knob.setAttribute("data-stats-switch-knob", "1");
-    knob.className = "block size-4 rounded-full bg-white/80 shadow-sm transition-transform";
-    track.appendChild(knob);
-    btn.appendChild(track);
-
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      opts.onToggle?.();
-    });
-    container.appendChild(btn);
-  }
-
   window.MikuPlayerUIMenus = {
     createDanmakuSettingsController,
     createCaptionsMenuController,
@@ -2926,7 +2988,6 @@
     createStatsController,
     createHelpDialog,
     syncBoostGraph,
-    appendStatsMenuItem,
   };
 })();
 

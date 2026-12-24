@@ -25,19 +25,24 @@ from .client import (
     _get_anonymous_cookies,
     _has_usable_cookies,
     get_bili_client,
-    get_wbi_mixin_key,
-    refresh_wbi_on_risk,
     request_raw,
     request_wbi_raw,
     rotate_anonymous_cookies,
 )
+from .cooldown import SURFACE_PLAYER_V2, RiskCooldownTracker
 from .credential import Credential
 from .exceptions import ApiException, ArgsException, ResponseCodeException
 from .validation import parse_positive_id
 
-__all__ = ["Video", "make_video", "av2bv", "bv2av"]
+__all__ = ["Video", "make_video", "av2bv", "bv2av", "reset_risk_cooldowns"]
 
 _DANMAKU_PB_CONCURRENCY = 5
+_risk_cooldowns = RiskCooldownTracker()
+
+
+def reset_risk_cooldowns() -> None:
+    """Clear process-local video/player risk-control cooldown state."""
+    _risk_cooldowns.reset()
 
 
 # WebGL fingerprint data for dm_img parameters (anti-bot requirement)
@@ -250,30 +255,43 @@ class Video:
         ``dm_img_*`` fingerprint), which the player's own prefetch path
         uses (verified live Sep 29 2026).
         """
-        hit_gaia = False
-        try:
-            data = await Api(**api, credential=self.credential).update_params(**params).result
-        except ResponseCodeException as exc:
-            if exc.code != -352:
-                raise
-            hit_gaia = True
-            data = None
-            print(f"[Video] {label} hit Gaia risk (-352) for {self._bvid}; retrying avoidance lane")
-        if not hit_gaia and not is_gaia_risk_response(data):
-            return data
-        if not hit_gaia:
-            print(f"[Video] {label} returned v_voucher for {self._bvid}; retrying avoidance lane")
+        if str(params.get("isGaiaAvoided", "")).lower() == "true":
+            return await Api(**api, credential=self.credential).update_params(**params).result
+
         use_cred = bool(api.get("verify") or api.get("use_credential"))
+        is_player_v2 = SURFACE_PLAYER_V2 in str(api.get("url") or "")
+        lease = (
+            _risk_cooldowns.acquire(SURFACE_PLAYER_V2, self.credential, use_credential=use_cred)
+            if is_player_v2
+            else None
+        )
+
+        hit_gaia = False
+        if not is_player_v2 or lease is not None:
+            try:
+                try:
+                    data = await Api(**api, credential=self.credential).update_params(**params).result
+                except ResponseCodeException as exc:
+                    if exc.code != -352:
+                        raise
+                    hit_gaia = True
+                    data = None
+                    print(f"[Video] {label} hit Gaia risk (-352) for {self._bvid}; retrying avoidance lane")
+                if not hit_gaia and not is_gaia_risk_response(data):
+                    if lease is not None:
+                        lease.record_success()
+                    return data
+                if lease is not None:
+                    lease.record_failure()
+                if not hit_gaia:
+                    print(f"[Video] {label} returned v_voucher for {self._bvid}; retrying avoidance lane")
+            finally:
+                if lease is not None:
+                    lease.release()
+
         effective_cred = self.credential if use_cred else Credential()
         if not _has_usable_cookies(effective_cred.get_cookies()):
             await rotate_anonymous_cookies()
-        if hit_gaia and api.get("wbi"):
-            try:
-                current_mixin = await get_wbi_mixin_key(effective_cred)
-                if current_mixin:
-                    await refresh_wbi_on_risk(current_mixin, effective_cred)
-            except Exception:
-                pass
         retry = dict(params)
         retry.update(
             {
@@ -476,7 +494,6 @@ class Video:
                     resp = await request_wbi_raw(
                         "https://api.bilibili.com/x/v2/dm/wbi/web/seg.so",
                         params=params,
-                        credential=self.credential,
                         headers=headers,
                         client=client,
                     )

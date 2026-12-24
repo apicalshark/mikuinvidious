@@ -366,5 +366,177 @@ class TestExpiredCleanup(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(lp.expiring, [])
 
 
+class TestOriginKeyedDashPlaybackPool(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        await dash_stream.playback_pool.close_all()
+        dash_stream.dash_concurrency.reset()
+
+    async def asyncTearDown(self):
+        await dash_stream.playback_pool.close_all()
+        dash_stream.dash_concurrency.reset()
+
+    async def test_playback_pool_uses_origin_key_and_reuses_across_paths_and_fallback_mirrors(self):
+        from fake_cdn import make_cdn_response
+
+        self.assertIs(dash_stream.playback_pool._key_fn, stream.origin_pool_key)
+        self.assertEqual(dash_stream.playback_pool._max_per_key, 4)
+        self.assertEqual(dash_stream.playback_pool._max_total, 32)
+        self.assertEqual(dash_stream.playback_pool._ttl, 30.0)
+
+        # 1. Reuses pooled socket from same origin with a different request path (video vs audio track)
+        video_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.m4s?e=1"
+        audio_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/audio.m4s?e=2"
+        seen_paths: list[str | None] = []
+
+        class _ReuseConn:
+            def __init__(self):
+                self._connected = True
+                self._writer = None
+                self._reader = None
+                self.closed = False
+
+            async def next_request(self, headers, *, path=None):
+                seen_paths.append(path)
+                return make_cdn_response(
+                    206, {"content-length": "10", "content-range": "bytes 0-9/100", "content-type": "audio/mp4"}
+                )
+
+            async def close(self):
+                self.closed = True
+
+        pooled = _ReuseConn()
+        await dash_stream.playback_pool.give(video_url, None, pooled)
+        with (
+            patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={"User-Agent": "ua"})),
+            patch.object(
+                dash_stream,
+                "_resolve_safe_dash_ips",
+                AsyncMock(return_value=("upos-sz-mirrorcos.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(
+                dash_stream, "_fetch_dash_attempt", AsyncMock(side_effect=AssertionError("should reuse pooled"))
+            ),
+        ):
+            conn, rh, used_url, cl, cr = await dash_stream._fetch_dash_track(
+                [audio_url], {"range": "bytes=0-9"}, None, "test", reuse_pool=dash_stream.playback_pool
+            )
+        self.assertIs(conn, pooled)
+        self.assertEqual(used_url, audio_url)
+        self.assertEqual(seen_paths, ["/upgcxcode/audio.m4s?e=2"])
+
+        # 2. Fallback candidate mirror also checks reuse_pool (no single-shot pooled_checked)
+        mirror1 = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/video.m4s?e=1"
+        mirror2 = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/video.m4s?e=1"
+        pooled_m2 = _ReuseConn()
+        await dash_stream.playback_pool.give(mirror2, None, pooled_m2)
+        seen_paths.clear()
+        with (
+            patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={"User-Agent": "ua"})),
+            patch.object(
+                dash_stream,
+                "_resolve_safe_dash_ips",
+                AsyncMock(return_value=("upos-sz-mirrorhw.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(dash_stream, "_fetch_dash_attempt", AsyncMock(side_effect=TimeoutError("mirror1 failed"))),
+        ):
+            conn2, rh2, used_url2, _, _ = await dash_stream._fetch_dash_track(
+                [mirror1, mirror2], {"range": "bytes=0-9"}, None, "test", reuse_pool=dash_stream.playback_pool
+            )
+        self.assertIs(conn2, pooled_m2)
+        self.assertEqual(used_url2, mirror2)
+        self.assertEqual(seen_paths, ["/upgcxcode/video.m4s?e=1"])
+
+        # 3. _retry_proxy_with_fresh_playurl passes reuse_pool=playback_pool
+        fresh_track = {
+            "id": 80,
+            "codecid": 7,
+            "baseUrl": "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/v.m4s?deadline=200",
+            "SegmentBase": {"Initialization": "0-100", "indexRange": "101-200"},
+        }
+        fetch_mock = AsyncMock(return_value=(None, None, None, None, None))
+        with (
+            patch.object(
+                dash_stream,
+                "_refresh_dash_data",
+                AsyncMock(return_value={"dash": {"video": [fresh_track], "audio": []}}),
+            ),
+            patch.object(
+                dash_stream,
+                "_filter_eager_safe_dash_urls",
+                AsyncMock(return_value=([fresh_track["baseUrl"]], {fresh_track["baseUrl"]})),
+            ),
+            patch.object(dash_stream, "_fetch_dash_track", fetch_mock),
+        ):
+            await dash_stream._retry_proxy_with_fresh_playurl(
+                "BV1xx411c7mD",
+                0,
+                "video",
+                80,
+                7,
+                ["https://upos-sz-mirrorali.bilivideo.com/upgcxcode/v.m4s?deadline=100"],
+                {"range": "bytes=0-9"},
+                None,
+                "test",
+            )
+        self.assertIs(fetch_mock.await_args.kwargs.get("reuse_pool"), dash_stream.playback_pool)
+
+    async def test_dash_proxy_offloads_slow_close_on_stream_cut(self):
+        from fake_cdn import make_cdn_response
+        from miku.app import app
+        from miku.core.url_signing import sign_dash_track_url
+
+        release = asyncio.Event()
+        close_started = asyncio.Event()
+
+        class _SlowCloseDashConn:
+            def __init__(self):
+                self._connected = True
+                self._writer = None
+                self._reader = None
+                self.closed = False
+
+            async def iter_chunks(self):
+                yield b"chunk"
+                raise ConnectionResetError("cut")
+
+            async def close(self):
+                close_started.set()
+                await release.wait()
+                self.closed = True
+
+        conn = _SlowCloseDashConn()
+        track = {"id": 80, "codecid": 7, "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v.m4s"}
+        rh = make_cdn_response(206, {"content-type": "video/mp4", "content-length": "100"})
+        signed = sign_dash_track_url("BV1xx411c7mD", 0, "video", 80, 7)
+        sig = signed.split("/")[4]
+        with (
+            patch.object(
+                dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {"video": [track], "audio": []}})
+            ),
+            patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(
+                dash_stream,
+                "_fetch_dash_track",
+                AsyncMock(return_value=(conn, rh, track["baseUrl"], "100", "bytes 0-99/1000")),
+            ),
+            patch.object(dash_stream, "_failover_dash_conn", AsyncMock(side_effect=RuntimeError("no more mirrors"))),
+        ):
+            async with app.test_request_context(signed, headers={"Range": "bytes=0-99"}):
+                resp = await dash_stream.proxy_dash("BV1xx411c7mD", 0, "video", 80, 7, sig=sig)
+
+                async def _drain():
+                    async with resp.response as body:
+                        return b"".join([c async for c in aiter(body)])
+
+                with self.assertRaises(RuntimeError):
+                    await asyncio.wait_for(_drain(), timeout=0.2)
+
+        self.assertEqual(dash_stream.dash_concurrency.active_by_ip, {})
+        await asyncio.wait_for(close_started.wait(), timeout=0.2)
+        release.set()
+        await asyncio.sleep(0)
+        self.assertTrue(conn.closed)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from quart import Blueprint
 
 from miku import state as shared
+from miku.core.coercion import clamp_int
 from miku.core.config import parse_bool
 from miku.core.dns_cache import (
     BILIBILI_AKAMAI_HOSTS,
@@ -22,7 +23,6 @@ from miku.media.cdn import (
     is_akamai_cdn_url,
     is_dead_bilivideo_host,
     is_mcdn_url,
-    is_rewritable_bilivideo_host,
     synthesize_bilivideo_mirrors,
 )
 from miku.media.stream import CdnConnectError, CdnProtocolError, CdnTimeoutError
@@ -148,11 +148,6 @@ _ALLOWED_DASH_DOMAINS = [
     *BILIBILI_AKAMAI_HOSTS,
     ".mountaintoys.cn",
 ]
-
-
-def _is_mcdn_url(url: str) -> bool:
-    """Detect Bilibili M-CDN / PCDN edge nodes and PCDN-only resource paths."""
-    return is_mcdn_url(url)
 
 
 # Probed Bilibili DASH playback CDNs (2026-11-15, Range 0-262143 on signed .m4s):
@@ -433,21 +428,18 @@ def _get_dash_cdn_config_snapshot() -> tuple[str, tuple[str, ...]]:
 
 
 def _get_dash_hedge_delay() -> float:
-    raw = _get_dash_conf().get("hedge_delay_ms", int(DASH_HEDGE_DELAY_SEC * 1000))
-    try:
-        ms = int(raw)
-    except TypeError, ValueError, OverflowError:
-        return DASH_HEDGE_DELAY_SEC
-    return max(0, min(ms, 60_000)) / 1000.0
+    default_ms = int(DASH_HEDGE_DELAY_SEC * 1000)
+    ms = clamp_int(_get_dash_conf().get("hedge_delay_ms"), default_ms, min_value=0, max_value=60_000)
+    return ms / 1000.0
 
 
 def _get_dash_overlap_verify_bytes() -> int:
-    raw = _get_dash_conf().get("overlap_verify_bytes", DASH_OVERLAP_VERIFY_BYTES)
-    try:
-        n = int(raw)
-    except TypeError, ValueError, OverflowError:
-        return DASH_OVERLAP_VERIFY_BYTES
-    return max(0, min(n, 256 * 1024))
+    return clamp_int(
+        _get_dash_conf().get("overlap_verify_bytes"),
+        DASH_OVERLAP_VERIFY_BYTES,
+        min_value=0,
+        max_value=256 * 1024,
+    )
 
 
 def _get_dash_warmup_enabled() -> bool:
@@ -455,26 +447,22 @@ def _get_dash_warmup_enabled() -> bool:
 
 
 def _get_dash_warmup_cache_bytes() -> int:
-    raw = _get_dash_conf().get("warmup_cache_mb", DASH_WARMUP_CACHE_MAX_BYTES // (1024 * 1024))
-    try:
-        mb = int(raw)
-    except TypeError, ValueError, OverflowError:
-        return DASH_WARMUP_CACHE_MAX_BYTES
-    return max(mb, 0) * 1024 * 1024
+    default_mb = DASH_WARMUP_CACHE_MAX_BYTES // (1024 * 1024)
+    mb = clamp_int(_get_dash_conf().get("warmup_cache_mb"), default_mb, min_value=0)
+    return mb * 1024 * 1024
 
 
 def _get_dash_warmup_max_concurrent() -> int:
-    raw = _get_dash_conf().get("warmup_max_concurrent", DASH_WARMUP_MAX_CONCURRENT)
-    try:
-        limit = int(raw)
-    except TypeError, ValueError, OverflowError:
-        return DASH_WARMUP_MAX_CONCURRENT
-    return max(1, min(limit, 16))
+    return clamp_int(
+        _get_dash_conf().get("warmup_max_concurrent"),
+        DASH_WARMUP_MAX_CONCURRENT,
+        min_value=1,
+        max_value=16,
+    )
 
 
 def _get_dash_cdn_tiers() -> tuple[tuple[str, ...], tuple[str, ...]]:
-    dash_conf = appconf.get("dash") if isinstance(appconf, dict) else None
-    dash_conf = dash_conf if isinstance(dash_conf, dict) else {}
+    dash_conf = _get_dash_conf()
     region = _normalize_cdn_region(dash_conf.get("cdn_region"))
     if region == "none":
         return (), ()
@@ -486,10 +474,6 @@ def _get_dash_cdn_tiers() -> tuple[tuple[str, ...], tuple[str, ...]]:
     tier1 = (*custom, *(h for h in preset_t1 if h not in custom_set))
     tier2 = tuple(h for h in preset_t2 if h not in custom_set)
     return tier1, tier2
-
-
-def _is_rewritable_bilivideo_host(host: str | None) -> bool:
-    return is_rewritable_bilivideo_host(host)
 
 
 def _is_tier2_dash_url(url: str, *, tier2_hosts: tuple[str, ...] | frozenset[str] | None = None) -> bool:
@@ -524,7 +508,7 @@ def _shard_dash_urls(urls: list[str], seed_url: str) -> list[str]:
 
 def _is_direct_cdn_url(url: str) -> bool:
     """Detect direct high-speed Bilibili CDN nodes (e.g. *.bilivideo.com, *.acgvideo.com)."""
-    if not url or _is_mcdn_url(url):
+    if not url or is_mcdn_url(url):
         return False
     parsed = urlparse(url)
     h = (parsed.hostname or "").lower()
@@ -536,17 +520,12 @@ def _is_direct_cdn_url(url: str) -> bool:
     )
 
 
-def _is_akamai_cdn_url(url: str) -> bool:
-    """Detect upstream Akamai CDN URLs (e.g. *.akamaized.net)."""
-    return is_akamai_cdn_url(url)
-
-
 def _is_tier1_direct_dash_url(url: str, *, region: str | None = None) -> bool:
     """Detect URLs eligible for Tier 1 direct candidate ranking."""
     if _is_direct_cdn_url(url):
         return True
     active_region = _get_dash_cdn_region() if region is None else region
-    return active_region != "mainland" and _is_akamai_cdn_url(url)
+    return active_region != "mainland" and is_akamai_cdn_url(url)
 
 
 def _pick_stable_dash_url(primary: str | None, backups) -> str | None:
@@ -559,10 +538,10 @@ def _pick_stable_dash_url(primary: str | None, backups) -> str | None:
     for cand in backups or []:
         if isinstance(cand, str) and cand and _is_direct_cdn_url(cand):
             return cand
-    if primary and not _is_mcdn_url(primary):
+    if primary and not is_mcdn_url(primary):
         return primary
     for cand in backups or []:
-        if isinstance(cand, str) and cand and not _is_mcdn_url(cand):
+        if isinstance(cand, str) and cand and not is_mcdn_url(cand):
             return cand
     return primary
 
@@ -691,10 +670,7 @@ _DEFAULT_MAX_DOWNLOAD_MB = 1024
 
 def _max_download_size_mb() -> int:
     """Hoster-configured per-track download cap in MB (``[site] max_download_size_mb``)."""
-    try:
-        return max(int(appconf["site"].get("max_download_size_mb", _DEFAULT_MAX_DOWNLOAD_MB)), 1)
-    except TypeError, ValueError:
-        return _DEFAULT_MAX_DOWNLOAD_MB
+    return clamp_int(appconf["site"].get("max_download_size_mb"), _DEFAULT_MAX_DOWNLOAD_MB, min_value=1)
 
 
 def _max_download_track_bytes() -> int:
@@ -1137,8 +1113,8 @@ def _segment_mirror_order(candidates: list, seg_index: int) -> list:
     edge throttles; Tier 2 mainland, sick mirrors, and M-CDN stay in the tail
     for failover only.
     """
-    tier1 = [u for u in candidates if not _is_mcdn_url(u) and not _is_tier2_dash_url(u) and not _is_dead_dash_url(u)]
-    stable = tier1 or [u for u in candidates if not _is_mcdn_url(u)] or list(candidates)
+    tier1 = [u for u in candidates if not is_mcdn_url(u) and not _is_tier2_dash_url(u) and not _is_dead_dash_url(u)]
+    stable = tier1 or [u for u in candidates if not is_mcdn_url(u)] or list(candidates)
     tail = [u for u in candidates if u not in stable]
     healthy = [u for u in stable if not _mirror_is_sick(urlparse(u).hostname or "")]
     sick = [u for u in stable if u not in healthy]

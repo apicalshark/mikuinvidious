@@ -2406,3 +2406,309 @@ window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 }});
 """
         assert_node_script(self, script)
+
+    def test_touch_seek_chains_scaled_long_press_and_reset_clears_tap_chain(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const rect = {{ left: 0, right: 400, top: 0, bottom: 225, width: 400, height: 225 }};
+const MockEl = function (tag = "div") {{
+  return new BaseMockEl(tag, {{ offsetWidth: 40, offsetHeight: 40, rect }});
+}};
+
+const gestureLayer = new MockEl();
+const hudPill = new MockEl();
+const hudIcon = new MockEl();
+const hudText = new MockEl();
+const bottomBar = new MockEl();
+const root = new MockEl();
+const qMap = {{
+  "[data-player-gesture-layer]": gestureLayer,
+  "[data-player-hud-pill]": hudPill,
+  "[data-player-hud-icon]": hudIcon,
+  "[data-player-hud-text]": hudText,
+  "[data-skin-bottom]": bottomBar,
+}};
+root.querySelector = (sel) => qMap[sel] || null;
+root.querySelectorAll = () => [];
+
+const doc = new EventTarget();
+doc.documentElement = new MockEl("html");
+doc.getElementById = () => null;
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ children: [], appendChild(c) {{ this.children.push(c); }} }});
+doc.fullscreenElement = null;
+doc.pictureInPictureEnabled = false;
+globalThis.document = doc;
+globalThis.Element = BaseMockEl;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
+globalThis.window = Object.assign(new EventTarget(), {{
+  I18n: {{ t: (k) => k }},
+  matchMedia: () => ({{ matches: true }}),
+  getComputedStyle: () => ({{ paddingTop: "0px", paddingBottom: "0px" }}),
+  dm_status: true,
+}});
+globalThis.I18n = globalThis.window.I18n;
+
+const video = new MockEl("video");
+video.currentTime = 50;
+video.duration = 200;
+video.paused = false;
+video.volume = 1;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+let playCalls = 0;
+let pauseCalls = 0;
+video.play = () => {{ video.paused = false; playCalls += 1; return Promise.resolve(); }};
+video.pause = () => {{ video.paused = true; pauseCalls += 1; }};
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+let now = 1000;
+const origDateNow = Date.now;
+Date.now = () => now;
+
+let ptrSeq = 1;
+function mkTouch(type, x, y = 100, id = ptrSeq) {{
+  const e = new Event(type, {{ cancelable: true }});
+  e.clientX = x;
+  e.clientY = y;
+  e.pointerId = id;
+  e.pointerType = "touch";
+  e.button = 0;
+  e.stopPropagation = () => {{}};
+  return e;
+}}
+
+function tap(x, y = 100) {{
+  const id = ptrSeq++;
+  gestureLayer.dispatchEvent(mkTouch("pointerdown", x, y, id));
+  gestureLayer.dispatchEvent(mkTouch("pointerup", x, y, id));
+}}
+
+(async () => {{
+  // 1. Consecutive right taps chain seeks: tap1 (arm), tap2 (+10s), tap3 (+10s again)
+  tap(350);
+  now += 100;
+  tap(350);
+  assert.strictEqual(video.currentTime, 60, "Second right tap should seek +10s");
+  now += 100;
+  tap(350);
+  assert.strictEqual(video.currentTime, 70, "Third right tap in chain should seek another +10s");
+
+  // 2. Center double-tap toggles pause and resets chain so 3rd tap does NOT toggle again
+  now += 500;
+  tap(200);
+  now += 100;
+  tap(200);
+  assert.strictEqual(pauseCalls, 1, "Center double-tap should pause");
+  now += 100;
+  tap(200);
+  assert.strictEqual(playCalls, 0, "Third center tap must not chain another toggle");
+
+  // 3. Long-press scales speed: 1x -> 2x, 2x -> 3x, and clears tap chain on release
+  now += 500;
+  video.paused = false;
+  video.playbackRate = 1;
+  tap(350);
+  now += 50;
+  const lpId1 = ptrSeq++;
+  gestureLayer.dispatchEvent(mkTouch("pointerdown", 350, 100, lpId1));
+  await new Promise((r) => setTimeout(r, 420));
+  assert.strictEqual(video.playbackRate, 2, "Long-press from 1x should boost to 2x");
+  assert.strictEqual(hudText.textContent, "2x", "HUD should show 2x");
+  gestureLayer.dispatchEvent(mkTouch("pointerup", 350, 100, lpId1));
+  assert.strictEqual(video.playbackRate, 1, "Release must restore 1x");
+
+  // Immediate right tap after long-press must NOT trigger double-tap seek
+  const timeBefore = video.currentTime;
+  now += 50;
+  tap(350);
+  assert.strictEqual(video.currentTime, timeBefore, "Tap immediately after long-press must not seek");
+
+  // Long-press from 2x boosts to 3x and restores 2x
+  video.playbackRate = 2;
+  const lpId2 = ptrSeq++;
+  gestureLayer.dispatchEvent(mkTouch("pointerdown", 200, 100, lpId2));
+  await new Promise((r) => setTimeout(r, 420));
+  assert.strictEqual(video.playbackRate, 3, "Long-press from 2x should boost to 3x");
+  assert.strictEqual(hudText.textContent, "3x", "HUD should show 3x");
+  gestureLayer.dispatchEvent(mkTouch("pointerup", 200, 100, lpId2));
+  assert.strictEqual(video.playbackRate, 2, "Release must restore 2x");
+
+  Date.now = origDateNow;
+  window.MikuPlayerUI.destroy();
+}})().catch((err) => {{
+  Date.now = origDateNow;
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+    def test_mobile_sheet_scroll_arbitration_deadzone_capture_and_focus_trap(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const rect = {{ left: 0, right: 400, top: 0, bottom: 225, width: 400, height: 225 }};
+const MockEl = function (tag = "div") {{
+  const el = new BaseMockEl(tag, {{ offsetWidth: 40, offsetHeight: 40, rect }});
+  el.scrollTop = 0;
+  el.scrollHeight = 100;
+  el.clientHeight = 100;
+  return el;
+}};
+
+const root = new MockEl();
+const settingsBtn = new MockEl("button");
+const settingsMenu = new MockEl();
+settingsMenu.inert = true;
+const settingsList = new MockEl();
+const mobileSheet = new MockEl();
+mobileSheet.classList.add("hidden");
+mobileSheet.inert = true;
+const mobileSheetBackdrop = new MockEl();
+const mobileSheetPanel = new MockEl();
+const mobileSheetHandle = new MockEl();
+const mobileSheetClose = new MockEl("button");
+const scrolledAncestor = new MockEl("div");
+scrolledAncestor.scrollHeight = 400;
+scrolledAncestor.clientHeight = 120;
+scrolledAncestor.scrollTop = 45;
+const innerRow = new MockEl("div");
+const innerBtn = new MockEl("button");
+scrolledAncestor.appendChild(innerRow);
+scrolledAncestor.appendChild(innerBtn);
+mobileSheetPanel.appendChild(mobileSheetHandle);
+mobileSheetPanel.appendChild(mobileSheetClose);
+mobileSheetPanel.appendChild(scrolledAncestor);
+mobileSheet.appendChild(mobileSheetBackdrop);
+mobileSheet.appendChild(mobileSheetPanel);
+
+const captureLog = [];
+mobileSheetPanel.setPointerCapture = (id) => captureLog.push(["set", id]);
+mobileSheetPanel.releasePointerCapture = (id) => captureLog.push(["release", id]);
+
+const qMap = {{
+  "#quality-btn": settingsBtn,
+  "#quality-menu": settingsMenu,
+  "#quality-list": settingsList,
+  "[data-mobile-sheet]": mobileSheet,
+  "[data-mobile-sheet-backdrop]": mobileSheetBackdrop,
+  "[data-mobile-sheet-panel]": mobileSheetPanel,
+  "[data-mobile-sheet-handle]": mobileSheetHandle,
+  "[data-mobile-sheet-close]": mobileSheetClose,
+}};
+root.querySelector = (sel) => qMap[sel] || null;
+root.querySelectorAll = () => [];
+
+const doc = new EventTarget();
+doc.documentElement = new MockEl("html");
+doc.activeElement = settingsBtn;
+doc.getElementById = () => null;
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{ children: [], appendChild(c) {{ this.children.push(c); }} }});
+doc.fullscreenElement = null;
+doc.pictureInPictureEnabled = false;
+globalThis.document = doc;
+globalThis.Element = BaseMockEl;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
+
+const win = Object.assign(new EventTarget(), {{
+  I18n: {{ t: (k) => k }},
+  matchMedia: () => ({{ matches: true }}),
+  getComputedStyle: (el) => ({{
+    paddingTop: "0px",
+    paddingBottom: "0px",
+    overflowY: el === scrolledAncestor ? "auto" : "visible",
+  }}),
+  dm_status: true,
+}});
+globalThis.window = win;
+globalThis.I18n = win.I18n;
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
+
+const video = new MockEl("video");
+video.duration = 120;
+video.currentTime = 10;
+video.volume = 1;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+function mkPtr(type, y, target, id = 7) {{
+  const e = new Event(type, {{ cancelable: true }});
+  e.clientX = 120;
+  e.clientY = y;
+  e.pointerId = id;
+  e.pointerType = "touch";
+  Object.defineProperty(e, "target", {{ value: target }});
+  return e;
+}}
+
+(async () => {{
+  // 1. Open mobile sheet -> moves focus into sheet
+  doc.activeElement = settingsBtn;
+  settingsBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(mobileSheet.classList.contains("hidden"), false, "Sheet should open");
+  assert.strictEqual(doc.activeElement, mobileSheetClose, "Opening sheet should focus first focusable element");
+
+  // 2. Tab trap wraps forward and backward within mobileSheet
+  doc.activeElement = innerBtn;
+  const tabFwd = new Event("keydown", {{ cancelable: true }});
+  tabFwd.key = "Tab";
+  tabFwd.shiftKey = false;
+  doc.dispatchEvent(tabFwd);
+  assert.strictEqual(doc.activeElement, mobileSheetClose, "Tab at last focusable wraps to first");
+
+  const tabBack = new Event("keydown", {{ cancelable: true }});
+  tabBack.key = "Tab";
+  tabBack.shiftKey = true;
+  doc.dispatchEvent(tabBack);
+  assert.strictEqual(doc.activeElement, innerBtn, "Shift+Tab at first focusable wraps to last");
+
+  // 3. Drag starting inside scrolled ancestor (scrollTop > 0) must NOT drag or dismiss
+  mobileSheetPanel.dispatchEvent(mkPtr("pointerdown", 100, innerRow, 1));
+  mobileSheetPanel.dispatchEvent(mkPtr("pointermove", 240, innerRow, 1));
+  mobileSheetPanel.dispatchEvent(mkPtr("pointerup", 240, innerRow, 1));
+  assert.strictEqual(mobileSheet.classList.contains("hidden"), false, "Scrolled ancestor must block sheet dismiss");
+  assert.strictEqual(captureLog.length, 0, "Blocked drag must not capture pointer");
+
+  // 4. Non-handle drag at scrollTop=0 respects 8px dead-zone before capture/translateY and releases on window blur
+  scrolledAncestor.scrollTop = 0;
+  mobileSheetPanel.dispatchEvent(mkPtr("pointerdown", 100, innerRow, 2));
+  mobileSheetPanel.dispatchEvent(mkPtr("pointermove", 105, innerRow, 2));
+  assert.strictEqual(captureLog.length, 0, "Movement within 8px dead-zone must not capture pointer");
+  mobileSheetPanel.dispatchEvent(mkPtr("pointermove", 130, innerRow, 2));
+  assert.deepStrictEqual(captureLog[0], ["set", 2], "Exceeding dead-zone must capture pointer");
+  win.dispatchEvent(new Event("blur"));
+  assert.deepStrictEqual(captureLog[1], ["release", 2], "Window blur must release captured pointer");
+  assert.strictEqual(mobileSheet.classList.contains("hidden"), false, "Small drag on blur snaps back without closing");
+
+  // 5. Escape closes mobile sheet and restores focus to opener
+  const esc = new Event("keydown", {{ cancelable: true }});
+  esc.key = "Escape";
+  doc.dispatchEvent(esc);
+  assert.strictEqual(mobileSheet.classList.contains("hidden"), true, "Escape should close mobile sheet");
+  assert.strictEqual(doc.activeElement, settingsBtn, "Closing sheet must restore focus to opener");
+
+  window.MikuPlayerUI.destroy();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)

@@ -146,7 +146,7 @@
                 <div class="p-4 md:p-6 space-y-4">
                     {% if not is_audio %}
                         <div class="flex items-start justify-between gap-4">
-                            <h1 class="text-xl md:text-2xl font-bold text-on-surface leading-tight wrap-break-word line-clamp-2">
+                            <h1 class="text-xl md:text-2xl font-bold text-on-surface leading-tight wrap-break-word">
                                 {{ vinfo['title'] }}
                             </h1>
                             {% if not is_live and not is_progressive_audio %}
@@ -182,18 +182,6 @@
                         {% else %}
                             {{ m3_chip(label=_('Share'), icon='ion-md-share', id='share-btn', is_interactive=True, title=_('Share'), aria_label=_('Share'), aria_haspopup='dialog', data_attrs={'data-share-script-src': '/static/themes/modern/dist/js/share.min.js?v=' ~ asset_version}) }}
                         {% endif %}
-                        <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5 pt-1 md:pt-0">
-                            <i class="icon ion-ios-pricetag text-on-surface-variant/60"></i>
-                            {% if vinfo.get("tname") %}
-                                <span class="text-on-surface-variant text-xs font-medium">{{ vinfo['tname'] }}</span>
-                            {% endif %}
-                            {% for t in (vtags|default([]))[:10] %}
-                                {% if t is mapping and t.get("tag_name") %}
-                                    <a href="/search?q={{ t['tag_name']|urlencode }}"
-                                       class="inline-flex items-center min-h-6 px-2.5 py-0.5 rounded-full bg-surface-container text-xs text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors">{{ t['tag_name'] }}</a>
-                                {% endif %}
-                            {% endfor %}
-                        </div>
                     </div>
 
                     <!-- Channel Info & Actions -->
@@ -302,6 +290,22 @@
                             {% endif %}
                         </div>
                     </div>
+
+                    {% if vinfo.get("tname") or (vtags|default([])) %}
+                        <div data-video-tags class="flex flex-wrap items-center gap-1.5">
+                            <i class="icon ion-ios-pricetag text-on-surface-variant/60"
+                               aria-hidden="true"></i>
+                            {% if vinfo.get("tname") %}
+                                <span class="text-on-surface-variant text-xs font-medium">{{ vinfo['tname'] }}</span>
+                            {% endif %}
+                            {% for t in (vtags|default([]))[:10] %}
+                                {% if t is mapping and t.get("tag_name") %}
+                                    <a href="/search?q={{ t['tag_name']|urlencode }}"
+                                       class="inline-flex items-center min-h-6 px-2.5 py-0.5 rounded-full bg-surface-container text-xs text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors">{{ t['tag_name'] }}</a>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                    {% endif %}
 
                     {% set _vstaff = vinfo.get("staff") if (not ssid and vinfo is mapping and vinfo.get("staff") is iterable and vinfo.get("staff") is not string and vinfo.get("staff") is not mapping) else [] %}
                     {% if _vstaff|length > 1 %}

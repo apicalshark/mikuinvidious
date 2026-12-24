@@ -10,12 +10,6 @@
     return key;
   };
 
-  function announce(msg, politeness) {
-    if (window.helpers && typeof window.helpers.announce === "function") {
-      window.helpers.announce(msg, politeness || "polite");
-    }
-  }
-
   function prefersReducedMotion() {
     return Boolean(
       window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -77,27 +71,85 @@
   var inertEls = [];
 
   function getScale() {
-    if (zoomMode === "fit") return 1;
+    if (zoomMode === "fit" || zoomMode === "1") return 1;
     if (zoomMode === "custom") return customScale;
     return Number(zoomMode) || 1;
+  }
+
+  function getMaxPan() {
+    if (!stage || !imgEl) return { maxX: 0, maxY: 0 };
+    var stageRect =
+      typeof stage.getBoundingClientRect === "function"
+        ? stage.getBoundingClientRect()
+        : { width: stage.clientWidth || 0, height: stage.clientHeight || 0 };
+    var stageW = stageRect.width || stage.clientWidth || 0;
+    var stageH = stageRect.height || stage.clientHeight || 0;
+    var scale = getScale();
+    var baseW =
+      zoomMode === "1"
+        ? imgEl.naturalWidth || imgEl.clientWidth || 0
+        : imgEl.clientWidth || imgEl.naturalWidth || 0;
+    var baseH =
+      zoomMode === "1"
+        ? imgEl.naturalHeight || imgEl.clientHeight || 0
+        : imgEl.clientHeight || imgEl.naturalHeight || 0;
+    var contentW = baseW * scale;
+    var contentH = baseH * scale;
+    return {
+      maxX: Math.max(0, (contentW - stageW) / 2),
+      maxY: Math.max(0, (contentH - stageH) / 2),
+    };
+  }
+
+  function clampPan() {
+    var bounds = getMaxPan();
+    panX = Math.max(-bounds.maxX, Math.min(bounds.maxX, panX));
+    panY = Math.max(-bounds.maxY, Math.min(bounds.maxY, panY));
+  }
+
+  function canPan() {
+    if (zoomMode === "fit") return false;
+    if (zoomMode === "1") {
+      var bounds = getMaxPan();
+      return bounds.maxX > 0 || bounds.maxY > 0;
+    }
+    return getScale() > 1;
   }
 
   function applyZoomTransform() {
     if (!imgEl) return;
     var scale = getScale();
-    if (zoomMode === "fit" || scale <= 1) {
+    var isFit = zoomMode === "fit";
+    var isOneToOne = zoomMode === "1";
+
+    imgEl.classList.toggle("max-h-[82vh]", !isOneToOne);
+    imgEl.classList.toggle("max-w-[92vw]", !isOneToOne);
+    imgEl.classList.toggle("object-contain", !isOneToOne);
+    imgEl.classList.toggle("max-h-none", isOneToOne);
+    imgEl.classList.toggle("max-w-none", isOneToOne);
+    imgEl.classList.toggle("shrink-0", isOneToOne);
+    imgEl.classList.toggle("transition-transform", isFit);
+    imgEl.classList.toggle("duration-150", isFit);
+
+    if (isFit) {
       panX = 0;
       panY = 0;
-      imgEl.className =
-        "max-h-[82vh] max-w-[92vw] rounded-lg object-contain shadow-2xl select-none transition-transform duration-150";
       imgEl.style.transform = "";
       imgEl.style.cursor = "zoom-in";
-    } else {
-      imgEl.className =
-        "max-h-[82vh] max-w-[92vw] rounded-lg object-contain shadow-2xl select-none";
+    } else if (isOneToOne) {
+      clampPan();
+      imgEl.style.transform = panX || panY ? "translate(" + panX + "px, " + panY + "px)" : "";
+      imgEl.style.cursor = canPan() ? (dragging ? "grabbing" : "grab") : "zoom-in";
+    } else if (scale > 1) {
+      clampPan();
       imgEl.style.transform =
         "translate(" + panX + "px, " + panY + "px) scale(" + scale.toFixed(3) + ")";
       imgEl.style.cursor = dragging ? "grabbing" : "grab";
+    } else {
+      panX = 0;
+      panY = 0;
+      imgEl.style.transform = "";
+      imgEl.style.cursor = "zoom-in";
     }
     zoomBtns.forEach(function (btn) {
       var active = btn.dataset.zoomMode === zoomMode;
@@ -116,7 +168,7 @@
     } else {
       customScale = mode === "fit" ? 1 : Number(mode) || 1;
     }
-    if (customScale <= 1) {
+    if (mode === "fit") {
       panX = 0;
       panY = 0;
     }
@@ -124,7 +176,7 @@
   }
 
   function toggleDoubleTapZoom() {
-    if (getScale() > 1) {
+    if (zoomMode !== "fit") {
       setZoom("fit");
     } else {
       setZoom("2");
@@ -198,7 +250,7 @@
       counterEl.classList.toggle("hidden", !multi);
       if (multi) {
         counterEl.textContent = currentIdx + 1 + " / " + items.length;
-        announce(
+        window.helpers?.announce?.(
           t("Image %(current)s of %(total)s", {
             current: currentIdx + 1,
             total: items.length,
@@ -333,6 +385,8 @@
     imgEl = document.createElement("img");
     imgEl.alt = "";
     imgEl.draggable = false;
+    imgEl.className =
+      "rounded-lg shadow-2xl select-none max-h-[82vh] max-w-[92vw] object-contain transition-transform duration-150";
     stage.append(spinnerEl, errorEl, imgEl);
 
     var controlsBar = document.createElement("div");
@@ -385,7 +439,7 @@
     });
 
     imgEl.addEventListener("pointerdown", function (ev) {
-      if (getScale() <= 1) return;
+      if (!canPan()) return;
       dragging = true;
       dragStartX = ev.clientX - panX;
       dragStartY = ev.clientY - panY;
@@ -402,6 +456,7 @@
       if (!dragging) return;
       panX = ev.clientX - dragStartX;
       panY = ev.clientY - dragStartY;
+      clampPan();
       applyZoomTransform();
     });
     imgEl.addEventListener("pointerup", function () {
@@ -445,7 +500,7 @@
           }
           return;
         }
-        if (ev.touches.length !== 1 || getScale() > 1) return;
+        if (ev.touches.length !== 1 || zoomMode !== "fit") return;
         var dx = ev.touches[0].clientX - touchStartX;
         var dy = ev.touches[0].clientY - touchStartY;
         if (Math.abs(dy) > 16 && Math.abs(dy) > Math.abs(dx) * 1.4) {
@@ -475,7 +530,7 @@
           touchSwipeDismissing = false;
           stage.style.transform = "";
           stage.style.opacity = "";
-          if (Math.abs(dy) > 84 && getScale() <= 1) {
+          if (Math.abs(dy) > 84 && zoomMode === "fit") {
             close();
             return;
           }
@@ -491,7 +546,7 @@
           lastTapTime = now;
         }
 
-        if (getScale() > 1) return;
+        if (zoomMode !== "fit") return;
         if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4 && items.length > 1) {
           showIndex(dx < 0 ? currentIdx + 1 : currentIdx - 1);
         }

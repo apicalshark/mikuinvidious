@@ -8,6 +8,7 @@ import tempfile
 import time
 import uuid
 from collections import deque
+from urllib.parse import urlparse
 
 from quart import Response, jsonify, redirect, request
 from quart.wrappers.response import IterableBody
@@ -20,6 +21,7 @@ from miku.core.url_signing import verify_download_ticket
 from miku.dash.common import (
     _DOWNLOAD_CANCELLED,
     _FREE_DOWNLOAD_MAX_QN,
+    DASH_ATTEMPT_TIMEOUT,
     DASH_FETCH_TIMEOUT,
     _build_content_disposition,
     _build_dash_cdn_headers,
@@ -29,6 +31,9 @@ from miku.dash.common import (
     _JobCancelled,
     _max_download_size_mb,
     _max_download_track_bytes,
+    _note_mirror_bad,
+    _note_mirror_ok,
+    _order_urls_by_health,
     _parse_content_range_full,
     _safe_download_filename,
     dash_proxy_bp,
@@ -55,6 +60,7 @@ from miku.dash.fetch import (
     video_get_dash_for_qn,
 )
 from miku.dash.stream import _dash_candidate_urls, _filter_eager_safe_dash_urls
+from miku.services.cache import run_with_breaker
 from miku.services.credential import is_cred_active
 from miku.state import Network, appconf, appredis
 
@@ -810,12 +816,27 @@ async def cancel_download_job(job_id: str) -> dict | None:
     return job.to_status()
 
 
-async def _open_cdn_track_cancellable(url: str, headers: dict, proxy_url: str, cancel_event: asyncio.Event | None):
+_PEEK_TOTAL_BUDGET = 15.0
+_PEEK_MIN_MIRRORS = 2
+
+
+async def _open_cdn_track_cancellable(
+    url: str,
+    headers: dict,
+    proxy_url: str,
+    cancel_event: asyncio.Event | None,
+    *,
+    attempt_timeout: float = DASH_ATTEMPT_TIMEOUT,
+):
+    async def _bounded_open():
+        async with asyncio.timeout(attempt_timeout):
+            return await _open_cdn_track(url, headers, proxy_url)
+
     if cancel_event is None:
-        return await _open_cdn_track(url, headers, proxy_url)
+        return await _bounded_open()
     if cancel_event.is_set():
         return None
-    open_task = asyncio.ensure_future(_open_cdn_track(url, headers, proxy_url))
+    open_task = asyncio.ensure_future(_bounded_open())
     cancel_task = asyncio.ensure_future(cancel_event.wait())
     try:
         done, _ = await asyncio.wait({open_task, cancel_task}, return_when=asyncio.FIRST_COMPLETED)
@@ -868,21 +889,40 @@ async def _peek_content_length(
         candidates = [u for u in url if isinstance(u, str) and u]
     else:
         candidates = [url] if isinstance(url, str) and url else []
+    candidates = _order_urls_by_health(candidates)
     last_exc: Exception | None = None
     req_headers = dict(headers)
     req_headers.setdefault("range", "bytes=0-0")
+    started = time.monotonic()
+    tried = 0
     for cand in candidates:
         if cancel_event is not None and cancel_event.is_set():
             return 0
+        elapsed = time.monotonic() - started
+        if tried >= _PEEK_MIN_MIRRORS and elapsed >= _PEEK_TOTAL_BUDGET:
+            break
         if verified_safe_urls is not None and cand not in verified_safe_urls:
             if not await _is_safe_dash_url_async(cand):
                 continue
             verified_safe_urls.add(cand)
         if cancel_event is not None and cancel_event.is_set():
             return 0
+        cand_host = urlparse(cand).hostname or ""
+        tried += 1
+        remaining = _PEEK_TOTAL_BUDGET - (time.monotonic() - started)
+        attempt_timeout = (
+            DASH_ATTEMPT_TIMEOUT if tried <= _PEEK_MIN_MIRRORS else min(DASH_ATTEMPT_TIMEOUT, max(remaining, 0.1))
+        )
         try:
-            opened = await _open_cdn_track_cancellable(cand, req_headers, proxy_url, cancel_event)
+            opened = await _open_cdn_track_cancellable(
+                cand,
+                req_headers,
+                proxy_url,
+                cancel_event,
+                attempt_timeout=attempt_timeout,
+            )
         except Exception as exc:
+            _note_mirror_bad(cand_host)
             last_exc = exc
             continue
         if opened is None:
@@ -892,8 +932,11 @@ async def _peek_content_length(
             if cancel_event is not None and cancel_event.is_set():
                 return 0
             if resp_headers.status_code not in (200, 206):
+                if resp_headers.status_code not in (403, 412, 514):
+                    _note_mirror_bad(cand_host)
                 last_exc = RuntimeError(f"HTTP {resp_headers.status_code}")
                 continue
+            _note_mirror_ok(cand_host)
             size = 0
             if resp_headers.status_code == 206:
                 _, _, total = _parse_content_range_full(resp_headers.headers.get("content-range"))
@@ -1247,15 +1290,12 @@ async def _run_durl_job(job: _DownloadJob):
         raise RuntimeError(str(exc)) from None
     job.actual_qn = qn
     durl_urls = [url]
-    try:
-        bak = await appredis.get(f"mikuinv_{job.vid}_{job.idx}_{qn}_bak")
-        if bak:
-            if isinstance(bak, bytes):
-                bak = bak.decode()
-            if bak and bak != url and _is_safe_dash_url(bak):
-                durl_urls.append(bak)
-    except Exception:
-        pass
+    bak = await run_with_breaker(appredis, lambda: appredis.get(f"mikuinv_{job.vid}_{job.idx}_{qn}_bak"))
+    if bak:
+        if isinstance(bak, bytes):
+            bak = bak.decode()
+        if bak and bak != url and _is_safe_dash_url(bak):
+            durl_urls.append(bak)
     safe_checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in durl_urls))
     durl_urls = [u for u, ok in zip(durl_urls, safe_checks, strict=False) if ok]
     if not durl_urls:
@@ -1269,7 +1309,7 @@ async def _run_durl_job(job: _DownloadJob):
 
     headers = await _build_dash_cdn_headers()
     proxy_url = Network.get_media_proxy()
-    job.total_bytes = await _peek_content_length(durl_urls, headers, proxy_url)
+    job.total_bytes = await _peek_content_length(durl_urls, headers, proxy_url, cancel_event=job.cancel_event)
     job.throw_if_cancelled()
     job.state = "downloading"
     job.touch()
@@ -1282,10 +1322,7 @@ async def _run_durl_job(job: _DownloadJob):
         A refreshed response pointing at a different quality is declined:
         switching files mid-download would corrupt it.
         """
-        try:
-            await appredis.delete(f"mikuinv_{job.vid}_{job.idx}")
-        except Exception:
-            pass
+        await run_with_breaker(appredis, lambda: appredis.delete(f"mikuinv_{job.vid}_{job.idx}"))
         ladder = {
             "support_formats": (play_data or {}).get("support_formats") or [],
             "quality": job.qual,
@@ -1299,15 +1336,12 @@ async def _run_durl_job(job: _DownloadJob):
             print(f"[DashProxy] job {job.job_id} refresh changed quality (want {qn}, got {qn2}), declining")
             return None
         urls2 = [url2]
-        try:
-            bak2 = await appredis.get(f"mikuinv_{job.vid}_{job.idx}_{qn2}_bak")
-            if bak2:
-                if isinstance(bak2, bytes):
-                    bak2 = bak2.decode()
-                if bak2 and bak2 != url2 and _is_safe_dash_url(bak2):
-                    urls2.append(bak2)
-        except Exception:
-            pass
+        bak2 = await run_with_breaker(appredis, lambda: appredis.get(f"mikuinv_{job.vid}_{job.idx}_{qn2}_bak"))
+        if bak2:
+            if isinstance(bak2, bytes):
+                bak2 = bak2.decode()
+            if bak2 and bak2 != url2 and _is_safe_dash_url(bak2):
+                urls2.append(bak2)
         checks = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in urls2))
         urls2 = [u for u, ok in zip(urls2, checks, strict=False) if ok]
         return urls2 or None

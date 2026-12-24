@@ -35,12 +35,6 @@
     }
   }
 
-  function announce(msg, politeness) {
-    if (window.helpers && typeof window.helpers.announce === "function") {
-      window.helpers.announce(msg, politeness || "polite");
-    }
-  }
-
   function initCoverGallery(openLightbox) {
     var gallery = document.querySelector("[data-reader-gallery]");
     if (!gallery) return;
@@ -193,34 +187,40 @@
     var widthDropdown = document.getElementById("reader-line-width");
     var progressBar = document.getElementById("reader-scroll-progress");
 
-    function applyFontSize(size) {
+    function applyFontSize(size, persist) {
       var resolved = FONT_SIZE_CLASSES[size] ? size : "lg";
       Object.keys(FONT_SIZE_CLASSES).forEach(function (k) {
         article.classList.toggle(FONT_SIZE_CLASSES[k], k === resolved);
       });
-      safeStorageSet(FONT_SIZE_KEY, resolved);
+      if (persist) {
+        safeStorageSet(FONT_SIZE_KEY, resolved);
+      }
     }
 
-    function applyLineWidth(width) {
+    function applyLineWidth(width, persist) {
       var resolved = LINE_WIDTH_CLASSES[width] ? width : "comfortable";
       Object.keys(LINE_WIDTH_CLASSES).forEach(function (k) {
         article.classList.toggle(LINE_WIDTH_CLASSES[k], k === resolved);
       });
-      safeStorageSet(LINE_WIDTH_KEY, resolved);
+      if (persist) {
+        safeStorageSet(LINE_WIDTH_KEY, resolved);
+      }
     }
 
     var savedFont = safeStorageGet(FONT_SIZE_KEY);
     var initialFont = savedFont && FONT_SIZE_CLASSES[savedFont] ? savedFont : "lg";
-    applyFontSize(initialFont);
+    applyFontSize(initialFont, false);
 
     var savedWidth = safeStorageGet(LINE_WIDTH_KEY);
     var initialWidth = savedWidth && LINE_WIDTH_CLASSES[savedWidth] ? savedWidth : "comfortable";
-    applyLineWidth(initialWidth);
+    applyLineWidth(initialWidth, false);
 
     if (fontDropdown && window.helpers && typeof window.helpers.initM3Dropdown === "function") {
       var fontCtrl = window.helpers.initM3Dropdown({
         dropdown: fontDropdown,
-        onChange: applyFontSize,
+        onChange: function (size) {
+          applyFontSize(size, true);
+        },
       });
       if (fontCtrl && typeof fontCtrl.setValue === "function") {
         fontCtrl.setValue(initialFont);
@@ -230,7 +230,9 @@
     if (widthDropdown && window.helpers && typeof window.helpers.initM3Dropdown === "function") {
       var widthCtrl = window.helpers.initM3Dropdown({
         dropdown: widthDropdown,
-        onChange: applyLineWidth,
+        onChange: function (width) {
+          applyLineWidth(width, true);
+        },
       });
       if (widthCtrl && typeof widthCtrl.setValue === "function") {
         widthCtrl.setValue(initialWidth);
@@ -366,32 +368,35 @@
         var finish = function () {
           var span = copyBtn.querySelector("span");
           if (span) span.textContent = copiedLabelText;
-          announce(copiedLabelText, "polite");
+          window.helpers?.announce?.(copiedLabelText, "polite");
           if (resetTimer) window.clearTimeout(resetTimer);
           resetTimer = window.setTimeout(function () {
             if (span) span.textContent = copyLabelText;
           }, 2000);
         };
+        var fail = function () {
+          window.helpers?.announce?.(I18n.t("Failed to copy"), "assertive");
+        };
         if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-          navigator.clipboard
-            .writeText(text)
-            .then(finish)
-            .catch(function () {
-              finish();
-            });
+          navigator.clipboard.writeText(text).then(finish).catch(fail);
         } else {
           var ta = document.createElement("textarea");
           ta.value = text;
           ta.className = "sr-only";
           document.body.appendChild(ta);
           ta.select();
+          var copied;
           try {
-            document.execCommand("copy");
+            copied = Boolean(document.execCommand("copy"));
           } catch {
-            // Ignore fallback copy failure.
+            copied = false;
           }
           ta.remove();
-          finish();
+          if (copied) {
+            finish();
+          } else {
+            fail();
+          }
         }
       });
 

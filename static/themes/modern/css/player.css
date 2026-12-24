@@ -460,8 +460,33 @@ audio#player {
   height: 90px;
 }
 
+[data-player-drawer],
+[data-mobile-sheet-panel] {
+  --md-sys-color-primary: var(--player-primary, #ff97b5);
+  --md-sys-color-on-primary: var(--player-on-primary, #000000);
+  --md-sys-color-primary-container: color-mix(in srgb, var(--player-primary, #ff97b5), #000000 65%);
+  --md-sys-color-on-primary-container: #ffffff;
+  --md-sys-color-secondary: #d8c2c8;
+  --md-sys-color-on-secondary: #18181b;
+  --md-sys-color-secondary-container: rgba(255, 255, 255, 0.14);
+  --md-sys-color-on-secondary-container: #f4f4f5;
+  --md-sys-color-background: #000000;
+  --md-sys-color-on-background: #f4f4f5;
+  --md-sys-color-surface: #18181b;
+  --md-sys-color-on-surface: #f4f4f5;
+  --md-sys-color-surface-variant: #27272a;
+  --md-sys-color-on-surface-variant: #d4d4d8;
+  --md-sys-color-surface-container-lowest: #09090b;
+  --md-sys-color-surface-container-low: #18181b;
+  --md-sys-color-surface-container: #202024;
+  --md-sys-color-surface-container-high: #27272a;
+  --md-sys-color-surface-container-highest: #323237;
+  --md-sys-color-outline: #a1a1aa;
+  --md-sys-color-outline-variant: rgba(255, 255, 255, 0.16);
+}
+
 [data-player-drawer] [data-in-drawer] {
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--md-sys-color-on-surface);
 }
 
 [data-player-drawer] [data-playlist-content] {
@@ -482,14 +507,6 @@ audio#player {
 [data-player-drawer] [data-playlist-panel] > .overflow-y-auto {
   flex: 1 1 0%;
   max-height: none;
-}
-
-[data-player-drawer] .text-on-surface {
-  color: rgba(255, 255, 255, 0.92);
-}
-
-[data-player-drawer] .text-on-surface-variant {
-  color: rgba(255, 255, 255, 0.68);
 }
 
 [data-player-drawer] #live-chat-container {
@@ -950,6 +967,13 @@ html[data-miku-css-fullscreen="true"] {
     transform: translateX(0);
   }
 }
+@media (hover: none), (pointer: coarse) {
+  [data-danmaku-row] button[data-danmaku-action="copy"],
+  [data-danmaku-row] button[data-danmaku-action="block"] {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   #quality-list [data-menu-view]:not([hidden]),
   #captions-list [data-menu-view]:not([hidden]) {

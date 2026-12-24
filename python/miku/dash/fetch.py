@@ -18,6 +18,7 @@ from miku.dash.common import (
     DASH_PGC_CTX_TTL,
     _extract_ep_id,
 )
+from miku.services.cache import run_with_breaker
 from miku.services.credential import is_cred_active
 from miku.state import appredis, safe_json_loads
 
@@ -182,8 +183,10 @@ async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
     with a retryable error instead of leaving them hanging.
 
     When ``ep_id`` is known, queries the PGC playurl endpoint first
-    (short-circuiting on ``-10403`` paywall and falling back to UGC only for
-    non-paywall PGC failures when ``cid`` is present). Otherwise uses
+    (short-circuiting on ``-10403`` paywall, trying UGC to upgrade when a
+    playable PGC response is capped at ``<= 32`` (480p) and ``cid`` is
+    present, and falling back to UGC on non-paywall PGC failures when
+    ``cid`` is present). Otherwise uses
     :meth:`api.video.Video.get_dash_playurl` (wbi-signed UGC endpoint) first
     and falls back to the PGC playurl endpoint when UGC returns an error or
     empty dash.
@@ -206,8 +209,10 @@ async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
 async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict:
     """Single upstream DASH play-info fetch (see :func:`video_get_dash_for_qn`).
 
-    Routes known ``ep_id`` requests to PGC playurl first (falling back to UGC
-    only on non-paywall failures when ``cid`` is present), and routes unknown
+    Routes known ``ep_id`` requests to PGC playurl first (short-circuiting
+    on ``-10403`` paywalls, trying UGC when a playable PGC response is
+    capped at ``<= 32`` (480p) and ``cid`` is present, and falling back to
+    UGC on non-paywall failures when ``cid`` is present), and routes unknown
     ``ep_id`` requests to UGC playurl first with PGC fallback.
     """
     cred = shared.appcred if is_cred_active(shared.appcred) else None
@@ -284,7 +289,14 @@ async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict
 
     if ep_id:
         pgc_res, is_paywall = await _try_pgc()
-        if is_paywall or _is_final_play_data(pgc_res):
+        if is_paywall:
+            return pgc_res
+        if _is_final_play_data(pgc_res):
+            pgc_max_qn = _max_dash_video_qn(pgc_res)
+            if cid is not None and pgc_max_qn <= _PGC_ANON_QUALITY_CAP:
+                ugc_res = await _try_ugc()
+                if ugc_res is not None and _max_dash_video_qn(ugc_res) > pgc_max_qn:
+                    return ugc_res
             return pgc_res
         if cid is not None:
             ugc_res = await _try_ugc()
@@ -317,13 +329,42 @@ def has_valid_dash_tracks(dash_data: dict | None) -> bool:
     if not isinstance(dash, dict):
         return False
     for key in ("video", "audio"):
-        for t in dash.get(key) or []:
+        tracks = dash.get(key)
+        if not isinstance(tracks, list):
+            continue
+        for t in tracks:
             if not isinstance(t, dict):
                 continue
-            sb = t.get("SegmentBase") or {}
-            if sb.get("indexRange"):
+            sb = t.get("SegmentBase")
+            if isinstance(sb, dict) and sb.get("indexRange"):
                 return True
     return False
+
+
+_PGC_ANON_QUALITY_CAP = 32
+
+
+def _max_dash_video_qn(data: dict | None) -> int:
+    """Return the highest playable DASH video track quality ID in *data*, or ``0``."""
+    if not isinstance(data, dict):
+        return 0
+    dash = data.get("dash")
+    if not isinstance(dash, dict):
+        return 0
+    videos = dash.get("video")
+    if not isinstance(videos, list):
+        return 0
+    max_qn = 0
+    for track in videos:
+        if not isinstance(track, dict):
+            continue
+        sb = track.get("SegmentBase")
+        if not isinstance(sb, dict) or not sb.get("indexRange"):
+            continue
+        qn = parse_optional_int(track.get("id"), min_value=1)
+        if qn is not None and qn > max_qn:
+            max_qn = qn
+    return max_qn
 
 
 async def _fetch_single_durl_pgc(v, base_params: dict, ep_id=None) -> dict | None:
@@ -385,11 +426,13 @@ async def _fetch_single_durl_ugc(
 ) -> dict | None:
     from miku.api.client import Api
 
+    active_cred = v.credential if is_cred_active(v.credential) else None
     api = Api(
         "https://api.bilibili.com/x/player/playurl",
         "GET",
         verify=False,
-        credential=v.credential,
+        use_credential=active_cred is not None,
+        credential=active_cred,
     )
     api.params = {
         "avid": v.get_aid(),
@@ -571,7 +614,8 @@ async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict |
     _durl_mem_put(durl_key, url)
     backups = durl[0].get("backup_url", []) or []
     backup_url = backups[0] if backups and backups[0] != url else None
-    try:
+
+    async def _write_durl() -> None:
         if backup_url:
             async with appredis.pipeline(transaction=False) as pipe:
                 pipe.setex(durl_key, 1800, url)
@@ -579,8 +623,8 @@ async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict |
                 await pipe.execute()
         else:
             await appredis.setex(durl_key, 1800, url)
-    except Exception as exc:
-        print(f"[DashProxy] could not cache durl for {vid}:{idx}:qn={actual_qn} ({exc.__class__.__name__})")
+
+    await run_with_breaker(appredis, _write_durl)
     return {"quality": actual_qn, "new_description": desc, "ext": ext}
 
 
@@ -619,10 +663,10 @@ _durl_sf: SingleflightGroup[list] = SingleflightGroup()
 async def _cache_durl_supported_list(vid: str, idx: int, supported: list) -> None:
     if not supported:
         return
-    try:
-        await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
-    except Exception as exc:
-        print(f"[DashProxy] could not cache durl list for {vid}:{idx} ({exc.__class__.__name__})")
+    await run_with_breaker(
+        appredis,
+        lambda: appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported)),
+    )
 
 
 async def fetch_durl_supported_src(
@@ -779,8 +823,14 @@ async def _resolve_durl_download(v, vid: str, idx: int, qual: int, play_data: di
             continue
         qn, ext = _choose_durl_entry(supported, qual)
         durl_key = f"mikuinv_{vid}_{idx}_{qn}"
-        url = await _dash_redis_get(durl_key)
-        if not url and (force or time.monotonic() < _dash_redis_until):
+        url = await run_with_breaker(
+            appredis,
+            lambda k=durl_key: appredis.get(k),
+            default=_DASH_REDIS_UNAVAILABLE,
+        )
+        if url is _DASH_REDIS_UNAVAILABLE:
+            url = _durl_mem_get(durl_key)
+        elif not url and force:
             url = _durl_mem_get(durl_key)
         if url:
             if isinstance(url, bytes):
@@ -807,9 +857,7 @@ _DASH_MISS_TTL = 30
 # the entry explicitly.
 _DASH_MEM_TTL = 30.0
 _DASH_MEM_MAX = 64
-# After a Redis failure, skip Redis for this long instead of paying one failed
-# call per fragment. Fragments keep working from the memory copy meanwhile.
-_DASH_REDIS_COOLDOWN = 30.0
+_DASH_REDIS_UNAVAILABLE = object()
 
 
 @dataclass(slots=True)
@@ -834,7 +882,6 @@ class _CompiledDashEntry:
 
 
 _dash_mem: _BoundedTtlCache[_CompiledDashEntry] = _BoundedTtlCache(ttl=_DASH_MEM_TTL, max_size=_DASH_MEM_MAX)
-_dash_redis_until = 0.0
 
 _DASH_PGC_CTX_MEM_TTL = float(DASH_PGC_CTX_TTL)
 _DASH_PGC_CTX_MEM_MAX = 256
@@ -874,10 +921,10 @@ async def _save_dash_pgc_context(vid, idx, *, ep_id=None, cid=None) -> None:
         ctx["cid"] = norm_cid
     ctx_key = _dash_pgc_ctx_key(vid, idx)
     _dash_pgc_ctx_mem_put(ctx_key, ctx)
-    try:
-        await appredis.setex(ctx_key, DASH_PGC_CTX_TTL, pydantic_core.to_json(ctx))
-    except Exception as exc:
-        print(f"[DashProxy] could not cache PGC context for {vid}:{idx} ({exc.__class__.__name__})")
+    await run_with_breaker(
+        appredis,
+        lambda: appredis.setex(ctx_key, DASH_PGC_CTX_TTL, pydantic_core.to_json(ctx)),
+    )
 
 
 _UNSET = object()
@@ -936,10 +983,10 @@ async def cache_dash_data(vid, idx, data: dict | None) -> bool:
         return False
     key = _dash_cache_key(vid, idx)
     _dash_mem_put(key, data)
-    try:
-        await appredis.setex(key, DASH_CACHE_TTL, pydantic_core.to_json(data))
-    except Exception as exc:
-        print(f"[DashProxy] could not cache dash for {vid}:{idx} ({exc.__class__.__name__})")
+    await run_with_breaker(
+        appredis,
+        lambda: appredis.setex(key, DASH_CACHE_TTL, pydantic_core.to_json(data)),
+    )
     return True
 
 
@@ -996,39 +1043,15 @@ def _dash_mem_put(cache_name: str, data: dict, *, entry: _CompiledDashEntry | No
 
 
 async def _dash_redis_get(key: str):
-    """Bounded Redis GET for the dash payload; ``None`` on miss *or* failure.
-
-    Never raises: the playback path must degrade to a playurl fetch, not to a
-    500. A failure opens a cooldown window so repeated fragments do not each
-    pay the client's connect/timeout budget.
-    """
-    global _dash_redis_until
-    if time.monotonic() < _dash_redis_until:
-        return None
-    try:
-        value = await appredis.get(key)
-    except Exception as exc:
-        _dash_redis_until = time.monotonic() + _DASH_REDIS_COOLDOWN
-        print(f"[DashProxy] Redis unavailable for dash cache ({exc.__class__.__name__}); using process memory")
-        return None
-    _dash_redis_until = 0.0  # a live Redis clears the cooldown
-    return value
+    """Bounded Redis GET for the dash payload; ``None`` on miss *or* failure."""
+    return await run_with_breaker(appredis, lambda: appredis.get(key), default=None)
 
 
 async def _dash_redis_mget(keys: list[str] | tuple[str, ...]) -> list:
     """Bounded Redis MGET for dash cache keys; ``[None, ...]`` on failure/cooldown."""
-    global _dash_redis_until
     if not keys:
         return []
-    if time.monotonic() < _dash_redis_until:
-        return [None] * len(keys)
-    try:
-        values = await appredis.mget(keys)
-    except Exception as exc:
-        _dash_redis_until = time.monotonic() + _DASH_REDIS_COOLDOWN
-        print(f"[DashProxy] Redis unavailable for dash cache ({exc.__class__.__name__}); using process memory")
-        return [None] * len(keys)
-    _dash_redis_until = 0.0
+    values = await run_with_breaker(appredis, lambda: appredis.mget(keys), default=None)
     if not isinstance(values, (list, tuple)) or len(values) != len(keys):
         return [None] * len(keys)
     return list(values)
@@ -1053,10 +1076,7 @@ async def _fetch_and_cache_dash_data(vid, idx, key, *, ep_id=None, cid=None, pre
         print(f"[DashProxy] Fetching dash for {vid}:{idx} timed out")
         data = None
     if not isinstance(data, dict) or not data.get("dash"):
-        try:
-            await appredis.setex(f"{key}:miss", _DASH_MISS_TTL, "1")
-        except Exception:
-            pass
+        await run_with_breaker(appredis, lambda: appredis.setex(f"{key}:miss", _DASH_MISS_TTL, "1"))
         if _is_final_play_data(data):
             return data
         return None
@@ -1110,10 +1130,7 @@ async def _load_dash_data(
                 compiled = _compile_dash_entry(data)
                 if compiled.is_stale(_DASH_EXPIRY_SKEW):
                     print(f"[DashProxy] cached playurl for {vid}:{idx} expired, refetching")
-                    try:
-                        await appredis.delete(key)
-                    except Exception:
-                        pass
+                    await run_with_breaker(appredis, lambda: appredis.delete(key))
                 else:
                     _dash_mem_put(key, data, entry=compiled)
                     if ep_id is not None or cid is not None:
@@ -1170,10 +1187,7 @@ async def _refresh_dash_data(vid, idx, *, ep_id=None, cid=None) -> dict | None:
     key = _dash_cache_key(vid, idx)
     # Recovery must not be answered from the copy it is trying to replace.
     _dash_mem.pop(key, None)
-    try:
-        await appredis.delete(key, f"{key}:miss")
-    except Exception:
-        pass
+    await run_with_breaker(appredis, lambda: appredis.delete(key, f"{key}:miss"))
     return await _load_dash_data(vid, idx, ep_id=ep_id, cid=cid, skip_cache_read=True)
 
 

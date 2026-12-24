@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 from fake_cdn import FakeCdnConnection, make_cdn_response
+from fake_http import FakeStreamClient, FakeStreamResponse
 
 
 class TestGotchaRouteSynthesis(unittest.TestCase):
@@ -204,39 +205,29 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
 
         requested = []
 
-        class _FakeStreamResp:
-            def __init__(self, status_code, chunks=()):
-                self.status_code = status_code
-                self.headers = {"content-type": "video/x-flv"}
-                self._chunks = chunks
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return False
-
-            async def aiter_bytes(self, chunk_size=16384):
-                for c in self._chunks:
-                    yield c
-
-        class _FakeClient:
-            def stream(self, method, url, headers=None, follow_redirects=False):
-                requested.append(url)
-                if url == primary:
-                    return _FakeStreamResp(403)
-                if url == err_bak:
-                    raise httpx.ConnectError("NXDOMAIN")
-                if url == good_bak:
-                    return _FakeStreamResp(200, [b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"])
-                raise AssertionError(f"Unexpected URL requested: {url}")
+        def _handle_stream(method, url, headers=None, follow_redirects=False):
+            requested.append(url)
+            if url == primary:
+                return FakeStreamResponse(403, headers={"content-type": "video/x-flv"})
+            if url == err_bak:
+                raise httpx.ConnectError("NXDOMAIN")
+            if url == good_bak:
+                return FakeStreamResponse(
+                    200,
+                    headers={"content-type": "video/x-flv"},
+                    chunks=[b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"],
+                )
+            raise AssertionError(f"Unexpected URL requested: {url}")
 
         async def fake_is_safe(url):
             return url != unsafe_bak
 
         mgr = LiveStreamManager()
         with (
-            patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=_FakeClient())),
+            patch(
+                "miku.media.live_manager.Network.get_media_async_client",
+                AsyncMock(return_value=FakeStreamClient(_handle_stream)),
+            ),
             patch("miku.media.proxy.is_safe_proxy_url", side_effect=fake_is_safe),
         ):
             stream, q = await mgr.subscribe(
@@ -490,7 +481,9 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
 class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         import miku.media.proxy as proxy
+        import miku.services.cache as svc_cache
 
+        svc_cache._breakers.clear()
         proxy.direct_stream_slots.reset()
         proxy.live_stream_slots.reset()
         proxy._proxy_host_health.clear()
@@ -499,12 +492,14 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         import miku.media.proxy as proxy
+        import miku.services.cache as svc_cache
 
         proxy.direct_stream_slots.reset()
         proxy.live_stream_slots.reset()
         proxy._proxy_host_health.clear()
         await proxy.progressive_keepalive_pool.close_all()
         await proxy.hls_keepalive_pool.close_all()
+        svc_cache._breakers.clear()
 
     async def test_first_live_quality_entry_skips_bak_keys(self):
         import miku.media.proxy as proxy
@@ -629,6 +624,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(unsafe_bak, attempted)
 
         # Now test HTTP 403 -> ticket refresh 403 -> backup rotation succeeds
+        proxy._proxy_host_health.clear()
         attempted.clear()
         checked.clear()
         bad_conn = FakeCdnConnection(debug_body=b"forbidden")
@@ -1014,6 +1010,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         # Unconditional request: failover rejects unexpected 304 from backup and continues to 200 mirror
         await proxy.progressive_keepalive_pool.close_all()
+        proxy._proxy_host_health.clear()
         primary_conn2 = conditional_cls(primary_80)
         tried_urls.clear()
         with (
@@ -1141,38 +1138,24 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             resolve_calls.append((url, dict(kwargs)))
             return True, "host", ("93.184.216.34",)
 
-        class _FakeStreamResp:
-            def __init__(self, status_code, headers=None, chunks=()):
-                self.status_code = status_code
-                self.headers = headers or {}
-                self._chunks = list(chunks)
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return False
-
-            async def aiter_bytes(self, chunk_size=16384):
-                for c in self._chunks:
-                    yield c
-
-        class _FakeClient:
-            def stream(self, method, url, **kwargs):
-                if url == primary_url:
-                    return _FakeStreamResp(502)
-                if url == backup_url:
-                    return _FakeStreamResp(302, headers={"location": redirect_url})
-                if url == redirect_url:
-                    return _FakeStreamResp(200, chunks=[b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"])
-                raise AssertionError(f"Unexpected stream URL: {url}")
+        def _handle_stream(method, url, **kwargs):
+            if url == primary_url:
+                return FakeStreamResponse(502)
+            if url == backup_url:
+                return FakeStreamResponse(302, headers={"location": redirect_url})
+            if url == redirect_url:
+                return FakeStreamResponse(200, chunks=[b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"])
+            raise AssertionError(f"Unexpected stream URL: {url}")
 
         stream = LiveStream(primary_url, {}, {}, backup_urls=[backup_url])
         stream.add_client("cid-dns-1")
         stream.is_running = True
         with (
             patch.object(proxy, "_resolve_safe_proxy_ips", side_effect=fake_resolve),
-            patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=_FakeClient())),
+            patch(
+                "miku.media.live_manager.Network.get_media_async_client",
+                AsyncMock(return_value=FakeStreamClient(_handle_stream)),
+            ),
         ):
             await stream._stream_loop()
 

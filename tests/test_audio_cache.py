@@ -1,43 +1,15 @@
 import asyncio
-import shutil
-import subprocess
-import tempfile
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import miku.views.audio as audio
+from fake_redis import RedisServerTestCase
 from miku.app import app
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
 
-@unittest.skipUnless(shutil.which("redis-server"), "redis-server required")
-class AudioCacheTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.sock = f"{self.tmp.name}/redis.sock"
-        self.proc = subprocess.Popen(
-            ["redis-server", "--port", "0", "--unixsocket", self.sock, "--save", "", "--appendonly", "no"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        self.redis = Redis(unix_socket_path=self.sock)
-
-        for _ in range(100):
-            try:
-                await self.redis.ping()
-                break
-            except OSError:
-                await asyncio.sleep(0.01)
-        else:
-            self.fail("Redis did not start")
-
-    async def asyncTearDown(self):
-        await self.redis.aclose()
-        self.proc.terminate()
-        self.proc.wait(timeout=5)
-        self.tmp.cleanup()
-
+class AudioCacheTests(RedisServerTestCase):
     async def test_pair_write_failure_preserves_old_pair_or_neither(self):
         await self.redis.execute_command(
             "ACL", "SETUSER", "writer", "on", "nopass", "~*", "+eval", "+setex", "+expire", "-mset"

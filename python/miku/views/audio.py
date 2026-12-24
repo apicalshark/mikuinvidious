@@ -10,6 +10,7 @@ from miku.api import ResponseCodeException, audio, comment
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
+from miku.services.cache import run_with_breaker
 from miku.services.comments import get_comments_cached
 from miku.state import (
     app,
@@ -102,10 +103,7 @@ async def _ensure_single_audio_stream_url(
     proxy_key = f"mikuinv_{auid}_0_0"
 
     async def _ensure() -> None:
-        try:
-            exists = await appredis.exists(proxy_key)
-        except Exception:
-            exists = False
+        exists = bool(await run_with_breaker(appredis, lambda: appredis.exists(proxy_key), default=False))
         if exists:
             return
         track = audio_obj if audio_obj is not None else audio.Audio(auid_int, credential=appcred)
@@ -115,10 +113,7 @@ async def _ensure_single_audio_stream_url(
             return
         url = _extract_audio_download_url(asrc)
         if url:
-            try:
-                await appredis.setex(proxy_key, stream_ttl, url)
-            except Exception:
-                pass
+            await run_with_breaker(appredis, lambda: appredis.setex(proxy_key, stream_ttl, url))
 
     await _audio_stream_sf.do(proxy_key, _ensure)
 
@@ -139,13 +134,11 @@ async def _ensure_playlist_audio_stream_url(
         cached_url = None
         raw_song = None
         cached_song = None
-        try:
-            cached_url, raw_song = await appredis.mget(proxy_key, song_key)
+        pair = await run_with_breaker(appredis, lambda: appredis.mget(proxy_key, song_key))
+        if isinstance(pair, (list, tuple)) and len(pair) == 2:
+            cached_url, raw_song = pair
             exists = cached_url is not None
             cached_song = raw_song.decode() if isinstance(raw_song, bytes) else raw_song
-        except Exception:
-            exists = False
-            cached_song = None
         if exists and cached_song == expected_song:
             return
         track = audio_obj if audio_obj is not None else audio.Audio(song_id, credential=appcred)
@@ -156,15 +149,15 @@ async def _ensure_playlist_audio_stream_url(
         except Exception:
             url = None
         if url:
-            try:
-                await appredis.eval(_AUDIO_PAIR_SET, 2, proxy_key, song_key, url, expected_song)
-            except Exception:
-                pass
+            await run_with_breaker(
+                appredis,
+                lambda: appredis.eval(_AUDIO_PAIR_SET, 2, proxy_key, song_key, url, expected_song),
+            )
         elif exists:
-            try:
-                await appredis.eval(_AUDIO_PAIR_DELETE, 2, proxy_key, song_key, cached_url, raw_song or "")
-            except Exception:
-                pass
+            await run_with_breaker(
+                appredis,
+                lambda: appredis.eval(_AUDIO_PAIR_DELETE, 2, proxy_key, song_key, cached_url, raw_song or ""),
+            )
 
     await _audio_stream_sf.do(f"{proxy_key}:{expected_song}", _ensure)
 

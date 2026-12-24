@@ -232,6 +232,7 @@
       tabs.forEach(function (tab) {
         var isActive = tab.dataset.sectionTab === activeSectionId;
         tab.setAttribute("aria-selected", isActive ? "true" : "false");
+        tab.tabIndex = isActive ? 0 : -1;
         tab.classList.toggle("bg-primary", isActive);
         tab.classList.toggle("text-on-primary", isActive);
         tab.classList.toggle("bg-surface-container-high", !isActive);
@@ -328,12 +329,35 @@
       }
     }
 
-    tabs.forEach(function (tab) {
+    tabs.forEach(function (tab, index) {
       tab.addEventListener("click", function () {
         if (tab.dataset.sectionTab === activeSectionId) return;
         activeSectionId = tab.dataset.sectionTab;
         activeRange = 0;
         applyView();
+      });
+      tab.addEventListener("keydown", function (ev) {
+        if (!tabs.length) return;
+        var nextIndex = -1;
+        if (ev.key === "ArrowRight") {
+          nextIndex = (index + 1) % tabs.length;
+        } else if (ev.key === "ArrowLeft") {
+          nextIndex = (index - 1 + tabs.length) % tabs.length;
+        } else if (ev.key === "Home") {
+          nextIndex = 0;
+        } else if (ev.key === "End") {
+          nextIndex = tabs.length - 1;
+        }
+        if (nextIndex >= 0) {
+          ev.preventDefault();
+          var nextTab = tabs[nextIndex];
+          if (nextTab.dataset.sectionTab !== activeSectionId) {
+            activeSectionId = nextTab.dataset.sectionTab;
+            activeRange = 0;
+            applyView();
+          }
+          nextTab.focus();
+        }
       });
     });
 
@@ -405,8 +429,10 @@
 
     var watchedCount = 0;
     var hydrated = 0;
-    var latestCard = null;
-    var latestEntry = null;
+    var latestMainCard = null;
+    var latestMainEntry = null;
+    var latestAnyCard = null;
+    var latestAnyEntry = null;
     var cardEntries = new Map();
 
     cards.forEach(function (card) {
@@ -420,9 +446,17 @@
       var position = Number(entry.position) || 0;
       if (!isCompleted && position < (H.MIN_RESUME_SECONDS || 10)) return;
 
-      if (!latestEntry || (Number(entry.watchedAt) || 0) > (Number(latestEntry.watchedAt) || 0)) {
-        latestEntry = entry;
-        latestCard = card;
+      var watchedAt = Number(entry.watchedAt) || 0;
+      if (!latestAnyEntry || watchedAt > (Number(latestAnyEntry.watchedAt) || 0)) {
+        latestAnyEntry = entry;
+        latestAnyCard = card;
+      }
+      if (
+        card.dataset.epIsMain === "1" &&
+        (!latestMainEntry || watchedAt > (Number(latestMainEntry.watchedAt) || 0))
+      ) {
+        latestMainEntry = entry;
+        latestMainCard = card;
       }
 
       if (isCompleted && summaryPool.indexOf(card) !== -1) {
@@ -483,36 +517,64 @@
       summaryEl.classList.remove("hidden");
     }
 
+    var latestCard = latestMainCard || latestAnyCard;
+    var latestEntry = latestMainEntry || latestAnyEntry;
     var ctaEl = document.querySelector("[data-bangumi-hero-cta]");
     var ctaLabelEl = ctaEl ? ctaEl.querySelector("[data-bangumi-hero-cta-label]") : null;
     if (ctaEl && ctaLabelEl && latestCard && latestEntry) {
       var targetCard = latestCard;
       var targetEntry = latestEntry;
+      var isRewatch = false;
       if (latestEntry.completed) {
-        var latestIdx = cards.indexOf(latestCard);
+        var latestPanel =
+          typeof latestCard.closest === "function"
+            ? latestCard.closest("[data-section-panel]")
+            : null;
+        var sectionCards = latestPanel
+          ? Array.prototype.slice.call(latestPanel.querySelectorAll("[data-ep-card]"))
+          : cards.filter(function (c) {
+              return c.dataset.epIsMain === latestCard.dataset.epIsMain;
+            });
+        var latestIdx = sectionCards.indexOf(latestCard);
         var nextUnwatched = null;
-        for (var i = latestIdx + 1; i < cards.length; i++) {
-          var candEntry = cardEntries.get(cards[i]);
-          if (!candEntry || !candEntry.completed) {
-            nextUnwatched = cards[i];
-            break;
+        if (latestIdx >= 0) {
+          for (var i = latestIdx + 1; i < sectionCards.length; i++) {
+            var candEntry = cardEntries.get(sectionCards[i]);
+            if (!candEntry || !candEntry.completed) {
+              nextUnwatched = sectionCards[i];
+              break;
+            }
           }
         }
         if (nextUnwatched) {
           targetCard = nextUnwatched;
           targetEntry = cardEntries.get(nextUnwatched) || null;
+        } else if (sectionCards.length > 0) {
+          var allCompleted = sectionCards.every(function (c) {
+            var e = cardEntries.get(c);
+            return Boolean(e && e.completed);
+          });
+          if (allCompleted) {
+            targetCard = sectionCards[0];
+            targetEntry = cardEntries.get(targetCard) || null;
+            isRewatch = true;
+          }
         }
       }
       var targetEpId = (targetCard.dataset.epId || "").trim();
       var targetEpTitle = (targetCard.dataset.epTitle || "").trim();
       if (targetEpId && targetEpTitle) {
         ctaEl.setAttribute("href", "/bangumi/play/ep" + targetEpId);
-        var baseLabel = t("Continue Ep %(ep)s", { ep: targetEpTitle });
-        var pos = targetEntry && !targetEntry.completed ? Number(targetEntry.position) || 0 : 0;
-        if (pos >= (H.MIN_RESUME_SECONDS || 10) && typeof H.formatDuration === "function") {
-          ctaLabelEl.textContent = baseLabel + " \u00b7 " + H.formatDuration(pos);
+        if (isRewatch) {
+          ctaLabelEl.textContent = t("Rewatch Ep %(ep)s", { ep: targetEpTitle });
         } else {
-          ctaLabelEl.textContent = baseLabel;
+          var baseLabel = t("Continue Ep %(ep)s", { ep: targetEpTitle });
+          var pos = targetEntry && !targetEntry.completed ? Number(targetEntry.position) || 0 : 0;
+          if (pos >= (H.MIN_RESUME_SECONDS || 10) && typeof H.formatDuration === "function") {
+            ctaLabelEl.textContent = baseLabel + " \u00b7 " + H.formatDuration(pos);
+          } else {
+            ctaLabelEl.textContent = baseLabel;
+          }
         }
       }
     }
@@ -520,11 +582,28 @@
     return hydrated;
   }
 
+  function initSynopsisToggle() {
+    if (typeof document.querySelector !== "function") return;
+    var toggleBtn = document.querySelector("[data-bangumi-synopsis-toggle]");
+    var synopsisEl = document.querySelector("[data-bangumi-synopsis-text]");
+    if (!toggleBtn || !synopsisEl) return;
+    toggleBtn.addEventListener("click", function () {
+      var expanded = toggleBtn.getAttribute("aria-expanded") === "true";
+      var next = !expanded;
+      toggleBtn.setAttribute("aria-expanded", next ? "true" : "false");
+      synopsisEl.classList.toggle("line-clamp-3", !next);
+      toggleBtn.textContent = next
+        ? toggleBtn.dataset.labelLess || I18n.t("Show less")
+        : toggleBtn.dataset.labelMore || I18n.t("Show more");
+    });
+  }
+
   window.MikuBangumi = {
     hydrateWatchProgress: hydrateBangumiWatchProgress,
   };
 
   document.addEventListener("DOMContentLoaded", function () {
+    initSynopsisToggle();
     initBangumiHub();
     initEpisodeDrawers();
     initBangumiNyaa();

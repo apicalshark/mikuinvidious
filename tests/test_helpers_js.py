@@ -796,6 +796,13 @@ const fallbackSched = H.createRafScheduler(() => {{ fallbackCalls += 1; }});
 fallbackSched();
 fallbackSched();
 assert.strictEqual(fallbackCalls, 2);
+
+// sanitizeText strips control characters, trims, and truncates to maxLen (default 120)
+assert.strictEqual(H.sanitizeText(null), "");
+assert.strictEqual(H.sanitizeText(undefined), "");
+assert.strictEqual(H.sanitizeText("  hi\\u0000\\u0007\\nworld  "), "hiworld");
+assert.strictEqual(H.sanitizeText("a".repeat(150)).length, 120);
+assert.strictEqual(H.sanitizeText("abcdef", 4), "abcd");
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)

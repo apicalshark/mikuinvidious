@@ -276,18 +276,22 @@ async def set_lang_api():
         and not raw_referer.startswith("//")
         and not any(ord(c) < 0x20 or ord(c) == 0x7F for c in raw_referer)
     ):
-        parsed = urlparse(raw_referer)
-        path = parsed.path
-        if (
-            (not parsed.scheme or parsed.scheme in ("http", "https"))
-            and (not parsed.netloc or parsed.netloc == request.host)
-            and path.startswith("/")
-            and not path.startswith("//")
-            and "\\" not in path
-        ):
-            q = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k != "lang"]
-            clean_query = urlencode(q)
-            redirect_to = urlunparse(parsed._replace(scheme="", netloc="", path=path, query=clean_query))
+        try:
+            parsed = urlparse(raw_referer)
+        except ValueError:
+            parsed = None
+        if parsed is not None:
+            path = parsed.path
+            if (
+                (not parsed.scheme or parsed.scheme in ("http", "https"))
+                and (not parsed.netloc or parsed.netloc == request.host)
+                and path.startswith("/")
+                and not path.startswith("//")
+                and "\\" not in path
+            ):
+                q = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k != "lang"]
+                clean_query = urlencode(q)
+                redirect_to = urlunparse(parsed._replace(scheme="", netloc="", path=path, query=clean_query))
     resp = redirect(redirect_to)
     resp.set_cookie("lang", lang, path="/", max_age=3600 * 24 * 30, samesite="Lax", secure=request.is_secure)
     return resp

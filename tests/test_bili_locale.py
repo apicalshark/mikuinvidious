@@ -15,6 +15,8 @@ import miku.views.home as views_home
 import miku.views.space as views_space
 import miku.views.video as views_video
 from fake_api import FakeApi
+from fake_http import FakeHttpClient, FakeHttpResponse
+from fake_video import FakeVideo
 from miku.api import comment, homepage, user, video
 from miku.core.url_signing import sign_danmaku_url
 from miku.media import danmaku, transformers
@@ -238,45 +240,36 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertNotIn("x-bili-device-req-json", call.params)
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self, *, bili_locale=None):
-                return {
-                    "bvid": "BV17x411w7KC",
-                    "title": "Translated Title",
-                    "owner": {"mid": 1, "name": "UP", "face": ""},
-                    "stat": {"view": 10, "like": 1, "coin": 1, "favorite": 1, "share": 1},
-                    "tid": 1,
-                    "tname": "",
-                    "desc": "Translated Desc",
-                    "pubdate": 1700000000,
-                    "duration": 60,
-                    "pages": [{"page": 1, "part": "Хоп", "translated_part": "Hop"}],
+        fake_video_factory = FakeVideo.factory(
+            info={
+                "bvid": "BV17x411w7KC",
+                "title": "Translated Title",
+                "owner": {"mid": 1, "name": "UP", "face": ""},
+                "stat": {"view": 10, "like": 1, "coin": 1, "favorite": 1, "share": 1},
+                "tid": 1,
+                "tname": "",
+                "desc": "Translated Desc",
+                "pubdate": 1700000000,
+                "duration": 60,
+                "pages": [{"page": 1, "part": "Хоп", "translated_part": "Hop"}],
+            },
+            tags=[],
+            related=[
+                {
+                    "bvid": f"BVrel{i:02d}",
+                    "title": f"原相关{i}",
+                    "translated_title": f"Translated Related {i}",
+                    "pic": f"https://i0.hdslb.com/bfs/archive/r{i}.jpg",
+                    "duration": 60 + i,
+                    "owner": {"mid": 10 + i, "name": f"Author {i}", "face": "https://i0.hdslb.com/face.jpg"},
+                    "stat": {"view": 100 + i, "like": 5, "danmaku": 9},
+                    "desc": "unused heavy desc",
+                    "rights": {"bp": 0},
                 }
-
-            async def get_tags(self, page_index=0):
-                return []
-
-            async def get_related(self, *, bili_locale=None):
-                return [
-                    {
-                        "bvid": f"BVrel{i:02d}",
-                        "title": f"原相关{i}",
-                        "translated_title": f"Translated Related {i}",
-                        "pic": f"https://i0.hdslb.com/bfs/archive/r{i}.jpg",
-                        "duration": 60 + i,
-                        "owner": {"mid": 10 + i, "name": f"Author {i}", "face": "https://i0.hdslb.com/face.jpg"},
-                        "stat": {"view": 100 + i, "like": 5, "danmaku": 9},
-                        "desc": "unused heavy desc",
-                        "rights": {"bp": 0},
-                    }
-                    for i in range(20)
-                ]
-
-            async def get_pages(self):
-                return [{"page": 1, "part": "Хоп"}]
+                for i in range(20)
+            ],
+            pages=[{"page": 1, "part": "Хоп"}],
+        )
 
         captured_ctx = {}
         mock_cache_set = AsyncMock()
@@ -287,7 +280,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
 
         client = miku.app.app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video.video, "Video", fake_video_factory),
             patch.object(views_video, "cache_minutes", return_value=5),
             patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
             patch.object(views_video, "cache_set", mock_cache_set),
@@ -458,21 +451,15 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_get_danmaku_pb_fetches_segments_matching_duration(self):
         requested_segments = []
 
-        class FakeResp:
-            status_code = 200
-            headers = {"content-type": "application/octet-stream"}
-            content = b"\x08\x01"
-
-        class FakeClient:
-            async def request(self, method, url, **kwargs):
-                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
-                requested_segments.append(seg_idx)
-                return FakeResp()
+        def _handle_req(method, url, **kwargs):
+            seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
+            requested_segments.append(seg_idx)
+            return FakeHttpResponse(200, headers={"content-type": "application/octet-stream"}, content=b"\x08\x01")
 
         v = video.Video(bvid="BV17x411w7KC")
         v._info = {"duration": 780, "pages": [{"cid": 999, "duration": 780}]}
         with (
-            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeHttpClient(request_handler=_handle_req))),
             patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
             patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
         ):
@@ -493,24 +480,23 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             danmaku.parse_danmaku_pb(valid_elem + b"\x0a\x07\x3a\x05Hi")
 
     async def test_get_danmaku_pb_marks_incomplete_on_error_and_exceeding_limit(self):
-        class PartialResp:
-            def __init__(self, status_code):
-                self.status_code = status_code
-                self.headers = {"content-type": "application/octet-stream"}
-                self.content = b"\x08\x01"
+        calls = 0
 
-        class PartialClient:
-            def __init__(self):
-                self.calls = 0
-
-            async def request(self, method, url, **kwargs):
-                self.calls += 1
-                return PartialResp(200 if self.calls == 1 else 503)
+        def _handle_partial(method, url, **kwargs):
+            nonlocal calls
+            calls += 1
+            return FakeHttpResponse(
+                200 if calls == 1 else 503,
+                headers={"content-type": "application/octet-stream"},
+                content=b"\x08\x01",
+            )
 
         v = video.Video(bvid="BV17x411w7KC")
         v._info = {"duration": 780, "pages": [{"cid": 999, "duration": 780}]}
         with (
-            patch.object(video, "get_bili_client", AsyncMock(return_value=PartialClient())),
+            patch.object(
+                video, "get_bili_client", AsyncMock(return_value=FakeHttpClient(request_handler=_handle_partial))
+            ),
             patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
             patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
         ):
@@ -548,21 +534,15 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_get_danmaku_pb_falls_back_to_top_level_duration_on_unparseable_page_duration(self):
         requested_segments = []
 
-        class FakeResp:
-            status_code = 200
-            headers = {"content-type": "application/octet-stream"}
-            content = b"\x08\x01"
-
-        class FakeClient:
-            async def request(self, method, url, **kwargs):
-                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
-                requested_segments.append(seg_idx)
-                return FakeResp()
+        def _handle_req(method, url, **kwargs):
+            seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
+            requested_segments.append(seg_idx)
+            return FakeHttpResponse(200, headers={"content-type": "application/octet-stream"}, content=b"\x08\x01")
 
         v = video.Video(bvid="BV17x411w7KC")
         v._info = {"duration": "400", "pages": [{"cid": 999, "duration": "invalid"}]}
         with (
-            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeHttpClient(request_handler=_handle_req))),
             patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
             patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
         ):
@@ -575,28 +555,23 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         in_flight = 0
         max_in_flight = 0
 
-        class FakeResp:
-            def __init__(self, payload: bytes):
-                self.status_code = 200
-                self.headers = {"content-type": "application/octet-stream"}
-                self.content = payload
-
-        class FakeClient:
-            async def request(self, method, url, **kwargs):
-                nonlocal in_flight, max_in_flight
-                in_flight += 1
-                max_in_flight = max(max_in_flight, in_flight)
-                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
-                try:
-                    await asyncio.sleep(0.025 if seg_idx % 2 == 1 else 0.005)
-                    return FakeResp(f"seg-{seg_idx}".encode())
-                finally:
-                    in_flight -= 1
+        async def _handle_req(method, url, **kwargs):
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
+            try:
+                await asyncio.sleep(0.025 if seg_idx % 2 == 1 else 0.005)
+                return FakeHttpResponse(
+                    200, headers={"content-type": "application/octet-stream"}, content=f"seg-{seg_idx}".encode()
+                )
+            finally:
+                in_flight -= 1
 
         v = video.Video(bvid="BV17x411w7KC")
         v._info = {"duration": 3600, "pages": [{"cid": 999, "duration": 3600}]}
         with (
-            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeHttpClient(request_handler=_handle_req))),
             patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
             patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
         ):
@@ -607,33 +582,25 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(v._danmaku_pb_incomplete)
 
     async def test_get_danmaku_pb_aborts_queued_segments_on_error(self):
-        class FakeResp:
-            def __init__(self, status_code: int, content_type: str, payload: bytes):
-                self.status_code = status_code
-                self.headers = {"content-type": content_type}
-                self.content = payload
-
-        class FakeClient:
-            def __init__(self, status_code: int, content_type: str):
-                self.status_code = status_code
-                self.content_type = content_type
-                self.started: list[int] = []
-
-            async def request(self, method, url, **kwargs):
-                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
-                self.started.append(seg_idx)
-                if seg_idx == 2:
-                    await asyncio.sleep(0.005)
-                    return FakeResp(self.status_code, self.content_type, b"error")
-                await asyncio.sleep(0.02)
-                return FakeResp(200, "application/octet-stream", f"seg-{seg_idx}".encode())
-
         for failure_status, failure_ct in (
             (503, "application/octet-stream"),
             (200, "text/html; charset=utf-8"),
         ):
             with self.subTest(status=failure_status, content_type=failure_ct):
-                fake_client = FakeClient(failure_status, failure_ct)
+                started: list[int] = []
+
+                async def _handle_req(method, url, *, _st=failure_status, _ct=failure_ct, _started=started, **kwargs):
+                    seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
+                    _started.append(seg_idx)
+                    if seg_idx == 2:
+                        await asyncio.sleep(0.005)
+                        return FakeHttpResponse(_st, headers={"content-type": _ct}, content=b"error")
+                    await asyncio.sleep(0.02)
+                    return FakeHttpResponse(
+                        200, headers={"content-type": "application/octet-stream"}, content=f"seg-{seg_idx}".encode()
+                    )
+
+                fake_client = FakeHttpClient(request_handler=_handle_req)
                 v = video.Video(bvid="BV17x411w7KC")
                 v._info = {"duration": 3600, "pages": [{"cid": 999, "duration": 3600}]}
                 with (
@@ -649,32 +616,26 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(segs, [b"seg-1"])
                 self.assertTrue(v._danmaku_pb_incomplete)
                 self.assertFalse(v._danmaku_pb_exceeded_limit)
-                self.assertEqual(set(fake_client.started), {1, 2})
+                self.assertEqual(set(started), {1, 2})
 
     async def test_get_danmaku_pb_propagates_transport_exception_and_aborts_queued(self):
         started: set[int] = set()
         completed: set[int] = set()
 
-        class FakeResp:
-            status_code = 200
-            headers = {"content-type": "application/octet-stream"}
-            content = b"seg-1"
-
-        class FakeClient:
-            async def request(self, method, url, **kwargs):
-                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
-                started.add(seg_idx)
-                if seg_idx == 2:
-                    await asyncio.sleep(0.005)
-                    raise RuntimeError("network failure")
-                await asyncio.sleep(0.02)
-                completed.add(seg_idx)
-                return FakeResp()
+        async def _handle_req(method, url, **kwargs):
+            seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
+            started.add(seg_idx)
+            if seg_idx == 2:
+                await asyncio.sleep(0.005)
+                raise RuntimeError("network failure")
+            await asyncio.sleep(0.02)
+            completed.add(seg_idx)
+            return FakeHttpResponse(200, headers={"content-type": "application/octet-stream"}, content=b"seg-1")
 
         v = video.Video(bvid="BV17x411w7KC")
         v._info = {"duration": 3600, "pages": [{"cid": 999, "duration": 3600}]}
         with (
-            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeHttpClient(request_handler=_handle_req))),
             patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
             patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
         ):
@@ -688,28 +649,23 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         in_flight = 0
         max_in_flight = 0
 
-        class FakeResp:
-            def __init__(self, payload: bytes):
-                self.status_code = 200
-                self.headers = {"content-type": "application/octet-stream"}
-                self.content = payload
-
-        class FakeClient:
-            async def request(self, method, url, **kwargs):
-                nonlocal in_flight, max_in_flight
-                in_flight += 1
-                max_in_flight = max(max_in_flight, in_flight)
-                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
-                try:
-                    await asyncio.sleep(0.05)
-                    return FakeResp(f"seg-{seg_idx}".encode())
-                finally:
-                    in_flight -= 1
+        async def _handle_req(method, url, **kwargs):
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
+            try:
+                await asyncio.sleep(0.05)
+                return FakeHttpResponse(
+                    200, headers={"content-type": "application/octet-stream"}, content=f"seg-{seg_idx}".encode()
+                )
+            finally:
+                in_flight -= 1
 
         v = video.Video(bvid="BV17x411w7KC")
         v._info = {"duration": 7200, "pages": [{"cid": 999, "duration": 7200}]}
         with (
-            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeHttpClient(request_handler=_handle_req))),
             patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
             patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
         ):
@@ -730,25 +686,18 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         seen_quotes: list[bool | None] = []
         attempts_by_seg: dict[int, int] = {}
 
-        class FakeResp:
-            def __init__(self, status_code: int, content_type: str, content: bytes = b"", json_data=None):
-                self.status_code = status_code
-                self.headers = {"content-type": content_type}
-                self.content = content
-                self._json_data = json_data
-
-            def json(self):
-                return self._json_data
-
-        class FakeClient:
-            async def request(self, method, url, **kwargs):
-                seen_quotes.append(kwargs.get("quote"))
-                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
-                attempts_by_seg[seg_idx] = attempts_by_seg.get(seg_idx, 0) + 1
-                await asyncio.sleep(0)
-                if attempts_by_seg[seg_idx] == 1:
-                    return FakeResp(200, "application/json; charset=utf-8", json_data={"code": -403})
-                return FakeResp(200, "application/octet-stream", content=f"pb-{seg_idx}".encode())
+        async def _handle_req(method, url, **kwargs):
+            seen_quotes.append(kwargs.get("quote"))
+            seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
+            attempts_by_seg[seg_idx] = attempts_by_seg.get(seg_idx, 0) + 1
+            await asyncio.sleep(0)
+            if attempts_by_seg[seg_idx] == 1:
+                return FakeHttpResponse(
+                    200, headers={"content-type": "application/json; charset=utf-8"}, json_data={"code": -403}
+                )
+            return FakeHttpResponse(
+                200, headers={"content-type": "application/octet-stream"}, content=f"pb-{seg_idx}".encode()
+            )
 
         fetch_key_calls = 0
 
@@ -762,7 +711,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         v = video.Video(bvid="BV17x411w7KC")
         v._info = {"duration": 700, "pages": [{"cid": 999, "duration": 700}]}
         with (
-            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeHttpClient(request_handler=_handle_req))),
             patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
             patch.object(bili_client, "_get_mixin_key", side_effect=fake_get_mixin),
         ):

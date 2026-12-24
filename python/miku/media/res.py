@@ -28,6 +28,7 @@ from miku.core.url_signing import (
 )
 from miku.dash.common import _is_valid_vid
 from miku.media.danmaku import parse_danmaku, parse_danmaku_pb
+from miku.services.cache import run_with_breaker
 from miku.state import app, appredis
 
 # L2: strict route-param validation so subtitle cache keys cannot be
@@ -152,12 +153,8 @@ def _parse_cached_danmaku_value(cached) -> bytes | str | None:
 
 
 async def _read_cached_danmaku_json(cache_key: str) -> bytes | str | None:
-    try:
-        cached = await appredis.get(cache_key)
-        return _parse_cached_danmaku_value(cached)
-    except Exception:
-        pass
-    return None
+    cached = await run_with_breaker(appredis, lambda: appredis.get(cache_key))
+    return _parse_cached_danmaku_value(cached)
 
 
 async def _read_cached_danmaku_pair(
@@ -166,12 +163,9 @@ async def _read_cached_danmaku_pair(
 ) -> tuple[bytes | str | None, bytes | str | None]:
     mget_fn = getattr(appredis, "mget", None)
     if callable(mget_fn):
-        try:
-            values = await mget_fn([pb_cache_key, default_cache_key])
-            if isinstance(values, (list, tuple)) and len(values) == 2:
-                return _parse_cached_danmaku_value(values[0]), _parse_cached_danmaku_value(values[1])
-        except Exception:
-            return None, None
+        values = await run_with_breaker(appredis, lambda: mget_fn([pb_cache_key, default_cache_key]))
+        if isinstance(values, (list, tuple)) and len(values) == 2:
+            return _parse_cached_danmaku_value(values[0]), _parse_cached_danmaku_value(values[1])
         return None, None
     return (
         await _read_cached_danmaku_json(pb_cache_key),
@@ -205,10 +199,7 @@ async def _fetch_default_danmaku_xml_outcome(
         is_xml_like = xml.lstrip("\ufeff").lstrip().startswith("<")
         should_cache_xml = is_xml_like and (has_items or "<d " not in xml)
         if should_cache_xml:
-            try:
-                await appredis.setex(default_cache_key, DANMAKU_CACHE_TTL, payload)
-            except Exception:
-                pass
+            await run_with_breaker(appredis, lambda: appredis.setex(default_cache_key, DANMAKU_CACHE_TTL, payload))
         return payload, has_items, upstream_error, (not has_items and not upstream_error and should_cache_xml)
     except Exception as e:
         print(f"Danmaku error for {vid}:{idx}: {e}")
@@ -250,10 +241,10 @@ async def _danmaku_res_impl(vid, idx=0):
                     payload = await _run_danmaku_parse(_parse_danmaku_pb_segments_json, segments)
                     pb_complete = True
                     if payload is not None:
-                        try:
-                            await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, payload)
-                        except Exception:
-                            pass
+                        await run_with_breaker(
+                            appredis,
+                            lambda: appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, payload),
+                        )
                         return payload
             except Exception as e:
                 print(f"Danmaku pb error for {vid}:{idx} ({bili_locale}): {e}")
@@ -263,10 +254,10 @@ async def _danmaku_res_impl(vid, idx=0):
             if cached_default_json is not None:
                 is_empty = _is_empty_danmaku_json(cached_default_json)
                 if cache_xml_under_pb and not is_empty:
-                    try:
-                        await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, cached_default_json)
-                    except Exception:
-                        pass
+                    await run_with_breaker(
+                        appredis,
+                        lambda: appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, cached_default_json),
+                    )
                 elif pb_complete and is_empty:
                     _danmaku_neg_cache.set(sf_key, True)
                 return cached_default_json
@@ -281,10 +272,10 @@ async def _danmaku_res_impl(vid, idx=0):
                 lambda: _fetch_default_danmaku_xml_outcome(vid, idx, default_cache_key, default_sf_key, video_obj=v),
             )
             if cache_xml_under_pb and has_items:
-                try:
-                    await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, payload)
-                except Exception:
-                    pass
+                await run_with_breaker(
+                    appredis,
+                    lambda: appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, payload),
+                )
             elif pb_complete and should_neg_cache:
                 _danmaku_neg_cache.set(sf_key, True)
             return payload
@@ -402,12 +393,9 @@ def _normalize_subtitle_url(url: str) -> str:
 async def _redis_mget(keys: list[str]) -> list:
     if not keys:
         return []
-    try:
-        values = await appredis.mget(keys)
-        if isinstance(values, (list, tuple)) and len(values) == len(keys):
-            return list(values)
-    except Exception:
-        pass
+    values = await run_with_breaker(appredis, lambda: appredis.mget(keys))
+    if isinstance(values, (list, tuple)) and len(values) == len(keys):
+        return list(values)
     return [None] * len(keys)
 
 
@@ -418,14 +406,14 @@ async def _redis_setex_many(
 ) -> None:
     if not items:
         return
-    try:
+
+    async def _write() -> None:
         pipe = appredis.pipeline(transaction=False)
         for cache_key, ttl, value in items:
             pipe.setex(cache_key, ttl, value)
         await pipe.execute()
-    except Exception as e:
-        if log_prefix:
-            print(f"{log_prefix}: {e}")
+
+    await run_with_breaker(appredis, _write)
 
 
 def _parse_cached_sublist(cached) -> list | None:
@@ -451,12 +439,8 @@ def _parse_cached_suburls(cached) -> dict[str, str] | None:
 
 
 async def _read_cached_sublist(cache_key: str) -> list | None:
-    try:
-        cached = await appredis.get(cache_key)
-        return _parse_cached_sublist(cached)
-    except Exception:
-        pass
-    return None
+    cached = await run_with_breaker(appredis, lambda: appredis.get(cache_key))
+    return _parse_cached_sublist(cached)
 
 
 def _subtitle_meta_write_items(

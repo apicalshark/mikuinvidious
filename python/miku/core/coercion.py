@@ -23,8 +23,11 @@ def coerce_int(value: Any, default: int = 0, *, min_value: int | None = None) ->
     return default if parsed is None else parsed
 
 
-def clamp_int(value: Any, default: int, *, min_value: int = 0) -> int:
+def clamp_int(value: Any, default: int, *, min_value: int = 0, max_value: int | None = None) -> int:
     parsed = parse_optional_int(value)
     if parsed is None:
         return default
-    return max(min_value, parsed)
+    clamped = max(min_value, parsed)
+    if max_value is not None:
+        clamped = min(clamped, max_value)
+    return clamped

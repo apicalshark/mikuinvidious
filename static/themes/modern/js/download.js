@@ -337,7 +337,7 @@
     dialog.setAttribute("tabindex", "-1");
     dialog.setAttribute("aria-label", I18n.t("Download"));
     dialog.className =
-      "w-full max-w-md rounded-3xl bg-surface-container-low text-on-surface p-5 md:p-6 shadow-2xl";
+      "w-full max-w-md max-h-full overflow-y-auto custom-scrollbar rounded-3xl bg-surface-container-low text-on-surface p-5 md:p-6 shadow-2xl";
 
     var header = document.createElement("div");
     header.className = "flex items-start justify-between gap-4 mb-4";

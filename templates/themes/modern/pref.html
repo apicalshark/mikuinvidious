@@ -17,117 +17,164 @@
             </div>
 
             <section id="m3-seed-picker"
-                     aria-labelledby="m3-seed-picker-label"
-                     class="p-5 rounded-2xl bg-surface-container space-y-4">
+                     aria-labelledby="m3-appearance-label"
+                     class="p-5 rounded-2xl bg-surface-container space-y-5">
                 <div class="flex items-center justify-between">
-                    <div>
-                        <h2 id="m3-seed-picker-label"
-                            class="font-bold text-on-surface text-base flex items-center gap-2 m-0">
-                            <i class="icon ion-md-color-palette text-primary text-lg"
+                    <h2 id="m3-appearance-label"
+                        class="font-bold text-on-surface text-base flex items-center gap-2 m-0">
+                        <i class="icon ion-md-color-palette text-primary text-lg"
+                           aria-hidden="true"></i>
+                        {{ _("Appearance") }}
+                    </h2>
+                </div>
+
+                <!-- Theme Mode Segmented Control -->
+                <div class="space-y-2">
+                    <div id="m3-theme-mode-label"
+                         class="text-xs font-semibold text-on-surface-variant">{{ _("Theme Mode") }}</div>
+                    <div id="m3-theme-mode-group"
+                         data-theme-mode-group
+                         role="radiogroup"
+                         aria-labelledby="m3-theme-mode-label"
+                         class="grid grid-cols-3 rounded-full border border-outline/40 bg-surface-container-low overflow-hidden divide-x divide-outline/40">
+                        <button type="button"
+                                role="radio"
+                                aria-checked="true"
+                                tabindex="0"
+                                data-theme-mode="system"
+                                class="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 text-sm font-medium transition-colors bg-secondary-container text-on-secondary-container font-semibold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
+                            <i data-theme-mode-check
+                               class="icon ion-md-checkmark text-base"
                                aria-hidden="true"></i>
-                            {{ _("Theme Color") }}
-                        </h2>
+                            <span>{{ _("System") }}</span>
+                        </button>
+                        <button type="button"
+                                role="radio"
+                                aria-checked="false"
+                                tabindex="-1"
+                                data-theme-mode="light"
+                                class="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 text-sm font-medium transition-colors text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
+                            <i data-theme-mode-check
+                               class="icon ion-md-checkmark text-base hidden"
+                               aria-hidden="true"></i>
+                            <span>{{ _("Light") }}</span>
+                        </button>
+                        <button type="button"
+                                role="radio"
+                                aria-checked="false"
+                                tabindex="-1"
+                                data-theme-mode="dark"
+                                class="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 text-sm font-medium transition-colors text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
+                            <i data-theme-mode-check
+                               class="icon ion-md-checkmark text-base hidden"
+                               aria-hidden="true"></i>
+                            <span>{{ _("Dark") }}</span>
+                        </button>
                     </div>
                 </div>
 
-                <!-- Swatches Grid -->
-                <div class="flex flex-wrap items-center gap-3 pt-1">
-                    <div role="radiogroup"
-                         aria-labelledby="m3-seed-picker-label"
-                         class="flex flex-wrap items-center gap-3">
+                <!-- Theme Color Swatches -->
+                <div class="space-y-2 pt-1 border-t border-outline-variant/20">
+                    <div id="m3-seed-picker-label"
+                         class="text-xs font-semibold text-on-surface-variant pt-2">{{ _("Theme Color") }}</div>
+                    <div class="flex flex-wrap items-center gap-3 pt-1">
+                        <div role="radiogroup"
+                             aria-labelledby="m3-seed-picker-label"
+                             class="flex flex-wrap items-center gap-3">
+                            <button type="button"
+                                    role="radio"
+                                    aria-checked="false"
+                                    aria-label="{{ _('Sakura Pink') }}"
+                                    tabindex="0"
+                                    data-seed="#a85383"
+                                    title="{{ _('Sakura Pink') }}"
+                                    class="m3-seed-swatch bg-[#a85383] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                                <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
+                                   aria-hidden="true"></i>
+                            </button>
+                            <button type="button"
+                                    role="radio"
+                                    aria-checked="false"
+                                    aria-label="{{ _('Bilibili Pink') }}"
+                                    tabindex="-1"
+                                    data-seed="#fb7299"
+                                    title="{{ _('Bilibili Pink') }}"
+                                    class="m3-seed-swatch bg-[#fb7299] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                                <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
+                                   aria-hidden="true"></i>
+                            </button>
+                            <button type="button"
+                                    role="radio"
+                                    aria-checked="false"
+                                    aria-label="{{ _('Bilibili Cyan') }}"
+                                    tabindex="-1"
+                                    data-seed="#00aeec"
+                                    title="{{ _('Bilibili Cyan') }}"
+                                    class="m3-seed-swatch bg-[#00aeec] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                                <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
+                                   aria-hidden="true"></i>
+                            </button>
+                            <button type="button"
+                                    role="radio"
+                                    aria-checked="false"
+                                    aria-label="{{ _('Miku Cyan') }}"
+                                    tabindex="-1"
+                                    data-seed="#39c5bb"
+                                    title="{{ _('Miku Cyan') }}"
+                                    class="m3-seed-swatch bg-[#39c5bb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                                <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
+                                   aria-hidden="true"></i>
+                            </button>
+                            <button type="button"
+                                    role="radio"
+                                    aria-checked="false"
+                                    aria-label="{{ _('Orange') }}"
+                                    tabindex="-1"
+                                    data-seed="#ff7a00"
+                                    title="{{ _('Orange') }}"
+                                    class="m3-seed-swatch bg-[#ff7a00] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                                <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
+                                   aria-hidden="true"></i>
+                            </button>
+                            <button type="button"
+                                    role="radio"
+                                    aria-checked="false"
+                                    aria-label="{{ _('Lavender') }}"
+                                    tabindex="-1"
+                                    data-seed="#795290"
+                                    title="{{ _('Lavender') }}"
+                                    class="m3-seed-swatch bg-[#795290] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                                <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
+                                   aria-hidden="true"></i>
+                            </button>
+                            <button type="button"
+                                    role="radio"
+                                    aria-checked="false"
+                                    aria-label="{{ _('Ocean Blue') }}"
+                                    tabindex="-1"
+                                    data-seed="#2563eb"
+                                    title="{{ _('Ocean Blue') }}"
+                                    class="m3-seed-swatch bg-[#2563eb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                                <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
+                                   aria-hidden="true"></i>
+                            </button>
+                        </div>
                         <button type="button"
-                                role="radio"
-                                aria-checked="false"
-                                aria-label="{{ _('Sakura Pink') }}"
-                                tabindex="0"
-                                data-seed="#a85383"
-                                title="{{ _('Sakura Pink') }}"
-                                class="m3-seed-swatch bg-[#a85383] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                            <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
+                                id="m3-reset-seed"
+                                data-seed="{{ default_accent }}"
+                                class="md3-button md3-button-tonal">{{ _("Reset theme color") }}</button>
+                        <!-- Custom Hex Color Input -->
+                        <label class="relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-outline-variant/40 cursor-pointer overflow-hidden bg-surface-container-high focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary"
+                               title="{{ _('Custom Color') }}">
+                            <i class="icon ion-md-color-filter text-on-surface-variant text-lg"
                                aria-hidden="true"></i>
-                        </button>
-                        <button type="button"
-                                role="radio"
-                                aria-checked="false"
-                                aria-label="{{ _('Bilibili Pink') }}"
-                                tabindex="-1"
-                                data-seed="#fb7299"
-                                title="{{ _('Bilibili Pink') }}"
-                                class="m3-seed-swatch bg-[#fb7299] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                            <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
-                               aria-hidden="true"></i>
-                        </button>
-                        <button type="button"
-                                role="radio"
-                                aria-checked="false"
-                                aria-label="{{ _('Bilibili Cyan') }}"
-                                tabindex="-1"
-                                data-seed="#00aeec"
-                                title="{{ _('Bilibili Cyan') }}"
-                                class="m3-seed-swatch bg-[#00aeec] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                            <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
-                               aria-hidden="true"></i>
-                        </button>
-                        <button type="button"
-                                role="radio"
-                                aria-checked="false"
-                                aria-label="{{ _('Miku Cyan') }}"
-                                tabindex="-1"
-                                data-seed="#39c5bb"
-                                title="{{ _('Miku Cyan') }}"
-                                class="m3-seed-swatch bg-[#39c5bb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                            <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
-                               aria-hidden="true"></i>
-                        </button>
-                        <button type="button"
-                                role="radio"
-                                aria-checked="false"
-                                aria-label="{{ _('Orange') }}"
-                                tabindex="-1"
-                                data-seed="#ff7a00"
-                                title="{{ _('Orange') }}"
-                                class="m3-seed-swatch bg-[#ff7a00] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                            <i class="icon ion-md-checkmark text-[#1a1a1a] text-base opacity-0 group-[.active]:opacity-100"
-                               aria-hidden="true"></i>
-                        </button>
-                        <button type="button"
-                                role="radio"
-                                aria-checked="false"
-                                aria-label="{{ _('Lavender') }}"
-                                tabindex="-1"
-                                data-seed="#795290"
-                                title="{{ _('Lavender') }}"
-                                class="m3-seed-swatch bg-[#795290] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                            <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
-                               aria-hidden="true"></i>
-                        </button>
-                        <button type="button"
-                                role="radio"
-                                aria-checked="false"
-                                aria-label="{{ _('Ocean Blue') }}"
-                                tabindex="-1"
-                                data-seed="#2563eb"
-                                title="{{ _('Ocean Blue') }}"
-                                class="m3-seed-swatch bg-[#2563eb] group relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                            <i class="icon ion-md-checkmark text-white text-base opacity-0 group-[.active]:opacity-100"
-                               aria-hidden="true"></i>
-                        </button>
+                            <input type="color"
+                                   id="m3-custom-color"
+                                   aria-label="{{ _('Custom Color') }}"
+                                   value="#a85383"
+                                   class="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
+                        </label>
                     </div>
-                    <button type="button"
-                            id="m3-reset-seed"
-                            data-seed="{{ default_accent }}"
-                            class="md3-button md3-button-tonal">{{ _("Reset theme color") }}</button>
-                    <!-- Custom Hex Color Input -->
-                    <label class="relative w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 active:scale-95 shadow-xs border-2 border-outline-variant/40 cursor-pointer overflow-hidden bg-surface-container-high focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary"
-                           title="{{ _('Custom Color') }}">
-                        <i class="icon ion-md-color-filter text-on-surface-variant text-lg"
-                           aria-hidden="true"></i>
-                        <input type="color"
-                               id="m3-custom-color"
-                               aria-label="{{ _('Custom Color') }}"
-                               value="#a85383"
-                               class="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
-                    </label>
                 </div>
             </section>
 

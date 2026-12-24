@@ -410,36 +410,19 @@ def _build_mention_map(members) -> dict[str, str]:
         except TypeError, ValueError:
             continue
         if mid_int > 0:
-            mapping[uname] = str(mid_int)
+            mapping.setdefault(uname.casefold(), str(mid_int))
     return mapping
 
 
 def _rewrite_bilibili_url(raw_url: str) -> str | None:
     parsed = urlparse(raw_url)
-    host = (parsed.hostname or "").lower()
-    from miku.media.b23_resolver import (
-        B23_SHORT_ID_RE,
-        build_local_shortlink_path,
-        clean_bilibili_url,
-        match_shortlink_domain,
-    )
+    from miku.media.b23_resolver import clean_bilibili_url, is_bilibili_domain, rewrite_parsed_shortlink
 
-    short_domain = match_shortlink_domain(host)
-    if short_domain:
-        if parsed.scheme not in ("http", "https"):
-            return None
-        path = parsed.path or ""
-        if not path.startswith("/") or path.startswith("//"):
-            return None
-        short_id = path[1:].rstrip("/")
-        if "/" in short_id or not B23_SHORT_ID_RE.fullmatch(short_id):
-            return None
-        rewritten = build_local_shortlink_path(short_domain, short_id)
-        if parsed.fragment:
-            rewritten = f"{rewritten}#{parsed.fragment}"
-        return rewritten
+    is_shortlink, shortlink_path = rewrite_parsed_shortlink(parsed)
+    if is_shortlink:
+        return shortlink_path
 
-    if host != "bilibili.com" and not host.endswith(".bilibili.com"):
+    if not is_bilibili_domain(parsed.hostname or ""):
         return None
 
     info = clean_bilibili_url(raw_url)
@@ -489,7 +472,7 @@ def _render_plain_segment(
         else:
             mention_token = m.group("mention")
             uname = mention_token[1:] if mention_token.startswith("@") else mention_token
-            mid = mention_map.get(uname) if mention_map else None
+            mid = (mention_map.get(uname) or mention_map.get(uname.casefold())) if mention_map else None
             if mid:
                 out.append(f'<a href="/space/{mid}" class="text-primary hover:underline">@{html.escape(uname)}</a>')
             else:

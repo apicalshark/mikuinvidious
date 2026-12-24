@@ -13,6 +13,7 @@ import miku.views.bangumi as views_bangumi
 import miku.views.video as views_video
 import pydantic_core
 from fake_api import FakeApi
+from fake_video import FakeVideo
 from node_test_helpers import DOM_MOCK_PATH, run_node_script
 from template_test_helpers import create_template_env
 
@@ -1067,19 +1068,21 @@ class TestOwnerMeta(unittest.IsolatedAsyncioTestCase):
 class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         import miku.dash.fetch as dash_fetch
+        import miku.services.cache as svc_cache
 
+        svc_cache._breakers.clear()
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_inflight.clear()
-        dash_fetch._dash_redis_until = 0.0
 
     async def asyncTearDown(self):
         import miku.dash.fetch as dash_fetch
+        import miku.services.cache as svc_cache
 
         dash_fetch._dash_mem.clear()
         dash_fetch._dash_pgc_ctx_mem.clear()
         dash_fetch._dash_inflight.clear()
-        dash_fetch._dash_redis_until = 0.0
+        svc_cache._breakers.clear()
 
     def _sample_dash(self):
         return {
@@ -1315,7 +1318,6 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
 
         fake_video.get_info.reset_mock()
         dash_fetch._dash_mem.clear()
-        dash_fetch._dash_redis_until = 0.0
         cache_get_mock = AsyncMock(return_value={"vinfo": {"title": "Should Not Read", "pic": ""}})
         with (
             patch.object(views_video.video, "Video", return_value=fake_video),
@@ -1768,19 +1770,9 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         import miku.views.video as views_video
         from miku.app import app
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self, **kwargs):
-                return {}
-
-            async def get_related(self, **kwargs):
-                return []
-
         client = app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video.video, "Video", FakeVideo.factory(info={}, related=[])),
             patch.object(views_video, "cache_minutes", return_value=0),
         ):
             resp = await client.get("/video/BV1xx411c7mD", headers={"Accept-Language": "en"})
@@ -1815,19 +1807,9 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
             "owner_info": {},
         }
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self, **kwargs):
-                return {}
-
-            async def get_related(self, **kwargs):
-                return []
-
         client = app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video.video, "Video", FakeVideo.factory(info={}, related=[])),
             patch.object(views_video, "cache_minutes", return_value=10),
             patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
             patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(stale_payload, True))),
@@ -1845,19 +1827,13 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         import miku.views.video as views_video
         from miku.app import app
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self, **kwargs):
-                return {"code": -404, "message": "啥都木有"}
-
-            async def get_related(self, **kwargs):
-                return []
-
         client = app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(
+                views_video.video,
+                "Video",
+                FakeVideo.factory(info={"code": -404, "message": "啥都木有"}, related=[]),
+            ),
             patch.object(views_video, "cache_minutes", return_value=0),
         ):
             resp = await client.get("/video/BV1xx411c7mD")
@@ -1963,25 +1939,13 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
             "pages": bad_pages,
         }
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self, **kwargs):
-                return dict(base_vinfo)
-
-            async def get_related(self, **kwargs):
-                return []
-
-            async def get_tags(self, *args, **kwargs):
-                return list(bad_tags)
-
-            async def get_pages(self, **kwargs):
-                return list(bad_pages)
-
         client = app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(
+                views_video.video,
+                "Video",
+                FakeVideo.factory(info=base_vinfo, related=[], tags=bad_tags, pages=bad_pages),
+            ),
             patch.object(views_video, "cache_minutes", return_value=0),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
         ):
@@ -2090,3 +2054,63 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         ugc_paywall = tpl.render(paywall=True, is_audio=True, ato=False, ep_id=None)
         self.assertIn('href="https://www.bilibili.com/video/BV1xx411c7mD"', ugc_paywall)
         self.assertIn('href="/video/BV1xx411c7mD?listen=0"', ugc_paywall)
+
+    def test_watch_titles_unclamped_tags_below_channel_and_player_css_touch_dark_tokens(self):
+        video_src = VIDEO_HTML.read_text(encoding="utf-8")
+        h1_idx = video_src.index("text-xl md:text-2xl")
+        h1_tag = video_src[video_src.rindex("<h1", 0, h1_idx) : video_src.index(">", h1_idx) + 1]
+        self.assertIn("wrap-break-word", h1_tag)
+        self.assertNotIn("line-clamp-2", h1_tag)
+
+        macros_src = (ROOT / "templates" / "macros.html").read_text(encoding="utf-8")
+        audio_h1_idx = macros_src.index("data-audio-title")
+        audio_h1_tag = macros_src[macros_src.rindex("<h1", 0, audio_h1_idx) : macros_src.index(">", audio_h1_idx) + 1]
+        self.assertNotIn("line-clamp-2", audio_h1_tag)
+
+        helper = TestM3Video()
+        helper.setUp()
+        template = helper.env.get_template("themes/modern/video.html")
+        rendered = template.render(
+            vid="BV1test",
+            idx=0,
+            is_live=False,
+            is_audio=False,
+            is_progressive_audio=False,
+            vinfo={
+                "bvid": "BV1test",
+                "title": "Very Long Video Title Without Clamping",
+                "pic": "",
+                "desc": "Desc",
+                "pubdate": 1600000000,
+                "tid": 1,
+                "tname": "Music",
+                "stat": {"view": 123, "like": 45, "coin": 6, "favorite": 7, "share": 8, "danmaku": 9},
+                "owner": {"mid": 42, "name": "ChannelNameMarker", "face": ""},
+            },
+            vset=[{"page": 1, "part": "P1", "cid": 1}],
+            vtags=[{"tag_name": f"Tag{i}"} for i in range(12)],
+            vrelated=[],
+            asset_version="1",
+            csp_nonce="nonce",
+            locale="en",
+            i18n_catalog={},
+            vcomments={"page": {"count": 0}, "replies": []},
+        )
+        likes_pos = rendered.index('title="Likes"')
+        channel_pos = rendered.index('href="/space/42"')
+        tags_pos = rendered.index("data-video-tags")
+        self.assertLess(likes_pos, channel_pos)
+        self.assertLess(channel_pos, tags_pos)
+        tags_section = rendered[tags_pos : rendered.index("</div>", tags_pos)]
+        self.assertIn("Music", tags_section)
+        self.assertIn(">Tag0</a>", tags_section)
+        self.assertIn(">Tag9</a>", tags_section)
+        self.assertNotIn(">Tag10</a>", tags_section)
+
+        css = PLAYER_CSS.read_text(encoding="utf-8")
+        self.assertIn("@media (hover: none), (pointer: coarse)", css)
+        self.assertIn('[data-danmaku-row] button[data-danmaku-action="copy"]', css)
+        self.assertIn('[data-danmaku-row] button[data-danmaku-action="block"]', css)
+        self.assertIn("[data-player-drawer],\n[data-mobile-sheet-panel]", css)
+        self.assertIn("--md-sys-color-on-surface: #f4f4f5;", css)
+        self.assertNotIn("[data-player-drawer] .text-on-surface {", css)
