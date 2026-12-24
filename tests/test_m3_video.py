@@ -2054,3 +2054,63 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         ugc_paywall = tpl.render(paywall=True, is_audio=True, ato=False, ep_id=None)
         self.assertIn('href="https://www.bilibili.com/video/BV1xx411c7mD"', ugc_paywall)
         self.assertIn('href="/video/BV1xx411c7mD?listen=0"', ugc_paywall)
+
+    def test_watch_titles_unclamped_tags_below_channel_and_player_css_touch_dark_tokens(self):
+        video_src = VIDEO_HTML.read_text(encoding="utf-8")
+        h1_idx = video_src.index("text-xl md:text-2xl")
+        h1_tag = video_src[video_src.rindex("<h1", 0, h1_idx) : video_src.index(">", h1_idx) + 1]
+        self.assertIn("wrap-break-word", h1_tag)
+        self.assertNotIn("line-clamp-2", h1_tag)
+
+        macros_src = (ROOT / "templates" / "macros.html").read_text(encoding="utf-8")
+        audio_h1_idx = macros_src.index("data-audio-title")
+        audio_h1_tag = macros_src[macros_src.rindex("<h1", 0, audio_h1_idx) : macros_src.index(">", audio_h1_idx) + 1]
+        self.assertNotIn("line-clamp-2", audio_h1_tag)
+
+        helper = TestM3Video()
+        helper.setUp()
+        template = helper.env.get_template("themes/modern/video.html")
+        rendered = template.render(
+            vid="BV1test",
+            idx=0,
+            is_live=False,
+            is_audio=False,
+            is_progressive_audio=False,
+            vinfo={
+                "bvid": "BV1test",
+                "title": "Very Long Video Title Without Clamping",
+                "pic": "",
+                "desc": "Desc",
+                "pubdate": 1600000000,
+                "tid": 1,
+                "tname": "Music",
+                "stat": {"view": 123, "like": 45, "coin": 6, "favorite": 7, "share": 8, "danmaku": 9},
+                "owner": {"mid": 42, "name": "ChannelNameMarker", "face": ""},
+            },
+            vset=[{"page": 1, "part": "P1", "cid": 1}],
+            vtags=[{"tag_name": f"Tag{i}"} for i in range(12)],
+            vrelated=[],
+            asset_version="1",
+            csp_nonce="nonce",
+            locale="en",
+            i18n_catalog={},
+            vcomments={"page": {"count": 0}, "replies": []},
+        )
+        likes_pos = rendered.index('title="Likes"')
+        channel_pos = rendered.index('href="/space/42"')
+        tags_pos = rendered.index("data-video-tags")
+        self.assertLess(likes_pos, channel_pos)
+        self.assertLess(channel_pos, tags_pos)
+        tags_section = rendered[tags_pos : rendered.index("</div>", tags_pos)]
+        self.assertIn("Music", tags_section)
+        self.assertIn(">Tag0</a>", tags_section)
+        self.assertIn(">Tag9</a>", tags_section)
+        self.assertNotIn(">Tag10</a>", tags_section)
+
+        css = PLAYER_CSS.read_text(encoding="utf-8")
+        self.assertIn("@media (hover: none), (pointer: coarse)", css)
+        self.assertIn('[data-danmaku-row] button[data-danmaku-action="copy"]', css)
+        self.assertIn('[data-danmaku-row] button[data-danmaku-action="block"]', css)
+        self.assertIn("[data-player-drawer],\n[data-mobile-sheet-panel]", css)
+        self.assertIn("--md-sys-color-on-surface: #f4f4f5;", css)
+        self.assertNotIn("[data-player-drawer] .text-on-surface {", css)

@@ -84,7 +84,7 @@
                     </div>
                 </div>
             {% endif %}
-            <div class="p-8 md:p-12 pb-6 space-y-6">
+            <div class="p-6 sm:p-8 md:p-12 pb-6 space-y-6">
                 <h1 class="text-3xl md:text-4xl font-bold text-on-surface leading-tight tracking-tight">{{ arinfo['title'] }}</h1>
                 <div class="flex flex-wrap items-center justify-between gap-6 border-b border-surface-variant/20 pb-6">
                     {% set aauthor = arinfo.get('author') or {} %}
@@ -221,7 +221,7 @@
                 </div>
             </div>
             <article id="main-article"
-                     class="prose prose-lg dark:prose-invert max-w-2xl mx-auto prose-headings:font-bold prose-headings:text-on-surface prose-p:text-on-surface-variant prose-p:leading-relaxed prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-img:mx-auto prose-blockquote:border-l-primary prose-blockquote:bg-surface-variant/10 prose-blockquote:py-2 prose-blockquote:px-4 prose-blockquote:rounded-r-lg">
+                     class="prose prose-lg dark:prose-invert max-w-2xl mx-auto prose-headings:font-bold prose-headings:text-on-surface prose-headings:scroll-mt-36 prose-p:text-on-surface-variant prose-p:leading-relaxed prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-img:mx-auto prose-blockquote:border-l-primary prose-blockquote:bg-surface-variant/10 prose-blockquote:py-2 prose-blockquote:px-4 prose-blockquote:rounded-r-lg">
                 {{ article_content|safe }}
             </article>
             {% set atags = arinfo.get('tags') or [] %}

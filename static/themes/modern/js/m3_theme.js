@@ -288,7 +288,7 @@
         "--md-sys-color-tertiary": `oklch(0.80 ${(c * 0.7).toFixed(3)} ${hTertiary})`,
         "--md-sys-color-tertiary-container": `oklch(0.32 ${(c * 0.7).toFixed(3)} ${hTertiary})`,
         "--md-sys-color-on-tertiary-container": `oklch(0.92 ${(c * 0.4).toFixed(3)} ${hTertiary})`,
-        "--md-sys-color-background": `oklch(0.09 0.010 ${h})`,
+        "--md-sys-color-background": "black",
         "--md-sys-color-on-background": `oklch(0.90 0.015 ${h})`,
         "--md-sys-color-surface": `oklch(0.11 0.012 ${h})`,
         "--md-sys-color-on-surface": `oklch(0.90 0.015 ${h})`,

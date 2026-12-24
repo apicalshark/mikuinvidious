@@ -916,6 +916,7 @@
     let secondaryCaptionTrack = null;
     let inPipCaptionHandoff = false;
     let mobileSheetOpen = false;
+    let mobileSheetOpener = null;
     let mobileSheetMode = "settings";
     let menuInvoker = null;
     let helpDialog = null;
@@ -4034,55 +4035,60 @@
       });
     }
 
+    function getFocusables(container) {
+      return container
+        ? Array.from(
+            container.querySelectorAll(
+              'button:not([disabled]),a[href],input:not([disabled]),[tabindex]:not([tabindex="-1"])'
+            )
+          ).filter((el) => !el.hidden && !el.closest?.("[hidden],.hidden"))
+        : [];
+    }
+
     function openMobileSheet(modeOrOpts) {
       if (!mobileSheet) return;
       const sheetOpts = modeOrOpts && typeof modeOrOpts === "object" ? modeOrOpts : null;
-      const mode = typeof modeOrOpts === "string" ? modeOrOpts : sheetOpts?.mode;
-      const nextMode = mode === "captions" ? "captions" : "settings";
+      const isCap = (typeof modeOrOpts === "string" ? modeOrOpts : sheetOpts?.mode) === "captions";
+      const nextMode = isCap ? "captions" : "settings";
+      if (!mobileSheetOpen) {
+        const active = document.activeElement;
+        mobileSheetOpener =
+          active && active !== document.body ? active : isCap ? captionsBtn : settingsBtn;
+      }
       if (shortcutsOpen) closeShortcuts(false);
       if (chaptersOpen) closeChapters(false);
-      if (nextMode === "settings" && captionsOpen && !mobileSheetOpen) closeCaptions();
-      if (nextMode === "captions" && settingsOpen && !mobileSheetOpen) closeSettings();
+      if (!isCap && captionsOpen && !mobileSheetOpen) closeCaptions();
+      if (isCap && settingsOpen && !mobileSheetOpen) closeSettings();
       mobileSheetMode = nextMode;
       showControls(false);
-      if (mobileSheetTitle) {
-        mobileSheetTitle.textContent =
-          nextMode === "captions" ? I18n.t("Captions") : I18n.t("Player Controls");
-      }
-      mobileSheet.setAttribute(
-        "aria-label",
-        nextMode === "captions" ? I18n.t("Captions") : I18n.t("Player Controls")
-      );
+      const sheetLabel = isCap ? I18n.t("Captions") : I18n.t("Player Controls");
+      if (mobileSheetTitle) mobileSheetTitle.textContent = sheetLabel;
+      mobileSheet.setAttribute("aria-label", sheetLabel);
       if (mobileSheetSettings) {
-        mobileSheetSettings.classList.toggle("hidden", nextMode === "captions");
-        mobileSheetSettings.classList.toggle("flex", nextMode !== "captions");
+        mobileSheetSettings.classList.toggle("hidden", isCap);
+        mobileSheetSettings.classList.toggle("flex", !isCap);
       }
       if (mobileSheetCaptions) {
-        mobileSheetCaptions.classList.toggle("hidden", nextMode !== "captions");
-        mobileSheetCaptions.classList.toggle("flex", nextMode === "captions");
+        mobileSheetCaptions.classList.toggle("hidden", !isCap);
+        mobileSheetCaptions.classList.toggle("flex", isCap);
       }
       withMenus(ensureMobileExtrasBound);
       const copyFrameBtn = mobileSheet.querySelector("[data-mobile-action-copy-frame]");
       if (copyFrameBtn) {
         const canCopy =
           typeof navigator !== "undefined" &&
-          Boolean(navigator.clipboard) &&
-          typeof navigator.clipboard.write === "function" &&
+          typeof navigator.clipboard?.write === "function" &&
           typeof ClipboardItem !== "undefined";
         copyFrameBtn.classList.toggle("hidden", !canCopy);
         copyFrameBtn.classList.toggle("inline-flex", canCopy);
       }
-      if (nextMode === "captions") {
+      if (isCap) {
         withMenus(() => {
           getCaptionsMenuCtrl()?.buildMobileCaptionsContent();
           syncCaptionsState();
           syncCaptionStyleUI();
           syncCaptionOffsetUI();
         });
-        captionsOpen = true;
-        settingsOpen = false;
-        if (captionsBtn) captionsBtn.setAttribute("aria-expanded", "true");
-        if (settingsBtn) settingsBtn.setAttribute("aria-expanded", "false");
       } else {
         syncVolumeState();
         syncSpeedMenu();
@@ -4094,21 +4100,25 @@
         if (sheetOpts?.expandChapters && timelineData.chapters.length > 0) {
           setMobileChaptersExpanded(true);
         }
-        settingsOpen = true;
-        captionsOpen = false;
-        if (settingsBtn) settingsBtn.setAttribute("aria-expanded", "true");
-        if (captionsBtn) captionsBtn.setAttribute("aria-expanded", "false");
       }
+      captionsOpen = isCap;
+      settingsOpen = !isCap;
+      captionsBtn?.setAttribute("aria-expanded", String(isCap));
+      settingsBtn?.setAttribute("aria-expanded", String(!isCap));
       if (mobileSheetPanel) mobileSheetPanel.style.transform = "";
       syncMobileSheetHeight();
       mobileSheet.classList.remove("hidden");
       mobileSheet.classList.add("flex");
       mobileSheet.inert = false;
       mobileSheetOpen = true;
+      (getFocusables(mobileSheet)[0] || mobileSheetClose || mobileSheetPanel)?.focus?.();
     }
 
     function closeMobileSheet() {
       if (!mobileSheet) return;
+      const prevMode = mobileSheetMode;
+      const opener = mobileSheetOpener;
+      mobileSheetOpener = null;
       if (mobileSheetPanel) mobileSheetPanel.style.transform = "";
       clearMobileSheetHeight();
       mobileSheet.classList.add("hidden");
@@ -4132,8 +4142,14 @@
         mobileCaptionSettingsPanel,
         mobileCaptionSettingsChevron
       );
-      if (settingsBtn) settingsBtn.setAttribute("aria-expanded", "false");
-      if (captionsBtn) captionsBtn.setAttribute("aria-expanded", "false");
+      settingsBtn?.setAttribute("aria-expanded", "false");
+      captionsBtn?.setAttribute("aria-expanded", "false");
+      (opener && opener.isConnected !== false
+        ? opener
+        : prevMode === "captions"
+          ? captionsBtn
+          : settingsBtn
+      )?.focus?.();
       scheduleIdle();
     }
 
@@ -5838,6 +5854,10 @@
           }
           hidePersistentHud();
         }
+        if (!commitSeek || longPressActive || swipeMode !== null || touchMoved) {
+          lastTapAt = 0;
+          lastTapRegion = null;
+        }
         swipeMode = null;
         touchPointerId = null;
         touchMoved = false;
@@ -5937,9 +5957,10 @@
               }
               preLongPressRate = video.playbackRate || 1;
               longPressActive = true;
-              video.playbackRate = 2;
+              const targetRate = preLongPressRate < 2 ? 2 : 3;
+              video.playbackRate = targetRate;
               syncSpeedMenu();
-              showPersistentHud("speed", "2x");
+              showPersistentHud("speed", formatPlaybackRate(targetRate));
             }, LONG_PRESS_DELAY_MS);
           }
         },
@@ -6021,13 +6042,13 @@
                 clearTimeout(clickTimer);
                 clickTimer = null;
               }
-              lastTapAt = 0;
-              lastTapRegion = null;
-              if (region === "left" && !isLive) {
-                seekBy(-10, true);
-              } else if (region === "right" && !isLive) {
-                seekBy(10, true);
+              if ((region === "left" || region === "right") && !isLive) {
+                lastTapAt = now;
+                lastTapRegion = region;
+                seekBy(region === "left" ? -10 : 10, true);
               } else {
+                lastTapAt = 0;
+                lastTapRegion = null;
                 togglePlay(true);
               }
               return;
@@ -6101,17 +6122,12 @@
             closeShortcuts(true);
           } else if (e.key === "Tab") {
             const dlg = shortcutsModal || helpDialog;
-            if (dlg) {
-              trapTab(
-                dlg,
-                Array.from(
-                  dlg.querySelectorAll(
-                    'button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])'
-                  )
-                ).filter((el) => !el.hidden && !el.closest?.("[hidden]"))
-              );
-            }
+            if (dlg) trapTab(dlg, getFocusables(dlg));
           }
+          return;
+        }
+        if (mobileSheetOpen && e.key === "Tab") {
+          trapTab(mobileSheet, getFocusables(mobileSheet));
           return;
         }
         if (drawerOpen) {

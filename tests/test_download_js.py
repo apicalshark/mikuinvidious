@@ -471,6 +471,14 @@ async function clickStartAndCancel() {{
 """
         assert_node_script(self, script)
 
+    def test_download_sheet_dialog_has_mobile_overflow_classes(self):
+        src = DOWNLOAD_JS.read_text(encoding="utf-8")
+        sheet_start = src.index("function buildSheet()")
+        sheet_block = src[sheet_start : sheet_start + 1200]
+        self.assertIn("max-h-full", sheet_block)
+        self.assertIn("overflow-y-auto", sheet_block)
+        self.assertIn("custom-scrollbar", sheet_block)
+
 
 if __name__ == "__main__":
     unittest.main()

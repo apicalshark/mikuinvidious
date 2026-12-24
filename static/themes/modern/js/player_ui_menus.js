@@ -2672,10 +2672,46 @@
         runMenuAction("copyVideoUrl", true);
       });
       if (mobileSheetPanel) {
+        const SHEET_DRAG_DEADZONE_PX = 8;
         let dragPtr = null;
         let dragStartY = 0;
         let dragDeltaY = 0;
         let dragOnHandle = false;
+        let dragActive = false;
+        let dragCaptured = false;
+        const hasScrolledAncestor = (target) => {
+          let node = target;
+          while (node) {
+            if (node.scrollTop > 0) return true;
+            if (node === mobileSheetPanel) break;
+            node = node.parentElement || node.parentNode || null;
+          }
+          return mobileSheetPanel.scrollTop > 0;
+        };
+        const captureDrag = (ptrId) => {
+          if (dragCaptured || typeof mobileSheetPanel.setPointerCapture !== "function") return;
+          try {
+            mobileSheetPanel.setPointerCapture(ptrId);
+            dragCaptured = true;
+          } catch {}
+        };
+        const releaseDrag = (ptrId) => {
+          if (!dragCaptured) return;
+          dragCaptured = false;
+          if (typeof mobileSheetPanel.releasePointerCapture !== "function") return;
+          try {
+            mobileSheetPanel.releasePointerCapture(ptrId);
+          } catch {}
+        };
+        const cancelDrag = () => {
+          const ptr = dragPtr;
+          dragPtr = null;
+          dragOnHandle = false;
+          dragActive = false;
+          dragDeltaY = 0;
+          if (ptr !== null) releaseDrag(ptr);
+          mobileSheetPanel.style.transform = "";
+        };
         mobileSheetPanel.addEventListener(
           "pointerdown",
           (e) => {
@@ -2690,11 +2726,13 @@
               mobileSheetHandle &&
               (e.target === mobileSheetHandle || mobileSheetHandle.contains?.(e.target))
             );
-            if (!onHandle && mobileSheetPanel.scrollTop > 0) return;
+            if (!onHandle && hasScrolledAncestor(e.target)) return;
             dragOnHandle = onHandle;
+            dragActive = onHandle;
             dragPtr = e.pointerId;
             dragStartY = e.clientY;
             dragDeltaY = 0;
+            if (onHandle) captureDrag(e.pointerId);
           },
           { signal }
         );
@@ -2702,18 +2740,26 @@
           "pointermove",
           (e) => {
             if (dragPtr !== e.pointerId) return;
-            if (!dragOnHandle && mobileSheetPanel.scrollTop > 0) {
-              dragPtr = null;
-              dragDeltaY = 0;
-              mobileSheetPanel.style.transform = "";
+            if (!dragOnHandle && hasScrolledAncestor(e.target)) {
+              cancelDrag();
               return;
             }
             const dy = e.clientY - dragStartY;
+            if (!dragOnHandle && !dragActive) {
+              if (dy < -8) {
+                cancelDrag();
+                return;
+              }
+              if (dy < SHEET_DRAG_DEADZONE_PX) return;
+              dragActive = true;
+              captureDrag(e.pointerId);
+            }
             if (dy > 0) {
               dragDeltaY = dy;
               mobileSheetPanel.style.transform = `translateY(${dy}px)`;
             } else if (!dragOnHandle && dy < -8) {
-              dragPtr = null;
+              cancelDrag();
+            } else {
               dragDeltaY = 0;
               mobileSheetPanel.style.transform = "";
             }
@@ -2721,15 +2767,30 @@
           { signal }
         );
         const endDrag = (e) => {
-          if (dragPtr !== e.pointerId) return;
+          if (dragPtr === null) return;
+          if (e && e.pointerId !== undefined && e.pointerId !== dragPtr) return;
+          const ptr = dragPtr;
+          const shouldDismiss =
+            dragActive &&
+            e?.type !== "pointercancel" &&
+            e?.type !== "blur" &&
+            dragDeltaY >= SHEET_DISMISS_THRESHOLD_PX;
           dragPtr = null;
           dragOnHandle = false;
-          if (dragDeltaY >= SHEET_DISMISS_THRESHOLD_PX) closeMobileSheet();
-          else mobileSheetPanel.style.transform = "";
+          dragActive = false;
           dragDeltaY = 0;
+          releaseDrag(ptr);
+          if (shouldDismiss) closeMobileSheet();
+          else mobileSheetPanel.style.transform = "";
         };
         mobileSheetPanel.addEventListener("pointerup", endDrag, { signal });
         mobileSheetPanel.addEventListener("pointercancel", endDrag, { signal });
+        mobileSheetPanel.addEventListener("lostpointercapture", endDrag, { signal });
+        if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+          window.addEventListener("pointerup", endDrag, { signal });
+          window.addEventListener("pointercancel", endDrag, { signal });
+          window.addEventListener("blur", endDrag, { signal });
+        }
       }
     }
 

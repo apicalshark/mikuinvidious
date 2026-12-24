@@ -385,3 +385,225 @@ class TestTask8ReaderGalleryAndToolbar(unittest.IsolatedAsyncioTestCase):
         self.assertIn("@license magnet:", src)
         self.assertIn("@license-end", src)
         self.assertTrue((ROOT / "static/themes/modern/dist/js/reader.min.js").is_file())
+
+    def test_read_scroll_margin_prose_css_and_code_copy_failure(self):
+        from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+
+        read_html = (ROOT / "templates/themes/modern/read.html").read_text(encoding="utf-8")
+        self.assertIn("prose-headings:scroll-mt-36", read_html)
+        self.assertIn("p-6 sm:p-8 md:p-12 pb-6", read_html)
+
+        prose_css = (ROOT / "static/themes/modern/css/prose.css").read_text(encoding="utf-8")
+        main_css = (ROOT / "static/themes/modern/css/main.css").read_text(encoding="utf-8")
+        self.assertIn("scroll-mt-36", prose_css)
+        self.assertNotIn(".prose", main_css)
+
+        helpers_js = ROOT / "static/themes/modern/js/_helpers.js"
+        reader_js = ROOT / "static/themes/modern/js/reader.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const article = new MockEl("article");
+article.id = "main-article";
+const pre = new MockEl("pre");
+const code = new MockEl("code");
+code.textContent = "console.log(39);";
+pre.appendChild(code);
+article.appendChild(pre);
+body.appendChild(article);
+
+const announcements = [];
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  readyState: "complete",
+  createElement: (tag) => new MockEl(tag),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+  execCommand: () => false,
+}});
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  localStorage: {{ getItem: () => null, setItem: () => {{}} }},
+  matchMedia: () => ({{ matches: false }}),
+}});
+const ctx = vm.createContext({{
+  console, Event, Promise, setTimeout, clearTimeout,
+  document: doc, window: win,
+  navigator: {{ clipboard: {{ writeText: () => Promise.reject(new Error("denied")) }} }},
+  I18n: {{ t: (s) => s }},
+}});
+ctx.globalThis = ctx;
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+win.helpers.announce = (msg, politeness) => announcements.push({{ msg, politeness }});
+vm.runInContext(fs.readFileSync({str(reader_js)!r}, "utf8"), ctx);
+doc.dispatchEvent(new Event("DOMContentLoaded"));
+
+(async () => {{
+  const copyBtn = article.querySelector("[data-reader-code-copy]");
+  assert.ok(copyBtn, "Code block copy button must be injected");
+  const labelSpan = copyBtn.querySelector("span");
+  assert.strictEqual(labelSpan.textContent, "Copy");
+  copyBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(labelSpan.textContent, "Copy", "Failed copy must not flip label to Copied");
+  assert.ok(
+    announcements.some((a) => a.msg === "Failed to copy" && a.politeness === "assertive"),
+    "Failed copy must announce 'Failed to copy' assertively"
+  );
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+    def test_bangumi_mobile_hero_accessible_tabs_and_scoped_continuation(self):
+        from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+
+        bangumi_html = (ROOT / "templates/themes/modern/bangumi_view.html").read_text(encoding="utf-8")
+        self.assertIn("aspect-[3/4]", bangumi_html)
+        self.assertIn("md:w-64", bangumi_html)
+        self.assertIn("data-bangumi-hero-cta", bangumi_html)
+        self.assertIn("line-clamp-3 md:line-clamp-none", bangumi_html)
+        self.assertIn("data-bangumi-synopsis-toggle", bangumi_html)
+        self.assertIn("tabindex=\"{{ '0' if loop.first else '-1' }}\"", bangumi_html)
+
+        bangumi_js = ROOT / "static/themes/modern/js/bangumi.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const page = new MockEl("div");
+page.id = "bangumi-hub";
+
+const heroCta = new MockEl("a");
+heroCta.setAttribute("data-bangumi-hero-cta", "1");
+heroCta.setAttribute("href", "/bangumi/play/ep101");
+const heroCtaLabel = new MockEl("span");
+heroCtaLabel.setAttribute("data-bangumi-hero-cta-label", "1");
+heroCta.appendChild(heroCtaLabel);
+const heroSummary = new MockEl("div");
+heroSummary.setAttribute("data-bangumi-progress-summary", "1");
+heroSummary.classList.add("hidden");
+page.appendChild(heroCta);
+page.appendChild(heroSummary);
+
+const tab0 = new MockEl("button");
+tab0.setAttribute("data-section-tab", "0");
+tab0.setAttribute("aria-selected", "true");
+tab0.tabIndex = 0;
+tab0.focus = () => {{ doc.activeElement = tab0; }};
+const tab1 = new MockEl("button");
+tab1.setAttribute("data-section-tab", "1");
+tab1.setAttribute("aria-selected", "false");
+tab1.tabIndex = -1;
+tab1.focus = () => {{ doc.activeElement = tab1; }};
+page.appendChild(tab0);
+page.appendChild(tab1);
+
+const panel0 = new MockEl("div");
+panel0.setAttribute("data-section-panel", "0");
+const ep1 = new MockEl("div");
+ep1.setAttribute("data-ep-card", "1");
+ep1.dataset.epId = "101";
+ep1.dataset.bvid = "BV1ep1";
+ep1.dataset.epTitle = "1";
+ep1.dataset.epIsMain = "1";
+const ep2 = new MockEl("div");
+ep2.setAttribute("data-ep-card", "1");
+ep2.dataset.epId = "102";
+ep2.dataset.bvid = "BV1ep2";
+ep2.dataset.epTitle = "2";
+ep2.dataset.epIsMain = "1";
+panel0.appendChild(ep1);
+panel0.appendChild(ep2);
+
+const panel1 = new MockEl("div");
+panel1.setAttribute("data-section-panel", "1");
+panel1.classList.add("hidden");
+const pv1 = new MockEl("div");
+pv1.setAttribute("data-ep-card", "1");
+pv1.dataset.epId = "201";
+pv1.dataset.bvid = "BV1pv1";
+pv1.dataset.epTitle = "PV1";
+pv1.dataset.epIsMain = "0";
+panel1.appendChild(pv1);
+
+page.appendChild(panel0);
+page.appendChild(panel1);
+body.appendChild(page);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  activeElement: tab0,
+  readyState: "complete",
+  createElement: (tag) => new MockEl(tag),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  location: {{ href: "http://localhost/bangumi/view/1" }},
+  I18n: {{
+    t: (s, vars) => {{
+      let out = String(s);
+      if (vars) Object.keys(vars).forEach((k) => {{ out = out.split("%(" + k + ")s").join(String(vars[k])); }});
+      return out;
+    }},
+  }},
+  MikuWatchHistory: {{
+    isEnabled: () => true,
+    getEntriesByVids: async () =>
+      new Map([
+        ["BV1ep1", {{ vid: "BV1ep1", completed: true, progress: 100, watchedAt: 1000 }}],
+        ["BV1ep2", {{ vid: "BV1ep2", completed: true, progress: 100, watchedAt: 2000 }}],
+        ["BV1pv1", {{ vid: "BV1pv1", completed: false, progress: 20, watchedAt: 3000 }}],
+      ]),
+  }},
+}});
+const ctx = vm.createContext({{
+  console, Event, Promise, setTimeout, clearTimeout,
+  document: doc, window: win, I18n: win.I18n,
+}});
+ctx.globalThis = ctx;
+vm.runInContext(fs.readFileSync({str(bangumi_js)!r}, "utf8"), ctx);
+doc.dispatchEvent(new Event("DOMContentLoaded"));
+
+(async () => {{
+  await new Promise((r) => setTimeout(r, 20));
+  // 1. Completing all main episodes sets hero CTA to Rewatch Ep 1 (does not advance to PV1)
+  assert.strictEqual(heroCta.getAttribute("href"), "/bangumi/play/ep101", "Hero CTA should point to Ep 1 for rewatch");
+  assert.strictEqual(heroCtaLabel.textContent, "Rewatch Ep 1");
+
+  // 2. ArrowRight on tab0 switches to tab1 with roving tabIndex and focus
+  const rightEvt = new Event("keydown", {{ cancelable: true }});
+  rightEvt.key = "ArrowRight";
+  tab0.dispatchEvent(rightEvt);
+  assert.strictEqual(tab1.getAttribute("aria-selected"), "true");
+  assert.strictEqual(tab1.tabIndex, 0);
+  assert.strictEqual(tab0.tabIndex, -1);
+  assert.strictEqual(doc.activeElement, tab1);
+  assert.strictEqual(panel1.classList.contains("hidden"), false);
+  assert.strictEqual(panel0.classList.contains("hidden"), true);
+
+  // Home returns to tab0
+  const homeEvt = new Event("keydown", {{ cancelable: true }});
+  homeEvt.key = "Home";
+  tab1.dispatchEvent(homeEvt);
+  assert.strictEqual(tab0.getAttribute("aria-selected"), "true");
+  assert.strictEqual(doc.activeElement, tab0);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)

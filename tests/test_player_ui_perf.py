@@ -756,6 +756,21 @@ Promise.resolve()
 """
         assert_node_script(self, script)
 
+    def test_touch_danmaku_actions_and_scoped_dark_overlay_tokens(self):
+        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player.css").read_text(encoding="utf-8")
+        media_idx = player_css.index("@media (hover: none), (pointer: coarse)")
+        media_block = player_css[media_idx : media_idx + 400]
+        self.assertIn('[data-danmaku-row] button[data-danmaku-action="copy"]', media_block)
+        self.assertIn('[data-danmaku-row] button[data-danmaku-action="block"]', media_block)
+        self.assertIn("opacity: 1;", media_block)
+
+        overlay_idx = player_css.index("[data-player-drawer],\n[data-mobile-sheet-panel]")
+        overlay_block = player_css[overlay_idx : player_css.index("}", overlay_idx) + 1]
+        self.assertIn("--md-sys-color-surface-container:", overlay_block)
+        self.assertIn("--md-sys-color-on-surface:", overlay_block)
+        self.assertIn("--md-sys-color-on-surface-variant:", overlay_block)
+        self.assertIn("--md-sys-color-outline-variant:", overlay_block)
+
 
 if __name__ == "__main__":
     unittest.main()

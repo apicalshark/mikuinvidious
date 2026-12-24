@@ -452,6 +452,154 @@ if (cookieJar.has("lock_video") || lockVideoCookieWrites !== 0) {{
 """
         assert_node_script(self, script)
 
+    def test_appearance_segmented_control_live_matchmedia_and_theme_color_sync(self):
+        from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+
+        pref_html = (ROOT / "templates" / "themes" / "modern" / "pref.html").read_text(encoding="utf-8")
+        self.assertIn('id="m3-theme-mode-group"', pref_html)
+        self.assertIn('data-theme-mode="system"', pref_html)
+        self.assertIn('data-theme-mode="light"', pref_html)
+        self.assertIn('data-theme-mode="dark"', pref_html)
+
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const lsMap = new Map();
+const cookieWrites = [];
+const classSet = new Set();
+let systemDark = false;
+const mqListeners = [];
+
+const metaThemeColor = new MockEl("meta");
+metaThemeColor.setAttribute("name", "theme-color");
+metaThemeColor.setAttribute("content", "#ffffff");
+
+const toggleBtn = new MockEl("button");
+toggleBtn.id = "toggle_theme";
+toggleBtn.appendChild(new MockEl("i"));
+
+const modeGroup = new MockEl("div");
+modeGroup.id = "m3-theme-mode-group";
+modeGroup.setAttribute("role", "radiogroup");
+const modeRadios = ["system", "light", "dark"].map((m) => {{
+  const b = new MockEl("button");
+  b.setAttribute("role", "radio");
+  b.setAttribute("aria-checked", "false");
+  b.setAttribute("data-theme-mode", m);
+  b.classList.add("m3-theme-mode-btn");
+  modeGroup.appendChild(b);
+  return b;
+}});
+
+const body = new MockEl("body");
+body.appendChild(toggleBtn);
+body.appendChild(modeGroup);
+
+const doc = Object.assign(new EventTarget(), {{
+  readyState: "loading",
+  body,
+  activeElement: null,
+  documentElement: {{
+    lang: "en",
+    classList: {{
+      add: (c) => classSet.add(c),
+      remove: (c) => classSet.delete(c),
+      contains: (c) => classSet.has(c),
+      toggle: (c, force) => {{
+        const next = force === undefined ? !classSet.has(c) : Boolean(force);
+        if (next) classSet.add(c);
+        else classSet.delete(c);
+        return next;
+      }},
+    }},
+  }},
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => (sel === 'meta[name="theme-color"]' ? metaThemeColor : body.querySelector(sel)),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+Object.defineProperty(doc, "cookie", {{
+  get: () => "",
+  set: (v) => cookieWrites.push(String(v)),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  location: {{ protocol: "https:", hostname: "miku.example", pathname: "/preferences" }},
+  matchMedia: () => ({{
+    get matches() {{ return systemDark; }},
+    addEventListener: (ev, fn) => {{ if (ev === "change") mqListeners.push(fn); }},
+  }}),
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+}});
+
+const ctx = vm.createContext({{
+  console, Event, Map, Set, Error, encodeURIComponent, decodeURIComponent,
+  document: doc, window: win, location: win.location, localStorage: win.localStorage,
+  addEventListener: win.addEventListener.bind(win),
+  removeEventListener: win.removeEventListener.bind(win),
+  Node: {{ TEXT_NODE: 3, ELEMENT_NODE: 1 }},
+}});
+ctx.globalThis = ctx;
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+ctx.helpers = win.helpers;
+ctx.I18n = win.I18n;
+vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), ctx);
+doc.dispatchEvent(new Event("DOMContentLoaded"));
+win.dispatchEvent(new Event("DOMContentLoaded"));
+
+// 1. Initially System is active and follows live matchMedia changes
+assert.strictEqual(modeRadios[0].getAttribute("aria-checked"), "true");
+assert.strictEqual(modeRadios[0].tabIndex, 0);
+assert.strictEqual(modeRadios[1].tabIndex, -1);
+assert.strictEqual(metaThemeColor.getAttribute("content"), "#ffffff");
+
+systemDark = true;
+mqListeners.forEach((fn) => fn({{ matches: true }}));
+assert.strictEqual(classSet.has("dark"), true, "Live matchMedia change to dark must enable dark mode");
+assert.strictEqual(metaThemeColor.getAttribute("content"), "#000000", "theme-color meta must sync to #000000");
+
+// 2. Selecting Light explicitly persists and ignores live matchMedia changes
+modeRadios[1].click();
+assert.strictEqual(lsMap.get("dark_mode"), "light");
+assert.strictEqual(classSet.has("dark"), false);
+assert.strictEqual(metaThemeColor.getAttribute("content"), "#ffffff");
+assert.strictEqual(modeRadios[1].getAttribute("aria-checked"), "true");
+mqListeners.forEach((fn) => fn({{ matches: true }}));
+assert.strictEqual(classSet.has("dark"), false, "Explicit Light preference must ignore OS dark change");
+
+// 3. ArrowRight from Light moves to Dark and applies dark mode
+const rightEvt = new Event("keydown", {{ cancelable: true }});
+rightEvt.key = "ArrowRight";
+modeRadios[1].dispatchEvent(rightEvt);
+assert.strictEqual(lsMap.get("dark_mode"), "dark");
+assert.strictEqual(classSet.has("dark"), true);
+assert.strictEqual(metaThemeColor.getAttribute("content"), "#000000");
+assert.strictEqual(modeRadios[2].getAttribute("aria-checked"), "true");
+
+// 4. Selecting System clears localStorage["dark_mode"], expires legacy cookie, and follows OS
+modeRadios[0].click();
+assert.strictEqual(lsMap.has("dark_mode"), false, "System must remove dark_mode from localStorage");
+assert.ok(cookieWrites.some((c) => c.includes("dark_mode=") && c.includes("max-age=0")), "System must expire legacy cookie");
+assert.strictEqual(modeRadios[0].getAttribute("aria-checked"), "true");
+systemDark = false;
+mqListeners.forEach((fn) => fn({{ matches: false }}));
+assert.strictEqual(classSet.has("dark"), false, "After returning to System, OS light change must apply");
+assert.strictEqual(metaThemeColor.getAttribute("content"), "#ffffff");
+
+// 5. Navbar toggle flips to dark and syncs segmented control radio to Dark
+toggleBtn.click();
+assert.strictEqual(classSet.has("dark"), true);
+assert.strictEqual(modeRadios[2].getAttribute("aria-checked"), "true");
+"""
+        assert_node_script(self, script)
+
 
 class ThemeServerTests(unittest.IsolatedAsyncioTestCase):
     async def test_no_toggle_theme_route(self):

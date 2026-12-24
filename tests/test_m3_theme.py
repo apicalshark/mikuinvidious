@@ -501,3 +501,49 @@ assert.strictEqual(s3.cookieWrites[1], "m3_seed=; max-age=0; path=/; SameSite=La
 
         html = BASE_HTML.read_text(encoding="utf-8")
         self.assertIn('setProperty("--player-primary"', html)
+
+    def test_non_sakura_dark_themes_use_oled_black_and_sync_theme_color(self):
+        import json
+
+        html = BASE_HTML.read_text(encoding="utf-8")
+        self.assertIn('<meta name="theme-color" content="#ffffff" />', html)
+        self.assertIn("querySelector('meta[name=\"theme-color\"]')", html)
+        self.assertIn('"#000000"', html)
+
+        manifest = json.loads((ROOT / "static" / "site.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("theme_color"), "#000000")
+        self.assertEqual(manifest.get("background_color"), "#000000")
+
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const m3Code = fs.readFileSync({str(M3_THEME_JS)!r}, "utf8");
+const ctx = {{
+  console, Math, Number, Object, Array, String, Boolean, RegExp, JSON,
+  location: {{ protocol: "http:", href: "http://localhost/" }},
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  document: {{
+    readyState: "interactive",
+    cookie: "",
+    documentElement: {{
+      classList: {{ contains: () => false, add: () => {{}}, remove: () => {{}} }},
+      style: {{ setProperty: () => {{}}, removeProperty: () => {{}}, getPropertyValue: () => "" }},
+      dataset: {{}},
+    }},
+    querySelector: () => null,
+  }},
+}};
+ctx.window = ctx;
+ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(m3Code, ctx);
+
+for (const hex of ["#39c5bb", "#fb7299", "#2563eb", "#ff7a00"]) {{
+  const darkTokens = ctx.M3Theme.computeTokens(hex, true);
+  assert.strictEqual(darkTokens["--md-sys-color-background"], "black", "Expected OLED black background for " + hex);
+}}
+"""
+        result = run_node_script(script)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)

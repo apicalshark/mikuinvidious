@@ -498,3 +498,11 @@ assertEq(
 }});
 """
         assert_node_script(self, script)
+
+    def test_share_modal_mobile_overflow_and_wrapping_classes(self):
+        src = SHARE_JS.read_text(encoding="utf-8")
+        self.assertIn("p-4 sm:p-6", src)
+        self.assertIn("max-h-full overflow-y-auto custom-scrollbar", src)
+        self.assertIn("w-full sm:w-auto sm:flex-1", src)
+        self.assertIn("shrink-0 flex flex-wrap items-center gap-2.5", src)
+        self.assertIn("shrink-0 flex flex-wrap items-center gap-3 pt-1", src)

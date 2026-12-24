@@ -374,26 +374,29 @@
             if (span) span.textContent = copyLabelText;
           }, 2000);
         };
+        var fail = function () {
+          window.helpers?.announce?.(I18n.t("Failed to copy"), "assertive");
+        };
         if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-          navigator.clipboard
-            .writeText(text)
-            .then(finish)
-            .catch(function () {
-              finish();
-            });
+          navigator.clipboard.writeText(text).then(finish).catch(fail);
         } else {
           var ta = document.createElement("textarea");
           ta.value = text;
           ta.className = "sr-only";
           document.body.appendChild(ta);
           ta.select();
+          var copied;
           try {
-            document.execCommand("copy");
+            copied = Boolean(document.execCommand("copy"));
           } catch {
-            // Ignore fallback copy failure.
+            copied = false;
           }
           ta.remove();
-          finish();
+          if (copied) {
+            finish();
+          } else {
+            fail();
+          }
         }
       });
 

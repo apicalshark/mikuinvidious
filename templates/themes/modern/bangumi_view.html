@@ -14,9 +14,9 @@
     {% set _areas = _raw_areas if (_raw_areas is iterable and _raw_areas is not string and _raw_areas is not mapping) else [] %}
     {% set _styles = meta.get('styles') if meta.get('styles') is iterable and meta.get('styles') is not string else [] %}
     {% set _first_ep = (_sections[0]['episodes'][0] if (_sections and _sections[0].get('episodes')) else (episodes[0] if episodes else none)) %}
-    <div class="flex flex-col md:flex-row gap-8 mb-10">
+    <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] sm:grid-cols-[9rem_minmax(0,1fr)] md:grid-cols-[16rem_minmax(0,1fr)] gap-4 md:gap-8 mb-8 md:mb-10 items-start">
         <!-- Cover -->
-        <div class="w-full md:w-64 shrink-0">
+        <div class="w-full md:w-64 md:row-span-2 shrink-0">
             <div class="aspect-[3/4] rounded-2xl overflow-hidden shadow-xl bg-surface-container">
                 <img src="{{ meta['cover']|pic }}"
                      class="w-full h-full object-cover"
@@ -26,10 +26,10 @@
             </div>
         </div>
 
-        <!-- Info -->
-        <div class="grow min-w-0">
-            <div class="flex flex-wrap items-start justify-between gap-4 mb-3">
-                <h1 class="text-3xl md:text-4xl font-bold text-on-surface leading-tight">{{ meta['title'] }}</h1>
+        <!-- Compact Header (Title, Season Switcher, Badges) -->
+        <div class="min-w-0 space-y-2.5 md:space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-2 md:gap-4">
+                <h1 class="text-xl sm:text-2xl md:text-4xl font-bold text-on-surface leading-tight wrap-break-word">{{ meta['title'] }}</h1>
                 {% if _seasons|length > 1 %}
                     {% set _season_opts = namespace(items=[]) %}
                     {% for s in _seasons %}
@@ -56,32 +56,48 @@
                 {% endif %}
             </div>
 
-            <div class="flex flex-wrap items-center gap-2 mb-4">
+            <div class="flex flex-wrap items-center gap-1.5 md:gap-2">
                 {% if _new_ep.get("index_show") %}
-                    <span class="px-3 py-1 bg-secondary-container text-on-secondary-container rounded-full text-xs font-semibold">{{ _new_ep['index_show'] }}</span>
+                    <span class="px-2.5 md:px-3 py-0.5 md:py-1 bg-secondary-container text-on-secondary-container rounded-full text-xs font-semibold">{{ _new_ep['index_show'] }}</span>
                 {% endif %}
                 {% if _rating and _rating.get("score") is not none %}
-                    <span class="px-3 py-1 bg-primary/15 text-primary rounded-full text-xs font-bold">
+                    <span class="px-2.5 md:px-3 py-0.5 md:py-1 bg-primary/15 text-primary rounded-full text-xs font-bold">
                         {{ _rating['score'] }} {{ _("points") }}
                         {% if _rating.get("count") %}
                             <span class="font-medium opacity-80">({{ _rating['count']|intsep }})</span>
                         {% endif %}
                     </span>
                 {% else %}
-                    <span class="px-3 py-1 bg-surface-variant/30 text-on-surface-variant/60 rounded-full text-xs font-bold">{{ _("No rating yet") }}</span>
+                    <span class="px-2.5 md:px-3 py-0.5 md:py-1 bg-surface-variant/30 text-on-surface-variant/60 rounded-full text-xs font-bold">{{ _("No rating yet") }}</span>
                 {% endif %}
                 {% for area in _areas %}
                     {% if area is mapping and area.get("name") %}
-                        <span class="px-3 py-1 bg-surface-variant/50 rounded-full text-xs font-medium text-on-surface-variant">{{ area['name'] }}</span>
+                        <span class="px-2.5 md:px-3 py-0.5 md:py-1 bg-surface-variant/50 rounded-full text-xs font-medium text-on-surface-variant">{{ area['name'] }}</span>
                     {% endif %}
                 {% endfor %}
                 {% for style in _styles %}
-                    <span class="px-3 py-1 bg-surface-container-high rounded-full text-xs font-medium text-on-surface-variant">{{ style }}</span>
+                    <span class="px-2.5 md:px-3 py-0.5 md:py-1 bg-surface-container-high rounded-full text-xs font-medium text-on-surface-variant">{{ style }}</span>
                 {% endfor %}
             </div>
+        </div>
+
+        <!-- CTA, Stats & Synopsis -->
+        <div class="col-span-2 md:col-span-1 min-w-0 space-y-4">
+            {% if _first_ep and _first_ep.get("ep_id") %}
+                <div class="flex flex-wrap items-center gap-3">
+                    <a href="/bangumi/play/ep{{ _first_ep['ep_id'] }}"
+                       data-bangumi-hero-cta
+                       class="md3-button md3-button-filled">
+                        <i class="icon ion-md-play" aria-hidden="true"></i>
+                        <span data-bangumi-hero-cta-label>{{ _("Start watching") }}</span>
+                    </a>
+                    <span data-bangumi-progress-summary
+                          class="hidden px-3 py-1 rounded-full bg-surface-container-high text-xs font-semibold text-on-surface-variant tabular-nums"></span>
+                </div>
+            {% endif %}
 
             {% if _stat.get("views") or _stat.get("favorites") or _stat.get("likes") %}
-                <div class="flex flex-wrap items-center gap-5 text-sm text-on-surface-variant font-medium mb-5">
+                <div class="flex flex-wrap items-center gap-5 text-sm text-on-surface-variant font-medium">
                     {% if _stat.get("views") %}
                         <span class="inline-flex items-center gap-1.5 tabular-nums">
                             <i class="icon ion-ios-eye text-base" aria-hidden="true"></i>
@@ -103,22 +119,22 @@
                 </div>
             {% endif %}
 
-            <div class="mb-6">
-                <p class="text-on-surface-variant leading-relaxed">{{ meta['evaluate'] or _("No synopsis yet") }}</p>
+            <div>
+                <p id="bangumi-synopsis-text"
+                   data-bangumi-synopsis-text
+                   class="text-on-surface-variant leading-relaxed line-clamp-3 md:line-clamp-none">{{ meta['evaluate'] or _("No synopsis yet") }}</p>
+                {% if meta.get("evaluate") %}
+                    <button type="button"
+                            data-bangumi-synopsis-toggle
+                            aria-expanded="false"
+                            aria-controls="bangumi-synopsis-text"
+                            data-label-more="{{ _('Show more') }}"
+                            data-label-less="{{ _('Show less') }}"
+                            class="mt-1.5 md:hidden inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer">
+                        {{ _("Show more") }}
+                    </button>
+                {% endif %}
             </div>
-
-            {% if _first_ep and _first_ep.get("ep_id") %}
-                <div class="flex flex-wrap items-center gap-3">
-                    <a href="/bangumi/play/ep{{ _first_ep['ep_id'] }}"
-                       data-bangumi-hero-cta
-                       class="md3-button md3-button-filled">
-                        <i class="icon ion-md-play" aria-hidden="true"></i>
-                        <span data-bangumi-hero-cta-label>{{ _("Start watching") }}</span>
-                    </a>
-                    <span data-bangumi-progress-summary
-                          class="hidden px-3 py-1 rounded-full bg-surface-container-high text-xs font-semibold text-on-surface-variant tabular-nums"></span>
-                </div>
-            {% endif %}
         </div>
     </div>
 
@@ -171,6 +187,7 @@
                                 data-section-tab="{{ sec['id'] }}"
                                 aria-controls="bangumi-section-{{ sec['id'] }}"
                                 aria-selected="{{ 'true' if loop.first else 'false' }}"
+                                tabindex="{{ '0' if loop.first else '-1' }}"
                                 class="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary {{ 'bg-primary text-on-primary' if loop.first else 'bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface' }}">
                             <span>{{ sec_label }}</span>
                             <span class="px-2 py-0.5 rounded-full text-xs tabular-nums {{ 'bg-on-primary/20 text-on-primary' if loop.first else 'bg-surface-container text-on-surface-variant' }}"

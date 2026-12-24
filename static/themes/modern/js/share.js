@@ -102,7 +102,7 @@
     var backdrop = document.createElement("div");
     backdrop.id = "miku-share-backdrop";
     backdrop.className =
-      "fixed inset-0 z-[100] hidden items-center justify-center bg-black/70 backdrop-blur-[2px] p-6";
+      "fixed inset-0 z-[100] hidden items-center justify-center bg-black/70 backdrop-blur-[2px] p-4 sm:p-6";
 
     var dialog = document.createElement("div");
     dialog.id = "miku-share-dialog";
@@ -111,10 +111,10 @@
     dialog.setAttribute("aria-labelledby", "miku-share-title");
     dialog.setAttribute("tabindex", "-1");
     dialog.className =
-      "w-full max-w-[460px] rounded-[28px] bg-surface-container-high border border-outline-variant/60 text-on-surface p-6 flex flex-col gap-5 shadow-2xl";
+      "w-full max-w-[460px] max-h-full overflow-y-auto custom-scrollbar rounded-[28px] bg-surface-container-high border border-outline-variant/60 text-on-surface p-4 sm:p-6 flex flex-col gap-5 shadow-2xl";
 
     var header = document.createElement("div");
-    header.className = "flex items-center justify-between gap-4";
+    header.className = "shrink-0 flex items-center justify-between gap-4";
 
     var title = document.createElement("h2");
     title.id = "miku-share-title";
@@ -138,7 +138,7 @@
     toggleGroup.setAttribute("role", "group");
     toggleGroup.setAttribute("aria-label", I18n.t("Share destination"));
     toggleGroup.className =
-      "bg-surface-container-lowest p-1 rounded-full border border-outline-variant/60 grid grid-cols-2 gap-1";
+      "shrink-0 bg-surface-container-lowest p-1 rounded-full border border-outline-variant/60 grid grid-cols-2 gap-1";
 
     var activeSegmentCls =
       "bg-primary text-on-primary font-medium text-sm py-2 rounded-full transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
@@ -164,11 +164,11 @@
     toggleGroup.append(mikuBtn, biliBtn);
 
     var urlRow = document.createElement("div");
-    urlRow.className = "flex items-center gap-2.5";
+    urlRow.className = "shrink-0 flex flex-wrap items-center gap-2.5";
 
     var urlWrap = document.createElement("div");
     urlWrap.className =
-      "flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/60 rounded-xl px-3.5 py-2.5 overflow-hidden";
+      "w-full sm:w-auto sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/60 rounded-xl px-3.5 py-2.5 overflow-hidden";
 
     var urlInput = document.createElement("input");
     urlInput.id = "miku-share-url";
@@ -214,7 +214,7 @@
     if (!isLive) {
       var tsRow = document.createElement("div");
       tsRow.id = "miku-share-timestamp-row";
-      tsRow.className = "flex items-center gap-3 pt-1";
+      tsRow.className = "shrink-0 flex flex-wrap items-center gap-3 pt-1";
 
       var tsLabel = document.createElement("label");
       tsLabel.setAttribute("for", "miku-share-start-toggle");

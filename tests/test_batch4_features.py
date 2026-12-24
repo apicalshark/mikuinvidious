@@ -884,6 +884,82 @@ vm.runInThisContext(fs.readFileSync({str(JS_DIR / "subscriptions.js")!r}, "utf8"
 """
         assert_node_script(self, script)
 
+    def test_lightbox_preserves_classes_natural_1x_and_clamps_pan(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  activeElement: null,
+  readyState: "complete",
+  createElement: (tag) => new MockEl(tag),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  innerWidth: 800,
+  innerHeight: 600,
+  matchMedia: () => ({{ matches: false }}),
+}});
+globalThis.document = doc;
+globalThis.window = win;
+globalThis.I18n = {{ t: (s) => s }};
+
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "_helpers.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "lightbox.js")!r}, "utf8"));
+
+window.MikuLightbox.open([{{ src: "/proxy/pic/test.jpg", alt: "Large Image" }}], 0);
+const img = body.querySelector("img");
+const stage = img.parentNode;
+stage.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 400, height: 300 }});
+img.naturalWidth = 1000;
+img.naturalHeight = 800;
+
+// Preserve opacity-0 class when zoom changes
+img.classList.add("opacity-0");
+const allBtns = body.querySelectorAll("button");
+const zoom1Btn = allBtns.find((b) => b.textContent === "1x");
+const zoomFitBtn = allBtns.find((b) => b.textContent === "Fit");
+assert.ok(zoom1Btn && zoomFitBtn, "Zoom buttons must exist");
+
+zoom1Btn.click();
+assert.strictEqual(img.classList.contains("opacity-0"), true, "applyZoomTransform must preserve opacity-0");
+assert.strictEqual(img.classList.contains("max-w-[92vw]"), false, "1:1 zoom must remove max-w-[92vw]");
+assert.strictEqual(img.classList.contains("max-w-none"), true, "1:1 zoom must add max-w-none");
+
+// Dragging far beyond image bounds clamps pan to +/- maxX, +/- maxY
+// maxX = (1000 - 400) / 2 = 300, maxY = (800 - 300) / 2 = 250
+const down = new Event("pointerdown", {{ cancelable: true }});
+down.pointerId = 1;
+down.clientX = 200;
+down.clientY = 150;
+img.dispatchEvent(down);
+
+const move = new Event("pointermove", {{ cancelable: true }});
+move.pointerId = 1;
+move.clientX = 9999;
+move.clientY = -9999;
+img.dispatchEvent(move);
+assert.strictEqual(img.style.transform, "translate(300px, -250px)", "Pan must clamp to stage bounds");
+
+const up = new Event("pointerup", {{ cancelable: true }});
+up.pointerId = 1;
+img.dispatchEvent(up);
+
+// Switching back to fit restores fit classes and resets transform
+zoomFitBtn.click();
+assert.strictEqual(img.classList.contains("max-w-[92vw]"), true, "fit mode must restore max-w-[92vw]");
+assert.strictEqual(img.style.transform, "", "fit mode must reset transform");
+window.MikuLightbox.close();
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()
