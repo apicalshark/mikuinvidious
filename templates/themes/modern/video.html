@@ -134,7 +134,7 @@
                             </div>
                         </div>
                     {% else %}
-                        {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False), is_progressive_audio=is_progressive_audio|default(False), vset=vset, ato=ato|default(False), prev_url=_prev_url, next_url=_next_url) }}
+                        {{ video_player(vid, vinfo, idx, supported_src, is_live, is_audio=is_audio|default(False), is_progressive_audio=is_progressive_audio|default(False), vset=vset, ato=ato|default(False), prev_url=_prev_url, next_url=_next_url, ep_id=ep_id|default(None)) }}
                     {% endif %}
                 </div>
             </div>
@@ -166,9 +166,9 @@
                             {% endif %}
                         </div>
 
-                        {% if vset|length > 1 and not is_live %}
+                        {% if vset|length > 1 and not is_live and vset[idx] is mapping %}
                             <div class="inline-block px-3 py-1 rounded-full bg-primary/10 text-primary text-sm font-medium">
-                                P{{ vset[idx]['page'] }}: {{ vset[idx]['part'] }}
+                                P{{ vset[idx].get('page', idx + 1) }}: {{ vset[idx].get('part', '') }}
                             </div>
                         {% endif %}
                     {% endif %}
@@ -191,7 +191,7 @@
                                 <span class="text-on-surface-variant text-xs font-medium">{{ vinfo['tname'] }}</span>
                             {% endif %}
                             {% for t in (vtags|default([]))[:10] %}
-                                {% if t.get("tag_name") %}
+                                {% if t is mapping and t.get("tag_name") %}
                                     <a href="/search?q={{ t['tag_name']|urlencode }}"
                                        class="inline-flex items-center min-h-6 px-2.5 py-0.5 rounded-full bg-surface-container text-xs text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors">{{ t['tag_name'] }}</a>
                                 {% endif %}
@@ -296,7 +296,7 @@
                                            value="{{ 'audio' if is_audio else 'video' }}" />
                                     <button id="download-btn"
                                             type="submit"
-                                            {{ '' if direct_download_url else 'disabled aria-busy="true" title="' ~ _("Loading download options...") ~ '"' }}
+                                            {% if not direct_download_url %}disabled aria-busy="true" title="{{ _('Loading download options...') }}"{% endif %}
                                             class="md3-button md3-button-filled">
                                         <i class="icon ion-md-download"></i>
                                         <span>{{ _("Download audio") if is_progressive_audio else _("Download") }}</span>
@@ -626,14 +626,20 @@
                                 </div>
                                 <div class="max-h-[60vh] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                                     {% for v in vset %}
-                                        {% set part_href = ('/audio_list/' ~ vid ~ ':' ~ (v['page'] - 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (v['page'] - 1) ~ ('?listen=1' if is_audio else '')) %}
-                                        {{ playlist_row(
-                                            href=part_href,
-                                            title='P' ~ v['page'] ~ ' ' ~ v['part'],
-                                            is_active=(idx == (v['page'] - 1)),
-                                            pic=v['first_frame'],
-                                            duration=v['duration']
-                                        ) }}
+                                        {% if v is mapping %}
+                                            {% set _raw_page = v.get('page') %}
+                                            {% set _page_num = 0 if _raw_page is boolean else (_raw_page|int(0)) %}
+                                            {% if _page_num >= 1 %}
+                                                {% set part_href = ('/audio_list/' ~ vid ~ ':' ~ (_page_num - 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (_page_num - 1) ~ ('?listen=1' if is_audio else '')) %}
+                                                {{ playlist_row(
+                                                    href=part_href,
+                                                    title='P' ~ _page_num ~ ' ' ~ v.get('part', ''),
+                                                    is_active=(idx == (_page_num - 1)),
+                                                    pic=v.get('first_frame', ''),
+                                                    duration=v.get('duration', 0)
+                                                ) }}
+                                            {% endif %}
+                                        {% endif %}
                                     {% endfor %}
                                 </div>
                             </div>

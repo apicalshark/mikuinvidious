@@ -2060,8 +2060,18 @@ async def proxy_main(subpath):
                     print(f"[Proxy] CDN returned {resp_headers.status_code}. Refreshing ticket and retrying...")
                     await conn.close()
                     await TicketManager.refresh_cdn_headers(headers)
-                    with pinned_dns_context(pinned_host, pinned_ips):
-                        conn, resp_headers = await _cdn_handshake(url, headers, proxy_url, "ticket-refresh retry")
+                    if used_url == url:
+                        retry_ok, retry_host, retry_ips = True, pinned_host, pinned_ips
+                    else:
+                        retry_ok, retry_host, retry_ips = await _resolve_safe_proxy_ips(used_url, use_dns_cache=True)
+                    if retry_ok:
+                        with pinned_dns_context(retry_host, retry_ips):
+                            conn, resp_headers = await _cdn_handshake(
+                                used_url, headers, proxy_url, "ticket-refresh retry"
+                            )
+                    else:
+                        print("[Proxy] Ticket-refresh retry rejected unsafe URL")
+                        conn, resp_headers = None, None
                     if resp_headers is not None:
                         print(f"[Proxy] Retry status: {resp_headers.status_code}")
                     else:

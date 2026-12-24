@@ -1,4 +1,4 @@
-{% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None, is_progressive_audio=False, vset=None, ato=False, prev_url='', next_url='') %}
+{% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None, is_progressive_audio=False, vset=None, ato=False, prev_url='', next_url='', ep_id=None) %}
     {% set _part_pages = vset if vset else (vinfo.get('pages') if vinfo is mapping else []) %}
     {% set _part_label = ('P' ~ _part_pages[idx]['page'] ~ ': ' ~ _part_pages[idx]['part']) if (_part_pages and _part_pages|length > 1 and not is_live and idx < _part_pages|length) else '' %}
     {% set _owner_name = (vinfo.get('owner') or {}).get('name', '') if vinfo is mapping else '' %}
@@ -63,7 +63,7 @@
                                 <a id="avswitch"
                                    title="{{ _('Video mode') }}"
                                    aria-label="{{ _('Video mode') }}"
-                                   href="/video/{{ vid }}{{ ':' ~ idx if idx else '' }}?listen=0{{ '&ato=1' if ato else '' }}"
+                                   href="{{ ('/bangumi/play/ep' ~ ep_id) if ep_id else ('/video/' ~ vid ~ (':' ~ idx if idx else '')) }}?listen=0{{ '&ato=1' if ato else '' }}"
                                    class="miku-audio-ctrl-btn inline-flex size-10 -mt-1 -mr-1 shrink-0 items-center justify-center rounded-full text-on-surface-variant dark:text-white/80 hover:text-on-surface dark:hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white">
                                     <i class="icon ion-md-videocam text-xl" aria-hidden="true"></i>
                                 </a>

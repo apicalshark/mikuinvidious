@@ -719,6 +719,68 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
                 body2 = await resp2.get_data(as_text=True)
                 self.assertIn("connection error", body2)
 
+    async def test_progressive_backup_403_retries_ticket_refresh_against_active_backup_url(self):
+        import socket
+
+        import miku.core.dns_cache as dns_cache
+        import miku.media.proxy as proxy
+
+        primary_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/dead_primary.mp4?e=1"
+        backup_url = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/live_backup.mp4?e=2"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+
+        rh_403 = make_cdn_response(403, {})
+        rh_206 = make_cdn_response(
+            206,
+            {"content-type": "video/mp4", "content-length": "4", "content-range": "bytes 0-3/4"},
+        )
+        backup_403_conn = FakeCdnConnection(url=backup_url, connected=True, debug_body=b"403")
+        backup_retry_conn = FakeCdnConnection(url=backup_url, connected=True, chunks=[b"GOOD"])
+
+        handshake_urls = []
+
+        async def fake_cdn_handshake(target_url, headers, proxy_url, label=""):
+            handshake_urls.append(target_url)
+            if target_url == backup_url:
+                return backup_retry_conn, rh_206
+            return None, None
+
+        async def fake_redis_get(cache_name):
+            if cache_name == "mikuinv_BV1xx411c7mD_0_80":
+                return primary_url.encode()
+            if cache_name == "mikuinv_BV1xx411c7mD_0_80_bak":
+                return backup_url.encode()
+            return None
+
+        mock_delete = AsyncMock(return_value=1)
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.TicketManager, "refresh_cdn_headers", AsyncMock()),
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy.appredis, "delete", mock_delete),
+            patch.object(proxy, "_pooled_cdn_handshake", AsyncMock(return_value=(None, None))),
+            patch.object(
+                proxy,
+                "_try_backup_url",
+                AsyncMock(return_value=(backup_403_conn, rh_403, backup_url)),
+            ),
+            patch.object(proxy, "_cdn_handshake", side_effect=fake_cdn_handshake),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7mD_0_80",
+                headers={"X-Real-IP": "10.2.0.14", "Range": "bytes=0-3"},
+            ):
+                resp = await proxy.proxy_main("video/BV1xx411c7mD_0_80")
+                self.assertEqual(resp.status_code, 206)
+                async with resp.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+                self.assertEqual(data, b"GOOD")
+
+        self.assertEqual(handshake_urls, [backup_url])
+        self.assertEqual(mock_delete.await_count, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

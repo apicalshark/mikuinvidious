@@ -687,7 +687,7 @@
       "[data-mobile-secondary-caption-chevron]"
     );
     const mobileSecondaryCaptionTracks = root.querySelector(
-      "[data-mobile-secondary-caption-tracks]"
+      "[data-mobile-secondary-caption-options]"
     );
     const mobileTranscriptSection = root.querySelector("[data-mobile-transcript-section]");
     const mobileTranscriptRow = root.querySelector("[data-mobile-transcript-row]");
@@ -2004,6 +2004,22 @@
       }
     }
 
+    function readTogglePressed(btn, fallback = true) {
+      if (!btn || typeof btn.getAttribute !== "function") return fallback;
+      const attr = btn.getAttribute("aria-pressed");
+      if (attr === null || attr === undefined) return fallback;
+      return attr === "true";
+    }
+
+    function syncToggleButtonState(btn, active) {
+      if (!btn) return;
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      btn.classList.toggle("bg-primary/15", active);
+      btn.classList.toggle("text-primary", active);
+      btn.classList.toggle("bg-surface-container-high", !active);
+      btn.classList.toggle("text-on-surface-variant", !active);
+    }
+
     function initDanmakuListUI() {
       const els = getDanmakuListElements();
       if (!els || isLive || isAudio) return;
@@ -2027,11 +2043,13 @@
         els.search.addEventListener("input", () => refreshDanmakuListFilter(), { signal });
       }
       if (els.follow) {
-        danmakuListFollowActive = Boolean(els.follow.checked);
+        danmakuListFollowActive = readTogglePressed(els.follow, true);
+        syncToggleButtonState(els.follow, danmakuListFollowActive);
         els.follow.addEventListener(
-          "change",
+          "click",
           () => {
-            danmakuListFollowActive = Boolean(els.follow.checked);
+            danmakuListFollowActive = !danmakuListFollowActive;
+            syncToggleButtonState(els.follow, danmakuListFollowActive);
             if (danmakuListFollowActive) syncDanmakuListFollow(video.currentTime);
           },
           { signal }
@@ -2697,6 +2715,7 @@
     let transcriptCuesCache = [];
     let transcriptActiveCueIndex = -1;
     let transcriptExpanded = false;
+    let transcriptAutoscrollActive = true;
 
     function getTranscriptElements() {
       const card = document.getElementById("transcript-card");
@@ -2820,7 +2839,7 @@
         if (
           activeBtn &&
           els?.list === listEl &&
-          els.autoscroll?.checked &&
+          transcriptAutoscrollActive &&
           typeof activeBtn.scrollIntoView === "function"
         ) {
           try {
@@ -2920,10 +2939,13 @@
               opt.type = "button";
               opt.setAttribute("role", "option");
               opt.dataset.m3Option = "";
-              opt.dataset.value = String(idx);
+              opt.dataset.m3OptionValue = String(idx);
               opt.className =
                 "w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left text-xs text-on-surface hover:bg-surface-container-high cursor-pointer";
-              opt.textContent = entry.label || entry.srclang;
+              const optLabel = document.createElement("span");
+              optLabel.dataset.m3OptionLabel = "";
+              optLabel.textContent = entry.label || entry.srclang;
+              opt.appendChild(optLabel);
               if (entry.track === initialTrack) {
                 opt.setAttribute("aria-selected", "true");
                 if (labelEl) labelEl.textContent = entry.label || entry.srclang;
@@ -2933,9 +2955,12 @@
               menu.appendChild(opt);
             });
             if (typeof window.helpers?.initM3Dropdown === "function") {
-              window.helpers.initM3Dropdown(els.langDropdown, {
+              window.helpers.initM3Dropdown({
+                dropdown: els.langDropdown,
                 onChange: (val) => {
+                  if (val === "" || val === null || val === undefined) return;
                   const idx = Number(val);
+                  if (!Number.isInteger(idx) || idx < 0 || idx >= subtitleEntries.length) return;
                   const entry = subtitleEntries[idx];
                   if (entry) {
                     refreshTranscriptForTrack(entry.track);
@@ -2944,6 +2969,22 @@
               });
             }
           }
+        }
+        if (els.autoscroll) {
+          transcriptAutoscrollActive = readTogglePressed(els.autoscroll, true);
+          syncToggleButtonState(els.autoscroll, transcriptAutoscrollActive);
+          els.autoscroll.addEventListener(
+            "click",
+            () => {
+              transcriptAutoscrollActive = !transcriptAutoscrollActive;
+              syncToggleButtonState(els.autoscroll, transcriptAutoscrollActive);
+              if (transcriptAutoscrollActive) {
+                transcriptActiveCueIndex = -1;
+                syncActiveTranscriptCue(video.currentTime);
+              }
+            },
+            { signal }
+          );
         }
         if (els.search) {
           els.search.addEventListener(
@@ -6051,20 +6092,23 @@
         }
         return list;
       }
+      const addSource = (key, label, el, home) => {
+        if (!el || !home) return;
+        if (el === home || (typeof el.contains === "function" && el.contains(home))) return;
+        list.push({ key, label, el, home });
+      };
       const plEl = document.querySelector("[data-playlist-content]");
       const plHome = document.querySelector("[data-playlist-home]");
-      if (plEl && plHome) {
-        list.push({ key: "playlist", label: I18n.t("Playlist"), el: plEl, home: plHome });
-      }
-      const trEl = document.getElementById("transcript-card");
+      addSource("playlist", I18n.t("Playlist"), plEl, plHome);
+      const trEl = document.querySelector("[data-transcript-content]");
       const trHome = document.querySelector("[data-transcript-home]");
-      if (trEl && trHome && subtitleEntries.length > 0) {
-        list.push({ key: "transcript", label: I18n.t("Transcript"), el: trEl, home: trHome });
+      if (subtitleEntries.length > 0) {
+        addSource("transcript", I18n.t("Transcript"), trEl, trHome);
       }
-      const dmEl = document.getElementById("danmaku-list-card");
+      const dmEl = document.querySelector("[data-danmaku-list-content]");
       const dmHome = document.querySelector("[data-danmaku-list-home]");
-      if (dmEl && dmHome && danmakuData.comments.length > 0) {
-        list.push({ key: "danmaku", label: I18n.t("Danmaku"), el: dmEl, home: dmHome });
+      if (danmakuData.comments.length > 0) {
+        addSource("danmaku", I18n.t("Danmaku"), dmEl, dmHome);
       }
       return list;
     }
@@ -6150,19 +6194,49 @@
 
     function restoreDrawerContent() {
       if (reparentedPanels.length === 0) return;
-      reparentedPanels.forEach((p) => {
-        p.el.removeAttribute("data-in-drawer");
-        p.el.classList.toggle("hidden", p.wasHidden);
-        p.home.appendChild(p.el);
-      });
+      const panelsToRestore = reparentedPanels;
+      reparentedPanels = [];
+      reparentedEl = null;
+      activeDrawerPanelKey = null;
       if (drawerTabs) {
         drawerTabs.innerHTML = "";
         drawerTabs.classList.add("hidden");
         drawerTabs.classList.remove("flex");
       }
-      reparentedPanels = [];
-      reparentedEl = null;
-      activeDrawerPanelKey = null;
+      panelsToRestore.forEach((p) => {
+        p.el.removeAttribute("data-in-drawer");
+        p.el.classList.toggle("hidden", p.wasHidden);
+        if (
+          p.home &&
+          p.el &&
+          p.el !== p.home &&
+          !(typeof p.el.contains === "function" && p.el.contains(p.home))
+        ) {
+          try {
+            p.home.appendChild(p.el);
+          } catch {}
+        }
+        const restoredExpanded = !p.wasHidden;
+        if (p.key === "transcript") {
+          transcriptExpanded = restoredExpanded;
+          const trEls = getTranscriptElements();
+          if (trEls?.toggle) {
+            trEls.toggle.setAttribute("aria-expanded", restoredExpanded ? "true" : "false");
+          }
+          if (trEls?.chevron) {
+            trEls.chevron.classList.toggle("rotate-180", restoredExpanded);
+          }
+        } else if (p.key === "danmaku") {
+          danmakuListExpanded = restoredExpanded;
+          const dmEls = getDanmakuListElements();
+          if (dmEls?.toggle) {
+            dmEls.toggle.setAttribute("aria-expanded", restoredExpanded ? "true" : "false");
+          }
+          if (dmEls?.chevron) {
+            dmEls.chevron.classList.toggle("rotate-180", restoredExpanded);
+          }
+        }
+      });
     }
 
     function getDrawerFocusables() {

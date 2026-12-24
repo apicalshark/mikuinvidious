@@ -1,11 +1,15 @@
 <!-- Comments -->
 {% if not is_live %}
     <div class="bg-surface-container-low text-on-surface rounded-3xl p-5 md:p-6 shadow-xs mb-6">
-        {% set active_mode = vcomments.get('mode', 3) %}
+        {% set _vcomments = vcomments if vcomments is mapping else {} %}
+        {% set _page = _vcomments.get('page') if _vcomments.get('page') is mapping else {} %}
+        {% set _raw_replies = _vcomments.get('replies') %}
+        {% set _replies = _raw_replies if (_raw_replies is iterable and _raw_replies is not string and _raw_replies is not mapping) else [] %}
+        {% set active_mode = _vcomments.get('mode', 3) %}
         <div class="flex items-center justify-between gap-4 mb-4">
             <h2 class="text-lg font-bold text-on-surface flex items-center gap-2">
                 <i class="icon ion-ios-chatbubbles"></i>
-                {{ _("Comments") }} ({{ vcomments['page']['count'] }})
+                {{ _("Comments") }} ({{ _page.get('count', 0) }})
             </h2>
             <div class="flex items-center gap-2 text-xs font-medium"
                  id="comments-sort-bar"
@@ -46,9 +50,9 @@
         </div>
         <div class="space-y-6 transition-opacity duration-200" id="comments-list">
             {% include "themes/modern/components/comment_items.html" %}
-            {% if not vcomments["replies"] and comments_closed %}
+            {% if not _replies and comments_closed %}
                 <p class="text-center text-on-surface-variant py-8">{{ _("Comments are closed by the uploader.") }}</p>
-            {% elif not vcomments["replies"] and comments_failed %}
+            {% elif not _replies and comments_failed %}
                 <div class="flex flex-col items-center justify-center py-8 gap-3 text-center"
                      data-comments-empty-error="1">
                     <div class="w-12 h-12 rounded-full bg-error-container/60 text-error flex items-center justify-center">
@@ -65,11 +69,11 @@
                         <span>{{ _("Retry") }}</span>
                     </button>
                 </div>
-            {% elif not vcomments["replies"] %}
+            {% elif not _replies %}
                 <p class="text-center text-on-surface-variant py-8">{{ _("No comments yet") }}</p>
             {% endif %}
         </div>
-        {% set has_more = not vcomments.get('is_end', True) and vcomments.get('next_offset') %}
+        {% set has_more = not _vcomments.get('is_end', True) and _vcomments.get('next_offset') %}
         <div id="comments-load-more-container"
              class="text-center pt-6 {{ '' if has_more else 'hidden' }}">
             <button id="comments-load-more-btn"

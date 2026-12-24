@@ -206,6 +206,47 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
         err_body = await err_resp.get_data(as_text=True)
         self.assertIn("Bangumi load failed", err_body)
 
+    async def test_api_component_player_bangumi_audio_mode_links_back_to_ep_id(self):
+        import miku.dash.fetch as dash_fetch
+        import miku.services.pgc as pgc_service
+        import miku.views.video as views_video
+
+        dash_payload = {
+            "dash": {
+                "video": [{"id": 80, "bandwidth": 1000, "SegmentBase": {"indexRange": "0-10"}}],
+                "audio": [{"id": 30280, "bandwidth": 192000, "SegmentBase": {"indexRange": "0-10"}}],
+            },
+            "support_formats": [{"quality": 80, "new_description": "1080P"}],
+        }
+        client = miku.app.app.test_client()
+        with (
+            patch.object(
+                pgc_service,
+                "get_pgc_episode_meta",
+                AsyncMock(return_value={"title": "Ep 1", "pic": "", "cid": 789}),
+            ),
+            patch.object(dash_fetch, "_load_dash_data", AsyncMock(return_value=dash_payload)),
+            patch.object(views_video, "_get_subtitles", AsyncMock(return_value=[])),
+            patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video.video, "make_video") as mock_make_video,
+        ):
+            mock_make_video.return_value.get_info = AsyncMock(return_value={"title": "UGC", "pic": ""})
+
+            resp_ep = await client.get("/api/component/player/BV1xx411c7mD/0?audio_only=1&ep_id=12345")
+            self.assertEqual(resp_ep.status_code, 200)
+            body_ep = await resp_ep.get_data(as_text=True)
+            self.assertIn('href="/bangumi/play/ep12345?listen=0"', body_ep)
+
+            resp_ep_ato = await client.get("/api/component/player/BV1xx411c7mD/0?audio_only=1&ep_id=12345&ato=1")
+            self.assertEqual(resp_ep_ato.status_code, 200)
+            body_ep_ato = await resp_ep_ato.get_data(as_text=True)
+            self.assertIn('href="/bangumi/play/ep12345?listen=0&amp;ato=1"', body_ep_ato)
+
+            resp_ugc = await client.get("/api/component/player/BV1xx411c7mD/0?audio_only=1")
+            self.assertEqual(resp_ugc.status_code, 200)
+            body_ugc = await resp_ugc.get_data(as_text=True)
+            self.assertIn('href="/video/BV1xx411c7mD?listen=0"', body_ugc)
+
 
 if __name__ == "__main__":
     unittest.main()

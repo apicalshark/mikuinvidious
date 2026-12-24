@@ -599,14 +599,13 @@ class LiveStreamManager:
                 )
                 self.streams[url] = stream
                 await stream.start()
-            elif backup_urls:
-                self.streams[url]._extend_backups(backup_urls)
+            else:
+                stream = self.streams[url]
+                if backup_urls:
+                    stream._extend_backups(backup_urls)
 
-        stream = self.streams[url]
-
-        # Add client FIRST to wake up the stream loop if it's waiting
-        print(f"[LiveManager] Subscribing client to: {url[:50]}")
-        q = stream.add_client(client_id)
+            print(f"[LiveManager] Subscribing client to: {url[:50]}")
+            q = stream.add_client(client_id)
 
         try:
             # Efficiently wait for headers from the now-active stream

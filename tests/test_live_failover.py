@@ -1219,6 +1219,55 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(mgr.disconnect_client("cid-unindexed", reason="Client Ping"))
         self.assertNotIn("cid-unindexed", s3.clients)
 
+    async def test_live_manager_subscribe_holds_lock_across_add_client_and_does_not_block_other_urls(self):
+        import contextlib
+
+        from miku.media.live_manager import LiveStream, LiveStreamManager
+
+        mgr = LiveStreamManager()
+        url_a = "https://live.example/race_a.flv"
+        url_b = "https://live.example/race_b.flv"
+
+        original_add_client = LiveStream.add_client
+        lock_held_during_add = []
+
+        def tracked_add_client(self_stream, client_id):
+            lock_held_during_add.append(mgr.lock.locked())
+            return original_add_client(self_stream, client_id)
+
+        async def fake_start(self_stream):
+            self_stream.is_running = True
+
+        with (
+            patch.object(LiveStream, "start", fake_start),
+            patch.object(LiveStream, "add_client", tracked_add_client),
+        ):
+            sub_a = asyncio.create_task(mgr.subscribe(url_a, {}, {}, "client-a"))
+            await asyncio.sleep(0)
+            self.assertIn(url_a, mgr.streams)
+            self.assertIn("client-a", mgr.streams[url_a].clients)
+            self.assertEqual(lock_held_during_add, [True])
+
+            sub_b = asyncio.create_task(mgr.subscribe(url_b, {}, {}, "client-b"))
+            await asyncio.sleep(0)
+            self.assertIn(url_b, mgr.streams)
+            self.assertIn("client-b", mgr.streams[url_b].clients)
+            self.assertEqual(lock_held_during_add, [True, True])
+
+            mgr.streams[url_a].header_ready.set()
+            mgr.streams[url_b].header_ready.set()
+            stream_a, q_a = await asyncio.wait_for(sub_a, timeout=1.0)
+            stream_b, q_b = await asyncio.wait_for(sub_b, timeout=1.0)
+
+        self.assertIsNotNone(q_a)
+        self.assertIsNotNone(q_b)
+        self.assertIs(stream_a, mgr.streams[url_a])
+        self.assertIs(stream_b, mgr.streams[url_b])
+        if mgr._cleanup_task is not None:
+            mgr._cleanup_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await mgr._cleanup_task
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -260,6 +260,14 @@ class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp.headers.get("Location"), "/video/BV1xx411c7mD?p=2&t=30")
 
+        resp_search = await client.get("/en/search?q=miku&spm_id_from=333.1&vd_source=abc")
+        self.assertEqual(resp_search.status_code, 302)
+        self.assertEqual(resp_search.headers.get("Location"), "/search?q=miku")
+
+        resp_unknown = await client.get("/en/blackboard/promo?q=miku&spm_id_from=333.1")
+        self.assertEqual(resp_unknown.status_code, 302)
+        self.assertEqual(resp_unknown.headers.get("Location"), "/blackboard/promo")
+
     async def test_search_fallback_cleans_unresolvable_bilibili_url(self):
         client = app.test_client()
         raw_url = "https://www.bilibili.com/blackboard/activity-xyz.html?spm_id_from=333.1&vd_source=abc"

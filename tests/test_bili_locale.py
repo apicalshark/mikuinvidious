@@ -53,6 +53,19 @@ class BilibiliLocaleRedirectTests(unittest.IsolatedAsyncioTestCase):
             ("/zh-Hant/video/BV17x411w7KC?p=2", "/video/BV17x411w7KC?p=2"),
             ("/en/bangumi/play/ss12345", "/bangumi/play/ss12345"),
             ("/ja/read/cv12345/", "/read/cv12345/"),
+            (
+                "/en/search?q=miku&t=video&o=click&i=2&spm_id_from=333.1&vd_source=abc",
+                "/search?i=2&o=click&q=miku&t=video",
+            ),
+            ("/zh-hans/space/123?i=2&spm_id_from=333.1", "/space/123?i=2"),
+            (
+                "/zh-Hant/space/12345/search/video?keyword=miku&vd_source=deadbeef",
+                "/space/12345/search/video?keyword=miku",
+            ),
+            (
+                "/en/bangumi/play/ep12345?t=30&listen=1&spm_id_from=333.1",
+                "/bangumi/play/ep12345?listen=1&t=30",
+            ),
         ]
         client = miku.app.app.test_client()
         for url, expected in cases:

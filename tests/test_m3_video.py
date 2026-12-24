@@ -1936,3 +1936,141 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("None@320w", body)
         self.assertNotIn("/static/vjs/dash.min.js", body)
         self.assertNotIn("/static/danmakujs/danmaku.min.js", body)
+
+    async def test_video_page_normalizes_malformed_vtags_and_vset_live_and_cached(self):
+        from unittest.mock import AsyncMock, patch
+
+        import miku.views.video as views_video
+        from miku.app import app
+
+        bad_tags = [None, "raw-tag", {"tag_name": ""}, {"tag_name": "Music"}]
+        bad_pages = [
+            "bad-entry",
+            {"page": None, "part": "Null"},
+            {"page": True, "part": "Bool"},
+            {"page": 0, "part": "Zero"},
+            {"page": "1", "part": "Part One"},
+            {"page": "2", "part": "Part Two"},
+        ]
+        base_vinfo = {
+            "bvid": "BV1xx411c7mD",
+            "title": "Malformed Tags and Parts",
+            "pic": "",
+            "owner": {"mid": 1, "name": "Uploader", "face": ""},
+            "stat": {"view": 10, "like": 1, "coin": 0, "favorite": 0, "danmaku": 0},
+            "pubdate": 1700000000,
+            "desc": "",
+            "pages": bad_pages,
+        }
+
+        class FakeVideo:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_info(self, **kwargs):
+                return dict(base_vinfo)
+
+            async def get_related(self, **kwargs):
+                return []
+
+            async def get_tags(self, *args, **kwargs):
+                return list(bad_tags)
+
+            async def get_pages(self, **kwargs):
+                return list(bad_pages)
+
+        client = app.test_client()
+        with (
+            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+        ):
+            live_resp = await client.get("/video/BV1xx411c7mD")
+
+        self.assertEqual(live_resp.status_code, 200)
+        live_body = await live_resp.get_data(as_text=True)
+        self.assertIn("Music", live_body)
+        self.assertIn("P1 Part One", live_body)
+        self.assertIn("P2 Part Two", live_body)
+
+        cached_payload = {
+            "vinfo": base_vinfo,
+            "vtags": bad_tags,
+            "vrelated": [],
+            "vset": bad_pages,
+            "owner_info": {},
+        }
+        with (
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=cached_payload)),
+        ):
+            cached_resp = await client.get("/video/BV1xx411c7mD:9")
+
+        self.assertEqual(cached_resp.status_code, 200)
+        cached_body = await cached_resp.get_data(as_text=True)
+        self.assertIn("Music", cached_body)
+        self.assertIn("P1 Part One", cached_body)
+        self.assertIn("P2 Part Two", cached_body)
+
+    def test_download_button_renders_valid_html_attributes_without_escaped_quotes(self):
+        from html.parser import HTMLParser
+
+        class _ButtonAttrParser(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.attrs = None
+
+            def handle_starttag(self, tag, attrs):
+                if tag == "button":
+                    attr_map = dict(attrs)
+                    if attr_map.get("id") == "download-btn":
+                        self.attrs = attr_map
+
+        helper = TestM3Video()
+        helper.setUp()
+        template = helper.env.get_template("themes/modern/video.html")
+        ctx = {
+            "vid": "BV1test",
+            "idx": 0,
+            "is_live": False,
+            "is_audio": False,
+            "is_progressive_audio": False,
+            "vinfo": {
+                "title": "Download Test",
+                "pic": "",
+                "desc": "",
+                "owner": {"name": "Owner", "mid": 1, "face": ""},
+                "stat": {"view": 1, "like": 0, "coin": 0, "favorite": 0, "share": 0},
+                "pubdate": 0,
+                "bvid": "BV1test",
+                "tname": "Tech",
+            },
+            "vset": [{"page": 1, "part": "P1"}],
+            "vrelated": [],
+            "supported_src": [],
+            "ato": False,
+            "site_allow_download": True,
+            "csrf_token": "tok",
+            "asset_version": "1",
+            "i18n_catalog": {},
+            "locale": "en",
+            "csp_nonce": "nonce",
+            "vcomments": {"page": {"count": 0}, "replies": []},
+        }
+
+        deferred_html = template.render(**ctx, direct_download_url=None)
+        self.assertNotIn("aria-busy=&#34;", deferred_html)
+        parser = _ButtonAttrParser()
+        parser.feed(deferred_html)
+        self.assertIsNotNone(parser.attrs)
+        self.assertIn("disabled", parser.attrs)
+        self.assertEqual(parser.attrs.get("aria-busy"), "true")
+        self.assertEqual(parser.attrs.get("title"), "Loading download options...")
+
+        direct_html = template.render(**ctx, direct_download_url="/proxy/video/au1_0_0?dl=1")
+        parser_direct = _ButtonAttrParser()
+        parser_direct.feed(direct_html)
+        self.assertIsNotNone(parser_direct.attrs)
+        self.assertNotIn("disabled", parser_direct.attrs)
+        self.assertNotIn("aria-busy", parser_direct.attrs)
+        self.assertNotIn("title", parser_direct.attrs)
