@@ -3161,7 +3161,8 @@ async function initMikuPlayer() {
     setupVodQuality(video);
     setupAutoNext(video);
     if (!window.is_progressive_audio && window.current_vid && typeof fetch === "function") {
-      const timelineUrl = `/api/component/timeline/${encodeURIComponent(window.current_vid)}/${window.idx || 0}`;
+      const timelineAudioParam = window.is_audio ? "?audio_only=1" : "";
+      const timelineUrl = `/api/component/timeline/${encodeURIComponent(window.current_vid)}/${window.idx || 0}${timelineAudioParam}`;
       const prefetchedTimeline = claimWatchPrefetch(
         "timeline",
         window.current_vid,

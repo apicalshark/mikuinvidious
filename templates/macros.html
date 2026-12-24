@@ -317,8 +317,10 @@
                                 </div>
                                 <div data-scrubber-tooltip
                                      class="pointer-events-none absolute bottom-full left-0 {{ 'mb-2' if is_audio else 'mb-1.5' }} -translate-x-1/2 rounded bg-black/85 px-2 py-0.5 text-xs text-white tabular-nums opacity-0 transition-opacity duration-100 motion-reduce:transition-none group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:opacity-100">
-                                    <div data-scrubber-preview
-                                         class="hidden overflow-hidden rounded-lg bg-black/90 mb-1.5"></div>
+                                    {% if not is_audio %}
+                                        <div data-scrubber-preview
+                                             class="hidden overflow-hidden rounded-lg bg-black/90 mb-1.5"></div>
+                                    {% endif %}
                                     <div data-scrubber-chapter
                                          class="hidden max-w-44 truncate text-[11px] font-medium text-white/95 text-center">
                                     </div>
