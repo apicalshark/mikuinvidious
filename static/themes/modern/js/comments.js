@@ -382,6 +382,7 @@
       const commentsUrl = `/api/component/meta/${window.current_vid}/${window.idx}`;
       let commentsFetchController = null;
       let commentsInitialLoading = false;
+      let commentsLoaded = false;
       let isCommentsPageHidden = false;
 
       function renderCommentsLoadError() {
@@ -461,6 +462,7 @@
             }
             if (isCommentsPageHidden || ctrl?.signal?.aborted) return;
             commentsContainer.innerHTML = html;
+            commentsLoaded = true;
             stripOrphanTimestamps(commentsContainer);
             applyCommentClamping(commentsContainer);
           })
@@ -488,8 +490,18 @@
           }
           commentsInitialLoading = false;
         });
-        window.addEventListener("pageshow", () => {
+        window.addEventListener("pageshow", (event) => {
           isCommentsPageHidden = false;
+          if (
+            event &&
+            event.persisted &&
+            !commentsLoaded &&
+            !commentsInitialLoading &&
+            !commentsFetchController
+          ) {
+            commentsContainer.innerHTML = initialCommentsHtml;
+            loadComments();
+          }
         });
       }
 

@@ -410,3 +410,81 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         failing_redis.pipeline = MagicMock(return_value=failing_pipe)
         await cache_mset(failing_redis, {"pgc:ep:3": {"cid": 3}}, ttl_seconds=60)
         failing_pipe.execute.assert_awaited_once()
+
+    async def test_concurrent_singleflight_error_falls_back_to_caller_stale_cache(self):
+        started = asyncio.Event()
+        release = asyncio.Event()
+        stale_season = {
+            "season_id": 42001,
+            "title": "Stale Miku",
+            "evaluate": "Stale desc",
+            "cover": "https://i0.hdslb.com/cover.jpg",
+            "pub_time": "",
+            "stat": {},
+            "episodes": [{"id": 1001, "bvid": "BV1xx411c7mD", "cid": 5001, "title": "1"}],
+            "section": [],
+        }
+        stale_res = svc_pgc.PgcSeasonResult(
+            season=stale_season,
+            episode=stale_season["episodes"][0],
+            from_cache=True,
+            stale=True,
+        )
+
+        async def failing_upstream(_ep_id, _cred):
+            started.set()
+            await release.wait()
+            raise RuntimeError("upstream boom")
+
+        async def fake_lookup(_ep_id, _ttl):
+            return None, stale_res
+
+        with (
+            patch.object(svc_pgc, "_pgc_cache_ttl_seconds", return_value=60),
+            patch.object(svc_pgc, "_lookup_cached_season", side_effect=fake_lookup),
+            patch.object(svc_pgc, "_fetch_season_upstream", side_effect=failing_upstream),
+        ):
+            # Leader skips cache read (like get_pgc_episode_meta), so leader's stale_result is None.
+            # Follower has local stale_result and joins leader's in-flight singleflight call.
+            leader_task = asyncio.create_task(svc_pgc.get_pgc_season_by_ep(1001, _skip_cache_read=True))
+            await asyncio.wait_for(started.wait(), timeout=2.0)
+            follower_task = asyncio.create_task(svc_pgc.get_pgc_season_by_ep(1001))
+            await asyncio.sleep(0.02)
+            release.set()
+
+            with self.assertRaises(RuntimeError):
+                await leader_task
+            follower_res = await follower_task
+
+        self.assertIs(follower_res, stale_res)
+        self.assertTrue(follower_res.stale)
+        self.assertTrue(follower_res.from_cache)
+
+    async def test_singleflight_cancelled_error_propagates_even_with_stale_cache(self):
+        stale_season = {
+            "season_id": 42001,
+            "title": "Stale Miku",
+            "evaluate": "",
+            "cover": "",
+            "pub_time": "",
+            "stat": {},
+            "episodes": [{"id": 1001, "bvid": "BV1xx411c7mD", "cid": 5001, "title": "1"}],
+            "section": [],
+        }
+        stale_res = svc_pgc.PgcSeasonResult(
+            season=stale_season,
+            episode=stale_season["episodes"][0],
+            from_cache=True,
+            stale=True,
+        )
+
+        async def cancel_do(_key, _fn):
+            raise asyncio.CancelledError()
+
+        with (
+            patch.object(svc_pgc, "_pgc_cache_ttl_seconds", return_value=60),
+            patch.object(svc_pgc, "_lookup_cached_season", AsyncMock(return_value=(None, stale_res))),
+            patch.object(svc_pgc._pgc_season_sf, "do", side_effect=cancel_do),
+        ):
+            with self.assertRaises(asyncio.CancelledError):
+                await svc_pgc.get_pgc_season_by_ep(1001)

@@ -231,7 +231,7 @@ def get_default_config() -> dict[str, Any]:
                 else False
             ),
             "site_allow_download": os.environ.get("SITE_ALLOW_DOWNLOAD", "true").lower() == "true",
-            "max_download_size_mb": int(os.environ.get("MAX_DOWNLOAD_SIZE_MB", 1024)),
+            "max_download_size_mb": _int_env("MAX_DOWNLOAD_SIZE_MB", 1024),
             "max_download_disk_mb": _int_env("MAX_DOWNLOAD_DISK_MB", 4096),
             "site_show_unsafe_error_response": (
                 os.environ.get("SITE_SHOW_UNSAFE_ERROR_RESPONSE", "false").lower() == "true"
@@ -242,7 +242,7 @@ def get_default_config() -> dict[str, Any]:
         "quart": {},
         "server": {
             "host": os.environ.get("SERVER_HOST", "0.0.0.0"),  # nosec B104
-            "port": int(os.environ.get("SERVER_PORT", 8888)),
+            "port": _int_env("SERVER_PORT", 8888),
             "secret_key": os.environ.get("QUART_SECRET_KEY"),
             "debug": os.environ.get("QUART_DEBUG", "false").lower() == "true",
             "monitor_fd": os.environ.get("MONITOR_FD", "false").lower() == "true",
@@ -299,7 +299,7 @@ def get_default_config() -> dict[str, Any]:
         },
         "redis": {
             "host": os.environ.get("REDIS_HOST", "localhost"),
-            "port": int(os.environ.get("REDIS_PORT", 6379)),
+            "port": _int_env("REDIS_PORT", 6379),
             "username": os.environ.get("REDIS_USERNAME"),
             "password": os.environ.get("REDIS_PASSWORD"),
             "redis_url": os.environ.get("REDIS_URL"),

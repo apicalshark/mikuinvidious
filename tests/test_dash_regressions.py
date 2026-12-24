@@ -2293,6 +2293,57 @@ class PlayurlExpiryParsing(unittest.TestCase):
         finally:
             dash_common._mirror_health.clear()
 
+    def test_generate_vod_mpd_guards_non_dict_dash_and_coerces_bandwidth(self):
+        from xml.etree import ElementTree as ET
+
+        self.assertIsNone(dash_mpd.generate_vod_mpd("BV17x411w7KC", 0, {"dash": "not-a-dict"}))
+        self.assertIsNone(dash_mpd.generate_vod_mpd("BV17x411w7KC", 0, {"dash": ["not-a-dict"]}))
+
+        dash_data = {
+            "dash": {
+                "duration": 60,
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "codecs": "avc1.64001F",
+                        "bandwidth": "invalid",
+                        "width": 1920,
+                        "height": 1080,
+                        "base_url": "https://a.bilivideo.com/avc.m4s",
+                        "SegmentBase": {"Initialization": "0-100", "indexRange": "101-500"},
+                    }
+                ],
+                "audio": [
+                    {
+                        "id": 30216,
+                        "codecid": 0,
+                        "codecs": "mp4a.40.2",
+                        "bandwidth": "not-a-number",
+                        "base_url": "https://a.bilivideo.com/a1.m4s",
+                        "SegmentBase": {"Initialization": "0-100", "indexRange": "101-500"},
+                    },
+                    {
+                        "id": 30280,
+                        "codecid": 0,
+                        "codecs": "mp4a.40.2",
+                        "bandwidth": "192000",
+                        "base_url": "https://a.bilivideo.com/a2.m4s",
+                        "SegmentBase": {"Initialization": "0-100", "indexRange": "101-500"},
+                    },
+                ],
+            }
+        }
+        xml_str = dash_mpd.generate_vod_mpd("BV17x411w7KC", 0, dash_data)
+        self.assertIsNotNone(xml_str)
+        ns = {"mpd": "urn:mpeg:dash:schema:mpd:2011"}
+        root = ET.fromstring(xml_str)
+        video_rep = root.find(".//mpd:AdaptationSet[@contentType='video']/mpd:Representation", ns)
+        self.assertEqual(video_rep.attrib["bandwidth"], "0")
+        audio_reps = root.findall(".//mpd:AdaptationSet[@contentType='audio']/mpd:Representation", ns)
+        self.assertEqual([r.attrib["id"] for r in audio_reps], ["audio_30280_0", "audio_30216_0"])
+        self.assertEqual([r.attrib["bandwidth"] for r in audio_reps], ["192000", "0"])
+
 
 if __name__ == "__main__":
     unittest.main()

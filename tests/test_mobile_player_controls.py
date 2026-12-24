@@ -1699,3 +1699,159 @@ if (h2.captionsList.style.maxHeight !== "320px") {{
 window.MikuPlayerUI.destroy();
 """
         assert_node_script(self, script)
+
+    def test_overlay_touch_gestures_skip_long_press_and_reset_pointer_state(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const storage = new Map();
+const scheduledTimers = [];
+let nextTimerId = 1;
+const fakeSetTimeout = (fn, ms) => {{
+  const id = nextTimerId++;
+  scheduledTimers.push({{ id, fn, ms, cleared: false, fired: false }});
+  return id;
+}};
+const fakeClearTimeout = (id) => {{
+  const t = scheduledTimers.find((item) => item.id === id);
+  if (t) t.cleared = true;
+}};
+const fireAllTimers = () => {{
+  for (const t of scheduledTimers.slice()) {{
+    if (!t.cleared && !t.fired) {{
+      t.fired = true;
+      t.fn();
+    }}
+  }}
+}};
+
+globalThis.Element = MockEl;
+globalThis.Node = MockEl;
+globalThis.I18n = {{ t: (s) => s }};
+globalThis.localStorage = {{
+  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+  setItem: (k, v) => storage.set(k, String(v)),
+  removeItem: (k) => storage.delete(k),
+}};
+globalThis.matchMedia = () => ({{ matches: false, addEventListener() {{}}, removeEventListener() {{}} }});
+globalThis.performance = {{ now: () => 1000 }};
+globalThis.setTimeout = fakeSetTimeout;
+globalThis.clearTimeout = fakeClearTimeout;
+
+const doc = new MockEl("document");
+doc.body = new MockEl("body");
+doc.documentElement = new MockEl("html");
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => new MockEl("fragment");
+doc.getElementById = (id) => doc.querySelector("#" + id);
+doc.fullscreenElement = null;
+globalThis.document = doc;
+globalThis.window = Object.assign(new EventTarget(), {{
+  innerWidth: 1024,
+  innerHeight: 768,
+  matchMedia: globalThis.matchMedia,
+  localStorage: globalThis.localStorage,
+  setTimeout: fakeSetTimeout,
+  clearTimeout: fakeClearTimeout,
+  getComputedStyle: () => ({{ getPropertyValue: () => "" }}),
+}});
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+
+const root = new MockEl("div", {{ id: "player-wrapper" }});
+const gestureLayer = new MockEl("div", {{ attrs: {{ "data-player-gesture-layer": "1" }} }});
+gestureLayer.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 400, height: 300 }});
+const shortcutsModal = new MockEl("div", {{ classes: ["hidden"], attrs: {{ "data-shortcuts-modal": "1" }} }});
+const captionsBtn = new MockEl("button", {{ id: "captions-btn" }});
+const captionsMenu = new MockEl("div", {{ id: "captions-menu", classes: ["hidden"] }});
+const captionsList = new MockEl("div", {{ id: "captions-list" }});
+captionsMenu.appendChild(captionsList);
+const chaptersBtn = new MockEl("button", {{ id: "chapters-btn" }});
+const chaptersMenu = new MockEl("div", {{ id: "chapters-menu", classes: ["hidden"] }});
+const chaptersList = new MockEl("div", {{ id: "chapters-list" }});
+chaptersMenu.appendChild(chaptersList);
+
+const video = new MockEl("video", {{ id: "player" }});
+video.duration = 120;
+video.currentTime = 10;
+video.volume = 1;
+video.muted = false;
+video.paused = false;
+video.ended = false;
+video.playbackRate = 1;
+video.textTracks = [];
+video.play = () => Promise.resolve();
+video.pause = () => {{ video.paused = true; }};
+const trackEl = new MockEl("track", {{ attrs: {{ kind: "subtitles", srclang: "en", label: "English" }} }});
+trackEl.srclang = "en";
+trackEl.label = "English";
+trackEl.track = {{ kind: "subtitles", language: "en", label: "English", mode: "disabled" }};
+video.appendChild(trackEl);
+
+root.append(gestureLayer, shortcutsModal, captionsBtn, captionsMenu, chaptersBtn, chaptersMenu, video);
+doc.body.appendChild(root);
+
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+window.MikuPlayerUI.setTimelineData({{
+  chapters: [
+    {{ content: "Intro", from: 0, to: 30 }},
+    {{ content: "Main", from: 30, to: 120 }},
+  ],
+}});
+
+function touchEvent(type, pointerId) {{
+  return {{
+    type,
+    pointerType: "touch",
+    pointerId,
+    clientX: 200,
+    clientY: 150,
+    preventDefault() {{}},
+    stopPropagation() {{}},
+  }};
+}}
+
+// Helper: open overlay, touch-hold on gestureLayer -> must NOT trigger 2x long-press,
+// then touch pointerup dismisses overlay AND resets touchPointerId so a subsequent long-press works.
+function verifyOverlayTouchLifecycle(name, openFn, isClosedFn, baseId) {{
+  openFn();
+  gestureLayer.dispatchEvent(touchEvent("pointerdown", baseId));
+  fireAllTimers();
+  assert.strictEqual(video.playbackRate, 1, name + ": long-press must not activate while overlay is open");
+
+  gestureLayer.dispatchEvent(touchEvent("pointerup", baseId));
+  assert.strictEqual(isClosedFn(), true, name + ": overlay should close on touch pointerup");
+
+  // Subsequent touch gesture with a new pointerId must be accepted (proves touchPointerId was reset)
+  gestureLayer.dispatchEvent(touchEvent("pointerdown", baseId + 1));
+  fireAllTimers();
+  assert.strictEqual(video.playbackRate, 2, name + ": subsequent long-press should work after touchPointerId reset");
+  gestureLayer.dispatchEvent(touchEvent("pointerup", baseId + 1));
+  assert.strictEqual(video.playbackRate, 1, name + ": playbackRate should restore after long-press release");
+}}
+
+verifyOverlayTouchLifecycle(
+  "shortcuts",
+  () => doc.dispatchEvent({{ type: "keydown", key: "?", shiftKey: true, target: root, preventDefault() {{}} }}),
+  () => shortcutsModal.classList.contains("hidden"),
+  10
+);
+verifyOverlayTouchLifecycle(
+  "captions",
+  () => captionsBtn.click(),
+  () => captionsMenu.classList.contains("hidden"),
+  20
+);
+verifyOverlayTouchLifecycle(
+  "chapters",
+  () => chaptersBtn.click(),
+  () => chaptersMenu.classList.contains("hidden"),
+  30
+);
+
+window.MikuPlayerUI.destroy();
+"""
+        assert_node_script(self, script)

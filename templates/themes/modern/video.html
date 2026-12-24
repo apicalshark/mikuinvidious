@@ -175,13 +175,14 @@
                     {% endif %}
 
                     <!-- M3 Action Chips Bar -->
+                    {% set vstat = vinfo.get('stat') if vinfo is mapping and vinfo.get('stat') is mapping else {} %}
                     <div class="flex flex-wrap items-center gap-2 text-sm text-on-surface-variant pb-2">
-                        {{ m3_chip(label=vinfo['stat']['view']|intsep ~ (' ' ~ _('Online') if is_live else ' ' ~ _('views')), icon='ion-ios-eye') }}
+                        {{ m3_chip(label=vstat.get('view', 0)|intsep ~ (' ' ~ _('Online') if is_live else ' ' ~ _('views')), icon='ion-ios-eye') }}
                         {% if not is_live %}
-                            {{ m3_chip(label=vinfo['stat']['like']|intsep, icon='ion-ios-thumbs-up', title=_('Likes')) }}
-                            {{ m3_chip(label=vinfo['stat']['coin']|intsep, icon='ion-logo-bitcoin', title=_('Coins')) }}
-                            {{ m3_chip(label=vinfo['stat']['favorite']|intsep, icon='ion-ios-bookmark', title=_('Favorites')) }}
-                            {{ m3_chip(label=vinfo['stat']['share']|intsep, icon='ion-md-share', id='share-btn', is_interactive=True, title=_('Share'), aria_label=_('Share'), aria_haspopup='dialog') }}
+                            {{ m3_chip(label=vstat.get('like', 0)|intsep, icon='ion-ios-thumbs-up', title=_('Likes')) }}
+                            {{ m3_chip(label=vstat.get('coin', 0)|intsep, icon='ion-logo-bitcoin', title=_('Coins')) }}
+                            {{ m3_chip(label=vstat.get('favorite', 0)|intsep, icon='ion-ios-bookmark', title=_('Favorites')) }}
+                            {{ m3_chip(label=vstat.get('share', 0)|intsep, icon='ion-md-share', id='share-btn', is_interactive=True, title=_('Share'), aria_label=_('Share'), aria_haspopup='dialog') }}
                         {% else %}
                             {{ m3_chip(label=_('Share'), icon='ion-md-share', id='share-btn', is_interactive=True, title=_('Share'), aria_label=_('Share'), aria_haspopup='dialog') }}
                         {% endif %}
@@ -625,7 +626,8 @@
                                             <span>{{ rv['owner']['name'] }}</span>
                                         </div>
                                         <div class="flex items-center gap-2 text-xs text-on-surface-variant/75">
-                                            <span>{{ rv['stat']['view']|intsep }} {{ _("views") }}</span>
+                                            {% set rv_stat = rv.get('stat') if rv is mapping and rv.get('stat') is mapping else {} %}
+                                            <span>{{ rv_stat.get('view', 0)|intsep }} {{ _("views") }}</span>
                                         </div>
                                     </div>
                                 </a>

@@ -27,6 +27,16 @@ __all__ = ["Video", "make_video", "av2bv", "bv2av"]
 _DANMAKU_PB_CONCURRENCY = 5
 
 
+def _parse_nonneg_int(value) -> int:
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        parsed = int(value)
+    except TypeError, ValueError:
+        return 0
+    return parsed if parsed >= 0 else 0
+
+
 # WebGL fingerprint data for dm_img parameters (anti-bot requirement)
 _WEBGL_VERSION = "WebGL 1.0 (OpenGL ES 2.0 Chromium)"
 _WEBGL_RENDERER_TEMPLATES = [
@@ -205,12 +215,17 @@ class Video:
         if isinstance(page_index, bool) or not isinstance(page_index, int) or page_index < 0:
             raise ArgsException("Page index must be a non-negative integer.")
         info = await self.get_info_cached()
-        pages = info.get("pages") or []
-        if not pages:
+        if not isinstance(info, dict):
+            raise ArgsException("Invalid video info.")
+        pages = info.get("pages")
+        if not isinstance(pages, list) or not pages:
             raise ArgsException("No part data in video info.")
         if len(pages) <= page_index:
             raise ArgsException("Part does not exist.")
-        return pages[page_index]["cid"]
+        page = pages[page_index]
+        if not isinstance(page, dict):
+            raise ArgsException("Invalid part data in video info.")
+        return parse_positive_id(page.get("cid"), "cid")
 
     async def _resolve_cid(self, page_index, cid) -> int:
         if cid is not None:
@@ -436,11 +451,11 @@ class Video:
         cid_was_none = cid is None
         cid = await self._resolve_cid(page_index, cid)
         if cid_was_none and isinstance(self._info, dict):
-            pages = self._info.get("pages") or []
+            pages = self._info.get("pages")
             if isinstance(pages, list) and page_index < len(pages) and isinstance(pages[page_index], dict):
-                duration = int(pages[page_index].get("duration") or 0)
+                duration = _parse_nonneg_int(pages[page_index].get("duration"))
             if duration <= 0:
-                duration = int(self._info.get("duration") or 0)
+                duration = _parse_nonneg_int(self._info.get("duration"))
         if duration <= 0:
             self._danmaku_pb_incomplete = True
             return []

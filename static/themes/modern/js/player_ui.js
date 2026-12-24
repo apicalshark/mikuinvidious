@@ -5541,6 +5541,9 @@
     }
 
     if (gestureLayer) {
+      const hasOpenOverlay = () =>
+        shortcutsOpen || settingsOpen || mobileSheetOpen || captionsOpen || chaptersOpen;
+
       const clearLongPress = () => {
         if (longPressTimer) {
           clearTimeout(longPressTimer);
@@ -5606,13 +5609,19 @@
           swipeMode = null;
           pendingSwipeSeekTime = null;
 
-          if (screenLocked || settingsOpen || mobileSheetOpen) return;
+          if (screenLocked || hasOpenOverlay()) return;
 
           if (!isLive) {
             clearLongPress();
             longPressTimer = setTimeout(() => {
               longPressTimer = null;
-              if (touchPointerId === null || touchMoved || swipeMode !== null || screenLocked) {
+              if (
+                touchPointerId === null ||
+                touchMoved ||
+                swipeMode !== null ||
+                screenLocked ||
+                hasOpenOverlay()
+              ) {
                 return;
               }
               preLongPressRate = video.playbackRate || 1;
@@ -5703,6 +5712,7 @@
         "pointerup",
         (e) => {
           if (shortcutsOpen) {
+            if (e.pointerType === "touch") resetTouchGesture(false);
             closeShortcuts(true);
             return;
           }
@@ -5712,10 +5722,12 @@
             return;
           }
           if (captionsOpen) {
+            if (e.pointerType === "touch") resetTouchGesture(false);
             closeCaptions();
             return;
           }
           if (chaptersOpen) {
+            if (e.pointerType === "touch") resetTouchGesture(false);
             closeChapters(false);
             return;
           }

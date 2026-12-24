@@ -1624,6 +1624,97 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(payload["live_format"], "hls")
 
+    async def test_live_stream_parsers_guard_non_dict_and_non_list_inputs(self):
+        import miku.views.live as views_live
+
+        self.assertEqual(views_live._extract_streams({"play_url": "bad", "playurl_info": "bad", "stream": "bad"}), [])
+        self.assertEqual(views_live._extract_streams({"playurl_info": {"playurl": "bad"}}), [])
+        self.assertEqual(views_live._extract_codec_ladder("not-a-dict"), ([], []))
+        self.assertEqual(views_live._extract_codec_ladder({"codec": "not-a-list"}), ([], []))
+        self.assertEqual(views_live._extract_codec_ladder({"codec": ["bad", None, 123]}), ([], []))
+
+        malformed_play = {
+            "play_url": {
+                "stream": [
+                    "not-a-dict",
+                    {"protocol_name": "http_hls", "format": "not-a-list"},
+                    {
+                        "protocol_name": "http_hls",
+                        "format": [
+                            "not-a-dict",
+                            {"format_name": "fmp4", "master_url": 12345, "codec": "bad"},
+                            {"format_name": "fmp4", "master_url": "https://hls.example.com/ok.m3u8", "codec": []},
+                        ],
+                    },
+                    {
+                        "protocol_name": "http_stream",
+                        "format": [
+                            {
+                                "format_name": "flv",
+                                "codec": [
+                                    "bad",
+                                    {"codec_name": "avc", "url": "https://flv.example.com/ok.flv"},
+                                ],
+                            }
+                        ],
+                    },
+                ]
+            }
+        }
+        flv_cands, hls_cands = views_live._extract_live_candidates(malformed_play, cdn_route="auto")
+        self.assertEqual(flv_cands, ["https://flv.example.com/ok.flv"])
+        self.assertEqual(hls_cands, ["https://hls.example.com/ok.m3u8"])
+
+        self.assertEqual(views_live._live_fetchable_qualities("not-a-list", 10000), [])
+        self.assertEqual(
+            views_live._live_fetchable_qualities(["bad", {"qn": 10000, "desc": "Original"}], 10000),
+            [{"qn": 10000, "desc": "Original"}],
+        )
+
+        fake_info_data = {
+            "room_info": {
+                "title": "Malformed Room",
+                "description": "Desc",
+                "cover": "",
+                "area_name": "Game",
+                "online": 1,
+                "live_start_time": 0,
+            },
+            "anchor_info": {"base_info": {"uname": "Streamer", "face": ""}},
+        }
+        malformed_room_play = {
+            "play_url": "not-a-dict",
+            "playurl_info": {"playurl": {"g_qn_desc": ["bad", None]}},
+            "stream": [
+                {
+                    "protocol_name": "http_stream",
+                    "format": [
+                        {
+                            "format_name": "flv",
+                            "codec": [{"codec_name": "avc", "url": "https://flv.example.com/room.flv"}],
+                        }
+                    ],
+                }
+            ],
+        }
+        with (
+            patch("miku.views.live.cache_get", new=AsyncMock(return_value=None)),
+            patch("miku.views.live.cache_set", new=AsyncMock()),
+            patch("miku.views.live._cache_live_quality", new=AsyncMock()),
+            patch("miku.views.live._cache_live_default", new=AsyncMock()),
+            patch("miku.api.live.LiveRoom.get_room_info", new=AsyncMock(return_value=fake_info_data)),
+            patch("miku.api.live.LiveRoom.get_room_play_info_v2", new=AsyncMock(return_value=malformed_room_play)),
+        ):
+            payload = await views_live._build_live_room_data(777888, "live:room:777888:flv", prefer_hls=False)
+
+        self.assertEqual(
+            payload["supported_src"],
+            [
+                {"quality": 10000, "new_description": "Default"},
+                {"quality": 0, "new_description": "Default"},
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

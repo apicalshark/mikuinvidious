@@ -428,10 +428,11 @@ def _live_fetchable_qualities(qn_list, default_qn):
     Per-quality live ladders require login, so anonymous sessions only ever
     play the default entry — skip the extra (doomed, -400-risking) fetches.
     """
+    valid_qn = [d for d in qn_list if isinstance(d, dict)] if isinstance(qn_list, list) else []
     if appcred and appcred.sessdata:
-        return qn_list
+        return valid_qn
     print("[Live] Anonymous session: default quality only")
-    return [d for d in qn_list if d.get("qn") == default_qn] or qn_list[:1]
+    return [d for d in valid_qn if d.get("qn") == default_qn] or valid_qn[:1]
 
 
 def _assemble_codec_urls(codec) -> list[str]:
@@ -465,10 +466,17 @@ def _get_live_cdn_route() -> str:
 def _extract_streams(play_data) -> list:
     try:
         if isinstance(play_data, dict):
-            node = play_data.get("play_url") or {}
-            if not node:
-                node = (play_data.get("playurl_info") or {}).get("playurl") or {}
-            return node.get("stream", []) or play_data.get("stream", []) or []
+            node = play_data.get("play_url")
+            if not isinstance(node, dict) or not node:
+                playurl_info = play_data.get("playurl_info")
+                playurl = playurl_info.get("playurl") if isinstance(playurl_info, dict) else None
+                node = playurl if isinstance(playurl, dict) else {}
+            streams = node.get("stream")
+            if isinstance(streams, list) and streams:
+                return streams
+            top_streams = play_data.get("stream")
+            if isinstance(top_streams, list):
+                return top_streams
     except Exception:
         pass
     return []
@@ -477,7 +485,14 @@ def _extract_streams(play_data) -> list:
 def _extract_codec_ladder(fmt_obj) -> tuple[list[str], list[str]]:
     avc_urls: list[str] = []
     hevc_urls: list[str] = []
-    for c in fmt_obj.get("codec", []) or []:
+    if not isinstance(fmt_obj, dict):
+        return avc_urls, hevc_urls
+    codecs = fmt_obj.get("codec")
+    if not isinstance(codecs, list):
+        return avc_urls, hevc_urls
+    for c in codecs:
+        if not isinstance(c, dict):
+            continue
         urls = _assemble_codec_urls(c)
         if not urls:
             continue
@@ -494,12 +509,19 @@ def _extract_live_candidates(play_data, *, cdn_route: str | None = None) -> tupl
     flv_hevc: list[str] = []
     hls_raw: list[str] = []
     for s in _extract_streams(play_data):
+        if not isinstance(s, dict):
+            continue
         pname = s.get("protocol_name", "")
-        for f in s.get("format", []) or []:
+        formats = s.get("format")
+        if not isinstance(formats, list):
+            continue
+        for f in formats:
+            if not isinstance(f, dict):
+                continue
             fname = f.get("format_name", "")
             if pname == "http_hls" and fname == "fmp4":
-                mu = f.get("master_url") or ""
-                if mu:
+                mu = f.get("master_url")
+                if isinstance(mu, str) and mu:
                     hls_raw.append(mu)
                 hls_avc, hls_hevc = _extract_codec_ladder(f)
                 hls_raw.extend(hls_avc or hls_hevc)
@@ -570,10 +592,20 @@ async def _build_live_room_data(
             )
 
     info = transformers.transform_live_room(info_data)
-    _qn_node = (play_data.get("play_url") or {}) if isinstance(play_data, dict) else {}
-    if not _qn_node.get("g_qn_desc") and isinstance(play_data, dict):
-        _qn_node = (play_data.get("playurl_info") or {}).get("playurl") or {}
-    qn_list = _qn_node.get("g_qn_desc", []) or [{"qn": 0, "desc": "Default"}]
+    _qn_node: dict = {}
+    if isinstance(play_data, dict):
+        play_url = play_data.get("play_url")
+        if isinstance(play_url, dict) and isinstance(play_url.get("g_qn_desc"), list) and play_url.get("g_qn_desc"):
+            _qn_node = play_url
+        else:
+            playurl_info = play_data.get("playurl_info")
+            playurl = playurl_info.get("playurl") if isinstance(playurl_info, dict) else None
+            if isinstance(playurl, dict):
+                _qn_node = playurl
+    raw_qn_desc = _qn_node.get("g_qn_desc")
+    qn_list = ([d for d in raw_qn_desc if isinstance(d, dict)] if isinstance(raw_qn_desc, list) else []) or [
+        {"qn": 0, "desc": "Default"}
+    ]
 
     # Reuse the initial (qn=10000) response for the default quality instead
     # of refetching it: Bilibili -400s rapid parallel getRoomPlayInfo calls

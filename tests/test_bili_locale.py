@@ -491,6 +491,8 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             {"pages": [{"cid": 999}]},
             {"duration": 0, "pages": [{"cid": 999, "duration": 0}]},
             {"duration": -10, "pages": [{"cid": 999, "duration": -10}]},
+            {"duration": "bad", "pages": [{"cid": 999, "duration": "not-a-number"}]},
+            {"duration": True, "pages": [{"cid": 999, "duration": {"bad": 1}}]},
         ):
             with self.subTest(info=info):
                 v = video.Video(bvid="BV17x411w7KC")
@@ -502,6 +504,31 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(v._danmaku_pb_incomplete)
                 self.assertFalse(v._danmaku_pb_exceeded_limit)
                 mock_client.assert_not_awaited()
+
+    async def test_get_danmaku_pb_falls_back_to_top_level_duration_on_unparseable_page_duration(self):
+        requested_segments = []
+
+        class FakeResp:
+            status_code = 200
+            headers = {"content-type": "application/octet-stream"}
+            content = b"\x08\x01"
+
+        class FakeClient:
+            async def get(self, url, *, params=None, headers=None):
+                requested_segments.append(params["segment_index"])
+                return FakeResp()
+
+        v = video.Video(bvid="BV17x411w7KC")
+        v._info = {"duration": "400", "pages": [{"cid": 999, "duration": "invalid"}]}
+        with (
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
+            patch("miku.api.client.get_wbi_mixin_key", AsyncMock(return_value="0123456789abcdef0123456789abcdef")),
+        ):
+            segs = await v.get_danmaku_pb(0, bili_locale="en")
+        self.assertEqual(requested_segments, [1, 2])
+        self.assertEqual(len(segs), 2)
+        self.assertFalse(v._danmaku_pb_incomplete)
 
     async def test_get_danmaku_pb_fetches_segments_concurrently_with_bounded_concurrency_and_order(self):
         in_flight = 0

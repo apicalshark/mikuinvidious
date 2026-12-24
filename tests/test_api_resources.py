@@ -509,6 +509,32 @@ class TestVideoInfoCoalescing(unittest.IsolatedAsyncioTestCase):
         self.assertIs(second, first)
         self.assertEqual(fresh["title"], "call-2")
 
+    async def test_get_cid_by_index_rejects_malformed_info_pages_and_cid(self):
+        bad_infos = [
+            "not-a-dict",
+            None,
+            {"pages": "not-a-list"},
+            {"pages": []},
+            {"pages": ["not-a-dict"]},
+            {"pages": [{}]},
+            {"pages": [{"cid": None}]},
+            {"pages": [{"cid": True}]},
+            {"pages": [{"cid": False}]},
+            {"pages": [{"cid": 0}]},
+            {"pages": [{"cid": -7}]},
+            {"pages": [{"cid": "not-digits"}]},
+        ]
+        for bad_info in bad_infos:
+            with self.subTest(bad_info=bad_info):
+                v = video.Video(bvid="BV17x411w7KC")
+                with patch.object(v, "get_info_cached", AsyncMock(return_value=bad_info)):
+                    with self.assertRaises(ArgsException):
+                        await v.get_cid(0)
+
+        v_ok = video.Video(bvid="BV17x411w7KC")
+        with patch.object(v_ok, "get_info_cached", AsyncMock(return_value={"pages": [{"cid": "12345"}]})):
+            self.assertEqual(await v_ok.get_cid(0), 12345)
+
 
 if __name__ == "__main__":
     unittest.main()

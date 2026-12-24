@@ -1183,6 +1183,171 @@ assert.strictEqual(sameRef, acc, "Empty batch should return existing sorted arra
 """
         assert_node_script(self, test_script)
 
+    def test_unsubscribing_mid_load_keeps_remaining_feeds_loading_and_filters_removed_creator(self):
+        test_script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const lsMap = new Map();
+const ssMap = new Map();
+lsMap.set("miku_subscriptions_v1", JSON.stringify({{
+  version: 1,
+  channels: [
+    {{ mid: "101", name: "Creator 101", group: "", addedAt: 1 }},
+    {{ mid: "102", name: "Creator 102", group: "", addedAt: 2 }},
+    {{ mid: "103", name: "Creator 103", group: "", addedAt: 3 }},
+  ],
+}}));
+
+const pageEl = new MockEl("div", {{ id: "subscriptions-page" }});
+const stripEl = new MockEl("div", {{ id: "subs-creator-strip" }});
+const countEl = new MockEl("span", {{ id: "subs-creator-count" }});
+const degradedEl = new MockEl("div", {{ id: "subs-degraded-banner", classes: ["hidden"] }});
+const degradedTextEl = new MockEl("span", {{ id: "subs-degraded-text" }});
+const loadingEl = new MockEl("div", {{ id: "subs-loading", classes: ["hidden"] }});
+const emptyEl = new MockEl("div", {{ id: "subs-empty-state", classes: ["hidden"] }});
+const gridEl = new MockEl("div", {{ id: "subs-video-grid" }});
+const paginationEl = new MockEl("div", {{ id: "subs-pagination", classes: ["hidden"] }});
+const scrollSentinelEl = new MockEl("div", {{ id: "subs-scroll-sentinel" }});
+const loadMoreBtn = new MockEl("button", {{ id: "subs-load-more-btn" }});
+const refreshBtn = new MockEl("button", {{ id: "subs-refresh-btn" }});
+const subsPanel = new MockEl("div", {{ id: "panel-subscriptions" }});
+
+const byId = new Map([
+  ["subscriptions-page", pageEl],
+  ["subs-creator-strip", stripEl],
+  ["subs-creator-count", countEl],
+  ["subs-degraded-banner", degradedEl],
+  ["subs-degraded-text", degradedTextEl],
+  ["subs-loading", loadingEl],
+  ["subs-empty-state", emptyEl],
+  ["subs-video-grid", gridEl],
+  ["subs-pagination", paginationEl],
+  ["subs-scroll-sentinel", scrollSentinelEl],
+  ["subs-load-more-btn", loadMoreBtn],
+  ["subs-refresh-btn", refreshBtn],
+  ["panel-subscriptions", subsPanel],
+]);
+
+const doc = new MockEl("document");
+doc.readyState = "complete";
+doc.getElementById = (id) => byId.get(id) || null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => new MockEl("fragment");
+
+let lastPaginatorItems = [];
+const win = Object.assign(new EventTarget(), {{
+  location: {{ origin: "https://example.test", search: "" }},
+  I18n: {{ t: (k, vars) => {{
+    if (!vars) return k;
+    return Object.entries(vars).reduce((acc, [vk, vv]) => acc.replace("%(" + vk + ")s", String(vv)), k);
+  }} }},
+  helpers: {{
+    getInitial: (s) => (s || "?")[0],
+    formatCount: (n) => String(n),
+    formatDate: (d) => String(d || ""),
+    createScrollPaginator: () => ({{
+      update(items) {{ lastPaginatorItems = items.slice(); }},
+      getRenderedCount() {{ return lastPaginatorItems.length; }},
+    }}),
+  }},
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+  sessionStorage: {{
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k),
+  }},
+}});
+
+const deferred = new Map();
+const fetchedMids = [];
+globalThis.fetch = (url) => {{
+  const m = String(url).match(/\\/space\\/(\\d+)\\/json/);
+  const mid = m ? m[1] : "";
+  fetchedMids.push(mid);
+  return new Promise((resolve) => {{
+    deferred.set(mid, resolve);
+  }});
+}};
+globalThis.document = doc;
+globalThis.window = win;
+globalThis.I18n = win.I18n;
+globalThis.localStorage = win.localStorage;
+globalThis.sessionStorage = win.sessionStorage;
+
+eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+
+(async () => {{
+  // Wait a microtask for initial loadFeeds to start workers for 101 and 102
+  await Promise.resolve();
+  assert.deepStrictEqual(fetchedMids, ["101", "102"], "Expected first 2 concurrent fetches to start");
+
+  // Unsubscribe from Creator 101 while 101 and 102 are in-flight and 103 is queued
+  const removeBtns = stripEl.querySelectorAll("button").filter((b) => b.getAttribute("aria-label") === "Unsubscribe");
+  assert.strictEqual(removeBtns.length, 3, "Expected 3 unsubscribe buttons");
+  removeBtns[0].dispatchEvent({{ type: "click", stopPropagation() {{}} }});
+
+  // Loading should NOT be aborted since 102 and 103 remain
+  assert.strictEqual(refreshBtn.disabled, true, "refreshBtn should remain disabled while remaining feeds load");
+
+  // Resolve 101 (unsubscribed, with both video and degraded flag) -> must be discarded and removed from sessionCache
+  deferred.get("101")({{
+    ok: true,
+    headers: {{ get: () => "1" }},
+    json: async () => ({{
+      title: "Creator 101",
+      _degraded: true,
+      items: [{{ id: "BV1removed", title: "Removed Video", _created: 300 }}],
+    }}),
+  }});
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Worker should pick up queued Creator 103!
+  assert.deepStrictEqual(fetchedMids, ["101", "102", "103"], "Expected queued Creator 103 to be fetched");
+
+  // Resolve 102 and 103
+  deferred.get("102")({{
+    ok: true,
+    headers: {{ get: () => null }},
+    json: async () => ({{
+      title: "Creator 102",
+      items: [{{ id: "BV1keep102", title: "Keep 102", _created: 200 }}],
+    }}),
+  }});
+  deferred.get("103")({{
+    ok: true,
+    headers: {{ get: () => null }},
+    json: async () => ({{
+      title: "Creator 103",
+      items: [{{ id: "BV1keep103", title: "Keep 103", _created: 250 }}],
+    }}),
+  }});
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.deepStrictEqual(
+    lastPaginatorItems.map((v) => v.bvid),
+    ["BV1keep103", "BV1keep102"],
+    "Expected only remaining creators' videos in final grid"
+  );
+  assert.strictEqual(degradedEl.classList.contains("hidden"), true, "Unsubscribed degraded creator must not appear in banner");
+  const savedCache = JSON.parse(ssMap.get("miku_subscriptions_feed_cache_v1") || "{{}}");
+  assert.strictEqual(savedCache["101"], undefined, "Unsubscribed creator must not remain in session cache");
+  assert.ok(savedCache["102"] && savedCache["103"], "Remaining creators should be cached");
+  assert.strictEqual(refreshBtn.disabled, false, "refreshBtn re-enabled after load completes");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -736,6 +736,80 @@ assert(mpegtsPlayers.length === countBeforeRestore + 1, "expected new mpegts pla
         )
         assert_node_script(self, script)
 
+    def test_vod_quality_switch_respects_paused_flv_autoplay_and_attaches_native_error_recovery(self):
+        script = _build_harness(
+            """
+win.is_live = false;
+win.is_dash = false;
+win.is_audio = false;
+win.current_vid = "BV1switch1";
+win.idx = 0;
+win.supported_src = [
+  { quality: 80, new_description: "1080P", ext: ".flv" },
+  { quality: 64, new_description: "720P", ext: ".mp4" },
+];
+
+let capturedOnSelect = null;
+win.MikuPlayerUI = {
+  mount() {},
+  setupVodMenu(opts) {
+    capturedOnSelect = opts.onSelectVideo;
+  },
+};
+
+// Track play() calls on created mpegts players
+const origCreate = mockMpegts.createPlayer;
+const playCounts = [];
+mockMpegts.createPlayer = (mediaDataSource, config) => {
+  const p = origCreate(mediaDataSource, config);
+  let plays = 0;
+  p.play = () => {
+    plays += 1;
+    return Promise.resolve();
+  };
+  p.getPlayCount = () => plays;
+  playCounts.push(p);
+  return p;
+};
+
+// 1. VodStreamManager.init({ autoplay: false }) skips player.play()
+const mgrPaused = new VodStreamManager(video, "/proxy/video/BV1switch1_0_80.flv");
+mgrPaused.init({ autoplay: false });
+assert(playCounts[playCounts.length - 1].getPlayCount() === 0, "expected autoplay:false to skip player.play()");
+mgrPaused.destroy();
+
+// 2. VodStreamManager.init() defaults to autoplay:true and calls player.play()
+const mgrAuto = new VodStreamManager(video, "/proxy/video/BV1switch1_0_80.flv");
+mgrAuto.init();
+assert(playCounts[playCounts.length - 1].getPlayCount() === 1, "expected default init() to call player.play()");
+mgrAuto.destroy();
+
+// 3. setupVodQuality (wired via initMikuPlayer) when paused switching to FLV passes autoplay:false
+video.src = "/proxy/video/BV1switch1_0_64.mp4";
+win.initMikuPlayer();
+assert(typeof capturedOnSelect === "function", "expected onSelectVideo callback");
+video.paused = true;
+video.currentTime = 12;
+video.onerror = null;
+capturedOnSelect({ quality: 80, new_description: "1080P", ext: ".flv" });
+assert(playCounts[playCounts.length - 1].getPlayCount() === 0, "expected paused FLV quality switch not to autoplay");
+
+// 4. setupVodQuality switching to non-FLV MP4 attaches native error recovery
+video.onerror = null;
+capturedOnSelect({ quality: 64, new_description: "720P", ext: ".mp4" });
+assert(win.vodManager === null, "expected vodManager cleared on MP4 switch");
+assert(typeof video.onerror === "function", "expected attachNativeErrorRecovery on MP4 switch");
+
+// 5. setupVodQuality switching to FLV when mpegts is unsupported falls back to native error recovery
+mockMpegts.isSupported = () => false;
+video.onerror = null;
+capturedOnSelect({ quality: 80, new_description: "1080P", ext: ".flv" });
+assert(win.vodManager === null, "expected vodManager cleared on unsupported FLV fallback");
+assert(typeof video.onerror === "function", "expected attachNativeErrorRecovery on FLV fallback");
+"""
+        )
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

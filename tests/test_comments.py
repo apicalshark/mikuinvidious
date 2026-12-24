@@ -109,6 +109,45 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mock_fetch.await_count, 1)
         self.assertEqual([r["rpid"] for r in res["replies"]], [1])
 
+    async def test_get_comments_filters_non_dict_and_non_list_replies(self):
+        payload = {
+            "cursor": {"all_count": 3, "is_end": True, "pagination_reply": {"next_offset": ""}},
+            "top_replies": [None, "bad", {"rpid": 10, "content": {"message": "Pinned"}}],
+            "replies": [123, ["nested"], {"rpid": 10}, {"rpid": 20, "content": {"message": "Normal"}}],
+        }
+        with (
+            patch.object(api_comment, "_ensure_numeric_oid", AsyncMock(return_value=12345)),
+            patch.object(api_comment, "_fetch_comment_page", AsyncMock(return_value=payload)),
+        ):
+            res = await api_comment.get_comments(
+                "BV1xx411c7xx",
+                api_comment.CommentResourceType.VIDEO,
+                1,
+                api_comment.OrderType.LIKE,
+            )
+
+        self.assertEqual([r["rpid"] for r in res["replies"]], [10, 20])
+        self.assertTrue(res["replies"][0].get("isTop"))
+        self.assertNotIn("isTop", res["replies"][1])
+
+        non_list_payload = {
+            "cursor": {"all_count": 1, "is_end": True, "pagination_reply": {"next_offset": ""}},
+            "top_replies": "not-a-list",
+            "replies": {"not": "a-list"},
+        }
+        with (
+            patch.object(api_comment, "_ensure_numeric_oid", AsyncMock(return_value=12345)),
+            patch.object(api_comment, "_fetch_comment_page", AsyncMock(return_value=non_list_payload)),
+        ):
+            res2 = await api_comment.get_comments(
+                "BV1xx411c7xx",
+                api_comment.CommentResourceType.VIDEO,
+                1,
+                api_comment.OrderType.TIME,
+            )
+
+        self.assertEqual(res2["replies"], [])
+
     async def test_get_comments_keeps_first_response_when_guest_retry_times_out(self):
         first_data = {
             "cursor": {"all_count": 5, "is_end": True, "pagination_reply": {"next_offset": ""}},

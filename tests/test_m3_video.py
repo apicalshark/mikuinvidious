@@ -98,6 +98,67 @@ class TestM3Video(unittest.TestCase):
         self.assertIn(f'<meta name="twitter:image" content="{expected}" />', rendered)
         self.assertNotIn('content="https://i0.hdslb.com/bfs/archive/cover.jpg"', rendered)
 
+    def test_video_template_guards_missing_stat_with_real_intsep_filter(self):
+        from jinja2 import Undefined
+        from miku.ui.filters import _jinja2_filter_intsep
+
+        self.assertEqual(_jinja2_filter_intsep(None), "0")
+        self.assertEqual(_jinja2_filter_intsep(Undefined(name="missing")), "0")
+        self.assertEqual(_jinja2_filter_intsep("not-a-number"), "0")
+        self.assertEqual(_jinja2_filter_intsep(12345), "12,345")
+
+        self.env.filters["intsep"] = _jinja2_filter_intsep
+        template = self.env.get_template("themes/modern/video.html")
+
+        for bad_stat in (None, "not-a-dict", {}, {"view": None}):
+            with self.subTest(bad_stat=bad_stat):
+                vinfo = {
+                    "bvid": "BV1test",
+                    "title": "Test Video Title",
+                    "pic": "https://i0.hdslb.com/bfs/archive/cover.jpg",
+                    "desc": "Test Description",
+                    "pubdate": 1600000000,
+                    "tid": 1,
+                    "tname": "Animation",
+                    "owner": {"mid": 1, "name": "Creator", "face": "https://i0.hdslb.com/face.jpg"},
+                }
+                if bad_stat is not None:
+                    vinfo["stat"] = bad_stat
+                rendered = template.render(
+                    vinfo=vinfo,
+                    vset=[{"page": 1, "part": "P1", "cid": 1}],
+                    idx=0,
+                    vid="BV1test",
+                    is_live=False,
+                    vcomments={"page": {"count": 0}, "replies": []},
+                    vrelated=[
+                        {
+                            "bvid": "BV1rel1",
+                            "title": "Related No Stat",
+                            "pic": "https://i0.hdslb.com/rel.jpg",
+                            "duration": 60,
+                            "owner": {"name": "RelAuthor"},
+                        },
+                        {
+                            "bvid": "BV1rel2",
+                            "title": "Related Null Stat",
+                            "pic": "https://i0.hdslb.com/rel2.jpg",
+                            "duration": 60,
+                            "owner": {"name": "RelAuthor2"},
+                            "stat": None,
+                        },
+                    ],
+                    keywords="",
+                    site_url="https://miku.example",
+                    asset_version="1",
+                    csp_nonce="test-nonce",
+                    locale="en",
+                    i18n_catalog={},
+                )
+                self.assertIn("0 views", rendered)
+                self.assertIn("Related No Stat", rendered)
+                self.assertIn("Related Null Stat", rendered)
+
     def test_video_template_renders_with_mock_context(self):
         template = self.env.get_template("themes/modern/video.html")
         context = {
@@ -870,6 +931,58 @@ async function runScenario({ hasPlayerWrapper, fetchBehavior }) {
   }
   if (s2.commentsContainer.children.length !== 0) {
     throw new Error("Expected aborted fetch on pagehide not to render error card");
+  }
+
+  // 3. Persisted pageshow reloads unhydrated comments after pagehide abort,
+  //    but does not reload once comments are already hydrated
+  let s3Calls = 0;
+  const s3 = await runScenario({
+    hasPlayerWrapper: true,
+    fetchBehavior(callNum, _url, opts) {
+      s3Calls = callNum;
+      if (callNum === 1) {
+        return new Promise((_resolve, reject) => {
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => {
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => '<div id="hydrated-bfcache">restored</div>',
+      });
+    },
+  });
+  for (const fn of s3.winListeners.get("pagehide") || []) fn();
+  await flushMicrotasks();
+  if (s3.fetchCalls.length !== 1) {
+    throw new Error("Expected 1 aborted fetch before pageshow, got " + s3.fetchCalls.length);
+  }
+  // Non-persisted pageshow should not trigger reload
+  for (const fn of s3.winListeners.get("pageshow") || []) fn({ persisted: false });
+  await flushMicrotasks();
+  if (s3.fetchCalls.length !== 1) {
+    throw new Error("Expected non-persisted pageshow not to reload comments");
+  }
+  // Persisted pageshow should restore initial shell and reload unhydrated comments
+  for (const fn of s3.winListeners.get("pageshow") || []) fn({ persisted: true });
+  await flushMicrotasks();
+  if (s3.fetchCalls.length !== 2 || s3Calls !== 2) {
+    throw new Error("Expected persisted pageshow to reload unhydrated comments, got " + s3.fetchCalls.length);
+  }
+  if (s3.commentsContainer.innerHTML !== '<div id="hydrated-bfcache">restored</div>') {
+    throw new Error("Expected comments hydrated after persisted pageshow");
+  }
+  // Subsequent persisted pageshow should not re-fetch once commentsLoaded is true
+  for (const fn of s3.winListeners.get("pageshow") || []) fn({ persisted: true });
+  await flushMicrotasks();
+  if (s3.fetchCalls.length !== 2) {
+    throw new Error("Expected already-loaded comments not to reload on pageshow, got " + s3.fetchCalls.length);
   }
 })().catch((err) => {
   console.error(err);

@@ -1037,7 +1037,7 @@ class VodStreamManager {
     this._onLoadedMetadata = null;
   }
 
-  init() {
+  init({ autoplay = true } = {}) {
     if (typeof mpegts === "undefined" || !mpegts.isSupported() || this.destroyed) return;
 
     console.log("[VodManager] Initializing VOD:", this.url);
@@ -1055,7 +1055,7 @@ class VodStreamManager {
       }
     );
 
-    mountMpegtsPlayer(this.player, this.video, "[VodManager]");
+    mountMpegtsPlayer(this.player, this.video, "[VodManager]", { autoplay });
 
     this.handleEvents();
   }
@@ -1099,10 +1099,11 @@ class VodStreamManager {
   }
 }
 
-function mountMpegtsPlayer(player, video, logPrefix) {
+function mountMpegtsPlayer(player, video, logPrefix, { autoplay = true } = {}) {
   player.attachMediaElement(video);
   player.load();
 
+  if (!autoplay) return;
   const playPromise = player.play();
   if (playPromise !== undefined) {
     playPromise.catch((error) => {
@@ -2936,7 +2937,7 @@ async function initMikuPlayer() {
 }
 
 function bootstrapVodMpegts(video, streamUrl, options = {}) {
-  const { initGen, onBeforeInit, onReady, onFallback } = options;
+  const { initGen, autoplay = true, onBeforeInit, onReady, onFallback } = options;
   const manager = new VodStreamManager(video, streamUrl);
   window.vodManager = manager;
   const isStale = () =>
@@ -2946,7 +2947,7 @@ function bootstrapVodMpegts(video, streamUrl, options = {}) {
     (initGen !== undefined && initGen !== window._mikuPlayerBootstrapGen);
   const startManager = () => {
     if (typeof onBeforeInit === "function") onBeforeInit(manager);
-    manager.init();
+    manager.init({ autoplay });
     if (typeof onReady === "function") onReady(manager);
   };
 
@@ -3634,7 +3635,14 @@ function setupVodQuality(video, label) {
       }
       video.src = newUrl;
       if (ext === ".flv") {
-        bootstrapVodMpegts(video, newUrl);
+        bootstrapVodMpegts(video, newUrl, {
+          autoplay: !paused,
+          onFallback: () => {
+            attachNativeErrorRecovery(video);
+          },
+        });
+      } else {
+        attachNativeErrorRecovery(video);
       }
       const onLoaded = () => {
         video.currentTime = time;
