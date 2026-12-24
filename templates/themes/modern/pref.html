@@ -319,7 +319,7 @@
                     <button type="button"
                             id="toggle_watch_history"
                             role="switch"
-                            aria-checked="true"
+                            aria-checked="false"
                             aria-labelledby="label_watch_history"
                             aria-describedby="desc_watch_history"
                             class="md3-button md3-button-tonal shrink-0">{{ _("Loading...") }}</button>
@@ -356,7 +356,7 @@
                         option_attr="data-history-retention-value",
                         aria_labelledby="label_history_retention",
                         aria_describedby="desc_history_retention",
-                        selected="never",
+                        selected="30d",
                         scrollable=True,
                         options=[
                             ("1h", _("1 hour")),

@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from quart import Response, request
 
 from miku.core.dns_cache import get_pinned_ips
+from miku.core.fingerprints import apply_forwarded_client_headers
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import get_client_ip, rate_limits
 from miku.core.url_signing import verify_dash_track_sig
@@ -1836,10 +1837,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
 
         headers = await _build_dash_cdn_headers()
 
-        # Forward runtime conditional headers from the browser player
-        for k, v in request.headers.items():
-            if k.lower() in ["x-playback-session-id", "if-modified-since", "if-none-match"]:
-                headers[k.lower()] = v
+        apply_forwarded_client_headers(headers, request.headers, "dash_track")
 
         headers["range"] = f"bytes={parsed_range[0]}-{parsed_range[1]}"
 

@@ -970,15 +970,11 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(fake_redis.pipeline_batch_sizes[-1], 2)
 
     async def test_overlong_av_id_rejected_consistently_across_routes(self):
-        import miku.core.csrf as csrf_mod
         import miku.core.rate_limit as rate_limit_mod
 
         overlong_vid = "av" + "1" * 21
         client = app.test_client()
-        with (
-            patch.dict(rate_limit_mod.appconf["rate_limit"], {"enabled": False}),
-            patch.object(csrf_mod, "validate_csrf_token", return_value=True),
-        ):
+        with patch.dict(rate_limit_mod.appconf["rate_limit"], {"enabled": False}):
             for path in (f"/video/{overlong_vid}", f"/video_listen/{overlong_vid}"):
                 with self.subTest(path=path):
                     resp = await client.get(path)
@@ -995,7 +991,11 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(dm_resp.status_code, 200)
             self.assertEqual(await dm_resp.get_data(), b"[]")
 
-            dl_resp = await client.post("/download", form={"vid": overlong_vid})
+            dl_resp = await client.post(
+                "/download",
+                headers={"Sec-Fetch-Site": "same-origin"},
+                form={"vid": overlong_vid},
+            )
             self.assertEqual(dl_resp.status_code, 400)
 
 

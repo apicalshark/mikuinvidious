@@ -10,10 +10,12 @@
 :8000 {
     root * /usr/share/caddy
 
-    log {
-        output stdout
-        format json
-    }
+    # HTTP access logs are disabled by default to avoid recording visitor IPs,
+    # User-Agents, and request paths. Uncomment temporarily if needed for debugging.
+    # log {
+    #     output stdout
+    #     format json
+    # }
 
     request_body {
         max_size 1MB
@@ -24,7 +26,7 @@
     handle /static/* {
         header X-Content-Type-Options "nosniff"
         header X-Frame-Options "DENY"
-        header Referrer-Policy "strict-origin-when-cross-origin"
+        header Referrer-Policy "no-referrer"
         header Permissions-Policy "camera=(), microphone=(), geolocation=()"
         header Cross-Origin-Resource-Policy "same-origin"
         file_server

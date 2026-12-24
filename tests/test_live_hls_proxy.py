@@ -197,7 +197,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/proxy/live_hls?sig=", data)
         self.assertNotIn("range", captured_headers)
         self.assertNotIn("if-range", captured_headers)
-        self.assertEqual(captured_headers.get("x-playback-session-id"), "sess-1")
+        self.assertNotIn("x-playback-session-id", captured_headers)
         self.assertEqual(bad_resp.status_code, 400)
 
     async def test_proxy_live_hls_upstream_400_rotates_backup_and_returns_502_if_all_400(self):
@@ -283,7 +283,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/proxy/live_hls?sig=", pl_text)
         self.assertNotIn("range", playlist_headers)
         self.assertNotIn("if-range", playlist_headers)
-        self.assertEqual(playlist_headers.get("x-playback-session-id"), "p1")
+        self.assertNotIn("x-playback-session-id", playlist_headers)
 
         seg_headers: dict[str, str] = {}
 
@@ -308,7 +308,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp_seg.status_code, 206)
         self.assertEqual(seg_headers.get("range"), "bytes=0-6")
         self.assertEqual(seg_headers.get("if-range"), '"v2"')
-        self.assertEqual(seg_headers.get("x-playback-session-id"), "p2")
+        self.assertNotIn("x-playback-session-id", seg_headers)
 
     async def test_proxy_live_hls_endpoint_rejects_bad_sig_and_unsafe_url(self):
         client = app.test_client()

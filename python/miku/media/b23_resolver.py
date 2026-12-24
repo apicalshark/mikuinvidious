@@ -90,6 +90,38 @@ def extract_b23_or_bili_url(text: str) -> str | None:
     return None
 
 
+# Functional parameter allowlists:
+# Bilibili resource identities are path-based. Only video uses 'p' (part/page) and 't' (timestamp offset).
+# All other query parameters across all types are tracking/analytics noise.
+ALLOWED_PARAMS_BY_TYPE: dict[str, frozenset[str]] = {
+    "video": frozenset({"p", "t"}),
+}
+
+_VIDEO_PATH_RE = re.compile(r"/video/((?:BV[a-zA-Z0-9]+)|(?:av[0-9]+))", re.IGNORECASE)
+
+
+def strip_bilibili_tracking_params(
+    query_str: str,
+    *,
+    resource_type: str | None = None,
+    path: str | None = None,
+) -> str:
+    """Filter a Bilibili query string to functional allowlisted parameters only."""
+    if not query_str:
+        return ""
+    res_type = resource_type
+    if res_type is None and path:
+        res_type = "video" if _VIDEO_PATH_RE.search(path) else "unknown"
+    allowed_keys = ALLOWED_PARAMS_BY_TYPE.get(res_type or "unknown", frozenset())
+    if not allowed_keys:
+        return ""
+    query = parse_qs(query_str, keep_blank_values=False)
+    clean_query = {k: query[k] for k in sorted(allowed_keys) if k in query}
+    if clean_query.get("p") == ["1"]:
+        clean_query.pop("p", None)
+    return urlencode(clean_query, doseq=True)
+
+
 def clean_bilibili_url(target_url: str) -> dict:
     """
     De-track a Bilibili target URL by stripping tracking parameters,
@@ -102,13 +134,6 @@ def clean_bilibili_url(target_url: str) -> dict:
     hostname = (parsed.hostname or "").lower()
     path = parsed.path
     query = parse_qs(parsed.query, keep_blank_values=False)
-
-    # Functional parameter allowlists:
-    # Bilibili resource identities are path-based. Only video uses 'p' (part/page) and 't' (timestamp offset).
-    # All other query parameters across all types are tracking/analytics noise.
-    ALLOWED_PARAMS_BY_TYPE = {
-        "video": {"p", "t"},
-    }
 
     res_type = "unknown"
     res_id = ""
@@ -200,18 +225,7 @@ def clean_bilibili_url(target_url: str) -> dict:
         )
         local_path = "" if path.startswith(("//", "/\\")) else path
 
-    # Strict Allowlist: only preserve functional params for the detected resource type
-    allowed_keys = ALLOWED_PARAMS_BY_TYPE.get(res_type, set())
-    clean_query = {}
-    for k in allowed_keys:
-        if k in query:
-            clean_query[k] = query[k]
-
-    # Don't keep p=1 as p=1 is the default part
-    if clean_query.get("p") == ["1"]:
-        clean_query.pop("p", None)
-
-    clean_query_str = urlencode(clean_query, doseq=True)
+    clean_query_str = strip_bilibili_tracking_params(parsed.query, resource_type=res_type)
 
     # Append clean query string to canonical clean URL if present
     if clean_query_str:

@@ -118,6 +118,7 @@
     const emptyState = document.getElementById("history-empty-state");
     const emptyTitle = document.getElementById("history-empty-title");
     const emptyDesc = document.getElementById("history-empty-desc");
+    const enableBtn = document.getElementById("history-enable-btn");
     const filterInput = document.getElementById("history-filter-input");
     const unfinishedToggle = document.getElementById("history-unfinished-toggle");
     const sortDropdown = document.getElementById("history-sort-dropdown");
@@ -405,6 +406,15 @@
               "Try adjusting your search filter or turning off Unfinished only."
             );
           }
+          if (enableBtn) enableBtn.classList.add("hidden");
+        } else if (!H.isEnabled()) {
+          if (emptyTitle) emptyTitle.textContent = I18n.t("Watch history is off");
+          if (emptyDesc) {
+            emptyDesc.textContent = I18n.t(
+              "Watch history is disabled by default for privacy. Enable it to save watched videos locally in this browser."
+            );
+          }
+          if (enableBtn) enableBtn.classList.remove("hidden");
         } else {
           if (emptyTitle) emptyTitle.textContent = I18n.t("No watch history");
           if (emptyDesc) {
@@ -412,9 +422,12 @@
               "Videos you watch will appear here, stored privately in your browser."
             );
           }
+          if (enableBtn) enableBtn.classList.add("hidden");
         }
         return;
       }
+
+      if (enableBtn) enableBtn.classList.add("hidden");
 
       grid.classList.remove("hidden");
       emptyState.classList.add("hidden");
@@ -438,6 +451,15 @@
       await H.purgeExpired();
       setAllEntries(await H.listEntries());
       render();
+    }
+
+    if (enableBtn) {
+      enableBtn.addEventListener("click", () => {
+        H.setEnabled(true);
+        updateRetentionNotice();
+        render();
+        showStatus(I18n.t("Watch history enabled locally in this browser."));
+      });
     }
 
     if (filterInput) {

@@ -50,6 +50,7 @@ __all__ = [
     "Api",
     "close_bili_client",
     "get_bili_client",
+    "normalize_proxy_url",
     "request_settings",
     "get_bili_ticket",
     "refresh_bili_ticket",
@@ -173,12 +174,25 @@ __bili_ticket_expires = 0
 _proxy = ""
 
 
+def normalize_proxy_url(proxy_url: str | None) -> str | None:
+    """Upgrade plain socks5:// proxy URLs to remote-DNS socks5h:// by default."""
+    if not proxy_url:
+        return None
+    raw = proxy_url.strip()
+    if not raw:
+        return None
+    parsed = urlsplit(raw)
+    if parsed.scheme.lower() == "socks5":
+        return urlunsplit(("socks5h", parsed.netloc, parsed.path, parsed.query, parsed.fragment))
+    return raw
+
+
 class RequestSettings:
     """Global mutable request settings (mainly proxy routing)."""
 
     def set_proxy(self, proxy: str):
         global _proxy
-        _proxy = proxy
+        _proxy = normalize_proxy_url(proxy) or ""
 
     def get_proxy(self) -> str:
         global _proxy
@@ -271,7 +285,7 @@ def _build_bili_session(
     return AsyncSession(
         impersonate=CURL_IMPERSONATE,
         default_headers=False,
-        proxy=proxy,
+        proxy=normalize_proxy_url(proxy),
         trust_env=False,
         timeout=(15.0, 30.0),
         allow_redirects=False,

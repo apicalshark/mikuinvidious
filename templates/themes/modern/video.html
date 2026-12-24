@@ -64,7 +64,6 @@
     <link rel="alternate" href="https://www.bilibili.com/video/{{ vid }}" />
     <title>{{ vinfo['title'] }} - MikuInvidious</title>
 
-    <meta name="referrer" content="never" />
 
     <link rel="stylesheet"
           href="/static/themes/modern/css/player.css?v={{ asset_version }}" />
@@ -270,6 +269,7 @@
                             {% endif %}
                             <a href="https://{% if is_live %}live{% else %}www{% endif %}.bilibili.com/{% if is_live %}{{ vinfo['bvid'] }}{% elif is_progressive_audio %}audio/{{ vinfo['bvid'] }}{% elif ep_id %}bangumi/play/ep{{ ep_id }}{% else %}video/{{ vinfo['bvid'] }}{% endif %}"
                                target="_blank"
+                               rel="noopener noreferrer"
                                aria-label="{{ _('Watch on Bilibili') }}"
                                class="md3-button md3-button-tonal">
                                 <i class="icon ion-md-open" aria-hidden="true"></i>
@@ -287,7 +287,6 @@
                                       {% if direct_download_url %}data-direct-url="{{ direct_download_url }}"{% endif %}
                                       rel="noopener"
                                       target="_blank">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                                     <input type="hidden" name="id" value="{{ vid }}" />
                                     <input type="hidden" name="cvid" value="{{ idx }}" />
                                     <input type="hidden" name="title" value="{{ vinfo['title'] }}" />

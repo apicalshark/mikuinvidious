@@ -25,8 +25,8 @@ max_download_disk_mb = 4096
 # Useful for debugging backend issues.
 site_show_unsafe_error_response = false
 
-# Enable or disable Nyaa search in Bangumi view.
-nyaa_bangumi = true
+# Enable or disable Nyaa search in Bangumi view (queries third-party nyaa.si when enabled).
+nyaa_bangumi = false
 
 # This controls whether search engines will index your site or not.
 # Available options:
@@ -85,7 +85,8 @@ ac_time_value = ''
 # to route upstream Bilibili API traffic (and media traffic unless overridden below) through a
 # SOCKS5/HTTP proxy (e.g. WARP or residential proxy). Highly recommended for VPS/datacenter IPs
 # to bypass anti-scraping risk control (HTTP 412 / -352 / v_voucher).
-# Example: 'socks5://127.0.0.1:1080' or 'http://127.0.0.1:7890'
+# Example: 'socks5h://127.0.0.1:1080' or 'http://127.0.0.1:7890'
+# (Use socks5h:// to tunnel DNS through the proxy; plain socks5:// is automatically upgraded to remote DNS.)
 # proxy_url = ''
 
 # Optional separate proxy URL for media streaming & image proxying (DASH, progressive VOD, live, /proxy/pic/).

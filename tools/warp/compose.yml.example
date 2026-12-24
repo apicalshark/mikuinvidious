@@ -20,7 +20,7 @@
 #   - From the host itself: 127.0.0.1:1080 (SOCKS5) / 127.0.0.1:1081 (HTTP).
 #   - From Docker containers (recommended): attach microwarp and the app to a
 #     shared Docker network (no host port exposure needed) and set:
-#       HTTP_PROXY=socks5://microwarp:1080
+#       HTTP_PROXY=socks5h://microwarp:1080
 #     If another container needs the gost HTTP bridge instead, place
 #     microwarp-http on that same shared network (remove `network_mode: host`),
 #     change its command to `-L=http://:1081 -F=socks5://microwarp:1080`, and
@@ -31,7 +31,7 @@
 #   environment:
 #     - SOCKS_USER=...
 #     - SOCKS_PASS=...
-# drop ALLOW_NO_AUTH, and point clients at socks5://user:pass@microwarp:1080.
+# drop ALLOW_NO_AUTH, and point clients at socks5h://user:pass@microwarp:1080.
 # Both host ports below are bound to 127.0.0.1 so an unauthenticated proxy is
 # never exposed to the public internet or LAN.
 

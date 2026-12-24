@@ -20,6 +20,7 @@ from quart import Blueprint, Response, has_request_context, request
 
 from miku import state as shared
 from miku.api.live import ScreenResolution
+from miku.core.csrf import csrf_protect
 from miku.core.dns_cache import (
     ALLOWED_PROXY_DOMAINS,
     UNSET_PROXY,
@@ -28,6 +29,7 @@ from miku.core.dns_cache import (
     pinned_dns_context,
     resolve_safe_url_ips,
 )
+from miku.core.fingerprints import apply_forwarded_client_headers
 from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit, rate_limits
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
@@ -1777,14 +1779,11 @@ async def proxy_live_hls():
         headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
         apply_cdn_cred_headers(headers, shared.appcred, ticket)
 
-        forward_headers = (
-            ("x-playback-session-id",)
-            if _is_hls_playlist_url(target_url)
-            else ("range", "if-range", "x-playback-session-id")
+        apply_forwarded_client_headers(
+            headers,
+            request.headers,
+            "live_hls_playlist" if _is_hls_playlist_url(target_url) else "live_hls_segment",
         )
-        for k, v in request.headers.items():
-            if k.lower() in forward_headers:
-                headers[k.lower()] = v
 
         proxy_url = Network.get_media_proxy()
         live_conf = appconf.get("live") if isinstance(appconf, dict) else None
@@ -1949,16 +1948,13 @@ async def proxy_main(subpath):
 
         is_hls_live = is_live and (_is_live_hls_url(url) or request.args.get("format") == "hls")
 
-        # Forward headers from client
         if is_hls_live:
-            forward_headers = ("x-playback-session-id",)
+            forward_profile = "live_hls_playlist"
         elif is_live:
-            forward_headers = ("range", "if-range", "x-playback-session-id")
+            forward_profile = "live_flv"
         else:
-            forward_headers = ("range", "if-range", "x-playback-session-id", "if-modified-since", "if-none-match")
-        for k, v in request.headers.items():
-            if k.lower() in forward_headers:
-                headers[k.lower()] = v
+            forward_profile = "progressive_vod"
+        apply_forwarded_client_headers(headers, request.headers, forward_profile)
 
         if is_live and not is_hls_live:
             live_slot = live_stream_slots.try_acquire(get_client_ip(request))
@@ -2262,20 +2258,10 @@ async def proxy_main(subpath):
 
 
 @proxy_bp.route("/proxy/live/disconnect", methods=["POST"])
+@csrf_protect()
 @rate_limit(**RATE_LIMITS["strict"])
 async def proxy_live_disconnect():
     """Manual disconnect ping for live streams to clean up resources immediately."""
-    from miku.core.csrf import validate_csrf_token
-
-    token = request.headers.get("X-CSRF-Token") or request.args.get("csrf_token")
-    if not token and request.mimetype == "application/x-www-form-urlencoded":
-        # Unload beacons (sendBeacon) can't set headers, so player.js puts
-        # the token in a form-urlencoded body instead of the query string
-        # (keeps per-session tokens out of access logs).
-        token = (await request.form).get("csrf_token")
-    if not await validate_csrf_token(token):
-        return Response("CSRF token validation failed", status=403)
-
     room_id = request.args.get("room_id")
     vqn = request.args.get("vqn", "default")
     client_id = request.args.get("cid")

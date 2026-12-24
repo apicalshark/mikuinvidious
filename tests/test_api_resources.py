@@ -395,13 +395,13 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             proxy_calls,
             [
-                ("socks5://microwarp:1080", {"limit": 10}),
+                ("socks5://microwarp:1080", {"rdns": True, "limit": 10}),
                 ("socks5://microwarp:1080", {"rdns": True, "limit": 10}),
                 ("http://cred-proxy:8080", {"limit": 10}),
-                ("socks5://microwarp:1080", {"limit": 10}),
-                ("socks5://microwarp:9050", {"limit": 10}),
+                ("socks5://microwarp:1080", {"rdns": True, "limit": 10}),
+                ("socks5://microwarp:9050", {"rdns": True, "limit": 10}),
                 ("socks5://user:pass@microwarp:1080", {"rdns": True, "limit": 10}),
-                ("socks5://[::1]:1080", {"limit": 10}),
+                ("socks5://[::1]:1080", {"rdns": True, "limit": 10}),
             ],
         )
 

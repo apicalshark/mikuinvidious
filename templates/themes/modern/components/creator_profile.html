@@ -1,7 +1,6 @@
 {% from "themes/modern/components/user_meta.html" import avatar_with_pendant, level_badge %}
 {% macro creator_head_meta(uinfo, include_json_feed=false) %}
     <title>{{ uinfo['name'] }} - MikuInvidious</title>
-    <meta name="referrer" content="never" />
     <meta name="description" content="{{ uinfo['sign'] }}" />
     <meta property="og:site_name" content="MikuInvidious" />
     <meta property="og:url" content="{{ site_url }}/space/{{ uinfo['mid'] }}" />

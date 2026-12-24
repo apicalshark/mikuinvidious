@@ -113,6 +113,97 @@ window.helpers = window.helpers || {
     return cookieStorage;
   })(),
 
+  readClientBoolPref: function (key, defaultEnabled) {
+    function parseBool(raw) {
+      if (raw === "0" || raw === 0 || raw === false) return false;
+      if (raw === "1" || raw === 1 || raw === true) return true;
+      if (typeof raw === "string" && raw.length > 0) {
+        try {
+          const parsed = JSON.parse(decodeURIComponent(raw));
+          if (parsed === "0" || parsed === 0 || parsed === false) return false;
+          if (parsed === "1" || parsed === 1 || parsed === true) return true;
+        } catch {}
+      }
+      return null;
+    }
+
+    function readLegacyCookie(cookieKey) {
+      let rawCookie;
+      try {
+        rawCookie = document.cookie || "";
+      } catch {
+        return null;
+      }
+      if (!rawCookie) return null;
+      const prefix = cookieKey + "=";
+      const parts = rawCookie.split(";");
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i].trim();
+        if (part.startsWith(prefix)) {
+          return part.slice(prefix.length);
+        }
+      }
+      return null;
+    }
+
+    function expireLegacyCookie(cookieKey) {
+      try {
+        const secureFlag =
+          typeof location !== "undefined" && location && location.protocol === "https:"
+            ? "; Secure"
+            : "";
+        document.cookie = cookieKey + "=; max-age=0; path=/; SameSite=Lax" + secureFlag;
+      } catch {}
+    }
+
+    let lsVal = null;
+    try {
+      const rawLs = localStorage.getItem(key);
+      if (rawLs !== null && rawLs !== undefined) {
+        lsVal = parseBool(rawLs);
+      }
+    } catch {}
+
+    const legacyRaw = readLegacyCookie(key);
+    if (legacyRaw !== null) {
+      const legacyVal = parseBool(legacyRaw);
+      let migrated = lsVal !== null;
+      if (lsVal === null && legacyVal !== null) {
+        try {
+          localStorage.setItem(key, legacyVal ? "1" : "0");
+          migrated = true;
+        } catch {}
+      }
+      if (migrated) {
+        expireLegacyCookie(key);
+      }
+      if (lsVal !== null) return lsVal;
+      if (legacyVal !== null) return legacyVal;
+      return Boolean(defaultEnabled);
+    }
+
+    return lsVal !== null ? lsVal : Boolean(defaultEnabled);
+  },
+
+  writeClientBoolPref: function (key, enabled) {
+    const val = enabled ? "1" : "0";
+    try {
+      localStorage.setItem(key, val);
+    } catch {}
+    try {
+      const rawCookie = document.cookie || "";
+      const prefix = key + "=";
+      const hasLegacy = rawCookie.split(";").some((part) => part.trim().startsWith(prefix));
+      if (hasLegacy) {
+        const secureFlag =
+          typeof location !== "undefined" && location && location.protocol === "https:"
+            ? "; Secure"
+            : "";
+        document.cookie = key + "=; max-age=0; path=/; SameSite=Lax" + secureFlag;
+      }
+    } catch {}
+  },
+
   cleanQualityLabel: function (text) {
     if (!text) return "";
     return String(text)

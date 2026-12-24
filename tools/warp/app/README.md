@@ -1,7 +1,7 @@
 # WARP for the containerized app
 
 Runs Cloudflare WARP (MicroWARP) on a shared Docker network so the real
-`miku_app` container reaches Bilibili through `socks5://microwarp:1080`
+`miku_app` container reaches Bilibili through `socks5h://microwarp:1080`
 with pure container-to-container traffic. Nothing listens on the LAN —
 both published ports stay on host loopback (for debugging only).
 
@@ -43,7 +43,7 @@ curl -s --socks5-hostname 127.0.0.1:1080 https://www.cloudflare.com/cdn-cgi/trac
 ```
 
 The app log should show
-`[Init] Setting global proxy for bilibili_api: socks5://microwarp:1080`.
+`[Init] Setting global proxy for bilibili_api: socks5h://microwarp:1080`.
 The app needs no HTTP hop: it speaks SOCKS5 natively (media via
 `CdnConnection`, API via the libcurl transport), so the optional
 `microwarp-http` gost bridge can be dropped.
@@ -69,7 +69,7 @@ purpose — a second attached network breaks the return path the same way.
   -f tools/warp/app/compose.yml up -d --force-recreate` and re-check.
 - `host.docker.internal:1080` from a container fails: expected — the
   loopback binds answer only on 127.0.0.1. Containers must use
-  `socks5://microwarp:1080` on `warp-net`.
+  `socks5h://microwarp:1080` on `warp-net`.
 - `view` API returns 412 both direct and proxied: IP-level Bilibili risk
   control on that endpoint, not a proxy defect.
 

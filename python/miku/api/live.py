@@ -236,7 +236,7 @@ def _normalize_live_proxy_url(proxy_url: str) -> tuple[str, bool]:
     parsed = urlsplit(proxy_url)
     scheme = parsed.scheme.lower()
     rdns = False
-    if scheme == "socks5h":
+    if scheme in ("socks5", "socks5h"):
         scheme = "socks5"
         rdns = True
     elif scheme == "socks4a":

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import logging
 import weakref
 
 import pydantic_core
@@ -26,6 +27,7 @@ from miku.state import (
 )
 from miku.views.cache_helpers import cached_singleflight_load, html_cache_response, is_nonempty_list_payload
 
+logger = logging.getLogger(__name__)
 _background_tasks = set()
 
 LIVE_CHAT_HANDSHAKE_DELAY = 1.0
@@ -647,7 +649,7 @@ async def _build_live_room_data(
         live_format = "hls" if _default_hls and _default_url == _default_hls else "flv"
         default_cands = _default_hls_cands if live_format == "hls" else _default_flv_cands
         default_backups = default_cands[1:]
-        print(f"[Live] Default room {room_id} QN {_default_qn}: {_default_url[:50]}...")
+        logger.debug("[Live] Default room %s QN %s: %s...", room_id, _default_qn, _default_url[:50])
         if default_backups:
             await _cache_live_quality(
                 room_id,
@@ -699,7 +701,7 @@ async def _build_live_room_data(
                 q_backups = cands[1:]
                 if live_format is None:
                     live_format = "hls" if hls_master and url == hls_master else "flv"
-                print(f"[Live] Cached room {room_id} QN {qn_val}: {url[:50]}...")
+                logger.debug("[Live] Cached room %s QN %s: %s...", room_id, qn_val, url[:50])
                 default_url = default_stream_url or url
                 if default_stream_url is None:
                     default_stream_url = url
@@ -806,7 +808,6 @@ async def live_room_view(room_id):
 
         html = await render_template_with_theme(
             "video.html",
-            include_csrf=True,
             vid=str(room_id),
             vinfo=room_data["vinfo"],
             vcomments={"page": {"count": 0}, "replies": []},

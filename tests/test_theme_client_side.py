@@ -195,7 +195,7 @@ vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), ctx);
 """
         assert_node_script(self, script)
 
-    def test_cookie_pref_toggles_persist_without_localstorage(self):
+    def test_client_pref_toggles_never_write_cookies_when_localstorage_disabled(self):
         from node_test_helpers import assert_node_script
 
         helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
@@ -204,6 +204,7 @@ const fs = require("fs");
 const {{ EventTarget }} = globalThis;
 
 let cookieJar = new Map();
+let lockVideoCookieWrites = 0;
 function makeEnv() {{
   const doc = new EventTarget();
   doc.readyState = "complete";
@@ -226,6 +227,7 @@ function makeEnv() {{
       if (idx > 0) {{
         const k = pair.slice(0, idx).trim();
         const v = pair.slice(idx + 1).trim();
+        if (k === "lock_video") lockVideoCookieWrites += 1;
         if (/max-age=0/i.test(String(val))) cookieJar.delete(k);
         else cookieJar.set(k, v);
       }}
@@ -271,18 +273,8 @@ btn1.dispatchEvent(new Event("click"));
 if (btn1.getAttribute("aria-checked") !== "true") {{
   throw new Error("Expected toggled lock_video aria-checked=true");
 }}
-
-// Simulate full page reload with same cookie jar and no localStorage
-const btn2 = makeEnv();
-if (btn2.getAttribute("aria-checked") !== "true") {{
-  throw new Error("Expected lock_video to remain true after reload without localStorage, got " + btn2.getAttribute("aria-checked"));
-}}
-
-// Toggle back to false and verify persistence across reload
-btn2.dispatchEvent(new Event("click"));
-const btn3 = makeEnv();
-if (btn3.getAttribute("aria-checked") !== "false") {{
-  throw new Error("Expected lock_video to remain false after reload without localStorage, got " + btn3.getAttribute("aria-checked"));
+if (cookieJar.has("lock_video") || lockVideoCookieWrites !== 0) {{
+  throw new Error("Expected zero cookie writes for lock_video when localStorage throws");
 }}
 """
         assert_node_script(self, script)

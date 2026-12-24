@@ -752,7 +752,7 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(shared.appconf["site"], {"site_allow_download": True}),
             patch.dict(shared.appconf["rate_limit"], {"enabled": False}),
-            patch("miku.core.csrf.validate_csrf_token", return_value=True),
+            patch("miku.core.csrf.is_same_origin_request", return_value=True),
             patch("miku.dash.download_job.create_download_job", new=AsyncMock(return_value="job-123")) as create_mock,
         ):
             client = app.test_client()
@@ -2165,7 +2165,7 @@ class TestDownloadsAllowed(unittest.TestCase):
 class TestAudioBareIdDownloadRedirect(unittest.IsolatedAsyncioTestCase):
     async def test_dl_redirect_accepts_bare_numeric_audio_ids_and_rejects_invalid(self):
         client = app.test_client()
-        with patch("miku.core.csrf.validate_csrf_token", AsyncMock(return_value=True)):
+        with patch("miku.core.csrf.is_same_origin_request", return_value=True):
             resp_xhr = await client.post(
                 "/download",
                 form={"id": "12345", "cvid": "0", "qual": "0", "csrf_token": "tok"},

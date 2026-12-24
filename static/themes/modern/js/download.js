@@ -46,15 +46,13 @@
 
   function pinBestAudio() {
     try {
-      if (typeof helpers !== "undefined" && helpers.storage) {
-        var v = helpers.storage.get("best_audio");
-        if (v === "0") return false;
-        if (v === "1") return true;
+      if (typeof helpers !== "undefined" && typeof helpers.readClientBoolPref === "function") {
+        return helpers.readClientBoolPref("best_audio", true);
       }
     } catch {
       return true;
     }
-    return !/(?:^|;\s*)best_audio=0(?:;|$)/.test(document.cookie || "");
+    return true;
   }
 
   function getUseTitleFilename() {
@@ -1175,14 +1173,11 @@
     }, 1000);
   }
 
-  async function sendCancelRequest(jobId, csrf) {
+  async function sendCancelRequest(jobId) {
     if (!jobId) return;
     try {
-      var body = new FormData();
-      body.append("csrf_token", csrf || "");
       await fetch("/download/cancel/" + encodeURIComponent(jobId), {
         method: "POST",
-        body: body,
         credentials: "same-origin",
       });
     } catch (err) {
@@ -1194,7 +1189,6 @@
     if (!active || active.terminal) return;
     var current = active;
     var jobId = current.jobId;
-    var csrf = current.csrf;
     stopPolling();
     current.cancelled = true;
     current.terminal = true;
@@ -1206,7 +1200,7 @@
       }
     }
     if (jobId) {
-      await sendCancelRequest(jobId, csrf);
+      await sendCancelRequest(jobId);
     }
     if (active !== current || active.jobId !== jobId) return;
     if (!silent) render({ state: "cancelled" });
@@ -1225,10 +1219,8 @@
 
   function onPageHide() {
     if (active && !active.terminal && active.jobId) {
-      var body = new FormData();
-      body.append("csrf_token", active.csrf);
       try {
-        navigator.sendBeacon("/download/cancel/" + encodeURIComponent(active.jobId), body);
+        navigator.sendBeacon("/download/cancel/" + encodeURIComponent(active.jobId));
       } catch (err) {
         void err;
       }
@@ -1313,7 +1305,6 @@
     if (active && !active.terminal) await cancelActive(true);
 
     var data = new FormData(activeForm);
-    var csrf = data.get("csrf_token") || "";
     var useTitle = sheet && sheet.titleToggle ? sheet.titleToggle.checked : getUseTitleFilename();
     if (!useTitle) {
       data.delete("title");
@@ -1345,7 +1336,6 @@
 
     var current = {
       jobId: null,
-      csrf: csrf,
       mode: choice.mode,
       selectedLabel: selectedBadge,
       timer: null,
@@ -1377,7 +1367,7 @@
       });
       if (active !== current || current.cancelled || current.terminal) {
         if (payload && payload.job_id) {
-          sendCancelRequest(payload.job_id, csrf);
+          sendCancelRequest(payload.job_id);
         }
         return;
       }

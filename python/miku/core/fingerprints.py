@@ -38,6 +38,8 @@ different endpoints and service layers:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 __all__ = [
     "APP_UA",
     "DEFAULT_APP_UA",
@@ -52,6 +54,8 @@ __all__ = [
     "CURL_UA",
     "CDN_CHROME_UA",
     "FIXED_CHROME_UA",
+    "CLIENT_FORWARD_HEADER_PROFILES",
+    "apply_forwarded_client_headers",
     "get_app_headers",
     "get_browser_headers",
     "get_cdn_headers",
@@ -189,3 +193,31 @@ def get_web_api_headers(referer: str = "https://www.bilibili.com") -> dict[str, 
         "sec-fetch-mode": "cors",
         "sec-fetch-dest": "empty",
     }
+
+
+CLIENT_FORWARD_HEADER_PROFILES: dict[str, frozenset[str]] = {
+    "live_hls_playlist": frozenset(),
+    "live_hls_segment": frozenset({"range", "if-range"}),
+    "live_flv": frozenset({"range", "if-range"}),
+    "dash_track": frozenset({"if-modified-since", "if-none-match"}),
+    "progressive_vod": frozenset({"range", "if-range", "if-modified-since", "if-none-match"}),
+}
+
+
+def apply_forwarded_client_headers(
+    target_headers: dict[str, str],
+    request_headers: Iterable[tuple[str, str]] | dict[str, str] | object,
+    profile: str,
+) -> dict[str, str]:
+    """Forward only allowlisted, non-identifying client headers for a proxy profile."""
+    allowed = CLIENT_FORWARD_HEADER_PROFILES.get(profile)
+    if allowed is None:
+        raise ValueError(f"Unknown client header forwarding profile: {profile!r}")
+    if not allowed:
+        return target_headers
+    items = request_headers.items() if hasattr(request_headers, "items") else request_headers
+    for name, value in items:
+        lower_name = name.lower()
+        if lower_name in allowed:
+            target_headers[lower_name] = value
+    return target_headers

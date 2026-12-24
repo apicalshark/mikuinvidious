@@ -6,123 +6,177 @@
     if (!sidebarContainer || !sidebarContainer.dataset.nyaaSsid) return;
 
     var ssid = sidebarContainer.dataset.nyaaSsid;
+    var searchBtn = document.getElementById("nyaa-search-btn");
+    var loadingTemplate = document.getElementById("nyaa-loading-state");
+    var loadingNode = loadingTemplate ? loadingTemplate.cloneNode(true) : null;
+    if (loadingNode) {
+      loadingNode.removeAttribute("id");
+      loadingNode.classList.remove("hidden");
+      loadingNode.classList.add("flex");
+    }
+    var inFlight = false;
 
-    fetch("/bangumi/api/nyaa/" + encodeURIComponent(ssid))
-      .then(function (response) {
-        return response.json();
-      })
-      .then(function (data) {
-        var epTorrents = data.ep_torrents || {};
-        if (!data.sidebar_html && !Object.keys(epTorrents).length) {
-          var empty = document.createElement("div");
-          empty.setAttribute("role", "alert");
-          empty.setAttribute("aria-live", "off");
-          empty.className = "text-center py-12 opacity-40 italic";
-          empty.textContent = I18n.t("Failed to load Nyaa resources");
-          sidebarContainer.replaceChildren(empty);
-          if (window.helpers && typeof window.helpers.announce === "function") {
-            window.helpers.announce(empty.textContent, "assertive");
-          }
-          return;
-        }
-        sidebarContainer.innerHTML = data.sidebar_html;
-        Object.keys(epTorrents).forEach(function (epNum) {
-          var drawer = document.getElementById("ep-torrents-" + epNum);
-          var countBadge = document.getElementById("ep-nyaa-" + epNum);
-          var contentPlaceholder = drawer ? drawer.querySelector(".ep-torrents-content") : null;
-          var torrents = epTorrents[epNum];
-          if (!drawer || !contentPlaceholder || !torrents.length) return;
+    function showLoading(triggerBtn) {
+      if (triggerBtn) triggerBtn.disabled = true;
+      if (loadingNode) {
+        sidebarContainer.replaceChildren(loadingNode.cloneNode(true));
+        return;
+      }
+      var loading = document.createElement("div");
+      loading.className = "flex flex-col items-center justify-center py-12 opacity-60";
+      var text = document.createElement("p");
+      text.className = "text-sm";
+      text.textContent = I18n.t("Searching Nyaa...");
+      loading.appendChild(text);
+      sidebarContainer.replaceChildren(loading);
+    }
 
-          drawer.classList.remove("hidden");
-          var epTargetId = "ep-torrents-" + epNum;
-          var escapedEpTarget =
-            typeof CSS !== "undefined" && typeof CSS.escape === "function"
-              ? CSS.escape(epTargetId)
-              : epTargetId.replace(/["\\]/g, "\\$&");
-          var toggleBtn = document.querySelector(
-            '[data-ep-drawer-toggle][aria-controls="' + escapedEpTarget + '"]'
-          );
-          if (toggleBtn) {
-            toggleBtn.classList.remove("hidden");
-          }
-          if (countBadge) {
-            countBadge.textContent = String(torrents.length);
-            countBadge.classList.remove("hidden");
-          }
+    function showError() {
+      var wrapper = document.createElement("div");
+      wrapper.setAttribute("role", "alert");
+      wrapper.setAttribute("aria-live", "off");
+      wrapper.className =
+        "bg-surface-container-low rounded-2xl p-6 text-center space-y-3 border border-outline-variant/20";
 
-          var grid = document.createElement("div");
-          grid.className = "grid grid-cols-1 gap-1.5 pt-1";
+      var msg = document.createElement("p");
+      msg.className = "text-sm text-on-surface-variant italic";
+      msg.textContent = I18n.t("Failed to load Nyaa resources");
+      wrapper.appendChild(msg);
 
-          torrents.forEach(function (t) {
-            var a = document.createElement("a");
-            a.className =
-              "w-full p-2 bg-black/5 dark:bg-white/5 hover:bg-primary/10 text-on-surface rounded-lg text-[11px] transition-all flex items-center justify-between group/torrent text-left";
-            var magnet =
-              typeof t.magnet === "string" && t.magnet.startsWith("magnet:?") ? t.magnet : "#";
-            a.setAttribute("href", magnet);
-            a.setAttribute("title", String(t.title || ""));
-
-            var titleSpan = document.createElement("span");
-            titleSpan.className = "truncate pr-4 grow opacity-80 group-hover/torrent:opacity-100";
-
-            var magnetIcon = document.createElement("i");
-            magnetIcon.className = "icon ion-md-magnet text-primary mr-1 opacity-70";
-            titleSpan.appendChild(magnetIcon);
-            titleSpan.appendChild(document.createTextNode(String(t.title || "")));
-            a.appendChild(titleSpan);
-
-            var statsWrapper = document.createElement("div");
-            statsWrapper.className = "shrink-0 flex items-center gap-3";
-
-            var peersDiv = document.createElement("div");
-            peersDiv.className = "flex gap-2 text-[9px] font-mono";
-
-            var seedersSpan = document.createElement("span");
-            seedersSpan.className =
-              "flex items-center gap-0.5 text-green-600/80 dark:text-green-400/80";
-            var upIcon = document.createElement("i");
-            upIcon.className = "icon ion-md-arrow-up";
-            seedersSpan.appendChild(upIcon);
-            seedersSpan.appendChild(document.createTextNode(String(t.seeders || "0")));
-
-            var leechersSpan = document.createElement("span");
-            leechersSpan.className =
-              "flex items-center gap-0.5 text-red-600/80 dark:text-red-400/80";
-            var downIcon = document.createElement("i");
-            downIcon.className = "icon ion-md-arrow-down";
-            leechersSpan.appendChild(downIcon);
-            leechersSpan.appendChild(document.createTextNode(String(t.leechers || "0")));
-
-            peersDiv.appendChild(seedersSpan);
-            peersDiv.appendChild(leechersSpan);
-
-            var sizeSpan = document.createElement("span");
-            sizeSpan.className =
-              "shrink-0 font-mono text-[10px] opacity-40 group-hover/torrent:opacity-100";
-            sizeSpan.textContent = String(t.size || "");
-
-            statsWrapper.appendChild(peersDiv);
-            statsWrapper.appendChild(sizeSpan);
-            a.appendChild(statsWrapper);
-
-            grid.appendChild(a);
-          });
-
-          contentPlaceholder.replaceChildren(grid);
-        });
-      })
-      .catch(function (err) {
-        console.error("Nyaa Load Error:", err);
-        var empty = document.createElement("div");
-        empty.setAttribute("role", "alert");
-        empty.setAttribute("aria-live", "off");
-        empty.className = "text-center py-12 opacity-40 italic";
-        empty.textContent = I18n.t("Failed to load Nyaa resources");
-        sidebarContainer.replaceChildren(empty);
-        if (window.helpers && typeof window.helpers.announce === "function") {
-          window.helpers.announce(empty.textContent, "assertive");
-        }
+      var retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "md3-button md3-button-tonal";
+      retryBtn.setAttribute("data-nyaa-retry", "1");
+      retryBtn.textContent = I18n.t("Retry");
+      retryBtn.addEventListener("click", function () {
+        loadNyaa(retryBtn);
       });
+      wrapper.appendChild(retryBtn);
+
+      sidebarContainer.replaceChildren(wrapper);
+      if (window.helpers && typeof window.helpers.announce === "function") {
+        window.helpers.announce(msg.textContent, "assertive");
+      }
+    }
+
+    function loadNyaa(triggerBtn) {
+      if (inFlight) return;
+      inFlight = true;
+      showLoading(triggerBtn);
+
+      fetch("/bangumi/api/nyaa/" + encodeURIComponent(ssid))
+        .then(function (response) {
+          if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+          }
+          return response.json();
+        })
+        .then(function (data) {
+          var epTorrents = (data && data.ep_torrents) || {};
+          if (!data || (!data.sidebar_html && !Object.keys(epTorrents).length)) {
+            showError();
+            return;
+          }
+          sidebarContainer.innerHTML = data.sidebar_html;
+          Object.keys(epTorrents).forEach(function (epNum) {
+            var drawer = document.getElementById("ep-torrents-" + epNum);
+            var countBadge = document.getElementById("ep-nyaa-" + epNum);
+            var contentPlaceholder = drawer ? drawer.querySelector(".ep-torrents-content") : null;
+            var torrents = epTorrents[epNum];
+            if (!drawer || !contentPlaceholder || !torrents.length) return;
+
+            drawer.classList.remove("hidden");
+            var epTargetId = "ep-torrents-" + epNum;
+            var escapedEpTarget =
+              typeof CSS !== "undefined" && typeof CSS.escape === "function"
+                ? CSS.escape(epTargetId)
+                : epTargetId.replace(/["\\]/g, "\\$&");
+            var toggleBtn = document.querySelector(
+              '[data-ep-drawer-toggle][aria-controls="' + escapedEpTarget + '"]'
+            );
+            if (toggleBtn) {
+              toggleBtn.classList.remove("hidden");
+            }
+            if (countBadge) {
+              countBadge.textContent = String(torrents.length);
+              countBadge.classList.remove("hidden");
+            }
+
+            var grid = document.createElement("div");
+            grid.className = "grid grid-cols-1 gap-1.5 pt-1";
+
+            torrents.forEach(function (t) {
+              var a = document.createElement("a");
+              a.className =
+                "w-full p-2 bg-black/5 dark:bg-white/5 hover:bg-primary/10 text-on-surface rounded-lg text-[11px] transition-all flex items-center justify-between group/torrent text-left";
+              var magnet =
+                typeof t.magnet === "string" && t.magnet.startsWith("magnet:?") ? t.magnet : "#";
+              a.setAttribute("href", magnet);
+              a.setAttribute("title", String(t.title || ""));
+
+              var titleSpan = document.createElement("span");
+              titleSpan.className = "truncate pr-4 grow opacity-80 group-hover/torrent:opacity-100";
+
+              var magnetIcon = document.createElement("i");
+              magnetIcon.className = "icon ion-md-magnet text-primary mr-1 opacity-70";
+              titleSpan.appendChild(magnetIcon);
+              titleSpan.appendChild(document.createTextNode(String(t.title || "")));
+              a.appendChild(titleSpan);
+
+              var statsWrapper = document.createElement("div");
+              statsWrapper.className = "shrink-0 flex items-center gap-3";
+
+              var peersDiv = document.createElement("div");
+              peersDiv.className = "flex gap-2 text-[9px] font-mono";
+
+              var seedersSpan = document.createElement("span");
+              seedersSpan.className =
+                "flex items-center gap-0.5 text-green-600/80 dark:text-green-400/80";
+              var upIcon = document.createElement("i");
+              upIcon.className = "icon ion-md-arrow-up";
+              seedersSpan.appendChild(upIcon);
+              seedersSpan.appendChild(document.createTextNode(String(t.seeders || "0")));
+
+              var leechersSpan = document.createElement("span");
+              leechersSpan.className =
+                "flex items-center gap-0.5 text-red-600/80 dark:text-red-400/80";
+              var downIcon = document.createElement("i");
+              downIcon.className = "icon ion-md-arrow-down";
+              leechersSpan.appendChild(downIcon);
+              leechersSpan.appendChild(document.createTextNode(String(t.leechers || "0")));
+
+              peersDiv.appendChild(seedersSpan);
+              peersDiv.appendChild(leechersSpan);
+
+              var sizeSpan = document.createElement("span");
+              sizeSpan.className =
+                "shrink-0 font-mono text-[10px] opacity-40 group-hover/torrent:opacity-100";
+              sizeSpan.textContent = String(t.size || "");
+
+              statsWrapper.appendChild(peersDiv);
+              statsWrapper.appendChild(sizeSpan);
+              a.appendChild(statsWrapper);
+
+              grid.appendChild(a);
+            });
+
+            contentPlaceholder.replaceChildren(grid);
+          });
+        })
+        .catch(function (err) {
+          console.error("Nyaa Load Error:", err);
+          showError();
+        })
+        .finally(function () {
+          inFlight = false;
+        });
+    }
+
+    if (searchBtn) {
+      searchBtn.addEventListener("click", function () {
+        loadNyaa(searchBtn);
+      });
+    }
   }
 
   function initEpisodeDrawers() {

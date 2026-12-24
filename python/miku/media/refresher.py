@@ -131,12 +131,14 @@ def write_cookies(cred: Credential, config_path: str | Path = "config.toml") -> 
 
 def configure_proxy_from_config(config_path: str | Path = "config.toml") -> str | None:
     """Load proxy settings from *config_path* / environment and configure bilibili_api."""
+    from miku.api.client import normalize_proxy_url
     from miku.core.config import load_config
     from miku.services.network import configure_bilibili_api_proxy
 
     conf = load_config(config_path)
     proxy_conf = conf.get("proxy")
-    proxy_url = proxy_conf.get("proxy_url") if isinstance(proxy_conf, dict) else None
+    raw_proxy_url = proxy_conf.get("proxy_url") if isinstance(proxy_conf, dict) else None
+    proxy_url = normalize_proxy_url(raw_proxy_url)
     configure_bilibili_api_proxy(proxy_url)
     return proxy_url
 

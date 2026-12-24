@@ -7,17 +7,55 @@ import asyncio
 import html as html_lib
 import json
 import re
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from bs4 import BeautifulSoup
 
 from miku.core.url_signing import sign_pic_target
+from miku.media.b23_resolver import clean_bilibili_url, strip_bilibili_tracking_params
 from miku.ui.sanitizer import sanitize_html
 
 _SAFE_COLOR_RE = re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,24})$")
 _CSS_VAR_FALLBACK_RE = re.compile(r"^var\(\s*--[a-zA-Z0-9_-]+\s*,\s*([^)]+?)\s*\)$")
 _SAFE_LANG_RE = re.compile(r"^[a-zA-Z0-9_+-]+$")
 _PANDOC_TIMEOUT = 30.0
+
+
+def _rewrite_bilibili_link(raw_url: str) -> str:
+    """Rewrite bilibili.com links to tracking-free local paths while preserving fragments."""
+    if not raw_url:
+        return raw_url
+    url_str = str(raw_url).strip()
+    if not url_str:
+        return raw_url
+    candidate = f"https:{url_str}" if url_str.startswith("//") else url_str
+    try:
+        parsed = urlparse(candidate)
+    except ValueError:
+        return raw_url
+    host = (parsed.hostname or "").lower()
+    if host != "bilibili.com" and not host.endswith(".bilibili.com"):
+        return raw_url
+
+    cleaned = clean_bilibili_url(candidate)
+    res_type = cleaned.get("type") or "unknown"
+    local_path = cleaned.get("local_path") or ""
+    if res_type != "unknown" and local_path:
+        rewritten = local_path
+        clean_qs = strip_bilibili_tracking_params(parsed.query, resource_type=res_type)
+        if clean_qs and res_type == "video" and ":" in local_path:
+            q_dict = parse_qs(clean_qs, keep_blank_values=False)
+            q_dict.pop("p", None)
+            clean_qs = urlencode(q_dict, doseq=True)
+    else:
+        rewritten = parsed.path or "/"
+        clean_qs = strip_bilibili_tracking_params(parsed.query, path=parsed.path)
+
+    if clean_qs:
+        rewritten = f"{rewritten}?{clean_qs}"
+    if parsed.fragment:
+        rewritten = f"{rewritten}#{parsed.fragment}"
+    return rewritten
 
 
 def _normalize_safe_color(raw_color):
@@ -335,7 +373,8 @@ def opus_modules_to_html(modules):
                             text_html = f"<del>{text_html}</del>"
 
                         if url:
-                            text_html = f'<a href="{html_lib.escape(str(url), quote=True)}">{text_html}</a>'
+                            rewritten_url = _rewrite_bilibili_link(str(url))
+                            text_html = f'<a href="{html_lib.escape(rewritten_url, quote=True)}">{text_html}</a>'
 
                         p_content += text_html
 
@@ -440,20 +479,7 @@ def article_to_html(article_text):
         # Handle links
         if child.name == "a":
             if child.has_attr("href"):
-                href = child["href"]
-                try:
-                    parsed = urlparse(href)
-                except ValueError:
-                    continue
-                host = (parsed.hostname or "").lower()
-                if host == "bilibili.com" or host.endswith(".bilibili.com"):
-                    # Try to make it relative if it's a bilibili link
-                    href = parsed.path or "/"
-                    if parsed.query:
-                        href += f"?{parsed.query}"
-                    if parsed.fragment:
-                        href += f"#{parsed.fragment}"
-                child["href"] = href
+                child["href"] = _rewrite_bilibili_link(child["href"])
             # Keep only href
             href = child.get("href", "#")
             child.attrs = {"href": href}

@@ -686,21 +686,7 @@ class LiveStreamManager {
         const vqn = match[2] || "default";
         const pingParams = new URLSearchParams({ room_id: roomId, vqn: vqn, cid: this.clientId });
         const pingUrl = `/proxy/live/disconnect?${pingParams.toString()}`;
-        // sendBeacon can't set headers, so the CSRF token goes in the body
-        // (form-urlencoded Blob keeps it out of access logs). Without it the
-        // ping 403s and the slot lingers until the grace-period reaper.
-        const csrfToken =
-          document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
-        if (csrfToken) {
-          navigator.sendBeacon(
-            pingUrl,
-            new Blob([new URLSearchParams({ csrf_token: csrfToken }).toString()], {
-              type: "application/x-www-form-urlencoded",
-            })
-          );
-        } else {
-          navigator.sendBeacon(pingUrl);
-        }
+        navigator.sendBeacon(pingUrl);
       }
     };
     window.addEventListener("pagehide", this._pingHandler);
@@ -1957,15 +1943,27 @@ class DashPlayerManager {
     // "Lock video resolution" defaults OFF: only an explicit "1" opts in
     // (fresh visitors keep ABR). Mirrors _pinBestAudio with inverted default.
     try {
-      if (typeof helpers !== "undefined" && helpers.storage) {
-        const v = helpers.storage.get("lock_video");
-        if (v === "0") return false;
-        if (v === "1") return true;
+      const h =
+        (typeof window !== "undefined" && window.helpers) ||
+        (typeof helpers !== "undefined" ? helpers : null);
+      if (h && typeof h.readClientBoolPref === "function") {
+        return h.readClientBoolPref("lock_video", false);
+      }
+      if (typeof localStorage !== "undefined") {
+        const stored = localStorage.getItem("lock_video");
+        if (stored === "1") return true;
+        if (stored === "0") return false;
+      }
+      if (
+        typeof document !== "undefined" &&
+        /(?:^|;\s*)lock_video=1(?:;|$)/.test(document.cookie || "")
+      ) {
+        return true;
       }
     } catch (e) {
       console.warn("[DashManager] Could not read lock_video pref:", e);
     }
-    return /(?:^|;\s*)lock_video=1(?:;|$)/.test(document.cookie || "");
+    return false;
   }
 
   _applyLockVideo() {
@@ -2007,15 +2005,27 @@ class DashPlayerManager {
     // "Pin best audio quality" defaults ON: only an explicit "0" opts out
     // (fresh visitors get the best track with no action needed).
     try {
-      if (typeof helpers !== "undefined" && helpers.storage) {
-        const v = helpers.storage.get("best_audio");
-        if (v === "0") return false;
-        if (v === "1") return true;
+      const h =
+        (typeof window !== "undefined" && window.helpers) ||
+        (typeof helpers !== "undefined" ? helpers : null);
+      if (h && typeof h.readClientBoolPref === "function") {
+        return h.readClientBoolPref("best_audio", true);
+      }
+      if (typeof localStorage !== "undefined") {
+        const stored = localStorage.getItem("best_audio");
+        if (stored === "0") return false;
+        if (stored === "1") return true;
+      }
+      if (
+        typeof document !== "undefined" &&
+        /(?:^|;\s*)best_audio=0(?:;|$)/.test(document.cookie || "")
+      ) {
+        return false;
       }
     } catch (e) {
       console.warn("[DashManager] Could not read best_audio pref:", e);
     }
-    return !/(?:^|;\s*)best_audio=0(?:;|$)/.test(document.cookie || "");
+    return true;
   }
 
   _applyTierAudio() {

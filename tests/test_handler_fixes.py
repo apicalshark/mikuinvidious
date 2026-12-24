@@ -9,7 +9,6 @@ import httpx
 import miku.media.proxy as proxy
 from miku.api.live import LiveDanmaku
 from miku.app import app
-from miku.core.csrf import CSRF_TOKEN_KEY
 from miku.core.url_signing import sign_pic_target
 from miku.dash.download_job import create_download_job
 from miku.state import Network, appconf, detect_theme
@@ -139,9 +138,6 @@ class TestDownloadAccessControl(unittest.IsolatedAsyncioTestCase):
     async def test_site_allow_download_enforced(self):
         """Verify that site_allow_download=False rejects download requests across all entrypoints."""
         client = app.test_client()
-        tok = "c" * 64
-        async with client.session_transaction() as sess:
-            sess[CSRF_TOKEN_KEY] = tok
 
         orig_site_conf = appconf["site"].get("site_allow_download", True)
         try:
@@ -150,7 +146,7 @@ class TestDownloadAccessControl(unittest.IsolatedAsyncioTestCase):
             # 1. POST /download
             resp = await client.post(
                 "/download",
-                headers={"X-CSRF-Token": tok},
+                headers={"Sec-Fetch-Site": "same-origin"},
                 form={"id": "BV1xx411c7mD", "cvid": "1", "qual": "80"},
             )
             self.assertEqual(resp.status_code, 403)
@@ -205,13 +201,9 @@ class TestDownloadAccessControl(unittest.IsolatedAsyncioTestCase):
             dl_track.assert_not_awaited()
             mux_tracks.assert_not_awaited()
 
-            tok = "e" * 64
-            async with client.session_transaction() as sess:
-                sess[CSRF_TOKEN_KEY] = tok
-
             signed_post = await client.post(
                 "/download",
-                headers={"X-CSRF-Token": tok},
+                headers={"Sec-Fetch-Site": "same-origin"},
                 form={"id": "BV1xx411c7mD", "cvid": "0", "qual": "80", "title": "Sample Video"},
             )
             self.assertEqual(signed_post.status_code, 302)
@@ -229,16 +221,13 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
     async def test_external_referer_redirects_to_preferences(self):
         """Verify that external referers are sanitized to safe relative paths."""
         client = app.test_client()
-        tok = "d" * 64
-        async with client.session_transaction() as sess:
-            sess[CSRF_TOKEN_KEY] = tok
 
         # External referer
         resp = await client.post(
             "/set_lang",
             headers={
                 "Referer": "https://evil.attacker.com/phish?lang=zh-CN",
-                "X-CSRF-Token": tok,
+                "Sec-Fetch-Site": "same-origin",
             },
             form={"lang": "zh-CN"},
         )
@@ -250,7 +239,7 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
             "/set_lang",
             headers={
                 "Referer": "//evil.attacker.com/phish?lang=zh-CN",
-                "X-CSRF-Token": tok,
+                "Sec-Fetch-Site": "same-origin",
             },
             form={"lang": "zh-CN"},
         )
@@ -262,7 +251,7 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
             "/set_lang",
             headers={
                 "Referer": "/video/BV1xx411c7mD?param=test&lang=zh-CN",
-                "X-CSRF-Token": tok,
+                "Sec-Fetch-Site": "same-origin",
             },
             form={"lang": "zh-CN"},
         )
@@ -271,9 +260,6 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
 
     async def test_backslash_and_non_slash_referers_redirect_to_preferences(self):
         client = app.test_client()
-        tok = "e" * 64
-        async with client.session_transaction() as sess:
-            sess[CSRF_TOKEN_KEY] = tok
 
         unsafe_referers = [
             r"\\example.invalid/canary",
@@ -297,7 +283,7 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
             with self.subTest(referer=referer):
                 resp = await client.post(
                     "/set_lang",
-                    headers={"Host": "localhost", "Referer": referer, "X-CSRF-Token": tok},
+                    headers={"Host": "localhost", "Referer": referer, "Sec-Fetch-Site": "same-origin"},
                     form={"lang": "en"},
                 )
                 self.assertEqual(resp.status_code, 302)
@@ -305,7 +291,7 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
 
         resp_no_referer = await client.post(
             "/set_lang",
-            headers={"X-CSRF-Token": tok},
+            headers={"Sec-Fetch-Site": "same-origin"},
             form={"lang": "en"},
         )
         self.assertEqual(resp_no_referer.status_code, 302)
@@ -313,16 +299,13 @@ class TestSetLangRedirectSanitization(unittest.IsolatedAsyncioTestCase):
 
     async def test_same_origin_full_referer_preserves_path_and_strips_lang(self):
         client = app.test_client()
-        tok = "f" * 64
-        async with client.session_transaction() as sess:
-            sess[CSRF_TOKEN_KEY] = tok
 
         resp = await client.post(
             "/set_lang",
             headers={
                 "Host": "localhost",
                 "Referer": "https://localhost/video/BV1xx411c7mD?param=test&lang=zh-CN",
-                "X-CSRF-Token": tok,
+                "Sec-Fetch-Site": "same-origin",
             },
             form={"lang": "en"},
         )
