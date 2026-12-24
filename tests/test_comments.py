@@ -721,10 +721,15 @@ class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
             "cursor": {"all_count": 1, "is_end": True, "pagination_reply": {"next_offset": ""}},
             "replies": [{"rpid": 1}],
         }
+
+        def _cooling_down(surface):
+            state = self.tracker._states.get((surface, "anon"))
+            return state is not None and self.tracker._clock() < state.cooldown_until
+
         for exc in risk_errors:
             with self.subTest(exc=str(exc)):
                 api_comment.reset_risk_cooldowns()
-                self.assertFalse(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+                self.assertFalse(_cooling_down(SURFACE_REPLY_WBI_MAIN))
                 paths: list[str] = []
                 wbi_state = {"fail": True}
 
@@ -738,7 +743,7 @@ class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(api_comment, "Api", _make_api_router(handler)):
                     first = await api_comment._fetch_comment_page(170001, 1, 3, "", {}, None)
                     self.assertEqual(first, plain_ok)
-                    self.assertTrue(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+                    self.assertTrue(_cooling_down(SURFACE_REPLY_WBI_MAIN))
 
                     second = await api_comment._fetch_comment_page(170002, 1, 3, "", {}, None)
                     self.assertEqual(second, plain_ok)
@@ -747,7 +752,7 @@ class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
                     wbi_state["fail"] = False
                     third = await api_comment._fetch_comment_page(170003, 1, 3, "", {}, None)
                     self.assertEqual(third, plain_ok)
-                    self.assertFalse(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+                    self.assertFalse(_cooling_down(SURFACE_REPLY_WBI_MAIN))
 
                 self.assertEqual(
                     paths,
@@ -771,7 +776,8 @@ class CommentWbiCooldownTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(api_comment, "Api", _make_api_router(handler)):
             await api_comment._fetch_comment_page(170001, 1, 3, "", {}, None)
-            self.assertFalse(self.tracker.is_cooling_down(SURFACE_REPLY_WBI_MAIN))
+            state = self.tracker._states.get((SURFACE_REPLY_WBI_MAIN, "anon"))
+            self.assertFalse(state is not None and self.tracker._clock() < state.cooldown_until)
             await api_comment._fetch_comment_page(170002, 1, 3, "", {}, None)
 
         self.assertEqual(

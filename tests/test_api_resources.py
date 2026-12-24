@@ -297,7 +297,7 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
         self.assertIn("async boom", joined)
         self.assertEqual(len(dm._tasks), 0)
 
-    def test_unpack_bad_verify_json_and_coerce_uid(self):
+    def test_unpack_bad_verify_json(self):
         dm = live.LiveDanmaku(123)
         bad_payload = b"{not-json"
         packet = (
@@ -307,11 +307,6 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
         unpacked = dm._unpack(packet)
         self.assertEqual(len(unpacked), 1)
         self.assertIsNone(unpacked[0]["data"])
-
-        self.assertEqual(dm._coerce_uid("456"), 456)
-        self.assertEqual(dm._coerce_uid(True), 0)
-        self.assertEqual(dm._coerce_uid("bad"), 0)
-        self.assertEqual(dm._coerce_uid(None), 0)
 
     async def test_connect_uses_global_proxy_and_normalizes_socks5h(self):
         proxy_calls: list[tuple[str, dict]] = []

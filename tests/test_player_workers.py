@@ -162,7 +162,7 @@ const result = vm.runInContext(`
     }});
 
     const hlsVideo = makeVideo();
-    mountLiveHlsPlayer(hlsVideo, "/proxy/live/12345_10000?format=hls", null);
+    mountLiveHlsPlayer(hlsVideo, "/proxy/live/12345_10000?format=hls");
 
     const vodVideo = makeVideo();
     const vodManager = new VodStreamManager(vodVideo, "/proxy/video/BV1xx411c7xx_0_80.flv");

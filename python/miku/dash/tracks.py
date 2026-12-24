@@ -16,16 +16,6 @@ _VIDEO_CODEC_PRIORITIES: dict[str, dict[int, int]] = {
 }
 
 
-def _coerce_nonneg_int(val) -> int | None:
-    if val is None or isinstance(val, bool):
-        return None
-    try:
-        num = int(val)
-    except TypeError, ValueError:
-        return None
-    return num if num >= 0 else None
-
-
 def sort_video_codec_groups[T](
     codec_groups: Mapping[int, T],
     preferred_codec: str = "auto",

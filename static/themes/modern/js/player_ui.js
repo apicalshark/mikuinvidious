@@ -2924,7 +2924,7 @@
       return btn;
     }
 
-    function makeSubmenuHeader(titleText, targetView) {
+    function makeSubmenuHeader(titleText, targetViewOrCallback, options) {
       const frag = document.createDocumentFragment();
       const btn = document.createElement("button");
       btn.type = "button";
@@ -2933,6 +2933,7 @@
       const backLabel = I18n.t("Back");
       btn.setAttribute("aria-label", `${backLabel}: ${titleText}`);
       btn.className =
+        options?.buttonClass ||
         "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
       const chev = document.createElement("span");
       chev.className = "inline-flex items-center justify-center";
@@ -2943,7 +2944,11 @@
       btn.appendChild(txt);
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        switchMenuView(targetView || "main", "back");
+        if (typeof targetViewOrCallback === "function") {
+          targetViewOrCallback();
+        } else {
+          switchMenuView(targetViewOrCallback || "main", "back");
+        }
       });
       frag.appendChild(btn);
       const sep = document.createElement("div");
@@ -3522,12 +3527,7 @@
       return true;
     }
 
-    function buildSleepSubView() {
-      const view = document.createElement("div");
-      view.dataset.menuView = "sleep";
-      view.className = "flex flex-col gap-0.5";
-      view.hidden = true;
-      view.appendChild(makeSubmenuHeader(I18n.t("Sleep timer"), "main"));
+    function getSleepTimerPresets() {
       const presets = [
         { key: "off", label: I18n.t("Off") },
         ...SLEEP_TIMER_PRESETS.map((m) => ({
@@ -3538,7 +3538,16 @@
       if (!isLive) {
         presets.push({ key: "end", label: I18n.t("End of video") });
       }
-      presets.forEach((p) => {
+      return presets;
+    }
+
+    function buildSleepSubView() {
+      const view = document.createElement("div");
+      view.dataset.menuView = "sleep";
+      view.className = "flex flex-col gap-0.5";
+      view.hidden = true;
+      view.appendChild(makeSubmenuHeader(I18n.t("Sleep timer"), "main"));
+      getSleepTimerPresets().forEach((p) => {
         const btn = makeOptionButton(p.label, { sleepPreset: p.key }, () => {
           setSleepTimer(p.key, true);
           closeSettings();
@@ -3568,17 +3577,7 @@
     function buildMobileSleepOptions() {
       if (!mobileSleepOptions) return;
       mobileSleepOptions.innerHTML = "";
-      const presets = [
-        { key: "off", label: I18n.t("Off") },
-        ...SLEEP_TIMER_PRESETS.map((m) => ({
-          key: String(m),
-          label: I18n.t("%(min)s min", { min: m }),
-        })),
-      ];
-      if (!isLive) {
-        presets.push({ key: "end", label: I18n.t("End of video") });
-      }
-      presets.forEach((p) => {
+      getSleepTimerPresets().forEach((p) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.dataset.mobileSleepPreset = p.key;
@@ -3631,6 +3630,67 @@
       });
     }
 
+    function appendCommonSettingsRows(main, { includeDanmaku, extraRow }) {
+      if (includeDanmaku) {
+        main.appendChild(
+          makeMenuNavRow(
+            "danmaku",
+            I18n.t("Danmaku settings"),
+            "data-danmaku-settings-value",
+            "danmaku-settings",
+            openDanmakuSettingsSubView
+          )
+        );
+      }
+      if (extraRow) main.appendChild(extraRow);
+      main.appendChild(
+        makeMenuNavRow("sleep", I18n.t("Sleep timer"), "data-sleep-value", "sleep", syncSleepUI)
+      );
+      main.appendChild(
+        makeMenuNavRow("boost", I18n.t("Volume boost"), "data-boost-value", "boost", syncBoostUI)
+      );
+      appendStatsMenuItem(main);
+    }
+
+    function makeResolutionOptionButton(labelText, datasetMap, optionSelector, onPick) {
+      return makeOptionButton(labelText, datasetMap, (clickedBtn) => {
+        if (typeof onPick === "function") onPick();
+        const rv = settingsList.querySelector("[data-resolution-value]");
+        if (rv) rv.textContent = labelText;
+        settingsList.querySelectorAll(optionSelector).forEach((b) => {
+          b.classList.remove("active");
+          b.setAttribute("aria-checked", "false");
+        });
+        clickedBtn.classList.add("active");
+        clickedBtn.setAttribute("aria-checked", "true");
+        closeSettings();
+      });
+    }
+
+    function mountCommonSettingsSubViews({ includeDanmaku }) {
+      if (includeDanmaku) {
+        settingsList.appendChild(buildDanmakuSettingsSubViewPlaceholder());
+        syncDanmakuOpacityControls();
+      }
+      settingsList.appendChild(buildSleepSubView());
+      settingsList.appendChild(buildBoostSubView());
+      syncSleepUI();
+      syncBoostUI();
+    }
+
+    function syncInitialActiveResolutionButton(optionSelector) {
+      const activeBtn =
+        settingsList.querySelector(`${optionSelector}.active`) ||
+        settingsList.querySelector(optionSelector);
+      if (activeBtn) {
+        activeBtn.classList.add("active");
+        activeBtn.setAttribute("aria-checked", "true");
+        const rv = settingsList.querySelector("[data-resolution-value]");
+        const span = activeBtn.querySelector("span");
+        if (rv && span) rv.textContent = span.textContent;
+      }
+    }
+
     function setupVodMenu(options) {
       if (!settingsList) return;
       const sources = Array.isArray(options?.sources)
@@ -3666,17 +3726,6 @@
           syncSpeedMenu
         )
       );
-      if (!audioOnly) {
-        main.appendChild(
-          makeMenuNavRow(
-            "danmaku",
-            I18n.t("Danmaku settings"),
-            "data-danmaku-settings-value",
-            "danmaku-settings",
-            openDanmakuSettingsSubView
-          )
-        );
-      }
       const loopRow = makeMenuToggleRow(
         "loop",
         I18n.t("Loop"),
@@ -3687,14 +3736,7 @@
         }
       );
       loopRow.setAttribute("data-loop-menu-row", "1");
-      main.appendChild(loopRow);
-      main.appendChild(
-        makeMenuNavRow("sleep", I18n.t("Sleep timer"), "data-sleep-value", "sleep", syncSleepUI)
-      );
-      main.appendChild(
-        makeMenuNavRow("boost", I18n.t("Volume boost"), "data-boost-value", "boost", syncBoostUI)
-      );
-      appendStatsMenuItem(main);
+      appendCommonSettingsRows(main, { includeDanmaku: !audioOnly, extraRow: loopRow });
       settingsList.appendChild(main);
 
       if (!audioOnly) {
@@ -3720,22 +3762,12 @@
         sorted.forEach((src, idx) => {
           const cleanLabel =
             window.helpers?.cleanQualityLabel?.(src.new_description) || src.new_description;
-          const btn = makeOptionButton(
+          const btn = makeResolutionOptionButton(
             cleanLabel,
             { videoQn: src.quality, qn: src.quality },
-            (clickedBtn) => {
-              if (typeof onSelectVideo === "function") {
-                onSelectVideo(src);
-              }
-              const rv = settingsList.querySelector("[data-resolution-value]");
-              if (rv) rv.textContent = cleanLabel;
-              settingsList.querySelectorAll("button[data-video-qn]").forEach((b) => {
-                b.classList.remove("active");
-                b.setAttribute("aria-checked", "false");
-              });
-              clickedBtn.classList.add("active");
-              clickedBtn.setAttribute("aria-checked", "true");
-              closeSettings();
+            "button[data-video-qn]",
+            () => {
+              if (typeof onSelectVideo === "function") onSelectVideo(src);
             }
           );
           const matchesCurrent = isDash ? idx === 0 : currentQn === String(src.quality);
@@ -3776,29 +3808,13 @@
       }
 
       settingsList.appendChild(buildSpeedSubView());
-      if (!audioOnly) {
-        settingsList.appendChild(buildDanmakuSettingsSubViewPlaceholder());
-        syncDanmakuOpacityControls();
-      }
-      settingsList.appendChild(buildSleepSubView());
-      settingsList.appendChild(buildBoostSubView());
-      syncSleepUI();
-      syncBoostUI();
+      mountCommonSettingsSubViews({ includeDanmaku: !audioOnly });
       syncSpeedMenu();
       syncLoopState();
       syncStatsToggleState();
 
       if (!audioOnly) {
-        const activeVideoBtn =
-          settingsList.querySelector("button[data-video-qn].active") ||
-          settingsList.querySelector("button[data-video-qn]");
-        if (activeVideoBtn) {
-          activeVideoBtn.classList.add("active");
-          activeVideoBtn.setAttribute("aria-checked", "true");
-          const rv = settingsList.querySelector("[data-resolution-value]");
-          const span = activeVideoBtn.querySelector("span");
-          if (rv && span) rv.textContent = span.textContent;
-        }
+        syncInitialActiveResolutionButton("button[data-video-qn]");
       }
       syncMobileQualityOptions();
     }
@@ -3938,24 +3954,7 @@
           makeMenuNavRow("resolution", I18n.t("Resolution"), "data-resolution-value", "video")
         );
       }
-      if (!isAudio) {
-        main.appendChild(
-          makeMenuNavRow(
-            "danmaku",
-            I18n.t("Danmaku settings"),
-            "data-danmaku-settings-value",
-            "danmaku-settings",
-            openDanmakuSettingsSubView
-          )
-        );
-      }
-      main.appendChild(
-        makeMenuNavRow("sleep", I18n.t("Sleep timer"), "data-sleep-value", "sleep", syncSleepUI)
-      );
-      main.appendChild(
-        makeMenuNavRow("boost", I18n.t("Volume boost"), "data-boost-value", "boost", syncBoostUI)
-      );
-      appendStatsMenuItem(main);
+      appendCommonSettingsRows(main, { includeDanmaku: !isAudio });
       settingsList.appendChild(main);
 
       if (items.length > 0) {
@@ -3966,18 +3965,14 @@
         videoView.appendChild(makeSubmenuHeader(I18n.t("Resolution"), "main"));
 
         items.forEach((item) => {
-          const btn = makeOptionButton(item.label, { liveQn: item.value }, (clickedBtn) => {
-            if (typeof onSelect === "function") onSelect(item);
-            const rv = settingsList.querySelector("[data-resolution-value]");
-            if (rv) rv.textContent = item.label;
-            settingsList.querySelectorAll("button[data-live-qn]").forEach((b) => {
-              b.classList.remove("active");
-              b.setAttribute("aria-checked", "false");
-            });
-            clickedBtn.classList.add("active");
-            clickedBtn.setAttribute("aria-checked", "true");
-            closeSettings();
-          });
+          const btn = makeResolutionOptionButton(
+            item.label,
+            { liveQn: item.value },
+            "button[data-live-qn]",
+            () => {
+              if (typeof onSelect === "function") onSelect(item);
+            }
+          );
           if (item.active) {
             btn.classList.add("active");
             btn.setAttribute("aria-checked", "true");
@@ -3986,25 +3981,8 @@
         });
         settingsList.appendChild(videoView);
       }
-      if (!isAudio) {
-        settingsList.appendChild(buildDanmakuSettingsSubViewPlaceholder());
-        syncDanmakuOpacityControls();
-      }
-      settingsList.appendChild(buildSleepSubView());
-      settingsList.appendChild(buildBoostSubView());
-      syncSleepUI();
-      syncBoostUI();
-
-      const activeBtn =
-        settingsList.querySelector("button[data-live-qn].active") ||
-        settingsList.querySelector("button[data-live-qn]");
-      if (activeBtn) {
-        activeBtn.classList.add("active");
-        activeBtn.setAttribute("aria-checked", "true");
-        const rv = settingsList.querySelector("[data-resolution-value]");
-        const span = activeBtn.querySelector("span");
-        if (rv && span) rv.textContent = span.textContent;
-      }
+      mountCommonSettingsSubViews({ includeDanmaku: !isAudio });
+      syncInitialActiveResolutionButton("button[data-live-qn]");
       syncMobileQualityOptions();
       syncStatsToggleState();
     }
@@ -4327,6 +4305,7 @@
         closeCaptions,
         closeMobileSheet,
         makeOptionButton,
+        makeSubmenuHeader,
         syncCaptionsState,
         syncCaptionStyleUI,
         syncCaptionOffsetUI,

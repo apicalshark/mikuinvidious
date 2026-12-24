@@ -14,6 +14,7 @@ import time
 from enum import Enum
 
 from miku.core.bili_locale import build_bili_locale_params
+from miku.core.coercion import clamp_int
 
 from .client import (
     Api,
@@ -289,16 +290,6 @@ async def get_comments(
     }
 
 
-def _coerce_sub_comment_int(value, default: int, *, min_value: int = 0) -> int:
-    if isinstance(value, bool) or value is None:
-        return default
-    try:
-        parsed = int(value)
-    except TypeError, ValueError:
-        return default
-    return max(min_value, parsed)
-
-
 async def get_sub_comments(
     oid, root_rpid, type_=1, page_index=1, credential=None, bili_locale: str | None = None
 ) -> dict:
@@ -345,9 +336,9 @@ async def get_sub_comments(
             _apply_translated_comment(reply)
     return {
         "page": {
-            "count": _coerce_sub_comment_int(page_info.get("count"), 0, min_value=0),
-            "num": _coerce_sub_comment_int(page_info.get("num"), page_index, min_value=1),
-            "size": _coerce_sub_comment_int(page_info.get("size"), 20, min_value=1),
+            "count": clamp_int(page_info.get("count"), 0, min_value=0),
+            "num": clamp_int(page_info.get("num"), page_index, min_value=1),
+            "size": clamp_int(page_info.get("size"), 20, min_value=1),
         },
         "replies": sub_replies,
     }

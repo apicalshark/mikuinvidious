@@ -11,6 +11,7 @@ from typing import Any
 
 from quart import Response, request
 
+from miku.core.coercion import coerce_int
 from miku.state import appconf, appredis
 
 _SLIDING_WINDOW_LUA = """
@@ -271,18 +272,6 @@ class RateLimiter:
 
         return True, {"remaining": last_remaining, "reset": last_reset, "limit": last_limit}
 
-    def _fallback_usage(self, key: str, window: int) -> int:
-        bucket = self._fallback_buckets.get(key)
-        if not bucket:
-            return 0
-        cutoff = time.time() - window
-        while bucket and bucket[0] <= cutoff:
-            bucket.popleft()
-        if not bucket:
-            self._fallback_buckets.pop(key, None)
-            return 0
-        return len(bucket)
-
     async def is_allowed_many(self, buckets: Sequence[tuple[str, int, int]]) -> tuple[bool, dict]:
         """
         Atomically check and consume quota across one or more rate-limit buckets.
@@ -330,24 +319,6 @@ class RateLimiter:
         """
         return await self.is_allowed_many(((key, limit, window),))
 
-    async def get_current_usage(self, key: str, window: int) -> int:
-        """Get current request count for a key."""
-        if not self._use_redis():
-            return self._fallback_usage(key, window)
-
-        now = int(time.time())
-        window_start = now - window
-        redis_key = f"{self.prefix}{key}"
-        try:
-            pipe = self.redis.pipeline()
-            pipe.zremrangebyscore(redis_key, 0, window_start)
-            pipe.zcard(redis_key)
-            results = await pipe.execute()
-            return int(results[1])
-        except Exception as e:
-            self._trip_redis_cooldown(e, context="get_current_usage")
-            return self._fallback_usage(key, window)
-
 
 # Global rate limiter instance
 _rate_limiter: RateLimiter = None
@@ -371,14 +342,6 @@ _DEFAULT_RATE_LIMITS: dict[str, dict[str, int]] = {
 }
 
 
-def _positive_int(value, default: int) -> int:
-    try:
-        parsed = int(value)
-    except TypeError, ValueError, OverflowError:
-        return default
-    return parsed if parsed > 0 else default
-
-
 def resolve_rate_limit(profile: str | None, default_limit: int, default_window: int) -> tuple[int, int]:
     """Resolve effective (limit, window) for a profile from appconf, falling back to defaults."""
     if not profile:
@@ -388,8 +351,8 @@ def resolve_rate_limit(profile: str | None, default_limit: int, default_window: 
     if not isinstance(entry, dict):
         return default_limit, default_window
     return (
-        _positive_int(entry.get("limit"), default_limit),
-        _positive_int(entry.get("window"), default_window),
+        coerce_int(entry.get("limit"), default_limit, min_value=1),
+        coerce_int(entry.get("window"), default_window, min_value=1),
     )
 
 

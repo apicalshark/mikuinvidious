@@ -41,14 +41,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 __all__ = [
-    "APP_UA",
     "DEFAULT_APP_UA",
     "DEFAULT_APP_REFERER",
     "DEFAULT_APP_ENV",
     "DEFAULT_APP_KEY",
     "DEFAULT_APP_REGION",
-    "ARTICLE_SCRAPE_UA",
-    "CHROME_VERSION",
     "CHROME_UA",
     "CURL_IMPERSONATE",
     "CURL_UA",
@@ -71,8 +68,6 @@ DEFAULT_APP_UA = (
     "os/android model/MI 9 mobi_app/android build/8830500 channel/html5_search_google "
     "innerVer/8830510 osVer/13 network/2"
 )
-APP_UA = DEFAULT_APP_UA
-ARTICLE_SCRAPE_UA = DEFAULT_APP_UA
 DEFAULT_APP_REFERER = "https://www.bilibili.com"
 DEFAULT_APP_ENV = "prod"
 DEFAULT_APP_KEY = "android64"
@@ -108,7 +103,6 @@ def get_article_scrape_headers(bili_conf: dict | None = None) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 # Pinned to the latest Chrome target supported by curl_cffi (0.17.0+): chrome152.
 # Unifies browser impersonation, raw-socket CDN media fetches, and Web API headers.
-CHROME_VERSION = "152"
 CHROME_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
 )

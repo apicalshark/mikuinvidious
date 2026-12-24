@@ -746,8 +746,7 @@
     return sheet;
   }
 
-  function updateSummary() {
-    var d = ensureSheet();
+  function resolveSelection() {
     var hasDash = state.videos.length > 0 || state.audios.length > 0;
     if (hasDash) {
       var pickedVideo =
@@ -764,56 +763,118 @@
           : null;
 
       if (!pickedVideo && !pickedAudio) {
-        d.summaryText.textContent = I18n.t("Select at least a video or audio track");
-        d.containerBadge.classList.add("hidden");
-        d.startBtn.disabled = true;
-      } else if (pickedVideo && pickedAudio) {
+        return {
+          hasDash: true,
+          valid: false,
+          mode: "",
+          container: "",
+          summaryText: I18n.t("Select at least a video or audio track"),
+          payloadLabel: "",
+          qual: 0,
+          vCid: null,
+          aQn: null,
+          aCid: null,
+        };
+      }
+      if (pickedVideo && pickedAudio) {
         var container = pickedAudio.container === "flac" ? "MKV" : "MP4";
         var totalBytes =
           pickedVideo.sizeBytes > 0 && pickedAudio.sizeBytes > 0
             ? pickedVideo.sizeBytes + pickedAudio.sizeBytes
             : 0;
-        d.summaryText.textContent =
-          pickedVideo.label +
-          " " +
-          pickedVideo.codecLabel +
-          " + " +
-          pickedAudio.label +
-          (totalBytes > 0 ? " · ~" + fmtBytes(totalBytes) : "");
-        d.containerBadge.textContent = container;
-        d.containerBadge.classList.remove("hidden");
-        d.startBtn.disabled = false;
-      } else if (pickedAudio) {
+        var baseLabel =
+          pickedVideo.label + " " + pickedVideo.codecLabel + " + " + pickedAudio.label;
+        return {
+          hasDash: true,
+          valid: true,
+          mode: "video",
+          container: container,
+          summaryText: baseLabel + (totalBytes > 0 ? " · ~" + fmtBytes(totalBytes) : ""),
+          payloadLabel: baseLabel + " · " + container,
+          qual: pickedVideo.qual || 0,
+          vCid: pickedVideo.vCid,
+          aQn: pickedAudio.aQn,
+          aCid: pickedAudio.aCid,
+        };
+      }
+      if (pickedAudio) {
         var audioExt = (pickedAudio.container || "m4a").toUpperCase();
-        d.summaryText.textContent =
-          I18n.t("Audio only") +
-          " · " +
-          pickedAudio.label +
-          (pickedAudio.sizeBytes > 0 ? " · ~" + fmtBytes(pickedAudio.sizeBytes) : "");
-        d.containerBadge.textContent = audioExt;
-        d.containerBadge.classList.remove("hidden");
-        d.startBtn.disabled = false;
-      } else {
-        d.summaryText.textContent =
+        return {
+          hasDash: true,
+          valid: true,
+          mode: "audio",
+          container: audioExt,
+          summaryText:
+            I18n.t("Audio only") +
+            " · " +
+            pickedAudio.label +
+            (pickedAudio.sizeBytes > 0 ? " · ~" + fmtBytes(pickedAudio.sizeBytes) : ""),
+          payloadLabel: pickedAudio.label + " · " + audioExt,
+          qual: pickedAudio.aQn || 0,
+          vCid: null,
+          aQn: pickedAudio.aQn,
+          aCid: pickedAudio.aCid,
+        };
+      }
+      return {
+        hasDash: true,
+        valid: true,
+        mode: "video_only",
+        container: "MP4",
+        summaryText:
           I18n.t("Video only (silent)") +
           " · " +
           pickedVideo.label +
           " " +
           pickedVideo.codecLabel +
-          (pickedVideo.sizeBytes > 0 ? " · ~" + fmtBytes(pickedVideo.sizeBytes) : "");
-        d.containerBadge.textContent = "MP4";
-        d.containerBadge.classList.remove("hidden");
-        d.startBtn.disabled = false;
-      }
-      return;
+          (pickedVideo.sizeBytes > 0 ? " · ~" + fmtBytes(pickedVideo.sizeBytes) : ""),
+        payloadLabel: pickedVideo.label + " " + pickedVideo.codecLabel + " · MP4",
+        qual: pickedVideo.qual || 0,
+        vCid: pickedVideo.vCid,
+        aQn: null,
+        aCid: null,
+      };
     }
 
     var pickedProg = state.progressive.find(function (p) {
       return p.id === state.selectedProgId;
     });
-    if (pickedProg) {
-      d.summaryText.textContent = pickedProg.label;
-      d.containerBadge.textContent = (pickedProg.container || "mp4").toUpperCase();
+    if (!pickedProg) {
+      return {
+        hasDash: false,
+        valid: false,
+        mode: "",
+        container: "",
+        summaryText: null,
+        payloadLabel: "",
+        qual: 0,
+        vCid: null,
+        aQn: null,
+        aCid: null,
+      };
+    }
+    return {
+      hasDash: false,
+      valid: true,
+      mode: "video",
+      container: (pickedProg.container || "mp4").toUpperCase(),
+      summaryText: pickedProg.label,
+      payloadLabel: pickedProg.label,
+      qual: pickedProg.qual || 0,
+      vCid: null,
+      aQn: null,
+      aCid: null,
+    };
+  }
+
+  function updateSummary() {
+    var d = ensureSheet();
+    var sel = resolveSelection();
+    if (sel.summaryText !== null) {
+      d.summaryText.textContent = sel.summaryText;
+    }
+    if (sel.valid) {
+      d.containerBadge.textContent = sel.container;
       d.containerBadge.classList.remove("hidden");
       d.startBtn.disabled = false;
     } else {
@@ -1478,72 +1539,15 @@
   }
 
   function buildSelectionPayload() {
-    var hasDash = state.videos.length > 0 || state.audios.length > 0;
-    if (hasDash) {
-      var pickedVideo =
-        state.selectedVideoId && state.selectedVideoId !== NONE_ID
-          ? state.videos.find(function (v) {
-              return v.id === state.selectedVideoId;
-            })
-          : null;
-      var pickedAudio =
-        state.selectedAudioId && state.selectedAudioId !== NONE_ID
-          ? state.audios.find(function (a) {
-              return a.id === state.selectedAudioId;
-            })
-          : null;
-
-      if (!pickedVideo && !pickedAudio) return null;
-
-      if (pickedVideo && pickedAudio) {
-        var container = pickedAudio.container === "flac" ? "MKV" : "MP4";
-        return {
-          mode: "video",
-          qual: pickedVideo.qual || 0,
-          vCid: pickedVideo.vCid,
-          aQn: pickedAudio.aQn,
-          aCid: pickedAudio.aCid,
-          label:
-            pickedVideo.label +
-            " " +
-            pickedVideo.codecLabel +
-            " + " +
-            pickedAudio.label +
-            " · " +
-            container,
-        };
-      }
-      if (pickedAudio) {
-        return {
-          mode: "audio",
-          qual: pickedAudio.aQn || 0,
-          vCid: null,
-          aQn: pickedAudio.aQn,
-          aCid: pickedAudio.aCid,
-          label: pickedAudio.label + " · " + (pickedAudio.container || "m4a").toUpperCase(),
-        };
-      }
-      return {
-        mode: "video_only",
-        qual: pickedVideo.qual || 0,
-        vCid: pickedVideo.vCid,
-        aQn: null,
-        aCid: null,
-        label: pickedVideo.label + " " + pickedVideo.codecLabel + " · MP4",
-      };
-    }
-
-    var pickedProg = state.progressive.find(function (p) {
-      return p.id === state.selectedProgId;
-    });
-    if (!pickedProg) return null;
+    var sel = resolveSelection();
+    if (!sel.valid) return null;
     return {
-      mode: "video",
-      qual: pickedProg.qual || 0,
-      vCid: null,
-      aQn: null,
-      aCid: null,
-      label: pickedProg.label,
+      mode: sel.mode,
+      qual: sel.qual,
+      vCid: sel.vCid,
+      aQn: sel.aQn,
+      aCid: sel.aCid,
+      label: sel.payloadLabel,
     };
   }
 

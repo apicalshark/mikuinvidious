@@ -28,6 +28,7 @@ from miku.api.wbi import _WBI_FALLBACK_TTL, encode_wbi_query
 from miku.api.wbi import enc_wbi as _enc_wbi
 from miku.api.wbi import mixin_from_keys as _mixin_from_keys
 from miku.core import dns_cache
+from miku.core.coercion import coerce_int
 from miku.core.fingerprints import (
     CDN_CHROME_UA,
     CURL_IMPERSONATE,
@@ -623,16 +624,6 @@ def _hmac_sha256(key: str, message: str) -> str:
     return hmac.new(key.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _parse_positive_ttl(val: Any, default: int = _DEFAULT_BILI_TICKET_TTL) -> int:
-    if isinstance(val, bool) or val is None:
-        return default
-    try:
-        ttl = int(val)
-    except TypeError, ValueError, OverflowError:
-        return default
-    return ttl if ttl > 0 else default
-
-
 async def _post_web_ticket(client: Any, ts: int, headers: dict[str, str]):
     params = {
         "key_id": "ec02",
@@ -678,7 +669,7 @@ async def _get_bili_ticket(credential: Credential = None) -> tuple[str, int]:
     ticket = data.get("ticket")
     if not isinstance(ticket, str) or not ticket:
         raise ResponseCodeException(-1, "API response missing ticket", payload)
-    ttl = _parse_positive_ttl(data.get("ttl"))
+    ttl = coerce_int(data.get("ttl"), _DEFAULT_BILI_TICKET_TTL, min_value=1)
     return ticket, ts + ttl
 
 
@@ -1011,10 +1002,6 @@ class Api:
         self.send_cookies = send_cookies
         self.timeout = timeout
         self.retries = max(0, int(retries))
-
-    def update_data(self, **kwargs) -> Api:
-        self.data = kwargs
-        return self
 
     def update_params(self, **kwargs) -> Api:
         self.params = kwargs

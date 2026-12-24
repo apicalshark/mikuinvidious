@@ -346,7 +346,7 @@ assert(activeTimers().length === 0, "expected no timers after VOD destroy");
             """
 win.is_live = true;
 win.live_format = "hls";
-ctx.mountLiveHlsPlayer(video, "/proxy/live/12345_10000?format=hls", null);
+ctx.mountLiveHlsPlayer(video, "/proxy/live/12345_10000?format=hls");
 assert(hlsInstances.length === 1, "expected initial Hls instance");
 const hls1 = hlsInstances[0];
 const onErr1 = hls1.handlers.get("hlsError");
@@ -502,11 +502,10 @@ const standalone = new exported.VodStreamManager(video, "/proxy/video/BV1test_0_
 standalone.init();
 assert.strictEqual(standalone.player, null);
 
-// 2. setupVodQuality() switching to .flv lazy-loads mpegts.js, binds loadedmetadata, and updates label
-exported.setupVodQuality(video, label);
+// 2. setupVodQuality() switching to .flv lazy-loads mpegts.js and binds loadedmetadata
+exported.setupVodQuality(video);
 assert.strictEqual(typeof onSelectVideoCb, "function");
 onSelectVideoCb({{ quality: 80, new_description: "1080P", ext: ".flv" }});
-assert.strictEqual(label.innerText, "1080P");
 assert.strictEqual(appendedScripts.length, 1);
 assert.strictEqual(appendedScripts[0].src, "/static/vjs/mpegts.js");
 
@@ -1303,7 +1302,6 @@ const doc = {{
   cookie: "",
   getElementById(id) {{
     if (id === "player") return video;
-    if (id === "current-quality-label") return qualityLabel;
     return null;
   }},
   querySelector() {{ return null; }},
@@ -1342,33 +1340,32 @@ const ctx = {{
 }};
 vm.runInNewContext(src + "\\nthis.mountLiveHlsPlayer = mountLiveHlsPlayer;", ctx);
 
-ctx.mountLiveHlsPlayer(video, "/proxy/live/123.m3u8", qualityLabel);
+ctx.mountLiveHlsPlayer(video, "/proxy/live/123.m3u8");
 const onLevelSwitched = events.get("levelSwitched");
 assert.strictEqual(typeof onLevelSwitched, "function");
 
-// 1. Null / malformed event data does not throw or overwrite label
+// 1. Null / malformed event data does not throw or emit sync
 onLevelSwitched(null, null);
 onLevelSwitched("levelSwitched", {{ level: -1 }});
 onLevelSwitched("levelSwitched", {{ level: 1.5 }});
-assert.strictEqual(qualityLabel.innerText, "Initial");
+assert.deepStrictEqual(syncedLabels, []);
 
 // 2. Non-array levels or out-of-bounds index safely ignored
 currentLevels = null;
 onLevelSwitched("levelSwitched", {{ level: 0 }});
-assert.strictEqual(qualityLabel.innerText, "Initial");
+assert.deepStrictEqual(syncedLabels, []);
 
 currentLevels = [null, {{ height: 0 }}, {{ height: 720 }}];
 onLevelSwitched("levelSwitched", {{ level: 99 }});
 onLevelSwitched("levelSwitched", {{ level: 0 }});
-assert.strictEqual(qualityLabel.innerText, "Initial");
+assert.deepStrictEqual(syncedLabels, []);
 
 // 3. Zero/missing height falls back to localized Auto
 onLevelSwitched("levelSwitched", {{ level: 1 }});
-assert.strictEqual(qualityLabel.innerText, "AutoTranslated");
+assert.deepStrictEqual(syncedLabels, ["AutoTranslated"]);
 
 // 4. Positive height formats as Auto (<height>p)
 onLevelSwitched("levelSwitched", {{ level: 2 }});
-assert.strictEqual(qualityLabel.innerText, "Auto (720p)");
 assert.deepStrictEqual(syncedLabels, ["AutoTranslated", "Auto (720p)"]);
 """
         assert_node_script(self, script)
@@ -1427,7 +1424,6 @@ function makeEnv({{ hasMse = false, scriptLoadFails = false, playerStateJson = n
     }},
     getElementById(id) {{
       if (id === "player") return video;
-      if (id === "current-quality-label") return qualityLabel;
       return null;
     }},
     querySelector() {{ return null; }},
@@ -1542,7 +1538,6 @@ function makeEnv({{ hasMse = false, scriptLoadFails = false, playerStateJson = n
   assert.strictEqual(env1.win.supported_src.length, 2);
   assert.strictEqual(env1.win.download_options.mp4, "/proxy/video/BV1handoff_0_80.mp4");
   assert.strictEqual(env1.video.src, "/proxy/video/BV1handoff_0_80.mp4");
-  assert.strictEqual(env1.qualityLabel.innerText, "1080P");
   assert.ok(env1.getVodMenuOpts(), "expected setupVodQuality to wire MikuPlayerUI.setupVodMenu");
   assert.strictEqual(env1.getLoadCalls(), 1);
   assert.ok(env1.win.vodBufferController, "expected vodBufferController to be started");
@@ -1566,6 +1561,81 @@ function makeEnv({{ hasMse = false, scriptLoadFails = false, playerStateJson = n
   process.exit(1);
 }});
 """
+        assert_node_script(self, script)
+
+    def test_pagehide_sends_live_disconnect_beacon_and_saves_vod_progress_before_blob_teardown(self):
+        script = _build_harness(
+            """
+// 1. Live pagehide sends disconnect beacon before destroying liveManager and registers no beforeunload
+const beforeunloadHandlers = [];
+const origAddEventListener = win.addEventListener.bind(win);
+win.addEventListener = (type, fn, opts) => {
+  if (type === "beforeunload") beforeunloadHandlers.push(fn);
+  return origAddEventListener(type, fn, opts);
+};
+const beacons = [];
+ctx.navigator = {
+  sendBeacon(url) {
+    beacons.push(url);
+    return true;
+  },
+};
+
+win.is_live = true;
+win.live_format = "flv";
+win.current_vid = "998877";
+win.supported_src = [{ quality: 10000, new_description: "Original" }];
+win.initMikuPlayer();
+assert(win.liveManager !== null, "expected LiveStreamManager");
+assert(beforeunloadHandlers.length === 0, "must not register beforeunload listener");
+
+win.dispatchEvent(new Event("pagehide"));
+assert(beacons.length === 1, "expected 1 live disconnect beacon on pagehide, got " + beacons.length);
+assert(beacons[0].includes("/proxy/live/disconnect?room_id=998877&vqn=10000"), "unexpected beacon url: " + beacons[0]);
+assert(win.liveManager === null, "liveManager must be destroyed on pagehide");
+
+// 2. VOD pagehide saves watch progress before clearing blob: src and skips duplicate flushProgress
+win._mikuBfcacheHidden = false;
+win.is_live = false;
+win.is_dash = false;
+win.is_audio = false;
+win.current_vid = "BV1pagehide1";
+win.idx = 0;
+win.video_meta = { title: "Pagehide Save", duration: 300 };
+win.supported_src = [{ quality: 80, new_description: "1080P", ext: ".mp4" }];
+const savedSnapshots = [];
+win.MikuWatchHistory = {
+  isEnabled: () => true,
+  isAutoResumeEnabled: () => false,
+  hasExplicitTimestamp: () => false,
+  purgeExpired: () => Promise.resolve(),
+  saveProgress(payload) {
+    savedSnapshots.push({ payload, srcAtSave: video.src });
+    return Promise.resolve();
+  },
+};
+video.src = "blob:https://example.test/vod-blob";
+video.currentTime = 88;
+video.duration = 300;
+video.removeAttribute = (name) => {
+  if (name === "src") {
+    video.src = "";
+    video.currentTime = 0;
+  }
+};
+
+win.initMikuPlayer();
+assert(beforeunloadHandlers.length === 0, "VOD must not register beforeunload listener");
+video.src = "blob:https://example.test/vod-blob";
+video.currentTime = 88;
+
+win.dispatchEvent(new Event("pagehide"));
+assert(savedSnapshots.length === 1, "expected exactly 1 saveProgress on pagehide, got " + savedSnapshots.length);
+assert(savedSnapshots[0].srcAtSave === "blob:https://example.test/vod-blob", "progress must be saved before blob src is cleared");
+assert(savedSnapshots[0].payload.position === 88, "expected saved position 88, got " + savedSnapshots[0].payload.position);
+assert(video.src === "", "blob src must be cleared after saving progress");
+"""
+        )
         assert_node_script(self, script)
 
 

@@ -14,16 +14,7 @@ import time
 from typing import Any
 
 from miku.api.client import get_bili_ticket
-
-
-def _parse_int(val: Any, default: int = 0) -> int:
-    """Parse an integer value, rejecting booleans and invalid strings."""
-    if isinstance(val, bool) or val is None:
-        return default
-    try:
-        return int(val)
-    except TypeError, ValueError:
-        return default
+from miku.core.coercion import coerce_int
 
 
 class TicketManager:
@@ -50,7 +41,7 @@ class TicketManager:
         return os.urandom(16).hex()
 
     @classmethod
-    async def _fetch_new_ticket(cls, cred: Any = None, redis_client: Any = None) -> tuple[str | None, int]:
+    async def _fetch_new_ticket(cls, cred: Any = None) -> tuple[str | None, int]:
         """Fetch a fresh ticket; publication is guarded by get_ticket's generation."""
         if cred is None:
             import miku.state as shared
@@ -141,14 +132,14 @@ class TicketManager:
                     except Exception:
                         cached_ticket, cached_expiry = None, None
 
-                cached_expiry_int = _parse_int(cached_expiry, default=0)
+                cached_expiry_int = coerce_int(cached_expiry, default=0)
                 if cached_ticket and cached_expiry_int and int(time.time()) < cached_expiry_int - 60:
                     cached = True
                     ticket, expiry_ts = cached_ticket, cached_expiry_int
                     return ticket
 
-            ticket, raw_expiry = await cls._fetch_new_ticket(cred, redis_client)
-            expiry_ts = _parse_int(raw_expiry, default=0)
+            ticket, raw_expiry = await cls._fetch_new_ticket(cred)
+            expiry_ts = coerce_int(raw_expiry, default=0)
             return ticket
         except asyncio.CancelledError:
             owner_cancelled = True

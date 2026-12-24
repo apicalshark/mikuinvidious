@@ -7,6 +7,7 @@ import html
 import re
 from urllib.parse import urlparse
 
+from miku.core.coercion import parse_optional_int
 from miku.core.dns_cache import ALLOWED_PROXY_DOMAINS, is_allowed_url_host
 
 
@@ -305,16 +306,6 @@ def _proxied_emote_src(raw_url):
     return sign_pic_target(host + path)
 
 
-def _positive_int(value):
-    if isinstance(value, bool):
-        return None
-    try:
-        num = int(value)
-    except TypeError, ValueError:
-        return None
-    return num if num > 0 else None
-
-
 def extract_reply_pictures(content):
     if not isinstance(content, dict):
         return []
@@ -353,8 +344,8 @@ def extract_reply_pictures(content):
             {
                 "src": src,
                 "thumb": thumb,
-                "width": _positive_int(entry.get("img_width")),
-                "height": _positive_int(entry.get("img_height")),
+                "width": parse_optional_int(entry.get("img_width"), min_value=1),
+                "height": parse_optional_int(entry.get("img_height"), min_value=1),
                 "is_gif": is_gif,
             }
         )

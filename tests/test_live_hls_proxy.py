@@ -806,9 +806,9 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
         from miku.media.proxy import (
             _build_streaming_proxy_response,
-            _hls_conn_is_live,
             hls_keepalive_pool,
         )
+        from miku.media.stream import cdn_conn_is_live
 
         await hls_keepalive_pool.close_all()
         seg_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-eof.m4s"
@@ -830,8 +830,8 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         eof_conn = FakeCdnConnection(connected=True, writer=_MockWriter(closing=False), reader=_MockReader(eof=True))
         live_conn = FakeCdnConnection(connected=True, writer=_MockWriter(closing=False), reader=_MockReader(eof=False))
 
-        self.assertFalse(_hls_conn_is_live(eof_conn))
-        self.assertTrue(_hls_conn_is_live(live_conn))
+        self.assertFalse(cdn_conn_is_live(eof_conn))
+        self.assertTrue(cdn_conn_is_live(live_conn))
 
         try:
             # Half-closed (at_eof() == True) socket must be closed and never banked
@@ -844,7 +844,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             await hls_keepalive_pool.give(seg_url, None, live_conn)
             self.assertFalse(live_conn.closed)
             live_conn._reader._eof = True
-            self.assertFalse(_hls_conn_is_live(live_conn))
+            self.assertFalse(cdn_conn_is_live(live_conn))
             self.assertIsNone(await hls_keepalive_pool.take(seg_url, None))
             await asyncio.sleep(0)
             self.assertTrue(live_conn.closed)
@@ -944,13 +944,14 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
     async def test_hls_conn_is_live_rejects_buffered_bytes_and_pooled_408_retries_fresh(self):
         import asyncio
 
-        from miku.media.proxy import _connect_hls_with_failover, _hls_conn_is_live, hls_keepalive_pool
+        from miku.media.proxy import _connect_hls_with_failover, hls_keepalive_pool
+        from miku.media.stream import cdn_conn_is_live
 
         await hls_keepalive_pool.close_all()
         reader_with_bytes = asyncio.StreamReader()
         reader_with_bytes.feed_data(b"HTTP/1.1 408 Request Timeout\r\n\r\n")
         dirty_conn = SimpleNamespace(_connected=True, _writer=None, _reader=reader_with_bytes)
-        self.assertFalse(_hls_conn_is_live(dirty_conn))
+        self.assertFalse(cdn_conn_is_live(dirty_conn))
 
         primary_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-408.m4s"
         backup_url = "https://d1--ov-gotcha208.bilivideo.com/live-bvc/525756/seg-408.m4s"
@@ -988,9 +989,9 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         import asyncio
         import time
 
-        from miku.media.proxy import _HlsKeepAlivePool
+        from miku.media.stream import CdnKeepAlivePool, origin_pool_key
 
-        pool = _HlsKeepAlivePool(max_per_origin=4, max_total=8, ttl=0.05)
+        pool = CdnKeepAlivePool(key_fn=origin_pool_key, max_per_key=4, max_total=8, ttl=0.05)
         url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg-cancel.m4s"
         first_close_started = asyncio.Event()
         release_first_close = asyncio.Event()
@@ -1528,7 +1529,8 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
 
     async def test_hls_playlist_and_pool_eviction_offload_slow_close_to_background(self):
-        from miku.media.proxy import _build_hls_playlist_response, _HlsKeepAlivePool
+        from miku.media.proxy import _build_hls_playlist_response
+        from miku.media.stream import CdnKeepAlivePool, origin_pool_key
 
         release = asyncio.Event()
         close_started = asyncio.Event()
@@ -1553,10 +1555,10 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.assertTrue(bad_playlist_conn.closed)
 
-        # 2. _HlsKeepAlivePool.give eviction returns immediately even when evicted socket close() blocks
+        # 2. CdnKeepAlivePool.give eviction returns immediately even when evicted socket close() blocks
         release.clear()
         close_started.clear()
-        pool = _HlsKeepAlivePool(max_per_origin=1, max_total=2, ttl=10.0)
+        pool = CdnKeepAlivePool(key_fn=origin_pool_key, max_per_key=1, max_total=2, ttl=10.0)
         url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg.m4s"
         c_old = FakeCdnConnection(connected=True, on_close=slow_close)
         c_new = FakeCdnConnection(connected=True)

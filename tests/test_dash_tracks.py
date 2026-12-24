@@ -7,7 +7,6 @@ from xml.etree import ElementTree as ET
 
 from miku.dash.mpd import generate_vod_mpd
 from miku.dash.tracks import (
-    _coerce_nonneg_int,
     select_playback_audio_tracks,
     sort_video_codec_groups,
 )
@@ -15,15 +14,6 @@ from miku.dash.warmup import select_warmup_tracks
 
 
 class TestDashTrackHelpers(unittest.TestCase):
-    def test_coerce_nonneg_int_edge_cases(self):
-        self.assertEqual(_coerce_nonneg_int(0), 0)
-        self.assertEqual(_coerce_nonneg_int("42"), 42)
-        self.assertIsNone(_coerce_nonneg_int(None))
-        self.assertIsNone(_coerce_nonneg_int(True))
-        self.assertIsNone(_coerce_nonneg_int(False))
-        self.assertIsNone(_coerce_nonneg_int(-1))
-        self.assertIsNone(_coerce_nonneg_int("not-int"))
-
     def test_sort_video_codec_groups_priority_and_unknown_fallback(self):
         groups = {7: ["avc"], 12: ["hevc"], 13: ["av1"], 99: ["other"]}
         self.assertEqual([cid for cid, _ in sort_video_codec_groups(groups, "auto")], [13, 12, 7, 99])

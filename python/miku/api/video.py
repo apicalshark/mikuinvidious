@@ -16,6 +16,7 @@ import random
 
 from miku.api.bvid import av2bv, bv2av
 from miku.core.bili_locale import build_bili_locale_params
+from miku.core.coercion import coerce_int
 
 from .client import (
     HEADERS,
@@ -35,16 +36,6 @@ from .validation import parse_positive_id
 __all__ = ["Video", "make_video", "av2bv", "bv2av"]
 
 _DANMAKU_PB_CONCURRENCY = 5
-
-
-def _parse_nonneg_int(value) -> int:
-    if isinstance(value, bool) or value is None:
-        return 0
-    try:
-        parsed = int(value)
-    except TypeError, ValueError:
-        return 0
-    return parsed if parsed >= 0 else 0
 
 
 # WebGL fingerprint data for dm_img parameters (anti-bot requirement)
@@ -285,34 +276,6 @@ class Video:
         retry.update(_get_dm_img_params())
         return await Api(**api, credential=self.credential).update_params(**retry).result
 
-    async def get_download_url(self, page_index=None, cid=None, html5=False) -> dict:
-        """Fetch play URL info (returns the ``data`` node)."""
-        cid = await self._resolve_cid(page_index, cid)
-        params = {
-            "qn": "127",
-            "fnval": 4048,
-            "fnver": 0,
-            "fourk": 1,
-            "gaia_source": "pre-load",
-            "isGaiaAvoided": "true",
-            "avid": self._aid,
-            "bvid": self._bvid,
-            "cid": cid,
-            "from_client": "BROWSER",
-            "web_location": 1315873,
-        }
-        # Add dm_img fingerprint parameters (required by Bilibili anti-bot)
-        params.update(_get_dm_img_params())
-        if html5:
-            params["platform"] = "html5"
-            params["high_quality"] = "1"
-        api = {
-            "url": "https://api.bilibili.com/x/player/playurl",
-            "method": "GET",
-            "verify": False,
-        }
-        return await self._request_playurl(api, params, "get_download_url")
-
     async def get_dash_playurl(self, page_index=None, cid=None, qn=120) -> dict:
         """Fetch DASH play URL info (returns the ``data`` node).
 
@@ -467,9 +430,9 @@ class Video:
         if cid_was_none and isinstance(self._info, dict):
             pages = self._info.get("pages")
             if isinstance(pages, list) and page_index < len(pages) and isinstance(pages[page_index], dict):
-                duration = _parse_nonneg_int(pages[page_index].get("duration"))
+                duration = coerce_int(pages[page_index].get("duration"), 0, min_value=0)
             if duration <= 0:
-                duration = _parse_nonneg_int(self._info.get("duration"))
+                duration = coerce_int(self._info.get("duration"), 0, min_value=0)
         if duration <= 0:
             self._danmaku_pb_incomplete = True
             return []

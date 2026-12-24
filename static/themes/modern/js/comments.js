@@ -95,7 +95,6 @@
     function hasMediaPlayerContext() {
       return Boolean(
         document.getElementById("player") ||
-        document.getElementById("video_player") ||
         document.getElementById("player-wrapper") ||
         document.querySelector("video, audio")
       );
@@ -1070,10 +1069,7 @@
       const tsBtn = e.target.closest(".comment-timestamp");
       if (tsBtn) {
         const seekSec = Number(tsBtn.dataset.seek);
-        const media =
-          document.getElementById("video_player") ||
-          document.getElementById("player") ||
-          document.querySelector("video, audio");
+        const media = document.getElementById("player") || document.querySelector("video, audio");
         if (media && Number.isFinite(seekSec)) {
           media.currentTime = seekSec;
           media.play?.().catch(() => {});

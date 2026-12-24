@@ -87,7 +87,6 @@
 @layer components {
   :root {
     --theme-primary: #a85383;
-    --theme-contrast: -10%;
     --md-sys-color-primary: oklch(0.551 0.125 347);
     --md-sys-color-on-primary: #ffffff;
     --md-sys-color-primary-container: color-mix(in srgb, #a85383, white 65%);
@@ -125,7 +124,6 @@
 
   .dark {
     --theme-primary: #ff97b5;
-    --theme-contrast: 10%;
     --md-sys-color-primary: #ff97b5;
     --md-sys-color-on-primary: color-mix(in srgb, #ff97b5, black 80%);
     --md-sys-color-primary-container: color-mix(in srgb, #ff97b5, black 55%);

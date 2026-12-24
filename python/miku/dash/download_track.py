@@ -26,7 +26,6 @@ from miku.dash.common import (
     _note_mirror_ok,
     _pace_delay,
     _parse_content_range_full,
-    _parse_content_range_start,
     _segment_mirror_order,
     _TrackCut,
 )
@@ -469,7 +468,7 @@ def _validate_track_response(resp_headers, total: int, max_bytes: int) -> str:
     if total > 0:
         if status != 206:
             return "restart"
-        if _parse_content_range_start(resp_headers.headers) != total:
+        if _parse_content_range_full(resp_headers.headers.get("content-range"))[0] != total:
             print(
                 f"[DashProxy] resume offset mismatch (have {total}, server {resp_headers.headers.get('content-range')}), "
                 "will retry on next mirror"
@@ -940,7 +939,7 @@ async def _download_track_segmented(
                 stream_complete = False
                 try:
                     try:
-                        async for chunk in _yield_dash_body(use_conn, seg_label):
+                        async for chunk in _yield_dash_body(use_conn):
                             if cancel_event is not None and cancel_event.is_set():
                                 return _DOWNLOAD_CANCELLED
                             if written + seg_done + len(chunk) > max_bytes:

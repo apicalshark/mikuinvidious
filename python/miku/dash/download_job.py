@@ -518,9 +518,7 @@ class _DownloadJob:
         self.tmpdir = None
         self.outpath = None
         self.error = None
-        now = time.time()
-        self.created_at = now
-        self.updated_at = now
+        self.updated_at = time.time()
         self.cancel_event = asyncio.Event()
         self.ffmpeg_proc = None
         self.task = None

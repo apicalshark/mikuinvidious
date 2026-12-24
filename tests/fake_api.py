@@ -26,10 +26,6 @@ class FakeApi:
         self.params.update(kwargs)
         return self
 
-    def update_data(self, **kwargs: Any) -> FakeApi:
-        self.data.update(kwargs)
-        return self
-
     async def request(self, raw: bool = False, byte: bool = False) -> Any:
         if self._calls is not None:
             self._calls.append(self)

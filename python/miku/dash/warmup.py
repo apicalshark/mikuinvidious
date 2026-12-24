@@ -8,6 +8,7 @@ import time
 from collections import OrderedDict
 from weakref import WeakKeyDictionary
 
+from miku.core.coercion import parse_optional_int
 from miku.dash.common import (
     DASH_BODY_IDLE_TIMEOUT,
     DASH_PLAYBACK_ATTEMPT_TIMEOUT,
@@ -23,7 +24,7 @@ from miku.dash.common import (
     _parse_content_range_full,
 )
 from miku.dash.fetch import _normalize_track_urls
-from miku.dash.tracks import _coerce_nonneg_int, select_playback_audio_tracks, sort_video_codec_groups
+from miku.dash.tracks import select_playback_audio_tracks, sort_video_codec_groups
 from miku.services.network import Network
 
 TrackKey = tuple[str, int, str, int, int]
@@ -57,8 +58,8 @@ def _parse_index_range(track: dict) -> tuple[int, int] | None:
     if "-" not in raw:
         return None
     parts = raw.split("-", 1)
-    start = _coerce_nonneg_int(parts[0].strip())
-    end = _coerce_nonneg_int(parts[1].strip())
+    start = parse_optional_int(parts[0].strip(), min_value=0)
+    end = parse_optional_int(parts[1].strip(), min_value=0)
     if start is None or end is None or end < start:
         return None
     return start, end
@@ -159,11 +160,11 @@ def select_warmup_tracks(
         for track in videos:
             if not isinstance(track, dict):
                 continue
-            qn = _coerce_nonneg_int(track.get("id"))
-            cid = _coerce_nonneg_int(track.get("codecid", 0))
+            qn = parse_optional_int(track.get("id"), min_value=0)
+            cid = parse_optional_int(track.get("codecid", 0), min_value=0)
             if qn is None or qn <= 0 or qn > _WARMUP_MAX_VIDEO_QN or cid is None or _parse_index_range(track) is None:
                 continue
-            bw = _coerce_nonneg_int(track.get("bandwidth", 0)) or 0
+            bw = parse_optional_int(track.get("bandwidth", 0), min_value=0) or 0
             codec_groups.setdefault(cid, []).append((qn, cid, bw, track))
 
         for _cid, tracks in sort_video_codec_groups(codec_groups, preferred_codec):
@@ -177,11 +178,11 @@ def select_warmup_tracks(
     for track in audios:
         if not isinstance(track, dict):
             continue
-        qn = _coerce_nonneg_int(track.get("id"))
-        cid = _coerce_nonneg_int(track.get("codecid", 0))
+        qn = parse_optional_int(track.get("id"), min_value=0)
+        cid = parse_optional_int(track.get("codecid", 0), min_value=0)
         if qn is None or qn <= 0 or cid is None or _parse_index_range(track) is None:
             continue
-        bw = _coerce_nonneg_int(track.get("bandwidth", 0)) or 0
+        bw = parse_optional_int(track.get("bandwidth", 0), min_value=0) or 0
         audio_candidates.append((bw, qn, cid, track))
 
     if audio_candidates:

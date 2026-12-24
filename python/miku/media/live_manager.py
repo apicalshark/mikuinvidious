@@ -103,7 +103,6 @@ class LiveStream:
 
     def __init__(self, url, headers, cookies, backup_urls=None, *, on_client_added=None, on_client_removed=None):
         self.url = url
-        self.active_url = url
         self.headers = headers
         self.cookies = cookies
         self._on_client_added = on_client_added
@@ -127,9 +126,7 @@ class LiveStream:
         self.audio_seq_header = b""
         self.is_running = False
         self.task = None
-        self.last_active = time.time()
         self.status_code = None
-        self.resp_headers = {}
         self.header_ready = asyncio.Event()
         self.client_joined = asyncio.Event()
 
@@ -243,7 +240,6 @@ class LiveStream:
                     # Wait for clients if none
                     if not self.clients:
                         self.header_ready.clear()
-                        self.resp_headers = {}
                         try:
                             async with asyncio.timeout(5.0):
                                 await self.client_joined.wait()
@@ -284,7 +280,6 @@ class LiveStream:
                             self._blocked_urls.add(candidate_url)
                             continue
 
-                    self.active_url = candidate_url
                     client = await Network.get_media_async_client()
                     stream_headers = dict(self.headers)
                     if self.cookies:
@@ -348,7 +343,6 @@ class LiveStream:
                                     redirect_next = next_url
                                 else:
                                     self.status_code = resp.status_code
-                                    self.resp_headers = dict(resp.headers)
 
                                     if self.status_code >= 400:
                                         print(f"[LiveManager] Origin returned {self.status_code}: {current_url[:50]}")
@@ -427,8 +421,6 @@ class LiveStream:
 
                                         for cid in disconnected_client_ids:
                                             self.remove_client(cid, reason="Stalled consumer")
-
-                                        self.last_active = time.time()
 
                         if redirect_next is not None:
                             current_url = redirect_next
@@ -514,7 +506,6 @@ class LiveStream:
             print("[LiveManager] Burst delivery failed: queue full again.")
 
     def add_client(self, client_id):
-        self.last_active = time.time()
         q = asyncio.Queue(maxsize=256)  # Increased queue size
         self._send_burst(q, send_flv_header=True)
         self.clients[client_id] = q
@@ -537,7 +528,6 @@ class LiveStream:
             print(
                 f"[LiveManager] Client disconnected: {client_id} (Reason: {reason}). Total clients: {len(self.clients)}"
             )
-        self.last_active = time.time()
 
 
 class LiveStreamManager:

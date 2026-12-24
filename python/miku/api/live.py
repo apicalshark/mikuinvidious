@@ -19,6 +19,8 @@ import aiohttp
 import brotli
 from aiohttp_socks import ProxyConnector
 
+from miku.core.coercion import coerce_int
+
 from .client import (
     HEADERS,
     Api,
@@ -341,16 +343,6 @@ class LiveDanmaku:
                 self._tasks.add(task)
                 task.add_done_callback(self._on_task_done)
 
-    @staticmethod
-    def _coerce_uid(value) -> int:
-        if isinstance(value, bool) or value is None or value == "":
-            return 0
-        try:
-            uid = int(value)
-            return uid if uid >= 0 else 0
-        except TypeError, ValueError:
-            return 0
-
     async def _close_active_ws(self) -> None:
         heartbeat_task = self._heartbeat_task
         self._heartbeat_task = None
@@ -381,7 +373,7 @@ class LiveDanmaku:
         buvid = self.credential.buvid3 if self.credential.has_buvid3() else ""
         verify = json.dumps(
             {
-                "uid": self._coerce_uid(getattr(self.credential, "dedeuserid", 0)),
+                "uid": coerce_int(getattr(self.credential, "dedeuserid", 0), 0, min_value=0),
                 "roomid": self._real_id,
                 "protover": 3,
                 "platform": "web",

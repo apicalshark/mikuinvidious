@@ -701,7 +701,6 @@ class LiveStreamManager {
       }
     };
     window.addEventListener("pagehide", this._pingHandler);
-    window.addEventListener("beforeunload", this._pingHandler);
 
     this.recovery = new StreamRecoveryController({
       video: this.video,
@@ -942,7 +941,6 @@ class LiveStreamManager {
       this.destroyed = true;
       if (this._pingHandler) {
         window.removeEventListener("pagehide", this._pingHandler);
-        window.removeEventListener("beforeunload", this._pingHandler);
       }
       if (this.recovery) {
         this.recovery.destroy();
@@ -2339,8 +2337,6 @@ class DashPlayerManager {
             : typeof I18n !== "undefined"
               ? I18n.t("Auto")
               : "Auto";
-        const label = document.getElementById("current-quality-label");
-        if (label) label.innerText = autoLabel;
         window.MikuPlayerUI?.syncVideoQuality("auto", autoLabel, "auto");
         return;
       }
@@ -2353,8 +2349,6 @@ class DashPlayerManager {
           );
       if (!qn) return;
       const fullLabel = this._videoRepLabel(rep);
-      const label = document.getElementById("current-quality-label");
-      if (label && fullLabel) label.innerText = fullLabel;
       window.MikuPlayerUI?.syncVideoQuality(qn, fullLabel, rep.id);
     } catch (e) {
       console.warn("[DashManager] Could not sync DASH quality UI:", e);
@@ -2587,12 +2581,7 @@ class DashPlayerManager {
           if (typeof this.video.removeAttribute === "function") {
             this.video.removeAttribute("data-dash-url");
           }
-          const label =
-            typeof document !== "undefined" && typeof document.getElementById === "function"
-              ? document.getElementById("current-quality-label")
-              : null;
           let targetSrc = progressiveSrc;
-          let targetDesc = "";
           if (
             !window.is_audio &&
             Array.isArray(window.supported_src) &&
@@ -2606,21 +2595,15 @@ class DashPlayerManager {
             if (savedMatch) {
               const ext = savedMatch.ext || "";
               targetSrc = `/proxy/video/${window.current_vid}_${window.idx}_${savedMatch.quality}${ext}`;
-              targetDesc = savedMatch.new_description || "";
-            } else if (window.supported_src[0] && window.supported_src[0].new_description) {
-              targetDesc = window.supported_src[0].new_description;
             }
           }
           if (!targetSrc && window.supported_src[0]) {
             const first = window.supported_src[0];
             targetSrc = `/proxy/video/${window.current_vid}_${window.idx}_${first.quality}${first.ext || ""}`;
           }
-          if (label && targetDesc) {
-            label.innerText = targetDesc;
-          }
           this.video.src = targetSrc;
           if (typeof setupVodQuality === "function") {
-            setupVodQuality(this.video, label);
+            setupVodQuality(this.video);
           }
           if (typeof this.video.load === "function") {
             this.video.load();
@@ -2917,13 +2900,14 @@ function setupWatchHistoryAndResume(video) {
   const H = window.MikuWatchHistory;
   if (window.is_live || !H || !window.current_vid || !video) return;
 
-  const flushProgress = () => saveWatchProgress(video, false);
+  const flushProgress = () => {
+    if (window._mikuBfcacheHidden) return;
+    saveWatchProgress(video, false);
+  };
   let onResumeMeta = null;
   window.addEventListener("pagehide", flushProgress);
-  window.addEventListener("beforeunload", flushProgress);
   window._mikuHistoryCleanup = () => {
     window.removeEventListener("pagehide", flushProgress);
-    window.removeEventListener("beforeunload", flushProgress);
     if (onResumeMeta) {
       video.removeEventListener("loadedmetadata", onResumeMeta);
       onResumeMeta = null;
@@ -3076,7 +3060,6 @@ function scheduleInitialSeek(video, targetSeconds) {
 async function initMikuPlayer() {
   const video = document.getElementById("player");
   const danmakuContainer = document.getElementById("danmaku-container");
-  const label = document.getElementById("current-quality-label");
   const controller = document.getElementById("miku-player");
 
   if (!video) return;
@@ -3158,7 +3141,7 @@ async function initMikuPlayer() {
 
   // 2. Quality Selection Logic
   if (window.is_live) {
-    setupLivePlayer(video, label);
+    setupLivePlayer(video);
   } else {
     let savedProgressiveSrc = null;
     if (!window.is_dash && !window.is_audio && Array.isArray(window.supported_src)) {
@@ -3171,14 +3154,11 @@ async function initMikuPlayer() {
           if (!video.src || !video.src.endsWith(targetUrl)) {
             video.src = targetUrl;
           }
-          if (label && savedProgressiveSrc.new_description) {
-            label.innerText = savedProgressiveSrc.new_description;
-          }
         }
       }
     }
 
-    setupVodQuality(video, label);
+    setupVodQuality(video);
     setupAutoNext(video);
     if (!window.is_progressive_audio && window.current_vid && typeof fetch === "function") {
       const timelineUrl = `/api/component/timeline/${encodeURIComponent(window.current_vid)}/${window.idx || 0}`;
@@ -3875,7 +3855,7 @@ function initDanmaku(video, container, controller) {
   }
 }
 
-function mountLiveHlsPlayer(video, hlsUrl, label) {
+function mountLiveHlsPlayer(video, hlsUrl) {
   if (window._mikuHlsRecovery) {
     window._mikuHlsRecovery.destroy();
     window._mikuHlsRecovery = null;
@@ -3940,7 +3920,7 @@ function mountLiveHlsPlayer(video, hlsUrl, label) {
       },
       onManualRetry: () => {
         destroyHlsOnce();
-        mountLiveHlsPlayer(video, hlsUrl, label);
+        mountLiveHlsPlayer(video, hlsUrl);
       },
     });
     window._mikuHlsRecovery = recovery;
@@ -3950,7 +3930,7 @@ function mountLiveHlsPlayer(video, hlsUrl, label) {
     window.hls = hls;
 
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
-      updateLiveQualityMenu(video, hls, label, true);
+      updateLiveQualityMenu(video, hls, true);
       video.play().catch(() => {});
     });
 
@@ -3987,7 +3967,6 @@ function mountLiveHlsPlayer(video, hlsUrl, label) {
         Number.isFinite(height) && height > 0
           ? I18n.t("Auto (%(height)sp)", { height })
           : I18n.t("Auto");
-      if (label) label.innerText = autoText;
       window.MikuPlayerUI?.syncLiveQuality(autoText);
     });
   } else if (
@@ -4002,7 +3981,7 @@ function mountLiveHlsPlayer(video, hlsUrl, label) {
   }
 }
 
-function setupLivePlayer(video, label) {
+function setupLivePlayer(video) {
   if (window.isSettingUp) return;
   window.isSettingUp = true;
   const setupGen = (window._mikuLiveSetupGen = (window._mikuLiveSetupGen || 0) + 1);
@@ -4034,7 +4013,7 @@ function setupLivePlayer(video, label) {
   if (isHls) {
     const hlsUrl = `${liveUrl}${liveUrl.includes("?") ? "&" : "?"}format=hls`;
     if (typeof Hls !== "undefined") {
-      mountLiveHlsPlayer(video, hlsUrl, label);
+      mountLiveHlsPlayer(video, hlsUrl);
     } else {
       loadStreamingScript("hls")
         .then(() => {
@@ -4049,7 +4028,7 @@ function setupLivePlayer(video, label) {
           ) {
             return;
           }
-          mountLiveHlsPlayer(video, hlsUrl, label);
+          mountLiveHlsPlayer(video, hlsUrl);
         })
         .catch((err) => {
           console.error("[Player] Failed to load hls.js:", err);
@@ -4064,14 +4043,14 @@ function setupLivePlayer(video, label) {
           ) {
             return;
           }
-          mountLiveHlsPlayer(video, hlsUrl, label);
+          mountLiveHlsPlayer(video, hlsUrl);
         });
     }
   } else if (typeof mpegts !== "undefined" && mpegts.isSupported()) {
     const flvUrl = `${liveUrl}${liveUrl.includes("?") ? "&" : "?"}format=flv`;
     window.liveManager = new LiveStreamManager(video, flvUrl);
     window.liveManager.init();
-    updateLiveQualityMenu(video, null, label, false);
+    updateLiveQualityMenu(video, null, false);
   }
   window.isSettingUp = false;
 }
@@ -4103,7 +4082,7 @@ function formatHlsLiveLevelLabel(level) {
   return pathwayLabel ? `${base} · ${pathwayLabel}` : base;
 }
 
-function updateLiveQualityMenu(video, hls, label, isHls) {
+function updateLiveQualityMenu(video, hls, isHls) {
   if (!window.supported_src) return;
 
   if (isHls && hls) {
@@ -4129,7 +4108,6 @@ function updateLiveQualityMenu(video, hls, label, isHls) {
           window._mikuHlsRecovery.clear();
         }
         hls.currentLevel = Number(item.value);
-        if (label) label.innerText = item.label;
       },
     });
   } else {
@@ -4141,7 +4119,6 @@ function updateLiveQualityMenu(video, hls, label, isHls) {
           (video.src.includes(`_${src.quality}`) ||
             (firstSrc && src.quality === firstSrc.quality && !video.src.includes("_"))))
       );
-      if (active && label) label.innerText = src.new_description;
       return {
         label: src.new_description,
         value: src.quality,
@@ -4155,7 +4132,6 @@ function updateLiveQualityMenu(video, hls, label, isHls) {
         const src = item.src;
         if (!src) return;
         const newUrl = `/proxy/live/${window.current_vid}_${src.quality}?format=flv`;
-        if (label) label.innerText = src.new_description;
         if (window.liveManager) {
           console.log("[Player] Switching live quality to:", src.new_description);
           window.liveManager.destroy();
@@ -4171,7 +4147,7 @@ function updateLiveQualityMenu(video, hls, label, isHls) {
   }
 }
 
-function setupVodQuality(video, label) {
+function setupVodQuality(video) {
   if (!window.supported_src) return;
   window.MikuPlayerUI?.setupVodMenu({
     sources: window.supported_src,
@@ -4180,7 +4156,6 @@ function setupVodQuality(video, label) {
     onSelectVideo: (src) => {
       if (window.is_dash) {
         window.dashManager?.setQuality(src);
-        if (label) label.innerText = src.new_description;
         return;
       }
       const chosenQn = parseInt(src?.quality, 10);
@@ -4212,7 +4187,6 @@ function setupVodQuality(video, label) {
         video.removeEventListener("loadedmetadata", onLoaded);
       };
       video.addEventListener("loadedmetadata", onLoaded);
-      if (label) label.innerText = src.new_description;
     },
   });
 }
@@ -4775,6 +4749,7 @@ function teardownMikuPlayerForBfcache() {
   }
   if (window.liveManager) {
     try {
+      window.liveManager._pingHandler?.();
       window.liveManager.destroy?.();
     } catch {
       /* ignore */
@@ -4794,6 +4769,7 @@ function teardownMikuPlayerForBfcache() {
   window.MikuPlayerUI?.setVolumeBoost?.(1, false);
   if (video) {
     try {
+      saveWatchProgress(video, false);
       if (typeof video.pause === "function") video.pause();
       const rawSrc = String(video.src || video.currentSrc || "");
       if (rawSrc.startsWith("blob:")) {

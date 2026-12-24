@@ -10,7 +10,7 @@ from typing import Any
 import nacl.secret
 
 from miku.api.credential import Credential
-from miku.core.secrets_encryption import NACL_AVAILABLE, decrypt_secret
+from miku.core.secrets_encryption import decrypt_secret
 
 
 def decrypt_if_encrypted(value: str | None) -> str:
@@ -20,19 +20,15 @@ def decrypt_if_encrypted(value: str | None) -> str:
     if value.startswith("nacl:"):
         return decrypt_secret(value[5:])
     try:
-        if NACL_AVAILABLE:
-            data = base64.b64decode(value)
-            if len(data) > nacl.secret.SecretBox.NONCE_SIZE:
-                try:
-                    return decrypt_secret(value)
-                except Exception as e:
-                    print(f"[Security] Failed to decrypt credential: {e}. Using raw value.")
+        data = base64.b64decode(value)
+        if len(data) > nacl.secret.SecretBox.NONCE_SIZE:
+            try:
+                return decrypt_secret(value)
+            except Exception as e:
+                print(f"[Security] Failed to decrypt credential: {e}. Using raw value.")
     except Exception:
         pass
     return value
-
-
-_TICKET_COOKIE_NAMES = frozenset({"bili_ticket", "bili_ticket_expires"})
 
 
 def is_cred_active(cred: Credential | None, conf: dict[str, Any] | None = None) -> bool:
@@ -47,14 +43,6 @@ def is_cred_active(cred: Credential | None, conf: dict[str, Any] | None = None) 
     if isinstance(use_cred, str):
         return use_cred.strip().lower() == "true"
     return bool(use_cred)
-
-
-def get_web_api_cookies(cred: Credential | None, conf: dict[str, Any] | None = None) -> dict[str, str]:
-    """Return non-empty web API cookies for *cred*, never including bili_ticket."""
-    if not is_cred_active(cred, conf=conf):
-        return {}
-    assert cred is not None
-    return {k: v for k, v in cred.get_cookies().items() if v and k not in _TICKET_COOKIE_NAMES}
 
 
 def apply_cdn_cred_headers(

@@ -295,7 +295,7 @@ def _extract_initial_state(article_text):
     return state if isinstance(state, dict) else None
 
 
-def get_article_info(article_text, cid):
+def get_article_info(article_text):
     """Extract article info from INITIAL_STATE in HTML."""
     state = _extract_initial_state(article_text)
     if state is not None:

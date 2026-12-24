@@ -278,6 +278,199 @@ doc.dispatchEvent(new globalThis.Event("DOMContentLoaded"));
 """
         assert_node_script(self, script)
 
+    def test_resolve_selection_summary_and_payload_parity(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const doc = new globalThis.EventTarget();
+doc.readyState = "complete";
+doc.body = new MockEl("body");
+doc.documentElement = new MockEl("html");
+doc.createElement = (tag) => createMockElement(tag);
+doc.createElementNS = (_ns, tag) => createMockElement(tag);
+doc.createDocumentFragment = () => createMockFragment();
+doc.getElementById = (id) => doc.body.querySelector("#" + id);
+doc.querySelector = (sel) => doc.body.querySelector(sel);
+doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+const win = new globalThis.EventTarget();
+const menuOnChange = new Map();
+win.helpers = {{
+  closeAllM3Dropdowns() {{}},
+  initM3Dropdown(opts) {{
+    if (opts && opts.menu && opts.menu.id && typeof opts.onChange === "function") {{
+      menuOnChange.set(opts.menu.id, opts.onChange);
+    }}
+    return {{ open() {{}}, close() {{}}, setValue() {{}}, setSelected() {{}}, destroy() {{}} }};
+  }},
+  bindModalDialog() {{ return {{ destroy() {{}} }}; }},
+  announce() {{}},
+  cleanQualityLabel(s) {{ return String(s || ""); }},
+  formatResolutionTier(h) {{ return h ? String(h) + "p" : ""; }},
+  getPreferredCodec() {{ return "auto"; }},
+  videoCodecRank() {{ return 0; }},
+  readClientBoolPref() {{ return true; }},
+  storage: {{ get() {{ return undefined; }}, set() {{}}, remove() {{}} }},
+}};
+
+const postedPayloads = [];
+class FakeFormData {{
+  constructor(form) {{
+    this.map = new Map();
+    if (form && form._fields) {{
+      for (const [k, v] of Object.entries(form._fields)) this.map.set(k, v);
+    }}
+  }}
+  get(k) {{ return this.map.has(k) ? this.map.get(k) : null; }}
+  set(k, v) {{ this.map.set(k, String(v)); }}
+  append(k, v) {{ this.map.set(k, String(v)); }}
+  delete(k) {{ this.map.delete(k); }}
+}}
+
+const ctx = {{
+  console, Promise, Map, Set, Date, Math, Number, String, Array, Object, JSON, Error,
+  encodeURIComponent,
+  AbortController: globalThis.AbortController,
+  FormData: FakeFormData,
+  Event: globalThis.Event,
+  setTimeout, clearTimeout,
+  document: doc, window: win,
+  navigator: {{ sendBeacon: () => true }},
+  I18n: {{ t: (s) => s }},
+  fetch(url, opts) {{
+    if (url === "/download") {{
+      postedPayloads.push(Object.fromEntries(opts.body.map.entries()));
+      return Promise.resolve({{
+        ok: true, status: 200,
+        json: () => Promise.resolve({{ job_id: "j-" + postedPayloads.length }}),
+      }});
+    }}
+    return Promise.resolve({{
+      ok: true, status: 200,
+      json: () => Promise.resolve({{ state: "done", ready_url: "/dl/done" }}),
+    }});
+  }},
+}};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(DOWNLOAD_JS)!r}, "utf8"), ctx);
+
+const form = createMockElement("form");
+form.action = "/download";
+form.dataset.title = "Parity Test";
+form._fields = {{ csrf_token: "tok", id: "BV1parity", cvid: "0" }};
+doc.body.appendChild(form);
+win.MikuDownload.attach(form);
+
+function getSheetEls() {{
+  const buttons = doc.body.querySelectorAll("button");
+  const startBtn = buttons.find((b) => b.textContent === "Start download");
+  const summary = doc.body.querySelectorAll("p").find((el) =>
+    el.className && el.className.includes("font-medium")
+  );
+  return {{ startBtn, summary }};
+}}
+
+function selectDropdownOption(menuId, matchFn) {{
+  const menu = doc.getElementById(menuId);
+  assert.ok(menu, "Expected menu " + menuId);
+  const opt = menu.querySelectorAll("button").find(matchFn);
+  assert.ok(opt, "Expected matching option in " + menuId);
+  const onChange = menuOnChange.get(menuId);
+  assert.ok(typeof onChange === "function", "Expected onChange for " + menuId);
+  onChange(opt.getAttribute("data-m3-option-value"));
+}}
+
+async function clickStartAndCancel() {{
+  const {{ startBtn }} = getSheetEls();
+  startBtn.dispatchEvent(new globalThis.Event("click"));
+  await new Promise((r) => setTimeout(r, 20));
+  const cancelBtn = doc.body.querySelectorAll("button").find((b) => b.textContent === "Cancel");
+  if (cancelBtn) cancelBtn.dispatchEvent(new globalThis.Event("click"));
+  await new Promise((r) => setTimeout(r, 20));
+}}
+
+(async () => {{
+  // 1. DASH Video + FLAC Audio -> MKV container
+  win.MikuDownload.setOptions({{
+    videos: [{{ id: 80, codecid: 7, height: 1080, fps: 60, bandwidth: 4000000, codec_label: "AVC", size_bytes: 10485760 }}],
+    audios: [
+      {{ id: 30251, codecid: 0, bandwidth: 1000000, codec_label: "FLAC", container: "flac", size_bytes: 2097152 }},
+      {{ id: 30280, codecid: 0, bandwidth: 192000, codec_label: "AAC", container: "m4a", size_bytes: 1048576 }},
+    ],
+    progressive: [],
+  }});
+  form.dispatchEvent(new globalThis.Event("submit"));
+
+  let {{ startBtn, summary }} = getSheetEls();
+  assert.strictEqual(startBtn.disabled, false);
+  assert.ok(summary.textContent.includes("1080p 60fps AVC + 1000 kbps FLAC"), summary.textContent);
+  await clickStartAndCancel();
+  assert.strictEqual(postedPayloads[0].mode, "video");
+  assert.strictEqual(postedPayloads[0].qual, "80");
+  assert.strictEqual(postedPayloads[0].a_qn, "30251");
+
+  // 2. DASH Audio only
+  form.dispatchEvent(new globalThis.Event("submit"));
+  selectDropdownOption("miku-dl-video-select-menu", (b) => b.getAttribute("data-m3-option-value") === "__none__");
+  ({{ startBtn, summary }} = getSheetEls());
+  assert.strictEqual(startBtn.disabled, false);
+  assert.ok(summary.textContent.includes("Audio only"), summary.textContent);
+  await clickStartAndCancel();
+  assert.strictEqual(postedPayloads[1].mode, "audio");
+  assert.strictEqual(postedPayloads[1].a_qn, "30251");
+
+  // 3. DASH Video only
+  form.dispatchEvent(new globalThis.Event("submit"));
+  selectDropdownOption("miku-dl-video-select-menu", (b) => b.getAttribute("data-m3-option-value") && b.getAttribute("data-m3-option-value") !== "__none__");
+  selectDropdownOption("miku-dl-audio-select-menu", (b) => b.getAttribute("data-m3-option-value") === "__none__");
+  ({{ startBtn, summary }} = getSheetEls());
+  assert.strictEqual(startBtn.disabled, false);
+  assert.ok(summary.textContent.includes("Video only (silent)"), summary.textContent);
+  await clickStartAndCancel();
+  assert.strictEqual(postedPayloads[2].mode, "video_only");
+  assert.strictEqual(postedPayloads[2].qual, "80");
+
+  // 4. DASH neither selected -> disabled with prompt
+  form.dispatchEvent(new globalThis.Event("submit"));
+  selectDropdownOption("miku-dl-video-select-menu", (b) => b.getAttribute("data-m3-option-value") === "__none__");
+  selectDropdownOption("miku-dl-audio-select-menu", (b) => b.getAttribute("data-m3-option-value") === "__none__");
+  ({{ startBtn, summary }} = getSheetEls());
+  assert.strictEqual(startBtn.disabled, true);
+  assert.strictEqual(summary.textContent, "Select at least a video or audio track");
+
+  // 5. Progressive track -> payload label has no container suffix, summary matches label
+  win.MikuDownload.setOptions({{
+    videos: [],
+    audios: [],
+    progressive: [{{ quality: 64, ext: ".flv", new_description: "720P Prog" }}],
+  }});
+  form.dispatchEvent(new globalThis.Event("submit"));
+  ({{ startBtn, summary }} = getSheetEls());
+  assert.strictEqual(startBtn.disabled, false);
+  assert.strictEqual(summary.textContent, "720P Prog");
+  await clickStartAndCancel();
+  assert.strictEqual(postedPayloads[3].mode, "video");
+  assert.strictEqual(postedPayloads[3].qual, "64");
+
+  // 6. Unmatched progressive selection -> keeps previous summary text, disables start button
+  const prevSummaryText = summary.textContent;
+  form.dispatchEvent(new globalThis.Event("submit"));
+  menuOnChange.get("miku-dl-video-select-menu")("missing-id");
+  assert.strictEqual(startBtn.disabled, false, "renderPicker resets unmatched progressive id to first item");
+  win.MikuDownload.setOptions({{ videos: [], audios: [], progressive: [] }});
+  form.dispatchEvent(new globalThis.Event("submit"));
+  assert.strictEqual(summary.textContent, prevSummaryText);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

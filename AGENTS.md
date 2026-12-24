@@ -16,7 +16,7 @@ Detailed specs: [`doc/architecture.md`](doc/architecture.md) | [`doc/dash_archit
 - **Playurl Risk Gate:** Detects `code==0 + data.v_voucher`; retries once via avoidance lane (`isGaiaAvoided=true`, `dm_img_*` WebGL template), then falls back to PGC.
 - **UGC Fake-404 on PGC:** Risk control causes UGC endpoints to return `-404` for PGC titles. Never let UGC `cid` resolution failure veto the PGC playurl path (`ep_id` fallback).
 - **Playback vs. Download Design:**
-  - *Playback:* Fails fast (2 mirrors, 4s handshake, 3s sweep budget). dash.js owns abandon/ABR. Reuses upstream sockets (`_PlaybackKeepAlivePool`).
+  - *Playback:* Fails fast (2 mirrors, 4s handshake, 3s sweep budget). dash.js owns abandon/ABR. Reuses upstream sockets (`CdnKeepAlivePool` in `miku/media/stream.py`).
   - *Downloads:* Persists (adaptive pacing ladder, 1s slowdown watchdog, 10s cooldown on slow probes, 32MB segment resumes).
   - *Never unify the two loops.*
 - **CDN Token Refresh:** URLs have ~2h signatures. Refresh playurl on 403 sweeps or expired timestamps; NEVER refresh on slow edges/tarpits.
@@ -124,13 +124,13 @@ docker run --rm -w /repo -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sh
 - `python/main.py`: Granian ASGI production launcher (`miku.app:app`, 1 worker).
 - `python/miku/app.py`: Quart app initialization, error handlers, and blueprint registration.
 - `python/miku/state.py`: Shared singleton runtime state (`appredis`, HTTPX client, template renderer).
-- `python/miku/core/`: Config (`config.py`), app factory (`app.py`), Bilibili locale registry (`bili_locale.py`), CSRF (`csrf.py`), rate limiting (`rate_limit.py`), DNS cache (`dns_cache.py`), fingerprints (`fingerprints.py`), IP slots (`ip_slots.py`), secrets encryption (`secrets_encryption.py`), singleflight/negative cache (`singleflight.py`), and HMAC URL signing (`url_signing.py`).
+- `python/miku/core/`: Config (`config.py`), app factory (`app.py`), Bilibili locale registry (`bili_locale.py`), integer coercion (`coercion.py`), CSRF (`csrf.py`), rate limiting (`rate_limit.py`), DNS cache (`dns_cache.py`), fingerprints (`fingerprints.py`), IP slots (`ip_slots.py`), secrets encryption (`secrets_encryption.py`), singleflight/negative cache (`singleflight.py`), and HMAC URL signing (`url_signing.py`).
 - `python/miku/services/`: Cache (`cache.py`), comments (`comments.py`), credentials (`credential.py`), network (`network.py`), PGC season cache (`pgc.py`), Redis (`redis.py`), and ticket lifecycle (`ticket.py`).
 - `python/miku/views/`: View blueprints, route handlers (`home.py`, `video.py`, `space.py`, `bangumi.py`, `live.py`, `audio.py`), and shared SWR cache helpers (`cache_helpers.py`) imported directly by `miku.app`.
 - `python/miku/dash/`: DASH streaming & download engine:
   - `common.py`: Constants, pool-diverse CDN presets (never synthesizing `akamaized.net`), mirror health & range-shy caches.
   - `fetch.py`: Playurl retrieval, Redis caching, signature freshness.
-  - `tracks.py`: Shared playback track helpers (non-negative int coercion, video codec priority sorting, three-step audio fallback) for `mpd.py` and `warmup.py`.
+  - `tracks.py`: Shared playback track helpers (video codec priority sorting, three-step audio fallback) for `mpd.py` and `warmup.py`.
   - `mpd.py`: Dynamic ISO/IEC 23009-1 MPD manifest generation.
   - `probe.py`: Self-calibrating background pool prober when `cdn_region = "auto"`.
   - `stream.py`: HTTP Range track proxying (`Network.get_media_proxy()`), hedged opens, overlap-verified multi-mirror failover, watchdog.

@@ -174,7 +174,7 @@ class TestArticleExtra(unittest.IsolatedAsyncioTestCase):
         }
         raw_html = f"<script>window.__INITIAL_STATE__ = {json.dumps(state)};</script>"
         rendered = extra.article_to_html(raw_html)
-        info = extra.get_article_info(raw_html, "cv8036178")
+        info = extra.get_article_info(raw_html)
 
         self.assertIn('style="color:#4FD3D1"', rendered.replace(" ", ""))
         self.assertIn('<strong><span style="color:#4FD3D1">Colorful Bold</span></strong>', rendered)
@@ -401,13 +401,13 @@ class TestArticleExtra(unittest.IsolatedAsyncioTestCase):
             }
         }
         raw_html = f"<script>window.__INITIAL_STATE__ = {json.dumps(state)};(function(){{}})();</script>"
-        info = extra.get_article_info(raw_html, "cv123")
+        info = extra.get_article_info(raw_html)
         rendered = extra.article_to_html(raw_html)
         self.assertEqual(info["title"], "JS Code Article")
         self.assertIn("const x = {}; const y = {a: 1};", rendered)
 
         malformed = "<script>window.__INITIAL_STATE__ = {broken json;</script>"
-        self.assertEqual(extra.get_article_info(malformed, "cv123")["title"], "")
+        self.assertEqual(extra.get_article_info(malformed)["title"], "")
         self.assertEqual(extra.article_to_html(malformed), "<p>Failed to parse article content.</p>")
 
 

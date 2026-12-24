@@ -271,7 +271,7 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
             patch.object(dash_stream, "DASH_BODY_GRACE", 0.04),
             patch.object(dash_stream, "DASH_BODY_FLOOR_KBPS", 100),
         ):
-            chunks = [c async for c in dash_stream._yield_dash_body(resumed, "test", floor_watchdog=True)]
+            chunks = [c async for c in dash_stream._yield_dash_body(resumed, floor_watchdog=True)]
         self.assertEqual(b"".join(chunks), b"WORLD")
 
     async def test_resumed_conn_tarpit_during_skip_still_trips_floor_watchdog(self):
@@ -287,7 +287,7 @@ class DashProxyLogRegressionTests(unittest.IsolatedAsyncioTestCase):
             patch.object(dash_stream, "DASH_BODY_FLOOR_KBPS", 100),
         ):
             with self.assertRaises(dash_stream._SlowDashBody):
-                _ = [c async for c in dash_stream._yield_dash_body(resumed, "test", floor_watchdog=True)]
+                _ = [c async for c in dash_stream._yield_dash_body(resumed, floor_watchdog=True)]
 
     async def test_failover_same_mirror_retry_when_pending_first_416s(self):
         dash_common._mirror_range_shy.clear()
@@ -593,7 +593,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
     def test_dash_candidate_urls_includes_upstream_akamai_in_tier1_for_non_mainland(self):
         from urllib.parse import urlparse
 
-        from miku.dash.common import _TIER1_DASH_CDNS, _TIER2_DASH_CDNS
+        from miku.dash.common import _MAINLAND_DASH_CDNS, _TIER1_DASH_CDNS
         from miku.dash.stream import _dash_candidate_urls
         from miku.media.cdn import DEAD_BILIVIDEO_CDN_HOSTS
 
@@ -630,7 +630,7 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             hosts = [urlparse(u).hostname for u in _dash_candidate_urls(track)]
             for h in _TIER1_DASH_CDNS:
                 self.assertIn(h, hosts[: len(_TIER1_DASH_CDNS) + 1])
-            for h in _TIER2_DASH_CDNS:
+            for h in _MAINLAND_DASH_CDNS:
                 self.assertGreater(hosts.index(h), hosts.index("upos-hz-mirrorakam.akamaized.net"))
 
     def test_dash_candidate_urls_mainland_keeps_bilivideo_tier1_ahead_of_akamai(self):
@@ -2164,10 +2164,10 @@ class PlayurlExpiryParsing(unittest.TestCase):
             }
         }
         with patch.object(dash_fetch.time, "time", return_value=float(now)):
-            self.assertFalse(dash_fetch._dash_data_urls_stale(fresh_digit_hex))
-            self.assertTrue(dash_fetch._dash_data_urls_stale(expired_hex))
-            self.assertTrue(dash_fetch._dash_data_urls_stale(expired_decimal))
-            self.assertFalse(dash_fetch._dash_data_urls_stale(unknown_scheme))
+            self.assertFalse(dash_fetch._compile_dash_entry(fresh_digit_hex).is_stale())
+            self.assertTrue(dash_fetch._compile_dash_entry(expired_hex).is_stale())
+            self.assertTrue(dash_fetch._compile_dash_entry(expired_decimal).is_stale())
+            self.assertFalse(dash_fetch._compile_dash_entry(unknown_scheme).is_stale())
 
     async def test_fetch_dash_track_rejects_non_media_content_type_and_fails_over(self):
         dash_common._mirror_health.clear()
@@ -2573,7 +2573,6 @@ class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
         cache_key = dash_fetch._dash_cache_key("BV17x411w7KC", 0)
         compiled = dash_fetch._CompiledDashEntry(
             data=dash_data,
-            stored_at=time.monotonic(),
             min_expiry=0.0,
             tracks_by_exact={("video", "80", "7"): track},
             tracks_by_id={("video", "80"): [track]},

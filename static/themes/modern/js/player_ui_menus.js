@@ -597,6 +597,7 @@
       closeCaptions,
       closeMobileSheet,
       makeOptionButton,
+      makeSubmenuHeader,
       syncCaptionsState,
       syncCaptionStyleUI,
       syncCaptionOffsetUI,
@@ -738,6 +739,79 @@
       return wrap;
     }
 
+    const CAPTION_SUBMENU_HEADER_OPTS = {
+      buttonClass:
+        "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70",
+    };
+
+    function appendSubtitleTrackRows(container, { datasetKey, makeRow, onSelect }) {
+      container.appendChild(makeRow(I18n.t("Off"), { [datasetKey]: "off" }, () => onSelect(null)));
+      subtitleEntries.forEach((entry, idx) => {
+        container.appendChild(
+          makeRow(
+            entry.label || entry.srclang,
+            { [datasetKey]: idx, captionLang: entry.srclang },
+            () => onSelect(entry.track)
+          )
+        );
+      });
+    }
+
+    function makeCaptionNavRow({
+      datasetKey,
+      iconHtml,
+      labelText,
+      valueDatasetKey,
+      valueText,
+      showChevron,
+      onClick,
+    }) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("role", "menuitem");
+      btn.dataset[datasetKey] = "1";
+      btn.className =
+        "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
+      const left = document.createElement("span");
+      left.className = "flex items-center gap-2.5";
+      if (iconHtml) {
+        const icon = document.createElement("span");
+        icon.className = "inline-flex items-center justify-center";
+        icon.innerHTML = iconHtml;
+        left.appendChild(icon);
+      }
+      const label = document.createElement("span");
+      label.textContent = labelText;
+      left.appendChild(label);
+      btn.appendChild(left);
+      if (valueDatasetKey) {
+        const right = document.createElement("span");
+        right.className = "ml-auto inline-flex items-center gap-1 text-white/55";
+        const val = document.createElement("span");
+        val.dataset[valueDatasetKey] = "1";
+        val.className = "text-[11px] max-w-20 truncate";
+        val.textContent = valueText || "";
+        right.appendChild(val);
+        if (showChevron) {
+          const chev = document.createElement("span");
+          chev.className = "inline-flex items-center justify-center";
+          chev.innerHTML = MENU_ICONS.chevronRight;
+          right.appendChild(chev);
+        }
+        btn.appendChild(right);
+      } else if (showChevron) {
+        const chev = document.createElement("span");
+        chev.className = "ml-auto inline-flex items-center justify-center text-white/55";
+        chev.innerHTML = MENU_ICONS.chevronRight;
+        btn.appendChild(chev);
+      }
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onClick(btn);
+      });
+      return btn;
+    }
+
     function buildMobileCaptionsContent() {
       if (mobileCaptionsTracks) {
         mobileCaptionsTracks.innerHTML = "";
@@ -766,45 +840,25 @@
           return btn;
         };
 
-        mobileCaptionsTracks.appendChild(
-          makeTrackRow(I18n.t("Off"), { captionTrack: "off" }, () => {
-            selectSubtitleTrack(null, true);
+        appendSubtitleTrackRows(mobileCaptionsTracks, {
+          datasetKey: "captionTrack",
+          makeRow: makeTrackRow,
+          onSelect: (track) => {
+            selectSubtitleTrack(track, true);
             closeMobileSheet();
-          })
-        );
-
-        subtitleEntries.forEach((entry, idx) => {
-          mobileCaptionsTracks.appendChild(
-            makeTrackRow(
-              entry.label || entry.srclang,
-              { captionTrack: idx, captionLang: entry.srclang },
-              () => {
-                selectSubtitleTrack(entry.track, true);
-                closeMobileSheet();
-              }
-            )
-          );
+          },
         });
 
         if (mobileSecondaryCaptionSection && mobileSecondaryCaptionTracks) {
           if (subtitleEntries.length > 1) {
             mobileSecondaryCaptionSection.classList.remove("hidden");
             mobileSecondaryCaptionTracks.innerHTML = "";
-            mobileSecondaryCaptionTracks.appendChild(
-              makeTrackRow(I18n.t("Off"), { secondaryCaptionTrack: "off" }, () => {
-                selectSecondarySubtitleTrack(null, true);
-              })
-            );
-            subtitleEntries.forEach((entry, idx) => {
-              mobileSecondaryCaptionTracks.appendChild(
-                makeTrackRow(
-                  entry.label || entry.srclang,
-                  { secondaryCaptionTrack: idx, captionLang: entry.srclang },
-                  () => {
-                    selectSecondarySubtitleTrack(entry.track, true);
-                  }
-                )
-              );
+            appendSubtitleTrackRows(mobileSecondaryCaptionTracks, {
+              datasetKey: "secondaryCaptionTrack",
+              makeRow: makeTrackRow,
+              onSelect: (track) => {
+                selectSecondarySubtitleTrack(track, true);
+              },
             });
           } else {
             mobileSecondaryCaptionSection.classList.add("hidden");
@@ -828,22 +882,13 @@
       main.dataset.menuView = "main";
       main.className = "flex flex-col gap-0.5";
 
-      const offBtn = makeOptionButton(I18n.t("Off"), { captionTrack: "off" }, () => {
-        selectSubtitleTrack(null, true);
-        closeCaptions();
-      });
-      main.appendChild(offBtn);
-
-      subtitleEntries.forEach((entry, idx) => {
-        const trackBtn = makeOptionButton(
-          entry.label || entry.srclang,
-          { captionTrack: idx, captionLang: entry.srclang },
-          () => {
-            selectSubtitleTrack(entry.track, true);
-            closeCaptions();
-          }
-        );
-        main.appendChild(trackBtn);
+      appendSubtitleTrackRows(main, {
+        datasetKey: "captionTrack",
+        makeRow: makeOptionButton,
+        onSelect: (track) => {
+          selectSubtitleTrack(track, true);
+          closeCaptions();
+        },
       });
 
       const sep = document.createElement("div");
@@ -851,120 +896,62 @@
       main.appendChild(sep);
 
       if (subtitleEntries.length > 1) {
-        const secNav = document.createElement("button");
-        secNav.type = "button";
-        secNav.setAttribute("role", "menuitem");
-        secNav.dataset.captionSecondaryNav = "1";
-        secNav.className =
-          "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-        const secLeft = document.createElement("span");
-        secLeft.className = "flex items-center gap-2.5";
-        const secLabel = document.createElement("span");
-        secLabel.textContent = I18n.t("Secondary track");
-        secLeft.appendChild(secLabel);
-        secNav.appendChild(secLeft);
-        const secRight = document.createElement("span");
-        secRight.className = "ml-auto inline-flex items-center gap-1 text-white/55";
-        const secVal = document.createElement("span");
-        secVal.dataset.captionSecondaryValue = "1";
-        secVal.className = "text-[11px] max-w-20 truncate";
-        secVal.textContent = I18n.t("Off");
-        const secChev = document.createElement("span");
-        secChev.className = "inline-flex items-center justify-center";
-        secChev.innerHTML = MENU_ICONS.chevronRight;
-        secRight.appendChild(secVal);
-        secRight.appendChild(secChev);
-        secNav.appendChild(secRight);
-        secNav.addEventListener("click", (e) => {
-          e.stopPropagation();
-          syncCaptionsState();
-          setCaptionsMenuInvoker(secNav);
-          switchCaptionsView("secondary", "forward");
-        });
-        main.appendChild(secNav);
+        main.appendChild(
+          makeCaptionNavRow({
+            datasetKey: "captionSecondaryNav",
+            labelText: I18n.t("Secondary track"),
+            valueDatasetKey: "captionSecondaryValue",
+            valueText: I18n.t("Off"),
+            showChevron: true,
+            onClick: (btn) => {
+              syncCaptionsState();
+              setCaptionsMenuInvoker(btn);
+              switchCaptionsView("secondary", "forward");
+            },
+          })
+        );
       }
 
       if (document.getElementById("transcript-card")) {
-        const transcriptNav = document.createElement("button");
-        transcriptNav.type = "button";
-        transcriptNav.setAttribute("role", "menuitem");
-        transcriptNav.dataset.captionTranscriptNav = "1";
-        transcriptNav.className =
-          "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-        const trLeft = document.createElement("span");
-        trLeft.className = "flex items-center gap-2.5";
-        const trIcon = document.createElement("span");
-        trIcon.className = "inline-flex items-center justify-center";
-        trIcon.innerHTML = MENU_ICONS.transcript;
-        trLeft.appendChild(trIcon);
-        const trLabel = document.createElement("span");
-        trLabel.textContent = I18n.t("Transcript");
-        trLeft.appendChild(trLabel);
-        transcriptNav.appendChild(trLeft);
-        transcriptNav.addEventListener("click", (e) => {
-          e.stopPropagation();
-          closeCaptions();
-          openTranscriptPanel();
-        });
-        main.appendChild(transcriptNav);
+        main.appendChild(
+          makeCaptionNavRow({
+            datasetKey: "captionTranscriptNav",
+            iconHtml: MENU_ICONS.transcript,
+            labelText: I18n.t("Transcript"),
+            onClick: () => {
+              closeCaptions();
+              openTranscriptPanel();
+            },
+          })
+        );
       }
 
-      const settingsNav = document.createElement("button");
-      settingsNav.type = "button";
-      settingsNav.setAttribute("role", "menuitem");
-      settingsNav.dataset.captionSettingsNav = "1";
-      settingsNav.className =
-        "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-      const navLeft = document.createElement("span");
-      navLeft.className = "flex items-center gap-2.5";
-      const navIcon = document.createElement("span");
-      navIcon.className = "inline-flex items-center justify-center";
-      navIcon.innerHTML = MENU_ICONS.captionsSettings;
-      navLeft.appendChild(navIcon);
-      const navLabel = document.createElement("span");
-      navLabel.textContent = I18n.t("Caption settings");
-      navLeft.appendChild(navLabel);
-      settingsNav.appendChild(navLeft);
-      const navChev = document.createElement("span");
-      navChev.className = "ml-auto inline-flex items-center justify-center text-white/55";
-      navChev.innerHTML = MENU_ICONS.chevronRight;
-      settingsNav.appendChild(navChev);
-      settingsNav.addEventListener("click", (e) => {
-        e.stopPropagation();
-        syncCaptionStyleUI();
-        setCaptionsMenuInvoker(settingsNav);
-        switchCaptionsView("settings", "forward");
-      });
-      main.appendChild(settingsNav);
+      main.appendChild(
+        makeCaptionNavRow({
+          datasetKey: "captionSettingsNav",
+          iconHtml: MENU_ICONS.captionsSettings,
+          labelText: I18n.t("Caption settings"),
+          showChevron: true,
+          onClick: (btn) => {
+            syncCaptionStyleUI();
+            setCaptionsMenuInvoker(btn);
+            switchCaptionsView("settings", "forward");
+          },
+        })
+      );
       captionsList.appendChild(main);
 
       const settingsView = document.createElement("div");
       settingsView.dataset.menuView = "settings";
       settingsView.className = "flex flex-col gap-0.5 w-64";
       settingsView.hidden = true;
-
-      const backBtn = document.createElement("button");
-      backBtn.type = "button";
-      backBtn.setAttribute("role", "menuitem");
-      backBtn.className =
-        "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-      const backChev = document.createElement("span");
-      backChev.className = "inline-flex items-center justify-center";
-      backChev.innerHTML = MENU_ICONS.chevronLeft;
-      backBtn.appendChild(backChev);
-      const backTxt = document.createElement("span");
-      backTxt.textContent = I18n.t("Caption settings");
-      backBtn.appendChild(backTxt);
-      backBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        switchCaptionsView("main", "back");
-      });
-      settingsView.appendChild(backBtn);
-
-      const headerSep = document.createElement("div");
-      headerSep.className = "my-1 h-px bg-white/10";
-      settingsView.appendChild(headerSep);
-
+      settingsView.appendChild(
+        makeSubmenuHeader(
+          I18n.t("Caption settings"),
+          () => switchCaptionsView("main", "back"),
+          CAPTION_SUBMENU_HEADER_OPTS
+        )
+      );
       settingsView.appendChild(buildCaptionStyleControls("px-2.5 py-2 space-y-3"));
 
       captionsList.appendChild(settingsView);
@@ -974,43 +961,20 @@
         secondaryView.dataset.menuView = "secondary";
         secondaryView.className = "flex flex-col gap-0.5";
         secondaryView.hidden = true;
-        const secBackBtn = document.createElement("button");
-        secBackBtn.type = "button";
-        secBackBtn.setAttribute("role", "menuitem");
-        secBackBtn.className =
-          "w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/80 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70";
-        const secBackChev = document.createElement("span");
-        secBackChev.className = "inline-flex items-center justify-center";
-        secBackChev.innerHTML = MENU_ICONS.chevronLeft;
-        secBackBtn.appendChild(secBackChev);
-        const secBackTxt = document.createElement("span");
-        secBackTxt.textContent = I18n.t("Secondary track");
-        secBackBtn.appendChild(secBackTxt);
-        secBackBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          switchCaptionsView("main", "back");
-        });
-        secondaryView.appendChild(secBackBtn);
-        const secSep = document.createElement("div");
-        secSep.className = "my-1 h-px bg-white/10";
-        secondaryView.appendChild(secSep);
         secondaryView.appendChild(
-          makeOptionButton(I18n.t("Off"), { secondaryCaptionTrack: "off" }, () => {
-            selectSecondarySubtitleTrack(null, true);
-            closeCaptions();
-          })
+          makeSubmenuHeader(
+            I18n.t("Secondary track"),
+            () => switchCaptionsView("main", "back"),
+            CAPTION_SUBMENU_HEADER_OPTS
+          )
         );
-        subtitleEntries.forEach((entry, idx) => {
-          secondaryView.appendChild(
-            makeOptionButton(
-              entry.label || entry.srclang,
-              { secondaryCaptionTrack: idx, captionLang: entry.srclang },
-              () => {
-                selectSecondarySubtitleTrack(entry.track, true);
-                closeCaptions();
-              }
-            )
-          );
+        appendSubtitleTrackRows(secondaryView, {
+          datasetKey: "secondaryCaptionTrack",
+          makeRow: makeOptionButton,
+          onSelect: (track) => {
+            selectSecondarySubtitleTrack(track, true);
+            closeCaptions();
+          },
         });
         captionsList.appendChild(secondaryView);
       }

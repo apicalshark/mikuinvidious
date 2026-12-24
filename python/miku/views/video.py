@@ -13,6 +13,7 @@ from quart import Response, g, request
 from miku.api import comment, user, video
 from miku.api.bvid import av2bv
 from miku.core.bili_locale import get_request_bili_locale
+from miku.core.coercion import clamp_int
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.core.url_signing import build_signed_pic_url, resign_pic_url, sign_dash_manifest_url
@@ -715,16 +716,6 @@ async def api_component_meta_more(vid, idx):
     return (body, 503) if failed else body
 
 
-def _coerce_sub_comment_page_int(value, default: int, *, min_value: int = 0) -> int:
-    if isinstance(value, bool) or value is None:
-        return default
-    try:
-        parsed = int(value)
-    except TypeError, ValueError:
-        return default
-    return max(min_value, parsed)
-
-
 def _normalize_sub_comments(payload: dict, *, default_page: int = 1) -> dict:
     raw_page = payload.get("page")
     page_info = raw_page if isinstance(raw_page, dict) else {}
@@ -732,9 +723,9 @@ def _normalize_sub_comments(payload: dict, *, default_page: int = 1) -> dict:
     replies = [r for r in raw_replies if isinstance(r, dict)] if isinstance(raw_replies, list) else []
     return {
         "page": {
-            "count": _coerce_sub_comment_page_int(page_info.get("count"), 0, min_value=0),
-            "num": _coerce_sub_comment_page_int(page_info.get("num"), default_page, min_value=1),
-            "size": _coerce_sub_comment_page_int(page_info.get("size"), 20, min_value=1),
+            "count": clamp_int(page_info.get("count"), 0, min_value=0),
+            "num": clamp_int(page_info.get("num"), default_page, min_value=1),
+            "size": clamp_int(page_info.get("size"), 20, min_value=1),
         },
         "replies": replies,
     }

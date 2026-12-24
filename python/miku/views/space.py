@@ -15,6 +15,7 @@ from miku.api.client import _get_anonymous_cookies, get_wbi_mixin_key
 from miku.api.exceptions import is_risk_error
 from miku.api.wbi import enc_wbi
 from miku.core.bili_locale import get_request_bili_locale, normalize_bili_locale
+from miku.core.coercion import clamp_int
 from miku.core.fingerprints import CHROME_UA, get_article_scrape_headers
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
@@ -612,21 +613,11 @@ async def _enrich_author_articles_with_opus(uarticles: dict, opus_items, article
         await cache_mset(warm_entries, article_ttl)
 
 
-def _coerce_author_int(value, default: int, *, min_value: int = 0) -> int:
-    if isinstance(value, bool) or value is None:
-        return default
-    try:
-        parsed = int(value)
-    except TypeError, ValueError:
-        return default
-    return max(min_value, parsed)
-
-
 def _normalize_author_articles(uarticles, pn, ps: int = 20, uinfo=None) -> dict:
     payload = uarticles if isinstance(uarticles, dict) else {}
-    norm_pn = _coerce_author_int(payload.get("pn"), _coerce_author_int(pn, 1, min_value=1), min_value=1)
-    norm_ps = _coerce_author_int(payload.get("ps"), _coerce_author_int(ps, 20, min_value=1), min_value=1)
-    norm_count = _coerce_author_int(payload.get("count"), 0, min_value=0)
+    norm_pn = clamp_int(payload.get("pn"), clamp_int(pn, 1, min_value=1), min_value=1)
+    norm_ps = clamp_int(payload.get("ps"), clamp_int(ps, 20, min_value=1), min_value=1)
+    norm_count = clamp_int(payload.get("count"), 0, min_value=0)
     uinfo_dict = uinfo if isinstance(uinfo, dict) else {}
     fallback_name = uinfo_dict.get("name") if isinstance(uinfo_dict.get("name"), str) else ""
     fallback_mid = uinfo_dict.get("mid") if uinfo_dict.get("mid") is not None else ""
@@ -1008,7 +999,7 @@ async def _scrape_article_outcome(
 
     try:
         if arinfo is None:
-            arinfo = get_article_info(text, cid)
+            arinfo = get_article_info(text)
             try:
                 if is_opus:
                     o = opus.Opus(int(cvid), credential=appcred)

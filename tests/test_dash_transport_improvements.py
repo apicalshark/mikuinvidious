@@ -124,6 +124,21 @@ class TestDashTransportConfig(unittest.TestCase):
             ("bytes=84-", 16),
         )
 
+    def test_parse_byte_range_and_bounded_range(self):
+        self.assertEqual(dash_common._parse_byte_range("bytes=0-100"), (0, 100))
+        self.assertEqual(dash_common._parse_byte_range("BYTES=10-20"), (10, 20))
+        self.assertEqual(dash_common._parse_byte_range("  bytes=50-  "), (50, None))
+        self.assertEqual(dash_common._parse_byte_range("bytes=0-0"), (0, 0))
+        self.assertIsNone(dash_common._parse_byte_range(None))
+        self.assertIsNone(dash_common._parse_byte_range(""))
+        self.assertIsNone(dash_common._parse_byte_range("bytes=-100"))
+        self.assertIsNone(dash_common._parse_byte_range("bytes=100-50"))
+        self.assertIsNone(dash_common._parse_byte_range("bytes=0-10,20-30"))
+        self.assertIsNone(dash_common._parse_byte_range("items=0-10"))
+        self.assertEqual(dash_common._parse_bounded_dash_range("BYTES=0-99", max_span=100), (0, 99))
+        self.assertIsNone(dash_common._parse_bounded_dash_range("bytes=0-", max_span=100))
+        self.assertIsNone(dash_common._parse_bounded_dash_range("bytes=0-100", max_span=100))
+
 
 class TestHedgedDashOpen(unittest.IsolatedAsyncioTestCase):
     async def test_fast_primary_never_launches_hedge(self):
@@ -935,7 +950,7 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(used, url_ok)
             out = bytearray()
-            async for chunk in dash_stream._yield_dash_body(conn, "test", floor_watchdog=False):
+            async for chunk in dash_stream._yield_dash_body(conn, floor_watchdog=False):
                 out.extend(chunk)
             self.assertEqual(bytes(out), b"REST1REST2")
             await conn.close()
@@ -977,7 +992,7 @@ class TestOverlapVerification(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(used, url_good)
             note_bad.assert_called_with("upos-sz-mirroraliov.bilivideo.com")
             out = bytearray()
-            async for chunk in dash_stream._yield_dash_body(conn, "test", floor_watchdog=False):
+            async for chunk in dash_stream._yield_dash_body(conn, floor_watchdog=False):
                 out.extend(chunk)
             self.assertEqual(bytes(out), b"GOOD")
             await conn.close()
@@ -1662,10 +1677,10 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
             release.set()
             await asyncio.sleep(0.02)
 
-        # 2. _PlaybackKeepAlivePool.give/take offload slow closes without blocking callers, while close_all waits
+        # 2. CdnKeepAlivePool.give/take offload slow closes without blocking callers, while close_all waits
         release.clear()
         started.clear()
-        pool = dash_stream._PlaybackKeepAlivePool(max_idle=1, ttl=0.01)
+        pool = media_stream.CdnKeepAlivePool(key_fn=media_stream.url_pool_key, max_per_key=1, max_total=1, ttl=0.01)
         url = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/seg.m4s"
         c_evict = FakeCdnConnection(connected=True, on_close=slow_close)
         c_keep = FakeCdnConnection(connected=True)
