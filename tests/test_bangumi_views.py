@@ -247,6 +247,46 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
             body_ugc = await resp_ugc.get_data(as_text=True)
             self.assertIn('href="/video/BV1xx411c7mD?listen=0"', body_ugc)
 
+    async def test_bangumi_nyaa_api_batches_mget_and_enforces_per_key_ttl(self):
+        import time
+
+        now = time.time()
+        # Nyaa entry is older than NYAA_CACHE_TTL (expired), while bangumi meta is fresh within bangumi_ttl
+        expired_nyaa = {
+            "collection_torrents": [],
+            "ep_torrents": {},
+            "search_query": "old",
+            "is_fallback": False,
+            "fetched_at": now - (views_bangumi.NYAA_CACHE_TTL + 60),
+        }
+        fresh_bg = {
+            "meta": {"title": "Miku Chronicles"},
+            "fetched_at": now - 10,
+        }
+        mget_mock = AsyncMock(return_value=[expired_nyaa, fresh_bg])
+        get_mock = AsyncMock(side_effect=AssertionError("cache_get should not be called when bangumi_ttl > 0"))
+        set_mock = AsyncMock()
+        search_mock = AsyncMock(return_value=[])
+        get_meta_mock = AsyncMock(side_effect=AssertionError("upstream get_meta should not be called"))
+
+        client = miku.app.app.test_client()
+        with (
+            patch.dict(views_bangumi.shared.appconf["site"], {"nyaa_bangumi": True}),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=24 * 60),
+            patch.object(views_bangumi.shared, "cache_mget", mget_mock),
+            patch.object(views_bangumi.shared, "cache_get", get_mock),
+            patch.object(views_bangumi.shared, "cache_set", set_mock),
+            patch.object(views_bangumi, "search_nyaa", search_mock),
+            patch.object(views_bangumi.bangumi.Bangumi, "get_meta", get_meta_mock),
+        ):
+            resp = await client.get("/bangumi/api/nyaa/42001")
+
+        self.assertEqual(resp.status_code, 200)
+        mget_mock.assert_awaited_once()
+        mget_keys = mget_mock.await_args.args[0]
+        self.assertEqual(mget_keys, ("nyaa:data:v1:42001", "bangumi:data:42001"))
+        self.assertGreaterEqual(search_mock.await_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

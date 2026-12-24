@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+PLAYER_UI_PANELS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_panels.js"
+PLAYER_UI_MENUS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
 
 
 class PlayerReplayTests(unittest.TestCase):
@@ -178,6 +180,8 @@ video.pause = () => {{ video.paused = true; }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -465,6 +469,8 @@ video.buffered = {{ length: 0 }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -566,6 +572,9 @@ if (checkedQualities.length !== 1 || checkedQualities[0].dataset.videoQn !== "80
   throw new Error("Expected only quality 80 to match the selected source");
 }}
 
+settingsBtn.dispatchEvent(clickEvt);
+const dmNavBtn = settingsList.querySelectorAll("button").find((b) => b.querySelector("[data-danmaku-settings-value]"));
+if (dmNavBtn) dmNavBtn.dispatchEvent(clickEvt);
 const sizeBtns = settingsList.querySelectorAll("button[data-danmaku-size]");
 const [smallBtn, mediumBtn, largeBtn] = sizeBtns;
 if (smallBtn.getAttribute("aria-pressed") !== "true") {{
@@ -644,11 +653,15 @@ const settingsList = new MockEl("div");
 settingsMenu.appendChild(settingsList);
 root.appendChild(dmContainer);
 root.appendChild(dmToggle);
+const settingsBtn = new MockEl("button");
+settingsBtn.id = "quality-btn";
+root.appendChild(settingsBtn);
 root.appendChild(settingsMenu);
 
 const rootMap = {{
   "#danmaku-container": dmContainer,
   "#danmaku-toggle": dmToggle,
+  "#quality-btn": settingsBtn,
   "#quality-menu": settingsMenu,
   "#quality-list": settingsList,
 }};
@@ -681,8 +694,11 @@ video.buffered = {{ length: 0 }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+settingsBtn.dispatchEvent(new Event("click"));
 
 const resetBtn = settingsList.querySelector("[data-danmaku-reset]");
 const enabledSwitch = settingsList.querySelector("[data-danmaku-enabled-switch]");
@@ -1624,6 +1640,8 @@ const keydown = (target, key, opts = {{}}) => {{
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const outsideBody = new MockEl("body");
@@ -1952,6 +1970,8 @@ video.pause = () => {{ video.paused = true; }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 window.MikuPlayerUI.setupVodMenu({{ sources: [{{ quality: 80, new_description: "1080P" }}], isDash: false }});
@@ -2213,6 +2233,8 @@ if (!globalThis.window.HTMLDetailsElement) {{
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
 const clickEvt = () => {{
@@ -2599,6 +2621,8 @@ video.buffered = {{ length: 0 }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: true }});
 window.MikuPlayerUI.setupVodMenu({{ sources: [], isDash: false, isAudio: true }});

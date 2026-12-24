@@ -182,24 +182,15 @@ async def audio_view(auid):
 
     cache_ttl = cache_minutes("audio_minutes") * 60
     cache_key = f"audio:data:{auid}"
-    cache_hit = False
-    ainfo = None
-    acomments = {"page": {"count": 0}, "replies": []}
-    if cache_ttl > 0:
-        data = await cache_get(cache_key, cache_ttl)
-        if isinstance(data, dict) and isinstance(data.get("ainfo"), dict) and data.get("ainfo"):
-            ainfo = data["ainfo"]
-            cache_hit = True
     bili_locale = get_request_bili_locale(request.cookies)
     stream_ttl = _audio_stream_ttl(cache_ttl)
-    if cache_hit:
-        comments_res, _ = await asyncio.gather(
-            _fetch_audio_comments_safe(auid_int, bili_locale=bili_locale),
-            _ensure_single_audio_stream_url(auid, auid_int, stream_ttl=stream_ttl),
-            return_exceptions=True,
-        )
-        acomments = comments_res if isinstance(comments_res, dict) else {"page": {"count": 0}, "replies": []}
-    else:
+
+    async def _load_audio_meta():
+        if cache_ttl > 0:
+            data = await cache_get(cache_key, cache_ttl)
+            if isinstance(data, dict) and isinstance(data.get("ainfo"), dict) and data.get("ainfo"):
+                await _ensure_single_audio_stream_url(auid, auid_int, stream_ttl=stream_ttl)
+                return data["ainfo"], True
 
         async def _load_audio():
             a = audio.Audio(auid_int, credential=appcred)
@@ -213,16 +204,17 @@ async def audio_view(auid):
                 await cache_set(cache_key, {"ainfo": loaded_info}, cache_ttl)
             return loaded_info, False
 
-        audio_res, acomments = await asyncio.gather(
-            _audio_sf.do(str(auid), _load_audio),
-            _fetch_audio_comments_safe(auid_int, bili_locale=bili_locale),
-            return_exceptions=True,
-        )
-        if isinstance(audio_res, BaseException):
-            raise audio_res
-        ainfo, cache_hit = audio_res
-        if isinstance(acomments, BaseException):
-            acomments = {"page": {"count": 0}, "replies": []}
+        return await _audio_sf.do(str(auid), _load_audio)
+
+    audio_res, comments_res = await asyncio.gather(
+        _load_audio_meta(),
+        _fetch_audio_comments_safe(auid_int, bili_locale=bili_locale),
+        return_exceptions=True,
+    )
+    if isinstance(audio_res, BaseException):
+        raise audio_res
+    ainfo, cache_hit = audio_res
+    acomments = comments_res if isinstance(comments_res, dict) else {"page": {"count": 0}, "replies": []}
     vinfo = {
         "title": ainfo.get("title", auid),
         "pic": ainfo.get("cover", ""),

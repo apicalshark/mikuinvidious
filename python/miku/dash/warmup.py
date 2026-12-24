@@ -499,18 +499,32 @@ async def _fetch_range_into_cache(
             acquired = True
             dash_warmup_cache.mark_pending_active(track_key, start, end, token)
 
+            from miku.dash import fetch as dash_fetch
+            from miku.dash import stream as dash_stream
             from miku.dash.stream import (
                 _dash_candidate_urls,
                 _dash_conn_bankable,
                 _dash_upstream_urls,
                 _fetch_dash_track,
                 _filter_eager_safe_dash_urls,
+                _get_or_build_candidate_plan,
                 _is_non_media_content_type,
                 playback_pool,
             )
 
-            upstream_urls = _dash_upstream_urls(track)
-            candidate_urls = _order_urls_by_health(_dash_candidate_urls(track))
+            vid_key, idx_key, media_type_key, qn_key, cid_key = track_key
+            compiled_entry = dash_fetch._dash_mem.get(dash_fetch._dash_cache_key(vid_key, idx_key))
+            if (
+                compiled_entry is not None
+                and dash_stream._dash_candidate_urls is dash_stream._DEFAULT_DASH_CANDIDATE_URLS
+            ):
+                plan = _get_or_build_candidate_plan(compiled_entry, media_type_key, qn_key, cid_key, track)
+                upstream_urls = plan.upstream_urls
+                ordered = _order_urls_by_health(plan.candidate_pairs)
+                candidate_urls = [u for u, _ in ordered] if ordered and isinstance(ordered[0], tuple) else list(ordered)
+            else:
+                upstream_urls = _dash_upstream_urls(track)
+                candidate_urls = _order_urls_by_health(_dash_candidate_urls(track))
             urls, verified_safe = await _filter_eager_safe_dash_urls(candidate_urls, upstream_urls=upstream_urls)
             if not urls:
                 return None

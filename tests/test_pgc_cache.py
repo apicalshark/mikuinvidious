@@ -194,7 +194,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(render_player.await_args.kwargs["vinfo"]["title"], "Miku Chronicles - PV1")
 
         self.assertEqual(fake_redis.pipeline_executes, 1)
-        self.assertEqual(fake_redis.pipeline_batch_sizes, [3])
+        self.assertEqual(fake_redis.pipeline_batch_sizes, [4])
 
         season_key = versioned_key("pgc:season:42001")
         self.assertIn(season_key, fake_redis.store)

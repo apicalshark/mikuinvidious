@@ -1630,3 +1630,52 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cache._pending_by_track, {})
         self.assertEqual(cache._expiry_heap, [])
         self.assertEqual(cache.total_bytes, 0)
+
+    async def test_discard_close_tasks_bounded_and_playback_pool_offloads_slow_close(self):
+        from unittest.mock import MagicMock
+
+        loop = asyncio.get_running_loop()
+        release = asyncio.Event()
+        started = asyncio.Event()
+
+        async def slow_close(_conn):
+            started.set()
+            await release.wait()
+
+        # 1. schedule_discarded_conn_close bounds concurrency and aborts transport when cap is reached
+        c1 = FakeCdnConnection(connected=True, on_close=slow_close)
+        c2 = FakeCdnConnection(connected=True, on_close=slow_close)
+        c_over = FakeCdnConnection(connected=True)
+        mock_transport = MagicMock()
+        mock_writer = MagicMock()
+        mock_writer.transport = mock_transport
+        c_over._writer = mock_writer
+
+        with patch.object(media_stream, "_MAX_DISCARD_CLOSE_TASKS", 2):
+            baseline = len(media_stream.discard_close_tasks)
+            media_stream.schedule_discarded_conn_close(loop, c1)
+            media_stream.schedule_discarded_conn_close(loop, c2)
+            # Fill up to cap if baseline was 0, then trigger overflow
+            media_stream.schedule_discarded_conn_close(loop, c_over)
+            self.assertLessEqual(len(media_stream.discard_close_tasks), max(2, baseline))
+            mock_transport.abort.assert_called_once()
+            release.set()
+            await asyncio.sleep(0.02)
+
+        # 2. _PlaybackKeepAlivePool.give/take offload slow closes without blocking callers, while close_all waits
+        release.clear()
+        started.clear()
+        pool = dash_stream._PlaybackKeepAlivePool(max_idle=1, ttl=0.01)
+        url = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/seg.m4s"
+        c_evict = FakeCdnConnection(connected=True, on_close=slow_close)
+        c_keep = FakeCdnConnection(connected=True)
+        await pool.give(url, "", c_evict)
+        await asyncio.wait_for(
+            pool.give("https://upos-sz-mirrorali.bilivideo.com/upgcxcode/seg2.m4s", "", c_keep), timeout=0.1
+        )
+        await started.wait()
+        release.set()
+        await asyncio.sleep(0)
+        self.assertTrue(c_evict.closed)
+        await pool.close_all()
+        self.assertTrue(c_keep.closed)

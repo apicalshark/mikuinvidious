@@ -1509,7 +1509,93 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
 
         cache_set_empty.assert_awaited_once()
         written_empty_payload = cache_set_empty.await_args.args[1]
-        self.assertNotIn("owner_info", written_empty_payload)
+        self.assertIn("owner_info", written_empty_payload)
+        self.assertEqual(written_empty_payload["owner_info"], {})
+
+    async def test_owner_meta_neg_cache_short_circuits_before_redis_and_video_cache_propagates_empty_owner(self):
+        views_video._owner_meta_neg_cache.clear()
+        self.addCleanup(views_video._owner_meta_neg_cache.clear)
+        views_video._owner_meta_neg_cache.set("99123", {})
+        cache_get_mock = AsyncMock(side_effect=AssertionError("cache_get must not run on neg-cache hit"))
+        with patch.object(views_video, "cache_get", cache_get_mock):
+            res = await views_video._fetch_owner_meta({"owner": {"mid": 99123}})
+        self.assertEqual(res, {})
+        cache_get_mock.assert_not_awaited()
+
+        cached_with_empty_owner = {
+            "vinfo": {"bvid": "BV1xx411c7mD", "title": "Cached", "owner": {"name": "Up", "mid": 99124}},
+            "vtags": [{"tag_name": "miku"}],
+            "vrelated": [
+                {"bvid": "BV17x411w7KC", "title": "Rel", "pic": "", "duration": 0, "owner": {"name": ""}, "stat": {}}
+            ],
+            "vset": [{"page": 1, "part": "P1", "cid": 100}],
+            "owner_info": {},
+        }
+        fetch_owner_mock = AsyncMock(return_value={"level": 6})
+        render_mock = AsyncMock(return_value="<html>hit</html>")
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=cached_with_empty_owner)),
+            patch.object(views_video, "_fetch_owner_meta", fetch_owner_mock),
+            patch.object(views_video, "render_template_with_theme", render_mock),
+            patch.object(
+                views_video,
+                "_normalize_related_videos",
+                wraps=views_video._normalize_related_videos,
+            ) as norm_spy,
+        ):
+            async with app.test_request_context("/video/BV1xx411c7mD"):
+                resp = await views_video.video_view("BV1xx411c7mD")
+        self.assertEqual(resp.status_code, 200)
+        fetch_owner_mock.assert_not_awaited()
+        self.assertEqual(render_mock.await_args.kwargs["owner_info"], {})
+        self.assertEqual(norm_spy.call_count, 1)
+
+        legacy_cached = dict(cached_with_empty_owner)
+        legacy_cached.pop("owner_info")
+        fetch_owner_legacy = AsyncMock(return_value={"level": 5})
+        render_legacy = AsyncMock(return_value="<html>legacy</html>")
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_video, "cache_minutes", return_value=10),
+            patch.object(views_video, "cache_get", AsyncMock(return_value=legacy_cached)),
+            patch.object(views_video, "_fetch_owner_meta", fetch_owner_legacy),
+            patch.object(views_video, "render_template_with_theme", render_legacy),
+        ):
+            async with app.test_request_context("/video/BV1xx411c7mD"):
+                resp_legacy = await views_video.video_view("BV1xx411c7mD")
+        self.assertEqual(resp_legacy.status_code, 200)
+        fetch_owner_legacy.assert_awaited_once()
+        self.assertEqual(render_legacy.await_args.kwargs["owner_info"], {"level": 5})
+
+    async def test_audio_view_fetches_comments_concurrently_with_metadata_cache_lookup(self):
+        meta_started = asyncio.Event()
+        comments_started = asyncio.Event()
+
+        async def fake_cache_get(_key, _ttl):
+            meta_started.set()
+            await asyncio.wait_for(comments_started.wait(), timeout=1.0)
+            return {"ainfo": {"title": "Song", "cover": "", "intro": "", "author": "Miku", "mid": 1}}
+
+        async def fake_fetch_comments(auid_int, *, bili_locale=None):
+            comments_started.set()
+            await asyncio.wait_for(meta_started.wait(), timeout=1.0)
+            return {"page": {"count": 1}, "replies": []}
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_audio, "cache_minutes", return_value=10),
+            patch.object(views_audio, "cache_get", side_effect=fake_cache_get),
+            patch.object(views_audio, "_ensure_single_audio_stream_url", AsyncMock()),
+            patch.object(views_audio, "_fetch_audio_comments_safe", side_effect=fake_fetch_comments),
+            patch.object(views_audio, "render_template_with_theme", AsyncMock(return_value="<html>audio</html>")),
+        ):
+            async with app.test_request_context("/audio/au12345"):
+                resp = await views_audio.audio_view("au12345")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("X-Cache"), "HIT")
 
     async def test_video_stale_cache_fallback_reuses_embedded_owner_info(self):
         embedded_owner = {"level": 6, "level_info": {"current_level": 6}}

@@ -792,7 +792,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
             patch.object(media_res, "make_video", return_value=EmptyPbAndXmlVideo()),
-            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, "[]"])),
+            patch.object(media_res.appredis, "mget", AsyncMock(return_value=[None, "[]"])),
             patch.object(media_res.appredis, "setex", AsyncMock()),
         ):
             resp_cached = await client.get(url, headers={"Cookie": "bili_locale=en"})
@@ -804,7 +804,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
             patch.object(media_res, "make_video", return_value=EmptyPbAndXmlVideo()),
-            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "mget", AsyncMock(return_value=[None, None])),
             patch.object(media_res.appredis, "setex", AsyncMock()),
         ):
             resp_upstream = await client.get(url, headers={"Cookie": "bili_locale=en"})
@@ -825,7 +825,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(miku.app.appconf["bili"], {"locale_enabled": True, "default_locale": ""}),
             patch.object(media_res, "make_video", return_value=IncompletePbVideo()),
-            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, "[]"])),
+            patch.object(media_res.appredis, "mget", AsyncMock(return_value=[None, "[]"])),
             patch.object(media_res.appredis, "setex", AsyncMock()),
         ):
             resp_incomplete = await client.get(url, headers={"Cookie": "bili_locale=en"})
@@ -849,7 +849,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         media_res._danmaku_neg_cache.clear()
         with (
             patch.object(media_res, "make_video", return_value=FailingPbVideo()),
-            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "mget", AsyncMock(return_value=[None, None])),
             patch.object(media_res.appredis, "setex", setex_mock),
         ):
             resp = await client.get(url, headers={"Cookie": "bili_locale=en"})
@@ -873,7 +873,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         media_res._danmaku_neg_cache.clear()
         with (
             patch.object(media_res, "make_video", return_value=EmptyPbVideo()),
-            patch.object(media_res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(media_res.appredis, "mget", AsyncMock(return_value=[None, None])),
             patch.object(media_res.appredis, "setex", setex_empty),
         ):
             resp2 = await client.get(url, headers={"Cookie": "bili_locale=en"})
@@ -887,7 +887,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         media_res._danmaku_neg_cache.clear()
         with (
             patch.object(media_res, "make_video", return_value=FailingPbVideo()),
-            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, cached_default_json])),
+            patch.object(media_res.appredis, "mget", AsyncMock(return_value=[None, cached_default_json])),
             patch.object(media_res.appredis, "setex", setex_fail_cached),
             patch.object(media_res, "parse_danmaku", side_effect=AssertionError("must not parse cached JSON")),
         ):
@@ -900,7 +900,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         media_res._danmaku_neg_cache.clear()
         with (
             patch.object(media_res, "make_video", return_value=EmptyPbVideo()),
-            patch.object(media_res.appredis, "get", AsyncMock(side_effect=[None, cached_default_json])),
+            patch.object(media_res.appredis, "mget", AsyncMock(return_value=[None, cached_default_json])),
             patch.object(media_res.appredis, "setex", setex_empty_cached),
             patch.object(media_res, "parse_danmaku", side_effect=AssertionError("must not parse cached JSON")),
         ):

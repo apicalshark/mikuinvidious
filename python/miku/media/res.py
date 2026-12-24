@@ -139,20 +139,80 @@ def _is_empty_danmaku_json(payload: bytes | str) -> bool:
     return False
 
 
+def _parse_cached_danmaku_value(cached) -> bytes | str | None:
+    if isinstance(cached, bytes):
+        stripped = cached.strip()
+        if stripped.startswith(b"[") and stripped.endswith(b"]"):
+            return stripped
+    elif isinstance(cached, str):
+        stripped = cached.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            return stripped
+    return None
+
+
 async def _read_cached_danmaku_json(cache_key: str) -> bytes | str | None:
     try:
         cached = await appredis.get(cache_key)
-        if isinstance(cached, bytes):
-            stripped = cached.strip()
-            if stripped.startswith(b"[") and stripped.endswith(b"]"):
-                return stripped
-        elif isinstance(cached, str):
-            stripped = cached.strip()
-            if stripped.startswith("[") and stripped.endswith("]"):
-                return stripped
+        return _parse_cached_danmaku_value(cached)
     except Exception:
         pass
     return None
+
+
+async def _read_cached_danmaku_pair(
+    pb_cache_key: str,
+    default_cache_key: str,
+) -> tuple[bytes | str | None, bytes | str | None]:
+    mget_fn = getattr(appredis, "mget", None)
+    if callable(mget_fn):
+        try:
+            values = await mget_fn([pb_cache_key, default_cache_key])
+            if isinstance(values, (list, tuple)) and len(values) == 2:
+                return _parse_cached_danmaku_value(values[0]), _parse_cached_danmaku_value(values[1])
+        except Exception:
+            return None, None
+        return None, None
+    return (
+        await _read_cached_danmaku_json(pb_cache_key),
+        await _read_cached_danmaku_json(default_cache_key),
+    )
+
+
+async def _fetch_default_danmaku_xml_outcome(
+    vid: str,
+    idx: int,
+    default_cache_key: str,
+    default_sf_key: str,
+    *,
+    video_obj=None,
+) -> tuple[bytes | str, bool, bool, bool]:
+    """Fetch, HTML-guard, parse, and cache default XML danmaku.
+
+    Returns ``(payload, has_items, upstream_error, should_neg_cache)``.
+    """
+    try:
+        v = video_obj if video_obj is not None else make_video(vid, shared.appcred)
+        xml = await v.get_danmaku_xml(idx)
+        upstream_error = bool(getattr(v, "_danmaku_upstream_error", False))
+        if not xml or not isinstance(xml, str):
+            if not upstream_error:
+                _danmaku_neg_cache.set(default_sf_key, True)
+            return b"[]", False, upstream_error, not upstream_error
+        if _looks_like_html_text(xml):
+            return b"[]", False, upstream_error, False
+        payload, has_items = await _run_danmaku_parse(_parse_danmaku_xml_json, xml)
+        is_xml_like = xml.lstrip("\ufeff").lstrip().startswith("<")
+        should_cache_xml = is_xml_like and (has_items or "<d " not in xml)
+        if should_cache_xml:
+            try:
+                await appredis.setex(default_cache_key, DANMAKU_CACHE_TTL, payload)
+            except Exception:
+                pass
+        return payload, has_items, upstream_error, (not has_items and not upstream_error and should_cache_xml)
+    except Exception as e:
+        print(f"Danmaku error for {vid}:{idx}: {e}")
+        return b"[]", False, True, False
 
 
 @rate_limit(**RATE_LIMITS["normal"], key_func=ip_family_key("danmaku"))
@@ -168,7 +228,8 @@ async def _danmaku_res_impl(vid, idx=0):
         return _danmaku_json_response(b"[]")
 
     bili_locale = get_request_bili_locale(request.cookies)
-    sf_key = f"{vid}:{idx}:{bili_locale}" if bili_locale else f"{vid}:{idx}"
+    default_sf_key = f"{vid}:{idx}"
+    sf_key = f"{default_sf_key}:{bili_locale}" if bili_locale else default_sf_key
     if _danmaku_neg_cache.get(sf_key) is not None:
         return _danmaku_json_response(b"[]")
 
@@ -176,7 +237,7 @@ async def _danmaku_res_impl(vid, idx=0):
 
     if bili_locale:
         pb_cache_key = f"miku_danmaku_json_{vid}_{idx}_{bili_locale}"
-        cached_json = await _read_cached_danmaku_json(pb_cache_key)
+        cached_json, prefetched_default = await _read_cached_danmaku_pair(pb_cache_key, default_cache_key)
         if cached_json is not None:
             return _danmaku_json_response(cached_json)
 
@@ -198,7 +259,7 @@ async def _danmaku_res_impl(vid, idx=0):
                 print(f"Danmaku pb error for {vid}:{idx} ({bili_locale}): {e}")
 
             cache_xml_under_pb = pb_complete or bool(getattr(v, "_danmaku_pb_exceeded_limit", False))
-            cached_default_json = await _read_cached_danmaku_json(default_cache_key)
+            cached_default_json = prefetched_default
             if cached_default_json is not None:
                 is_empty = _is_empty_danmaku_json(cached_default_json)
                 if cache_xml_under_pb and not is_empty:
@@ -210,32 +271,23 @@ async def _danmaku_res_impl(vid, idx=0):
                     _danmaku_neg_cache.set(sf_key, True)
                 return cached_default_json
 
-            try:
-                xml = await v.get_danmaku_xml(idx)
-                upstream_error = bool(getattr(v, "_danmaku_upstream_error", False))
-                if xml and isinstance(xml, str) and not _looks_like_html_text(xml):
-                    payload, has_items = await _run_danmaku_parse(_parse_danmaku_xml_json, xml)
-                    is_xml_like = xml.lstrip("\ufeff").lstrip().startswith("<")
-                    should_cache_xml = is_xml_like and (has_items or "<d " not in xml)
-                    if should_cache_xml:
-                        try:
-                            await appredis.setex(default_cache_key, DANMAKU_CACHE_TTL, payload)
-                        except Exception:
-                            pass
-                    if cache_xml_under_pb and has_items:
-                        try:
-                            await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, payload)
-                        except Exception:
-                            pass
-                    elif pb_complete and not has_items and not upstream_error and should_cache_xml:
-                        _danmaku_neg_cache.set(sf_key, True)
-                    return payload
-                if pb_complete and not upstream_error and not (isinstance(xml, str) and _looks_like_html_text(xml)):
+            if _danmaku_neg_cache.get(default_sf_key) is not None:
+                if pb_complete:
                     _danmaku_neg_cache.set(sf_key, True)
                 return b"[]"
-            except Exception as e:
-                print(f"Danmaku error for {vid}:{idx} ({bili_locale}): {e}")
-                return b"[]"
+
+            payload, has_items, _upstream_error, should_neg_cache = await _danmaku_sf.do(
+                default_sf_key,
+                lambda: _fetch_default_danmaku_xml_outcome(vid, idx, default_cache_key, default_sf_key, video_obj=v),
+            )
+            if cache_xml_under_pb and has_items:
+                try:
+                    await appredis.setex(pb_cache_key, DANMAKU_CACHE_TTL, payload)
+                except Exception:
+                    pass
+            elif pb_complete and should_neg_cache:
+                _danmaku_neg_cache.set(sf_key, True)
+            return payload
 
         payload = await _danmaku_sf.do(sf_key, _fetch_danmaku_locale)
         return _danmaku_json_response(payload)
@@ -244,29 +296,10 @@ async def _danmaku_res_impl(vid, idx=0):
     if cached_json is not None:
         return _danmaku_json_response(cached_json)
 
-    async def _fetch_danmaku() -> bytes | str:
-        try:
-            v = make_video(vid, shared.appcred)
-            xml = await v.get_danmaku_xml(idx)
-            upstream_error = bool(getattr(v, "_danmaku_upstream_error", False))
-            if not xml or not isinstance(xml, str):
-                if not upstream_error:
-                    _danmaku_neg_cache.set(sf_key, True)
-                return b"[]"
-            if _looks_like_html_text(xml):
-                return b"[]"
-            payload, has_items = await _run_danmaku_parse(_parse_danmaku_xml_json, xml)
-            if xml.lstrip("\ufeff").lstrip().startswith("<") and (has_items or "<d " not in xml):
-                try:
-                    await appredis.setex(default_cache_key, DANMAKU_CACHE_TTL, payload)
-                except Exception:
-                    pass
-            return payload
-        except Exception as e:
-            print(f"Danmaku error for {vid}:{idx}: {e}")
-            return b"[]"
-
-    payload = await _danmaku_sf.do(sf_key, _fetch_danmaku)
+    payload, _, _, _ = await _danmaku_sf.do(
+        default_sf_key,
+        lambda: _fetch_default_danmaku_xml_outcome(vid, idx, default_cache_key, default_sf_key),
+    )
     return _danmaku_json_response(payload)
 
 

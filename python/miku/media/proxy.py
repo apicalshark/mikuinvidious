@@ -225,23 +225,19 @@ class _HlsKeepAlivePool:
             pool.entries.pop(origin, None)
         if stale:
             loop = asyncio.get_running_loop()
-            try:
-                await self._close_conns_safely(stale, loop)
-            except BaseException:
-                if chosen is not None:
-                    schedule_discarded_conn_close(loop, chosen)
-                raise
+            for stale_conn in stale:
+                schedule_discarded_conn_close(loop, stale_conn)
         return chosen
 
     async def give(self, url: str, proxy_url: str | None, conn) -> None:
         loop = asyncio.get_running_loop()
         origin = _hls_pool_origin_key(url, proxy_url)
         if origin is None or self._max_total <= 0 or self._max_per_origin <= 0 or not _hls_conn_is_live(conn):
-            await self._close_conns_safely([conn], loop)
+            schedule_discarded_conn_close(loop, conn)
             return
         pool = self._get_loop_pool(create=True)
         if pool is None or pool.closed:
-            await self._close_conns_safely([conn], loop)
+            schedule_discarded_conn_close(loop, conn)
             return
 
         to_close: list[object] = []
@@ -262,8 +258,8 @@ class _HlsKeepAlivePool:
         if pool.reaper is None or pool.reaper.done():
             pool.reaper = loop.create_task(self._reap(pool))
 
-        if to_close:
-            await self._close_conns_safely(to_close, loop)
+        for evicted in to_close:
+            schedule_discarded_conn_close(loop, evicted)
 
     async def _reap(self, pool: _HlsLoopPool) -> None:
         loop = asyncio.get_running_loop()
@@ -348,7 +344,7 @@ async def _build_hls_playlist_response(
         if completed and reuse_pool is not None and _hls_conn_reusable(conn, resp_headers):
             await reuse_pool.give(target_url, proxy_url, conn)
         else:
-            await conn.close()
+            schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
     return Response(
         rewritten,
         status=200,
@@ -468,6 +464,70 @@ async def _safe_redis_delete(key: str) -> bool:
         return False
 
 
+_FAILOVER_HANDSHAKE_TIMEOUT = 6.0
+_FAILOVER_TOTAL_BUDGET_SEC = 18.0
+_DEBUG_BODY_READ_TIMEOUT = 0.5
+_PROXY_HOST_COOLDOWN_SEC = 45.0
+_PROXY_HOST_HEALTH_MAX = 256
+_proxy_host_health: dict[str, float] = {}
+
+
+def _proxy_url_host(url: str) -> str:
+    try:
+        return (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _note_proxy_host_bad(host: str, *, cooldown: float = _PROXY_HOST_COOLDOWN_SEC) -> None:
+    h = (host or "").strip().lower()
+    if not h or cooldown <= 0:
+        return
+    now = time.monotonic()
+    _proxy_host_health[h] = now + cooldown
+    if len(_proxy_host_health) > _PROXY_HOST_HEALTH_MAX:
+        expired = [k for k, exp in _proxy_host_health.items() if exp <= now]
+        for k in expired:
+            _proxy_host_health.pop(k, None)
+        while len(_proxy_host_health) > _PROXY_HOST_HEALTH_MAX:
+            oldest = min(_proxy_host_health, key=_proxy_host_health.__getitem__)
+            _proxy_host_health.pop(oldest, None)
+
+
+def _note_proxy_host_ok(host: str) -> None:
+    h = (host or "").strip().lower()
+    if h:
+        _proxy_host_health.pop(h, None)
+
+
+def _is_proxy_host_cooled_down(host: str, *, now: float | None = None) -> bool:
+    h = (host or "").strip().lower()
+    if not h:
+        return False
+    exp = _proxy_host_health.get(h)
+    if exp is None:
+        return False
+    ts = time.monotonic() if now is None else now
+    if exp <= ts:
+        _proxy_host_health.pop(h, None)
+        return False
+    return True
+
+
+def _order_proxy_candidates_by_health(urls: list[str]) -> list[str]:
+    if len(urls) <= 1 or not _proxy_host_health:
+        return list(urls)
+    now = time.monotonic()
+    healthy: list[str] = []
+    cooled: list[str] = []
+    for u in urls:
+        if _is_proxy_host_cooled_down(_proxy_url_host(u), now=now):
+            cooled.append(u)
+        else:
+            healthy.append(u)
+    return healthy + cooled
+
+
 async def _cdn_handshake(target_url: str, headers: dict, proxy_url: str | None, label: str):
     """Connect + send request + read headers; (conn, headers) or (None, None)."""
     c = CdnConnection(target_url, headers=headers, proxy_url=proxy_url, read_timeout=PROXY_READ_TIMEOUT)
@@ -481,7 +541,7 @@ async def _cdn_handshake(target_url: str, headers: dict, proxy_url: str | None, 
         raise
     except Exception as e:
         print(f"[Proxy] {label} handshake failed: {e}")
-        await c.close()
+        schedule_discarded_conn_close(asyncio.get_running_loop(), c)
         return None, None
 
 
@@ -494,7 +554,8 @@ async def _establish_cdn_connection(url: str, headers: dict, proxy_url: str | No
         conn, resp_headers = await _cdn_handshake(url, headers, proxy_url, f"primary attempt {attempt + 1}/3")
         if conn is not None:
             return conn, resp_headers
-        await asyncio.sleep(0.5 * (attempt + 1))
+        if attempt < 2:
+            await asyncio.sleep(0.5 * (attempt + 1))
     return None, None
 
 
@@ -530,23 +591,81 @@ async def _pooled_cdn_handshake(
     accept_status,
     use_pool: bool = True,
     establish: bool = False,
+    timeout: float | None = None,
 ):
+    loop = asyncio.get_running_loop()
     if use_pool:
         pooled = await pool.take(target_url, proxy_url)
         if pooled is not None:
             try:
-                rh = await pooled.next_request(headers, path=_url_request_path(target_url))
+                if timeout is not None:
+                    async with asyncio.timeout(timeout):
+                        rh = await pooled.next_request(headers, path=_url_request_path(target_url))
+                else:
+                    rh = await pooled.next_request(headers, path=_url_request_path(target_url))
                 if accept_status(rh.status_code):
                     return pooled, rh
-                await quiet_close_conn(pooled)
+                schedule_discarded_conn_close(loop, pooled)
             except asyncio.CancelledError:
                 await quiet_close_conn(pooled)
                 raise
             except Exception:
-                await quiet_close_conn(pooled)
+                schedule_discarded_conn_close(loop, pooled)
+    if timeout is not None:
+        try:
+            async with asyncio.timeout(timeout):
+                if establish:
+                    return await _establish_cdn_connection(target_url, headers, proxy_url)
+                return await _cdn_handshake(target_url, headers, proxy_url, label)
+        except TimeoutError:
+            print(f"[Proxy] {label} handshake timed out after {timeout:.1f}s")
+            return None, None
     if establish:
         return await _establish_cdn_connection(target_url, headers, proxy_url)
     return await _cdn_handshake(target_url, headers, proxy_url, label)
+
+
+_DEFAULT_POOLED_CDN_HANDSHAKE = _pooled_cdn_handshake
+
+
+async def _call_pooled_handshake_with_timeout(
+    target_url: str,
+    headers: dict[str, str],
+    proxy_url: str | None,
+    label: str,
+    *,
+    pool,
+    accept_status,
+    use_pool: bool,
+    establish: bool,
+    timeout: float,
+):
+    if _pooled_cdn_handshake is _DEFAULT_POOLED_CDN_HANDSHAKE:
+        return await _pooled_cdn_handshake(
+            target_url,
+            headers,
+            proxy_url,
+            label,
+            pool=pool,
+            accept_status=accept_status,
+            use_pool=use_pool,
+            establish=establish,
+            timeout=timeout,
+        )
+    try:
+        async with asyncio.timeout(timeout):
+            return await _pooled_cdn_handshake(
+                target_url,
+                headers,
+                proxy_url,
+                label,
+                pool=pool,
+                accept_status=accept_status,
+                use_pool=use_pool,
+                establish=establish,
+            )
+    except TimeoutError:
+        return None, None
 
 
 def _is_acceptable_progressive_status(status_code: int, req_headers: dict | None) -> bool:
@@ -564,49 +683,57 @@ def _synthesize_progressive_mirrors(url: str) -> list[str]:
 
 async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, *, primary_url: str | None = None):
     """Try the cached backup CDN URL, then synthesized .bilivideo mirrors; (conn, headers, url) or (None, None, None)."""
+    deadline = time.monotonic() + _FAILOVER_TOTAL_BUDGET_SEC
     bak_url = await _safe_redis_get(f"mikuinv_{vid}_{vidx}_{vqn}_bak")
+    if isinstance(bak_url, bytes):
+        bak_url = bak_url.decode()
+
+    candidates: list[tuple[str, str]] = []
+    seen_urls: set[str] = set()
     if bak_url:
-        if isinstance(bak_url, bytes):
-            bak_url = bak_url.decode()
-        ok, bak_host, bak_ips = await _resolve_safe_proxy_ips(bak_url, use_dns_cache=True)
-        if ok:
-            with pinned_dns_context(bak_host, bak_ips):
-                conn, rh = await _pooled_cdn_handshake(
-                    bak_url,
-                    headers,
-                    proxy_url,
-                    f"progressive backup qn={vqn}",
-                    pool=progressive_keepalive_pool,
-                    accept_status=lambda code: not _is_progressive_pool_retryable_status(code),
-                    use_pool=True,
-                    establish=True,
-                )
-            if conn is not None:
-                if _is_acceptable_progressive_status(rh.status_code, headers):
-                    return conn, rh, bak_url
-                await conn.close()
+        seen_urls.add(bak_url)
+        candidates.append((bak_url, f"progressive backup qn={vqn}"))
     if primary_url:
         for mirror_url in _synthesize_progressive_mirrors(primary_url):
-            if mirror_url == bak_url:
-                continue
-            ok, mirror_host, mirror_ips = await _resolve_safe_proxy_ips(mirror_url, use_dns_cache=True)
-            if not ok:
-                continue
-            with pinned_dns_context(mirror_host, mirror_ips):
-                conn, rh = await _pooled_cdn_handshake(
-                    mirror_url,
-                    headers,
-                    proxy_url,
-                    f"progressive mirror qn={vqn}",
-                    pool=progressive_keepalive_pool,
-                    accept_status=lambda code: not _is_progressive_pool_retryable_status(code),
-                    use_pool=True,
-                    establish=False,
-                )
-            if conn is not None:
-                if _is_acceptable_progressive_status(rh.status_code, headers):
-                    return conn, rh, mirror_url
-                await conn.close()
+            if mirror_url not in seen_urls:
+                seen_urls.add(mirror_url)
+                candidates.append((mirror_url, f"progressive mirror qn={vqn}"))
+
+    if not candidates:
+        return None, None, None
+
+    label_by_url = dict(candidates)
+    ordered_urls = _order_proxy_candidates_by_health([u for u, _ in candidates])
+    loop = asyncio.get_running_loop()
+    for cand_url in ordered_urls:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        ok, cand_host, cand_ips = await _resolve_safe_proxy_ips(cand_url, use_dns_cache=True)
+        if not ok:
+            continue
+        attempt_timeout = min(_FAILOVER_HANDSHAKE_TIMEOUT, remaining)
+        with pinned_dns_context(cand_host, cand_ips):
+            conn, rh = await _call_pooled_handshake_with_timeout(
+                cand_url,
+                headers,
+                proxy_url,
+                label_by_url[cand_url],
+                pool=progressive_keepalive_pool,
+                accept_status=lambda code: not _is_progressive_pool_retryable_status(code),
+                use_pool=True,
+                establish=False,
+                timeout=attempt_timeout,
+            )
+        host_key = _proxy_url_host(cand_url)
+        if conn is not None:
+            if _is_acceptable_progressive_status(rh.status_code, headers):
+                _note_proxy_host_ok(host_key)
+                return conn, rh, cand_url
+            _note_proxy_host_bad(host_key)
+            schedule_discarded_conn_close(loop, conn)
+        else:
+            _note_proxy_host_bad(host_key)
     return None, None, None
 
 
@@ -1711,7 +1838,7 @@ async def _connect_hls_with_failover(
 
     if conn is not None:
         if resp_headers.status_code in [403, 412, 514]:
-            await conn.close()
+            schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
             await TicketManager.refresh_cdn_headers(headers)
             conn, resp_headers = await _cdn_handshake(primary_url, headers, proxy_url, "live-hls ticket retry")
 
@@ -1730,23 +1857,36 @@ async def _connect_hls_with_failover(
 
         if conn is not None:
             if not _is_hls_retryable_status(resp_headers.status_code):
+                _note_proxy_host_ok(_proxy_url_host(final_url))
                 return conn, resp_headers, final_url, None
-            await conn.close()
+            _note_proxy_host_bad(_proxy_url_host(final_url))
+            schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
             conn = None
+        else:
+            _note_proxy_host_bad(_proxy_url_host(final_url))
+    else:
+        _note_proxy_host_bad(_proxy_url_host(primary_url))
 
     candidates = list(backup_urls)
     if final_url != primary_url:
         candidates.extend(synthesize_gotcha_urls(final_url))
 
-    for bak_url in candidates:
+    failover_deadline = time.monotonic() + _FAILOVER_TOTAL_BUDGET_SEC
+    ordered_candidates = _order_proxy_candidates_by_health(candidates)
+    loop = asyncio.get_running_loop()
+    for bak_url in ordered_candidates:
         if not bak_url or bak_url in tried:
             continue
+        remaining = failover_deadline - time.monotonic()
+        if remaining <= 0:
+            break
         tried.add(bak_url)
         ok, bak_host, bak_ips = await _resolve_safe_proxy_ips(bak_url, use_dns_cache=True)
         if not ok:
             continue
+        attempt_timeout = min(_FAILOVER_HANDSHAKE_TIMEOUT, remaining)
         with pinned_dns_context(bak_host, bak_ips):
-            b_conn, b_rh = await _pooled_cdn_handshake(
+            b_conn, b_rh = await _call_pooled_handshake_with_timeout(
                 bak_url,
                 headers,
                 proxy_url,
@@ -1755,8 +1895,10 @@ async def _connect_hls_with_failover(
                 accept_status=lambda code: not _is_hls_retryable_status(code),
                 use_pool=use_pool,
                 establish=False,
+                timeout=attempt_timeout,
             )
         if b_conn is None:
+            _note_proxy_host_bad(_proxy_url_host(bak_url))
             continue
         b_final = bak_url
         if b_rh.status_code in (301, 302, 303, 307, 308):
@@ -1765,10 +1907,13 @@ async def _connect_hls_with_failover(
             if err_resp is not None:
                 if err_resp.status_code == 403:
                     return None, None, b_final, err_resp
+                _note_proxy_host_bad(_proxy_url_host(b_final))
                 continue
         if not _is_hls_retryable_status(b_rh.status_code):
+            _note_proxy_host_ok(_proxy_url_host(b_final))
             return b_conn, b_rh, b_final, None
-        await b_conn.close()
+        _note_proxy_host_bad(_proxy_url_host(b_final))
+        schedule_discarded_conn_close(loop, b_conn)
 
     return None, None, primary_url, Response("Upstream error", status=502)
 
@@ -2070,6 +2215,7 @@ async def proxy_main(subpath):
                         establish=True,
                     )
                 if conn is None:
+                    _note_proxy_host_bad(_proxy_url_host(url))
                     # Primary unreachable (transport-level, not URL staleness — so the
                     # backup key is kept) — try the backup URL and mirrors before 502.
                     conn, resp_headers, bak_used_url = await _try_backup_url(
@@ -2084,14 +2230,15 @@ async def proxy_main(subpath):
                 print(f"[Proxy] Connected: {used_url[:50]}... Status: {resp_headers.status_code}")
 
                 if not is_hls_live and resp_headers.status_code in [403, 412, 514]:
-                    # Read response body for debugging
+                    # Read response body for debugging (capped so slow error bodies do not stall failover)
                     try:
-                        debug_body = await conn.read_debug_body()
+                        async with asyncio.timeout(_DEBUG_BODY_READ_TIMEOUT):
+                            debug_body = await conn.read_debug_body()
                         print(f"[Proxy] CDN {resp_headers.status_code} body: {debug_body[:500]}")
                     except Exception:
                         pass
                     print(f"[Proxy] CDN returned {resp_headers.status_code}. Refreshing ticket and retrying...")
-                    await conn.close()
+                    schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
                     await TicketManager.refresh_cdn_headers(headers)
                     if used_url == url:
                         retry_ok, retry_host, retry_ips = True, pinned_host, pinned_ips
@@ -2114,22 +2261,30 @@ async def proxy_main(subpath):
                 if not is_live and (
                     conn is None or resp_headers is None or _is_progressive_failover_status(resp_headers.status_code)
                 ):
+                    _note_proxy_host_bad(_proxy_url_host(used_url))
                     should_delete_primary = (
                         conn is None
                         or resp_headers is None
                         or resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES
                     )
                     if conn is not None:
-                        await conn.close()
+                        schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
                         conn = None
 
+                    failover_deadline = time.monotonic() + _FAILOVER_TOTAL_BUDGET_SEC
+                    loop = asyncio.get_running_loop()
+
                     async def try_url(target_url: str, label: str) -> tuple:
+                        remaining = failover_deadline - time.monotonic()
+                        if remaining <= 0:
+                            return None, None, None
                         ok_fb, fb_host, fb_ips = await _resolve_safe_proxy_ips(target_url, use_dns_cache=True)
                         if not ok_fb:
                             print(f"[Proxy] {label} rejected unsafe fallback URL")
                             return None, None, None
+                        attempt_timeout = min(_FAILOVER_HANDSHAKE_TIMEOUT, remaining)
                         with pinned_dns_context(fb_host, fb_ips):
-                            c, rh = await _pooled_cdn_handshake(
+                            c, rh = await _call_pooled_handshake_with_timeout(
                                 target_url,
                                 headers,
                                 proxy_url,
@@ -2138,12 +2293,18 @@ async def proxy_main(subpath):
                                 accept_status=lambda code: _is_acceptable_progressive_status(code, headers),
                                 use_pool=True,
                                 establish=False,
+                                timeout=attempt_timeout,
                             )
+                        host_key = _proxy_url_host(target_url)
                         if c is not None:
                             if _is_acceptable_progressive_status(rh.status_code, headers):
+                                _note_proxy_host_ok(host_key)
                                 print(f"[Proxy] {label} succeeded ({rh.status_code})")
                                 return c, rh, target_url
-                            await c.close()
+                            _note_proxy_host_bad(host_key)
+                            schedule_discarded_conn_close(loop, c)
+                        else:
+                            _note_proxy_host_bad(host_key)
                         return None, None, None
 
                     # Only delete cached primary URL for stale-URL statuses or ticket-refresh retry failures,
@@ -2171,9 +2332,12 @@ async def proxy_main(subpath):
                         or resp_headers is None
                         or _is_progressive_failover_status(resp_headers.status_code)
                     ):
-                        for mirror_url in _synthesize_progressive_mirrors(url):
-                            if mirror_url == bak_url:
-                                continue
+                        mirror_candidates = [
+                            m_url for m_url in _synthesize_progressive_mirrors(url) if m_url != bak_url
+                        ]
+                        for mirror_url in _order_proxy_candidates_by_health(mirror_candidates):
+                            if failover_deadline - time.monotonic() <= 0:
+                                break
                             m_conn, m_rh, m_used = await try_url(mirror_url, f"mirror qn={vqn}")
                             if m_conn:
                                 conn, resp_headers, used_url = m_conn, m_rh, m_used

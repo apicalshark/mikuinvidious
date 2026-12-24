@@ -1471,6 +1471,110 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(rendered_uvids["list"]["vlist"][1], original_vlist[1])
         self.assertFalse(hasattr(views_space, "copy"))
 
+    async def test_read_view_batches_mget_and_skips_duplicate_cache_lookup_in_scrape(self):
+        mget_mock = AsyncMock(return_value=[None, None])
+        get_mock = AsyncMock(side_effect=AssertionError("cache_get should not be called when cache_mget is active"))
+        set_mock = AsyncMock()
+        render = AsyncMock(return_value="<html>ok</html>")
+
+        class FakeResp:
+            status_code = 200
+            text = "<html><body>article</body></html>"
+            url = "https://www.bilibili.com/read/cv999"
+
+            async def aclose(self):
+                pass
+
+        class FakeClient:
+            def build_request(self, method, url, headers=None):
+                return (method, url, headers)
+
+            async def send(self, req, follow_redirects=True):
+                return FakeResp()
+
+        with (
+            patch.object(views_space, "cache_minutes", return_value=10),
+            patch.object(views_space, "cache_mget", mget_mock),
+            patch.object(views_space, "cache_get", get_mock),
+            patch.object(views_space, "cache_set", set_mock),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=FakeClient())),
+            patch.object(views_space, "_resolve_cv_opus_id", AsyncMock(return_value=None)),
+            patch.object(views_space, "article_to_html", return_value="<p>hello</p>"),
+            patch.object(
+                views_space,
+                "get_article_info",
+                return_value={"title": "Batched Article", "author": {"name": "Author", "mid": 0}},
+            ),
+            patch.object(views_space.article.Article, "get_info", AsyncMock(return_value={})),
+            patch.object(views_space, "_fetch_article_comments", AsyncMock(return_value=({}, "999", 12, False, False))),
+            patch.object(views_space, "render_template_with_theme", render),
+        ):
+            async with app.test_request_context("/read/cv999"):
+                resp = await views_space.read_view("cv999")
+
+        self.assertEqual(resp.status_code, 200)
+        mget_mock.assert_awaited_once()
+        self.assertEqual(mget_mock.await_args.args[0], ("cv:opus:999", "read:data:v2:cv999:cv"))
+        get_mock.assert_not_awaited()
+        self.assertGreaterEqual(set_mock.await_count, 1)
+
+    async def test_author_view_combines_equal_ttl_writes_and_overlaps_distinct_ttl_writes(self):
+        uinfo = {"mid": 777, "name": "Writer", "face": ""}
+        articles = {"articles": [{"id": 1001, "title": "Art 1"}]}
+        opus_items = [{"opus_id": "888001", "content": "Art 1"}]
+        render = AsyncMock(return_value="<html>author</html>")
+
+        # Case 1: equal TTLs -> single cache_mset combining opus_map + author payload
+        mset_equal = AsyncMock()
+        set_equal = AsyncMock()
+        with (
+            patch.object(views_space, "cache_minutes", return_value=15),
+            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_mset", mset_equal),
+            patch.object(views_space, "cache_set", set_equal),
+            patch.object(views_space, "_load_author_opus_items", AsyncMock(return_value=opus_items)),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(
+                user.User, "get_articles", AsyncMock(return_value={"articles": [{"id": 1001, "title": "Art 1"}]})
+            ),
+            patch.object(views_space, "render_template_with_theme", render),
+        ):
+            async with app.test_request_context("/author/777"):
+                resp_eq = await views_space.author_view("777")
+
+        self.assertEqual(resp_eq.status_code, 200)
+        mset_equal.assert_awaited_once()
+        written_equal = mset_equal.await_args.args[0]
+        self.assertIn("cv:opus:1001", written_equal)
+        self.assertIn("author:data:v2:777", written_equal)
+        set_equal.assert_not_awaited()
+
+        # Case 2: distinct TTLs -> warm_entries via cache_mset and author payload via cache_set
+        mset_diff = AsyncMock()
+        set_diff = AsyncMock()
+
+        def distinct_minutes(name, default=0):
+            return 30 if name == "article_minutes" else 10
+
+        with (
+            patch.object(views_space, "cache_minutes", side_effect=distinct_minutes),
+            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_mset", mset_diff),
+            patch.object(views_space, "cache_set", set_diff),
+            patch.object(views_space, "_load_author_opus_items", AsyncMock(return_value=opus_items)),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user.User, "get_articles", AsyncMock(return_value=articles)),
+            patch.object(views_space, "render_template_with_theme", render),
+        ):
+            async with app.test_request_context("/author/777"):
+                resp_diff = await views_space.author_view("777")
+
+        self.assertEqual(resp_diff.status_code, 200)
+        mset_diff.assert_awaited_once()
+        self.assertEqual(mset_diff.await_args.args[1], 30 * 60)
+        set_diff.assert_awaited_once()
+        self.assertEqual(set_diff.await_args.args[2], 10 * 60)
+
 
 if __name__ == "__main__":
     unittest.main()

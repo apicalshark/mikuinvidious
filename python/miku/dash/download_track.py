@@ -32,9 +32,9 @@ from miku.dash.common import (
 )
 from miku.dash.fetch import _normalize_track_urls, _playurl_url_expiry
 from miku.dash.stream import (
-    _dash_candidate_urls,
     _DashUpstreamError,
     _failover_dash_conn,
+    _has_safe_dash_candidate_url,
     _ResumedDashConn,
     _SlowDashBody,
     _yield_dash_body,
@@ -106,7 +106,7 @@ def _all_dash_audio_tracks(dash: dict) -> list[dict]:
         for t in _normalize_track_urls(src):
             qn = _safe_int(t.get("id"))
             cid = _safe_int(t.get("codecid"))
-            if qn <= 0 or not _dash_candidate_urls(t):
+            if qn <= 0 or not _has_safe_dash_candidate_url(t):
                 continue
             key = (qn, cid)
             if key in seen:
@@ -142,7 +142,7 @@ def extract_download_options(dash_data: dict | None, *, max_video_qn: int = _FRE
     for t in _normalize_track_urls(dash.get("video")):
         qn = _safe_int(t.get("id"))
         cid = _safe_int(t.get("codecid"))
-        if qn <= 0 or qn > max_video_qn or not _dash_candidate_urls(t):
+        if qn <= 0 or qn > max_video_qn or not _has_safe_dash_candidate_url(t):
             continue
         if (qn, cid) in seen_videos:
             continue
@@ -235,7 +235,7 @@ def _pick_audio_track(
                 return t
 
     standard = _normalize_track_urls(dash.get("audio"))
-    candidates = [t for t in standard if _dash_candidate_urls(t)] or all_tracks
+    candidates = [t for t in standard if _has_safe_dash_candidate_url(t)] or all_tracks
     if not candidates:
         return None
     return max(candidates, key=lambda t: max(_safe_int(t.get("bandwidth")), 0))

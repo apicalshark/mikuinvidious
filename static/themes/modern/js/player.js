@@ -3465,6 +3465,8 @@ function initDanmaku(video, container, controller) {
   let danmakuDataLoaded = false;
   let mountPromise = null;
   let listenersBound = false;
+  let cachedFilteredComments = null;
+  let lastHistogramDuration = null;
 
   const loadDanmakuScript = () => {
     if (typeof Danmaku !== "undefined") return Promise.resolve();
@@ -3557,15 +3559,27 @@ function initDanmaku(video, container, controller) {
     return hist;
   };
 
-  const publishDanmakuData = (cfg, prefiltered) => {
+  const publishDanmakuData = (cfg, prefiltered, options) => {
     if (window.is_live) return;
+    const durationOnly = Boolean(options?.durationOnly);
+    const rawDur = Number(video.duration);
+    const durKey = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : null;
+    if (durationOnly && Array.isArray(cachedFilteredComments) && durKey === lastHistogramDuration) {
+      return;
+    }
     let filtered = prefiltered;
     if (!Array.isArray(filtered)) {
-      const source = Array.isArray(window.dm?._mikuAllComments)
-        ? window.dm._mikuAllComments
-        : prepareDanmakuComments(rawDanmakuComments, cfg).all;
-      filtered = source.filter((c) => shouldShow(c, cfg));
+      if (durationOnly && Array.isArray(cachedFilteredComments)) {
+        filtered = cachedFilteredComments;
+      } else {
+        const source = Array.isArray(window.dm?._mikuAllComments)
+          ? window.dm._mikuAllComments
+          : prepareDanmakuComments(rawDanmakuComments, cfg).all;
+        filtered = source.filter((c) => shouldShow(c, cfg));
+      }
     }
+    cachedFilteredComments = filtered;
+    lastHistogramDuration = durKey;
     const hist = computeDanmakuHistogram(filtered, video.duration);
     window.MikuPlayerUI?.setDanmakuData?.(filtered, hist);
   };
@@ -3621,6 +3635,8 @@ function initDanmaku(video, container, controller) {
       window.dm.destroy();
       window.dm = null;
     }
+    cachedFilteredComments = null;
+    lastHistogramDuration = null;
 
     const prepared = window.is_live
       ? { all: null, filtered: [] }
@@ -3684,14 +3700,14 @@ function initDanmaku(video, container, controller) {
         "loadedmetadata",
         () => {
           scheduleUpdateSize();
-          publishDanmakuData(getSettings());
+          publishDanmakuData(getSettings(), null, { durationOnly: true });
         },
         { signal }
       );
       video.addEventListener(
         "durationchange",
         () => {
-          publishDanmakuData(getSettings());
+          publishDanmakuData(getSettings(), null, { durationOnly: true });
         },
         { signal }
       );
@@ -3714,6 +3730,8 @@ function initDanmaku(video, container, controller) {
         "abort",
         () => {
           runUpdateSize.cancel();
+          cachedFilteredComments = null;
+          lastHistogramDuration = null;
         },
         { once: true }
       );
@@ -3846,7 +3864,7 @@ function initDanmaku(video, container, controller) {
       if (reason === "size") {
         return;
       }
-      if (reason === "filter" || reason === "reset" || reason === "heatmap") {
+      if (reason === "filter" || reason === "reset") {
         publishDanmakuData(cfg);
         return;
       }

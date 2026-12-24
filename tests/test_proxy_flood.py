@@ -750,6 +750,7 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(views_bangumi.shared.appconf["site"], {"nyaa_bangumi": True}),
             patch.object(views_bangumi.shared, "cache_get", AsyncMock(return_value=cached)),
+            patch.object(views_bangumi.shared, "cache_mget", AsyncMock(return_value=[cached, None])),
             patch.object(views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<p>x</p>")),
             patch.object(views_bangumi, "search_nyaa", search),
             patch.object(views_bangumi.bangumi, "Bangumi", MagicMock()) as bg,
@@ -815,6 +816,9 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
         async def cache_get(key, ttl):
             return store.get(key)
 
+        async def cache_mget(keys, ttl):
+            return [store.get(k) for k in keys]
+
         async def cache_set(key, payload, ttl):
             store[key] = payload
 
@@ -831,6 +835,7 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
             patch.dict(views_bangumi.shared.appconf["site"], {"nyaa_bangumi": True}),
             patch.object(views_bangumi.shared, "detect_theme", side_effect=lambda: request.args["theme"]),
             patch.object(views_bangumi.shared, "cache_get", side_effect=cache_get),
+            patch.object(views_bangumi.shared, "cache_mget", side_effect=cache_mget),
             patch.object(views_bangumi.shared, "cache_set", side_effect=cache_set),
             patch.object(views_bangumi.shared, "render_template_with_theme", side_effect=render),
             patch.object(views_bangumi, "search_nyaa", AsyncMock(return_value=[torrent])),
@@ -861,12 +866,16 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
         async def cache_get(key, ttl):
             return store.get(key)
 
+        async def cache_mget(keys, ttl):
+            return [store.get(k) for k in keys]
+
         async def cache_set(key, payload, ttl):
             store[key] = payload
 
         with (
             patch.dict(views_bangumi.shared.appconf["site"], {"nyaa_bangumi": True}),
             patch.object(views_bangumi.shared, "cache_get", side_effect=cache_get),
+            patch.object(views_bangumi.shared, "cache_mget", side_effect=cache_mget),
             patch.object(views_bangumi.shared, "cache_set", side_effect=cache_set),
             patch.object(views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<aside/>")),
             patch.object(views_bangumi, "search_nyaa", search),

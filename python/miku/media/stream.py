@@ -555,7 +555,36 @@ class CdnConnection:
             self._connected = False
 
 
+_MAX_DISCARD_CLOSE_TASKS = 64
 discard_close_tasks: set[asyncio.Task] = set()
+
+
+def _abort_conn_transport(conn) -> None:
+    if isinstance(conn, CdnConnection):
+        writer = conn._writer
+    else:
+        conn_dict = getattr(conn, "__dict__", None)
+        writer = (conn_dict.get("_writer") or conn_dict.get("writer")) if isinstance(conn_dict, dict) else None
+        if writer is None:
+            writer = getattr(conn, "_writer", None) or getattr(conn, "writer", None)
+    if writer is not None:
+        transport = getattr(writer, "transport", None)
+        aborted = False
+        if transport is not None and callable(getattr(transport, "abort", None)):
+            try:
+                transport.abort()
+                aborted = True
+            except Exception:
+                pass
+        if not aborted:
+            try:
+                writer.close()
+            except Exception:
+                pass
+    if isinstance(conn, CdnConnection):
+        conn._writer = None
+        conn._reader = None
+        conn._connected = False
 
 
 async def quiet_close_conn(conn) -> None:
@@ -587,6 +616,9 @@ def schedule_discarded_conn_close(loop: asyncio.AbstractEventLoop, conn) -> None
     except RuntimeError:
         running = None
     if running is loop:
+        if len(discard_close_tasks) >= _MAX_DISCARD_CLOSE_TASKS:
+            _abort_conn_transport(conn)
+            return
         task = loop.create_task(quiet_close_conn(conn))
         discard_close_tasks.add(task)
         task.add_done_callback(discard_close_tasks.discard)
@@ -594,7 +626,7 @@ def schedule_discarded_conn_close(loop: asyncio.AbstractEventLoop, conn) -> None
         try:
             loop.call_soon_threadsafe(schedule_discarded_conn_close, loop, conn)
         except RuntimeError:
-            pass
+            _abort_conn_transport(conn)
 
 
 def finalize_stream_generator(

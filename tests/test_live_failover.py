@@ -493,6 +493,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         proxy.direct_stream_slots.reset()
         proxy.live_stream_slots.reset()
+        proxy._proxy_host_health.clear()
         await proxy.progressive_keepalive_pool.close_all()
         await proxy.hls_keepalive_pool.close_all()
 
@@ -501,6 +502,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         proxy.direct_stream_slots.reset()
         proxy.live_stream_slots.reset()
+        proxy._proxy_host_health.clear()
         await proxy.progressive_keepalive_pool.close_all()
         await proxy.hls_keepalive_pool.close_all()
 
@@ -658,6 +660,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(resp2.status_code, 200)
         self.assertIn("seg2.m4s", text2)
+        await asyncio.sleep(0)
         self.assertTrue(bad_conn.closed)
         get_ticket.assert_any_await(force_refresh=True)
         self.assertEqual(attempted, [primary, primary, good_bak])
@@ -762,6 +765,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         # Case 2: connect failure (conn is None) on primary + _bak -> synthesized mirror succeeds
         await proxy.progressive_keepalive_pool.close_all()
+        proxy._proxy_host_health.clear()
         tried_urls.clear()
         with (
             patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
@@ -874,6 +878,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(resp.status_code, 206)
         self.assertEqual(data, b"PART")
+        await asyncio.sleep(0)
         self.assertTrue(primary_conn.closed)
         get_ticket.assert_awaited_once_with()
         self.assertEqual(tried_urls, [bak_80, redir_mirror_80, good_mirror_80])
@@ -883,6 +888,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         # Case 2: Primary connect fail -> _try_backup_url skips 302 backup and 302 mirror -> 206 mirror succeeds
         await proxy.progressive_keepalive_pool.close_all()
+        proxy._proxy_host_health.clear()
         tried_urls.clear()
         created_conns.clear()
 
@@ -937,6 +943,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(resp3.status_code, 502)
         self.assertEqual(mock_fq_mget.call_count, 1)
+        await asyncio.sleep(0)
         self.assertTrue(primary_conn3.closed)
         self.assertIn(bak_80, tried_urls)
         self.assertIn(primary_64, tried_urls)
@@ -1270,6 +1277,157 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             mgr._cleanup_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await mgr._cleanup_task
+
+    async def test_establish_cdn_connection_omits_trailing_sleep_and_try_backup_uses_single_attempt(self):
+        import miku.media.proxy as proxy
+
+        sleep_calls: list[float] = []
+
+        async def fake_sleep(delay):
+            sleep_calls.append(delay)
+
+        with (
+            patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(None, None))) as hs_mock,
+            patch.object(proxy.asyncio, "sleep", side_effect=fake_sleep),
+        ):
+            conn, rh = await proxy._establish_cdn_connection("https://upos-sz-mirrorcos.bilivideo.com/v.mp4", {}, None)
+
+        self.assertIsNone(conn)
+        self.assertIsNone(rh)
+        self.assertEqual(hs_mock.await_count, 3)
+        # Only 2 sleeps between 3 attempts (no trailing sleep after final failure)
+        self.assertEqual(sleep_calls, [0.5, 1.0])
+
+        # _try_backup_url uses establish=False (single handshake per candidate, never calls _establish_cdn_connection)
+        bak_url = "https://upos-sz-mirrorbos.bilivideo.com/upgcxcode/80.mp4?e=1"
+        ok_conn = FakeCdnConnection(url=bak_url, connected=True, chunks=[b"OK"])
+        ok_rh = make_cdn_response(200, {})
+        with (
+            patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=bak_url.encode())),
+            patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, "host", ["93.184.216.34"]))),
+            patch.object(
+                proxy,
+                "_establish_cdn_connection",
+                AsyncMock(side_effect=AssertionError("_try_backup_url must not use establish=True")),
+            ),
+            patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(ok_conn, ok_rh))) as single_hs,
+        ):
+            conn, rh, used = await proxy._try_backup_url("BV1xx411c7mD", 0, 80, {}, None)
+
+        self.assertIs(conn, ok_conn)
+        self.assertEqual(used, bak_url)
+        single_hs.assert_awaited_once()
+
+    async def test_failover_budget_caps_attempts_and_debug_body_read(self):
+        import miku.media.proxy as proxy
+
+        # Total wall-clock budget stops _connect_hls_with_failover after budget expires
+        primary = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/index.m3u8"
+        backups = [
+            "https://d1--ov-gotcha207b.bilivideo.com/live-bvc/1/index.m3u8",
+            "https://d1--cn-gotcha207.bilivideo.com/live-bvc/1/index.m3u8",
+            "https://d1--cn-gotcha207b.bilivideo.com/live-bvc/1/index.m3u8",
+        ]
+        attempted: list[str] = []
+
+        async def slow_handshake(url, headers, proxy_url, label):
+            attempted.append(url)
+            await asyncio.sleep(0.06)
+            return None, None
+
+        with (
+            patch.object(proxy, "_FAILOVER_HANDSHAKE_TIMEOUT", 0.03),
+            patch.object(proxy, "_FAILOVER_TOTAL_BUDGET_SEC", 0.05),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(None, None))),
+            patch.object(proxy, "_cdn_handshake", side_effect=slow_handshake),
+            patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, "host", ["93.184.216.34"]))),
+        ):
+            conn, rh, _url, err = await proxy._connect_hls_with_failover(primary, backups, {}, None, use_pool=False)
+
+        self.assertIsNone(conn)
+        self.assertIsNotNone(err)
+        self.assertEqual(err.status_code, 502)
+        self.assertLess(len(attempted), len(backups))
+
+        # Slow read_debug_body on 403 is capped by _DEBUG_BODY_READ_TIMEOUT
+        from miku.app import app
+
+        primary_vod = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
+        good_conn = FakeCdnConnection(url=primary_vod, connected=True, chunks=[b"OK"])
+
+        async def hang_debug_body(*_args, **_kwargs):
+            await asyncio.sleep(5.0)
+            return b"never"
+
+        slow_403_conn = FakeCdnConnection(url=primary_vod, connected=True)
+        slow_403_conn.read_debug_body = hang_debug_body
+        rh_403 = make_cdn_response(403, {})
+        rh_200 = make_cdn_response(200, {"content-length": "2"})
+
+        t0 = asyncio.get_running_loop().time()
+        with (
+            patch.object(proxy, "_DEBUG_BODY_READ_TIMEOUT", 0.02),
+            patch.object(proxy.appredis, "get", AsyncMock(return_value=primary_vod.encode())),
+            patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, "host", ["93.184.216.34"]))),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy, "_establish_cdn_connection", AsyncMock(return_value=(slow_403_conn, rh_403))),
+            patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(good_conn, rh_200))),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4", headers={"X-Real-IP": "10.1.1.9"}
+            ):
+                resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                async with resp.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+        elapsed = asyncio.get_running_loop().time() - t0
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(data, b"OK")
+        self.assertLess(elapsed, 0.5)
+
+    async def test_shared_proxy_host_health_cooldown_orders_healthy_first_clears_and_expires(self):
+        import miku.media.proxy as proxy
+
+        bad_url = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/80.mp4?e=1"
+        good_url = "https://cn-hk-eq-01-05.bilivideo.com/upgcxcode/80.mp4?e=1"
+        bad_host = "cn-hk-eq-01-03.bilivideo.com"
+
+        proxy._note_proxy_host_bad(bad_host, cooldown=30.0)
+        self.assertTrue(proxy._is_proxy_host_cooled_down(bad_host))
+        # Healthy host is ordered ahead of cooled-down host, but cooled-down host remains as fallback
+        self.assertEqual(proxy._order_proxy_candidates_by_health([bad_url, good_url]), [good_url, bad_url])
+
+        # Success clears cooldown
+        proxy._note_proxy_host_ok(bad_host)
+        self.assertFalse(proxy._is_proxy_host_cooled_down(bad_host))
+        self.assertEqual(proxy._order_proxy_candidates_by_health([bad_url, good_url]), [bad_url, good_url])
+
+        # Expiry removes host from cooldown table
+        now_t = 1000.0
+        with patch("miku.media.proxy.time.monotonic", side_effect=lambda: now_t):
+            proxy._note_proxy_host_bad(bad_host, cooldown=10.0)
+            self.assertTrue(proxy._is_proxy_host_cooled_down(bad_host))
+            now_t = 1011.0
+            self.assertFalse(proxy._is_proxy_host_cooled_down(bad_host))
+
+        # Stale keep-alive reuse failure does NOT penalize host health
+        stale = FakeCdnConnection(url=bad_url, connected=True, next_response=ConnectionResetError("eof"))
+        fresh = FakeCdnConnection(url=bad_url, connected=True, chunks=[b"OK"])
+        fresh_rh = make_cdn_response(200, {})
+        await proxy.progressive_keepalive_pool.give(bad_url, None, stale)
+        with patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(fresh, fresh_rh))):
+            conn, rh = await proxy._pooled_cdn_handshake(
+                bad_url,
+                {},
+                None,
+                "reuse-test",
+                pool=proxy.progressive_keepalive_pool,
+                accept_status=lambda code: code == 200,
+                use_pool=True,
+                establish=False,
+            )
+        self.assertIs(conn, fresh)
+        self.assertEqual(rh.status_code, 200)
+        self.assertFalse(proxy._is_proxy_host_cooled_down(bad_host))
 
 
 if __name__ == "__main__":

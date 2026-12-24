@@ -145,6 +145,10 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(res.shared, "appcred", fake_cred),
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "mget", AsyncMock(side_effect=lambda keys: [None] * len(keys))),
+            patch.object(
+                res.appredis, "pipeline", MagicMock(return_value=MagicMock(execute=AsyncMock(return_value=[])))
+            ),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
             patch.object(res.shared.Network, "get_media_async_client", mock_media_client),
@@ -166,6 +170,10 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(res.shared, "appcred", fake_cred),
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "mget", AsyncMock(side_effect=lambda keys: [None] * len(keys))),
+            patch.object(
+                res.appredis, "pipeline", MagicMock(return_value=MagicMock(execute=AsyncMock(return_value=[])))
+            ),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=False)),
             patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
@@ -190,7 +198,11 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(res.shared, "appcred", fake_cred),
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "mget", AsyncMock(side_effect=lambda keys: [None] * len(keys))),
             patch.object(res.appredis, "setex", AsyncMock(return_value=True)),
+            patch.object(
+                res.appredis, "pipeline", MagicMock(return_value=MagicMock(execute=AsyncMock(return_value=[])))
+            ),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
             patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
@@ -289,7 +301,11 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(res.shared, "appcred", fake_cred),
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "mget", AsyncMock(side_effect=lambda keys: [None] * len(keys))),
             patch.object(res.appredis, "setex", AsyncMock(return_value=True)),
+            patch.object(
+                res.appredis, "pipeline", MagicMock(return_value=MagicMock(execute=AsyncMock(return_value=[])))
+            ),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
             patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
@@ -333,6 +349,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(res.shared, "appcred", fake_cred),
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "mget", AsyncMock(side_effect=lambda keys: [None] * len(keys))),
             patch.object(res, "make_video", return_value=fake_video),
         ):
             miss_url = sign_subtitle_vtt_url("BV1xx411c7mD", 0, "fr-FR")
@@ -411,7 +428,11 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(res.shared, "appcred", fake_cred),
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "mget", AsyncMock(side_effect=lambda keys: [None] * len(keys))),
             patch.object(res.appredis, "setex", setex_mock),
+            patch.object(
+                res.appredis, "pipeline", MagicMock(return_value=MagicMock(execute=AsyncMock(return_value=[])))
+            ),
             patch.object(video_api.Video, "_get_cid_by_index", AsyncMock(return_value=12345)),
             patch.object(video_api.Video, "_request_playurl", v_voucher_playurl),
         ):
@@ -462,7 +483,11 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(res.shared, "appcred", fake_cred),
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "mget", AsyncMock(side_effect=lambda keys: [None] * len(keys))),
             patch.object(res.appredis, "setex", setex_mock),
+            patch.object(
+                res.appredis, "pipeline", MagicMock(return_value=MagicMock(execute=AsyncMock(return_value=[])))
+            ),
             patch.object(video_api.Video, "_get_cid_by_index", AsyncMock(return_value=12345)),
             patch.object(video_api.Video, "_request_playurl", AsyncMock(return_value=None)),
         ):
@@ -490,6 +515,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(res.shared, "appcred", fake_cred),
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "mget", AsyncMock(side_effect=lambda keys: [None] * len(keys))),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
             patch.object(res.shared.Network, "get_async_client", AsyncMock(return_value=fake_client)),
@@ -506,6 +532,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(res.shared, "appcred", fake_cred),
             patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(res.appredis, "mget", AsyncMock(side_effect=lambda keys: [None] * len(keys))),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
             patch.object(res.shared.Network, "get_async_client", AsyncMock(return_value=fake_client)),

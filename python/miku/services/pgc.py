@@ -166,23 +166,20 @@ async def _lookup_cached_season(
 async def _write_season_and_episodes(season: dict[str, Any], ttl_seconds: int) -> None:
     if ttl_seconds <= 0:
         return
+    entries: dict[str, dict[str, Any]] = {}
     season_id = season.get("season_id")
     if season_id is not None:
-        try:
-            await shared.cache_set(_season_cache_key(season_id), season, ttl_seconds)
-        except Exception:
-            pass
-    ep_entries: dict[str, dict[str, Any]] = {}
+        entries[_season_cache_key(season_id)] = season
     for ep in iter_season_episodes(season):
         if not isinstance(ep, dict):
             continue
         eid = ep.get("id")
         if eid is None:
             continue
-        ep_entries[_ep_cache_key(eid)] = build_ep_entry(season, ep)
-    if ep_entries:
+        entries[_ep_cache_key(eid)] = build_ep_entry(season, ep)
+    if entries:
         try:
-            await shared.cache_mset(ep_entries, ttl_seconds)
+            await shared.cache_mset(entries, ttl_seconds)
         except Exception:
             pass
 

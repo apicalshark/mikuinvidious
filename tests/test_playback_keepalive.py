@@ -160,6 +160,7 @@ class PoolTests(unittest.IsolatedAsyncioTestCase):
         first, second = AsyncMock(), AsyncMock()
         await pool.give("http://h/a.m4s", "", first)
         await pool.give("http://h/a.m4s", "", second)
+        await asyncio.sleep(0)
         first.close.assert_awaited()
         self.assertIs(await pool.take("http://h/a.m4s", ""), second)
         await pool.close_all()
@@ -206,6 +207,7 @@ class PoolTests(unittest.IsolatedAsyncioTestCase):
 
         c2 = AsyncMock()
         await pool.give("http://h/2.m4s", "", c2)
+        await asyncio.sleep(0)
         c2.close.assert_awaited_once()
         self.assertEqual(len(pool._idle), 0)
         self.assertIsNone(pool._reaper)

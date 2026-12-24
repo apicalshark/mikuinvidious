@@ -28,11 +28,15 @@ from miku.state import (
     appcred,
     cache_get,
     cache_get_stale,
+    cache_mget,
     cache_minutes,
     cache_set,
     render_template_with_theme,
 )
 from miku.views.cache_helpers import html_cache_response
+
+_DEFAULT_CACHE_GET = cache_get
+_DEFAULT_CACHE_MGET = cache_mget
 
 _background_tasks = set()
 _video_sf = SingleflightGroup()
@@ -50,14 +54,14 @@ async def _fetch_owner_meta(vinfo: dict) -> dict:
     if not mid:
         return {}
     mid_key = str(mid)
+    neg_cached = _owner_meta_neg_cache.get(mid_key)
+    if neg_cached is not None:
+        return neg_cached
     cache_key = f"owner:meta:{mid_key}"
     ttl = max(cache_minutes("space_minutes"), 30) * 60
     cached = await cache_get(cache_key, ttl)
     if isinstance(cached, dict) and cached:
         return cached
-    neg_cached = _owner_meta_neg_cache.get(mid_key)
-    if neg_cached is not None:
-        return neg_cached
 
     async def _load_owner_meta() -> dict:
         neg_inner = _owner_meta_neg_cache.get(mid_key)
@@ -438,8 +442,55 @@ def _extract_cached_cid(cached, idx: int) -> int | None:
     return None
 
 
-async def _get_cached_cid(canonical_vid: str, idx: int, bili_locale: str | None = None) -> int | None:
+def _is_entry_within_ttl(entry, max_age_seconds: float, *, now: float) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    fetched_at = entry.get("fetched_at")
+    if fetched_at is None:
+        return True
+    if isinstance(fetched_at, bool):
+        return False
+    try:
+        age = now - float(fetched_at)
+    except TypeError, ValueError:
+        return False
+    return 0 <= age <= max_age_seconds
+
+
+async def _batch_cache_get(keys: tuple[str, ...], max_age_seconds: float) -> list[dict | None]:
+    if not keys:
+        return []
+    if cache_mget is not _DEFAULT_CACHE_MGET or cache_get is _DEFAULT_CACHE_GET:
+        try:
+            res = await cache_mget(keys, max_age_seconds)
+            if isinstance(res, list) and len(res) == len(keys):
+                return res
+        except Exception:
+            return [None] * len(keys)
+        return [None] * len(keys)
+    results: list[dict | None] = []
+    for k in keys:
+        try:
+            results.append(await cache_get(k, max_age_seconds))
+        except Exception:
+            results.append(None)
+    return results
+
+
+async def _get_cached_cid(
+    canonical_vid: str,
+    idx: int,
+    bili_locale: str | None = None,
+    *,
+    prefetched_entries: list[dict | None] | None = None,
+) -> int | None:
     if idx < 0:
+        return None
+    if prefetched_entries is not None:
+        for cached in prefetched_entries:
+            cid = _extract_cached_cid(cached, idx)
+            if cid is not None:
+                return cid
         return None
     video_ttl = cache_minutes("video_minutes") * 60
     if video_ttl <= 0:
@@ -449,6 +500,13 @@ async def _get_cached_cid(canonical_vid: str, idx: int, bili_locale: str | None 
         if bili_locale
         else (_video_data_cache_key(canonical_vid),)
     )
+    if cache_mget is not _DEFAULT_CACHE_MGET or cache_get is _DEFAULT_CACHE_GET:
+        entries = await _batch_cache_get(keys, video_ttl)
+        for cached in entries:
+            cid = _extract_cached_cid(cached, idx)
+            if cid is not None:
+                return cid
+        return None
     for key in keys:
         try:
             cached = await cache_get(key, video_ttl)
@@ -485,9 +543,25 @@ async def api_component_timeline(vid, idx):
     canonical_vid = av2bv(int(vid[2:])) if vid.lower().startswith("av") and vid[2:].isdigit() else vid
     bili_locale = get_request_bili_locale(request.cookies)
     cache_key = f"video:timeline:{canonical_vid}:{idx}"
-    ttl = max(cache_minutes("video_minutes"), 30) * 60
+    video_ttl = cache_minutes("video_minutes") * 60
+    ttl = max(video_ttl, 30 * 60)
     empty_ttl = min(ttl, _TIMELINE_EMPTY_CACHE_TTL)
-    cached = await cache_get(cache_key, ttl)
+    prefetched_video_entries: list[dict | None] | None = None
+    if video_ttl > 0 and (cache_mget is not _DEFAULT_CACHE_MGET or cache_get is _DEFAULT_CACHE_GET):
+        video_keys = (
+            (_video_data_cache_key(canonical_vid, bili_locale), _video_data_cache_key(canonical_vid))
+            if bili_locale
+            else (_video_data_cache_key(canonical_vid),)
+        )
+        batch = await _batch_cache_get((cache_key, *video_keys), max(ttl, video_ttl))
+        now = time.time()
+        raw_timeline = batch[0] if batch else None
+        cached = raw_timeline if _is_entry_within_ttl(raw_timeline, ttl, now=now) else None
+        prefetched_video_entries = [
+            entry if _is_entry_within_ttl(entry, video_ttl, now=now) else None for entry in batch[1:]
+        ]
+    else:
+        cached = await cache_get(cache_key, ttl)
     if _is_fresh_timeline_cache(cached, empty_ttl):
         body = pydantic_core.to_json(_resign_timeline_payload(cached))
         return Response(
@@ -499,7 +573,12 @@ async def api_component_timeline(vid, idx):
 
     async def _fetch_timeline():
         v = video.make_video(vid, credential=appcred)
-        cid = await _get_cached_cid(canonical_vid, idx, bili_locale=bili_locale)
+        cid = await _get_cached_cid(
+            canonical_vid,
+            idx,
+            bili_locale=bili_locale,
+            prefetched_entries=prefetched_video_entries,
+        )
         if not cid:
             try:
                 async with asyncio.timeout(4.0):
@@ -856,7 +935,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                     "stale": False,
                 }
                 cached_owner = cached.get("owner_info")
-                if isinstance(cached_owner, dict) and cached_owner:
+                if isinstance(cached_owner, dict):
                     result["owner_info"] = cached_owner
                 return result
 
@@ -922,7 +1001,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                         "stale": is_stale,
                     }
                     stale_owner = stale_data.get("owner_info")
-                    if isinstance(stale_owner, dict) and stale_owner:
+                    if isinstance(stale_owner, dict):
                         result["owner_info"] = stale_owner
                     return result
             return {"error": err_msg}
@@ -987,7 +1066,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                 "vrelated": loaded_vrelated,
                 "vset": loaded_vset,
             }
-            if isinstance(owner_info, dict) and owner_info:
+            if isinstance(owner_info, dict):
                 video_cache_payload["owner_info"] = owner_info
             await cache_set(
                 cache_key,
@@ -1066,7 +1145,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         vinfo=vinfo,
         owner_info=owner_info,
         vcomments=vcomments,
-        vrelated=_normalize_related_videos(vrelated),
+        vrelated=vrelated,
         keywords=",".join(x["tag_name"] for x in vtags),
         vtags=vtags,
         supported_src=supported_src,

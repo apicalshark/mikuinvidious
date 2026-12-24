@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 from miku.dash.mpd import generate_vod_mpd
@@ -134,6 +135,48 @@ class TestDashTrackHelpers(unittest.TestCase):
                         ("audio", 30251, 0),
                     ],
                 )
+
+    def test_has_safe_dash_candidate_url_short_circuits_without_mirror_synthesis(self):
+        import miku.dash.download_track as dash_dl
+        import miku.dash.stream as dash_stream
+
+        track = {
+            "id": 80,
+            "codecid": 7,
+            "bandwidth": 1000,
+            "base_url": "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/2/3.m4s",
+            "backup_url": ["https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1/2/3.m4s"],
+        }
+        with patch.object(
+            dash_stream,
+            "_synthesize_dash_mirrors",
+            side_effect=AssertionError("should not synthesize mirrors when a raw URL is already safe"),
+        ):
+            self.assertTrue(dash_stream._has_safe_dash_candidate_url(track))
+
+        dash_data = {
+            "dash": {
+                "video": [track],
+                "audio": [
+                    {
+                        "id": 30280,
+                        "bandwidth": 192000,
+                        "base_url": "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/2/audio.m4s",
+                    }
+                ],
+            },
+            "support_formats": [{"quality": 80, "new_description": "1080P"}],
+        }
+        with patch.object(
+            dash_stream,
+            "_dash_candidate_urls",
+            side_effect=AssertionError("download option extraction should use _has_safe_dash_candidate_url"),
+        ):
+            audio_tracks = dash_dl._all_dash_audio_tracks(dash_data["dash"])
+            options = dash_dl.extract_download_options(dash_data)
+
+        self.assertEqual(len(audio_tracks), 1)
+        self.assertGreaterEqual(len(options), 1)
 
 
 if __name__ == "__main__":

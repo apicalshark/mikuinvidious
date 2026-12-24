@@ -483,8 +483,8 @@ def _is_rewritable_bilivideo_host(host: str | None) -> bool:
     return is_rewritable_bilivideo_host(host)
 
 
-def _is_tier2_dash_url(url: str) -> bool:
-    _, tier2 = _get_dash_cdn_tiers()
+def _is_tier2_dash_url(url: str, *, tier2_hosts: tuple[str, ...] | frozenset[str] | None = None) -> bool:
+    tier2 = _get_dash_cdn_tiers()[1] if tier2_hosts is None else tier2_hosts
     return (urlparse(url).hostname or "").lower() in tier2
 
 

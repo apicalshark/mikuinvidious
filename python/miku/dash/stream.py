@@ -32,6 +32,7 @@ from miku.dash.common import (
     _expected_resume_start,
     _get_dash_cdn_config_snapshot,
     _get_dash_cdn_region,
+    _get_dash_cdn_tiers,
     _get_dash_hedge_delay,
     _get_dash_overlap_verify_bytes,
     _get_dash_warmup_enabled,
@@ -131,6 +132,19 @@ def _dash_upstream_urls(track: dict) -> frozenset[str]:
     return frozenset([primary, *backups] if primary else backups)
 
 
+def _has_safe_dash_candidate_url(track: dict) -> bool:
+    raw_urls, seed_url = _resolve_dash_raw_urls_and_seed(track)
+    for url in raw_urls:
+        if isinstance(url, str) and url and _is_safe_dash_url(url):
+            return True
+    if seed_url:
+        tier1_syn, tier2_syn = _synthesize_dash_mirrors(seed_url)
+        for url in (*tier1_syn, *tier2_syn):
+            if isinstance(url, str) and url and _is_safe_dash_url(url):
+                return True
+    return False
+
+
 def _dash_candidate_urls(track: dict) -> list:
     """Primary + backup + sharded Tier 1/Tier 2 CDN URLs for a DASH track.
 
@@ -144,6 +158,8 @@ def _dash_candidate_urls(track: dict) -> list:
     raw_urls, seed_url = _resolve_dash_raw_urls_and_seed(track)
     tier1_syn, tier2_syn = _synthesize_dash_mirrors(seed_url) if seed_url else ([], [])
     region = _get_dash_cdn_region()
+    _, tier2_hosts = _get_dash_cdn_tiers()
+    tier2_host_set = frozenset(tier2_hosts)
 
     tier1_direct, tier1_other, tier2_urls, dead_urls, mcdn_urls = [], [], [], [], []
     seen = set()
@@ -165,7 +181,7 @@ def _dash_candidate_urls(track: dict) -> list:
             mcdn_urls.append(url)
         elif _is_dead_dash_url(url):
             dead_urls.append(url)
-        elif _is_tier2_dash_url(url):
+        elif _is_tier2_dash_url(url, tier2_hosts=tier2_host_set):
             tier2_urls.append(url)
         elif _is_tier1_direct_dash_url(url, region=region):
             tier1_direct.append(url)
@@ -295,14 +311,15 @@ class _PlaybackKeepAlivePool:
             return None
         banked_at, conn = entry
         if time.monotonic() - banked_at > self._ttl:
-            await quiet_close_conn(conn)
+            schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
             return None
         return conn
 
     async def give(self, url: str, proxy_url: str, conn) -> None:
         """Bank *conn* for the next fragment of *url*."""
+        loop = asyncio.get_running_loop()
         if self._closed or self._max_idle <= 0:
-            await quiet_close_conn(conn)
+            schedule_discarded_conn_close(loop, conn)
             return
         key = (proxy_url or "", url)
         to_close = []
@@ -316,9 +333,9 @@ class _PlaybackKeepAlivePool:
             to_close.append(self._idle.pop(oldest)[1])
         self._idle[key] = (time.monotonic(), conn)
         if self._reaper is None or self._reaper.done():
-            self._reaper = asyncio.get_running_loop().create_task(self._reap())
+            self._reaper = loop.create_task(self._reap())
         for old_conn in to_close:
-            await quiet_close_conn(old_conn)
+            schedule_discarded_conn_close(loop, old_conn)
 
     async def _reap(self) -> None:
         """Close sockets that idled past the TTL, then stop when the pool empties."""
@@ -1323,7 +1340,7 @@ async def _fetch_dash_track(
                     except (CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError, TimeoutError) as exc:
                         reason = str(exc) or type(exc).__name__
                         print(f"[DashProxy] {label} {host} kept-alive reuse failed ({reason}), reconnecting")
-                        await quiet_close_conn(reused)
+                        schedule_discarded_conn_close(asyncio.get_running_loop(), reused)
                         conn = resp_headers = None
 
             outcomes: list[tuple] = []

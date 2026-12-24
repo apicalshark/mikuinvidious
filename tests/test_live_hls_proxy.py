@@ -160,6 +160,7 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
                 conn = FakeCdnConnection(chunks=[body])
                 resp = await _build_hls_playlist_response(conn, base)
                 self.assertEqual(resp.status_code, 502)
+                await asyncio.sleep(0)
                 self.assertTrue(conn.closed)
 
 
@@ -835,6 +836,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         try:
             # Half-closed (at_eof() == True) socket must be closed and never banked
             await hls_keepalive_pool.give(seg_url, None, eof_conn)
+            await asyncio.sleep(0)
             self.assertTrue(eof_conn.closed)
             self.assertIsNone(await hls_keepalive_pool.take(seg_url, None))
 
@@ -844,6 +846,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             live_conn._reader._eof = True
             self.assertFalse(_hls_conn_is_live(live_conn))
             self.assertIsNone(await hls_keepalive_pool.take(seg_url, None))
+            await asyncio.sleep(0)
             self.assertTrue(live_conn.closed)
         finally:
             await hls_keepalive_pool.close_all()
@@ -975,6 +978,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             self.assertIs(conn, fresh_conn)
             self.assertEqual(rh.status_code, 200)
             self.assertEqual(final_url, primary_url)
+            await asyncio.sleep(0)
             self.assertTrue(pooled_408.closed)
             self.assertEqual(establish_urls, [primary_url])
         finally:
@@ -982,6 +986,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
 
     async def test_hls_keepalive_pool_closes_remaining_sockets_on_cancellation(self):
         import asyncio
+        import time
 
         from miku.media.proxy import _HlsKeepAlivePool
 
@@ -1002,25 +1007,22 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         await pool.give(url, None, c1)
         await pool.give(url, None, c2)
         await pool.give(url, None, c3)
-        # Mark c1 and c2 dead so take() puts them into stale while choosing c3
+        # Mark c1 and c2 dead so take() offloads them to background closes while returning c3 immediately
         c1._connected = False
         c2._connected = False
-        # Reorder bucket so take() pops c1 (dead), c2 (dead), then c3 (live)
         lp = pool._get_loop_pool(create=False)
         origin = next(iter(lp.entries))
-        lp.entries[origin] = [(0.0, c3), (0.0, c2), (0.0, c1)]
+        lp.entries[origin] = [(time.monotonic(), c3), (0.0, c2), (0.0, c1)]
 
-        take_task = asyncio.create_task(pool.take(url, None))
+        chosen = await asyncio.wait_for(pool.take(url, None), timeout=0.1)
+        self.assertIs(chosen, c3)
         await first_close_started.wait()
-        take_task.cancel()
-        with self.assertRaises(asyncio.CancelledError):
-            await take_task
         release_first_close.set()
         await asyncio.sleep(0.05)
 
         self.assertGreaterEqual(c1.close_calls, 1)
         self.assertGreaterEqual(c2.close_calls, 1)
-        self.assertGreaterEqual(c3.close_calls, 1)
+        await chosen.close()
         await pool.close_all()
 
     async def test_hls_playlist_rewrite_exception_does_not_close_already_pooled_socket(self):
@@ -1524,3 +1526,46 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(conn.closed)
         self.assertEqual(proxy.direct_stream_slots.active_by_ip, {})
+
+    async def test_hls_playlist_and_pool_eviction_offload_slow_close_to_background(self):
+        from miku.media.proxy import _build_hls_playlist_response, _HlsKeepAlivePool
+
+        release = asyncio.Event()
+        close_started = asyncio.Event()
+
+        async def slow_close(_conn):
+            close_started.set()
+            await release.wait()
+
+        # 1. _build_hls_playlist_response returns immediately even when conn.close() blocks
+        bad_playlist_conn = FakeCdnConnection(
+            connected=True,
+            chunks=[b"#EXTM3U\n#EXTINF:2.0,\nhttps://evil.example.com/seg.m4s\n"],
+            on_close=slow_close,
+        )
+        resp = await asyncio.wait_for(
+            _build_hls_playlist_response(bad_playlist_conn, "https://d1--ov-gotcha207.bilivideo.com/live/index.m3u8"),
+            timeout=0.1,
+        )
+        self.assertEqual(resp.status_code, 502)
+        await close_started.wait()
+        release.set()
+        await asyncio.sleep(0)
+        self.assertTrue(bad_playlist_conn.closed)
+
+        # 2. _HlsKeepAlivePool.give eviction returns immediately even when evicted socket close() blocks
+        release.clear()
+        close_started.clear()
+        pool = _HlsKeepAlivePool(max_per_origin=1, max_total=2, ttl=10.0)
+        url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg.m4s"
+        c_old = FakeCdnConnection(connected=True, on_close=slow_close)
+        c_new = FakeCdnConnection(connected=True)
+        await pool.give(url, None, c_old)
+        await asyncio.wait_for(pool.give(url, None, c_new), timeout=0.1)
+        await close_started.wait()
+        release.set()
+        await asyncio.sleep(0)
+        self.assertTrue(c_old.closed)
+        # Explicit close_all() remains deterministic
+        await pool.close_all()
+        self.assertTrue(c_new.closed)

@@ -146,6 +146,8 @@ assert.ok(nativeBtn, "Expected native share button when navigator.share exists")
     def test_sleep_timer_volume_boost_captions_transcript_heatmap_and_context_menu(self):
         helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
         player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+        player_ui_panels_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_panels.js"
+        player_ui_menus_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
         dom_mock_js = ROOT / "tests" / "js" / "dom_mock.js"
         script = f"""
 const fs = require("fs");
@@ -465,6 +467,8 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_panels_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
 
 const inst = win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
@@ -484,6 +488,7 @@ assert.strictEqual(video.paused, true);
 assert.strictEqual(win.MikuPlayerUI.consumeSleepTimerEnd(), false);
 
 // Task 8: Custom DOM caption stage, sanitization, dual tracks, and PiP handoff
+captionsBtn.dispatchEvent(new Event("click"));
 const zhBtn = captionsList.querySelector('button[data-caption-track="0"]');
 assert.ok(zhBtn, "Expected primary caption button 0");
 zhBtn.dispatchEvent(new Event("click"));

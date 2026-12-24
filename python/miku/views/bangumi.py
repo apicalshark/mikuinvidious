@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -462,6 +463,24 @@ async def _nyaa_ip_key(req) -> str:
     return f"{get_client_ip(req)}:nyaa"
 
 
+_UNSET = object()
+
+
+def _is_entry_within_ttl(entry, max_age_seconds: float, *, now: float) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    fetched_at = entry.get("fetched_at")
+    if fetched_at is None:
+        return True
+    if isinstance(fetched_at, bool):
+        return False
+    try:
+        age = now - float(fetched_at)
+    except TypeError, ValueError:
+        return False
+    return 0 <= age <= max_age_seconds
+
+
 @bangumi_bp.route("/api/nyaa/<int:ssid>")
 @rate_limit(**RATE_LIMITS["search"], key_func=_nyaa_ip_key)
 async def bangumi_nyaa_api(ssid):
@@ -469,12 +488,25 @@ async def bangumi_nyaa_api(ssid):
         return jsonify(_empty_nyaa_payload())
 
     cache_key = f"nyaa:data:v1:{ssid}"
-    cached = await shared.cache_get(cache_key, NYAA_CACHE_TTL)
+    bangumi_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
+    prefetched_bg = _UNSET
+    if bangumi_ttl > 0:
+        raw_nyaa, raw_bg = await shared.cache_mget(
+            (cache_key, f"bangumi:data:{ssid}"),
+            max(NYAA_CACHE_TTL, bangumi_ttl),
+        )
+        now = time.time()
+        cached = raw_nyaa if _is_entry_within_ttl(raw_nyaa, NYAA_CACHE_TTL, now=now) else None
+        prefetched_bg = raw_bg if _is_entry_within_ttl(raw_bg, bangumi_ttl, now=now) else None
+    else:
+        cached = await shared.cache_get(cache_key, NYAA_CACHE_TTL)
     if _is_valid_nyaa_data(cached):
         return jsonify(await _render_nyaa_response_payload(cached))
 
     try:
-        data, _cacheable = await _nyaa_sf.do(str(ssid), lambda: _build_nyaa_data(ssid, cache_key))
+        data, _cacheable = await _nyaa_sf.do(
+            str(ssid), lambda: _build_nyaa_data(ssid, cache_key, prefetched_bg=prefetched_bg)
+        )
     except asyncio.CancelledError:
         raise
     except Exception as e:
@@ -485,15 +517,17 @@ async def bangumi_nyaa_api(ssid):
     return jsonify(await _render_nyaa_response_payload(data))
 
 
-async def _build_nyaa_data(ssid, cache_key) -> tuple[dict | None, bool]:
+async def _build_nyaa_data(ssid, cache_key, *, prefetched_bg=_UNSET) -> tuple[dict | None, bool]:
     """Return ``(structured_data, cacheable)``; the owner build also writes the cache."""
     # 1. Get the title (reuse cached bangumi:data:{ssid} before calling upstream)
     raw_title = ""
-    bangumi_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
-    if bangumi_ttl > 0:
-        cached_bg = await shared.cache_get(f"bangumi:data:{ssid}", bangumi_ttl)
-        if isinstance(cached_bg, dict) and isinstance(cached_bg.get("meta"), dict):
-            raw_title = str(cached_bg["meta"].get("title") or "")
+    if prefetched_bg is not _UNSET:
+        cached_bg = prefetched_bg
+    else:
+        bangumi_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
+        cached_bg = await shared.cache_get(f"bangumi:data:{ssid}", bangumi_ttl) if bangumi_ttl > 0 else None
+    if isinstance(cached_bg, dict) and isinstance(cached_bg.get("meta"), dict):
+        raw_title = str(cached_bg["meta"].get("title") or "")
     if not raw_title:
         b = bangumi.Bangumi(ssid=ssid, credential=shared.appcred)
         try:

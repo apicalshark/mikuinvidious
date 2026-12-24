@@ -298,6 +298,7 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
                             data = b"".join([c async for c in aiter(body)])
                         self.assertEqual(data, b"GOOD")
 
+                await asyncio.sleep(0)
                 self.assertTrue(stale_conn.closed)
                 self.assertFalse(fresh_conn.closed)
                 banked = await proxy.progressive_keepalive_pool.take(video_url, None)
