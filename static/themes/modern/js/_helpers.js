@@ -1502,6 +1502,23 @@ window.helpers = window.helpers || {
     return basePath + sep + "v=" + encodeURIComponent(version);
   },
 
+  isDanmakuEnabled: function () {
+    var savedLegacy = null;
+    try {
+      savedLegacy = localStorage.getItem("miku_player_danmaku");
+    } catch {}
+    if (savedLegacy === "0") return false;
+    if (savedLegacy === "1") return true;
+    if (
+      window.helpers &&
+      window.helpers.danmakuSettings &&
+      typeof window.helpers.danmakuSettings.load === "function"
+    ) {
+      return window.helpers.danmakuSettings.load().enabled !== false;
+    }
+    return true;
+  },
+
   loadScript: function (key, src, options) {
     var opts = options && typeof options === "object" ? options : {};
     var isReady = typeof opts.isReady === "function" ? opts.isReady : null;

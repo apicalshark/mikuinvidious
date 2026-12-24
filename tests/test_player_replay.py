@@ -3670,6 +3670,109 @@ assert.strictEqual(mgr._failedVideoCodecs.size, 0);
 """
         assert_node_script(self, test_script)
 
+    def test_comments_preloads_dash_only_when_mse_supported_and_gates_danmaku_prefetch(self):
+        comments_js = Path(__file__).resolve().parents[1] / "static" / "themes" / "modern" / "js" / "comments.js"
+        helpers_js = Path(__file__).resolve().parents[1] / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const commentsSrc = fs.readFileSync({str(comments_js)!r}, "utf8");
+const helpersSrc = fs.readFileSync({str(helpers_js)!r}, "utf8");
+const playerSrc = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+
+function runPrefetchCase({{ hasMse, isLive, isProgressiveAudio, danmakuEnabled }}) {{
+  const appendedScripts = [];
+  const fetchedUrls = [];
+  const store = new Map([["miku_player_danmaku", danmakuEnabled ? "1" : "0"]]);
+  const doc = {{
+    cookie: "",
+    head: {{ appendChild(el) {{ appendedScripts.push(el); }} }},
+    createElement(tag) {{
+      return {{ tag, remove() {{}} }};
+    }},
+    querySelector() {{ return null; }},
+  }};
+  const win = {{
+    document: doc,
+    current_vid: "BV1preload01",
+    idx: 0,
+    is_live: isLive,
+    is_progressive_audio: isProgressiveAudio,
+    is_audio: false,
+    danmaku_url: "/res/danmaku/s/t/BV1preload01:0",
+  }};
+  const ctx = {{
+    console,
+    window: win,
+    document: doc,
+    localStorage: {{
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    }},
+    AbortController,
+    fetch: (url) => {{
+      fetchedUrls.push(url);
+      return Promise.resolve({{ ok: true, json: async () => ({{}}) }});
+    }},
+    Map,
+  }};
+  if (hasMse) {{
+    ctx.MediaSource = function MediaSource() {{}};
+  }}
+  vm.runInNewContext(helpersSrc, ctx);
+  win.helpers.getAssetVersion = () => "v42";
+
+  // Extract loadStreamingScript from player.js
+  const loaderEnd = playerSrc.indexOf("function playerStorageGet(");
+  assert.ok(loaderEnd > 0);
+  vm.runInNewContext(playerSrc.slice(0, loaderEnd), ctx);
+
+  // Extract startWatchPrefetches from comments.js
+  const startIdx = commentsSrc.indexOf("function getWatchPrefetchRegistry()");
+  const endIdx = commentsSrc.indexOf("function loadPlayer()", startIdx);
+  assert.ok(startIdx > 0 && endIdx > startIdx);
+  vm.runInNewContext(
+    commentsSrc.slice(startIdx, endIdx) + "\\nthis.startWatchPrefetches = startWatchPrefetches;",
+    ctx
+  );
+
+  ctx.startWatchPrefetches();
+  return {{ appendedScripts, fetchedUrls, win }};
+}}
+
+// 1. MSE supported + VOD + danmaku enabled -> preloads dash.min.js and danmaku JSON
+const c1 = runPrefetchCase({{ hasMse: true, isLive: false, isProgressiveAudio: false, danmakuEnabled: true }});
+assert.strictEqual(c1.appendedScripts.length, 1);
+assert.strictEqual(c1.appendedScripts[0].src, "/static/vjs/dash.min.js?v=v42");
+assert.ok(c1.win.helpers._scriptPromises.has("dash"));
+// Calling loadStreamingScript("dash") reuses the exact same promise
+const p1 = c1.win.helpers._scriptPromises.get("dash");
+const p2 = c1.win.loadStreamingScript("dash");
+assert.strictEqual(p1, p2);
+assert.ok(c1.fetchedUrls.includes("/res/danmaku/s/t/BV1preload01:0"));
+
+// 2. Danmaku disabled -> skips danmaku JSON prefetch
+const c2 = runPrefetchCase({{ hasMse: true, isLive: false, isProgressiveAudio: false, danmakuEnabled: false }});
+assert.strictEqual(c2.appendedScripts.length, 1);
+assert.ok(!c2.fetchedUrls.includes("/res/danmaku/s/t/BV1preload01:0"));
+
+// 3. No MSE -> skips dash.min.js preload
+const c3 = runPrefetchCase({{ hasMse: false, isLive: false, isProgressiveAudio: false, danmakuEnabled: true }});
+assert.strictEqual(c3.appendedScripts.length, 0);
+
+// 4. Live stream -> skips dash.min.js preload
+const c4 = runPrefetchCase({{ hasMse: true, isLive: true, isProgressiveAudio: false, danmakuEnabled: true }});
+assert.strictEqual(c4.appendedScripts.length, 0);
+
+// 5. Progressive audio -> skips dash.min.js preload
+const c5 = runPrefetchCase({{ hasMse: true, isLive: false, isProgressiveAudio: true, danmakuEnabled: true }});
+assert.strictEqual(c5.appendedScripts.length, 0);
+"""
+        assert_node_script(self, test_script)
+
 
 if __name__ == "__main__":
     unittest.main()

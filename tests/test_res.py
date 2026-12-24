@@ -998,6 +998,62 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(dl_resp.status_code, 400)
 
+    async def test_subtitle_vtt_parse_offloaded_to_bounded_worker_thread(self):
+        import threading
+
+        import miku.media.res as res_mod
+        import miku.state as shared
+        from miku.api.credential import Credential
+
+        main_tid = threading.get_ident()
+        worker_tids: list[int] = []
+        active = 0
+        peak = 0
+        lock = threading.Lock()
+
+        def tracked_parse(raw: bytes) -> str:
+            nonlocal active, peak
+            with lock:
+                worker_tids.append(threading.get_ident())
+                active += 1
+                peak = max(peak, active)
+            import time
+
+            time.sleep(0.05)
+            with lock:
+                active -= 1
+            return res_mod._parse_subtitle_bcc_to_vtt(raw)
+
+        sample_bcc = b'{"body":[{"from":0.5,"to":2.0,"content":"Hello Miku"}]}'
+        results = await asyncio.gather(*[res_mod._run_subtitle_parse(tracked_parse, sample_bcc) for _ in range(5)])
+        self.assertEqual(len(results), 5)
+        for vtt in results:
+            self.assertIn("WEBVTT", vtt)
+            self.assertIn("Hello Miku", vtt)
+        self.assertTrue(all(tid != main_tid for tid in worker_tids))
+        self.assertLessEqual(peak, res_mod._SUBTITLE_PARSE_CONCURRENCY)
+
+        fake_resp = MagicMock(status_code=200, content=sample_bcc, headers={"content-type": "application/json"})
+        run_parse_spy = AsyncMock(wraps=res_mod._run_subtitle_parse)
+        res_mod._subtitle_neg_cache.clear()
+        client = app.test_client()
+        with (
+            patch.object(shared, "appcred", Credential(sessdata="s1")),
+            patch.object(
+                res_mod,
+                "_redis_mget",
+                AsyncMock(return_value=[None, '{"zh-CN": "https://aisubtitle.hdslb.com/bfs/subtitle/a.json"}']),
+            ),
+            patch.object(res_mod, "_fetch_subtitle_bcc", AsyncMock(return_value=fake_resp)),
+            patch.object(res_mod, "_redis_setex_many", AsyncMock()),
+            patch.object(res_mod, "_run_subtitle_parse", run_parse_spy),
+        ):
+            resp = await client.get(sign_subtitle_vtt_url("BV1xx411c7mD", 0, "zh-CN"))
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("Hello Miku", await resp.get_data(as_text=True))
+        run_parse_spy.assert_awaited_once_with(res_mod._parse_subtitle_bcc_to_vtt, sample_bcc)
+
 
 if __name__ == "__main__":
     unittest.main()

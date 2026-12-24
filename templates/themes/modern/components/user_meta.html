@@ -18,8 +18,9 @@
         {% endif %}
         {% if pendant_url %}
             <img {% if loading %}loading="{{ loading }}"{% endif %}
+                 decoding="async"
                  aria-hidden="true"
-                 src="{{ pendant_url|pic }}"
+                 src="{{ pendant_url|pic_pendant }}"
                  alt=""
                  class="bili-pendant-img" />
         {% endif %}

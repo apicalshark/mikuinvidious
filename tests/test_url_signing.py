@@ -406,5 +406,77 @@ class TestSpaceArticleCacheResign(unittest.IsolatedAsyncioTestCase):
             app.secret_key = orig_key
 
 
+class TestNamedPicResizeFilters(unittest.TestCase):
+    def test_append_bili_resize_suffix_safety_and_query_handling(self):
+        from miku.ui.filters import _append_bili_resize_suffix
+
+        self.assertEqual(
+            _append_bili_resize_suffix("https://i0.hdslb.com/bfs/archive/a.jpg", "@360w_480h_1c.webp"),
+            "https://i0.hdslb.com/bfs/archive/a.jpg@360w_480h_1c.webp",
+        )
+        self.assertEqual(
+            _append_bili_resize_suffix("https://i0.hdslb.com/bfs/archive/a.jpg?x=1#frag", "@192w.webp"),
+            "https://i0.hdslb.com/bfs/archive/a.jpg@192w.webp?x=1#frag",
+        )
+        self.assertEqual(
+            _append_bili_resize_suffix("//i0.hdslb.com/bfs/face/u.jpg", "@160w_160h_1c.webp"),
+            "//i0.hdslb.com/bfs/face/u.jpg@160w_160h_1c.webp",
+        )
+        # Skip already-resized, GIF, empty, or non-allowed host URLs
+        self.assertEqual(
+            _append_bili_resize_suffix("https://i0.hdslb.com/bfs/archive/a.jpg@320w.webp", "@192w.webp"),
+            "https://i0.hdslb.com/bfs/archive/a.jpg@320w.webp",
+        )
+        self.assertEqual(
+            _append_bili_resize_suffix("https://i0.hdslb.com/bfs/archive/anim.GIF", "@192w.webp"),
+            "https://i0.hdslb.com/bfs/archive/anim.GIF",
+        )
+        self.assertEqual(_append_bili_resize_suffix("", "@192w.webp"), "")
+        self.assertEqual(
+            _append_bili_resize_suffix("https://example.com/evil.jpg", "@192w.webp"),
+            "https://example.com/evil.jpg",
+        )
+
+    def test_named_filters_registered_and_sign_resized_urls(self):
+        import miku.app  # noqa: F401
+        from miku.state import app
+
+        url = "https://i0.hdslb.com/bfs/archive/poster.jpg"
+        for name, expected_suffix in (
+            ("pic_poster", "@360w_480h_1c.webp"),
+            ("pic_thumb_sm", "@192w.webp"),
+            ("pic_avatar", "@160w_160h_1c.webp"),
+            ("pic_pendant", "@144w_144h.webp"),
+            ("pic_backdrop", "@160w.webp"),
+        ):
+            with self.subTest(filter_name=name):
+                fn = app.jinja_env.filters[name]
+                signed = fn(url)
+                self.assertEqual(signed, build_signed_pic_url(url + expected_suffix))
+        # Bare |pic stays unresized
+        self.assertEqual(app.jinja_env.filters["pic"](url), build_signed_pic_url(url))
+
+    def test_templates_use_named_resize_filters_and_preserve_bare_pic_for_meta_and_poster(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parent.parent
+        bangumi_index = (root / "templates/themes/modern/bangumi_index.html").read_text(encoding="utf-8")
+        search_user = (root / "templates/themes/modern/search_user.html").read_text(encoding="utf-8")
+        user_meta = (root / "templates/themes/modern/components/user_meta.html").read_text(encoding="utf-8")
+        video_html = (root / "templates/themes/modern/video.html").read_text(encoding="utf-8")
+        macros_html = (root / "templates/macros.html").read_text(encoding="utf-8")
+
+        self.assertIn("b['cover']|pic_poster", bangumi_index)
+        self.assertIn("u['upic']|pic_avatar", search_user)
+        self.assertIn('decoding="async"', search_user)
+        self.assertIn("loading=", search_user)
+        self.assertIn("pendant_url|pic_pendant", user_meta)
+        self.assertIn("_bs_cover|pic_thumb_sm", video_html)
+        self.assertIn('property="og:image" content="{{ vinfo[\'pic\']|pic }}"', video_html)
+        self.assertIn("_cover_raw|pic_backdrop", macros_html)
+        self.assertIn("_cover_raw|pic_thumb_sm", macros_html)
+        self.assertIn("poster=\"{{ vinfo['pic']|pic }}\"", macros_html)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,14 +3,17 @@
     {% set _part_label = ('P' ~ _part_pages[idx]['page'] ~ ': ' ~ _part_pages[idx]['part']) if (_part_pages and _part_pages|length > 1 and not is_live and idx < _part_pages|length) else '' %}
     {% set _owner_name = (vinfo.get('owner') or {}).get('name', '') if vinfo is mapping else '' %}
     {% set _track_title = vinfo.get('title', '') if vinfo is mapping else '' %}
-    {% set _cover_pic = (vinfo['pic']|pic) if (vinfo is mapping and vinfo.get('pic')) else '' %}
+    {% set _cover_raw = vinfo['pic'] if (vinfo is mapping and vinfo.get('pic')) else '' %}
+    {% set _cover_backdrop = (_cover_raw|pic_backdrop) if _cover_raw else '' %}
+    {% set _cover_thumb = (_cover_raw|pic_thumb_sm) if _cover_raw else '' %}
     <div id="player-wrapper"
          {% if is_audio %}data-audio-mode="true"{% endif %}
          class="{% if is_audio %}miku-audio-card relative w-full text-on-surface dark:text-white md:rounded-3xl rounded-none{% else %}relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video max-h-[85vh]{% endif %}">
         {% if is_audio %}
             <div class="miku-audio-backdrop pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
-                {% if _cover_pic %}
-                    <img src="{{ _cover_pic }}"
+                {% if _cover_backdrop %}
+                    <img decoding="async"
+                         src="{{ _cover_backdrop }}"
                          alt=""
                          aria-hidden="true"
                          class="miku-audio-bg-art h-full w-full object-cover blur-2xl scale-125" />
@@ -43,8 +46,9 @@
             {% if is_audio %}
                 <div class="relative z-10 flex items-start gap-3.5 md:gap-4">
                     <div class="miku-audio-cover size-20 sm:size-24 rounded-xl overflow-hidden shrink-0 shadow-md ring-1 ring-black/10 dark:ring-white/15 bg-black/5 dark:bg-white/10">
-                        {% if _cover_pic %}
-                            <img src="{{ _cover_pic }}"
+                        {% if _cover_thumb %}
+                            <img decoding="async"
+                                 src="{{ _cover_thumb }}"
                                  alt="{{ _track_title }}"
                                  class="h-full w-full object-cover" />
                         {% endif %}

@@ -700,6 +700,7 @@ def refresh_bili_ticket():
 
 _anonymous_cookies: dict[str, str] = {}
 _anonymous_cookies_expires: float = 0
+_ANONYMOUS_COOKIE_TTL = 259200
 _ANON_ROTATE_COOLDOWN: float = 30.0
 _anonymous_cookies_last_rotated: float = 0.0
 
@@ -764,27 +765,12 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
     cookies["ogv_device_support_hdr"] = "0"
     cookies["b_lsid"] = _generate_b_lsid()
 
-    # Step 3: Generate bili_ticket via HMAC-SHA256 -> GenWebTicket.
-    # NOTE: we do NOT send the bili_ticket as a cookie to Bilibili's web API.
-    # Sending it triggers Bilibili's anti-bot "v_voucher" precheck, which returns
-    # an empty result (e.g. numResults=None) for wbi endpoints like search. This
-    # matches upstream bilibili-api-python's default (enable_bili_ticket=False),
-    # which never sent a bili_ticket cookie. The x-bili-ticket HEADER (for CDN /
-    # DASH proxy) is managed separately by shared.TicketManager.
-    try:
-        ts = int(now)
-        resp = await _post_web_ticket(client, ts, HEADERS)
-        payload = resp.json()
-        if not isinstance(payload, dict):
-            raise ValueError("GenWebTicket response is not a JSON object")
-        ticket_data = payload.get("data") or {}
-        if not isinstance(ticket_data, dict):
-            raise ValueError("GenWebTicket data is not a JSON object")
-        expires = ts + _parse_positive_ttl(ticket_data.get("ttl"))
-    except Exception:
-        expires = now + 60  # retry in 60s
-    if not spi_ok:
-        expires = min(expires, now + 60)
+    # NOTE: we intentionally do NOT call GenWebTicket or send bili_ticket as a
+    # cookie to Bilibili's web API. Sending it triggers Bilibili's anti-bot
+    # "v_voucher" precheck, which returns empty results for wbi endpoints like
+    # search. The x-bili-ticket HEADER (for CDN / DASH proxy) is managed
+    # separately by shared.TicketManager via get_bili_ticket().
+    expires = now + _ANONYMOUS_COOKIE_TTL if spi_ok else now + 60
     return cookies, expires
 
 
@@ -819,7 +805,7 @@ async def _get_anonymous_cookies() -> dict[str, str]:
 
     Returns a dict with keys: buvid3, buvid4, b_nut, b_lsid, _uuid, buvid_fp.
     Never includes ``bili_ticket`` (which triggers web anti-bot prechecks).
-    Caches until the GenWebTicket-derived expiry timestamp.
+    Caches for ``_ANONYMOUS_COOKIE_TTL`` seconds (or 60s when ``/spi`` fails).
     """
     now = time.time()
     if _anonymous_cookies and _anonymous_cookies_expires > now:

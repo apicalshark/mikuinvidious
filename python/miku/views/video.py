@@ -706,11 +706,21 @@ async def video_view(vid, idx=None):
     return await _render_video_page(vid, parsed_idx, is_audio=is_audio)
 
 
-def _normalize_related_videos(raw_related) -> list[dict]:
-    if not isinstance(raw_related, list):
+_VIDEO_RELATED_LIMIT = 15
+
+
+def _normalize_related_videos(
+    raw_related,
+    *,
+    bili_locale: str | None = None,
+    limit: int = _VIDEO_RELATED_LIMIT,
+) -> list[dict]:
+    if not isinstance(raw_related, list) or limit <= 0:
         return []
     normalized: list[dict] = []
     for item in raw_related:
+        if len(normalized) >= limit:
+            break
         if not isinstance(item, dict):
             continue
         raw_bvid = item.get("bvid")
@@ -719,7 +729,8 @@ def _normalize_related_videos(raw_related) -> list[dict]:
         bvid = raw_bvid.strip()
         if not bvid:
             continue
-        raw_title = item.get("title")
+        translated = item.get("translated_title") if bili_locale else None
+        raw_title = translated if isinstance(translated, str) and translated else item.get("title")
         title = raw_title if isinstance(raw_title, str) else ""
         raw_pic = item.get("pic")
         pic = raw_pic if isinstance(raw_pic, str) else ""
@@ -727,19 +738,18 @@ def _normalize_related_videos(raw_related) -> list[dict]:
         if duration is None:
             duration = 0
         raw_owner = item.get("owner")
-        owner = dict(raw_owner) if isinstance(raw_owner, dict) else {}
-        if not isinstance(owner.get("name"), str):
-            owner["name"] = ""
+        owner_name = (
+            raw_owner.get("name") if isinstance(raw_owner, dict) and isinstance(raw_owner.get("name"), str) else ""
+        )
         raw_stat = item.get("stat")
-        stat = dict(raw_stat) if isinstance(raw_stat, dict) else {}
+        stat = {"view": raw_stat["view"]} if isinstance(raw_stat, dict) and "view" in raw_stat else {}
         normalized.append(
             {
-                **item,
                 "bvid": bvid,
                 "title": title,
                 "pic": pic,
                 "duration": duration,
-                "owner": owner,
+                "owner": {"name": owner_name},
                 "stat": stat,
             }
         )
@@ -894,15 +904,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         related_ok = isinstance(related_res, list)
         pages_ok = isinstance(pages_res, list) and bool(pages_res)
         loaded_vtags = tags_res if tags_ok else []
-        loaded_vrelated = related_res if related_ok else []
-        if bili_locale and loaded_vrelated:
-            loaded_vrelated = [
-                {**item, "title": item["translated_title"]}
-                if isinstance(item, dict) and item.get("translated_title")
-                else item
-                for item in loaded_vrelated
-            ]
-        loaded_vrelated = _normalize_related_videos(loaded_vrelated)
+        loaded_vrelated = _normalize_related_videos(related_res if related_ok else [], bili_locale=bili_locale)
         loaded_vset = pages_res if pages_ok else [{"page": 1, "part": vid}]
         if bili_locale and isinstance(loaded_vinfo.get("pages"), list):
             translated_parts = {
@@ -1005,7 +1007,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         vinfo=vinfo,
         owner_info=owner_info,
         vcomments=vcomments,
-        vrelated=_normalize_related_videos(vrelated)[:15],
+        vrelated=_normalize_related_videos(vrelated),
         keywords=",".join(x.get("tag_name", "") for x in vtags if isinstance(x, dict)),
         vtags=vtags,
         supported_src=supported_src,

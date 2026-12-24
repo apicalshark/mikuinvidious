@@ -213,7 +213,7 @@
                                 {% if _bs_cover %}
                                     <img loading="lazy"
                                          decoding="async"
-                                         src="{{ _bs_cover|pic }}"
+                                         src="{{ _bs_cover|pic_thumb_sm }}"
                                          alt="{{ _bs_title }}"
                                          class="w-12 h-16 rounded-xl object-cover shrink-0 bg-surface-container-high" />
                                 {% endif %}
@@ -692,9 +692,6 @@
 
     {% if is_live and live_format != "hls" %}
         <script defer src="/static/vjs/mpegts.js?v={{ asset_version }}"></script>
-    {% endif %}
-    {% if not is_audio %}
-        <script defer src="/static/danmakujs/danmaku.min.js?v={{ asset_version }}"></script>
     {% endif %}
 
     {% if not is_live %}

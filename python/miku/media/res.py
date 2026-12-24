@@ -83,10 +83,12 @@ async def _resolve_safe_subtitle_ips(
 
 DANMAKU_CACHE_TTL = 900
 _DANMAKU_PARSE_CONCURRENCY = 2
+_SUBTITLE_PARSE_CONCURRENCY = 2
 
 _danmaku_sf = SingleflightGroup()
 _danmaku_neg_cache = BoundedNegativeCache(ttl_seconds=30.0)
 _danmaku_parse_semaphore = asyncio.Semaphore(_DANMAKU_PARSE_CONCURRENCY)
+_subtitle_parse_semaphore = asyncio.Semaphore(_SUBTITLE_PARSE_CONCURRENCY)
 _subtitle_list_sf = SingleflightGroup()
 _subtitle_vtt_sf = SingleflightGroup()
 _subtitle_neg_cache = BoundedNegativeCache(ttl_seconds=60.0)
@@ -108,6 +110,15 @@ def _parse_danmaku_xml_json(xml: str) -> tuple[bytes, bool]:
 
 async def _run_danmaku_parse(fn, *args):
     async with _danmaku_parse_semaphore:
+        return await asyncio.to_thread(fn, *args)
+
+
+def _parse_subtitle_bcc_to_vtt(raw: bytes) -> str:
+    return bcc_to_vtt(pydantic_core.from_json(raw))
+
+
+async def _run_subtitle_parse(fn, *args):
+    async with _subtitle_parse_semaphore:
         return await asyncio.to_thread(fn, *args)
 
 
@@ -597,7 +608,7 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
                 return 404, ""
             if resp.status_code != 200:
                 return 502, ""
-            vtt = bcc_to_vtt(pydantic_core.from_json(resp.content))
+            vtt = await _run_subtitle_parse(_parse_subtitle_bcc_to_vtt, resp.content)
             writes: list[tuple[str, int, str | bytes]] = [(vtt_key, 86400, vtt)]
             if pending_meta is not None:
                 writes.extend(_subtitle_meta_write_items(vid, idx_int, pending_meta[0], pending_meta[1]))

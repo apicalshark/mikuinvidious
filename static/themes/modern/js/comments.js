@@ -298,7 +298,33 @@
           promise: timelinePromise,
         });
 
-        if (!window.is_audio && window.danmaku_url) {
+        const hasMse =
+          typeof MediaSource !== "undefined" || typeof window.ManagedMediaSource !== "undefined";
+        if (hasMse && !window.is_live && !window.is_progressive_audio) {
+          if (typeof window.loadStreamingScript === "function") {
+            window.loadStreamingScript("dash").catch(() => {});
+          } else if (
+            window.helpers &&
+            typeof window.helpers.loadScript === "function" &&
+            typeof window.helpers.versionedUrl === "function"
+          ) {
+            const dashUrl = window.helpers.versionedUrl("/static/vjs/dash.min.js");
+            window.helpers
+              .loadScript("dash", dashUrl, {
+                async: true,
+                isReady: () => typeof window.dashjs !== "undefined",
+                notReadyMessage: "Streaming library dash loaded without registering global",
+                loadErrorMessage: `Failed to load ${dashUrl}`,
+              })
+              .catch(() => {});
+          }
+        }
+
+        const danmakuEnabled =
+          window.helpers && typeof window.helpers.isDanmakuEnabled === "function"
+            ? window.helpers.isDanmakuEnabled()
+            : true;
+        if (!window.is_audio && window.danmaku_url && danmakuEnabled) {
           const danmakuUrl = String(window.danmaku_url);
           const danmakuCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
           const danmakuOpts = danmakuCtrl ? { signal: danmakuCtrl.signal } : undefined;

@@ -2238,39 +2238,12 @@ async def proxy_main(subpath):
 async def proxy_live_disconnect():
     """Manual disconnect ping for live streams to clean up resources immediately."""
     room_id = request.args.get("room_id")
-    vqn = request.args.get("vqn", "default")
     client_id = request.args.get("cid")
 
     if not room_id or not client_id:
         return Response("Missing room_id or cid", status=400)
 
-    scoped_key = f"miku_live_flv_{room_id}_{vqn}" if vqn != "default" else f"miku_live_flv_{room_id}"
-    url = await _safe_redis_get(scoped_key, default=_REDIS_GET_ERROR)
-    if url is _REDIS_GET_ERROR:
-        url = None
-    elif not url:
-        redis_key = f"miku_live_{room_id}_{vqn}" if vqn != "default" else f"miku_live_{room_id}"
-        url = await _safe_redis_get(redis_key)
-
-    if url:
-        if isinstance(url, bytes):
-            url = url.decode()
-        stream = live_manager.streams.get(url)
-        # Only short-circuit when this generation actually owns the cid;
-        # otherwise fall through to the scan (a no-op remove would mask a
-        # stale slot on a rotated generation as success).
-        if stream is not None and client_id in stream.clients:
-            stream.remove_client(client_id, reason="Client Ping")
-            return Response("OK", status=200)
-
-    # Fallback: the redis key is overwritten with a freshly-signed play URL
-    # on every page load, so a delayed beacon can name a cid whose stream
-    # generation no longer matches redis. cids are 128-bit random, hence
-    # globally unique — scan for the owning stream directly instead of
-    # leaving the stale slot to the grace-period reaper.
-    for stream in list(live_manager.streams.values()):
-        if client_id in stream.clients:
-            stream.remove_client(client_id, reason="Client Ping (stale generation)")
-            return Response("OK", status=200)
+    if live_manager.disconnect_client(client_id, reason="Client Ping"):
+        return Response("OK", status=200)
 
     return Response("Stream not found", status=404)

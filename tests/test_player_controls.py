@@ -1180,6 +1180,194 @@ win.MikuPlayerUI.destroy();
 """
         assert_node_script(self, script)
 
+    def test_volume_drag_caches_rect_batches_raf_defers_storage_and_memoizes_hud_icon(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const storage = new Map();
+let volumeWrites = 0;
+let mutedWrites = 0;
+const localStorageMock = {{
+  getItem: (k) => storage.get(k) ?? null,
+  setItem: (k, v) => {{
+    if (k === "miku_player_volume") volumeWrites += 1;
+    if (k === "miku_player_muted") mutedWrites += 1;
+    storage.set(k, String(v));
+  }},
+  removeItem: (k) => storage.delete(k),
+}};
+
+const rafQueue = [];
+let nextRafId = 1;
+const cancelledRafs = [];
+const scheduleRaf = (fn) => {{
+  const id = nextRafId++;
+  rafQueue.push({{ id, fn }});
+  return id;
+}};
+const cancelRaf = (id) => {{
+  cancelledRafs.push(id);
+  const idx = rafQueue.findIndex((item) => item.id === id);
+  if (idx >= 0) rafQueue.splice(idx, 1);
+}};
+const flushRaf = () => {{
+  const batch = rafQueue.splice(0, rafQueue.length);
+  for (const item of batch) item.fn();
+}};
+
+const doc = new EventTarget();
+doc.cookie = "";
+doc.getElementById = () => null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+const win = new EventTarget();
+win.document = doc;
+win.localStorage = localStorageMock;
+win.I18n = {{ t: (k) => k }};
+win.requestAnimationFrame = scheduleRaf;
+win.cancelAnimationFrame = cancelRaf;
+
+const ctx = {{
+  console,
+  window: win,
+  document: doc,
+  localStorage: localStorageMock,
+  Element: MockEl,
+  Event: globalThis.Event,
+  EventTarget,
+  AbortController,
+  requestAnimationFrame: scheduleRaf,
+  cancelAnimationFrame: cancelRaf,
+  setTimeout,
+  clearTimeout,
+  I18n: win.I18n,
+  performance: {{ now: () => 0 }},
+}};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
+
+let sliderRectReads = 0;
+const volumeSlider = new MockEl("div");
+volumeSlider.getBoundingClientRect = () => {{
+  sliderRectReads += 1;
+  return {{ left: 0, width: 100, top: 0, height: 10, right: 100, bottom: 10 }};
+}};
+const volumeFill = new MockEl("div");
+const volumeThumb = new MockEl("div");
+const hudPill = new MockEl("div");
+hudPill.offsetWidth = 100;
+const hudIcon = new MockEl("span");
+let hudIconWrites = 0;
+let _hudIconHtml = "";
+Object.defineProperty(hudIcon, "innerHTML", {{
+  get: () => _hudIconHtml,
+  set: (v) => {{
+    hudIconWrites += 1;
+    _hudIconHtml = v;
+  }},
+}});
+const hudText = new MockEl("span");
+
+const root = new MockEl("div");
+root.querySelector = (sel) => {{
+  if (sel === "[data-volume-slider]") return volumeSlider;
+  if (sel === "[data-volume-fill]") return volumeFill;
+  if (sel === "[data-volume-thumb]") return volumeThumb;
+  if (sel === "[data-player-hud-pill]") return hudPill;
+  if (sel === "[data-player-hud-icon]") return hudIcon;
+  if (sel === "[data-player-hud-text]") return hudText;
+  return null;
+}};
+root.querySelectorAll = () => [];
+
+const video = new MockEl("video");
+video.volume = 0.5;
+video.muted = false;
+video.duration = 120;
+video.currentTime = 0;
+video.paused = true;
+video.buffered = {{ length: 0 }};
+
+win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+// Start volume drag
+const down = new globalThis.Event("pointerdown");
+down.pointerId = 1;
+down.clientX = 20;
+down.stopPropagation = () => {{}};
+volumeSlider.dispatchEvent(down);
+
+assert.strictEqual(sliderRectReads, 1, "pointerdown should read slider rect once");
+assert.strictEqual(video.volume, 0.2);
+assert.strictEqual(volumeWrites, 0, "pointerdown must defer volume storage write");
+assert.strictEqual(mutedWrites, 0, "pointerdown must defer muted storage write");
+
+// Burst pointermove events should coalesce into 1 rAF and not re-read rect or persist
+for (const x of [30, 45, 70]) {{
+  const move = new globalThis.Event("pointermove");
+  move.pointerId = 1;
+  move.clientX = x;
+  volumeSlider.dispatchEvent(move);
+}}
+assert.strictEqual(rafQueue.length, 1, "Multiple pointermoves must coalesce into a single rAF");
+assert.strictEqual(sliderRectReads, 1, "pointermove must reuse cached slider rect");
+assert.strictEqual(volumeWrites, 0, "pointermove must not persist to localStorage");
+
+flushRaf();
+assert.strictEqual(video.volume, 0.7);
+assert.strictEqual(sliderRectReads, 1, "rAF callback must reuse cached slider rect");
+assert.strictEqual(volumeWrites, 0, "rAF callback must defer storage persistence");
+
+// Another pointermove followed immediately by pointerup flushes final value and persists once
+const finalMove = new globalThis.Event("pointermove");
+finalMove.pointerId = 1;
+finalMove.clientX = 85;
+volumeSlider.dispatchEvent(finalMove);
+const pendingMoveRaf = rafQueue[0].id;
+
+const up = new globalThis.Event("pointerup");
+up.pointerId = 1;
+volumeSlider.dispatchEvent(up);
+
+assert.ok(cancelledRafs.includes(pendingMoveRaf), "pointerup must cancel pending rAF");
+assert.strictEqual(video.volume, 0.85, "pointerup must apply pending final clientX");
+assert.strictEqual(volumeWrites, 1, "pointerup must persist volume once");
+assert.strictEqual(mutedWrites, 1, "pointerup must persist muted state once");
+
+// HUD icon memoization: repeated keyboard volume up with same 'volume' icon writes hudIcon.innerHTML once
+const hudWritesBefore = hudIconWrites;
+const keyUp = new globalThis.Event("keydown");
+keyUp.key = "ArrowUp";
+keyUp.preventDefault = () => {{}};
+volumeSlider.dispatchEvent(keyUp);
+volumeSlider.dispatchEvent(keyUp);
+assert.strictEqual(hudIconWrites, hudWritesBefore + 1, "Same HUD iconName must skip redundant innerHTML writes");
+
+// Active drag interrupted by destroy() cancels pending rAF and flushes dirty volume state
+const writesBeforeDestroy = volumeWrites;
+const down2 = new globalThis.Event("pointerdown");
+down2.pointerId = 2;
+down2.clientX = 40;
+down2.stopPropagation = () => {{}};
+volumeSlider.dispatchEvent(down2);
+const move2 = new globalThis.Event("pointermove");
+move2.pointerId = 2;
+move2.clientX = 60;
+volumeSlider.dispatchEvent(move2);
+const destroyRafId = rafQueue[0].id;
+
+win.MikuPlayerUI.destroy();
+assert.ok(cancelledRafs.includes(destroyRafId), "destroy() must cancel pending volume rAF");
+assert.strictEqual(volumeWrites, writesBeforeDestroy + 1, "destroy() must flush dirty volume state");
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

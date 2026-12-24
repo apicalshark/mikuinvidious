@@ -879,12 +879,22 @@
       btn.setAttribute("title", text);
     }
 
+    let lastHudIconName = null;
+    let volumeStorageDirty = false;
+    const dragCancelCallbacks = [];
+
+    function syncHudIcon(iconName) {
+      if (iconName === lastHudIconName) return;
+      lastHudIconName = iconName;
+      hudIcon.innerHTML = HUD_ICONS[iconName] || "";
+      hudIcon.classList.toggle("hidden", !HUD_ICONS[iconName]);
+    }
+
     function showHud(iconName, text) {
       if (!hudPill || !hudIcon || !hudText) return;
       if (hudTimer) clearTimeout(hudTimer);
       hudPill.removeAttribute("data-hud-persistent");
-      hudIcon.innerHTML = HUD_ICONS[iconName] || "";
-      hudIcon.classList.toggle("hidden", !HUD_ICONS[iconName]);
+      syncHudIcon(iconName);
       hudText.textContent = text || "";
       hudText.classList.toggle("hidden", !text);
       hudPill.removeAttribute("data-hud-active");
@@ -903,8 +913,7 @@
         hudTimer = null;
       }
       hudPill.removeAttribute("data-hud-active");
-      hudIcon.innerHTML = HUD_ICONS[iconName] || "";
-      hudIcon.classList.toggle("hidden", !HUD_ICONS[iconName]);
+      syncHudIcon(iconName);
       hudText.textContent = text || "";
       hudText.classList.toggle("hidden", !text);
       hudPill.setAttribute("data-hud-persistent", "");
@@ -1265,7 +1274,13 @@
       }
     }
 
-    function setVolume(next, withHud) {
+    function persistVolumeState() {
+      volumeStorageDirty = false;
+      storageSet(VOLUME_STORAGE_KEY, String(video.volume));
+      storageSet(MUTED_STORAGE_KEY, video.muted ? "1" : "0");
+    }
+
+    function setVolume(next, withHud, { persist = true } = {}) {
       const clamped = clamp(next, 0, 1);
       video.volume = clamped;
       if (clamped > 0) {
@@ -1274,8 +1289,11 @@
       } else {
         video.muted = true;
       }
-      storageSet(VOLUME_STORAGE_KEY, String(clamped));
-      storageSet(MUTED_STORAGE_KEY, video.muted ? "1" : "0");
+      if (persist) {
+        persistVolumeState();
+      } else {
+        volumeStorageDirty = true;
+      }
       syncVolumeState();
       if (withHud) {
         const pct = Math.round((video.muted ? 0 : clamped) * 100);
@@ -1293,8 +1311,7 @@
         savedVolume = video.volume;
         video.muted = true;
       }
-      storageSet(VOLUME_STORAGE_KEY, String(video.volume));
-      storageSet(MUTED_STORAGE_KEY, video.muted ? "1" : "0");
+      persistVolumeState();
       syncVolumeState();
       if (withHud) {
         const pct = Math.round((video.muted ? 0 : video.volume) * 100);
@@ -4688,9 +4705,28 @@
       { getPointerId, setPointerId, onDragStart, onDragEnd, keyHud }
     ) {
       if (!slider) return;
-      const applyVolPointer = (e) => {
-        setVolume(ratioFromPointer(slider, e.clientX), false);
+      let cachedSliderRect = null;
+      let pendingClientX = null;
+      const applyVolClientX = (clientX, persist = false) => {
+        const ratio = cachedSliderRect
+          ? ratioFromRect(cachedSliderRect, clientX)
+          : ratioFromPointer(slider, clientX);
+        setVolume(ratio, false, { persist });
       };
+      const scheduleVolMove = window.helpers.createRafScheduler(
+        () => {
+          if (pendingClientX === null) return;
+          const nextX = pendingClientX;
+          pendingClientX = null;
+          applyVolClientX(nextX, false);
+        },
+        { signal }
+      );
+      dragCancelCallbacks.push(() => {
+        scheduleVolMove.cancel();
+        pendingClientX = null;
+        cachedSliderRect = null;
+      });
       slider.addEventListener(
         "pointerdown",
         (e) => {
@@ -4700,7 +4736,10 @@
           if (typeof slider.setPointerCapture === "function") {
             slider.setPointerCapture(e.pointerId);
           }
-          applyVolPointer(e);
+          scheduleVolMove.cancel();
+          pendingClientX = null;
+          cachedSliderRect = slider.getBoundingClientRect();
+          applyVolClientX(e.clientX, false);
           if (onDragStart) onDragStart();
         },
         { signal }
@@ -4709,13 +4748,24 @@
         "pointermove",
         (e) => {
           if (getPointerId() !== e.pointerId) return;
-          applyVolPointer(e);
+          pendingClientX = e.clientX;
+          scheduleVolMove();
         },
         { signal }
       );
       const endVolDrag = (e) => {
         if (getPointerId() !== e.pointerId) return;
         setPointerId(null);
+        scheduleVolMove.cancel();
+        if (pendingClientX !== null) {
+          const finalX = pendingClientX;
+          pendingClientX = null;
+          applyVolClientX(finalX, false);
+        }
+        cachedSliderRect = null;
+        if (volumeStorageDirty) {
+          persistVolumeState();
+        }
         if (
           typeof slider.releasePointerCapture === "function" &&
           slider.hasPointerCapture?.(e.pointerId)
@@ -4840,7 +4890,7 @@
           "click",
           (e) => {
             e.stopPropagation();
-            if (typeof window.toggleDanmaku === "function" && window.dm) {
+            if (typeof window.toggleDanmaku === "function") {
               window.toggleDanmaku();
             } else {
               const next = mobileDanmakuSwitch.getAttribute("aria-checked") !== "true";
@@ -5560,6 +5610,10 @@
     }
 
     if (gestureLayer) {
+      let cachedGestureRect = null;
+      let pendingTouchX = null;
+      let pendingTouchY = null;
+
       const hasOpenOverlay = () =>
         shortcutsOpen || settingsOpen || mobileSheetOpen || captionsOpen || chaptersOpen;
 
@@ -5580,7 +5634,84 @@
         }
       };
 
+      const applyPendingTouchMove = () => {
+        if (pendingTouchX === null || pendingTouchY === null || touchPointerId === null) return;
+        const clientX = pendingTouchX;
+        const clientY = pendingTouchY;
+        pendingTouchX = null;
+        pendingTouchY = null;
+
+        if (screenLocked || longPressActive || !isFullscreen()) return;
+
+        const dx = clientX - touchStartX;
+        const dy = clientY - touchStartY;
+        const dist = Math.hypot(dx, dy);
+        const rect = cachedGestureRect || gestureLayer.getBoundingClientRect();
+
+        if (!swipeMode && dist >= SWIPE_LOCK_THRESHOLD_PX) {
+          if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+            if (canSeek()) {
+              swipeMode = "seek";
+              swipeStartTime = video.currentTime || 0;
+              pendingSwipeSeekTime = swipeStartTime;
+            }
+          } else {
+            const relX = rect.width ? (touchStartX - rect.left) / rect.width : 0.5;
+            if (relX < 0.5) {
+              swipeMode = "brightness";
+              swipeStartBrightness = brightness;
+            } else {
+              swipeMode = "volume";
+              swipeStartVol = video.muted ? 0 : clamp(video.volume, 0, 1);
+            }
+          }
+        }
+
+        if (swipeMode === "seek" && canSeek()) {
+          const dur = video.duration;
+          const span = Math.min(180, Math.max(30, dur * 0.5));
+          const deltaSec = rect.width ? (dx / rect.width) * span : 0;
+          pendingSwipeSeekTime = clamp(swipeStartTime + deltaSec, 0, dur);
+          updateScrubberVisual(pendingSwipeSeekTime, dur);
+          const diff = Math.round(pendingSwipeSeekTime - swipeStartTime);
+          const sign = diff >= 0 ? "+" : "";
+          showPersistentHud(
+            diff < 0 ? "seekBack" : "seekForward",
+            `${window.helpers.formatDuration(pendingSwipeSeekTime)} / ${window.helpers.formatDuration(dur)} (${sign}${diff}s)`
+          );
+        } else if (swipeMode === "brightness") {
+          const height = rect.height || 300;
+          const delta = (-dy / (height * 0.65)) * (MAX_BRIGHTNESS - MIN_BRIGHTNESS);
+          const pct = setBrightness(swipeStartBrightness + delta);
+          showPersistentHud("brightness", pct + "%");
+        } else if (swipeMode === "volume") {
+          const height = rect.height || 300;
+          const delta = -dy / (height * 0.65);
+          const nextVol = clamp(swipeStartVol + delta, 0, 1);
+          setVolume(nextVol, false, { persist: false });
+          const pct = Math.round((video.muted ? 0 : nextVol) * 100);
+          showPersistentHud(pct === 0 ? "muted" : "volume", pct + "%");
+        }
+      };
+
+      const scheduleTouchMove = window.helpers.createRafScheduler(applyPendingTouchMove, {
+        signal,
+      });
+      dragCancelCallbacks.push(() => {
+        scheduleTouchMove.cancel();
+        pendingTouchX = null;
+        pendingTouchY = null;
+        cachedGestureRect = null;
+      });
+
       const resetTouchGesture = (commitSeek) => {
+        scheduleTouchMove.cancel();
+        if (commitSeek && pendingTouchX !== null && pendingTouchY !== null) {
+          applyPendingTouchMove();
+        }
+        pendingTouchX = null;
+        pendingTouchY = null;
+        cachedGestureRect = null;
         clearLongPress();
         if (longPressActive) {
           endLongPress();
@@ -5599,6 +5730,9 @@
           pendingSwipeSeekTime = null;
           hidePersistentHud();
         } else if (swipeMode === "brightness" || swipeMode === "volume") {
+          if (swipeMode === "volume" && volumeStorageDirty) {
+            persistVolumeState();
+          }
           hidePersistentHud();
         }
         swipeMode = null;
@@ -5627,6 +5761,10 @@
           touchMoved = false;
           swipeMode = null;
           pendingSwipeSeekTime = null;
+          scheduleTouchMove.cancel();
+          pendingTouchX = null;
+          pendingTouchY = null;
+          cachedGestureRect = gestureLayer.getBoundingClientRect();
 
           if (screenLocked || hasOpenOverlay()) return;
 
@@ -5669,51 +5807,9 @@
 
           if (screenLocked || longPressActive || !isFullscreen()) return;
 
-          const rect = gestureLayer.getBoundingClientRect();
-          if (!swipeMode && dist >= SWIPE_LOCK_THRESHOLD_PX) {
-            if (Math.abs(dx) > Math.abs(dy) * 1.2) {
-              if (canSeek()) {
-                swipeMode = "seek";
-                swipeStartTime = video.currentTime || 0;
-                pendingSwipeSeekTime = swipeStartTime;
-              }
-            } else {
-              const relX = rect.width ? (touchStartX - rect.left) / rect.width : 0.5;
-              if (relX < 0.5) {
-                swipeMode = "brightness";
-                swipeStartBrightness = brightness;
-              } else {
-                swipeMode = "volume";
-                swipeStartVol = video.muted ? 0 : clamp(video.volume, 0, 1);
-              }
-            }
-          }
-
-          if (swipeMode === "seek" && canSeek()) {
-            const dur = video.duration;
-            const span = Math.min(180, Math.max(30, dur * 0.5));
-            const deltaSec = rect.width ? (dx / rect.width) * span : 0;
-            pendingSwipeSeekTime = clamp(swipeStartTime + deltaSec, 0, dur);
-            updateScrubberVisual(pendingSwipeSeekTime, dur);
-            const diff = Math.round(pendingSwipeSeekTime - swipeStartTime);
-            const sign = diff >= 0 ? "+" : "";
-            showPersistentHud(
-              diff < 0 ? "seekBack" : "seekForward",
-              `${window.helpers.formatDuration(pendingSwipeSeekTime)} / ${window.helpers.formatDuration(dur)} (${sign}${diff}s)`
-            );
-          } else if (swipeMode === "brightness") {
-            const height = rect.height || 300;
-            const delta = (-dy / (height * 0.65)) * (MAX_BRIGHTNESS - MIN_BRIGHTNESS);
-            const pct = setBrightness(swipeStartBrightness + delta);
-            showPersistentHud("brightness", pct + "%");
-          } else if (swipeMode === "volume") {
-            const height = rect.height || 300;
-            const delta = -dy / (height * 0.65);
-            const nextVol = clamp(swipeStartVol + delta, 0, 1);
-            setVolume(nextVol, false);
-            const pct = Math.round((video.muted ? 0 : nextVol) * 100);
-            showPersistentHud(pct === 0 ? "muted" : "volume", pct + "%");
-          }
+          pendingTouchX = e.clientX;
+          pendingTouchY = e.clientY;
+          scheduleTouchMove();
         },
         { signal }
       );
@@ -6105,7 +6201,7 @@
             toggleCaptions();
           }
         } else if ((key === "d" || key === "D") && !isAudio) {
-          if (window.dm && typeof window.toggleDanmaku === "function") {
+          if (typeof window.toggleDanmaku === "function") {
             e.preventDefault();
             window.toggleDanmaku();
             showHud("danmaku", window.dm_status ? I18n.t("On") : I18n.t("Off"));
@@ -6344,6 +6440,13 @@
     return {
       destroy() {
         cancelScrubberMoveFrame();
+        for (let i = 0; i < dragCancelCallbacks.length; i++) {
+          dragCancelCallbacks[i]();
+        }
+        if (volumeStorageDirty) {
+          persistVolumeState();
+        }
+        lastHudIconName = null;
         if (scrubberResizeObserver) {
           scrubberResizeObserver.disconnect();
           scrubberResizeObserver = null;

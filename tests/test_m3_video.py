@@ -1934,3 +1934,5 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("BV1aa1111111", body)
         self.assertIn("Valid Rec", body)
         self.assertNotIn("None@320w", body)
+        self.assertNotIn("/static/vjs/dash.min.js", body)
+        self.assertNotIn("/static/danmakujs/danmaku.min.js", body)

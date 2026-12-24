@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import heapq
 import struct
 import time
 from collections import OrderedDict
@@ -193,8 +194,11 @@ def select_warmup_tracks(
 class DashWarmupCache:
     def __init__(self) -> None:
         self._entries: OrderedDict[RangeKey, tuple[bytes, int | None, float]] = OrderedDict()
+        self._entries_by_track: dict[TrackKey, set[RangeKey]] = {}
+        self._expiry_heap: list[tuple[float, RangeKey]] = []
         self._total_bytes: int = 0
         self._pending: dict[RangeKey, tuple[asyncio.Event, list[bool]]] = {}
+        self._pending_by_track: dict[TrackKey, set[RangeKey]] = {}
         self._sidx_tables: OrderedDict[TrackKey, tuple[list[tuple[int, int]], float]] = OrderedDict()
         self._tasks: dict[asyncio.Task, tuple[str, int]] = {}
 
@@ -202,19 +206,50 @@ class DashWarmupCache:
     def total_bytes(self) -> int:
         return self._total_bytes
 
-    def _evict_expired(self, now: float) -> None:
-        expired_keys = [k for k, v in self._entries.items() if v[2] <= now]
-        for k in expired_keys:
-            data, _, _ = self._entries.pop(k)
-            self._total_bytes -= len(data)
-        expired_sidx = [k for k, v in self._sidx_tables.items() if v[1] <= now]
-        for k in expired_sidx:
-            self._sidx_tables.pop(k, None)
+    def _remove_entry(self, key: RangeKey) -> tuple[bytes, int | None, float] | None:
+        old = self._entries.pop(key, None)
+        if old is None:
+            return None
+        self._total_bytes -= len(old[0])
+        bucket = self._entries_by_track.get(key[0])
+        if bucket is not None:
+            bucket.discard(key)
+            if not bucket:
+                del self._entries_by_track[key[0]]
+        return old
+
+    def _remove_pending(self, key: RangeKey) -> tuple[asyncio.Event, list[bool]] | None:
+        old = self._pending.pop(key, None)
+        if old is None:
+            return None
+        bucket = self._pending_by_track.get(key[0])
+        if bucket is not None:
+            bucket.discard(key)
+            if not bucket:
+                del self._pending_by_track[key[0]]
+        return old
+
+    def _evict_expired_bounded(self, now: float, *, max_steps: int = 16) -> None:
+        steps = 0
+        while self._expiry_heap and steps < max_steps and self._expiry_heap[0][0] <= now:
+            _, key = heapq.heappop(self._expiry_heap)
+            steps += 1
+            cur = self._entries.get(key)
+            if cur is not None and cur[2] <= now:
+                self._remove_entry(key)
+        if len(self._expiry_heap) > max(64, len(self._entries) * 4):
+            self._expiry_heap = [(entry[2], key) for key, entry in self._entries.items()]
+            heapq.heapify(self._expiry_heap)
 
     def _enforce_budget(self, max_bytes: int) -> None:
         while self._entries and self._total_bytes > max_bytes:
-            _, (data, _, _) = self._entries.popitem(last=False)
+            oldest_key, (data, _, _) = self._entries.popitem(last=False)
             self._total_bytes -= len(data)
+            bucket = self._entries_by_track.get(oldest_key[0])
+            if bucket is not None:
+                bucket.discard(oldest_key)
+                if not bucket:
+                    del self._entries_by_track[oldest_key[0]]
 
     def put(
         self,
@@ -231,12 +266,13 @@ class DashWarmupCache:
         if budget <= 0 or not data or len(data) > budget:
             return False
         now = time.monotonic()
-        self._evict_expired(now)
+        self._evict_expired_bounded(now)
         key: RangeKey = (track_key, start, end)
-        existing = self._entries.pop(key, None)
-        if existing is not None:
-            self._total_bytes -= len(existing[0])
-        self._entries[key] = (data, total_size, now + ttl)
+        self._remove_entry(key)
+        expires_at = now + ttl
+        self._entries[key] = (data, total_size, expires_at)
+        self._entries_by_track.setdefault(track_key, set()).add(key)
+        heapq.heappush(self._expiry_heap, (expires_at, key))
         self._total_bytes += len(data)
         self._enforce_budget(budget)
         return True
@@ -254,21 +290,29 @@ class DashWarmupCache:
         entry = self._entries.get(exact_key)
         if entry is not None:
             if entry[2] <= now:
-                self._entries.pop(exact_key, None)
-                self._total_bytes -= len(entry[0])
+                self._remove_entry(exact_key)
             else:
                 self._entries.move_to_end(exact_key)
                 return entry[0], entry[1]
 
+        bucket = self._entries_by_track.get(track_key)
+        if not bucket:
+            return None
+
         expired: list[RangeKey] = []
         matched_key: RangeKey | None = None
         matched_val: tuple[bytes, int | None] | None = None
-        for key, (data, total_size, exp) in self._entries.items():
+        for key in list(bucket):
+            item = self._entries.get(key)
+            if item is None:
+                expired.append(key)
+                continue
+            data, total_size, exp = item
             if exp <= now:
                 expired.append(key)
                 continue
-            k_track, c_start, c_end = key
-            if k_track == track_key and c_start <= req_start and req_end <= c_end:
+            _, c_start, c_end = key
+            if c_start <= req_start and req_end <= c_end:
                 rel_start = req_start - c_start
                 rel_end = req_end - c_start + 1
                 if rel_end <= len(data):
@@ -277,9 +321,7 @@ class DashWarmupCache:
                     break
 
         for key in expired:
-            old = self._entries.pop(key, None)
-            if old is not None:
-                self._total_bytes -= len(old[0])
+            self._remove_entry(key)
 
         if matched_key is not None and matched_val is not None:
             self._entries.move_to_end(matched_key)
@@ -289,8 +331,11 @@ class DashWarmupCache:
     def is_cached_or_pending(self, track_key: TrackKey, start: int, end: int) -> bool:
         if self.get(track_key, start, end) is not None:
             return True
-        for p_track, p_start, p_end in self._pending:
-            if p_track == track_key and p_start <= start and end <= p_end:
+        bucket = self._pending_by_track.get(track_key)
+        if not bucket:
+            return False
+        for _, p_start, p_end in bucket:
+            if p_start <= start and end <= p_end:
                 return True
         return False
 
@@ -305,7 +350,9 @@ class DashWarmupCache:
         if self.is_cached_or_pending(track_key, start, end):
             return None
         ev = asyncio.Event()
-        self._pending[(track_key, start, end)] = (ev, [active])
+        key: RangeKey = (track_key, start, end)
+        self._pending[key] = (ev, [active])
+        self._pending_by_track.setdefault(track_key, set()).add(key)
         return ev
 
     def mark_pending_active(self, track_key: TrackKey, start: int, end: int, token: asyncio.Event) -> None:
@@ -324,7 +371,7 @@ class DashWarmupCache:
         key: RangeKey = (track_key, start, end)
         entry = self._pending.get(key)
         if entry is not None and (token is None or entry[0] is token):
-            self._pending.pop(key, None)
+            self._remove_pending(key)
             entry[0].set()
         elif token is not None:
             token.set()
@@ -342,11 +389,15 @@ class DashWarmupCache:
             return hit
 
         wait_ev: asyncio.Event | None = None
-        for (p_track, p_start, p_end), (ev, active) in self._pending.items():
-            if p_track == track_key and p_start <= req_start and req_end <= p_end:
-                if active[0]:
-                    wait_ev = ev
-                break
+        bucket = self._pending_by_track.get(track_key)
+        if bucket:
+            for key in bucket:
+                _, p_start, p_end = key
+                if p_start <= req_start and req_end <= p_end:
+                    pending_entry = self._pending.get(key)
+                    if pending_entry is not None and pending_entry[1][0]:
+                        wait_ev = pending_entry[0]
+                    break
         if wait_ev is None or wait_timeout <= 0:
             return None
 
@@ -385,14 +436,16 @@ class DashWarmupCache:
 
     def invalidate_video(self, vid: str, idx: int) -> None:
         target = (str(vid), int(idx))
-        for key in [k for k in self._entries if k[0][:2] == target]:
-            data, _, _ = self._entries.pop(key)
-            self._total_bytes -= len(data)
+        for track_key in [tk for tk in self._entries_by_track if tk[:2] == target]:
+            for key in list(self._entries_by_track.get(track_key) or ()):
+                self._remove_entry(key)
         for key in [k for k in self._sidx_tables if k[:2] == target]:
             self._sidx_tables.pop(key, None)
-        for key in [k for k in self._pending if k[0][:2] == target]:
-            ev, _ = self._pending.pop(key)
-            ev.set()
+        for track_key in [tk for tk in self._pending_by_track if tk[:2] == target]:
+            for key in list(self._pending_by_track.get(track_key) or ()):
+                removed = self._remove_pending(key)
+                if removed is not None:
+                    removed[0].set()
         for task, task_target in list(self._tasks.items()):
             if task_target == target and not task.done():
                 task.cancel()
@@ -408,7 +461,10 @@ class DashWarmupCache:
         for ev, _ in list(self._pending.values()):
             ev.set()
         self._pending.clear()
+        self._pending_by_track.clear()
         self._entries.clear()
+        self._entries_by_track.clear()
+        self._expiry_heap.clear()
         self._sidx_tables.clear()
         self._total_bytes = 0
 

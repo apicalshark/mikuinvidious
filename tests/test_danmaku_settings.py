@@ -966,3 +966,173 @@ if (persistedAfterBlur.opacity !== 42) {{
 window.MikuPlayerUI.destroy();
 """
         assert_node_script(self, test_script)
+
+    def test_danmaku_lazy_loading_on_enable_and_shortcut_without_engine(self):
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const store = new Map([["miku_player_danmaku", "0"]]);
+const localStorageMock = {{
+  getItem: (k) => store.get(k) ?? null,
+  setItem: (k, v) => {{ store.set(k, String(v)); }},
+  removeItem: (k) => {{ store.delete(k); }},
+}};
+
+const appendedScripts = [];
+const head = {{
+  appendChild(el) {{
+    appendedScripts.push(el);
+  }},
+}};
+const doc = new EventTarget();
+doc.head = head;
+doc.cookie = "";
+doc.createElement = (tag) => {{
+  const el = new MockEl(tag);
+  el.remove = () => {{}};
+  return el;
+}};
+doc.getElementById = () => null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+
+const win = new EventTarget();
+win.document = doc;
+win.localStorage = localStorageMock;
+win.I18n = {{ t: (k) => k }};
+win.is_live = false;
+win.is_audio = false;
+win.current_vid = "BV1lazy123";
+win.idx = 0;
+
+let fetchCalls = 0;
+let resolveFetch = null;
+const fetchMock = (url) => {{
+  fetchCalls += 1;
+  assert.strictEqual(url, "/res/danmaku/s/test/BV1lazy123:0");
+  return new Promise((resolve) => {{
+    resolveFetch = () => resolve({{
+      ok: true,
+      json: async () => [{{ text: "hello", mode: "rtl", time: 1 }}],
+    }});
+  }});
+}};
+
+let dmInstances = 0;
+class MockDanmaku {{
+  constructor(opts) {{
+    dmInstances += 1;
+    this.opts = opts;
+    this.shown = false;
+  }}
+  show() {{ this.shown = true; }}
+  hide() {{ this.shown = false; }}
+  resize() {{}}
+  destroy() {{}}
+}}
+
+const ctx = {{
+  console,
+  window: win,
+  document: doc,
+  localStorage: localStorageMock,
+  Element: MockEl,
+  Event: globalThis.Event,
+  EventTarget,
+  AbortController,
+  ResizeObserver: class {{ observe() {{}} disconnect() {{}} }},
+  requestAnimationFrame: (fn) => fn(),
+  cancelAnimationFrame: () => {{}},
+  setTimeout,
+  clearTimeout,
+  fetch: fetchMock,
+  I18n: win.I18n,
+  performance: {{ now: () => 0 }},
+}};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+win.helpers.getAssetVersion = () => "v1";
+vm.runInNewContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(PLAYER_JS)!r}, "utf8"), ctx);
+
+assert.strictEqual(win.helpers.isDanmakuEnabled(), false);
+
+const root = new MockEl("div");
+const mobileSwitch = new MockEl("button");
+mobileSwitch.setAttribute("aria-checked", "false");
+const hudPill = new MockEl("div");
+const hudIcon = new MockEl("span");
+const hudText = new MockEl("span");
+const mobileSheet = new MockEl("div");
+root.querySelector = (sel) => {{
+  if (sel === "[data-mobile-sheet]") return mobileSheet;
+  if (sel === "[data-mobile-danmaku-switch]") return mobileSwitch;
+  if (sel === "[data-player-hud-pill]") return hudPill;
+  if (sel === "[data-player-hud-icon]") return hudIcon;
+  if (sel === "[data-player-hud-text]") return hudText;
+  return null;
+}};
+root.querySelectorAll = () => [];
+
+const video = new MockEl("video");
+video.dataset = {{ danmakuUrl: "/res/danmaku/s/test/BV1lazy123:0" }};
+video.paused = false;
+video.volume = 1;
+video.muted = false;
+video.duration = 60;
+video.currentTime = 0;
+video.buffered = {{ length: 0 }};
+
+const container = new MockEl("div");
+const controller = new MockEl("div", {{ rect: {{ width: 640, height: 360, left: 0, top: 0 }} }});
+
+win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+(async () => {{
+  ctx.initDanmaku(video, container, controller);
+  assert.strictEqual(appendedScripts.length, 0, "Disabled danmaku must not load danmaku.min.js");
+  assert.strictEqual(fetchCalls, 0, "Disabled danmaku must not fetch danmaku payload");
+  assert.strictEqual(dmInstances, 0, "Disabled danmaku must not instantiate engine");
+
+  // Pressing D shortcut when window.dm is null must invoke toggleDanmaku and start parallel load
+  const keyEvt = new globalThis.Event("keydown");
+  keyEvt.key = "d";
+  keyEvt.preventDefault = () => {{}};
+  doc.dispatchEvent(keyEvt);
+
+  assert.strictEqual(win.dm_status, true);
+  assert.strictEqual(appendedScripts.length, 1, "Enabling danmaku must load danmaku.min.js");
+  assert.ok(appendedScripts[0].src.includes("/static/danmakujs/danmaku.min.js"));
+  assert.strictEqual(fetchCalls, 1, "Enabling danmaku must fetch payload in parallel");
+
+  // Calling toggleDanmaku(true) again while in-flight is idempotent
+  win.toggleDanmaku(true);
+  assert.strictEqual(appendedScripts.length, 1);
+  assert.strictEqual(fetchCalls, 1);
+
+  // Simulate script load + fetch resolve
+  ctx.Danmaku = MockDanmaku;
+  appendedScripts[0].onload();
+  resolveFetch();
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.strictEqual(dmInstances, 1, "Danmaku engine must mount once after script and payload resolve");
+  assert.ok(win.dm && win.dm.shown, "Mounted engine must be visible while playing");
+
+  // Mobile switch toggles danmaku off and back on without requiring window.dm guard
+  mobileSwitch.dispatchEvent(new globalThis.Event("click"));
+  assert.strictEqual(win.dm_status, false);
+  assert.strictEqual(win.dm.shown, false);
+
+  win.MikuPlayerUI.destroy();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)

@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-import copy
 import datetime
 import re
 import urllib.parse
@@ -247,16 +246,19 @@ async def space_view(mid):
     if not isinstance(uvids, dict):
         uvids = {}
     else:
-        uvids = copy.deepcopy(uvids)
+        uvids = dict(uvids)
     raw_list = uvids.get("list")
-    list_obj = raw_list if isinstance(raw_list, dict) else {}
+    list_obj = dict(raw_list) if isinstance(raw_list, dict) else {}
     raw_vlist = list_obj.get("vlist")
-    vlist = raw_vlist if isinstance(raw_vlist, list) else []
+    vlist = list(raw_vlist[:28] if pn == 1 else raw_vlist) if isinstance(raw_vlist, list) else []
+    uname = uinfo.get("name", "")
+    if uname:
+        vlist = [{**v, "author": uname} if isinstance(v, dict) and not v.get("author") else v for v in vlist]
     list_obj["vlist"] = vlist
     uvids["list"] = list_obj
 
     raw_page = uvids.get("page")
-    page = raw_page if isinstance(raw_page, dict) else {"count": 0, "pn": pn, "ps": 28}
+    page = dict(raw_page) if isinstance(raw_page, dict) else {"count": 0, "pn": pn, "ps": 28}
     try:
         page["pn"] = int(page.get("pn", pn))
     except TypeError, ValueError:
@@ -269,17 +271,9 @@ async def space_view(mid):
         page["count"] = int(page.get("count", 0))
     except TypeError, ValueError:
         page["count"] = 0
-    if pn == 1:
-        if len(vlist) > 28:
-            vlist = vlist[:28]
-            list_obj["vlist"] = vlist
-        if page["ps"] > 28:
-            page["ps"] = 28
+    if pn == 1 and page["ps"] > 28:
+        page["ps"] = 28
     uvids["page"] = page
-    uname = uinfo.get("name", "")
-    for v in vlist:
-        if isinstance(v, dict) and not v.get("author") and uname:
-            v["author"] = uname
     # Warn only when content is actually missing: a throttle blip that the
     # fallback covered (full list) needs no banner; an empty list after risk
     # control is "throttled", not "this channel has no videos".

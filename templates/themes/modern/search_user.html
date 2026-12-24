@@ -45,7 +45,9 @@
                 <a href="/space/{{ u['mid'] }}"
                    class="group bg-surface-container-low rounded-2xl p-6 flex flex-col items-center hover:bg-surface-container transition-all duration-300 hover:shadow-lg hover:-translate-y-1 ring-1 ring-surface-variant/10">
                     <div class="relative w-20 h-20 mb-4">
-                        <img src="{{ u['upic']|pic }}"
+                        <img loading="{{ 'eager' if loop.index0 < 6 else 'lazy' }}"
+                             decoding="async"
+                             src="{{ u['upic']|pic_avatar }}"
                              alt="{{ u['uname'] }}"
                              class="w-full h-full rounded-full object-cover group-hover:opacity-90 transition-opacity" />
                     </div>

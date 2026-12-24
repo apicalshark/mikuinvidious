@@ -1294,63 +1294,35 @@ class TestCurlDnsFallback(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ticket, "fallback_ticket")
         self.assertEqual(anon_cookies["buvid3"], "spi_b3")
         self.assertEqual(anon_cookies["buvid4"], "spi_b4")
-        self.assertEqual(expires, 1700000000 + 3600)
+        self.assertEqual(expires, 1700000000.0 + bili_client._ANONYMOUS_COOKIE_TTL)
         self.assertEqual(
             captured_urls,
             [
                 bili_client._NAV_URL,
                 bili_client._TICKET_URL,
                 bili_client._SPI_URL,
-                bili_client._TICKET_URL,
             ],
         )
 
-    async def test_fetch_anonymous_cookies_validates_ttl_and_omits_bili_ticket(self):
+    async def test_fetch_anonymous_cookies_skips_gen_web_ticket_and_sets_ttl(self):
         now = 1700000000.25
-        for bad_ttl in (True, False, 0, -10, "not-a-number"):
-            with self.subTest(ttl=bad_ttl):
+        seen_urls: list[str] = []
 
-                def handler(*, method, url, ttl_value=bad_ttl, **kwargs):
-                    if url == bili_client._SPI_URL:
-                        return _FakeResponse(status_code=200, json_data={"code": 0, "data": {"b_3": "b3", "b_4": "b4"}})
-                    if url == bili_client._TICKET_URL:
-                        return _FakeResponse(
-                            status_code=200,
-                            json_data={"code": 0, "data": {"ticket": "secret_ticket", "ttl": ttl_value}},
-                        )
-                    raise AssertionError(f"Unexpected URL: {url}")
+        def handler(*, method, url, **kwargs):
+            seen_urls.append(url)
+            if url == bili_client._SPI_URL:
+                return _FakeResponse(status_code=200, json_data={"code": 0, "data": {"b_3": "b3", "b_4": "b4"}})
+            raise AssertionError(f"Unexpected URL: {url}")
 
-                fake_client = _FakeAsyncSession(handler)
-                with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)):
-                    cookies, expires = await bili_client._fetch_anonymous_cookies(now)
+        fake_client = _FakeAsyncSession(handler)
+        with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)):
+            cookies, expires = await bili_client._fetch_anonymous_cookies(now)
 
-                self.assertEqual(expires, int(now) + bili_client._DEFAULT_BILI_TICKET_TTL)
-                self.assertNotIn("bili_ticket", cookies)
-
-    async def test_fetch_anonymous_cookies_exception_and_non_dict_json_fallback(self):
-        now = 1700000000.5
-        for label, ticket_resp in (
-            ("non_dict_payload", _FakeResponse(status_code=200, json_data=["unexpected"])),
-            ("non_dict_data", _FakeResponse(status_code=200, json_data={"code": 0, "data": ["unexpected"]})),
-            ("network_error", RuntimeError("ticket endpoint down")),
-        ):
-            with self.subTest(case=label):
-
-                def handler(*, method, url, resp=ticket_resp, **kwargs):
-                    if url == bili_client._SPI_URL:
-                        return _FakeResponse(status_code=200, json_data={"code": 0, "data": {"b_3": "b3", "b_4": "b4"}})
-                    if url == bili_client._TICKET_URL:
-                        if isinstance(resp, Exception):
-                            raise resp
-                        return resp
-                    raise AssertionError(f"Unexpected URL: {url}")
-
-                fake_client = _FakeAsyncSession(handler)
-                with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)):
-                    cookies, expires = await bili_client._fetch_anonymous_cookies(now)
-
-                self.assertEqual(expires, now + 60)
-                self.assertNotIn("bili_ticket", cookies)
+        self.assertEqual(seen_urls, [bili_client._SPI_URL])
+        self.assertEqual(expires, now + bili_client._ANONYMOUS_COOKIE_TTL)
+        self.assertNotIn("bili_ticket", cookies)
+        self.assertEqual(cookies["buvid3"], "b3")
+        self.assertEqual(cookies["buvid4"], "b4")
 
     async def test_dns_fallback_skipped_when_proxy_configured(self):
         bili_client.request_settings.set_proxy("http://127.0.0.1:18080")
@@ -1483,7 +1455,7 @@ class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase
                         if isinstance(_spi, Exception):
                             raise _spi
                         return _spi
-                    return _FakeResponse(200, json_data={"code": 0, "data": {"ticket": "tkt", "ttl": 259200}})
+                    raise AssertionError(f"Unexpected URL: {url}")
 
                 fake_client = _FakeAsyncSession(handler)
                 with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)):
@@ -1493,9 +1465,9 @@ class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase
                 self.assertTrue(cookies.get("buvid3"))
                 self.assertTrue(cookies.get("buvid4"))
                 if label == "valid_spi":
-                    self.assertGreater(expires, now + 60)
+                    self.assertEqual(expires, now + bili_client._ANONYMOUS_COOKIE_TTL)
                 else:
-                    self.assertLessEqual(expires, now + 60)
+                    self.assertEqual(expires, now + 60)
 
     async def test_rotate_anonymous_cookies_throttles_and_coalesces(self):
         fetch_calls = 0

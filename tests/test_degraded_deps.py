@@ -803,7 +803,7 @@ class TestProxyLiveDisconnectRedisOutage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(removed), 1)
         self.assertEqual(removed[0][0], "cid-outage-1")
-        self.assertEqual(redis_get.await_count, 1)
+        self.assertEqual(redis_get.await_count, 0)
 
 
 class ProgressiveDurlRedisOutageTests(_DashCase):
