@@ -232,7 +232,12 @@ async def get_pgc_season_by_ep(
             await _write_season_and_episodes(season, ttl_seconds)
         return PgcSeasonResult(season=season, episode=episode, from_cache=False, stale=False)
 
-    return await _pgc_season_sf.do(_ep_cache_key(ep_id), _load)
+    try:
+        return await _pgc_season_sf.do(_ep_cache_key(ep_id), _load)
+    except Exception:
+        if stale_result is not None:
+            return stale_result
+        raise
 
 
 async def get_pgc_episode_meta(

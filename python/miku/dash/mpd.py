@@ -43,8 +43,8 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
     """Generate an ``isoff-on-demand`` MPD for dash.js playback."""
     if not dash_data or not isinstance(dash_data, dict):
         return None
-    dash = dash_data.get("dash") or {}
-    if not dash:
+    dash = dash_data.get("dash")
+    if not isinstance(dash, dict) or not dash:
         return None
 
     duration = dash.get("duration", 0) or 0
@@ -76,7 +76,7 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
             codecs_str = tracks[0][2].get("codecs") or "avc1.64001F"
             rep_lines: list[str] = []
             for qn, cid, video_track in tracks:
-                bandwidth = video_track.get("bandwidth", 0)
+                bandwidth = _coerce_nonneg_int(video_track.get("bandwidth")) or 0
                 width = video_track.get("width", 0)
                 height = video_track.get("height", 0)
                 frame_rate = video_track.get("frameRate") or video_track.get("frame_rate") or "24"
@@ -114,7 +114,7 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
     if audios:
         audios = sorted(
             audios,
-            key=lambda a: int(a.get("bandwidth", 0) or 0) if isinstance(a, dict) else 0,
+            key=lambda a: (_coerce_nonneg_int(a.get("bandwidth")) or 0) if isinstance(a, dict) else 0,
             reverse=True,
         )
         rep_lines = []
@@ -123,7 +123,7 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
                 continue
             qn = _coerce_nonneg_int(audio_track.get("id"))
             cid = _coerce_nonneg_int(audio_track.get("codecid", 0))
-            bandwidth = audio_track.get("bandwidth", 0)
+            bandwidth = _coerce_nonneg_int(audio_track.get("bandwidth")) or 0
             codecs = audio_track.get("codecs") or "mp4a.40.2"
             if qn is None or qn <= 0 or cid is None or not isinstance(audio_track.get("SegmentBase"), dict):
                 continue

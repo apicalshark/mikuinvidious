@@ -63,14 +63,39 @@ class TestShareChipAndTemplate(unittest.TestCase):
         vod_html = template.render(**base_ctx)
         self.assertIn('id="share-btn"', vod_html)
         self.assertIn("<button", vod_html)
-        self.assertIn('src="/static/themes/modern/dist/js/share.min.js?v=1"', vod_html)
+        self.assertNotIn(
+            '<script defer\n                src="/static/themes/modern/dist/js/share.min.js?v=1"', vod_html
+        )
+        self.assertNotRegex(vod_html, r"<script[^>]+share\.min\.js")
+        self.assertIn('data-share-script-src="/static/themes/modern/dist/js/share.min.js?v=1"', vod_html)
+        self.assertIn('src="/static/themes/modern/dist/js/watch_history.min.js?v=1"', vod_html)
+        self.assertNotIn('src="/static/themes/modern/dist/js/watch_progress_cards.min.js?v=1"', vod_html)
+
+        vod_with_related = dict(
+            base_ctx,
+            vrelated=[
+                {
+                    "bvid": "BV1yy411c7mD",
+                    "title": "Related Video",
+                    "pic": "http://example.com/rel.jpg",
+                    "duration": 120,
+                    "owner": {"name": "Other"},
+                    "stat": {"view": 50},
+                }
+            ],
+        )
+        vod_related_html = template.render(**vod_with_related)
+        self.assertIn('src="/static/themes/modern/dist/js/watch_progress_cards.min.js?v=1"', vod_related_html)
 
         live_ctx = dict(base_ctx, vid="12345", is_live=True)
         live_ctx["vinfo"] = dict(base_ctx["vinfo"], bvid="12345")
         live_html = template.render(**live_ctx)
         self.assertIn('id="share-btn"', live_html)
         self.assertIn('aria-haspopup="dialog"', live_html)
-        self.assertIn('src="/static/themes/modern/dist/js/share.min.js?v=1"', live_html)
+        self.assertNotRegex(live_html, r"<script[^>]+share\.min\.js")
+        self.assertIn('data-share-script-src="/static/themes/modern/dist/js/share.min.js?v=1"', live_html)
+        self.assertNotIn('src="/static/themes/modern/dist/js/watch_history.min.js?v=1"', live_html)
+        self.assertNotIn('src="/static/themes/modern/dist/js/watch_progress_cards.min.js?v=1"', live_html)
 
 
 class TestTimestampDeepLinkingJS(unittest.TestCase):
@@ -94,7 +119,7 @@ const ctx = {{
   setInterval,
   clearInterval,
   document: doc,
-  window: {{}},
+  window: {{ MediaSource: function () {{}} }},
   location: {{ href: "https://miku.example/video/BV1xx411c7mD", search: "", hash: "" }},
 }};
 ctx.window.location = ctx.location;
@@ -354,6 +379,8 @@ assertEq(
 
 (async () => {{
   const modal = initShareModal();
+  assertEq(doc.getElementById("miku-share-backdrop"), null, "modal DOM is deferred until first open");
+  assertEq(modal.isOpen(), false, "deferred modal starts closed");
   shareBtn.dispatchEvent(new Event("click"));
   assertEq(modal.isOpen(), true, "modal opens on share button click");
   assertEq(modal.elements.startCheckbox.checked, true, "start checkbox pre-checked when currentTime > 0");
@@ -462,6 +489,7 @@ assertEq(
   ctx.window.current_vid = "99999";
   shareBtn.dataset.shareInit = "0";
   const liveModal = initShareModal();
+  liveModal.open(shareBtn);
   assertEq(liveModal.elements.startCheckbox, null, "live modal omits start checkbox");
   assertEq(liveModal.elements.startInput, null, "live modal omits start input");
 }})().catch((err) => {{

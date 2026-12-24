@@ -2293,6 +2293,208 @@ class PlayurlExpiryParsing(unittest.TestCase):
         finally:
             dash_common._mirror_health.clear()
 
+    def test_generate_vod_mpd_guards_non_dict_dash_and_coerces_bandwidth(self):
+        from xml.etree import ElementTree as ET
+
+        self.assertIsNone(dash_mpd.generate_vod_mpd("BV17x411w7KC", 0, {"dash": "not-a-dict"}))
+        self.assertIsNone(dash_mpd.generate_vod_mpd("BV17x411w7KC", 0, {"dash": ["not-a-dict"]}))
+
+        dash_data = {
+            "dash": {
+                "duration": 60,
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "codecs": "avc1.64001F",
+                        "bandwidth": "invalid",
+                        "width": 1920,
+                        "height": 1080,
+                        "base_url": "https://a.bilivideo.com/avc.m4s",
+                        "SegmentBase": {"Initialization": "0-100", "indexRange": "101-500"},
+                    }
+                ],
+                "audio": [
+                    {
+                        "id": 30216,
+                        "codecid": 0,
+                        "codecs": "mp4a.40.2",
+                        "bandwidth": "not-a-number",
+                        "base_url": "https://a.bilivideo.com/a1.m4s",
+                        "SegmentBase": {"Initialization": "0-100", "indexRange": "101-500"},
+                    },
+                    {
+                        "id": 30280,
+                        "codecid": 0,
+                        "codecs": "mp4a.40.2",
+                        "bandwidth": "192000",
+                        "base_url": "https://a.bilivideo.com/a2.m4s",
+                        "SegmentBase": {"Initialization": "0-100", "indexRange": "101-500"},
+                    },
+                ],
+            }
+        }
+        xml_str = dash_mpd.generate_vod_mpd("BV17x411w7KC", 0, dash_data)
+        self.assertIsNotNone(xml_str)
+        ns = {"mpd": "urn:mpeg:dash:schema:mpd:2011"}
+        root = ET.fromstring(xml_str)
+        video_rep = root.find(".//mpd:AdaptationSet[@contentType='video']/mpd:Representation", ns)
+        self.assertEqual(video_rep.attrib["bandwidth"], "0")
+        audio_reps = root.findall(".//mpd:AdaptationSet[@contentType='audio']/mpd:Representation", ns)
+        self.assertEqual([r.attrib["id"] for r in audio_reps], ["audio_30280_0", "audio_30216_0"])
+        self.assertEqual([r.attrib["bandwidth"] for r in audio_reps], ["192000", "0"])
+
+
+class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
+    def test_is_usable_dash_response_rejects_oversized_200_for_range_request(self):
+        oversized = SimpleNamespace(
+            status_code=200,
+            headers={"content-length": str(dash_common.DASH_MAX_FRAGMENT_BYTES + 1), "content-type": "video/mp4"},
+        )
+        small = SimpleNamespace(
+            status_code=200,
+            headers={"content-length": "1024", "content-type": "video/mp4"},
+        )
+        req_headers = {"range": "bytes=0-1023"}
+        self.assertFalse(dash_stream._is_usable_dash_response(oversized, req_headers, allow_earlier_start=False))
+        self.assertTrue(dash_stream._is_usable_dash_response(oversized, req_headers, allow_earlier_start=True))
+        self.assertTrue(dash_stream._is_usable_dash_response(small, req_headers, allow_earlier_start=False))
+
+    async def test_fetch_dash_track_rejects_oversized_200_and_fails_over(self):
+        dash_common._mirror_health.clear()
+        url_bad = "https://upos-sz-mirrorbad.bilivideo.com/upgcxcode/seg.m4s"
+        url_good = "https://upos-sz-mirrorgood.bilivideo.com/upgcxcode/seg.m4s"
+        conn_bad = AsyncMock()
+        conn_good = AsyncMock()
+        resp_oversized = SimpleNamespace(
+            status_code=200,
+            headers={"content-length": str(dash_common.DASH_MAX_FRAGMENT_BYTES + 1024), "content-type": "video/mp4"},
+        )
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "1024", "content-range": "bytes 0-1023/10000", "content-type": "video/mp4"},
+        )
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            if url == url_bad:
+                return conn_bad, resp_oversized
+            return conn_good, resp_206
+
+        failed = set()
+        with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt):
+            conn, rh, used, cl, cr = await dash_stream._fetch_dash_track(
+                [url_bad, url_good],
+                {"range": "bytes=0-1023"},
+                "",
+                "BV17x411w7KC:0 video/80/7",
+                failed_urls=failed,
+            )
+
+        self.assertIs(conn, conn_good)
+        self.assertEqual(used, url_good)
+        self.assertEqual(rh.status_code, 206)
+        self.assertEqual(cl, "1024")
+        self.assertEqual(cr, "bytes 0-1023/10000")
+        conn_bad.close.assert_awaited_once()
+        self.assertIn(url_bad, failed)
+
+    async def test_failover_dash_conn_copies_headers_and_strips_conditionals_after_yield(self):
+        dash_common._mirror_health.clear()
+        url_next = "https://upos-sz-mirrornext.bilivideo.com/upgcxcode/seg.m4s"
+        captured_headers = {}
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            captured_headers.update(headers)
+            return AsyncMock(), SimpleNamespace(
+                status_code=206,
+                headers={"content-length": "900", "content-range": "bytes 100-999/10000"},
+            )
+
+        caller_headers = {
+            "range": "bytes=0-999",
+            "if-range": '"etag-1"',
+            "if-modified-since": "Wed, 21 Oct 2015 07:28:00 GMT",
+            "if-none-match": '"etag-1"',
+        }
+        with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt):
+            conn, used, _ = await dash_stream._failover_dash_conn(
+                [url_next],
+                caller_headers,
+                "",
+                "BV17x411w7KC:0 video/80/7",
+                "bytes=0-999",
+                100,
+                1000,
+            )
+            await conn.close()
+
+        self.assertEqual(used, url_next)
+        self.assertNotIn("if-range", captured_headers)
+        self.assertNotIn("if-modified-since", captured_headers)
+        self.assertNotIn("if-none-match", captured_headers)
+        self.assertEqual(caller_headers["if-range"], '"etag-1"')
+        self.assertEqual(caller_headers["range"], "bytes=0-999")
+
+    async def test_proxy_dash_strips_if_range_and_omits_etag_last_modified(self):
+        from miku.app import app
+
+        captured_upstream_headers = {}
+        fake_conn = AsyncMock()
+
+        async def _chunks():
+            yield b"0" * 1024
+
+        fake_conn.iter_chunks = _chunks
+        resp_headers = SimpleNamespace(
+            status_code=206,
+            headers={
+                "content-type": "video/mp4",
+                "content-length": "1024",
+                "content-range": "bytes 0-1023/10000",
+                "etag": '"mirror-etag"',
+                "last-modified": "Wed, 21 Oct 2015 07:28:00 GMT",
+            },
+        )
+
+        async def fake_fetch_track(urls, headers, *args, **kwargs):
+            captured_upstream_headers.update(headers)
+            return fake_conn, resp_headers, urls[0], "1024", "bytes 0-1023/10000"
+
+        track = {
+            "id": 80,
+            "codecid": 7,
+            "base_url": "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/seg.m4s",
+            "SegmentBase": {"indexRange": "0-100"},
+        }
+        dash_data = {"dash": {"video": [track], "audio": []}}
+
+        with (
+            patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value=dash_data)),
+            patch.object(dash_stream, "_dash_mem_get_entry_for_data", return_value=None),
+            patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=False),
+            patch.object(
+                dash_stream,
+                "_filter_eager_safe_dash_urls",
+                AsyncMock(side_effect=lambda urls, **kw: (urls, set(urls))),
+            ),
+            patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={"user-agent": "Chrome"})),
+            patch.object(dash_stream, "_fetch_dash_track", side_effect=fake_fetch_track),
+            patch.object(dash_stream, "maybe_schedule_dash_probe"),
+            patch.object(dash_stream, "schedule_next_segment_prefetch"),
+        ):
+            async with app.test_request_context(
+                "/proxy/dash/BV17x411w7KC/0/video/80/7",
+                headers={"Range": "bytes=0-1023", "If-Range": '"stale-etag"'},
+            ):
+                resp = await dash_stream._proxy_dash_impl("BV17x411w7KC", 0, "video", 80, 7)
+                body = await resp.get_data()
+
+        self.assertEqual(resp.status_code, 206)
+        self.assertEqual(len(body), 1024)
+        self.assertNotIn("if-range", captured_upstream_headers)
+        self.assertNotIn("ETag", resp.headers)
+        self.assertNotIn("Last-Modified", resp.headers)
+
 
 if __name__ == "__main__":
     unittest.main()

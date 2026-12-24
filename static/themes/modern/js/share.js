@@ -395,11 +395,39 @@
     var shareBtn = document.getElementById("share-btn");
     if (!shareBtn || shareBtn.dataset.shareInit === "1") return null;
     shareBtn.dataset.shareInit = "1";
-    var modal = createShareModal();
-    shareBtn.addEventListener("click", function () {
-      modal.open(shareBtn);
+    var modal = null;
+    function ensureModal() {
+      if (!modal) {
+        modal = createShareModal();
+      }
+      return modal;
+    }
+    var controller = {
+      open: function (trigger) {
+        ensureModal().open(trigger);
+      },
+      close: function () {
+        if (modal) modal.close();
+      },
+      isOpen: function () {
+        return Boolean(modal && modal.isOpen());
+      },
+      setDestination: function (nextDest) {
+        ensureModal().setDestination(nextDest);
+      },
+      updatePreview: function () {
+        ensureModal().updatePreview();
+      },
+    };
+    Object.defineProperty(controller, "elements", {
+      get: function () {
+        return modal ? modal.elements : null;
+      },
     });
-    return modal;
+    shareBtn.addEventListener("click", function () {
+      controller.open(shareBtn);
+    });
+    return controller;
   }
 
   window.MikuShare = {

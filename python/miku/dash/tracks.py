@@ -41,9 +41,15 @@ def sort_video_codec_groups[T](
 
 
 def select_playback_audio_tracks(dash: dict) -> list[dict]:
+    if not isinstance(dash, dict):
+        return []
     audios = _normalize_track_urls(dash.get("audio", []))
     if not audios:
-        audios = _normalize_track_urls((dash.get("dolby") or {}).get("audio", []))
+        dolby = dash.get("dolby")
+        if isinstance(dolby, dict):
+            audios = _normalize_track_urls(dolby.get("audio", []))
     if not audios:
-        audios = _normalize_track_urls((dash.get("flac") or {}).get("audio", []))
+        flac = dash.get("flac")
+        if isinstance(flac, dict):
+            audios = _normalize_track_urls(flac.get("audio", []))
     return audios

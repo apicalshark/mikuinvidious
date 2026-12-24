@@ -55,6 +55,16 @@ class HelpersJsTests(unittest.TestCase):
                 f"Unexpected duplicate utility definition found in {filename}",
             )
 
+        duplicate_script_loader_forbidden = re.compile(
+            r'createElement\(\s*["\']script["\']\s*\)|meta\[name=["\']csp-nonce["\']\]'
+        )
+        for filename in ("player.js", "comments.js", "themes.js"):
+            src = (MODERN_JS / filename).read_text(encoding="utf-8")
+            self.assertIsNone(
+                duplicate_script_loader_forbidden.search(src),
+                f"Unexpected duplicate dynamic script loader logic found in {filename}",
+            )
+
     def test_shared_helpers_formatting_monogram_and_clipboard(self):
         node_bin = _find_node()
         if not node_bin:
@@ -571,6 +581,123 @@ assertEq(keyedGrid._innerHtmlClears, 0, "keyed diff avoids innerHTML clear");
 assertEq(keyedGrid.children.map((n) => n.dataset.key).join(","), "x,a,b", "reconciled order");
 assertEq(keyedGrid.children[1], nodeA, "node A reused after prepend");
 assertEq(keyedGrid.children[2], nodeB, "node B reused after prepend");
+"""
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_shared_script_loader_helpers(self):
+        node_bin = _find_node()
+        if not node_bin:
+            raise unittest.SkipTest("node executable not found")
+
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(dom_mock)!r});
+
+const head = new MockEl("head");
+let assetMeta = null;
+let nonceMeta = null;
+let scriptTag = null;
+
+const doc = Object.assign(new globalThis.EventTarget(), {{
+  head,
+  documentElement: head,
+  createElement: (tag) => new MockEl(tag),
+  querySelector: (sel) => {{
+    if (sel === 'meta[name="asset-version"]') return assetMeta;
+    if (sel === 'meta[name="csp-nonce"]') return nonceMeta;
+    if (sel.includes('script[src*="themes.js"]')) return scriptTag;
+    return null;
+  }},
+}});
+
+const win = Object.assign(new globalThis.EventTarget(), {{}});
+const ctx = vm.createContext({{
+  console,
+  Promise,
+  Map,
+  Set,
+  Error,
+  encodeURIComponent,
+  decodeURIComponent,
+  setTimeout,
+  clearTimeout,
+  document: doc,
+  window: win,
+}});
+ctx.globalThis = ctx;
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+const H = win.helpers;
+
+// Asset version resolution precedence: window.asset_version > meta > script ?v=
+scriptTag = Object.assign(new MockEl("script"), {{ src: "/static/themes.js?v=fromScript" }});
+assert.strictEqual(H.getAssetVersion(), "fromScript");
+assert.strictEqual(H.versionedUrl("/static/app.js"), "/static/app.js?v=fromScript");
+
+assetMeta = new MockEl("meta", {{ attrs: {{ name: "asset-version", content: "fromMeta" }} }});
+assert.strictEqual(H.getAssetVersion(), "fromMeta");
+assert.strictEqual(H.versionedUrl("/static/app.js?foo=1"), "/static/app.js?foo=1&v=fromMeta");
+
+win.asset_version = "fromWin";
+assert.strictEqual(H.getAssetVersion(), "fromWin");
+nonceMeta = new MockEl("meta", {{ attrs: {{ name: "csp-nonce", content: "n-123" }} }});
+assert.strictEqual(H.getCspNonce(), "n-123");
+
+(async () => {{
+  // Deduplicates in-flight promise, applies async & nonce, and cleans up on missing readiness
+  let ready = false;
+  const p1 = H.loadScript("demo", "/static/demo.js?v=fromWin", {{
+    async: true,
+    isReady: () => ready,
+    getResult: () => "ok-val",
+    notReadyMessage: "not ready",
+  }});
+  const p2 = H.loadScript("demo", "/static/demo.js?v=fromWin", {{
+    async: true,
+    isReady: () => ready,
+    getResult: () => "ok-val",
+  }});
+  assert.strictEqual(p1, p2);
+  assert.strictEqual(head.children.length, 1);
+  const s1 = head.children[0];
+  assert.strictEqual(s1.async, true);
+  assert.strictEqual(s1.nonce, "n-123");
+
+  let errMsg = "";
+  p1.catch((e) => {{ errMsg = e.message; }});
+  s1.onload();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(errMsg, "not ready");
+  assert.strictEqual(head.children.length, 0);
+  assert.strictEqual(H._scriptPromises.has("demo"), false);
+
+  // Retry succeeds when readiness callback returns true
+  const p3 = H.loadScript("demo", "/static/demo.js?v=fromWin", {{
+    defer: true,
+    isReady: () => ready,
+    getResult: () => "ok-val",
+  }});
+  assert.strictEqual(head.children.length, 1);
+  assert.strictEqual(head.children[0].defer, true);
+  ready = true;
+  head.children[0].dispatchEvent(new globalThis.Event("load"));
+  const val = await p3;
+  assert.strictEqual(val, "ok-val");
+
+  // Already-ready short-circuits without injecting a new script
+  const val2 = await H.loadScript("demo", "/static/demo.js?v=fromWin", {{
+    isReady: () => ready,
+    getResult: () => "ok-val",
+  }});
+  assert.strictEqual(val2, "ok-val");
+  assert.strictEqual(head.children.length, 1);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)

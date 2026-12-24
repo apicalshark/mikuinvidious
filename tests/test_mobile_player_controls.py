@@ -1699,3 +1699,344 @@ if (h2.captionsList.style.maxHeight !== "320px") {{
 window.MikuPlayerUI.destroy();
 """
         assert_node_script(self, script)
+
+    def test_overlay_touch_gestures_skip_long_press_and_reset_pointer_state(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const storage = new Map();
+const scheduledTimers = [];
+let nextTimerId = 1;
+const fakeSetTimeout = (fn, ms) => {{
+  const id = nextTimerId++;
+  scheduledTimers.push({{ id, fn, ms, cleared: false, fired: false }});
+  return id;
+}};
+const fakeClearTimeout = (id) => {{
+  const t = scheduledTimers.find((item) => item.id === id);
+  if (t) t.cleared = true;
+}};
+const fireAllTimers = () => {{
+  for (const t of scheduledTimers.slice()) {{
+    if (!t.cleared && !t.fired) {{
+      t.fired = true;
+      t.fn();
+    }}
+  }}
+}};
+
+globalThis.Element = MockEl;
+globalThis.Node = MockEl;
+globalThis.I18n = {{ t: (s) => s }};
+globalThis.localStorage = {{
+  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+  setItem: (k, v) => storage.set(k, String(v)),
+  removeItem: (k) => storage.delete(k),
+}};
+globalThis.matchMedia = () => ({{ matches: false, addEventListener() {{}}, removeEventListener() {{}} }});
+globalThis.performance = {{ now: () => 1000 }};
+globalThis.setTimeout = fakeSetTimeout;
+globalThis.clearTimeout = fakeClearTimeout;
+
+const doc = new MockEl("document");
+doc.body = new MockEl("body");
+doc.documentElement = new MockEl("html");
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => new MockEl("fragment");
+doc.getElementById = (id) => doc.querySelector("#" + id);
+doc.fullscreenElement = null;
+globalThis.document = doc;
+globalThis.window = Object.assign(new EventTarget(), {{
+  innerWidth: 1024,
+  innerHeight: 768,
+  matchMedia: globalThis.matchMedia,
+  localStorage: globalThis.localStorage,
+  setTimeout: fakeSetTimeout,
+  clearTimeout: fakeClearTimeout,
+  getComputedStyle: () => ({{ getPropertyValue: () => "" }}),
+}});
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+
+const root = new MockEl("div", {{ id: "player-wrapper" }});
+const gestureLayer = new MockEl("div", {{ attrs: {{ "data-player-gesture-layer": "1" }} }});
+gestureLayer.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 400, height: 300 }});
+const shortcutsModal = new MockEl("div", {{ classes: ["hidden"], attrs: {{ "data-shortcuts-modal": "1" }} }});
+const captionsBtn = new MockEl("button", {{ id: "captions-btn" }});
+const captionsMenu = new MockEl("div", {{ id: "captions-menu", classes: ["hidden"] }});
+const captionsList = new MockEl("div", {{ id: "captions-list" }});
+captionsMenu.appendChild(captionsList);
+const chaptersBtn = new MockEl("button", {{ id: "chapters-btn" }});
+const chaptersMenu = new MockEl("div", {{ id: "chapters-menu", classes: ["hidden"] }});
+const chaptersList = new MockEl("div", {{ id: "chapters-list" }});
+chaptersMenu.appendChild(chaptersList);
+
+const video = new MockEl("video", {{ id: "player" }});
+video.duration = 120;
+video.currentTime = 10;
+video.volume = 1;
+video.muted = false;
+video.paused = false;
+video.ended = false;
+video.playbackRate = 1;
+video.textTracks = [];
+video.play = () => Promise.resolve();
+video.pause = () => {{ video.paused = true; }};
+const trackEl = new MockEl("track", {{ attrs: {{ kind: "subtitles", srclang: "en", label: "English" }} }});
+trackEl.srclang = "en";
+trackEl.label = "English";
+trackEl.track = {{ kind: "subtitles", language: "en", label: "English", mode: "disabled" }};
+video.appendChild(trackEl);
+
+root.append(gestureLayer, shortcutsModal, captionsBtn, captionsMenu, chaptersBtn, chaptersMenu, video);
+doc.body.appendChild(root);
+
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+window.MikuPlayerUI.setTimelineData({{
+  chapters: [
+    {{ content: "Intro", from: 0, to: 30 }},
+    {{ content: "Main", from: 30, to: 120 }},
+  ],
+}});
+
+function touchEvent(type, pointerId) {{
+  return {{
+    type,
+    pointerType: "touch",
+    pointerId,
+    clientX: 200,
+    clientY: 150,
+    preventDefault() {{}},
+    stopPropagation() {{}},
+  }};
+}}
+
+// Helper: open overlay, touch-hold on gestureLayer -> must NOT trigger 2x long-press,
+// then touch pointerup dismisses overlay AND resets touchPointerId so a subsequent long-press works.
+function verifyOverlayTouchLifecycle(name, openFn, isClosedFn, baseId) {{
+  openFn();
+  gestureLayer.dispatchEvent(touchEvent("pointerdown", baseId));
+  fireAllTimers();
+  assert.strictEqual(video.playbackRate, 1, name + ": long-press must not activate while overlay is open");
+
+  gestureLayer.dispatchEvent(touchEvent("pointerup", baseId));
+  assert.strictEqual(isClosedFn(), true, name + ": overlay should close on touch pointerup");
+
+  // Subsequent touch gesture with a new pointerId must be accepted (proves touchPointerId was reset)
+  gestureLayer.dispatchEvent(touchEvent("pointerdown", baseId + 1));
+  fireAllTimers();
+  assert.strictEqual(video.playbackRate, 2, name + ": subsequent long-press should work after touchPointerId reset");
+  gestureLayer.dispatchEvent(touchEvent("pointerup", baseId + 1));
+  assert.strictEqual(video.playbackRate, 1, name + ": playbackRate should restore after long-press release");
+}}
+
+verifyOverlayTouchLifecycle(
+  "shortcuts",
+  () => doc.dispatchEvent({{ type: "keydown", key: "?", shiftKey: true, target: root, preventDefault() {{}} }}),
+  () => shortcutsModal.classList.contains("hidden"),
+  10
+);
+verifyOverlayTouchLifecycle(
+  "captions",
+  () => captionsBtn.click(),
+  () => captionsMenu.classList.contains("hidden"),
+  20
+);
+verifyOverlayTouchLifecycle(
+  "chapters",
+  () => chaptersBtn.click(),
+  () => chaptersMenu.classList.contains("hidden"),
+  30
+);
+
+window.MikuPlayerUI.destroy();
+"""
+        assert_node_script(self, script)
+
+    def test_viewport_resize_scroll_raf_coalescing_and_description_resize_observer(self):
+        script = f"""
+const fs = require("fs");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const storage = new Map();
+const rafQueue = [];
+let nextRafId = 1;
+let cancelledRafs = [];
+const flushRaf = () => {{
+  const pending = rafQueue.splice(0, rafQueue.length);
+  for (const item of pending) {{
+    if (!item.cancelled) item.cb(16);
+  }}
+}};
+
+const resizeObservers = [];
+class FakeResizeObserver {{
+  constructor(cb) {{
+    this.cb = cb;
+    this.observed = [];
+    resizeObservers.push(this);
+  }}
+  observe(el) {{
+    this.observed.push(el);
+  }}
+  disconnect() {{}}
+}}
+
+globalThis.Element = MockEl;
+globalThis.Node = MockEl;
+globalThis.I18n = {{ t: (s) => s }};
+globalThis.localStorage = {{
+  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+  setItem: (k, v) => storage.set(k, String(v)),
+  removeItem: (k) => storage.delete(k),
+}};
+globalThis.matchMedia = () => ({{ matches: true, addEventListener() {{}}, removeEventListener() {{}} }});
+globalThis.performance = {{ now: () => 1000 }};
+globalThis.requestAnimationFrame = (cb) => {{
+  const id = nextRafId++;
+  rafQueue.push({{ id, cb, cancelled: false }});
+  return id;
+}};
+globalThis.cancelAnimationFrame = (id) => {{
+  cancelledRafs.push(id);
+  const item = rafQueue.find((r) => r.id === id);
+  if (item) item.cancelled = true;
+}};
+globalThis.ResizeObserver = FakeResizeObserver;
+
+const doc = new MockEl("document");
+doc.body = new MockEl("body");
+doc.documentElement = new MockEl("html");
+doc.appendChild(doc.body);
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => new MockEl("fragment");
+doc.getElementById = (id) => doc.querySelector("#" + id);
+doc.fullscreenElement = null;
+globalThis.document = doc;
+
+const win = Object.assign(new EventTarget(), {{
+  innerWidth: 390,
+  innerHeight: 844,
+  matchMedia: globalThis.matchMedia,
+  localStorage: globalThis.localStorage,
+  requestAnimationFrame: globalThis.requestAnimationFrame,
+  cancelAnimationFrame: globalThis.cancelAnimationFrame,
+  getComputedStyle: () => ({{ getPropertyValue: () => "" }}),
+}});
+globalThis.window = win;
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+
+const root = new MockEl("div", {{ id: "player-wrapper" }});
+const settingsBtn = new MockEl("button", {{ id: "quality-btn" }});
+const settingsMenu = new MockEl("div", {{ id: "quality-menu", classes: ["hidden"] }});
+const settingsList = new MockEl("div", {{ id: "quality-list" }});
+settingsMenu.appendChild(settingsList);
+const mobileSheet = new MockEl("div", {{ id: "mobile-player-sheet", classes: ["hidden"], attrs: {{ "data-mobile-sheet": "1" }} }});
+const mobileSheetPanel = new MockEl("div", {{ attrs: {{ "data-mobile-sheet-panel": "1" }} }});
+let heightWrites = 0;
+let _height = "";
+let _maxHeight = "";
+Object.defineProperty(mobileSheetPanel.style, "height", {{
+  get: () => _height,
+  set: (v) => {{
+    heightWrites += 1;
+    _height = v;
+  }},
+}});
+Object.defineProperty(mobileSheetPanel.style, "maxHeight", {{
+  get: () => _maxHeight,
+  set: (v) => {{
+    _maxHeight = v;
+  }},
+}});
+mobileSheet.appendChild(mobileSheetPanel);
+
+const detailsCol = new MockEl("div", {{ id: "video-details-col" }});
+let detailsRectReads = 0;
+let detailsTop = 260;
+detailsCol.getBoundingClientRect = () => {{
+  detailsRectReads += 1;
+  return {{ left: 0, right: 390, top: detailsTop, bottom: detailsTop + 260, width: 390, height: 260 }};
+}};
+
+const video = new MockEl("video", {{ id: "player" }});
+video.duration = 120;
+video.currentTime = 0;
+video.paused = true;
+video.textTracks = [];
+video.play = () => Promise.resolve();
+
+const desc = new MockEl("div", {{ id: "video-description" }});
+desc.scrollHeight = 100;
+desc.clientHeight = 100;
+const descBtn = new MockEl("button", {{
+  id: "video-description-toggle",
+  attrs: {{ "data-description-toggle": "1", "aria-controls": "video-description", "aria-expanded": "false" }},
+}});
+
+root.append(settingsBtn, settingsMenu, mobileSheet, video);
+doc.body.append(root, detailsCol, desc, descBtn);
+doc.dispatchEvent(new Event("DOMContentLoaded"));
+
+// Description toggle should use ResizeObserver instead of window resize
+if (resizeObservers.length !== 1 || resizeObservers[0].observed[0] !== desc) {{
+  throw new Error("Expected ResizeObserver attached to #video-description");
+}}
+if (!descBtn.classList.contains("hidden")) {{
+  throw new Error("Expected description toggle hidden when content fits");
+}}
+desc.scrollHeight = 260;
+resizeObservers[0].cb();
+if (descBtn.classList.contains("hidden") || !descBtn.classList.contains("inline-flex")) {{
+  throw new Error("Expected ResizeObserver callback to reveal description toggle on overflow");
+}}
+
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+settingsBtn.click();
+if (_height !== "584px") {{
+  throw new Error("Expected initial mobile sheet height 584px, got: " + _height);
+}}
+
+// Burst of 5 scroll events coalesces into 1 rAF and skips style write when height unchanged
+const readsBeforeBurst = detailsRectReads;
+const writesBeforeBurst = heightWrites;
+for (let i = 0; i < 5; i++) {{
+  win.dispatchEvent(new Event("scroll"));
+}}
+if (rafQueue.length !== 1) {{
+  throw new Error("Expected 5 scroll events to queue exactly 1 rAF, got: " + rafQueue.length);
+}}
+flushRaf();
+if (detailsRectReads !== readsBeforeBurst + 1) {{
+  throw new Error("Expected 1 layout read after coalesced scroll rAF, got: " + (detailsRectReads - readsBeforeBurst));
+}}
+if (heightWrites !== writesBeforeBurst) {{
+  throw new Error("Expected unchanged sheet height to skip style writes, got: " + (heightWrites - writesBeforeBurst));
+}}
+
+// Changing anchor triggers exactly 1 write after rAF flush
+detailsTop = 100;
+win.dispatchEvent(new Event("resize"));
+win.dispatchEvent(new Event("resize"));
+if (rafQueue.length !== 1) {{
+  throw new Error("Expected burst resize events to coalesce into 1 rAF, got: " + rafQueue.length);
+}}
+flushRaf();
+if (_height !== "744px" || heightWrites !== writesBeforeBurst + 1) {{
+  throw new Error("Expected single write to 744px, got height=" + _height + " writes=" + (heightWrites - writesBeforeBurst));
+}}
+
+// Pending rAF is cancelled on destroy()
+win.dispatchEvent(new Event("resize"));
+const pendingId = rafQueue[0]?.id;
+window.MikuPlayerUI.destroy();
+if (!cancelledRafs.includes(pendingId)) {{
+  throw new Error("Expected pending viewport resize rAF to be cancelled on destroy()");
+}}
+"""
+        assert_node_script(self, script)

@@ -426,9 +426,8 @@ class TestProgressiveProxyFlood(unittest.IsolatedAsyncioTestCase):
                 _ = [c async for c in aiter(body)]
 
         self.assertEqual(captured_headers.get("x-bili-ticket"), "header_ticket_123")
-        cookie_hdr = captured_headers.get("Cookie", "")
-        self.assertIn("SESSDATA=sess_val", cookie_hdr)
-        self.assertNotIn("bili_ticket", cookie_hdr)
+        self.assertNotIn("Cookie", captured_headers)
+        self.assertNotIn("cookie", captured_headers)
 
 
 class _FakeLiveStream:

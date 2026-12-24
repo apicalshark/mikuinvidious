@@ -3,6 +3,7 @@
 
 from datetime import datetime, timedelta
 
+from jinja2 import Undefined, UndefinedError
 from markupsafe import Markup
 
 import miku.media.transformers as transformers
@@ -32,9 +33,11 @@ def _jinja2_filter_datetime(ts, fmt="%Y-%m-%d %H:%M"):
 # Convert a integer to the one with separator like 1,000,000.
 @app.template_filter("intsep")
 def _jinja2_filter_intsep(i):
+    if i is None or isinstance(i, Undefined):
+        return "0"
     try:
         return f"{int(i):,}"
-    except ValueError, TypeError:
+    except ValueError, TypeError, UndefinedError:
         return "0"
 
 

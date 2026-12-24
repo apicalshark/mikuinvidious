@@ -28,6 +28,7 @@ from miku.state import (
     downloads_allowed,
     render_template_with_theme,
 )
+from miku.views.cache_helpers import html_cache_response
 
 _background_tasks = set()
 _video_sf = SingleflightGroup()
@@ -241,8 +242,9 @@ async def api_component_player(vid, idx):
         )
 
     audio_only = request.args.get("audio_only") == "1"
+    force_progressive = request.args.get("progressive") == "1"
     paywall = bool((dash_data or {}).get("paywall"))
-    is_dash = has_valid_dash_tracks(dash_data)
+    is_dash = False if force_progressive else has_valid_dash_tracks(dash_data)
     dash_url = sign_dash_manifest_url(vid, idx, audio_only=audio_only) if is_dash else ""
     dash_video_tracks = ((dash_data or {}).get("dash") or {}).get("video") or []
     dash_tracks_by_quality = {}
@@ -870,17 +872,14 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         async def precache_dash():
             try:
                 from miku.dash.fetch import (
-                    cache_dash_data,
+                    _load_dash_data,
                     fetch_durl_supported_src,
                     has_valid_dash_tracks,
-                    video_get_dash_for_qn,
                 )
 
                 async with asyncio.timeout(8.0):
-                    data = await video_get_dash_for_qn(v, effective_idx)
-                if has_valid_dash_tracks(data):
-                    await cache_dash_data(vid, effective_idx, data)
-                elif data and data.get("durl"):
+                    data = await _load_dash_data(vid, effective_idx, include_non_dash=True)
+                if data and not has_valid_dash_tracks(data) and (data.get("durl") or data.get("durls")):
                     try:
                         async with asyncio.timeout(25.0):
                             await fetch_durl_supported_src(v, vid, effective_idx, play_data=data)
@@ -954,17 +953,5 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         comment_type=comment.CommentResourceType.VIDEO.value,
     )
     if outcome["stale"]:
-        return Response(
-            html,
-            status=200,
-            content_type="text/html",
-            headers={"X-Cache": "STALE", "X-Degraded": "risk-control"},
-        )
-    if cache_ttl > 0:
-        return Response(
-            html,
-            status=200,
-            content_type="text/html",
-            headers={"X-Cache": "HIT" if outcome["cache_hit"] else "MISS"},
-        )
-    return html
+        return html_cache_response(html, max(cache_ttl, 1), "STALE", degraded=True)
+    return html_cache_response(html, cache_ttl, outcome["cache_hit"])

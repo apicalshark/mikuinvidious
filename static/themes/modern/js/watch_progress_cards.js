@@ -47,8 +47,8 @@
       badge.setAttribute("data-watch-badge", "1");
       badge.setAttribute("aria-hidden", "true");
       badge.className = isCompact
-        ? "absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/75 backdrop-blur-md text-white text-[10px] font-semibold leading-tight shadow-xs pointer-events-none"
-        : "absolute top-2 left-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/75 backdrop-blur-md text-white text-[11px] font-semibold leading-tight shadow-xs pointer-events-none";
+        ? "absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/80 text-white text-[10px] font-semibold leading-tight shadow-xs pointer-events-none"
+        : "absolute top-2 left-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/80 text-white text-[11px] font-semibold leading-tight shadow-xs pointer-events-none";
 
       const checkIcon = document.createElement("i");
       checkIcon.className = isCompact

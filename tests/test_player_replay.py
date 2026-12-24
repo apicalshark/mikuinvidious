@@ -867,8 +867,8 @@ ctx.window.MikuPlayerUI = {{
   setVideoTracks: (tracks) => {{ menuTracks = tracks; }},
 }};
 mgr._buildVideoMenu();
-if (!menuTracks || menuTracks[0].id !== "video_80_12" || menuTracks[1].id !== "video_80_7") {{
-  throw new Error("Expected _buildVideoMenu to rank height before bandwidth, got: " + JSON.stringify(menuTracks));
+if (!menuTracks || menuTracks[0].id !== "auto" || menuTracks[1].id !== "video_80_12" || menuTracks[2].id !== "video_80_7") {{
+  throw new Error("Expected _buildVideoMenu to prepend Auto and rank height before bandwidth, got: " + JSON.stringify(menuTracks));
 }}
 
 let removed = false;
@@ -1068,18 +1068,25 @@ vm.runInNewContext(
   if (
     doc._activeCount("fullscreenchange") !== 1 ||
     doc._activeCount("webkitfullscreenchange") !== 1 ||
-    win._activeCount("resize") !== 1 ||
+    win._activeCount("resize") !== 0 ||
     video._activeCount("loadedmetadata") !== 1 ||
     video._activeCount("resize") !== 1
   ) {{
-    throw new Error("Expected exactly 1 active listener per event type");
+    throw new Error("Expected active listeners without redundant window.resize when ResizeObserver is present");
   }}
 
   const beforeOldResizes = dmInstances[0].resizes;
   const beforeNewResizes = dmInstances[1].resizes;
-  win.dispatchEvent(new Event("resize"));
+  // Unchanged dimensions skip redundant dm.resize()
+  video.dispatchEvent(new Event("resize"));
+  if (dmInstances[1].resizes !== beforeNewResizes) {{
+    throw new Error("Expected unchanged controller dimensions to skip redundant dm.resize()");
+  }}
+  // Changed dimensions notify only the active Danmaku instance
+  controller.getBoundingClientRect = () => ({{ width: 1280, height: 720 }});
+  video.dispatchEvent(new Event("resize"));
   if (dmInstances[0].resizes !== beforeOldResizes || dmInstances[1].resizes !== beforeNewResizes + 1) {{
-    throw new Error("Expected resize event to notify only the active Danmaku instance");
+    throw new Error("Expected resize event with changed dimensions to notify only the active Danmaku instance");
   }}
 
   elements.set("player", video);
@@ -1169,6 +1176,7 @@ const ctx = {{
   NodeList: {{ prototype: {{}} }},
   window: {{
     HTMLDetailsElement: function () {{}},
+    MediaSource: function () {{}},
     location: {{ href: "http://localhost:8000/video/BV1test" }},
   }},
   dashjs: {{
@@ -1221,7 +1229,7 @@ assert(mgr._pendingSeekTime === 40, "Expected _pendingSeekTime to be 40 after pa
 assert(events.length === 1 && isSeekCapSettings(events[0], 1500), "Expected seek cap settings on paused seek");
 
 events.length = 0;
-mgr.setQuality({{ quality: 999 }});
+mgr.setQuality({{ id: "nonexistent_rep" }});
 assert(mgr._pendingSeekTime === 40, "Expected invalid setQuality to preserve _pendingSeekTime");
 assert(events.length === 0, "Expected invalid setQuality not to emit settings");
 
@@ -2813,6 +2821,7 @@ const ctx = {{
   clearTimeout,
   document: fakeDoc,
   window: {{
+    MediaSource: function () {{}},
     location: {{ href: "https://miku.test/video/BV1JThqzwEGq" }},
     current_vid: "BV1JThqzwEGq",
     idx: 0,
@@ -2915,6 +2924,7 @@ const fakeDoc = {{
 }};
 
 const fakeWindow = {{
+  MediaSource: function () {{}},
   location: {{ href: "https://miku.test/video/BV1JThqzwEGq", search: "", hash: "", origin: "https://miku.test" }},
   current_vid: "BV1JThqzwEGq",
   idx: 0,
@@ -3080,7 +3090,7 @@ const fakeWindow = {{
   }},
 }};
 
-const ctx = {{
+const ctx = vm.createContext({{
   console,
   encodeURIComponent,
   AbortController,
@@ -3105,9 +3115,10 @@ const ctx = {{
       }}
     }});
   }},
-}};
+}});
 
-vm.runInNewContext(src, ctx);
+vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+vm.runInContext(src, ctx);
 docListeners.get("DOMContentLoaded")();
 
 if (playerFetchCount !== 1 || !playerFetchSignals[0]) {{
@@ -3200,6 +3211,7 @@ function runCase(fn) {{
   }};
 
   const fakeWindow = {{
+    MediaSource: function () {{}},
     location: {{ href: "http://localhost:8000/video/BV1test", search: "", hash: "" }},
     current_vid: "BV1test",
     idx: 0,
@@ -3244,8 +3256,8 @@ function runCase(fn) {{
     ),
   }};
 
-  const ctx = {{
-    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+  const ctx = vm.createContext({{
+    console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
     URL,
     URLSearchParams,
     Date,
@@ -3258,8 +3270,9 @@ function runCase(fn) {{
     document: fakeDoc,
     window: fakeWindow,
     HTMLMediaElement: {{ prototype: {{}} }},
-  }};
-  vm.runInNewContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+  }});
+  vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+  vm.runInContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
   const origFallback = ctx.DashPlayerManager.prototype.fallbackToNative;
   ctx.DashPlayerManager.prototype.fallbackToNative = function () {{
     fallbackCalls += 1;
@@ -3428,8 +3441,8 @@ function runCase(fn) {{
   FakeHls.Events = {{ MANIFEST_PARSED: "mp", ERROR: "err", LEVEL_SWITCHED: "ls" }};
   FakeHls.ErrorTypes = {{ NETWORK_ERROR: "net", MEDIA_ERROR: "media" }};
 
-  const ctx = {{
-    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+  const ctx = vm.createContext({{
+    console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
     URL,
     URLSearchParams,
     Date,
@@ -3440,8 +3453,9 @@ function runCase(fn) {{
     document: fakeDoc,
     window: fakeWindow,
     HTMLMediaElement: {{ prototype: {{}} }},
-  }};
-  vm.runInNewContext(src, ctx);
+  }});
+  vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+  vm.runInContext(src, ctx);
   return fn({{ ctx, fakeWindow, video, scripts, hlsCreated, FakeHls, windowListeners }});
 }}
 
@@ -3489,6 +3503,165 @@ function runCase(fn) {{
   console.error(err);
   process.exit(1);
 }});
+"""
+        assert_node_script(self, test_script)
+
+    def test_dash_decode_error_excludes_failed_codec_and_falls_back(self):
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const end = src.indexOf("class VodBufferController {{");
+const classSrc = src.slice(0, end);
+
+const listeners = new Map();
+let customTrackSelector = null;
+let resetCount = 0;
+let retryBtnClick = null;
+let failOverlayCount = 0;
+
+const tracks = [
+  {{ id: "av1", type: "video", codec: "av01.0.08M.08" }},
+  {{ id: "hevc", type: "video", codec: "hev1.1.6.L120.90" }},
+  {{ id: "avc", type: "video", codec: "avc1.640028" }},
+];
+let currentTrack = tracks[0];
+
+const fakeDashPlayer = {{
+  initialize() {{}},
+  updateSettings() {{}},
+  setCustomInitialTrackSelectionFunction(fn) {{ customTrackSelector = fn; }},
+  on(ev, fn) {{ listeners.set(ev, fn); }},
+  off() {{}},
+  reset() {{ resetCount += 1; }},
+  getTracksFor: (type) => (type === "video" ? tracks : []),
+  getCurrentTrackFor: (type) => (type === "video" ? currentTrack : null),
+  setCurrentTrack: (trk) => {{ currentTrack = trk; }},
+  getRepresentationsByType: () => [],
+  getCurrentRepresentationForType: () => null,
+}};
+
+const container = {{
+  querySelector() {{ return null; }},
+  appendChild() {{ failOverlayCount += 1; }},
+}};
+const video = {{
+  currentTime: 0,
+  paused: false,
+  seeking: false,
+  readyState: 0,
+  closest(sel) {{ return sel === "#miku-player" ? container : null; }},
+  addEventListener() {{}},
+  removeEventListener() {{}},
+  removeAttribute() {{}},
+  load() {{}},
+  play() {{ return Promise.resolve(); }},
+  pause() {{}},
+}};
+
+const fakeDoc = {{
+  cookie: "preferred_codec=av1",
+  getElementById: () => null,
+  createElement(tag) {{
+    return {{
+      tagName: tag.toUpperCase(),
+      style: {{}},
+      dataset: {{}},
+      setAttribute() {{}},
+      append() {{}},
+      remove() {{}},
+      addEventListener(ev, fn) {{ if (tag === "button" && ev === "click") retryBtnClick = fn; }},
+    }};
+  }},
+}};
+
+const ctx = {{
+  console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
+  URL,
+  Date,
+  setTimeout,
+  clearTimeout,
+  document: fakeDoc,
+  window: {{
+    MediaSource: function () {{}},
+    location: {{ href: "https://miku.test/video/BV1test" }},
+    current_vid: "BV1test",
+    idx: 0,
+  }},
+  dashjs: {{
+    MediaPlayer: Object.assign(
+      () => ({{ create: () => fakeDashPlayer }}),
+      {{
+        events: {{
+          ERROR: "error",
+          STREAM_INITIALIZED: "streamInitialized",
+          QUALITY_CHANGE_RENDERED: "qualityChangeRendered",
+          TRACK_CHANGE_RENDERED: "trackChangeRendered",
+        }},
+      }}
+    ),
+  }},
+}};
+
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(classSrc + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+const mgr = new ctx.DashPlayerManager(video, "/video/dash/s/sig/BV1test/0/manifest.mpd");
+let reconnectCalls = 0;
+mgr.reconnect = () => {{
+  reconnectCalls += 1;
+  const picked = customTrackSelector(tracks);
+  currentTrack = picked[0];
+}};
+mgr.init();
+
+// Initial selection picks AV1
+const firstPick = customTrackSelector(tracks);
+assert.strictEqual(firstPick[0].id, "av1");
+assert.strictEqual(mgr._activeVideoCodec, "AV1");
+
+const errHandler = listeners.get("error");
+
+// 1st decode error on AV1 -> marks AV1 failed, reconnects to HEVC without incrementing _decodeErrorCount
+errHandler({{ error: {{ code: 3, message: "MEDIA_ERR_DECODE" }} }});
+assert.ok(mgr._failedVideoCodecs.has("AV1"));
+assert.strictEqual(mgr._decodeErrorCount, 0);
+assert.strictEqual(reconnectCalls, 1);
+assert.strictEqual(currentTrack.id, "hevc");
+assert.strictEqual(mgr._activeVideoCodec, "HEVC");
+
+// 2nd decode error on HEVC (code 4) -> marks HEVC failed, reconnects to AVC without tripping circuit breaker
+errHandler({{ error: {{ code: 4, message: "MEDIA_ERR_SRC_NOT_SUPPORTED" }} }});
+assert.ok(mgr._failedVideoCodecs.has("HEVC"));
+assert.strictEqual(mgr._decodeErrorCount, 0);
+assert.strictEqual(reconnectCalls, 2);
+assert.strictEqual(currentTrack.id, "avc");
+assert.strictEqual(mgr._activeVideoCodec, "AVC");
+
+// 3rd decode error on AVC (no untried codec left) -> increments _decodeErrorCount, 1 bounded retry
+errHandler({{ error: {{ code: 3, message: "MEDIA_ERR_DECODE" }} }});
+assert.strictEqual(mgr._decodeErrorCount, 1);
+assert.strictEqual(reconnectCalls, 3);
+assert.strictEqual(failOverlayCount, 0);
+
+// 4th decode error -> exceeds _maxDecodeRecoveries, destroys player & shows retry overlay
+errHandler({{ error: {{ code: 3, message: "MEDIA_ERR_DECODE" }} }});
+assert.strictEqual(reconnectCalls, 3);
+assert.strictEqual(resetCount, 1);
+assert.strictEqual(failOverlayCount, 1);
+
+// Manual retry resets _failedVideoCodecs and _decodeErrorCount without overwriting preferred_codec cookie
+assert.strictEqual(typeof retryBtnClick, "function");
+retryBtnClick();
+assert.strictEqual(mgr._failedVideoCodecs.size, 0);
+assert.strictEqual(mgr._decodeErrorCount, 0);
+assert.strictEqual(fakeDoc.cookie, "preferred_codec=av1");
+
+// Manual setVideoCodec also clears _failedVideoCodecs
+mgr._failedVideoCodecs.add("AV1");
+mgr.player = fakeDashPlayer;
+mgr.setVideoCodec(mgr._trackKey(tracks[1], 1));
+assert.strictEqual(mgr._failedVideoCodecs.size, 0);
 """
         assert_node_script(self, test_script)
 

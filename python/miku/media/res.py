@@ -56,7 +56,7 @@ async def _is_safe_subtitle_url(url: str) -> bool:
         url,
         _ALLOWED_SUBTITLE_SUFFIXES,
         allowed_schemes=frozenset({"https"}),
-        use_dns_cache=False,
+        use_dns_cache=True,
         resolve_dns=not bool(shared.Network.get_media_proxy()),
     )
 
@@ -76,7 +76,7 @@ async def _resolve_safe_subtitle_ips(
         active_checker=_is_safe_subtitle_url,
         default_checker=_DEFAULT_IS_SAFE_SUBTITLE_URL,
         allowed_schemes=frozenset({"https"}),
-        use_dns_cache=False,
+        use_dns_cache=True,
         resolve_dns=not bool(effective_proxy),
     )
 
@@ -350,15 +350,61 @@ def _normalize_subtitle_url(url: str) -> str:
     return "https:" + url if url.startswith("//") else url
 
 
+async def _redis_mget(keys: list[str]) -> list:
+    if not keys:
+        return []
+    try:
+        values = await appredis.mget(keys)
+        if isinstance(values, (list, tuple)) and len(values) == len(keys):
+            return list(values)
+    except Exception:
+        pass
+    return [None] * len(keys)
+
+
+async def _redis_setex_many(
+    items: list[tuple[str, int, str | bytes]],
+    *,
+    log_prefix: str | None = None,
+) -> None:
+    if not items:
+        return
+    try:
+        pipe = appredis.pipeline(transaction=False)
+        for cache_key, ttl, value in items:
+            pipe.setex(cache_key, ttl, value)
+        await pipe.execute()
+    except Exception as e:
+        if log_prefix:
+            print(f"{log_prefix}: {e}")
+
+
+def _parse_cached_sublist(cached) -> list | None:
+    if not cached:
+        return None
+    from miku.state import safe_json_loads
+
+    data = safe_json_loads(cached)
+    if isinstance(data, list):
+        return data
+    return None
+
+
+def _parse_cached_suburls(cached) -> dict[str, str] | None:
+    if not cached:
+        return None
+    from miku.state import safe_json_loads
+
+    data = safe_json_loads(cached)
+    if isinstance(data, dict):
+        return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str) and k and v}
+    return None
+
+
 async def _read_cached_sublist(cache_key: str) -> list | None:
     try:
         cached = await appredis.get(cache_key)
-        if cached:
-            from miku.state import safe_json_loads
-
-            data = safe_json_loads(cached)
-            if isinstance(data, list):
-                return data
+        return _parse_cached_sublist(cached)
     except Exception:
         pass
     return None
@@ -367,12 +413,7 @@ async def _read_cached_sublist(cache_key: str) -> list | None:
 async def _read_cached_suburls(cache_key: str) -> dict[str, str] | None:
     try:
         cached = await appredis.get(cache_key)
-        if cached:
-            from miku.state import safe_json_loads
-
-            data = safe_json_loads(cached)
-            if isinstance(data, dict):
-                return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str) and k and v}
+        return _parse_cached_suburls(cached)
     except Exception:
         pass
     return None
@@ -388,14 +429,20 @@ async def _read_cached_vtt(cache_key: str):
     return None
 
 
+def _subtitle_meta_write_items(
+    vid: str,
+    idx_int: int,
+    entries: list[dict],
+    url_map: dict[str, str],
+) -> list[tuple[str, int, str]]:
+    return [
+        (f"miku_sublist_{vid}_{idx_int}", SUBTITLE_META_CACHE_TTL, pydantic_core.to_json(entries).decode()),
+        (f"miku_suburls_{vid}_{idx_int}", SUBTITLE_META_CACHE_TTL, pydantic_core.to_json(url_map).decode()),
+    ]
+
+
 async def _cache_subtitle_meta(vid: str, idx_int: int, entries: list[dict], url_map: dict[str, str]) -> None:
-    list_key = f"miku_sublist_{vid}_{idx_int}"
-    urls_key = f"miku_suburls_{vid}_{idx_int}"
-    try:
-        await appredis.setex(list_key, SUBTITLE_META_CACHE_TTL, pydantic_core.to_json(entries).decode())
-        await appredis.setex(urls_key, SUBTITLE_META_CACHE_TTL, pydantic_core.to_json(url_map).decode())
-    except Exception:
-        pass
+    await _redis_setex_many(_subtitle_meta_write_items(vid, idx_int, entries, url_map))
 
 
 async def _load_subtitle_meta(
@@ -406,15 +453,17 @@ async def _load_subtitle_meta(
     video_obj=None,
     force_refresh: bool = False,
     persist: bool = True,
+    check_cache: bool = True,
 ) -> tuple[list[dict], dict[str, str]]:
     list_key = f"miku_sublist_{vid}_{idx_int}"
     urls_key = f"miku_suburls_{vid}_{idx_int}"
     sf_key = f"{vid}:{idx_int}:refresh" if force_refresh else f"{vid}:{idx_int}"
 
     async def _fetch() -> tuple[list[dict], dict[str, str]]:
-        if not force_refresh:
-            cached_list = await _read_cached_sublist(list_key)
-            cached_urls = await _read_cached_suburls(urls_key)
+        if not force_refresh and check_cache:
+            raw_list, raw_urls = await _redis_mget([list_key, urls_key])
+            cached_list = _parse_cached_sublist(raw_list)
+            cached_urls = _parse_cached_suburls(raw_urls)
             if cached_list is not None and cached_urls is not None:
                 return cached_list, cached_urls
         v = video_obj if video_obj is not None else make_video(vid, cred)
@@ -480,7 +529,7 @@ async def get_cached_subtitle_entries(vid: str, idx=0, *, video_obj=None) -> lis
         return cached
 
     try:
-        entries, _ = await _load_subtitle_meta(vid, idx_int, cred, video_obj=video_obj)
+        entries, _ = await _load_subtitle_meta(vid, idx_int, cred, video_obj=video_obj, check_cache=False)
         return entries
     except Exception as e:
         print(f"Subtitle list error for {vid}:{idx}: {e}")
@@ -523,18 +572,19 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
         return Response("Not Found", status=404)
 
     vtt_key = f"miku_sub_{vid}_{idx_int}_{lan}"
-    cached = await _read_cached_vtt(vtt_key)
-    if cached:
-        return Response(cached, status=200, content_type="text/vtt; charset=utf-8")
+    urls_key = f"miku_suburls_{vid}_{idx_int}"
+    cached_vtt, raw_urls = await _redis_mget([vtt_key, urls_key])
+    if cached_vtt:
+        return Response(cached_vtt, status=200, content_type="text/vtt; charset=utf-8")
+    prefetched_urls = _parse_cached_suburls(raw_urls)
 
     async def _fetch_vtt() -> tuple[int, str | bytes]:
         pending_meta: tuple[list[dict], dict[str, str]] | None = None
         try:
-            urls_key = f"miku_suburls_{vid}_{idx_int}"
-            url_map = await _read_cached_suburls(urls_key)
+            url_map = prefetched_urls
             from_cache = url_map is not None
             if url_map is None:
-                entries, url_map = await _load_subtitle_meta(vid, idx_int, cred, persist=False)
+                entries, url_map = await _load_subtitle_meta(vid, idx_int, cred, persist=False, check_cache=False)
                 pending_meta = (entries, url_map)
             bcc_url = url_map.get(lan)
             if not bcc_url:
@@ -567,10 +617,14 @@ async def _subtitle_vtt_res_impl(vid, idx, lan):
             if resp.status_code != 200:
                 return 502, ""
             vtt = bcc_to_vtt(pydantic_core.from_json(resp.content))
-            try:
-                await appredis.setex(vtt_key, 86400, vtt)
-            except Exception as e:
-                print(f"Subtitle VTT cache write error for {vid}:{idx}:{lan}: {e}")
+            writes: list[tuple[str, int, str | bytes]] = [(vtt_key, 86400, vtt)]
+            if pending_meta is not None:
+                writes.extend(_subtitle_meta_write_items(vid, idx_int, pending_meta[0], pending_meta[1]))
+                pending_meta = None
+            await _redis_setex_many(
+                writes,
+                log_prefix=f"Subtitle VTT cache write error for {vid}:{idx}:{lan}",
+            )
             return 200, vtt
         except Exception as e:
             print(f"Subtitle VTT error for {vid}:{idx}:{lan}: {e}")

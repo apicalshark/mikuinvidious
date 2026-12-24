@@ -10,7 +10,7 @@ import pydantic_core
 
 from miku import state as shared
 from miku.api import video
-from miku.core.singleflight import Singleflight
+from miku.core.singleflight import Singleflight, SingleflightGroup
 from miku.dash.common import (
     DASH_CACHE_TTL,
     DASH_FETCH_TIMEOUT,
@@ -48,6 +48,34 @@ def _normalize_track_urls(tracks: list | dict | None) -> list:
     return out
 
 
+def _normalize_durl_segments(durl) -> list:
+    """Normalize Bilibili's duplicate backupUrl/backup_url spellings in durl segments."""
+    if not isinstance(durl, list):
+        return []
+    out = []
+    for seg in durl:
+        if not isinstance(seg, dict):
+            continue
+        seg_copy = dict(seg)
+        if "backupUrl" in seg_copy and "backup_url" not in seg_copy:
+            seg_copy["backup_url"] = seg_copy["backupUrl"]
+        out.append(seg_copy)
+    return out
+
+
+def _normalize_pgc_durls(raw_durls) -> list:
+    if not isinstance(raw_durls, list):
+        return []
+    out = []
+    for item in raw_durls:
+        if not isinstance(item, dict):
+            continue
+        entry = dict(item)
+        entry["durl"] = _normalize_durl_segments(item.get("durl"))
+        out.append(entry)
+    return out
+
+
 def _parse_pgc_playurl(pgc: dict) -> dict | None:
     """Normalize a PGC playurl response to the UGC play-data shape."""
     if not isinstance(pgc, dict) or pgc.get("code") != 0:
@@ -57,7 +85,8 @@ def _parse_pgc_playurl(pgc: dict) -> dict | None:
     video_info = result_dict.get("video_info")
     video_info_dict = video_info if isinstance(video_info, dict) else {}
     dash = video_info_dict.get("dash") or result_dict.get("dash") or {}
-    durl = video_info_dict.get("durl") or result_dict.get("durl") or []
+    durl = _normalize_durl_segments(video_info_dict.get("durl") or result_dict.get("durl") or [])
+    durls = _normalize_pgc_durls(video_info_dict.get("durls") or result_dict.get("durls") or [])
     support_formats = video_info_dict.get("support_formats") or result_dict.get("support_formats") or []
     quality = video_info_dict.get("quality") or result_dict.get("quality") or 0
     accept_quality = video_info_dict.get("accept_quality") or result_dict.get("accept_quality") or []
@@ -65,6 +94,7 @@ def _parse_pgc_playurl(pgc: dict) -> dict | None:
         "code": 0,
         "dash": dash,
         "durl": durl,
+        "durls": durls,
         "support_formats": support_formats,
         "quality": quality,
         "accept_quality": accept_quality,
@@ -121,15 +151,18 @@ async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
     (singleflight). Cancellation-safe: a timed-out owner settles waiters
     with a retryable error instead of leaving them hanging.
 
-    Uses :meth:`api.video.Video.get_dash_playurl` (wbi-signed UGC endpoint).
-    Falls back to the PGC playurl endpoint (not wbi-signed) when the UGC path
-    returns an error / empty dash, which happens for premium (PGC) content.
+    When ``ep_id`` is known, queries the PGC playurl endpoint first
+    (short-circuiting on ``-10403`` paywall and falling back to UGC only for
+    non-paywall PGC failures when ``cid`` is present). Otherwise uses
+    :meth:`api.video.Video.get_dash_playurl` (wbi-signed UGC endpoint) first
+    and falls back to the PGC playurl endpoint when UGC returns an error or
+    empty dash.
 
     UGC detail endpoints fake-404 PGC-only BVs (``-404`` empty-result,
     Bilibili's "啥都木有") under
     risk control; that must not veto the PGC path, which needs no UGC cid
     at all. Pass the known PGC ``cid`` (e.g. from season data) when
-    available — it is used for the UGC attempt and PGC params alike.
+    available — it is used for both PGC params and UGC fallback alike.
     """
     get_bvid = getattr(vi, "get_bvid", None)
     bvid = get_bvid() if callable(get_bvid) else vi
@@ -141,7 +174,12 @@ async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
 
 
 async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict:
-    """Single upstream DASH play-info fetch (see :func:`video_get_dash_for_qn`)."""
+    """Single upstream DASH play-info fetch (see :func:`video_get_dash_for_qn`).
+
+    Routes known ``ep_id`` requests to PGC playurl first (falling back to UGC
+    only on non-paywall failures when ``cid`` is present), and routes unknown
+    ``ep_id`` requests to UGC playurl first with PGC fallback.
+    """
     cred = shared.appcred if is_cred_active(shared.appcred) else None
     v = vi if isinstance(vi, video.Video) else _make_video(vi, cred)
     if cid is None:
@@ -155,13 +193,12 @@ async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict
     if ep_id is None:
         ep_id = await _extract_ep_id(v)
 
-    # 1) UGC wbi playurl (canonical path) — needs a UGC cid.
-    if cid is not None:
+    async def _try_ugc() -> dict | None:
+        if cid is None:
+            return None
         try:
             data = await v.get_dash_playurl(page_index=idx, cid=cid, qn=120)
             if isinstance(data, dict) and data.get("v_voucher"):
-                # Gaia risk gate survived the avoidance retry (no captcha UI
-                # server-side) — fall through to the PGC fallback below.
                 print(f"[DashProxy] UGC playurl risk-gated (v_voucher) for {v.get_bvid()}; trying PGC fallback")
             if (
                 data
@@ -185,41 +222,56 @@ async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict
             paywalled = _paywall_short_circuit(exc, ep_id)
             if paywalled is not None:
                 return paywalled
+        return None
 
-    # 2) PGC playurl fallback (premium / non-wbi endpoint)
-    if ep_id is None and cid is None:
-        return {"code": -1, "message": "no playable source (UGC failed, no ep_id/cid for PGC fallback)"}
-    try:
-        pgc_params = {
-            "avid": v.get_aid(),
-            "qn": 120,
-            "fnval": 4048,
-            "fourk": 1,
-        }
+    async def _try_pgc() -> tuple[dict, bool]:
+        try:
+            pgc_params = {
+                "avid": v.get_aid(),
+                "qn": 120,
+                "fnval": 4048,
+                "fourk": 1,
+            }
+            if cid is not None:
+                pgc_params["cid"] = cid
+            if ep_id:
+                pgc_params["ep_id"] = ep_id
+            pgc = await _fetch_pgc_playurl(pgc_params, credential=cred)
+            parsed = _parse_pgc_playurl(pgc)
+            if parsed:
+                if ep_id is not None:
+                    bvid = v.get_bvid() if callable(getattr(v, "get_bvid", None)) else None
+                    if bvid:
+                        await _save_dash_pgc_context(bvid, idx, ep_id=ep_id, cid=cid)
+                return parsed, False
+            print(f"[DashProxy] PGC fallback returned code {pgc.get('code') if isinstance(pgc, dict) else '?'}")
+            code = pgc.get("code", -1) if isinstance(pgc, dict) else -1
+            msg = pgc.get("message", "PGC playurl failed") if isinstance(pgc, dict) else "PGC playurl failed"
+            if code == -10403:
+                return {"code": code, "message": msg, "paywall": True}, True
+            return {"code": code, "message": msg}, False
+        except Exception as exc:
+            print(f"[DashProxy] PGC fallback failed for {v.get_bvid()}: {exc}")
+            return {"code": -1, "message": str(exc)}, False
+
+    if ep_id:
+        pgc_res, is_paywall = await _try_pgc()
+        if pgc_res.get("code") == 0 or is_paywall:
+            return pgc_res
         if cid is not None:
-            pgc_params["cid"] = cid
-        if ep_id:
-            pgc_params["ep_id"] = ep_id
-        pgc = await _fetch_pgc_playurl(pgc_params, credential=cred)
-        parsed = _parse_pgc_playurl(pgc)
-        if parsed:
-            if ep_id is not None:
-                bvid = v.get_bvid() if callable(getattr(v, "get_bvid", None)) else None
-                if bvid:
-                    await _save_dash_pgc_context(bvid, idx, ep_id=ep_id, cid=cid)
-            return parsed
-        print(f"[DashProxy] PGC fallback returned code {pgc.get('code') if isinstance(pgc, dict) else '?'}")
-        code = pgc.get("code", -1) if isinstance(pgc, dict) else -1
-        msg = pgc.get("message", "PGC playurl failed") if isinstance(pgc, dict) else "PGC playurl failed"
-        if code == -10403:
-            # PGC VIP/region gate ("大会员专享限制"): same paywall marker the
-            # UGC 8700x path produces, so the player renders the "Restricted
-            # video" overlay instead of spinning forever.
-            return {"code": code, "message": msg, "paywall": True}
-        return {"code": code, "message": msg}
-    except Exception as exc:
-        print(f"[DashProxy] PGC fallback failed for {v.get_bvid()}: {exc}")
-        return {"code": -1, "message": str(exc)}
+            ugc_res = await _try_ugc()
+            if ugc_res is not None:
+                return ugc_res
+        return pgc_res
+
+    ugc_res = await _try_ugc()
+    if ugc_res is not None:
+        return ugc_res
+
+    if cid is None:
+        return {"code": -1, "message": "no playable source (UGC failed, no ep_id/cid for PGC fallback)"}
+    pgc_res, _ = await _try_pgc()
+    return pgc_res
 
 
 def has_valid_dash_tracks(dash_data: dict | None) -> bool:
@@ -247,7 +299,7 @@ def has_valid_dash_tracks(dash_data: dict | None) -> bool:
 
 
 async def _fetch_single_durl_pgc(v, base_params: dict, ep_id=None) -> dict | None:
-    """Retry a 404'd UGC durl request against the PGC playurl endpoint."""
+    """Fetch a progressive durl node from the PGC playurl endpoint."""
     try:
         pgc_params = dict(base_params)
         if ep_id is None:
@@ -257,7 +309,31 @@ async def _fetch_single_durl_pgc(v, base_params: dict, ep_id=None) -> dict | Non
         pgc = await _fetch_pgc_playurl(pgc_params, credential=v.credential)
         if isinstance(pgc, dict) and pgc.get("code") == 0:
             parsed = _parse_pgc_playurl(pgc)
-            return parsed if parsed and parsed.get("durl") else None
+            if not parsed:
+                return None
+            raw_target_qn = base_params.get("qn")
+            target_qn = None
+            if raw_target_qn is not None and not isinstance(raw_target_qn, bool):
+                try:
+                    target_qn = int(raw_target_qn)
+                except TypeError, ValueError:
+                    target_qn = None
+            if target_qn is not None:
+                for entry in parsed.get("durls") or []:
+                    if not isinstance(entry, dict):
+                        continue
+                    entry_qn = entry.get("quality")
+                    if isinstance(entry_qn, bool) or not isinstance(entry_qn, int) or entry_qn != target_qn:
+                        continue
+                    entry_durl = entry.get("durl")
+                    if (
+                        isinstance(entry_durl, list)
+                        and entry_durl
+                        and isinstance(entry_durl[0], dict)
+                        and entry_durl[0].get("url")
+                    ):
+                        return {**parsed, "quality": entry_qn, "durl": entry_durl}
+            return parsed if parsed.get("durl") else None
     except Exception:
         pass
     return None
@@ -266,24 +342,49 @@ async def _fetch_single_durl_pgc(v, base_params: dict, ep_id=None) -> dict | Non
 async def _fetch_single_durl(v, idx: int, qn: int, ep_id=None, cid=None) -> dict | None:
     """Fetch one progressive (``durl``) playurl for a quality level.
 
-    Uses the non-wbi ``/x/player/playurl`` endpoint (per-quality ``qn``),
-    which still returns a ``durl`` node for durl-only uploads. Returns the
-    ``data``-shaped dict on success, else None. When UGC cid resolution is
-    gated but an ``ep_id`` is known, the PGC endpoint is tried directly.
+    When ``ep_id`` is truthy, tries the PGC playurl endpoint directly and
+    falls back to ``/x/player/playurl`` only if PGC returns ``None`` and
+    ``cid`` is present. Otherwise uses ``/x/player/playurl`` first and retries
+    PGC on ``-404``.
     """
     from miku.api.client import Api
+
+    if ep_id:
+        pgc_params = {"avid": v.get_aid(), "qn": qn, "platform": "html5", "high_quality": 1}
+        if cid is not None:
+            pgc_params["cid"] = cid
+        pgc_res = await _fetch_single_durl_pgc(v, pgc_params, ep_id=ep_id)
+        if pgc_res is not None:
+            return pgc_res
+        if cid is None:
+            return None
+        api = Api(
+            "https://api.bilibili.com/x/player/playurl",
+            "GET",
+            verify=False,
+            credential=v.credential,
+        )
+        api.params = {
+            "avid": v.get_aid(),
+            "cid": cid,
+            "qn": qn,
+            "platform": "html5",
+            "high_quality": 1,
+        }
+        try:
+            async with asyncio.timeout(4.0):
+                res = await api.request()
+        except Exception:
+            return None
+        if isinstance(res, dict) and res.get("durl"):
+            return res
+        return None
 
     if cid is None:
         try:
             cid = await v.get_cid(idx)
         except Exception:
-            if ep_id is None:
-                return None
-            return await _fetch_single_durl_pgc(
-                v,
-                {"avid": v.get_aid(), "qn": qn, "platform": "html5", "high_quality": 1},
-                ep_id=ep_id,
-            )
+            return None
     api = Api(
         "https://api.bilibili.com/x/player/playurl",
         "GET",
@@ -338,27 +439,58 @@ def _durl_quality_list(play_data: dict | None, max_qualities: int) -> list[tuple
     return qualities
 
 
+class _BoundedTtlCache[V]:
+    def __init__(self, *, ttl: float, max_size: int) -> None:
+        self._ttl = ttl
+        self._max_size = max_size
+        self._entries: dict[str, tuple[float, V]] = {}
+
+    def get(self, cache_name: str) -> V | None:
+        entry = self._entries.get(cache_name)
+        if entry is None:
+            return None
+        stored_at, value = entry
+        if time.monotonic() - stored_at >= self._ttl:
+            self._entries.pop(cache_name, None)
+            return None
+        return value
+
+    def put(self, cache_name: str, value: V, *, now: float | None = None) -> float:
+        stored_at = time.monotonic() if now is None else now
+        self._entries[cache_name] = (stored_at, value)
+        while len(self._entries) > self._max_size:
+            oldest = min(self._entries, key=lambda k: self._entries[k][0])
+            self._entries.pop(oldest, None)
+        return stored_at
+
+    def pop(self, cache_name: str, default=None):
+        entry = self._entries.pop(cache_name, None)
+        return default if entry is None else entry[1]
+
+    def clear(self) -> None:
+        self._entries.clear()
+
+    def __contains__(self, cache_name: object) -> bool:
+        return cache_name in self._entries
+
+    def __getitem__(self, cache_name: str) -> V:
+        return self._entries[cache_name][1]
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+
 _DURL_MEM_TTL = 1800.0
 _DURL_MEM_MAX = 256
-_durl_mem: dict[str, tuple[float, str]] = {}
+_durl_mem: _BoundedTtlCache[str] = _BoundedTtlCache(ttl=_DURL_MEM_TTL, max_size=_DURL_MEM_MAX)
 
 
 def _durl_mem_get(cache_key: str) -> str | None:
-    entry = _durl_mem.get(cache_key)
-    if entry is None:
-        return None
-    stored_at, url = entry
-    if time.monotonic() - stored_at >= _DURL_MEM_TTL:
-        _durl_mem.pop(cache_key, None)
-        return None
-    return url
+    return _durl_mem.get(cache_key)
 
 
 def _durl_mem_put(cache_key: str, url: str) -> None:
-    _durl_mem[cache_key] = (time.monotonic(), url)
-    while len(_durl_mem) > _DURL_MEM_MAX:
-        oldest = min(_durl_mem, key=lambda k: _durl_mem[k][0])
-        _durl_mem.pop(oldest, None)
+    _durl_mem.put(cache_key, url)
 
 
 async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict | None) -> dict | None:
@@ -430,6 +562,9 @@ def _select_durl_results(results: list, play_data: dict | None) -> list:
     return picked
 
 
+_durl_sf: SingleflightGroup[list] = SingleflightGroup()
+
+
 async def fetch_durl_supported_src(
     v,
     vid: str,
@@ -451,50 +586,100 @@ async def fetch_durl_supported_src(
     With ``force=True`` the list cache is bypassed and every quality is
     re-resolved (used to recover from the stale-list race below).
     """
-    if not force:
-        cached = await _dash_redis_get(f"mikuinv_{vid}_{idx}")
-        if cached:
-            data = safe_json_loads(cached)
-            if isinstance(data, list) and data:
-                return data
 
-    qualities = _durl_quality_list(play_data, max_qualities)
+    async def _fetch_uncached() -> list:
+        durls_list = play_data.get("durls") if isinstance(play_data, dict) else None
+        if isinstance(durls_list, list) and durls_list:
+            fmt_desc: dict[int, str] = {}
+            for f in (play_data or {}).get("support_formats") or []:
+                if not isinstance(f, dict) or f.get("quality") is None:
+                    continue
+                try:
+                    desc = f.get("new_description") or f.get("display_desc")
+                    if desc:
+                        fmt_desc[int(f["quality"])] = desc
+                except TypeError, ValueError:
+                    continue
+            valid_items: list[tuple[int, str, dict]] = []
+            seen_qns: set[int] = set()
+            for item in durls_list:
+                if not isinstance(item, dict):
+                    continue
+                raw_qn = item.get("quality")
+                if isinstance(raw_qn, bool) or not isinstance(raw_qn, int) or raw_qn <= 0:
+                    continue
+                if raw_qn in seen_qns:
+                    continue
+                norm_durl = _normalize_durl_segments(item.get("durl"))
+                if not norm_durl or not isinstance(norm_durl[0].get("url"), str) or not norm_durl[0]["url"]:
+                    continue
+                seen_qns.add(raw_qn)
+                desc = fmt_desc.get(raw_qn) or str(raw_qn)
+                valid_items.append((raw_qn, desc, {**item, "quality": raw_qn, "durl": norm_durl}))
+            if valid_items:
+                cached_entries = await asyncio.gather(
+                    *[_cache_durl_entry(vid, idx, qn, desc, node) for qn, desc, node in valid_items]
+                )
+                supported = sorted(
+                    [e for e in cached_entries if e],
+                    key=lambda r: r["quality"],
+                    reverse=True,
+                )
+                if supported:
+                    try:
+                        await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
+                    except Exception as exc:
+                        print(f"[DashProxy] could not cache durl list for {vid}:{idx} ({exc.__class__.__name__})")
+                    return supported
 
-    # Reuse the durl already fetched for the first quality (avoids one request).
-    initial_durl = (play_data or {}).get("durl") if isinstance(play_data, dict) else None
-    initial_qn = None
-    try:
-        initial_qn = int((play_data or {}).get("quality") or 0)
-    except TypeError, ValueError:
+        qualities = _durl_quality_list(play_data, max_qualities)
+
+        # Reuse the durl already fetched for the first quality (avoids one request).
+        initial_durl = (play_data or {}).get("durl") if isinstance(play_data, dict) else None
         initial_qn = None
-
-    async def resolve_one(qn: int, desc: str) -> dict | None:
-        if initial_durl and initial_qn == qn:
-            node = play_data
-        else:
-            node = await _fetch_single_durl(v, idx, qn, ep_id=ep_id, cid=cid)
-        entry = await _cache_durl_entry(vid, idx, qn, desc, node)
-        if entry is None:
-            return None
-        # PGC durl endpoints answer every quality request with the same
-        # single-quality node (e.g. everything resolves to qn 32 wearing
-        # each other's labels). Track the request so selection can prefer
-        # exact matches and relabel mismatches by the quality actually served.
-        entry["_requested_qn"] = qn
-        return entry
-
-    results = await asyncio.gather(*[resolve_one(qn, desc) for qn, desc in qualities])
-    supported = sorted(
-        _select_durl_results(results, play_data),
-        key=lambda r: r["quality"],
-        reverse=True,
-    )
-    if supported:
         try:
-            await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
-        except Exception as exc:
-            print(f"[DashProxy] could not cache durl list for {vid}:{idx} ({exc.__class__.__name__})")
-    return supported
+            initial_qn = int((play_data or {}).get("quality") or 0)
+        except TypeError, ValueError:
+            initial_qn = None
+
+        async def resolve_one(qn: int, desc: str) -> dict | None:
+            if initial_durl and initial_qn == qn:
+                node = play_data
+            else:
+                node = await _fetch_single_durl(v, idx, qn, ep_id=ep_id, cid=cid)
+            entry = await _cache_durl_entry(vid, idx, qn, desc, node)
+            if entry is None:
+                return None
+            # PGC durl endpoints answer every quality request with the same
+            # single-quality node (e.g. everything resolves to qn 32 wearing
+            # each other's labels). Track the request so selection can prefer
+            # exact matches and relabel mismatches by the quality actually served.
+            entry["_requested_qn"] = qn
+            return entry
+
+        results = await asyncio.gather(*[resolve_one(qn, desc) for qn, desc in qualities])
+        supported = sorted(
+            _select_durl_results(results, play_data),
+            key=lambda r: r["quality"],
+            reverse=True,
+        )
+        if supported:
+            try:
+                await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
+            except Exception as exc:
+                print(f"[DashProxy] could not cache durl list for {vid}:{idx} ({exc.__class__.__name__})")
+        return supported
+
+    if force:
+        return await _fetch_uncached()
+
+    cached = await _dash_redis_get(f"mikuinv_{vid}_{idx}")
+    if cached:
+        data = safe_json_loads(cached)
+        if isinstance(data, list) and data:
+            return data
+
+    return await _durl_sf.do((vid, idx, ep_id, cid, max_qualities), _fetch_uncached)
 
 
 def _choose_durl_entry(supported: list, want: int) -> tuple:
@@ -533,9 +718,9 @@ async def _resolve_durl_download(v, vid: str, idx: int, qual: int, play_data: di
     for force in (False, True):
         node_data = play_data
         if force and isinstance(node_data, dict):
-            # Drop the possibly-stale initial durl; keep support_formats so
+            # Drop the possibly-stale initial durl/durls; keep support_formats so
             # all qualities are re-fetched fresh.
-            node_data = {**node_data, "durl": None}
+            node_data = {**node_data, "durl": None, "durls": None}
         try:
             async with asyncio.timeout(25.0):
                 supported = await fetch_durl_supported_src(v, vid, idx, play_data=node_data, force=force)
@@ -605,12 +790,14 @@ class _CompiledDashEntry:
         return _lookup_track(self.data, media_type, qn, cid)
 
 
-_dash_mem: dict[str, _CompiledDashEntry] = {}
+_dash_mem: _BoundedTtlCache[_CompiledDashEntry] = _BoundedTtlCache(ttl=_DASH_MEM_TTL, max_size=_DASH_MEM_MAX)
 _dash_redis_until = 0.0
 
 _DASH_PGC_CTX_MEM_TTL = float(DASH_PGC_CTX_TTL)
 _DASH_PGC_CTX_MEM_MAX = 256
-_dash_pgc_ctx_mem: dict[str, tuple[float, dict[str, int]]] = {}
+_dash_pgc_ctx_mem: _BoundedTtlCache[dict[str, int]] = _BoundedTtlCache(
+    ttl=_DASH_PGC_CTX_MEM_TTL, max_size=_DASH_PGC_CTX_MEM_MAX
+)
 
 
 def _dash_cache_key(vid, idx) -> str:
@@ -632,27 +819,20 @@ def _normalize_positive_int(value) -> int | None:
 
 
 def _is_final_play_data(data) -> bool:
-    """True when play data is renderable (dash/durl) or a terminal paywall marker."""
-    return bool(isinstance(data, dict) and (data.get("paywall") or data.get("dash") or data.get("durl")))
+    """True when play data is renderable (dash/durl/durls) or a terminal paywall marker."""
+    return bool(
+        isinstance(data, dict) and (data.get("paywall") or data.get("dash") or data.get("durl") or data.get("durls"))
+    )
 
 
 def _dash_pgc_ctx_mem_get(ctx_key: str) -> dict[str, int] | None:
-    hit = _dash_pgc_ctx_mem.get(ctx_key)
-    if hit is None:
-        return None
-    if time.monotonic() - hit[0] >= _DASH_PGC_CTX_MEM_TTL:
-        _dash_pgc_ctx_mem.pop(ctx_key, None)
-        return None
-    return hit[1]
+    return _dash_pgc_ctx_mem.get(ctx_key)
 
 
 def _dash_pgc_ctx_mem_put(ctx_key: str, ctx: dict[str, int]) -> None:
     if not ctx:
         return
-    _dash_pgc_ctx_mem[ctx_key] = (time.monotonic(), dict(ctx))
-    while len(_dash_pgc_ctx_mem) > _DASH_PGC_CTX_MEM_MAX:
-        oldest = min(_dash_pgc_ctx_mem, key=lambda k: _dash_pgc_ctx_mem[k][0])
-        _dash_pgc_ctx_mem.pop(oldest, None)
+    _dash_pgc_ctx_mem.put(ctx_key, dict(ctx))
 
 
 async def _save_dash_pgc_context(vid, idx, *, ep_id=None, cid=None) -> None:
@@ -771,32 +951,24 @@ def _compile_dash_entry(data: dict) -> _CompiledDashEntry:
     )
 
 
-def _dash_mem_get_entry(key: str) -> _CompiledDashEntry | None:
-    entry = _dash_mem.get(key)
-    if entry is None:
-        return None
-    if time.monotonic() - entry.stored_at >= _DASH_MEM_TTL:
-        _dash_mem.pop(key, None)
-        return None
-    return entry
+def _dash_mem_get_entry(cache_name: str) -> _CompiledDashEntry | None:
+    return _dash_mem.get(cache_name)
 
 
-def _dash_mem_get_entry_for_data(key: str, data: dict | None) -> _CompiledDashEntry | None:
+def _dash_mem_get_entry_for_data(cache_name: str, data: dict | None) -> _CompiledDashEntry | None:
     if data is None:
         return None
-    entry = _dash_mem_get_entry(key)
+    entry = _dash_mem_get_entry(cache_name)
     if entry is not None and entry.data is data:
         return entry
     return None
 
 
-def _dash_mem_put(key: str, data: dict, *, entry: _CompiledDashEntry | None = None) -> _CompiledDashEntry:
+def _dash_mem_put(cache_name: str, data: dict, *, entry: _CompiledDashEntry | None = None) -> _CompiledDashEntry:
     compiled = _compile_dash_entry(data) if entry is None else entry
-    compiled.stored_at = time.monotonic()
-    _dash_mem[key] = compiled
-    while len(_dash_mem) > _DASH_MEM_MAX:
-        oldest = min(_dash_mem, key=lambda k: _dash_mem[k].stored_at)
-        _dash_mem.pop(oldest, None)
+    now = time.monotonic()
+    compiled.stored_at = now
+    _dash_mem.put(cache_name, compiled, now=now)
     return compiled
 
 

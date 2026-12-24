@@ -43,6 +43,7 @@ from miku.state import (
     cache_set,
     render_template_with_theme,
 )
+from miku.views.cache_helpers import html_cache_response
 
 
 def _space_data_key(mid, pn=1, bili_locale=None):
@@ -107,16 +108,25 @@ _article_sf = SingleflightGroup()
 _article_neg_cache = BoundedNegativeCache(ttl_seconds=60.0)
 
 
-async def _load_space_page1_shared(mid, bili_locale=None):
+async def _fetch_space_upstream(mid, *, pn: int, ps: int, cache_ttl: int, keyword: str = "", bili_locale=None):
     u = user.User(mid, credential=appcred)
-    videos_coro = u.get_videos(pn=1, ps=30, bili_locale=bili_locale) if bili_locale else u.get_videos(pn=1, ps=30)
-    uinfo_res, uvids_res = await asyncio.gather(u.get_user_info(), videos_coro, return_exceptions=True)
+    videos_kwargs: dict[str, object] = {"pn": pn, "ps": ps}
+    if keyword or pn != 1:
+        videos_kwargs["keyword"] = keyword
+    if bili_locale:
+        videos_kwargs["bili_locale"] = bili_locale
+    uinfo_res, uvids_res = await asyncio.gather(
+        u.get_user_info(), u.get_videos(**videos_kwargs), return_exceptions=True
+    )
     local_degraded = bool(getattr(u, "_degraded", False))
     local_load_failed = bool(getattr(u, "_videos_load_failed", False))
-    max_ttl = _max_space_ttl()
-    if max_ttl > 0 and isinstance(uinfo_res, dict) and isinstance(uvids_res, dict):
-        await _write_space_data(mid, uinfo_res, uvids_res, 1, max_ttl, bili_locale=bili_locale)
+    if cache_ttl > 0 and isinstance(uinfo_res, dict) and isinstance(uvids_res, dict):
+        await _write_space_data(mid, uinfo_res, uvids_res, pn, cache_ttl, bili_locale=bili_locale)
     return uinfo_res, uvids_res, local_degraded, local_load_failed
+
+
+async def _load_space_page1_shared(mid, bili_locale=None):
+    return await _fetch_space_upstream(mid, pn=1, ps=30, cache_ttl=_max_space_ttl(), bili_locale=bili_locale)
 
 
 async def _recover_space_profile(mid):
@@ -126,14 +136,42 @@ async def _recover_space_profile(mid):
         return None
 
 
-def _space_html_response(html, *, use_cache, cache_hit, degraded, stale=False):
-    """200 HTML response for space pages with observability headers."""
-    headers = {}
-    if use_cache:
-        headers["X-Cache"] = "STALE" if stale else ("HIT" if cache_hit else "MISS")
-    if degraded:
-        headers["X-Degraded"] = "risk-control"
-    return Response(html, status=200, content_type="text/html", headers=headers)
+async def _resolve_space_html_result(
+    mid,
+    pn: int,
+    uinfo_res,
+    uvids_res,
+    degraded: bool,
+    load_failed: bool,
+    *,
+    use_cache: bool,
+    cache_ttl: int,
+    bili_locale=None,
+):
+    uinfo = uinfo_res if isinstance(uinfo_res, dict) else None
+    uvids = uvids_res if isinstance(uvids_res, dict) else {}
+    exc = (
+        uinfo_res
+        if isinstance(uinfo_res, BaseException)
+        else (uvids_res if isinstance(uvids_res, BaseException) else None)
+    )
+    if exc is not None:
+        if is_risk_error(exc):
+            degraded = True
+        else:
+            load_failed = True
+        uvids = {}
+    if not isinstance(uinfo, dict) or not uinfo:
+        uinfo = await _space_profile_sf.do(str(mid), lambda: _recover_space_profile(mid))
+    stale = False
+    if (not isinstance(uinfo, dict) or not uinfo) and use_cache:
+        suinfo, suvids, is_stale = await _read_space_data_stale(mid, cache_ttl, pn, bili_locale=bili_locale)
+        if is_stale and isinstance(suinfo, dict) and suinfo:
+            uinfo = suinfo
+            uvids = suvids if isinstance(suvids, dict) else {}
+            stale = True
+            degraded = True
+    return uinfo, uvids, degraded, load_failed, stale
 
 
 def _is_valid_mid(mid: str) -> bool:
@@ -175,70 +213,30 @@ async def space_view(mid):
             uinfo_res, uvids_res, degraded, load_failed = await _space_sf.do(
                 sf_key, lambda: _load_space_page1_shared(mid, bili_locale=bili_locale)
             )
-            uinfo = uinfo_res if isinstance(uinfo_res, dict) else None
-            uvids = uvids_res if isinstance(uvids_res, dict) else {}
-            exc = (
-                uinfo_res
-                if isinstance(uinfo_res, BaseException)
-                else (uvids_res if isinstance(uvids_res, BaseException) else None)
-            )
-            if exc is not None:
-                if is_risk_error(exc):
-                    degraded = True
-                else:
-                    load_failed = True
-                uvids = {}
-            if not isinstance(uinfo, dict) or not uinfo:
-                uinfo = await _space_profile_sf.do(str(mid), lambda: _recover_space_profile(mid))
-            if (not isinstance(uinfo, dict) or not uinfo) and use_cache:
-                suinfo, suvids, is_stale = await _read_space_data_stale(mid, cache_ttl, pn, bili_locale=bili_locale)
-                if is_stale and isinstance(suinfo, dict) and suinfo:
-                    uinfo = suinfo
-                    uvids = suvids if isinstance(suvids, dict) else {}
-                    stale = True
-                    degraded = True
         else:
-
-            async def _load_space_page():
-                u = user.User(mid, credential=appcred)
-                local_degraded = False
-                local_load_failed = False
-                local_uinfo = None
-                local_uvids = {}
-                try:
-                    videos_coro = (
-                        u.get_videos(pn=pn, ps=28, keyword=search_query, bili_locale=bili_locale)
-                        if bili_locale
-                        else u.get_videos(pn=pn, ps=28, keyword=search_query)
-                    )
-                    local_uinfo, local_uvids = await asyncio.gather(u.get_user_info(), videos_coro)
-                except Exception as e:
-                    if is_risk_error(e):
-                        local_degraded = True
-                    else:
-                        local_load_failed = True
-                    local_uvids = {}
-                    if not isinstance(local_uinfo, dict) or not local_uinfo:
-                        try:
-                            local_uinfo = await u.get_user_info()
-                        except Exception:
-                            local_uinfo = None
-                local_degraded = local_degraded or bool(getattr(u, "_degraded", False))
-                local_load_failed = local_load_failed or bool(getattr(u, "_videos_load_failed", False))
-                if use_cache:
-                    await _write_space_data(mid, local_uinfo, local_uvids, pn, cache_ttl, bili_locale=bili_locale)
-                local_stale = False
-                if (not isinstance(local_uinfo, dict) or not local_uinfo) and use_cache:
-                    suinfo, suvids, is_stale = await _read_space_data_stale(mid, cache_ttl, pn, bili_locale=bili_locale)
-                    if is_stale and isinstance(suinfo, dict) and suinfo:
-                        local_uinfo = suinfo
-                        local_uvids = suvids if isinstance(suvids, dict) else {}
-                        local_stale = True
-                        local_degraded = True
-                return local_uinfo, local_uvids, False, local_degraded, local_load_failed, local_stale
-
             sf_key = pydantic_core.to_json([mid, pn, search_query, bili_locale]).decode()
-            uinfo, uvids, cache_hit, degraded, load_failed, stale = await _space_sf.do(sf_key, _load_space_page)
+            uinfo_res, uvids_res, degraded, load_failed = await _space_sf.do(
+                sf_key,
+                lambda: _fetch_space_upstream(
+                    mid,
+                    pn=pn,
+                    ps=28,
+                    cache_ttl=cache_ttl if use_cache else 0,
+                    keyword=search_query,
+                    bili_locale=bili_locale,
+                ),
+            )
+        uinfo, uvids, degraded, load_failed, stale = await _resolve_space_html_result(
+            mid,
+            pn,
+            uinfo_res,
+            uvids_res,
+            degraded,
+            load_failed,
+            use_cache=use_cache,
+            cache_ttl=cache_ttl,
+            bili_locale=bili_locale,
+        )
     if not isinstance(uinfo, dict) or not uinfo:
         return await render_template_with_theme(
             "error.html",
@@ -299,7 +297,13 @@ async def space_view(mid):
         load_failed=load_failed,
         search_query=search_query,
     )
-    return _space_html_response(html, use_cache=use_cache, cache_hit=cache_hit, degraded=degraded, stale=stale)
+    return html_cache_response(
+        html,
+        cache_ttl if use_cache else 0,
+        "STALE" if stale else cache_hit,
+        degraded=degraded,
+        always_response=True,
+    )
 
 
 @app.route("/space/<mid>/<path:tab>")
@@ -656,14 +660,7 @@ async def author_view(mid):
 
         uinfo, uarticles, cache_hit = await _author_sf.do(f"{mid}:{pn}", _load_author)
     html = await render_template_with_theme("author.html", uinfo=uinfo, uarts=uarticles)
-    if use_cache:
-        return Response(
-            html,
-            status=200,
-            content_type="text/html",
-            headers={"X-Cache": "HIT" if cache_hit else "MISS"},
-        )
-    return html
+    return html_cache_response(html, cache_ttl if use_cache else 0, cache_hit)
 
 
 async def _fetch_article_comments(
@@ -1118,8 +1115,4 @@ async def read_view(cid):
         comments_closed=comments_closed,
         comments_failed=comments_failed,
     )
-    if cache_hit:
-        return Response(html, status=200, content_type="text/html", headers={"X-Cache": "HIT"})
-    if use_cache:
-        return Response(html, status=200, content_type="text/html", headers={"X-Cache": "MISS"})
-    return html
+    return html_cache_response(html, cache_ttl if (use_cache or cache_hit) else 0, cache_hit)

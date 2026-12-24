@@ -135,7 +135,7 @@ class Credential:
         Returns True when Bilibili reports the session should be refreshed.
         Requires the ``pycryptodome`` extra for the refresh flow.
         """
-        from .client import HEADERS, _build_cookie_header, get_bili_client
+        from .client import HEADERS, _build_cookie_header, get_bili_client, request_raw
         from .exceptions import NetworkException, ResponseCodeException
 
         self.raise_for_no_sessdata()
@@ -144,8 +144,10 @@ class Credential:
         cookie_str = _build_cookie_header(self.get_cookies())
         if cookie_str:
             headers["Cookie"] = cookie_str
-        resp = await client.get(
+        resp = await request_raw(
+            "GET",
             "https://passport.bilibili.com/x/passport-login/web/cookie/info",
+            client=client,
             headers=headers,
         )
         if resp.status_code != 200:
@@ -180,7 +182,7 @@ class Credential:
         import time
         import uuid
 
-        from .client import HEADERS, _build_cookie_header, get_bili_client
+        from .client import HEADERS, _build_cookie_header, get_bili_client, request_raw
 
         self.raise_for_no_sessdata()
         self.raise_for_no_bili_jct()
@@ -205,8 +207,10 @@ class Credential:
         cookie_str = _build_cookie_header(self.get_cookies(), {"buvid3": temp_buvid3})
         if cookie_str:
             headers["Cookie"] = cookie_str
-        resp = await client.get(
+        resp = await request_raw(
+            "GET",
             f"https://www.bilibili.com/correspond/1/{correspond_path}",
+            client=client,
             headers=headers,
         )
         if resp.status_code != 200:
@@ -226,8 +230,10 @@ class Credential:
         post_headers = dict(HEADERS)
         if cookie_str:
             post_headers["Cookie"] = cookie_str
-        resp = await client.post(
+        resp = await request_raw(
+            "POST",
             "https://passport.bilibili.com/x/passport-login/web/cookie/refresh",
+            client=client,
             data=data,
             headers=post_headers,
         )
@@ -267,8 +273,10 @@ class Credential:
         if confirm_cookie_str:
             confirm_headers["Cookie"] = confirm_cookie_str
         try:
-            confirm_resp = await client.post(
+            confirm_resp = await request_raw(
+                "POST",
                 "https://passport.bilibili.com/x/passport-login/web/confirm/refresh",
+                client=client,
                 data=conf_data,
                 headers=confirm_headers,
             )

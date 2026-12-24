@@ -92,34 +92,22 @@ addEventListener("storage", function (e) {
   if (e.key === STORAGE_KEY_THEME) setTheme(helpers.storage.get(STORAGE_KEY_THEME));
 });
 
-var _openccPromise = null;
 function ensureOpenCC() {
-  if (window.OpenCC) return Promise.resolve(window.OpenCC);
-  if (_openccPromise) return _openccPromise;
-  _openccPromise = new Promise(function (resolve, reject) {
-    var s = document.createElement("script");
-    var v =
-      (typeof window !== "undefined" && window.asset_version) ||
-      document.querySelector('meta[name="asset-version"]')?.getAttribute("content") ||
-      "";
-    if (!v) {
-      var script = document.querySelector('script[src*="themes.js"], script[src*="?v="]');
-      if (script && script.src) {
-        var match = script.src.match(/[?&]v=([^&#]+)/);
-        if (match) v = match[1];
-      }
+  return window.helpers.loadScript(
+    "opencc",
+    window.helpers.versionedUrl("/static/opencc-js/opencc.js"),
+    {
+      defer: true,
+      isReady: function () {
+        return Boolean(window.OpenCC);
+      },
+      getResult: function () {
+        return window.OpenCC;
+      },
+      notReadyMessage: "OpenCC unavailable after script load",
+      loadErrorMessage: "Failed to load OpenCC script",
     }
-    s.src = "/static/opencc-js/opencc.js" + (v ? "?v=" + encodeURIComponent(v) : "");
-    var nonce = document.querySelector('meta[name="csp-nonce"]')?.getAttribute("content") || "";
-    if (nonce) s.nonce = nonce;
-    s.defer = true;
-    s.onload = function () {
-      resolve(window.OpenCC);
-    };
-    s.onerror = reject;
-    document.head.appendChild(s);
-  });
-  return _openccPromise;
+  );
 }
 
 // Set preferences on page load

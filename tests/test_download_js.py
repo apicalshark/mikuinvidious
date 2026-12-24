@@ -198,6 +198,7 @@ win.MikuDownload.attach(form);
         assert_node_script(self, script)
 
     def test_lazy_download_script_loader_in_comments_js(self):
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
         comments_js = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
         script = f"""
 const fs = require("fs");
@@ -229,6 +230,7 @@ globalThis.document = doc;
 globalThis.window = win;
 globalThis.I18n = win.I18n;
 
+eval(fs.readFileSync({str(helpers_js)!r}, "utf8"));
 eval(fs.readFileSync({str(comments_js)!r}, "utf8"));
 doc.dispatchEvent(new globalThis.Event("DOMContentLoaded"));
 
@@ -243,13 +245,15 @@ doc.dispatchEvent(new globalThis.Event("DOMContentLoaded"));
   assert.strictEqual(scriptEl1.src, "/static/themes/modern/dist/js/download.min.js?v=42");
   assert.strictEqual(scriptEl1.nonce, "nonce-xyz");
 
-  // Failure clears cached promise so retry works
+  // Failure clears cached promise and removes failed script element so retry works cleanly
   scriptEl1.dispatchEvent(new globalThis.Event("error"));
   await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(head.children.length, 0, "Failed script element must be removed from head");
 
   dlForm.dispatchEvent(new globalThis.Event("submit", {{ cancelable: true }}));
-  assert.strictEqual(head.children.length, 2, "Failed load must allow retry");
-  const scriptEl2 = head.children[1];
+  assert.strictEqual(head.children.length, 1, "Failed load must allow retry");
+  const scriptEl2 = head.children[0];
+  assert.notStrictEqual(scriptEl2, scriptEl1, "Retry must inject a fresh script element");
 
   let setOptionsArg = null;
   let attachedForm = null;

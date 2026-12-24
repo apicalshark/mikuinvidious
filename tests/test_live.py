@@ -233,9 +233,11 @@ class TestLiveRoutes(unittest.IsolatedAsyncioTestCase):
 class _FakeLiveDanmaku:
     instances = []
 
-    def __init__(self, room_display_id, credential=None, **kwargs):
+    def __init__(self, room_display_id, credential=None, real_room_id=None, **kwargs):
         self.room_display_id = room_display_id
         self.credential = credential
+        self.real_room_id = real_room_id
+        self._real_id = real_room_id
         self.handlers = {}
         self.connected = False
         self.disconnected = False
@@ -262,9 +264,13 @@ class _FakeLiveDanmaku:
             self._stop.set()
 
     async def emit_danmu(self, user: str, text: str):
+        import asyncio
+
         handler = self.handlers.get("DANMU_MSG")
         if handler:
-            await handler({"data": {"info": [[], text, [0, user]]}})
+            result = handler({"data": {"info": [[], text, [0, user]]}})
+            if asyncio.iscoroutine(result):
+                await result
 
 
 class TestLiveChatMultiplexer(unittest.IsolatedAsyncioTestCase):
@@ -371,8 +377,11 @@ class TestLiveChatMultiplexer(unittest.IsolatedAsyncioTestCase):
             msg1 = await asyncio.wait_for(q1.get(), timeout=1.0)
             msg2 = await asyncio.wait_for(q2.get(), timeout=1.0)
 
-            self.assertEqual(msg1, {"user": "Miku", "text": "Hello everyone"})
-            self.assertEqual(msg2, {"user": "Miku", "text": "Hello everyone"})
+            self.assertIsInstance(msg1, str)
+            self.assertIs(msg1, msg2)
+            self.assertEqual(
+                json.loads(msg1.removeprefix("data: ").strip()), {"user": "Miku", "text": "Hello everyone"}
+            )
 
             await manager.shutdown_all()
 
@@ -445,11 +454,13 @@ class TestLiveChatMultiplexer(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(100, manager.rooms)
 
             await _FakeLiveDanmaku.instances[0].emit_danmu("Bob", "Shared alias")
+            frame_short = await asyncio.wait_for(q_short.get(), timeout=1.0)
+            frame_canon = await asyncio.wait_for(q_canon.get(), timeout=1.0)
             self.assertEqual(
-                await asyncio.wait_for(q_short.get(), timeout=1.0), {"user": "Bob", "text": "Shared alias"}
+                json.loads(frame_short.removeprefix("data: ").strip()), {"user": "Bob", "text": "Shared alias"}
             )
             self.assertEqual(
-                await asyncio.wait_for(q_canon.get(), timeout=1.0), {"user": "Bob", "text": "Shared alias"}
+                json.loads(frame_canon.removeprefix("data: ").strip()), {"user": "Bob", "text": "Shared alias"}
             )
 
             # Unsubscribing via short alias removes from canonical room
@@ -573,10 +584,167 @@ class TestLiveChatMultiplexer(unittest.IsolatedAsyncioTestCase):
                 room.broadcast({"user": "u", "text": f"msg-{i}"})
 
             self.assertEqual(q.qsize(), 3)
-            items = [q.get_nowait()["text"] for _ in range(3)]
+            items = [json.loads(q.get_nowait().removeprefix("data: ").strip())["text"] for _ in range(3)]
             self.assertEqual(items, ["msg-2", "msg-3", "msg-4"])
 
             await manager.shutdown_all()
+
+    async def test_brotli_unpack_offloaded_to_thread_and_raw_stays_inline(self):
+        import asyncio
+        from unittest.mock import patch
+
+        import brotli
+
+        client = LiveDanmaku(12345)
+        seen_events = []
+
+        @client.on("DANMU_MSG")
+        def on_dm(event):
+            seen_events.append(event)
+
+        inner_json = json.dumps({"cmd": "DANMU_MSG", "info": [[], "hi", [0, "Miku"]]}).encode("utf-8")
+        raw_pkt = LiveDanmaku._pack(inner_json, LiveDanmaku.PROTOCOL_VERSION_RAW_JSON, LiveDanmaku.DATAPACK_TYPE_NOTICE)
+        brotli_pkt = LiveDanmaku._pack(
+            brotli.compress(raw_pkt),
+            LiveDanmaku.PROTOCOL_VERSION_BROTLI_JSON,
+            LiveDanmaku.DATAPACK_TYPE_NOTICE,
+        )
+
+        to_thread_calls = 0
+        orig_to_thread = asyncio.to_thread
+
+        async def spy_to_thread(fn, *args, **kwargs):
+            nonlocal to_thread_calls
+            to_thread_calls += 1
+            return await orig_to_thread(fn, *args, **kwargs)
+
+        with patch("miku.api.live.asyncio.to_thread", side_effect=spy_to_thread):
+            await client._handle_data(raw_pkt)
+            self.assertEqual(to_thread_calls, 0)
+            await client._handle_data(brotli_pkt)
+            self.assertEqual(to_thread_calls, 1)
+
+        self.assertEqual(len(seen_events), 2)
+
+    async def test_broadcast_skips_empty_subscribers_and_handler_is_sync(self):
+        import asyncio
+        import inspect
+        from unittest.mock import patch
+
+        import miku.views.live as views_live
+
+        manager = views_live.LiveChatManager(idle_grace=0.5)
+        with patch("miku.api.live.LiveDanmaku", _FakeLiveDanmaku):
+            q = await manager.subscribe(4366430)
+            await asyncio.sleep(0.02)
+            dm = _FakeLiveDanmaku.instances[0]
+            handler = dm.handlers["DANMU_MSG"]
+            self.assertFalse(inspect.iscoroutinefunction(handler))
+
+            room = manager.rooms[4366430]
+            room.subscribers.clear()
+            with patch.object(views_live.pydantic_core, "to_json", wraps=views_live.pydantic_core.to_json) as json_spy:
+                room.broadcast({"user": "u", "text": "nobody listening"})
+                self.assertEqual(json_spy.call_count, 0)
+
+                room.subscribers.add(q)
+                q2 = asyncio.Queue(maxsize=10)
+                room.subscribers.add(q2)
+                room.broadcast({"user": "u", "text": "encoded once"})
+                self.assertEqual(json_spy.call_count, 1)
+                self.assertEqual(q.get_nowait(), q2.get_nowait())
+
+            await manager.shutdown_all()
+
+    async def test_resolve_room_id_coalesces_concurrent_misses_and_passes_real_room_id(self):
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+
+        import miku.views.live as views_live
+        from miku.api.live import LiveRoom
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+        lookup_calls = 0
+
+        async def slow_lookup(rid):
+            nonlocal lookup_calls
+            lookup_calls += 1
+            started.set()
+            await release.wait()
+            return 21144080
+
+        manager = views_live.LiveChatManager(idle_grace=0.5, lookup_real_room_id=slow_lookup)
+        with patch("miku.api.live.LiveDanmaku", _FakeLiveDanmaku):
+            t1 = asyncio.create_task(manager.subscribe(100))
+            t2 = asyncio.create_task(manager.subscribe(100))
+            await asyncio.wait_for(started.wait(), timeout=2.0)
+            await asyncio.sleep(0)
+            release.set()
+            await asyncio.wait_for(asyncio.gather(t1, t2), timeout=2.0)
+            await asyncio.sleep(0.02)
+
+            self.assertEqual(lookup_calls, 1)
+            self.assertEqual(len(_FakeLiveDanmaku.instances), 1)
+            self.assertEqual(_FakeLiveDanmaku.instances[0].real_room_id, 21144080)
+            await manager.shutdown_all()
+
+        # LiveRoom with real_room_id skips get_room_play_info
+        room_with_id = LiveRoom(100, real_room_id=21144080)
+        with patch.object(room_with_id, "get_room_play_info", AsyncMock()) as play_info_mock:
+            self.assertEqual(await room_with_id.get_room_id(), 21144080)
+            play_info_mock.assert_not_awaited()
+
+        # Lookup failure is not cached and passes real_room_id=None on first connect,
+        # retaining learned _real_id on reconnect.
+        fail_calls = 0
+
+        async def failing_lookup(rid):
+            nonlocal fail_calls
+            fail_calls += 1
+            raise RuntimeError("boom")
+
+        seen_real_ids: list[int | None] = []
+        connect_calls = 0
+        second_connect = asyncio.Event()
+        orig_sleep = asyncio.sleep
+
+        class _ReconnectingLiveDanmaku:
+            def __init__(self, room_display_id, credential=None, real_room_id=None, **kwargs):
+                seen_real_ids.append(real_room_id)
+                self._real_id = real_room_id
+
+            def on(self, event_name: str):
+                return lambda fn: fn
+
+            async def connect(self):
+                nonlocal connect_calls
+                connect_calls += 1
+                if connect_calls == 1:
+                    self._real_id = 998877
+                    return
+                second_connect.set()
+                await orig_sleep(10)
+
+            async def disconnect(self):
+                pass
+
+        async def fast_sleep(_delay):
+            await orig_sleep(0)
+
+        manager2 = views_live.LiveChatManager(idle_grace=0.5, lookup_real_room_id=failing_lookup)
+        with (
+            patch("miku.api.live.LiveDanmaku", _ReconnectingLiveDanmaku),
+            patch("miku.views.live.asyncio.sleep", side_effect=fast_sleep),
+        ):
+            self.assertEqual(await manager2._resolve_room_id(555), 555)
+            self.assertEqual(await manager2._resolve_room_id(555), 555)
+            self.assertEqual(fail_calls, 2)
+
+            await manager2.subscribe(555)
+            await asyncio.wait_for(second_connect.wait(), timeout=2.0)
+            self.assertEqual(seen_real_ids[:2], [None, 998877])
+            await manager2.shutdown_all()
 
 
 class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
@@ -712,6 +880,7 @@ class TestEndpointAntiAbuseHardening(unittest.IsolatedAsyncioTestCase):
         ):
             resp = await self.client.get("/live/4366430")
             self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers.get("X-Cache"), "MISS")
             text = await resp.get_data(as_text=True)
             self.assertEqual(text, "<html>Live Rendered</html>")
 
@@ -1622,6 +1791,97 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
             [(None, None), (bili_live.LiveProtocol.HLS, bili_live.LiveFormat.FMP4)],
         )
         self.assertEqual(payload["live_format"], "hls")
+
+    async def test_live_stream_parsers_guard_non_dict_and_non_list_inputs(self):
+        import miku.views.live as views_live
+
+        self.assertEqual(views_live._extract_streams({"play_url": "bad", "playurl_info": "bad", "stream": "bad"}), [])
+        self.assertEqual(views_live._extract_streams({"playurl_info": {"playurl": "bad"}}), [])
+        self.assertEqual(views_live._extract_codec_ladder("not-a-dict"), ([], []))
+        self.assertEqual(views_live._extract_codec_ladder({"codec": "not-a-list"}), ([], []))
+        self.assertEqual(views_live._extract_codec_ladder({"codec": ["bad", None, 123]}), ([], []))
+
+        malformed_play = {
+            "play_url": {
+                "stream": [
+                    "not-a-dict",
+                    {"protocol_name": "http_hls", "format": "not-a-list"},
+                    {
+                        "protocol_name": "http_hls",
+                        "format": [
+                            "not-a-dict",
+                            {"format_name": "fmp4", "master_url": 12345, "codec": "bad"},
+                            {"format_name": "fmp4", "master_url": "https://hls.example.com/ok.m3u8", "codec": []},
+                        ],
+                    },
+                    {
+                        "protocol_name": "http_stream",
+                        "format": [
+                            {
+                                "format_name": "flv",
+                                "codec": [
+                                    "bad",
+                                    {"codec_name": "avc", "url": "https://flv.example.com/ok.flv"},
+                                ],
+                            }
+                        ],
+                    },
+                ]
+            }
+        }
+        flv_cands, hls_cands = views_live._extract_live_candidates(malformed_play, cdn_route="auto")
+        self.assertEqual(flv_cands, ["https://flv.example.com/ok.flv"])
+        self.assertEqual(hls_cands, ["https://hls.example.com/ok.m3u8"])
+
+        self.assertEqual(views_live._live_fetchable_qualities("not-a-list", 10000), [])
+        self.assertEqual(
+            views_live._live_fetchable_qualities(["bad", {"qn": 10000, "desc": "Original"}], 10000),
+            [{"qn": 10000, "desc": "Original"}],
+        )
+
+        fake_info_data = {
+            "room_info": {
+                "title": "Malformed Room",
+                "description": "Desc",
+                "cover": "",
+                "area_name": "Game",
+                "online": 1,
+                "live_start_time": 0,
+            },
+            "anchor_info": {"base_info": {"uname": "Streamer", "face": ""}},
+        }
+        malformed_room_play = {
+            "play_url": "not-a-dict",
+            "playurl_info": {"playurl": {"g_qn_desc": ["bad", None]}},
+            "stream": [
+                {
+                    "protocol_name": "http_stream",
+                    "format": [
+                        {
+                            "format_name": "flv",
+                            "codec": [{"codec_name": "avc", "url": "https://flv.example.com/room.flv"}],
+                        }
+                    ],
+                }
+            ],
+        }
+        with (
+            patch("miku.views.live.cache_get", new=AsyncMock(return_value=None)),
+            patch("miku.views.live.cache_set", new=AsyncMock()),
+            patch("miku.views.live._cache_live_quality", new=AsyncMock()),
+            patch("miku.views.live._cache_live_default", new=AsyncMock()),
+            patch("miku.api.live.LiveRoom.get_room_info", new=AsyncMock(return_value=fake_info_data)),
+            patch("miku.api.live.LiveRoom.get_room_play_info_v2", new=AsyncMock(return_value=malformed_room_play)),
+        ):
+            payload = await views_live._build_live_room_data(777888, "live:room:777888:flv", prefer_hls=False)
+
+        self.assertEqual(
+            payload["supported_src"],
+            [
+                {"quality": 10000, "new_description": "Default"},
+                {"quality": 0, "new_description": "Default"},
+            ],
+        )
 
 
 if __name__ == "__main__":

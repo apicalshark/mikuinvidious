@@ -161,3 +161,41 @@ class TestM3Components(unittest.TestCase):
         for path in modern_dir.rglob("*.html"):
             content = path.read_text(encoding="utf-8")
             self.assertNotIn("ion-logo-youtube", content, f"Unexpected ion-logo-youtube in {path}")
+
+    def test_avatar_with_pendant_guards_null_empty_and_non_string_avatar_urls(self):
+        from miku.core.url_signing import build_signed_pic_url
+
+        env = create_template_env(filters={"pic": build_signed_pic_url})
+        template = env.from_string("""
+            {% from 'themes/modern/components/user_meta.html' import avatar_with_pendant %}
+            {{ avatar_with_pendant(avatar_url, pendant=pendant, vip=vip, img_suffix=img_suffix, alt='Creator') }}
+        """)
+
+        for bad_avatar in (None, "", "   ", 12345):
+            with self.subTest(bad_avatar=bad_avatar):
+                rendered = template.render(
+                    avatar_url=bad_avatar,
+                    pendant={"image": "https://i0.hdslb.com/bfs/garb/pendant.png"},
+                    vip={"status": 1, "label": {"text": "VIP"}},
+                    img_suffix="@48w_48h.webp",
+                )
+                soup = BeautifulSoup(rendered, "html.parser")
+                self.assertIsNotNone(soup.find("div"))
+                imgs = soup.find_all("img")
+                self.assertEqual(len(imgs), 1)
+                self.assertIn("bili-pendant-img", imgs[0].get("class", []))
+                self.assertIsNotNone(soup.find("svg", class_="bili-avatar-vip-dot"))
+
+        rendered_valid = template.render(
+            avatar_url="  https://i0.hdslb.com/bfs/face/avatar.jpg  ",
+            pendant=None,
+            vip=None,
+            img_suffix=None,
+        )
+        soup_valid = BeautifulSoup(rendered_valid, "html.parser")
+        valid_imgs = soup_valid.find_all("img")
+        self.assertEqual(len(valid_imgs), 1)
+        self.assertEqual(
+            valid_imgs[0].get("src"),
+            build_signed_pic_url("https://i0.hdslb.com/bfs/face/avatar.jpg"),
+        )

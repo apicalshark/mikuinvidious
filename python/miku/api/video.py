@@ -17,7 +17,17 @@ import random
 from miku.api.bvid import av2bv, bv2av
 from miku.core.bili_locale import build_bili_locale_params
 
-from .client import HEADERS, Api, _build_cookie_header, _get_anonymous_cookies, get_bili_client
+from .client import (
+    HEADERS,
+    Api,
+    _build_cookie_header,
+    _get_anonymous_cookies,
+    _has_usable_cookies,
+    get_bili_client,
+    request_raw,
+    request_wbi_raw,
+    rotate_anonymous_cookies,
+)
 from .credential import Credential
 from .exceptions import ApiException, ArgsException, ResponseCodeException
 from .validation import parse_positive_id
@@ -25,6 +35,16 @@ from .validation import parse_positive_id
 __all__ = ["Video", "make_video", "av2bv", "bv2av"]
 
 _DANMAKU_PB_CONCURRENCY = 5
+
+
+def _parse_nonneg_int(value) -> int:
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        parsed = int(value)
+    except TypeError, ValueError:
+        return 0
+    return parsed if parsed >= 0 else 0
 
 
 # WebGL fingerprint data for dm_img parameters (anti-bot requirement)
@@ -171,10 +191,7 @@ class Video:
         return await self.get_info()
 
     async def get_tags(self, page_index=0, cid=None) -> list:
-        if cid is None:
-            if page_index is None:
-                raise ArgsException("Provide at least one of page_index and cid.")
-            cid = await self.get_cid(page_index=page_index)
+        cid = await self._resolve_cid(page_index, cid)
         api = {
             "url": "https://api.bilibili.com/x/web-interface/view/detail/tag",
             "method": "GET",
@@ -208,12 +225,24 @@ class Video:
         if isinstance(page_index, bool) or not isinstance(page_index, int) or page_index < 0:
             raise ArgsException("Page index must be a non-negative integer.")
         info = await self.get_info_cached()
-        pages = info.get("pages") or []
-        if not pages:
+        if not isinstance(info, dict):
+            raise ArgsException("Invalid video info.")
+        pages = info.get("pages")
+        if not isinstance(pages, list) or not pages:
             raise ArgsException("No part data in video info.")
         if len(pages) <= page_index:
             raise ArgsException("Part does not exist.")
-        return pages[page_index]["cid"]
+        page = pages[page_index]
+        if not isinstance(page, dict):
+            raise ArgsException("Invalid part data in video info.")
+        return parse_positive_id(page.get("cid"), "cid")
+
+    async def _resolve_cid(self, page_index, cid) -> int:
+        if cid is not None:
+            return cid
+        if page_index is None:
+            raise ArgsException("Provide at least one of page_index and cid.")
+        return await self._get_cid_by_index(page_index)
 
     async def get_cid(self, page_index: int) -> int:
         return await self._get_cid_by_index(page_index)
@@ -241,6 +270,8 @@ class Video:
             return data
         if not hit_gaia:
             print(f"[Video] {label} returned v_voucher for {self._bvid}; retrying avoidance lane")
+        if not _has_usable_cookies(self.credential.get_cookies()):
+            await rotate_anonymous_cookies()
         retry = dict(params)
         retry.update(
             {
@@ -256,10 +287,7 @@ class Video:
 
     async def get_download_url(self, page_index=None, cid=None, html5=False) -> dict:
         """Fetch play URL info (returns the ``data`` node)."""
-        if cid is None:
-            if page_index is None:
-                raise ArgsException("Provide at least one of page_index and cid.")
-            cid = await self._get_cid_by_index(page_index)
+        cid = await self._resolve_cid(page_index, cid)
         params = {
             "qn": "127",
             "fnval": 4048,
@@ -296,10 +324,7 @@ class Video:
         (plus ``accept_quality``/``quality``) on success. Callers should treat
         an absent ``dash`` node as "DASH unavailable" (e.g. paid PGC content).
         """
-        if cid is None:
-            if page_index is None:
-                raise ArgsException("Provide at least one of page_index and cid.")
-            cid = await self._get_cid_by_index(page_index)
+        cid = await self._resolve_cid(page_index, cid)
         params = {
             "qn": str(qn),
             "fnval": 4048,
@@ -324,10 +349,7 @@ class Video:
         return await self._request_playurl(api, params, "get_dash_playurl")
 
     async def get_player_v2(self, page_index=None, cid=None) -> dict:
-        if cid is None:
-            if page_index is None:
-                raise ArgsException("Provide at least one of page_index and cid.")
-            cid = await self._get_cid_by_index(page_index)
+        cid = await self._resolve_cid(page_index, cid)
         params = {
             "aid": self._aid,
             "cid": cid,
@@ -366,10 +388,7 @@ class Video:
         return view_points if isinstance(view_points, list) else []
 
     async def get_videoshot(self, page_index=None, cid=None) -> dict:
-        if cid is None:
-            if page_index is None:
-                raise ArgsException("Provide at least one of page_index and cid.")
-            cid = await self._get_cid_by_index(page_index)
+        cid = await self._resolve_cid(page_index, cid)
         api = {
             "url": "https://api.bilibili.com/x/player/videoshot",
             "method": "GET",
@@ -384,6 +403,16 @@ class Video:
         data = await Api(**api, credential=self.credential).update_params(**params).result
         return data if isinstance(data, dict) else {}
 
+    async def _prepare_danmaku_request(self):
+        client = await get_bili_client()
+        anon_cookies = await _get_anonymous_cookies()
+        cookie_str = _build_cookie_header(anon_cookies, self.credential.get_cookies(), {"opus-goback": "1"})
+        headers = dict(HEADERS)
+        headers["Referer"] = f"https://www.bilibili.com/video/{self._bvid}"
+        if cookie_str:
+            headers["Cookie"] = cookie_str
+        return client, headers
+
     async def get_danmaku_xml(self, page_index=None, cid=None) -> str:
         """Fetch raw danmaku XML (deflate-compressed, decoded to str).
 
@@ -392,21 +421,14 @@ class Video:
         real browser tab sends. A cookieless request is a bot tell and makes
         upstream risk-control block pages more likely.
         """
-        if cid is None:
-            if page_index is None:
-                raise ArgsException("Provide at least one of page_index and cid.")
-            cid = await self._get_cid_by_index(page_index)
+        cid = await self._resolve_cid(page_index, cid)
         self._danmaku_upstream_error = False
-        client = await get_bili_client()
-        anon_cookies = await _get_anonymous_cookies()
-        cookie_str = _build_cookie_header(anon_cookies, self.credential.get_cookies(), {"opus-goback": "1"})
-        headers = dict(HEADERS)
-        headers["Referer"] = f"https://www.bilibili.com/video/{self._bvid}"
-        if cookie_str:
-            headers["Cookie"] = cookie_str
+        client, headers = await self._prepare_danmaku_request()
 
-        resp = await client.get(
+        resp = await request_raw(
+            "GET",
             f"https://api.bilibili.com/x/v1/dm/list.so?oid={cid}",
+            client=client,
             headers=headers,
         )
         import zlib
@@ -440,16 +462,14 @@ class Video:
         self._danmaku_pb_incomplete = False
         self._danmaku_pb_exceeded_limit = False
         duration = 0
-        if cid is None:
-            if page_index is None:
-                raise ArgsException("Provide at least one of page_index and cid.")
-            cid = await self._get_cid_by_index(page_index)
-            if isinstance(self._info, dict):
-                pages = self._info.get("pages") or []
-                if isinstance(pages, list) and page_index < len(pages) and isinstance(pages[page_index], dict):
-                    duration = int(pages[page_index].get("duration") or 0)
-                if duration <= 0:
-                    duration = int(self._info.get("duration") or 0)
+        cid_was_none = cid is None
+        cid = await self._resolve_cid(page_index, cid)
+        if cid_was_none and isinstance(self._info, dict):
+            pages = self._info.get("pages")
+            if isinstance(pages, list) and page_index < len(pages) and isinstance(pages[page_index], dict):
+                duration = _parse_nonneg_int(pages[page_index].get("duration"))
+            if duration <= 0:
+                duration = _parse_nonneg_int(self._info.get("duration"))
         if duration <= 0:
             self._danmaku_pb_incomplete = True
             return []
@@ -458,17 +478,7 @@ class Video:
             self._danmaku_pb_incomplete = True
             self._danmaku_pb_exceeded_limit = True
             return []
-        from miku.api.client import get_wbi_mixin_key
-        from miku.api.wbi import enc_wbi
-
-        client = await get_bili_client()
-        anon_cookies = await _get_anonymous_cookies()
-        cookie_str = _build_cookie_header(anon_cookies, self.credential.get_cookies(), {"opus-goback": "1"})
-        headers = dict(HEADERS)
-        headers["Referer"] = f"https://www.bilibili.com/video/{self._bvid}"
-        if cookie_str:
-            headers["Cookie"] = cookie_str
-        mixin = await get_wbi_mixin_key(self.credential)
+        client, headers = await self._prepare_danmaku_request()
         locale_params = build_bili_locale_params(bili_locale)
         sem = asyncio.Semaphore(max(1, concurrency))
         aborted = False
@@ -486,12 +496,13 @@ class Video:
                 }
                 if locale_params:
                     params.update(locale_params)
-                signed_params = enc_wbi(params, mixin)
                 try:
-                    resp = await client.get(
+                    resp = await request_wbi_raw(
                         "https://api.bilibili.com/x/v2/dm/wbi/web/seg.so",
-                        params=signed_params,
+                        params=params,
+                        credential=self.credential,
                         headers=headers,
+                        client=client,
                     )
                 except Exception:
                     aborted = True

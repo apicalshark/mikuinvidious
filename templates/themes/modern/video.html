@@ -175,15 +175,16 @@
                     {% endif %}
 
                     <!-- M3 Action Chips Bar -->
+                    {% set vstat = vinfo.get('stat') if vinfo is mapping and vinfo.get('stat') is mapping else {} %}
                     <div class="flex flex-wrap items-center gap-2 text-sm text-on-surface-variant pb-2">
-                        {{ m3_chip(label=vinfo['stat']['view']|intsep ~ (' ' ~ _('Online') if is_live else ' ' ~ _('views')), icon='ion-ios-eye') }}
+                        {{ m3_chip(label=vstat.get('view', 0)|intsep ~ (' ' ~ _('Online') if is_live else ' ' ~ _('views')), icon='ion-ios-eye') }}
                         {% if not is_live %}
-                            {{ m3_chip(label=vinfo['stat']['like']|intsep, icon='ion-ios-thumbs-up', title=_('Likes')) }}
-                            {{ m3_chip(label=vinfo['stat']['coin']|intsep, icon='ion-logo-bitcoin', title=_('Coins')) }}
-                            {{ m3_chip(label=vinfo['stat']['favorite']|intsep, icon='ion-ios-bookmark', title=_('Favorites')) }}
-                            {{ m3_chip(label=vinfo['stat']['share']|intsep, icon='ion-md-share', id='share-btn', is_interactive=True, title=_('Share'), aria_label=_('Share'), aria_haspopup='dialog') }}
+                            {{ m3_chip(label=vstat.get('like', 0)|intsep, icon='ion-ios-thumbs-up', title=_('Likes')) }}
+                            {{ m3_chip(label=vstat.get('coin', 0)|intsep, icon='ion-logo-bitcoin', title=_('Coins')) }}
+                            {{ m3_chip(label=vstat.get('favorite', 0)|intsep, icon='ion-ios-bookmark', title=_('Favorites')) }}
+                            {{ m3_chip(label=vstat.get('share', 0)|intsep, icon='ion-md-share', id='share-btn', is_interactive=True, title=_('Share'), aria_label=_('Share'), aria_haspopup='dialog', data_attrs={'data-share-script-src': '/static/themes/modern/dist/js/share.min.js?v=' ~ asset_version}) }}
                         {% else %}
-                            {{ m3_chip(label=_('Share'), icon='ion-md-share', id='share-btn', is_interactive=True, title=_('Share'), aria_label=_('Share'), aria_haspopup='dialog') }}
+                            {{ m3_chip(label=_('Share'), icon='ion-md-share', id='share-btn', is_interactive=True, title=_('Share'), aria_label=_('Share'), aria_haspopup='dialog', data_attrs={'data-share-script-src': '/static/themes/modern/dist/js/share.min.js?v=' ~ asset_version}) }}
                         {% endif %}
                         <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5 pt-1 md:pt-0">
                             <i class="icon ion-ios-pricetag text-on-surface-variant/60"></i>
@@ -616,7 +617,7 @@
                                              class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                              src="{{ rv_pic }}"
                                              alt="" />
-                                        <span class="absolute bottom-1.5 right-1.5 bg-black/75 backdrop-blur-md text-white text-[10px] px-1.5 py-0.5 rounded-md font-medium shadow-xs">{{ rv_dur }}</span>
+                                        <span class="absolute bottom-1.5 right-1.5 bg-black/80 text-white text-[10px] px-1.5 py-0.5 rounded-md font-medium shadow-xs">{{ rv_dur }}</span>
                                     </div>
                                     <div class="grow min-w-0 py-0.5">
                                         <p class="text-sm font-bold text-on-surface line-clamp-2 leading-snug group-hover:text-primary transition-colors"
@@ -625,7 +626,8 @@
                                             <span>{{ rv['owner']['name'] }}</span>
                                         </div>
                                         <div class="flex items-center gap-2 text-xs text-on-surface-variant/75">
-                                            <span>{{ rv['stat']['view']|intsep }} {{ _("views") }}</span>
+                                            {% set rv_stat = rv.get('stat') if rv is mapping and rv.get('stat') is mapping else {} %}
+                                            <span>{{ rv_stat.get('view', 0)|intsep }} {{ _("views") }}</span>
                                         </div>
                                     </div>
                                 </a>
@@ -688,14 +690,14 @@
         <script defer src="/static/danmakujs/danmaku.min.js?v={{ asset_version }}"></script>
     {% endif %}
 
-    <script defer
-            src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
+    {% if not is_live %}
+        <script defer
+                src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
+    {% endif %}
     <script defer
             src="/static/themes/modern/dist/js/player_ui.min.js?v={{ asset_version }}"></script>
     <script defer
             src="/static/themes/modern/dist/js/player.min.js?v={{ asset_version }}"></script>
-    <script defer
-            src="/static/themes/modern/dist/js/share.min.js?v={{ asset_version }}"></script>
     {% if not is_live %}
         <script defer
                 src="/static/themes/modern/dist/js/comments.min.js?v={{ asset_version }}"></script>
@@ -706,6 +708,8 @@
         <script defer
                 src="/static/themes/modern/dist/js/subscriptions.min.js?v={{ asset_version }}"></script>
     {% endif %}
-    <script defer
-            src="/static/themes/modern/dist/js/watch_progress_cards.min.js?v={{ asset_version }}"></script>
+    {% if not is_live and vrelated %}
+        <script defer
+                src="/static/themes/modern/dist/js/watch_progress_cards.min.js?v={{ asset_version }}"></script>
+    {% endif %}
 {% endblock %}

@@ -314,17 +314,6 @@ def _locale_dir(locale: str) -> str:
     return canonical.replace("-", "_")
 
 
-def _plural_tag(locale: str, n: int) -> str:
-    """CLDR plural category for n in a locale (Babel; safe fallback)."""
-    rule = _plural_rule(locale)
-    if rule is not None:
-        try:
-            return rule(n)
-        except Exception:
-            pass
-    return "one" if n == 1 else "other"
-
-
 def _resolve_catalog(locale: str) -> tuple[str, dict]:
     if locale in _JSON_CACHE and (locale in _SUPPORTED_SET or locale == "en"):
         return locale, _JSON_CACHE[locale]
@@ -413,32 +402,6 @@ def get_translator(locale: str) -> LocaleTranslator:
     translator = _build_translator(canonical, catalog)
     _TRANSLATOR_CACHE[canonical] = translator
     return translator
-
-
-def gettext_msg(locale: str, msgid: str) -> str:
-    """Translate a msgid for the given locale (falls back to msgid)."""
-    return get_translator(locale).gettext(msgid)
-
-
-def ngettext_msg(locale: str, singular: str, plural: str, n: int) -> str:
-    """Plural-aware translation (falls back to English singular/plural).
-
-    Plural entries in the catalog carry every ``msgstr[]`` form; the right one
-    is picked via the catalog's CLDR category order (built by
-    ``tools/po2json.py``), so three-form locales (uk, ru, pl, ...) resolve
-    exactly. Locales without plural data keep the legacy behaviour (CJK-style
-    locales use the single translated form for every n, others pick by n).
-    """
-    return get_translator(locale).ngettext(singular, plural, n)
-
-
-def get_json_catalog(locale: str) -> dict:
-    """Return the lightweight JSON catalog for JS (cached, English fallback).
-
-    Values are usually strings; plural entries are form arrays under the
-    singular msgid, plus a ``__plural`` metadata entry (see tools/po2json.py).
-    """
-    return _resolve_catalog(locale)[1]
 
 
 # Seed the allowlist from the environment so this module is usable standalone;

@@ -224,11 +224,13 @@ async def get_comments(
 
     cursor = data.get("cursor") or {}
     retry_budget = deadline - time.monotonic() if deadline is not None else None
+    raw_top_for_check = data.get("top_replies")
+    top_count = len(raw_top_for_check) if isinstance(raw_top_for_check, list) else 0
     if (
         not next_offset
         and mode == 3
         and not (data.get("replies") or [])
-        and (cursor.get("all_count") or 0) > len(data.get("top_replies") or [])
+        and (cursor.get("all_count") or 0) > top_count
         and (retry_budget is None or retry_budget > 0.05)
     ):
         try:
@@ -253,8 +255,10 @@ async def get_comments(
             pass
 
     # Merge top_replies (pinned) + replies, matching PipePipe's behavior
-    top = data.get("top_replies") or []
-    replies = data.get("replies") or []
+    raw_top = data.get("top_replies")
+    raw_replies = data.get("replies")
+    top = [t for t in raw_top if isinstance(t, dict)] if isinstance(raw_top, list) else []
+    replies = [r for r in raw_replies if isinstance(r, dict)] if isinstance(raw_replies, list) else []
     for t in top:
         t["isTop"] = True
     merged = []
@@ -264,7 +268,7 @@ async def get_comments(
         if rpid in seen_rpids:
             continue
         seen_rpids.add(rpid)
-        if locale_params and isinstance(reply, dict):
+        if locale_params:
             _apply_translated_comment(reply)
         merged.append(reply)
 

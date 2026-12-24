@@ -517,7 +517,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         vod_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1"
         client = app.test_client()
 
-        for status_code in (200, 404):
+        for status_code in (200, 416):
             for bad_ct in (
                 "text/html; charset=utf-8",
                 "application/xhtml+xml",
@@ -621,7 +621,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             ),
             (
                 "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1",
-                404,
+                416,
                 {},
                 "application/octet-stream",
             ),
@@ -1449,17 +1449,19 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
     async def test_hls_pool_and_proxy_live_hls_close_conn_on_cancel(self):
         import miku.media.proxy as proxy
 
-        # 1. _hls_handshake_with_pool closes pooled conn on CancelledError
+        # 1. _pooled_cdn_handshake closes pooled conn on CancelledError
         pooled_conn = MagicMock()
         pooled_conn.next_request = AsyncMock(side_effect=asyncio.CancelledError())
         pooled_conn.close = AsyncMock()
         with patch.object(proxy.hls_keepalive_pool, "take", AsyncMock(return_value=pooled_conn)):
             with self.assertRaises(asyncio.CancelledError):
-                await proxy._hls_handshake_with_pool(
+                await proxy._pooled_cdn_handshake(
                     "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/seg.m4s",
                     {},
                     None,
                     "test",
+                    pool=proxy.hls_keepalive_pool,
+                    accept_status=lambda code: not proxy._is_hls_retryable_status(code),
                     use_pool=True,
                 )
         pooled_conn.close.assert_awaited_once()

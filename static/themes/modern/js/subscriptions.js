@@ -495,7 +495,12 @@
         return;
       }
       const count = degradedCreators.length;
-      const names = degradedCreators.slice(0, 3).join(", ");
+      const names = degradedCreators
+        .slice(0, 3)
+        .map(function (entry) {
+          return typeof entry === "string" ? entry : entry.name;
+        })
+        .join(", ");
       const msg =
         count === 1
           ? I18n.t(
@@ -624,9 +629,6 @@
         removeBtn.appendChild(closeIcon);
         removeBtn.addEventListener("click", function (e) {
           e.stopPropagation();
-          loadGeneration++;
-          cancelPendingFlush();
-          isLoadingFeeds = false;
           const remaining = removeSubscription(ch.mid);
           currentChannels = remaining;
           const wasSelected = selectedCreator === ch.mid;
@@ -634,8 +636,16 @@
           allVideos = allVideos.filter(function (v) {
             return v.mid !== ch.mid;
           });
-          if (loadingEl) loadingEl.classList.add("hidden");
-          if (refreshBtn) refreshBtn.disabled = false;
+          degradedCreators = degradedCreators.filter(function (entry) {
+            return typeof entry === "string" ? true : entry.mid !== ch.mid;
+          });
+          if (!remaining.length) {
+            loadGeneration++;
+            cancelPendingFlush();
+            isLoadingFeeds = false;
+            if (loadingEl) loadingEl.classList.add("hidden");
+            if (refreshBtn) refreshBtn.disabled = false;
+          }
           updateCreatorCount(remaining);
           chip.remove();
           creatorChipMap.delete(ch.mid);
@@ -647,6 +657,7 @@
           } else if (wasSelected) {
             applyChipSelection("all", true);
           }
+          renderDegradedBanner();
           renderVideoGrid();
           if (!remaining.length && emptyEl) {
             emptyEl.classList.remove("hidden");
@@ -902,15 +913,32 @@
       let hasPaintedFirstBatch = false;
       let pendingMids = new Set();
 
+      function getActiveMidSet() {
+        const mids = new Set();
+        for (let i = 0; i < currentChannels.length; i++) {
+          mids.add(currentChannels[i].mid);
+        }
+        return mids;
+      }
+
       function flushProgress() {
         cancelPendingFlush();
         if (gen !== loadGeneration) return;
         const flushedMids = pendingMids;
         pendingMids = new Set();
+        const activeMids = getActiveMidSet();
 
         if (pendingNewVideos.length > 0) {
           sortedVideos = mergeSortedVideos(sortedVideos, pendingNewVideos);
           pendingNewVideos = [];
+        }
+        sortedVideos = sortedVideos.filter(function (v) {
+          return activeMids.has(v.mid);
+        });
+        for (let i = degradedList.length - 1; i >= 0; i--) {
+          if (!activeMids.has(degradedList[i].mid)) {
+            degradedList.splice(i, 1);
+          }
         }
         allVideos = sortedVideos;
         degradedCreators = degradedList.slice();
@@ -943,13 +971,22 @@
 
       async function worker() {
         while (cursor < channels.length) {
+          if (gen !== loadGeneration) return;
           const idx = cursor++;
           const ch = channels[idx];
+          if (!getActiveMidSet().has(ch.mid)) {
+            delete sessionCache[ch.mid];
+            continue;
+          }
           try {
             const res = await fetchChannelFeed(ch, forceRefresh, sessionCache);
             if (gen !== loadGeneration) return;
+            if (!getActiveMidSet().has(ch.mid)) {
+              delete sessionCache[ch.mid];
+              continue;
+            }
             if (res.degraded) {
-              degradedList.push(res.title || ch.name);
+              degradedList.push({ mid: ch.mid, name: res.title || ch.name });
             }
             if (res.title && res.title !== ch.name && isPlaceholderName(ch.name, ch.mid)) {
               ch.name = res.title;
@@ -989,7 +1026,11 @@
             }
           } catch {
             if (gen !== loadGeneration) return;
-            degradedList.push(ch.name);
+            if (!getActiveMidSet().has(ch.mid)) {
+              delete sessionCache[ch.mid];
+              continue;
+            }
+            degradedList.push({ mid: ch.mid, name: ch.name });
             completedCount++;
             scheduleProgressiveFlush();
           }
@@ -1005,7 +1046,6 @@
       if (gen !== loadGeneration) return;
       cancelPendingFlush();
       isLoadingFeeds = false;
-      writeSessionFeedCache(sessionCache);
       const currentSubs = loadSubscriptions();
       currentChannels = currentSubs;
       const activeMids = new Set(
@@ -1013,6 +1053,12 @@
           return c.mid;
         })
       );
+      Object.keys(sessionCache).forEach(function (mid) {
+        if (!activeMids.has(mid)) {
+          delete sessionCache[mid];
+        }
+      });
+      writeSessionFeedCache(sessionCache);
       let subsChanged = false;
       let finalSubs = currentSubs;
       if (metadataUpdated) {
@@ -1039,10 +1085,13 @@
         sortedVideos = mergeSortedVideos(sortedVideos, pendingNewVideos);
         pendingNewVideos = [];
       }
-      allVideos = sortedVideos.filter(function (v) {
+      sortedVideos = sortedVideos.filter(function (v) {
         return activeMids.has(v.mid);
       });
-      degradedCreators = degradedList;
+      allVideos = sortedVideos;
+      degradedCreators = degradedList.filter(function (entry) {
+        return activeMids.has(entry.mid);
+      });
 
       if (loadingEl) loadingEl.classList.add("hidden");
       if (refreshBtn) refreshBtn.disabled = false;

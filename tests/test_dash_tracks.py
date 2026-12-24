@@ -52,6 +52,12 @@ class TestDashTrackHelpers(unittest.TestCase):
             [t["id"] for t in select_playback_audio_tracks({"audio": [], "dolby": None, "flac": {"audio": [flac]}})],
             [30251],
         )
+        self.assertEqual(
+            [t["id"] for t in select_playback_audio_tracks({"audio": [], "dolby": "bad", "flac": {"audio": [flac]}})],
+            [30251],
+        )
+        self.assertEqual(select_playback_audio_tracks({"audio": [], "dolby": ["bad"], "flac": "bad"}), [])
+        self.assertEqual(select_playback_audio_tracks("not-a-dict"), [])
         self.assertEqual(select_playback_audio_tracks({}), [])
 
     def test_mpd_and_warmup_codec_priority_and_audio_fallback_parity(self):

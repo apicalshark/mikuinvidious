@@ -6,24 +6,86 @@ import socket
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import miku.core.dns_cache as dns_cache
 import miku.media.res as res
 from miku.app import app
 from miku.core.url_signing import sign_danmaku_url, sign_subtitle_list_url, sign_subtitle_vtt_url
 
 
+class _FakeSubtitlePipeline:
+    def __init__(self, redis_client: _FakeSubtitleRedis) -> None:
+        self._redis = redis_client
+        self._ops: list[tuple[str, int, str | bytes]] = []
+
+    def setex(self, cache_name: str, ttl: int, val: str | bytes):
+        self._ops.append((cache_name, ttl, val))
+        return self
+
+    async def execute(self):
+        self._redis.pipeline_batch_sizes.append(len(self._ops))
+        if self._redis.write_error is not None:
+            raise self._redis.write_error
+        for cache_name, ttl, val in self._ops:
+            self._redis.store[cache_name] = val
+            self._redis.ttls[cache_name] = ttl
+        return [True] * len(self._ops)
+
+
+class _FakeSubtitleRedis:
+    def __init__(self, initial: dict[str, str | bytes] | None = None, *, write_error: Exception | None = None) -> None:
+        self.store: dict[str, str | bytes] = dict(initial or {})
+        self.ttls: dict[str, int] = {}
+        self.write_error = write_error
+        self.get_calls = 0
+        self.mget_calls = 0
+        self.mget_keys: list[list[str]] = []
+        self.setex_calls = 0
+        self.pipeline_calls = 0
+        self.pipeline_flags: list[bool] = []
+        self.pipeline_batch_sizes: list[int] = []
+
+    async def get(self, cache_name: str):
+        self.get_calls += 1
+        return self.store.get(cache_name)
+
+    async def mget(self, keys):
+        self.mget_calls += 1
+        key_list = list(keys)
+        self.mget_keys.append(key_list)
+        return [self.store.get(k) for k in key_list]
+
+    async def setex(self, cache_name: str, ttl: int, val: str | bytes):
+        self.setex_calls += 1
+        if self.write_error is not None:
+            raise self.write_error
+        self.store[cache_name] = val
+        self.ttls[cache_name] = ttl
+        return True
+
+    def pipeline(self, *, transaction: bool = True):
+        self.pipeline_calls += 1
+        self.pipeline_flags.append(transaction)
+        return _FakeSubtitlePipeline(self)
+
+
 class TestRes(unittest.IsolatedAsyncioTestCase):
+    def tearDown(self):
+        dns_cache.clear_cache()
+
     async def test_is_safe_subtitle_url_ssrf_checks(self):
         # 1. HTTP scheme and non-allowlisted domains rejected before DNS
         self.assertFalse(await res._is_safe_subtitle_url("http://aisubtitle.hdslb.com/sub.json"))
         self.assertFalse(await res._is_safe_subtitle_url("https://evil.example.com/sub.json"))
 
-        # 2. Private DNS result rejected even for allowlisted domain (fresh DNS resolution)
+        # 2. Private DNS result rejected even for allowlisted domain
+        dns_cache.clear_cache()
         with patch(
             "miku.core.dns_cache.socket.getaddrinfo",
             return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))],
         ):
             self.assertFalse(await res._is_safe_subtitle_url("https://aisubtitle.hdslb.com/sub.json"))
 
+        dns_cache.clear_cache()
         with patch(
             "miku.core.dns_cache.socket.getaddrinfo",
             return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.1", 0))],
@@ -31,11 +93,30 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await res._is_safe_subtitle_url("https://aisubtitle.hdslb.com/sub.json"))
 
         # 3. Public DNS result accepted for https + allowlisted suffix
+        dns_cache.clear_cache()
         with patch(
             "miku.core.dns_cache.socket.getaddrinfo",
             return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", 0))],
         ):
             self.assertTrue(await res._is_safe_subtitle_url("https://aisubtitle.hdslb.com/sub.json"))
+
+    async def test_subtitle_url_guards_reuse_shared_dns_cache(self):
+        dns_cache.clear_cache()
+        getaddrinfo_mock = MagicMock(return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", 0))])
+        with (
+            patch.object(res.shared.Network, "get_media_proxy", return_value=""),
+            patch("miku.core.dns_cache.socket.getaddrinfo", getaddrinfo_mock),
+        ):
+            self.assertTrue(await res._is_safe_subtitle_url("https://aisubtitle.hdslb.com/a.json"))
+            self.assertTrue(await res._is_safe_subtitle_url("https://aisubtitle.hdslb.com/b.json"))
+            ok, host, ips = await res._resolve_safe_subtitle_ips("https://aisubtitle.hdslb.com/c.json")
+            self.assertTrue(ok)
+            self.assertEqual(host, "aisubtitle.hdslb.com")
+            self.assertEqual(ips, ("1.1.1.1",))
+            ok2, _, _ = await res._resolve_safe_subtitle_ips("https://aisubtitle.hdslb.com/d.json")
+            self.assertTrue(ok2)
+
+        self.assertEqual(getaddrinfo_mock.call_count, 1)
 
     async def test_subtitle_vtt_res_status_ssrf_and_follow_redirects_false(self):
         fake_cred = MagicMock()
@@ -273,7 +354,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
                 self._status_code = status_code
                 self._content = content
 
-            async def get(self, url, *, headers=None, **kwargs):
+            async def request(self, method, url, *, headers=None, **kwargs):
                 nonlocal calls
                 calls += 1
                 resp = MagicMock()
@@ -456,7 +537,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         calls = 0
 
         class _FakeBomClient:
-            async def get(self, url, *, headers=None, **kwargs):
+            async def request(self, method, url, *, headers=None, **kwargs):
                 nonlocal calls
                 calls += 1
                 resp = MagicMock()
@@ -507,16 +588,8 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
     async def test_subtitle_vtt_reuses_cached_urls_across_language_switches(self):
         res._subtitle_neg_cache.clear()
         vid = "BV1xx411c7mD"
-        redis_store: dict[str, str] = {}
-        redis_ttls: dict[str, int] = {}
-
-        async def fake_get(cache_name):
-            return redis_store.get(cache_name)
-
-        async def fake_setex(cache_name, ttl, val):
-            redis_store[cache_name] = val
-            redis_ttls[cache_name] = ttl
-            return True
+        fake_redis = _FakeSubtitleRedis()
+        redis_ttls = fake_redis.ttls
 
         fake_cred = MagicMock()
         fake_cred.sessdata = "s123"
@@ -547,8 +620,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(res.shared, "appcred", fake_cred),
-            patch.object(res.appredis, "get", AsyncMock(side_effect=fake_get)),
-            patch.object(res.appredis, "setex", AsyncMock(side_effect=fake_setex)),
+            patch.object(res, "appredis", fake_redis),
             patch.object(res, "make_video", make_video_mock),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
             patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
@@ -588,16 +660,9 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
     async def test_subtitle_vtt_cold_cache_and_legacy_sublist_populate_url_cache(self):
         res._subtitle_neg_cache.clear()
         vid = "BV1xx411c7mD"
-        redis_store: dict[str, str] = {}
-        redis_ttls: dict[str, int] = {}
-
-        async def fake_get(cache_name):
-            return redis_store.get(cache_name)
-
-        async def fake_setex(cache_name, ttl, val):
-            redis_store[cache_name] = val
-            redis_ttls[cache_name] = ttl
-            return True
+        fake_redis = _FakeSubtitleRedis()
+        redis_store = fake_redis.store
+        redis_ttls = fake_redis.ttls
 
         fake_cred = MagicMock()
         fake_cred.sessdata = "s123"
@@ -621,8 +686,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(res.shared, "appcred", fake_cred),
-            patch.object(res.appredis, "get", AsyncMock(side_effect=fake_get)),
-            patch.object(res.appredis, "setex", AsyncMock(side_effect=fake_setex)),
+            patch.object(res, "appredis", fake_redis),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
             patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
@@ -657,21 +721,17 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
     async def test_subtitle_vtt_refreshes_stale_cached_url_on_403_and_404(self):
         res._subtitle_neg_cache.clear()
         vid = "BV1xx411c7mD"
-        redis_store: dict[str, str] = {
-            f"miku_suburls_{vid}_0": (
-                '{"zh-CN":"//aisubtitle.hdslb.com/old_zh.json",'
-                '"en-US":"//aisubtitle.hdslb.com/old_en.json",'
-                '"ja-JP":"//aisubtitle.hdslb.com/old_ja.json",'
-                '"ko-KR":"//aisubtitle.hdslb.com/old_ko.json"}'
-            )
-        }
-
-        async def fake_get(cache_name):
-            return redis_store.get(cache_name)
-
-        async def fake_setex(cache_name, ttl, val):
-            redis_store[cache_name] = val
-            return True
+        fake_redis = _FakeSubtitleRedis(
+            {
+                f"miku_suburls_{vid}_0": (
+                    '{"zh-CN":"//aisubtitle.hdslb.com/old_zh.json",'
+                    '"en-US":"//aisubtitle.hdslb.com/old_en.json",'
+                    '"ja-JP":"//aisubtitle.hdslb.com/old_ja.json",'
+                    '"ko-KR":"//aisubtitle.hdslb.com/old_ko.json"}'
+                )
+            }
+        )
+        redis_store = fake_redis.store
 
         fake_cred = MagicMock()
         fake_cred.sessdata = "s123"
@@ -718,8 +778,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(res.shared, "appcred", fake_cred),
-            patch.object(res.appredis, "get", AsyncMock(side_effect=fake_get)),
-            patch.object(res.appredis, "setex", AsyncMock(side_effect=fake_setex)),
+            patch.object(res, "appredis", fake_redis),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
             patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
@@ -820,10 +879,10 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         res._subtitle_neg_cache.clear()
         vtt_path = sign_subtitle_vtt_url("BV1xx411c7mD", 0, "zh-CN")
         vtt_sig = vtt_path.split("/")[4]
+        fake_redis = _FakeSubtitleRedis(write_error=RuntimeError("READONLY"))
         with (
             patch.object(res.shared, "appcred", fake_cred),
-            patch.object(res.appredis, "get", AsyncMock(return_value=None)),
-            patch.object(res.appredis, "setex", AsyncMock(side_effect=RuntimeError("READONLY"))),
+            patch.object(res, "appredis", fake_redis),
             patch.object(res, "make_video", return_value=fake_video),
             patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
             patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
@@ -835,6 +894,80 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         body = (await resp.get_data()).decode()
         self.assertTrue(body.startswith("WEBVTT"))
         self.assertIn("still works", body)
+
+    async def test_subtitle_redis_reads_and_writes_are_batched(self):
+        res._subtitle_neg_cache.clear()
+        vid = "BV1xx411c7mD"
+        fake_redis = _FakeSubtitleRedis()
+        fake_cred = MagicMock()
+        fake_cred.sessdata = "s123"
+        raw_subs = [
+            {"lan": "zh-CN", "lan_doc": "Chinese", "subtitle_url": "//aisubtitle.hdslb.com/zh.json"},
+            {"lan": "en-US", "lan_doc": "English", "subtitle_url": "//aisubtitle.hdslb.com/en.json"},
+        ]
+        fake_video = MagicMock()
+        fake_video.get_subtitle_meta = AsyncMock(return_value=raw_subs)
+
+        async def ok_get(url, **kwargs):
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {"content-type": "application/json"}
+            resp.content = b'{"body":[{"from":0,"to":1,"content":"batched"}]}'
+            return resp
+
+        fake_client = MagicMock()
+        fake_client.get = AsyncMock(side_effect=ok_get)
+        test_client = app.test_client()
+
+        with (
+            patch.object(res.shared, "appcred", fake_cred),
+            patch.object(res, "appredis", fake_redis),
+            patch.object(res, "make_video", return_value=fake_video),
+            patch.object(res, "_is_safe_subtitle_url", AsyncMock(return_value=True)),
+            patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=fake_client)),
+        ):
+            # Cold VTT miss: 1 MGET([vtt_key, urls_key]), 0 GETs, 1 pipeline write of 3 keys (vtt + sublist + suburls)
+            r1 = await test_client.get(sign_subtitle_vtt_url(vid, 0, "zh-CN"))
+            self.assertEqual(r1.status_code, 200)
+            self.assertEqual(fake_redis.mget_calls, 1)
+            self.assertEqual(fake_redis.get_calls, 0)
+            self.assertEqual(fake_redis.setex_calls, 0)
+            self.assertEqual(fake_redis.pipeline_calls, 1)
+            self.assertEqual(fake_redis.pipeline_flags, [False])
+            self.assertEqual(fake_redis.pipeline_batch_sizes, [3])
+            self.assertEqual(
+                fake_redis.mget_keys[0],
+                [f"miku_sub_{vid}_0_zh-CN", f"miku_suburls_{vid}_0"],
+            )
+
+            # Second language with warm urls cache: 1 MGET, 0 GETs, 1 pipeline write of 1 key (vtt only)
+            r2 = await test_client.get(sign_subtitle_vtt_url(vid, 0, "en-US"))
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(fake_redis.mget_calls, 2)
+            self.assertEqual(fake_redis.get_calls, 0)
+            self.assertEqual(fake_redis.pipeline_calls, 2)
+            self.assertEqual(fake_redis.pipeline_batch_sizes, [3, 1])
+
+            # Direct _load_subtitle_meta hit batches [list_key, urls_key] into 1 MGET
+            entries, urls = await res._load_subtitle_meta(vid, 0, fake_cred)
+            self.assertEqual(len(entries), 2)
+            self.assertIn("zh-CN", urls)
+            self.assertEqual(fake_redis.mget_calls, 3)
+            self.assertEqual(
+                fake_redis.mget_keys[2],
+                [f"miku_sublist_{vid}_0", f"miku_suburls_{vid}_0"],
+            )
+
+            # Cold get_cached_subtitle_entries miss: 1 GET (miss), 0 MGETs, 1 pipeline write of 2 keys
+            mget_before = fake_redis.mget_calls
+            get_before = fake_redis.get_calls
+            pipe_before = fake_redis.pipeline_calls
+            entries_p1 = await res.get_cached_subtitle_entries(vid, 1)
+            self.assertEqual(len(entries_p1), 2)
+            self.assertEqual(fake_redis.get_calls - get_before, 1)
+            self.assertEqual(fake_redis.mget_calls - mget_before, 0)
+            self.assertEqual(fake_redis.pipeline_calls - pipe_before, 1)
+            self.assertEqual(fake_redis.pipeline_batch_sizes[-1], 2)
 
     async def test_overlong_av_id_rejected_consistently_across_routes(self):
         import miku.core.csrf as csrf_mod

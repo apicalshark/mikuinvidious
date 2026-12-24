@@ -48,7 +48,7 @@ from miku.media.stream import (
     quiet_close_conn,
     schedule_discarded_conn_close,
 )
-from miku.services.credential import apply_cdn_cred_headers, get_web_api_cookies
+from miku.services.credential import apply_cdn_cred_headers
 from miku.state import (
     UPSTREAM_RESPONSE_BLACKLIST,
     Network,
@@ -510,33 +510,41 @@ _PROGRESSIVE_MIRROR_HOSTS = (
     "upos-sz-mirrorbos.bilivideo.com",
 )
 
-_PROGRESSIVE_FAILOVER_STATUSES = frozenset((301, 302, 303, 307, 308, 403, 412, 514))
+_PROGRESSIVE_FAILOVER_STATUSES = frozenset((301, 302, 303, 307, 308, 403, 404, 410, 412, 514))
+
+
+def _is_progressive_failover_status(status_code: int) -> bool:
+    return status_code in _PROGRESSIVE_FAILOVER_STATUSES or status_code >= 500
 
 
 def _is_progressive_pool_retryable_status(status_code: int) -> bool:
-    return status_code in _PROGRESSIVE_FAILOVER_STATUSES or status_code in (400, 408) or status_code >= 500
+    return _is_progressive_failover_status(status_code) or status_code in (400, 408)
 
 
-async def _progressive_handshake_with_pool(
+async def _pooled_cdn_handshake(
     target_url: str,
     headers: dict[str, str],
     proxy_url: str | None,
     label: str,
     *,
+    pool,
+    accept_status,
+    use_pool: bool = True,
     establish: bool = False,
 ):
-    pooled = await progressive_keepalive_pool.take(target_url, proxy_url)
-    if pooled is not None:
-        try:
-            rh = await pooled.next_request(headers, path=_url_request_path(target_url))
-            if not _is_progressive_pool_retryable_status(rh.status_code):
-                return pooled, rh
-            await quiet_close_conn(pooled)
-        except asyncio.CancelledError:
-            await quiet_close_conn(pooled)
-            raise
-        except Exception:
-            await quiet_close_conn(pooled)
+    if use_pool:
+        pooled = await pool.take(target_url, proxy_url)
+        if pooled is not None:
+            try:
+                rh = await pooled.next_request(headers, path=_url_request_path(target_url))
+                if accept_status(rh.status_code):
+                    return pooled, rh
+                await quiet_close_conn(pooled)
+            except asyncio.CancelledError:
+                await quiet_close_conn(pooled)
+                raise
+            except Exception:
+                await quiet_close_conn(pooled)
     if establish:
         return await _establish_cdn_connection(target_url, headers, proxy_url)
     return await _cdn_handshake(target_url, headers, proxy_url, label)
@@ -564,8 +572,15 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
         ok, bak_host, bak_ips = await _resolve_safe_proxy_ips(bak_url, use_dns_cache=True)
         if ok:
             with pinned_dns_context(bak_host, bak_ips):
-                conn, rh = await _progressive_handshake_with_pool(
-                    bak_url, headers, proxy_url, f"progressive backup qn={vqn}", establish=True
+                conn, rh = await _pooled_cdn_handshake(
+                    bak_url,
+                    headers,
+                    proxy_url,
+                    f"progressive backup qn={vqn}",
+                    pool=progressive_keepalive_pool,
+                    accept_status=lambda code: not _is_progressive_pool_retryable_status(code),
+                    use_pool=True,
+                    establish=True,
                 )
             if conn is not None:
                 if _is_acceptable_progressive_status(rh.status_code, headers):
@@ -579,8 +594,15 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
             if not ok:
                 continue
             with pinned_dns_context(mirror_host, mirror_ips):
-                conn, rh = await _progressive_handshake_with_pool(
-                    mirror_url, headers, proxy_url, f"progressive mirror qn={vqn}", establish=False
+                conn, rh = await _pooled_cdn_handshake(
+                    mirror_url,
+                    headers,
+                    proxy_url,
+                    f"progressive mirror qn={vqn}",
+                    pool=progressive_keepalive_pool,
+                    accept_status=lambda code: not _is_progressive_pool_retryable_status(code),
+                    use_pool=True,
+                    establish=False,
                 )
             if conn is not None:
                 if _is_acceptable_progressive_status(rh.status_code, headers):
@@ -1219,7 +1241,7 @@ async def _fetch_image_once(
         content = b"".join(chunks)
 
         # Store to disk cache under the original request URL key
-        await image_cache.set(original_url, content, content_type)
+        image_cache.schedule_set(original_url, content, content_type)
 
         return (
             _ImageResult(
@@ -1637,33 +1659,6 @@ def _is_hls_retryable_status(status_code: int) -> bool:
     return status_code in (400, 403, 404, 408, 412, 514) or status_code >= 500
 
 
-async def _hls_handshake_with_pool(
-    target_url: str,
-    headers: dict[str, str],
-    proxy_url: str | None,
-    label: str,
-    *,
-    use_pool: bool,
-    establish: bool = False,
-):
-    if use_pool:
-        pooled = await hls_keepalive_pool.take(target_url, proxy_url)
-        if pooled is not None:
-            try:
-                rh = await pooled.next_request(headers, path=_url_request_path(target_url))
-                if not _is_hls_retryable_status(rh.status_code):
-                    return pooled, rh
-                await quiet_close_conn(pooled)
-            except asyncio.CancelledError:
-                await quiet_close_conn(pooled)
-                raise
-            except Exception:
-                await quiet_close_conn(pooled)
-    if establish:
-        return await _establish_cdn_connection(target_url, headers, proxy_url)
-    return await _cdn_handshake(target_url, headers, proxy_url, label)
-
-
 async def _connect_hls_with_failover(
     primary_url: str,
     backup_urls: list[str],
@@ -1675,8 +1670,15 @@ async def _connect_hls_with_failover(
     """Connect to an HLS live URL, rotating backup URLs on failure or 400/403/404/412/514/5xx."""
     final_url = primary_url
     tried: set[str] = {primary_url}
-    conn, resp_headers = await _hls_handshake_with_pool(
-        primary_url, headers, proxy_url, "live-hls primary", use_pool=use_pool, establish=True
+    conn, resp_headers = await _pooled_cdn_handshake(
+        primary_url,
+        headers,
+        proxy_url,
+        "live-hls primary",
+        pool=hls_keepalive_pool,
+        accept_status=lambda code: not _is_hls_retryable_status(code),
+        use_pool=use_pool,
+        establish=True,
     )
 
     if conn is not None:
@@ -1722,8 +1724,15 @@ async def _connect_hls_with_failover(
         if not ok:
             continue
         with pinned_dns_context(bak_host, bak_ips):
-            b_conn, b_rh = await _hls_handshake_with_pool(
-                bak_url, headers, proxy_url, "live-hls backup", use_pool=use_pool, establish=False
+            b_conn, b_rh = await _pooled_cdn_handshake(
+                bak_url,
+                headers,
+                proxy_url,
+                "live-hls backup",
+                pool=hls_keepalive_pool,
+                accept_status=lambda code: not _is_hls_retryable_status(code),
+                use_pool=use_pool,
+                establish=False,
             )
         if b_conn is None:
             continue
@@ -1956,15 +1965,14 @@ async def proxy_main(subpath):
             if live_slot is None:
                 return _too_many_streams()
             client_id = request.args.get("cid") or str(uuid.uuid4())
-            cookie_jar = get_web_api_cookies(shared.appcred)
             try:
                 with pinned_dns_context(pinned_host, pinned_ips):
                     if live_backup_urls:
                         stream, q = await live_manager.subscribe(
-                            url, headers, cookie_jar, client_id, backup_urls=live_backup_urls
+                            url, headers, {}, client_id, backup_urls=live_backup_urls
                         )
                     else:
-                        stream, q = await live_manager.subscribe(url, headers, cookie_jar, client_id)
+                        stream, q = await live_manager.subscribe(url, headers, {}, client_id)
             except BaseException:
                 live_slot.release()
                 raise
@@ -2041,8 +2049,15 @@ async def proxy_main(subpath):
                 used_url = url
             else:
                 with pinned_dns_context(pinned_host, pinned_ips):
-                    conn, resp_headers = await _progressive_handshake_with_pool(
-                        url, headers, proxy_url, "primary", establish=True
+                    conn, resp_headers = await _pooled_cdn_handshake(
+                        url,
+                        headers,
+                        proxy_url,
+                        "primary",
+                        pool=progressive_keepalive_pool,
+                        accept_status=lambda code: not _is_progressive_pool_retryable_status(code),
+                        use_pool=True,
+                        establish=True,
                     )
                 if conn is None:
                     # Primary unreachable (transport-level, not URL staleness — so the
@@ -2076,55 +2091,52 @@ async def proxy_main(subpath):
                     headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
                     with pinned_dns_context(pinned_host, pinned_ips):
                         conn, resp_headers = await _cdn_handshake(url, headers, proxy_url, "ticket-refresh retry")
-                    if conn is None:
-                        return Response("Upstream error", status=502)
-                    print(f"[Proxy] Retry status: {resp_headers.status_code}")
+                    if resp_headers is not None:
+                        print(f"[Proxy] Retry status: {resp_headers.status_code}")
+                    else:
+                        print("[Proxy] Retry handshake failed; falling back to mirrors/backups")
 
-                # If still 403/412/514 after retry or redirected on VOD, try backup URL, mirrors, then lower qualities
-                if resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES and not is_live:
-                    await conn.close()
+                # If still failing after retry, redirected, 404/410, or 5xx on VOD, try backup URL, mirrors, then lower qualities
+                if not is_live and (
+                    conn is None or resp_headers is None or _is_progressive_failover_status(resp_headers.status_code)
+                ):
+                    should_delete_primary = (
+                        conn is None
+                        or resp_headers is None
+                        or resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES
+                    )
+                    if conn is not None:
+                        await conn.close()
+                        conn = None
 
                     async def try_url(target_url: str, label: str) -> tuple:
                         ok_fb, fb_host, fb_ips = await _resolve_safe_proxy_ips(target_url, use_dns_cache=True)
                         if not ok_fb:
                             print(f"[Proxy] {label} rejected unsafe fallback URL")
                             return None, None, None
-                        pooled = await progressive_keepalive_pool.take(target_url, proxy_url)
-                        if pooled is not None:
-                            try:
-                                rh = await pooled.next_request(headers, path=_url_request_path(target_url))
-                                if _is_acceptable_progressive_status(rh.status_code, headers):
-                                    print(f"[Proxy] {label} succeeded ({rh.status_code})")
-                                    return pooled, rh, target_url
-                                await quiet_close_conn(pooled)
-                            except asyncio.CancelledError:
-                                await quiet_close_conn(pooled)
-                                raise
-                            except Exception:
-                                await quiet_close_conn(pooled)
                         with pinned_dns_context(fb_host, fb_ips):
-                            c = CdnConnection(
-                                target_url, headers=headers, proxy_url=proxy_url, read_timeout=PROXY_READ_TIMEOUT
+                            c, rh = await _pooled_cdn_handshake(
+                                target_url,
+                                headers,
+                                proxy_url,
+                                label,
+                                pool=progressive_keepalive_pool,
+                                accept_status=lambda code: _is_acceptable_progressive_status(code, headers),
+                                use_pool=True,
+                                establish=False,
                             )
-                        try:
-                            await c.connect()
-                            await c.send_request()
-                            rh = await c.read_response_headers()
+                        if c is not None:
                             if _is_acceptable_progressive_status(rh.status_code, headers):
                                 print(f"[Proxy] {label} succeeded ({rh.status_code})")
                                 return c, rh, target_url
                             await c.close()
-                        except asyncio.CancelledError:
-                            await c.close()
-                            raise
-                        except Exception as e:
-                            print(f"[Proxy] {label} failed: {e}")
-                            await c.close()
                         return None, None, None
 
-                    # CDN URL is stale — delete it so the backend re-fetches
-                    await _safe_redis_delete(f"mikuinv_{vid}_{vidx}_{vqn}")
-                    print(f"[Proxy] Deleted stale CDN URL for qn={vqn}")
+                    # Only delete cached primary URL for stale-URL statuses or ticket-refresh retry failures,
+                    # not transient edge 5xx errors.
+                    if should_delete_primary:
+                        await _safe_redis_delete(f"mikuinv_{vid}_{vidx}_{vqn}")
+                        print(f"[Proxy] Deleted stale CDN URL for qn={vqn}")
 
                     # 1) Try backup URL for current quality
                     bak_key = f"mikuinv_{vid}_{vidx}_{vqn}_bak"
@@ -2140,7 +2152,11 @@ async def proxy_main(subpath):
                             await _safe_redis_delete(bak_key)
 
                     # 1b) Try synthesized .bilivideo.{com,cn} mirrors before lowering quality
-                    if resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES:
+                    if (
+                        conn is None
+                        or resp_headers is None
+                        or _is_progressive_failover_status(resp_headers.status_code)
+                    ):
                         for mirror_url in _synthesize_progressive_mirrors(url):
                             if mirror_url == bak_url:
                                 continue
@@ -2150,7 +2166,11 @@ async def proxy_main(subpath):
                                 break
 
                     # 2) If backup and mirrors also failed, try lower quality URLs from Redis
-                    if resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES:
+                    if (
+                        conn is None
+                        or resp_headers is None
+                        or _is_progressive_failover_status(resp_headers.status_code)
+                    ):
                         print("[Proxy] Backup also failed, trying lower qualities...")
                         QUALITY_ORDER = [64, 32, 16]
                         try:
@@ -2186,28 +2206,19 @@ async def proxy_main(subpath):
                                             break
                         if not fallback_url:
                             print(f"[Proxy] All quality fallbacks failed for {vid}_{vidx}")
-                            return Response(
-                                f"Upstream returned {resp_headers.status_code} and no fallback available", status=502
-                            )
+                            status_desc = resp_headers.status_code if resp_headers is not None else "connection error"
+                            return Response(f"Upstream returned {status_desc} and no fallback available", status=502)
 
-                if is_hls_live:
-                    if resp_headers.status_code in (301, 302, 303, 307, 308):
-                        conn, resp_headers, url, err_resp = await _follow_hls_redirects(
-                            conn, resp_headers, url, headers, proxy_url
-                        )
-                        if err_resp is not None:
-                            return err_resp
-                        used_url = url
-                    if resp_headers.status_code == 200 and _is_hls_playlist_response(url, resp_headers):
-                        playlist_conn = conn
-                        conn = None
-                        return await _build_hls_playlist_response(
-                            playlist_conn,
-                            url,
-                            resp_headers=resp_headers,
-                            proxy_url=proxy_url,
-                            reuse_pool=hls_keepalive_pool,
-                        )
+                if is_hls_live and resp_headers.status_code == 200 and _is_hls_playlist_response(url, resp_headers):
+                    playlist_conn = conn
+                    conn = None
+                    return await _build_hls_playlist_response(
+                        playlist_conn,
+                        url,
+                        resp_headers=resp_headers,
+                        proxy_url=proxy_url,
+                        reuse_pool=hls_keepalive_pool,
+                    )
 
                 extra_headers: dict[str, str] = {}
                 if request.args.get("dl") == "1" and not is_live:
@@ -2215,17 +2226,12 @@ async def proxy_main(subpath):
                     extra_headers["Content-Disposition"] = f'attachment; filename="miku_{safe_vid}_p{vidx}_{vqn}.mp4"'
 
                 allowed_headers = _PROXY_MAIN_ALLOWED_HEADERS
-                if is_live:
-                    if is_hls_live:
-                        extra_headers["Content-Type"] = "application/vnd.apple.mpegurl"
-                        extra_headers["Cache-Control"] = "no-store"
-                        allowed_headers = allowed_headers - {"cache-control"}
-                    else:
-                        extra_headers["Content-Type"] = "video/x-flv"
+                if is_hls_live:
+                    extra_headers["Content-Type"] = "application/vnd.apple.mpegurl"
+                    extra_headers["Cache-Control"] = "no-store"
+                    allowed_headers = allowed_headers - {"cache-control"}
 
-                reuse_pool = (
-                    hls_keepalive_pool if is_hls_live else (progressive_keepalive_pool if not is_live else None)
-                )
+                reuse_pool = hls_keepalive_pool if is_hls_live else progressive_keepalive_pool
                 stream_conn = conn
                 conn = None
                 proxy_resp = _build_streaming_proxy_response(

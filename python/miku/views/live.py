@@ -97,11 +97,17 @@ class LiveChatRoom:
         manager: LiveChatManager,
         idle_grace: float = LIVE_CHAT_IDLE_GRACE,
         queue_maxsize: int = LIVE_CHAT_QUEUE_MAXSIZE,
+        real_room_id: int | None = None,
     ):
         self.room_id = room_id
         self.manager = manager
         self.idle_grace = idle_grace
         self.queue_maxsize = queue_maxsize
+        self._real_room_id = (
+            real_room_id
+            if isinstance(real_room_id, int) and not isinstance(real_room_id, bool) and real_room_id > 0
+            else None
+        )
         self.subscribers: set[asyncio.Queue] = set()
         self._stop_event = asyncio.Event()
         self._conn_task: asyncio.Task | None = None
@@ -112,7 +118,10 @@ class LiveChatRoom:
             self._stop_event.clear()
             self._conn_task = asyncio.create_task(self._run_upstream())
 
-    def broadcast(self, msg: dict) -> None:
+    def broadcast(self, msg: dict | str) -> None:
+        if not self.subscribers:
+            return
+        frame = msg if isinstance(msg, str) else f"data: {pydantic_core.to_json(msg).decode('utf-8')}\n\n"
         for q in list(self.subscribers):
             if q.full():
                 try:
@@ -120,7 +129,7 @@ class LiveChatRoom:
                 except asyncio.QueueEmpty:
                     pass
             try:
-                q.put_nowait(msg)
+                q.put_nowait(frame)
             except asyncio.QueueFull:
                 pass
 
@@ -152,13 +161,14 @@ class LiveChatRoom:
         from miku.api import live as b_live
 
         cred = appcred if isinstance(appcred, Credential) else None
+        resolved_real_id = self._real_room_id
         while not self._stop_event.is_set():
             dm_client = None
             try:
-                dm_client = b_live.LiveDanmaku(self.room_id, credential=cred)
+                dm_client = b_live.LiveDanmaku(self.room_id, credential=cred, real_room_id=resolved_real_id)
 
                 @dm_client.on("DANMU_MSG")
-                async def on_danmaku(event):
+                def on_danmaku(event):
                     try:
                         info = event["data"]["info"]
                         self.broadcast({"user": info[2][1], "text": info[1]})
@@ -172,6 +182,10 @@ class LiveChatRoom:
                 print(f"[LiveChat] Connection error for room {self.room_id}: {e}")
             finally:
                 if dm_client:
+                    learned_id = getattr(dm_client, "_real_id", None)
+                    if isinstance(learned_id, int) and not isinstance(learned_id, bool) and learned_id > 0:
+                        resolved_real_id = learned_id
+                        self._real_room_id = learned_id
                     try:
                         await dm_client.disconnect()
                     except Exception:
@@ -224,6 +238,7 @@ class LiveChatManager:
     ):
         self.rooms: dict[int, LiveChatRoom] = {}
         self._canonical_ids: dict[int, int] = {}
+        self._lookup_sf: SingleflightGroup[int | None] = SingleflightGroup()
         self.idle_grace = idle_grace
         self.queue_maxsize = queue_maxsize
         self.max_rooms = max_rooms
@@ -237,17 +252,22 @@ class LiveChatManager:
         existing = self.rooms.get(room_id)
         if existing is not None and not existing._stop_event.is_set():
             return room_id
-        lookup = self._lookup_real_room_id or _lookup_real_room_id
-        try:
-            async with asyncio.timeout(LIVE_CHAT_LOOKUP_TIMEOUT):
-                real_id = await lookup(room_id)
-            if isinstance(real_id, int) and real_id > 0:
-                self._canonical_ids[room_id] = real_id
-                self._canonical_ids[real_id] = real_id
-                return real_id
-        except Exception:
-            pass
-        return room_id
+
+        async def _do_lookup() -> int | None:
+            lookup = self._lookup_real_room_id or _lookup_real_room_id
+            try:
+                async with asyncio.timeout(LIVE_CHAT_LOOKUP_TIMEOUT):
+                    real_id = await lookup(room_id)
+                if isinstance(real_id, int) and not isinstance(real_id, bool) and real_id > 0:
+                    self._canonical_ids[room_id] = real_id
+                    self._canonical_ids[real_id] = real_id
+                    return real_id
+            except Exception:
+                pass
+            return None
+
+        real_id = await self._lookup_sf.do(room_id, _do_lookup)
+        return real_id if real_id is not None else room_id
 
     async def subscribe(self, room_id: int) -> asyncio.Queue:
         canonical_id = await self._resolve_room_id(room_id)
@@ -262,6 +282,7 @@ class LiveChatManager:
                 manager=self,
                 idle_grace=self.idle_grace,
                 queue_maxsize=self.queue_maxsize,
+                real_room_id=canonical_id if canonical_id in self._canonical_ids else None,
             )
             self.rooms[canonical_id] = room
         return room.add_subscriber()
@@ -319,7 +340,10 @@ async def live_chat_sse(room_id):
             while True:
                 try:
                     msg = await asyncio.wait_for(queue.get(), timeout=LIVE_CHAT_HEARTBEAT_INTERVAL)
-                    yield f"data: {pydantic_core.to_json(msg).decode('utf-8')}\n\n"
+                    if isinstance(msg, str):
+                        yield msg
+                    else:
+                        yield f"data: {pydantic_core.to_json(msg).decode('utf-8')}\n\n"
                 except TimeoutError:
                     yield ": heartbeat\n\n"
         except asyncio.CancelledError, GeneratorExit:
@@ -428,10 +452,11 @@ def _live_fetchable_qualities(qn_list, default_qn):
     Per-quality live ladders require login, so anonymous sessions only ever
     play the default entry — skip the extra (doomed, -400-risking) fetches.
     """
+    valid_qn = [d for d in qn_list if isinstance(d, dict)] if isinstance(qn_list, list) else []
     if appcred and appcred.sessdata:
-        return qn_list
+        return valid_qn
     print("[Live] Anonymous session: default quality only")
-    return [d for d in qn_list if d.get("qn") == default_qn] or qn_list[:1]
+    return [d for d in valid_qn if d.get("qn") == default_qn] or valid_qn[:1]
 
 
 def _assemble_codec_urls(codec) -> list[str]:
@@ -465,10 +490,17 @@ def _get_live_cdn_route() -> str:
 def _extract_streams(play_data) -> list:
     try:
         if isinstance(play_data, dict):
-            node = play_data.get("play_url") or {}
-            if not node:
-                node = (play_data.get("playurl_info") or {}).get("playurl") or {}
-            return node.get("stream", []) or play_data.get("stream", []) or []
+            node = play_data.get("play_url")
+            if not isinstance(node, dict) or not node:
+                playurl_info = play_data.get("playurl_info")
+                playurl = playurl_info.get("playurl") if isinstance(playurl_info, dict) else None
+                node = playurl if isinstance(playurl, dict) else {}
+            streams = node.get("stream")
+            if isinstance(streams, list) and streams:
+                return streams
+            top_streams = play_data.get("stream")
+            if isinstance(top_streams, list):
+                return top_streams
     except Exception:
         pass
     return []
@@ -477,7 +509,14 @@ def _extract_streams(play_data) -> list:
 def _extract_codec_ladder(fmt_obj) -> tuple[list[str], list[str]]:
     avc_urls: list[str] = []
     hevc_urls: list[str] = []
-    for c in fmt_obj.get("codec", []) or []:
+    if not isinstance(fmt_obj, dict):
+        return avc_urls, hevc_urls
+    codecs = fmt_obj.get("codec")
+    if not isinstance(codecs, list):
+        return avc_urls, hevc_urls
+    for c in codecs:
+        if not isinstance(c, dict):
+            continue
         urls = _assemble_codec_urls(c)
         if not urls:
             continue
@@ -494,12 +533,19 @@ def _extract_live_candidates(play_data, *, cdn_route: str | None = None) -> tupl
     flv_hevc: list[str] = []
     hls_raw: list[str] = []
     for s in _extract_streams(play_data):
+        if not isinstance(s, dict):
+            continue
         pname = s.get("protocol_name", "")
-        for f in s.get("format", []) or []:
+        formats = s.get("format")
+        if not isinstance(formats, list):
+            continue
+        for f in formats:
+            if not isinstance(f, dict):
+                continue
             fname = f.get("format_name", "")
             if pname == "http_hls" and fname == "fmp4":
-                mu = f.get("master_url") or ""
-                if mu:
+                mu = f.get("master_url")
+                if isinstance(mu, str) and mu:
                     hls_raw.append(mu)
                 hls_avc, hls_hevc = _extract_codec_ladder(f)
                 hls_raw.extend(hls_avc or hls_hevc)
@@ -516,6 +562,15 @@ def _extract_live_candidates(play_data, *, cdn_route: str | None = None) -> tupl
 _live_room_sf: SingleflightGroup[dict] = SingleflightGroup(cancel_on_empty=False)
 
 
+def _is_valid_live_room_payload(payload) -> bool:
+    return (
+        isinstance(payload, dict)
+        and isinstance(payload.get("vinfo"), dict)
+        and isinstance(payload.get("supported_src"), list)
+        and bool(payload.get("supported_src"))
+    )
+
+
 async def _build_live_room_data(
     room_id: int, cache_key: str, *, prefer_hls: bool | None = None, check_cache: bool = True
 ) -> dict:
@@ -524,12 +579,7 @@ async def _build_live_room_data(
     cdn_route = _get_live_cdn_route()
     if check_cache and LIVE_ROOM_CACHE_TTL > 0:
         cached = await cache_get(cache_key, LIVE_ROOM_CACHE_TTL)
-        if (
-            isinstance(cached, dict)
-            and isinstance(cached.get("vinfo"), dict)
-            and isinstance(cached.get("supported_src"), list)
-            and cached.get("supported_src")
-        ):
+        if _is_valid_live_room_payload(cached):
             return cached
 
     room = live.LiveRoom(room_id, credential=appcred)
@@ -566,10 +616,20 @@ async def _build_live_room_data(
             )
 
     info = transformers.transform_live_room(info_data)
-    _qn_node = (play_data.get("play_url") or {}) if isinstance(play_data, dict) else {}
-    if not _qn_node.get("g_qn_desc") and isinstance(play_data, dict):
-        _qn_node = (play_data.get("playurl_info") or {}).get("playurl") or {}
-    qn_list = _qn_node.get("g_qn_desc", []) or [{"qn": 0, "desc": "Default"}]
+    _qn_node: dict = {}
+    if isinstance(play_data, dict):
+        play_url = play_data.get("play_url")
+        if isinstance(play_url, dict) and isinstance(play_url.get("g_qn_desc"), list) and play_url.get("g_qn_desc"):
+            _qn_node = play_url
+        else:
+            playurl_info = play_data.get("playurl_info")
+            playurl = playurl_info.get("playurl") if isinstance(playurl_info, dict) else None
+            if isinstance(playurl, dict):
+                _qn_node = playurl
+    raw_qn_desc = _qn_node.get("g_qn_desc")
+    qn_list = ([d for d in raw_qn_desc if isinstance(d, dict)] if isinstance(raw_qn_desc, list) else []) or [
+        {"qn": 0, "desc": "Default"}
+    ]
 
     # Reuse the initial (qn=10000) response for the default quality instead
     # of refetching it: Bilibili -400s rapid parallel getRoomPlayInfo calls
@@ -729,38 +789,22 @@ async def live_room_view(room_id):
     try:
         prefer_hls = _resolve_prefer_hls(request.cookies.get("live_backend"))
         cache_key = f"live:room:{room_id}:{'hls' if prefer_hls else 'flv'}"
+        cache_hit = False
+        room_data = None
         if LIVE_ROOM_CACHE_TTL > 0:
             cached = await cache_get(cache_key, LIVE_ROOM_CACHE_TTL)
-            if (
-                isinstance(cached, dict)
-                and isinstance(cached.get("vinfo"), dict)
-                and isinstance(cached.get("supported_src"), list)
-                and cached.get("supported_src")
-            ):
-                html = await render_template_with_theme(
-                    "video.html",
-                    include_csrf=True,
-                    vid=str(room_id),
-                    vinfo=cached["vinfo"],
-                    vcomments={"page": {"count": 0}, "replies": []},
-                    vrelated=[],
-                    keywords="",
-                    supported_src=_sanitize_supported_src(cached["supported_src"]),
-                    ato=False,
-                    idx=0,
-                    vset=[],
-                    is_live=True,
-                    live_format=cached.get("live_format", "flv"),
-                )
-                return Response(html, status=200, content_type="text/html", headers={"X-Cache": "HIT"})
+            if _is_valid_live_room_payload(cached):
+                room_data = cached
+                cache_hit = True
 
-        inflight_key = (room_id, prefer_hls)
-        room_data = await _live_room_sf.do(
-            inflight_key,
-            lambda: _build_live_room_data(room_id, cache_key, prefer_hls=prefer_hls, check_cache=False),
-        )
+        if room_data is None:
+            inflight_key = (room_id, prefer_hls)
+            room_data = await _live_room_sf.do(
+                inflight_key,
+                lambda: _build_live_room_data(room_id, cache_key, prefer_hls=prefer_hls, check_cache=False),
+            )
 
-        return await render_template_with_theme(
+        html = await render_template_with_theme(
             "video.html",
             include_csrf=True,
             vid=str(room_id),
@@ -775,6 +819,7 @@ async def live_room_view(room_id):
             is_live=True,
             live_format=room_data.get("live_format", "flv"),
         )
+        return html_cache_response(html, LIVE_ROOM_CACHE_TTL, cache_hit)
     except Exception as e:
         import traceback
 

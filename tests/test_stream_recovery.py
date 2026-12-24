@@ -204,7 +204,7 @@ class StreamRecoveryTests(unittest.TestCase):
     def test_live_stream_manager_caps_retries_and_handles_manual_retry_and_stream_end(self):
         script = _build_harness(
             """
-const mgr = new ctx.LiveStreamManager(video, "/proxy/live/12345_10000?format=flv", null, null);
+const mgr = new ctx.LiveStreamManager(video, "/proxy/live/12345_10000?format=flv");
 mgr.init();
 assert(mpegtsPlayers.length === 1, "expected initial mpegts player");
 
@@ -346,7 +346,7 @@ assert(activeTimers().length === 0, "expected no timers after VOD destroy");
             """
 win.is_live = true;
 win.live_format = "hls";
-ctx.mountLiveHlsPlayer(video, "/proxy/live/12345_10000?format=hls", null, null);
+ctx.mountLiveHlsPlayer(video, "/proxy/live/12345_10000?format=hls", null);
 assert(hlsInstances.length === 1, "expected initial Hls instance");
 const hls1 = hlsInstances[0];
 const onErr1 = hls1.handlers.get("hlsError");
@@ -489,10 +489,12 @@ const ctx = {{
 }};
 ctx.globalThis = ctx;
 
-const exported = vm.runInNewContext(
+const vmCtx = vm.createContext(ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), vmCtx);
+const exported = vm.runInContext(
   fs.readFileSync({str(player_js)!r}, "utf8") +
-    "\\n;({{ VodStreamManager, setupVodQuality, _streamingScriptPromises }});",
-  ctx
+    "\\n;({{ VodStreamManager, setupVodQuality }});",
+  vmCtx
 );
 
 // 1. VodStreamManager.init() must not throw when mpegts is undefined
@@ -501,7 +503,7 @@ standalone.init();
 assert.strictEqual(standalone.player, null);
 
 // 2. setupVodQuality() switching to .flv lazy-loads mpegts.js, binds loadedmetadata, and updates label
-exported.setupVodQuality(video, null, label);
+exported.setupVodQuality(video, label);
 assert.strictEqual(typeof onSelectVideoCb, "function");
 onSelectVideoCb({{ quality: 80, new_description: "1080P", ext: ".flv" }});
 assert.strictEqual(label.innerText, "1080P");
@@ -514,7 +516,7 @@ video.dispatchEvent(new globalThis.Event("loadedmetadata"));
 assert.strictEqual(video.currentTime, 42);
 
 // Now finish loading mpegts.js
-ctx.mpegts = {{
+vmCtx.mpegts = {{
   isSupported: () => true,
   Events: {{ ERROR: "error" }},
   createPlayer(cfg) {{
@@ -539,12 +541,12 @@ appendedScripts[0].onload();
   assert.ok(mpegtsCreated[0].cfg.url.endsWith("/proxy/video/BV1test_0_80.flv"));
 
   // 3. Stale switch away before mpegts load completes cancels stale init
-  delete ctx.mpegts;
-  exported._streamingScriptPromises.clear();
+  delete vmCtx.mpegts;
+  win.helpers._scriptPromises.clear();
   onSelectVideoCb({{ quality: 80, new_description: "1080P", ext: ".flv" }});
   assert.strictEqual(appendedScripts.length, 2);
   onSelectVideoCb({{ quality: 64, new_description: "720P", ext: ".mp4" }});
-  ctx.mpegts = {{
+  vmCtx.mpegts = {{
     isSupported: () => true,
     Events: {{ ERROR: "error" }},
     createPlayer() {{
@@ -643,10 +645,14 @@ function runScenario(mode) {{
   ctx.globalThis = ctx;
 
   let recoveryCalls = 0;
-  vm.runInNewContext(
+  const vmCtx = vm.createContext(
+    Object.assign(ctx, {{ __recoveryHook: () => {{ recoveryCalls += 1; }} }})
+  );
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), vmCtx);
+  vm.runInContext(
     fs.readFileSync({str(player_js)!r}, "utf8") +
       "\\ntriggerNativeRecovery = () => {{ __recoveryHook(); }};",
-    Object.assign(ctx, {{ __recoveryHook: () => {{ recoveryCalls += 1; }} }})
+    vmCtx
   );
 
   win.initMikuPlayer();
@@ -655,7 +661,7 @@ function runScenario(mode) {{
   if (mode === "network_error") {{
     appendedScripts[0].onerror(new Error("network failed"));
   }} else {{
-    ctx.mpegts = {{ isSupported: () => false }};
+    vmCtx.mpegts = {{ isSupported: () => false }};
     appendedScripts[0].onload();
   }}
 
@@ -728,6 +734,530 @@ assert(win.vodManager.url === "/proxy/video/BV1bfcache1_0_80.flv", "restored FLV
 assert(mpegtsPlayers.length === countBeforeRestore + 1, "expected new mpegts player on restore");
 """
         )
+        assert_node_script(self, script)
+
+    def test_vod_quality_switch_respects_paused_flv_autoplay_and_attaches_native_error_recovery(self):
+        script = _build_harness(
+            """
+win.is_live = false;
+win.is_dash = false;
+win.is_audio = false;
+win.current_vid = "BV1switch1";
+win.idx = 0;
+win.supported_src = [
+  { quality: 80, new_description: "1080P", ext: ".flv" },
+  { quality: 64, new_description: "720P", ext: ".mp4" },
+];
+
+let capturedOnSelect = null;
+win.MikuPlayerUI = {
+  mount() {},
+  setupVodMenu(opts) {
+    capturedOnSelect = opts.onSelectVideo;
+  },
+};
+
+// Track play() calls on created mpegts players
+const origCreate = mockMpegts.createPlayer;
+const playCounts = [];
+mockMpegts.createPlayer = (mediaDataSource, config) => {
+  const p = origCreate(mediaDataSource, config);
+  let plays = 0;
+  p.play = () => {
+    plays += 1;
+    return Promise.resolve();
+  };
+  p.getPlayCount = () => plays;
+  playCounts.push(p);
+  return p;
+};
+
+// 1. VodStreamManager.init({ autoplay: false }) skips player.play()
+const mgrPaused = new VodStreamManager(video, "/proxy/video/BV1switch1_0_80.flv");
+mgrPaused.init({ autoplay: false });
+assert(playCounts[playCounts.length - 1].getPlayCount() === 0, "expected autoplay:false to skip player.play()");
+mgrPaused.destroy();
+
+// 2. VodStreamManager.init() defaults to autoplay:true and calls player.play()
+const mgrAuto = new VodStreamManager(video, "/proxy/video/BV1switch1_0_80.flv");
+mgrAuto.init();
+assert(playCounts[playCounts.length - 1].getPlayCount() === 1, "expected default init() to call player.play()");
+mgrAuto.destroy();
+
+// 3. setupVodQuality (wired via initMikuPlayer) when paused switching to FLV passes autoplay:false
+video.src = "/proxy/video/BV1switch1_0_64.mp4";
+win.initMikuPlayer();
+assert(typeof capturedOnSelect === "function", "expected onSelectVideo callback");
+video.paused = true;
+video.currentTime = 12;
+video.onerror = null;
+capturedOnSelect({ quality: 80, new_description: "1080P", ext: ".flv" });
+assert(playCounts[playCounts.length - 1].getPlayCount() === 0, "expected paused FLV quality switch not to autoplay");
+
+// 4. setupVodQuality switching to non-FLV MP4 attaches native error recovery
+video.onerror = null;
+capturedOnSelect({ quality: 64, new_description: "720P", ext: ".mp4" });
+assert(win.vodManager === null, "expected vodManager cleared on MP4 switch");
+assert(typeof video.onerror === "function", "expected attachNativeErrorRecovery on MP4 switch");
+
+// 5. setupVodQuality switching to FLV when mpegts is unsupported falls back to native error recovery
+mockMpegts.isSupported = () => false;
+video.onerror = null;
+capturedOnSelect({ quality: 80, new_description: "1080P", ext: ".flv" });
+assert(win.vodManager === null, "expected vodManager cleared on unsupported FLV fallback");
+assert(typeof video.onerror === "function", "expected attachNativeErrorRecovery on FLV fallback");
+"""
+        )
+        assert_node_script(self, script)
+
+    def test_progressive_query_flag_bypasses_dash_and_preserves_paywall(self):
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+
+        import miku.dash.fetch as dash_fetch
+        import miku.views.video as video_view
+
+        async def _run():
+            sample_dash = {
+                "dash": {
+                    "video": [
+                        {
+                            "id": 80,
+                            "baseUrl": "https://cdn.example/v.m4s",
+                            "SegmentBase": {"Initialization": "0-100", "indexRange": "101-200"},
+                        }
+                    ],
+                    "audio": [],
+                },
+                "support_formats": [{"quality": 80, "new_description": "1080P"}],
+            }
+            prog_sources = [{"quality": 80, "new_description": "1080P", "ext": ".mp4"}]
+            captured_ctx = []
+
+            async def _fake_render(_tpl, **ctx):
+                captured_ctx.append(ctx)
+                return "rendered"
+
+            with (
+                patch.object(video_view, "cache_get", AsyncMock(return_value=None)),
+                patch.object(video_view, "_get_subtitles", AsyncMock(return_value=[])),
+                patch.object(
+                    video_view, "_resolve_progressive_sources", AsyncMock(return_value=prog_sources)
+                ) as mock_prog,
+                patch.object(video_view, "render_template_with_theme", side_effect=_fake_render),
+                patch.object(dash_fetch, "_load_dash_data", AsyncMock(return_value=sample_dash)),
+                patch.object(video_view.video, "make_video") as mock_make_video,
+            ):
+                mock_v = mock_make_video.return_value
+                mock_v.get_info = AsyncMock(return_value={"pic": "", "title": "Test"})
+
+                async with video_view.app.test_request_context("/api/component/player/BV1JThqzwEGq/0?progressive=1"):
+                    await video_view.api_component_player("BV1JThqzwEGq", 0)
+
+                self.assertEqual(mock_prog.await_count, 1)
+                self.assertFalse(captured_ctx[-1]["is_dash"])
+                self.assertEqual(captured_ctx[-1]["dash_url"], "")
+                self.assertFalse(captured_ctx[-1]["paywall"])
+
+            # Paywall gating is still preserved even when progressive=1 is passed
+            paywall_dash = {"paywall": True, "dash": {}}
+            with (
+                patch.object(video_view, "cache_get", AsyncMock(return_value=None)),
+                patch.object(video_view, "_get_subtitles", AsyncMock(return_value=[])),
+                patch.object(video_view, "render_template_with_theme", side_effect=_fake_render),
+                patch.object(dash_fetch, "_load_dash_data", AsyncMock(return_value=paywall_dash)),
+                patch.object(video_view.video, "make_video") as mock_make_video,
+            ):
+                mock_v = mock_make_video.return_value
+                mock_v.get_info = AsyncMock(return_value={"pic": "", "title": "Paid"})
+
+                async with video_view.app.test_request_context("/api/component/player/BV1JThqzwEGq/0?progressive=1"):
+                    await video_view.api_component_player("BV1JThqzwEGq", 0)
+
+                self.assertTrue(captured_ctx[-1]["paywall"])
+                self.assertFalse(captured_ctx[-1]["is_dash"])
+                self.assertEqual(captured_ctx[-1]["supported_src"], [])
+
+        asyncio.run(_run())
+
+    def test_comments_js_appends_progressive_flag_when_mse_unsupported(self):
+        comments_js = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const src = fs.readFileSync({str(comments_js)!r}, "utf8");
+
+async function runCase(mseProp) {{
+  const fetched = [];
+  let domReady = null;
+  const placeholder = {{
+    innerHTML: "<div>loading</div>",
+    querySelectorAll() {{ return []; }},
+    appendChild() {{}},
+  }};
+  const doc = {{
+    addEventListener(ev, fn) {{ if (ev === "DOMContentLoaded") domReady = fn; }},
+    getElementById(id) {{ return id === "player-placeholder-wrapper" ? placeholder : null; }},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    createElement() {{ return {{ style: {{}}, dataset: {{}}, classList: {{ add() {{}} }}, setAttribute() {{}}, appendChild() {{}}, append() {{}}, addEventListener() {{}}, innerHTML: "" }}; }},
+  }};
+  const win = {{
+    current_vid: "BV1JThqzwEGq",
+    idx: 0,
+    ep_id: "",
+    is_audio: false,
+    ato: false,
+    location: {{ href: "https://miku.test/video/BV1JThqzwEGq", search: "" }},
+    fetch: async (url) => {{
+      fetched.push(url);
+      return {{ ok: true, text: async () => "<div></div>" }};
+    }},
+  }};
+  if (mseProp) win[mseProp] = function () {{}};
+  const ctx = {{
+    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    I18n: {{ t: (k) => k }},
+    document: doc,
+    window: win,
+    fetch: win.fetch,
+    URLSearchParams,
+    IntersectionObserver: function () {{ return {{ observe() {{}}, disconnect() {{}} }}; }},
+    setTimeout,
+    clearTimeout,
+  }};
+  vm.runInNewContext(src, ctx);
+  assert.strictEqual(typeof domReady, "function");
+  domReady();
+  await Promise.resolve();
+  await Promise.resolve();
+  return fetched.find((u) => u.includes("/api/component/player/")) || "";
+}}
+
+(async () => {{
+  const noMseUrl = await runCase(null);
+  assert.ok(noMseUrl.includes("progressive=1"), "Expected progressive=1 when MSE unsupported, got " + noMseUrl);
+
+  for (const prop of ["MediaSource", "ManagedMediaSource", "WebKitMediaSource"]) {{
+    const url = await runCase(prop);
+    assert.ok(!url.includes("progressive=1"), "Expected no progressive=1 when " + prop + " exists, got " + url);
+  }}
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+    def test_dash_mse_capability_progressive_fallback_and_manual_retry_script_reload(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const src = fs.readFileSync({str(player_js)!r}, "utf8");
+
+function makeEnv({{ hasMse = true, hasDashjs = true, fetchHtml = '<video id="player" src="/proxy/video/BV1test_0_64.mp4"></video>', fetchOk = true }}) {{
+  const listeners = new Map();
+  let dashInitCount = 0;
+  let scriptLoadCalls = [];
+  let retryBtnClick = null;
+  let overlayShown = 0;
+
+  const container = {{
+    querySelector() {{ return null; }},
+    appendChild() {{ overlayShown += 1; }},
+  }};
+  const video = {{
+    id: "player",
+    src: "",
+    currentTime: 0,
+    paused: false,
+    seeking: false,
+    readyState: 0,
+    onerror: null,
+    closest(sel) {{ return sel === "#miku-player" ? container : null; }},
+    addEventListener() {{}},
+    removeEventListener() {{}},
+    removeAttribute(attr) {{ if (attr === "src") this.src = ""; }},
+    load() {{}},
+    play() {{ return Promise.resolve(); }},
+    pause() {{}},
+  }};
+  const doc = {{
+    cookie: "",
+    createElement(tag) {{
+      return {{
+        tagName: tag.toUpperCase(),
+        style: {{}},
+        dataset: {{}},
+        setAttribute() {{}},
+        append() {{}},
+        remove() {{}},
+        addEventListener(ev, fn) {{ if (tag === "button" && ev === "click") retryBtnClick = fn; }},
+      }};
+    }},
+    getElementById(id) {{ return id === "player" ? video : null; }},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    addEventListener() {{}},
+  }};
+  const win = {{
+    location: {{ href: "https://miku.test/video/BV1test", search: "", origin: "https://miku.test" }},
+    current_vid: "BV1test",
+    idx: 0,
+    is_audio: false,
+    is_live: false,
+    helpers: {{
+      versionedUrl(u) {{ return u; }},
+      loadScript(url) {{
+        scriptLoadCalls.push(url);
+        ctx.dashjs = fakeDashjs;
+        return Promise.resolve();
+      }},
+    }},
+    addEventListener() {{}},
+    removeEventListener() {{}},
+  }};
+  if (hasMse) win.MediaSource = function () {{}};
+
+  const fakeDashPlayer = {{
+    initialize() {{ dashInitCount += 1; }},
+    updateSettings() {{}},
+    setCustomInitialTrackSelectionFunction() {{}},
+    on(ev, fn) {{ listeners.set(ev, fn); }},
+    off() {{}},
+    reset() {{}},
+    getRepresentationsByType: () => [],
+    getTracksFor: () => [],
+  }};
+  const fakeDashjs = {{
+    MediaPlayer: Object.assign(
+      () => ({{ create: () => fakeDashPlayer }}),
+      {{
+        events: {{
+          ERROR: "error",
+          STREAM_INITIALIZED: "streamInitialized",
+          QUALITY_CHANGE_RENDERED: "qualityChangeRendered",
+          TRACK_CHANGE_RENDERED: "trackChangeRendered",
+        }},
+      }}
+    ),
+  }};
+
+  const fetchedUrls = [];
+  const ctx = {{
+    console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
+    URL,
+    URLSearchParams,
+    Date,
+    AbortController,
+    DOMParser: function () {{
+      return {{
+        parseFromString(html) {{
+          const m = /<video[^>]*src="([^"]+)"/.exec(html || "");
+          return {{
+            querySelector(sel) {{
+              if (sel === "video[src]" && m) {{
+                return {{ getAttribute: (a) => (a === "src" ? m[1] : null) }};
+              }}
+              return null;
+            }},
+          }};
+        }},
+      }};
+    }},
+    fetch: async (url) => {{
+      fetchedUrls.push(url);
+      if (!fetchOk) return {{ ok: false, status: 500, text: async () => "" }};
+      return {{ ok: true, status: 200, text: async () => fetchHtml }};
+    }},
+    document: doc,
+    window: win,
+    HTMLMediaElement: {{ prototype: {{}} }},
+    setTimeout,
+    clearTimeout,
+  }};
+  if (hasDashjs) ctx.dashjs = fakeDashjs;
+  vm.runInNewContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+  return {{
+    ctx,
+    win,
+    video,
+    listeners,
+    fetchedUrls,
+    scriptLoadCalls,
+    getDashInitCount: () => dashInitCount,
+    getOverlayShown: () => overlayShown,
+    getRetryBtnClick: () => retryBtnClick,
+  }};
+}}
+
+(async () => {{
+  // 1. init() with no MediaSource falls back to progressive without initializing dashjs
+  const env1 = makeEnv({{ hasMse: false }});
+  const mgr1 = new env1.ctx.DashPlayerManager(env1.video, "/video/dash/s/sig/BV1test/0/manifest.mpd");
+  env1.win.dashManager = mgr1;
+  mgr1.init();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(env1.getDashInitCount(), 0);
+  assert.strictEqual(env1.fetchedUrls.length, 1);
+  assert.ok(env1.fetchedUrls[0].includes("progressive=1"));
+  assert.strictEqual(env1.win.dashManager, null);
+  assert.strictEqual(env1.video.src, "/proxy/video/BV1test_0_64.mp4");
+  assert.strictEqual(typeof env1.video.onerror, "function");
+
+  // 2. Capability error codes 23 and 35 trigger fallbackToNative without reconnect()
+  for (const code of [23, 35]) {{
+    const env2 = makeEnv({{ hasMse: true }});
+    const mgr2 = new env2.ctx.DashPlayerManager(env2.video, "/video/dash/s/sig/BV1test/0/manifest.mpd");
+    let reconnects = 0;
+    let fallbacks = 0;
+    mgr2.reconnect = () => {{ reconnects += 1; }};
+    mgr2.fallbackToNative = () => {{ fallbacks += 1; }};
+    mgr2.init();
+    const errHandler = env2.listeners.get("error");
+    errHandler({{ error: {{ code, message: "CAPABILITY_ERR" }} }});
+    assert.strictEqual(reconnects, 0, "Expected no reconnect on error code " + code);
+    assert.strictEqual(fallbacks, 1, "Expected fallbackToNative on error code " + code);
+  }}
+
+  // 3. fallbackToNative failure calls recovery.failImmediately()
+  const env3 = makeEnv({{ hasMse: false, fetchOk: false }});
+  const mgr3 = new env3.ctx.DashPlayerManager(env3.video, "/video/dash/s/sig/BV1test/0/manifest.mpd");
+  let failImmediatelyCalls = 0;
+  mgr3.recovery.failImmediately = () => {{ failImmediatelyCalls += 1; }};
+  mgr3.init();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(failImmediatelyCalls, 1);
+
+  // 4. Manual retry reloads dash.js via loadStreamingScript("dash") when dashjs is undefined
+  const env4 = makeEnv({{ hasMse: true, hasDashjs: false }});
+  const mgr4 = new env4.ctx.DashPlayerManager(env4.video, "/video/dash/s/sig/BV1test/0/manifest.mpd");
+  mgr4.recovery.failImmediately();
+  const retryClick = env4.getRetryBtnClick();
+  assert.strictEqual(typeof retryClick, "function");
+  retryClick();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(env4.scriptLoadCalls.length, 1);
+  assert.strictEqual(env4.scriptLoadCalls[0], "dash");
+  assert.strictEqual(env4.getDashInitCount(), 1);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+    def test_dash_lock_aware_segment_recovery_and_cooldown(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const src = fs.readFileSync({str(player_js)!r}, "utf8");
+
+function makeMgr({{ cookie = "", manualLock = false }}) {{
+  const listeners = new Map();
+  const videoListeners = new Map();
+  let nowMs = 1_000_000;
+  const video = {{
+    currentTime: 10,
+    paused: false,
+    seeking: false,
+    readyState: 4,
+    closest() {{ return null; }},
+    addEventListener(ev, fn) {{
+      const list = videoListeners.get(ev) || [];
+      list.push(fn);
+      videoListeners.set(ev, list);
+    }},
+    removeEventListener() {{}},
+    removeAttribute() {{}},
+    load() {{}},
+    play() {{ return Promise.resolve(); }},
+    pause() {{}},
+  }};
+  const fakeDashPlayer = {{
+    initialize() {{}},
+    updateSettings() {{}},
+    setCustomInitialTrackSelectionFunction() {{}},
+    on(ev, fn) {{ listeners.set(ev, fn); }},
+    off() {{}},
+    reset() {{}},
+    getRepresentationsByType: () => [],
+    getTracksFor: () => [],
+  }};
+  const FakeDate = class extends Date {{
+    static now() {{ return nowMs; }}
+  }};
+  const ctx = {{
+    console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
+    URL,
+    URLSearchParams,
+    Date: FakeDate,
+    document: {{ cookie, getElementById: () => video, querySelector: () => null, querySelectorAll: () => [], addEventListener() {{}} }},
+    window: {{ MediaSource: function () {{}}, location: {{ href: "https://miku.test/video/BV1test", search: "" }}, current_vid: "BV1test", idx: 0, addEventListener() {{}}, removeEventListener() {{}} }},
+    HTMLMediaElement: {{ prototype: {{}} }},
+    dashjs: {{
+      MediaPlayer: Object.assign(
+        () => ({{ create: () => fakeDashPlayer }}),
+        {{ events: {{ ERROR: "error", STREAM_INITIALIZED: "streamInitialized", QUALITY_CHANGE_RENDERED: "qualityChangeRendered", TRACK_CHANGE_RENDERED: "trackChangeRendered" }} }}
+      ),
+    }},
+    setTimeout,
+    clearTimeout,
+  }};
+  vm.runInNewContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+  const mgr = new ctx.DashPlayerManager(video, "/video/dash/s/sig/BV1test/0/manifest.mpd");
+  mgr._manualVideoLock = manualLock;
+  const calls = {{ reconnect: [], resign: [] }};
+  mgr.reconnect = () => {{ calls.reconnect.push(mgr.mpdUrl); }};
+  mgr._resignMpdUrlAndReconnect = (fresh) => {{ calls.resign.push(fresh); }};
+  mgr.init();
+  return {{
+    mgr,
+    video,
+    calls,
+    errHandler: listeners.get("error"),
+    emitVideo: (ev) => (videoListeners.get(ev) || []).forEach((fn) => fn()),
+    advanceMs: (ms) => {{ nowMs += ms; }},
+  }};
+}}
+
+// 1. Video locked + non-403 segment error (27): immediate fresh=1, then bounded reconnect without fresh=1 during cooldown
+const s1 = makeMgr({{ cookie: "lock_video=1" }});
+s1.errHandler({{ error: {{ code: 27, data: {{ response: {{ status: 500 }}, request: {{ mediaType: "video" }} }} }} }});
+assert.strictEqual(s1.calls.reconnect.length, 1);
+assert.ok(s1.calls.reconnect[0].includes("fresh=1"), "Expected fresh=1 on first locked segment error");
+
+s1.advanceMs(60_000);
+s1.errHandler({{ error: {{ code: 27, data: {{ response: {{ status: 500 }}, request: {{ mediaType: "video" }} }} }} }});
+assert.strictEqual(s1.calls.reconnect.length, 2);
+assert.ok(!s1.calls.reconnect[1].includes("fresh=1"), "Expected no fresh=1 during 10-min cooldown");
+
+// 2. Audio segment error (28) with 403 -> immediate _resignMpdUrlAndReconnect(true), then (false) in cooldown
+const s2 = makeMgr({{ cookie: "" }});
+s2.errHandler({{ error: {{ code: 28, data: {{ response: {{ status: 403 }}, request: {{ mediaType: "audio" }} }} }} }});
+assert.deepStrictEqual(s2.calls.resign, [true]);
+s2.advanceMs(30_000);
+s2.errHandler({{ error: {{ code: 28, data: {{ response: {{ status: 403 }}, request: {{ mediaType: "audio" }} }} }} }});
+assert.deepStrictEqual(s2.calls.resign, [true, false]);
+
+// 3. Video ABR-on preserves 3-error threshold and playback progress resets _segErrStreak
+const s3 = makeMgr({{ cookie: "" }});
+s3.errHandler({{ error: {{ code: 26, data: {{ response: {{ status: 502 }}, request: {{ mediaType: "video" }} }} }} }});
+s3.errHandler({{ error: {{ code: 26, data: {{ response: {{ status: 502 }}, request: {{ mediaType: "video" }} }} }} }});
+assert.strictEqual(s3.calls.reconnect.length, 0, "Expected 2 errors not to trigger reconnect with ABR on");
+s3.video.currentTime = 16;
+s3.emitVideo("timeupdate");
+assert.strictEqual(s3.mgr._segErrStreak, 0, "Expected playback progress to reset _segErrStreak");
+for (let i = 0; i < 3; i += 1) {{
+  s3.errHandler({{ error: {{ code: 26, data: {{ response: {{ status: 502 }}, request: {{ mediaType: "video" }} }} }} }});
+}}
+assert.strictEqual(s3.calls.reconnect.length, 1, "Expected 3rd error with ABR on to trigger reconnect");
+"""
         assert_node_script(self, script)
 
 

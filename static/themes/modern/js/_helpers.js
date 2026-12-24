@@ -1366,6 +1366,127 @@ window.helpers = window.helpers || {
       isStorageKey: isStorageKey,
     };
   })(),
+
+  _scriptPromises: new Map(),
+
+  getAssetVersion: function () {
+    if (typeof window !== "undefined" && window.asset_version) {
+      return String(window.asset_version);
+    }
+    if (typeof document !== "undefined" && typeof document.querySelector === "function") {
+      var meta = document.querySelector('meta[name="asset-version"]');
+      var content =
+        meta && typeof meta.getAttribute === "function" ? meta.getAttribute("content") : "";
+      if (content) return String(content);
+      var script = document.querySelector('script[src*="themes.js"], script[src*="?v="]');
+      if (script && script.src) {
+        var match = String(script.src).match(/[?&]v=([^&#]+)/);
+        if (match) {
+          try {
+            return decodeURIComponent(match[1]);
+          } catch {
+            return match[1];
+          }
+        }
+      }
+    }
+    return "";
+  },
+
+  getCspNonce: function () {
+    if (typeof document === "undefined" || typeof document.querySelector !== "function") {
+      return "";
+    }
+    var meta = document.querySelector('meta[name="csp-nonce"]');
+    return (
+      (meta && typeof meta.getAttribute === "function" ? meta.getAttribute("content") : "") || ""
+    );
+  },
+
+  versionedUrl: function (basePath) {
+    if (!basePath) return "";
+    var version = window.helpers.getAssetVersion();
+    if (!version) return basePath;
+    var sep = basePath.indexOf("?") >= 0 ? "&" : "?";
+    return basePath + sep + "v=" + encodeURIComponent(version);
+  },
+
+  loadScript: function (key, src, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var isReady = typeof opts.isReady === "function" ? opts.isReady : null;
+    var getResult = typeof opts.getResult === "function" ? opts.getResult : null;
+    if (isReady && isReady()) {
+      return Promise.resolve(getResult ? getResult() : undefined);
+    }
+    var cacheKey = String(key || src || "");
+    var promises = window.helpers._scriptPromises;
+    var existing = promises.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
+    if (!src || typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.reject(
+        new Error(opts.loadErrorMessage || "Cannot load script: " + (cacheKey || "unknown"))
+      );
+    }
+    var promise = new Promise(function (resolve, reject) {
+      var target = document.head || document.body || document.documentElement;
+      if (!target || typeof target.appendChild !== "function") {
+        promises.delete(cacheKey);
+        reject(new Error("No DOM container to load " + src));
+        return;
+      }
+      var script = document.createElement("script");
+      script.src = src;
+      if (opts.async) script.async = true;
+      if (opts.defer) script.defer = true;
+      var nonce = window.helpers.getCspNonce();
+      if (nonce) script.nonce = nonce;
+
+      var settled = false;
+      function cleanup() {
+        script.onload = null;
+        script.onerror = null;
+        if (typeof script.removeEventListener === "function") {
+          script.removeEventListener("load", handleLoad);
+          script.removeEventListener("error", handleError);
+        }
+      }
+      function handleLoad() {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (isReady && !isReady()) {
+          promises.delete(cacheKey);
+          if (typeof script.remove === "function") script.remove();
+          reject(
+            new Error(opts.notReadyMessage || "Script " + cacheKey + " loaded without readiness")
+          );
+          return;
+        }
+        resolve(getResult ? getResult() : undefined);
+      }
+      function handleError(err) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        promises.delete(cacheKey);
+        if (typeof script.remove === "function") script.remove();
+        reject(
+          err instanceof Error ? err : new Error(opts.loadErrorMessage || "Failed to load " + src)
+        );
+      }
+      script.onload = handleLoad;
+      script.onerror = handleError;
+      if (typeof script.addEventListener === "function") {
+        script.addEventListener("load", handleLoad);
+        script.addEventListener("error", handleError);
+      }
+      target.appendChild(script);
+    });
+    promises.set(cacheKey, promise);
+    return promise;
+  },
 };
 
 // Minimal gettext-style lookup against the server-injected catalog

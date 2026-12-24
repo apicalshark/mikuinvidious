@@ -109,6 +109,45 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mock_fetch.await_count, 1)
         self.assertEqual([r["rpid"] for r in res["replies"]], [1])
 
+    async def test_get_comments_filters_non_dict_and_non_list_replies(self):
+        payload = {
+            "cursor": {"all_count": 3, "is_end": True, "pagination_reply": {"next_offset": ""}},
+            "top_replies": [None, "bad", {"rpid": 10, "content": {"message": "Pinned"}}],
+            "replies": [123, ["nested"], {"rpid": 10}, {"rpid": 20, "content": {"message": "Normal"}}],
+        }
+        with (
+            patch.object(api_comment, "_ensure_numeric_oid", AsyncMock(return_value=12345)),
+            patch.object(api_comment, "_fetch_comment_page", AsyncMock(return_value=payload)),
+        ):
+            res = await api_comment.get_comments(
+                "BV1xx411c7xx",
+                api_comment.CommentResourceType.VIDEO,
+                1,
+                api_comment.OrderType.LIKE,
+            )
+
+        self.assertEqual([r["rpid"] for r in res["replies"]], [10, 20])
+        self.assertTrue(res["replies"][0].get("isTop"))
+        self.assertNotIn("isTop", res["replies"][1])
+
+        non_list_payload = {
+            "cursor": {"all_count": 1, "is_end": True, "pagination_reply": {"next_offset": ""}},
+            "top_replies": "not-a-list",
+            "replies": {"not": "a-list"},
+        }
+        with (
+            patch.object(api_comment, "_ensure_numeric_oid", AsyncMock(return_value=12345)),
+            patch.object(api_comment, "_fetch_comment_page", AsyncMock(return_value=non_list_payload)),
+        ):
+            res2 = await api_comment.get_comments(
+                "BV1xx411c7xx",
+                api_comment.CommentResourceType.VIDEO,
+                1,
+                api_comment.OrderType.TIME,
+            )
+
+        self.assertEqual(res2["replies"], [])
+
     async def test_get_comments_keeps_first_response_when_guest_retry_times_out(self):
         first_data = {
             "cursor": {"all_count": 5, "is_end": True, "pagination_reply": {"next_offset": ""}},
@@ -1124,6 +1163,64 @@ dom.document.dispatchEvent(new globalThis.Event("DOMContentLoaded"));
   assertEq(moreBtn.dataset.error, "1", "pagination error data flag");
   assertEq(moreBtn.classList.contains("md3-button-tonal"), false, "tonal removed on error");
   assertEq(moreIcon.classList.contains("ion-md-refresh"), true, "refresh icon on error");
+
+  // Exercise [data-comments-inline-retry]: loading state -> failure recovery -> successful reload
+  const inlineRetryBtn = new MockEl("button");
+  inlineRetryBtn.setAttribute("data-comments-inline-retry", "1");
+  inlineRetryBtn.setAttribute("data-vid", "BV1xx411c7xx");
+  inlineRetryBtn.setAttribute("data-idx", "0");
+  inlineRetryBtn.setAttribute("data-comment-type", "1");
+  const inlineRetrySpan = new MockEl("span", {{ textContent: "Retry" }});
+  inlineRetryBtn.append(inlineRetrySpan);
+  list.append(inlineRetryBtn);
+
+  const inlineEv = new globalThis.Event("click");
+  Object.defineProperty(inlineEv, "target", {{ value: inlineRetryBtn }});
+  dom.document.dispatchEvent(inlineEv);
+
+  assertEq(inlineRetryBtn.disabled, true, "inline retry button disabled while loading");
+  assertEq(inlineRetrySpan.textContent, "Loading...", "inline retry label set to Loading...");
+  assertEq(list.getAttribute("aria-busy"), "true", "list aria-busy during inline retry");
+
+  // Failure restores button state and clears loading indicators
+  resolveFetch({{ ok: false, status: 502, text: async () => "" }});
+  await new Promise((r) => setTimeout(r, 20));
+  assertEq(inlineRetryBtn.disabled, false, "inline retry re-enabled on failure");
+  assertEq(inlineRetrySpan.textContent, "Retry", "inline retry label restored on failure");
+  assertEq(list.getAttribute("aria-busy"), null, "aria-busy cleared after inline retry failure");
+
+  // Second inline retry succeeds -> renders comments, syncs sort buttons, clears sort error banner & resets load-more
+  dom.document.dispatchEvent(inlineEv);
+  const newCursor = new MockEl("div", {{ id: "comments-cursor" }});
+  newCursor.setAttribute("data-next-offset", "page3");
+  newCursor.setAttribute("data-is-end", "false");
+  newCursor.setAttribute("data-mode", "2");
+  const newItem = new MockEl("div");
+  newItem.setAttribute("data-rpid", "999");
+  resolveFetch({{
+    ok: true,
+    status: 200,
+    text: async () => "ok",
+  }});
+  const origInnerHtmlDesc = Object.getOwnPropertyDescriptor(MockEl.prototype, "innerHTML");
+  Object.defineProperty(list, "innerHTML", {{
+    configurable: true,
+    get() {{ return origInnerHtmlDesc.get.call(this); }},
+    set(v) {{
+      origInnerHtmlDesc.set.call(this, v);
+      this.children = [];
+      this.append(newItem, newCursor);
+    }},
+  }});
+  await new Promise((r) => setTimeout(r, 20));
+
+  assertEq(list.getAttribute("aria-busy"), null, "aria-busy cleared after inline retry success");
+  assertEq(errorBanner.classList.contains("hidden"), true, "stale sort error banner cleared on inline retry success");
+  assertEq(newestBtn.getAttribute("aria-pressed"), "true", "sort buttons synced to cursor mode on inline retry success");
+  assertEq(moreContainer.classList.contains("hidden"), false, "load-more container visible when hasMore");
+  assertEq(moreBtn.disabled, false, "load-more button enabled after inline retry success");
+  assertEq(moreBtn.dataset.error, undefined, "load-more error flag cleared after inline retry success");
+  assertEq(moreSpan.textContent, "Load more comments", "load-more label reset after inline retry success");
 }})().catch((err) => {{
   console.error(err);
   process.exit(1);

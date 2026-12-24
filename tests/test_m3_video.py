@@ -98,6 +98,67 @@ class TestM3Video(unittest.TestCase):
         self.assertIn(f'<meta name="twitter:image" content="{expected}" />', rendered)
         self.assertNotIn('content="https://i0.hdslb.com/bfs/archive/cover.jpg"', rendered)
 
+    def test_video_template_guards_missing_stat_with_real_intsep_filter(self):
+        from jinja2 import Undefined
+        from miku.ui.filters import _jinja2_filter_intsep
+
+        self.assertEqual(_jinja2_filter_intsep(None), "0")
+        self.assertEqual(_jinja2_filter_intsep(Undefined(name="missing")), "0")
+        self.assertEqual(_jinja2_filter_intsep("not-a-number"), "0")
+        self.assertEqual(_jinja2_filter_intsep(12345), "12,345")
+
+        self.env.filters["intsep"] = _jinja2_filter_intsep
+        template = self.env.get_template("themes/modern/video.html")
+
+        for bad_stat in (None, "not-a-dict", {}, {"view": None}):
+            with self.subTest(bad_stat=bad_stat):
+                vinfo = {
+                    "bvid": "BV1test",
+                    "title": "Test Video Title",
+                    "pic": "https://i0.hdslb.com/bfs/archive/cover.jpg",
+                    "desc": "Test Description",
+                    "pubdate": 1600000000,
+                    "tid": 1,
+                    "tname": "Animation",
+                    "owner": {"mid": 1, "name": "Creator", "face": "https://i0.hdslb.com/face.jpg"},
+                }
+                if bad_stat is not None:
+                    vinfo["stat"] = bad_stat
+                rendered = template.render(
+                    vinfo=vinfo,
+                    vset=[{"page": 1, "part": "P1", "cid": 1}],
+                    idx=0,
+                    vid="BV1test",
+                    is_live=False,
+                    vcomments={"page": {"count": 0}, "replies": []},
+                    vrelated=[
+                        {
+                            "bvid": "BV1rel1",
+                            "title": "Related No Stat",
+                            "pic": "https://i0.hdslb.com/rel.jpg",
+                            "duration": 60,
+                            "owner": {"name": "RelAuthor"},
+                        },
+                        {
+                            "bvid": "BV1rel2",
+                            "title": "Related Null Stat",
+                            "pic": "https://i0.hdslb.com/rel2.jpg",
+                            "duration": 60,
+                            "owner": {"name": "RelAuthor2"},
+                            "stat": None,
+                        },
+                    ],
+                    keywords="",
+                    site_url="https://miku.example",
+                    asset_version="1",
+                    csp_nonce="test-nonce",
+                    locale="en",
+                    i18n_catalog={},
+                )
+                self.assertIn("0 views", rendered)
+                self.assertIn("Related No Stat", rendered)
+                self.assertIn("Related Null Stat", rendered)
+
     def test_video_template_renders_with_mock_context(self):
         template = self.env.get_template("themes/modern/video.html")
         context = {
@@ -871,6 +932,58 @@ async function runScenario({ hasPlayerWrapper, fetchBehavior }) {
   if (s2.commentsContainer.children.length !== 0) {
     throw new Error("Expected aborted fetch on pagehide not to render error card");
   }
+
+  // 3. Persisted pageshow reloads unhydrated comments after pagehide abort,
+  //    but does not reload once comments are already hydrated
+  let s3Calls = 0;
+  const s3 = await runScenario({
+    hasPlayerWrapper: true,
+    fetchBehavior(callNum, _url, opts) {
+      s3Calls = callNum;
+      if (callNum === 1) {
+        return new Promise((_resolve, reject) => {
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => {
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => '<div id="hydrated-bfcache">restored</div>',
+      });
+    },
+  });
+  for (const fn of s3.winListeners.get("pagehide") || []) fn();
+  await flushMicrotasks();
+  if (s3.fetchCalls.length !== 1) {
+    throw new Error("Expected 1 aborted fetch before pageshow, got " + s3.fetchCalls.length);
+  }
+  // Non-persisted pageshow should not trigger reload
+  for (const fn of s3.winListeners.get("pageshow") || []) fn({ persisted: false });
+  await flushMicrotasks();
+  if (s3.fetchCalls.length !== 1) {
+    throw new Error("Expected non-persisted pageshow not to reload comments");
+  }
+  // Persisted pageshow should restore initial shell and reload unhydrated comments
+  for (const fn of s3.winListeners.get("pageshow") || []) fn({ persisted: true });
+  await flushMicrotasks();
+  if (s3.fetchCalls.length !== 2 || s3Calls !== 2) {
+    throw new Error("Expected persisted pageshow to reload unhydrated comments, got " + s3.fetchCalls.length);
+  }
+  if (s3.commentsContainer.innerHTML !== '<div id="hydrated-bfcache">restored</div>') {
+    throw new Error("Expected comments hydrated after persisted pageshow");
+  }
+  // Subsequent persisted pageshow should not re-fetch once commentsLoaded is true
+  for (const fn of s3.winListeners.get("pageshow") || []) fn({ persisted: true });
+  await flushMicrotasks();
+  if (s3.fetchCalls.length !== 2) {
+    throw new Error("Expected already-loaded comments not to reload on pageshow, got " + s3.fetchCalls.length);
+  }
 })().catch((err) => {
   console.error(err);
   process.exit(1);
@@ -1125,11 +1238,28 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
             return_value=[{"lan": "zh-CN", "lan_doc": "Chinese", "subtitle_url": "//aisubtitle.hdslb.com/a.json"}]
         )
 
+        def fake_redis_pipeline(transaction=True):
+            ops = []
+            pipe = MagicMock()
+            pipe.setex = lambda key, ttl, val: ops.append((key, ttl, val)) or pipe
+
+            async def _exec():
+                for key, ttl, val in ops:
+                    await fake_redis_setex(key, ttl, val)
+                return [True] * len(ops)
+
+            pipe.execute = AsyncMock(side_effect=_exec)
+            return pipe
+
         with (
             patch.object(shared_state, "appcred", fake_cred),
             patch.object(media_res.shared, "appcred", fake_cred),
             patch.object(media_res.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
+            patch.object(
+                media_res.appredis, "mget", AsyncMock(side_effect=lambda ks: [redis_store.get(k) for k in ks])
+            ),
             patch.object(media_res.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
+            patch.object(media_res.appredis, "pipeline", side_effect=fake_redis_pipeline),
             patch.object(media_res, "make_video", return_value=fake_video),
         ):
             first = await views_video._get_subtitles(fake_video, 0)
@@ -1256,6 +1386,19 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
 
         import miku.dash.fetch as dash_fetch
 
+        def fake_redis_pipeline2(transaction=True):
+            ops = []
+            pipe = MagicMock()
+            pipe.setex = lambda key, ttl, val: ops.append((key, ttl, val)) or pipe
+
+            async def _exec():
+                for key, ttl, val in ops:
+                    await fake_redis_setex(key, ttl, val)
+                return [True] * len(ops)
+
+            pipe.execute = AsyncMock(side_effect=_exec)
+            return pipe
+
         with (
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "cache_minutes", return_value=10),
@@ -1263,7 +1406,11 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
             patch.object(dash_fetch.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
             patch.object(dash_fetch.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
             patch.object(media_res.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
+            patch.object(
+                media_res.appredis, "mget", AsyncMock(side_effect=lambda ks: [redis_store.get(k) for k in ks])
+            ),
             patch.object(media_res.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
+            patch.object(media_res.appredis, "pipeline", side_effect=fake_redis_pipeline2),
             patch.object(shared_state, "appcred", fake_cred),
             patch.object(media_res.shared, "appcred", fake_cred),
             patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(side_effect=delayed_dash)),

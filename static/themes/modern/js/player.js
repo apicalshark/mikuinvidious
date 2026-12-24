@@ -10,24 +10,10 @@ const STREAMING_SCRIPT_PATHS = {
   hls: "/static/vjs/hls.min.js",
   mpegts: "/static/vjs/mpegts.js",
 };
-const _streamingScriptPromises = new Map();
-
-function getStreamingAssetVersion() {
-  if (typeof window !== "undefined" && window.asset_version) {
-    return String(window.asset_version);
-  }
-  if (typeof document !== "undefined" && typeof document.querySelector === "function") {
-    const meta = document.querySelector('meta[name="asset-version"]')?.getAttribute("content");
-    if (meta) return meta;
-  }
-  return "";
-}
-
 function getStreamingScriptUrl(kind) {
   const basePath = STREAMING_SCRIPT_PATHS[kind];
   if (!basePath) return "";
-  const version = getStreamingAssetVersion();
-  return version ? `${basePath}?v=${encodeURIComponent(version)}` : basePath;
+  return window.helpers.versionedUrl(basePath);
 }
 
 function isStreamingLibraryLoaded(kind) {
@@ -38,49 +24,16 @@ function isStreamingLibraryLoaded(kind) {
 }
 
 function loadStreamingScript(kind) {
-  if (isStreamingLibraryLoaded(kind)) {
-    return Promise.resolve();
-  }
-  const existing = _streamingScriptPromises.get(kind);
-  if (existing) {
-    return existing;
-  }
   const url = getStreamingScriptUrl(kind);
-  if (!url || typeof document === "undefined" || typeof document.createElement !== "function") {
+  if (!url) {
     return Promise.reject(new Error(`Cannot load streaming library: ${kind}`));
   }
-  const promise = new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = url;
-    script.async = true;
-    const nonce =
-      typeof document.querySelector === "function"
-        ? document.querySelector('meta[name="csp-nonce"]')?.getAttribute("content") || ""
-        : "";
-    if (nonce) script.nonce = nonce;
-    script.onload = () => {
-      if (isStreamingLibraryLoaded(kind)) {
-        resolve();
-      } else {
-        _streamingScriptPromises.delete(kind);
-        reject(new Error(`Streaming library ${kind} loaded without registering global`));
-      }
-    };
-    script.onerror = (err) => {
-      _streamingScriptPromises.delete(kind);
-      if (typeof script.remove === "function") script.remove();
-      reject(err instanceof Error ? err : new Error(`Failed to load ${url}`));
-    };
-    const target = document.head || document.body || document.documentElement;
-    if (!target || typeof target.appendChild !== "function") {
-      _streamingScriptPromises.delete(kind);
-      reject(new Error(`No DOM container to load ${url}`));
-      return;
-    }
-    target.appendChild(script);
+  return window.helpers.loadScript(kind, url, {
+    async: true,
+    isReady: () => isStreamingLibraryLoaded(kind),
+    notReadyMessage: `Streaming library ${kind} loaded without registering global`,
+    loadErrorMessage: `Failed to load ${url}`,
   });
-  _streamingScriptPromises.set(kind, promise);
-  return promise;
 }
 
 function playerStorageGet(key) {
@@ -693,16 +646,12 @@ if (typeof window !== "undefined") {
 }
 
 class LiveStreamManager {
-  constructor(videoElement, streamUrl, qualityList, qualityLabel) {
+  constructor(videoElement, streamUrl) {
     this.video = videoElement;
     this.url = streamUrl;
-    this.qualityList = qualityList;
-    this.qualityLabel = qualityLabel;
     this.player = null;
     this.isReconnecting = false;
-    this.reconnectTimer = null;
     this.monitorInterval = null;
-    this.hbInterval = null;
     this.speedZeroCount = 0;
     this.pauseTime = null;
     this.RECONNECT_THRESHOLD = 5; // Seconds
@@ -713,7 +662,6 @@ class LiveStreamManager {
 
     // CONFIGURATION CONSTANTS
     this.MAX_LATENCY_THRESHOLD = 8.0;
-    this.NORMAL_SPEED = 1.0;
 
     // UNIQUE CLIENT ID FOR DISCONNECT PINGS (128-bit, URL-safe hex)
     const _randBytes = new Uint8Array(16);
@@ -807,17 +755,7 @@ class LiveStreamManager {
       }
     );
 
-    this.player.attachMediaElement(this.video);
-    this.player.load();
-
-    const playPromise = this.player.play();
-    if (playPromise !== undefined) {
-      playPromise.catch((error) => {
-        if (error.name === "AbortError") return;
-        console.error("[LiveManager] Play failed:", error);
-        showAutoplayOverlay(this.video);
-      });
-    }
+    mountMpegtsPlayer(this.player, this.video, "[LiveManager]");
 
     this.startMonitoring();
     this.handleEvents();
@@ -1017,10 +955,6 @@ class LiveStreamManager {
       clearInterval(this.monitorInterval);
       this.monitorInterval = null;
     }
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
 
     // Remove stream ended overlay and timeupdate listener if present
     if (this._timeUpdateHandler) {
@@ -1036,38 +970,11 @@ class LiveStreamManager {
 
     this.video.onpause = null;
     this.video.onplay = null;
-    if (this.player) {
-      try {
-        this.player.pause();
-        this.player.unload();
-        this.player.detachMediaElement();
-        this.player.destroy();
-      } catch (e) {
-        console.error("[LiveManager] Error during destroy:", e);
-      }
-      this.player = null;
-    }
+    this.player = destroyMpegtsPlayer(this.player, "[LiveManager]");
   }
 
   getDiagnostics() {
-    const info = this.mediaInfo || {};
-    const videoBps = Number(info.videoDataRate || 0) * 1000;
-    const audioBps = Number(info.audioDataRate || 0) * 1000;
-    return {
-      engine: "FLV",
-      videoCodec: formatDiagnosticsCodecWithBitrate(
-        formatDiagnosticsVideoCodec(info.videoCodec),
-        videoBps
-      ),
-      audioCodec: formatDiagnosticsCodecWithBitrate(
-        formatDiagnosticsAudioCodec(info.audioCodec),
-        audioBps
-      ),
-      width: Number(info.width || 0) || null,
-      height: Number(info.height || 0) || null,
-      fps: Number(info.fps || 0) || null,
-      reconnects: this.reconnectCount,
-    };
+    return buildMpegtsDiagnostics(this.mediaInfo, this.reconnectCount);
   }
 }
 
@@ -1076,9 +983,7 @@ class VodStreamManager {
     this.video = videoElement;
     this.url = streamUrl;
     this.player = null;
-    this.monitorInterval = null;
     this.isReconnecting = false;
-    this.reconnectTimer = null;
     this.destroyed = false;
     this.reconnectCount = 0;
     this.mediaInfo = null;
@@ -1132,7 +1037,7 @@ class VodStreamManager {
     this._onLoadedMetadata = null;
   }
 
-  init() {
+  init({ autoplay = true } = {}) {
     if (typeof mpegts === "undefined" || !mpegts.isSupported() || this.destroyed) return;
 
     console.log("[VodManager] Initializing VOD:", this.url);
@@ -1150,19 +1055,8 @@ class VodStreamManager {
       }
     );
 
-    this.player.attachMediaElement(this.video);
-    this.player.load();
+    mountMpegtsPlayer(this.player, this.video, "[VodManager]", { autoplay });
 
-    const playPromise = this.player.play();
-    if (playPromise !== undefined) {
-      playPromise.catch((error) => {
-        if (error.name === "AbortError") return;
-        console.error("[VodManager] Play failed:", error);
-        showAutoplayOverlay(this.video);
-      });
-    }
-
-    this.startMonitoring();
     this.handleEvents();
   }
 
@@ -1189,22 +1083,6 @@ class VodStreamManager {
     this.recovery.scheduleRetry();
   }
 
-  startMonitoring() {
-    if (this.monitorInterval) clearInterval(this.monitorInterval);
-    this.monitorInterval = setInterval(() => {
-      if (!this.player || !this.video.buffered.length || this.isReconnecting) return;
-
-      const end = this.video.buffered.end(this.video.buffered.length - 1);
-      const bufferLen = end - this.video.currentTime;
-
-      // Optimization: If buffer is excessively large for a VOD (>60s),
-      // we can trigger cleanup if needed, but mpegts.js usually handles this via autoCleanup.
-      if (bufferLen > 60) {
-        // console.log("[VodManager] Healthy buffer:", bufferLen.toFixed(2), "s");
-      }
-    }, 5000);
-  }
-
   destroy(isFinal = true) {
     if (isFinal) {
       this.destroyed = true;
@@ -1213,48 +1091,61 @@ class VodStreamManager {
       }
     }
     this._clearLoadedListener();
-    if (this.monitorInterval) {
-      clearInterval(this.monitorInterval);
-      this.monitorInterval = null;
-    }
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-
-    if (this.player) {
-      try {
-        this.player.pause();
-        this.player.unload();
-        this.player.detachMediaElement();
-        this.player.destroy();
-      } catch (e) {
-        console.error("[VodManager] Error during destroy:", e);
-      }
-      this.player = null;
-    }
+    this.player = destroyMpegtsPlayer(this.player, "[VodManager]");
   }
 
   getDiagnostics() {
-    const info = this.mediaInfo || {};
-    const videoBps = Number(info.videoDataRate || 0) * 1000;
-    const audioBps = Number(info.audioDataRate || 0) * 1000;
-    return {
-      engine: "FLV",
-      videoCodec: formatDiagnosticsCodecWithBitrate(
-        formatDiagnosticsVideoCodec(info.videoCodec),
-        videoBps
-      ),
-      audioCodec: formatDiagnosticsCodecWithBitrate(
-        formatDiagnosticsAudioCodec(info.audioCodec),
-        audioBps
-      ),
-      width: Number(info.width || 0) || null,
-      height: Number(info.height || 0) || null,
-      fps: Number(info.fps || 0) || null,
-      reconnects: this.reconnectCount,
-    };
+    return buildMpegtsDiagnostics(this.mediaInfo, this.reconnectCount);
   }
+}
+
+function mountMpegtsPlayer(player, video, logPrefix, { autoplay = true } = {}) {
+  player.attachMediaElement(video);
+  player.load();
+
+  if (!autoplay) return;
+  const playPromise = player.play();
+  if (playPromise !== undefined) {
+    playPromise.catch((error) => {
+      if (error.name === "AbortError") return;
+      console.error(`${logPrefix} Play failed:`, error);
+      showAutoplayOverlay(video);
+    });
+  }
+}
+
+function destroyMpegtsPlayer(player, logPrefix) {
+  if (!player) return null;
+  try {
+    player.pause();
+    player.unload();
+    player.detachMediaElement();
+    player.destroy();
+  } catch (e) {
+    console.error(`${logPrefix} Error during destroy:`, e);
+  }
+  return null;
+}
+
+function buildMpegtsDiagnostics(mediaInfo, reconnectCount) {
+  const info = mediaInfo || {};
+  const videoBps = Number(info.videoDataRate || 0) * 1000;
+  const audioBps = Number(info.audioDataRate || 0) * 1000;
+  return {
+    engine: "FLV",
+    videoCodec: formatDiagnosticsCodecWithBitrate(
+      formatDiagnosticsVideoCodec(info.videoCodec),
+      videoBps
+    ),
+    audioCodec: formatDiagnosticsCodecWithBitrate(
+      formatDiagnosticsAudioCodec(info.audioCodec),
+      audioBps
+    ),
+    width: Number(info.width || 0) || null,
+    height: Number(info.height || 0) || null,
+    fps: Number(info.fps || 0) || null,
+    reconnects: reconnectCount,
+  };
 }
 
 class DashPlayerManager {
@@ -1281,6 +1172,11 @@ class DashPlayerManager {
     this._lastResignAt = 0;
     this._decodeErrorCount = 0;
     this._maxDecodeRecoveries = 1;
+    this._failedVideoCodecs = new Set();
+    this._activeVideoCodec = "";
+    this._availableVideoCodecs = [];
+    this._nativeFallbackAttempted = false;
+    this._fallbackAbortController = null;
     this._resignAbortController = null;
     this._streamInitHandler = null;
     this._seekPlaybackStarted = false;
@@ -1337,7 +1233,28 @@ class DashPlayerManager {
       },
       onManualRetry: () => {
         this._decodeErrorCount = 0;
+        this._segErrStreak = 0;
+        this._lastFreshMpdAt = 0;
+        this._failedVideoCodecs.clear();
         this.isReconnecting = false;
+        if (typeof dashjs === "undefined") {
+          if (typeof loadStreamingScript === "function") {
+            loadStreamingScript("dash")
+              .then(() => {
+                if (this.destroyed) return;
+                this.init();
+              })
+              .catch((err) => {
+                console.error("[DashManager] Failed to reload dash.js on retry:", err);
+                this.recovery.video = this.video;
+                this.recovery.failImmediately();
+              });
+          } else {
+            this.recovery.video = this.video;
+            this.recovery.failImmediately();
+          }
+          return;
+        }
         this.reconnect();
       },
       onRecovered: () => {
@@ -1351,12 +1268,27 @@ class DashPlayerManager {
     });
   }
 
+  _hasMediaSourceSupport() {
+    return (
+      typeof window !== "undefined" &&
+      (typeof window.ManagedMediaSource !== "undefined" ||
+        typeof window.WebKitMediaSource !== "undefined" ||
+        typeof window.MediaSource !== "undefined")
+    );
+  }
+
   init() {
-    if (this.destroyed || typeof dashjs === "undefined") {
-      if (typeof dashjs === "undefined") {
-        console.error("[DashManager] dash.js not loaded");
-        this.fallbackToNative();
-      }
+    if (this.destroyed) {
+      return;
+    }
+    if (!this._hasMediaSourceSupport()) {
+      console.warn("[DashManager] MediaSource API unsupported in this browser");
+      this.fallbackToNative();
+      return;
+    }
+    if (typeof dashjs === "undefined") {
+      console.error("[DashManager] dash.js not loaded");
+      this.fallbackToNative();
       return;
     }
     this._userAudioChoice = false;
@@ -1369,15 +1301,32 @@ class DashPlayerManager {
     this.player = dashjs.MediaPlayer().create();
     if (typeof this.player.setCustomInitialTrackSelectionFunction === "function") {
       this.player.setCustomInitialTrackSelectionFunction((tracks) => {
-        if (!Array.isArray(tracks) || tracks.length <= 1 || tracks[0]?.type !== "video") {
+        if (!Array.isArray(tracks) || !tracks.length || tracks[0]?.type !== "video") {
           return tracks;
         }
-        const order = window.helpers.codecPriorityOrder(window.helpers.getPreferredCodec());
-        for (const wanted of order) {
-          const match = tracks.find((t) => this._trackCodecLabel(t) === wanted);
-          if (match) return [match];
+        this._availableVideoCodecs = [
+          ...new Set(tracks.map((t) => this._trackCodecLabel(t)).filter(Boolean)),
+        ];
+        if (tracks.length <= 1) {
+          this._activeVideoCodec = this._trackCodecLabel(tracks[0]);
+          return tracks;
         }
-        return [tracks[0]];
+        const eligible = tracks.filter((t) => {
+          const label = this._trackCodecLabel(t);
+          return !label || !this._failedVideoCodecs.has(label);
+        });
+        const pool = eligible.length > 0 ? eligible : tracks;
+        const order = window.helpers.codecPriorityOrder(window.helpers.getPreferredCodec());
+        let chosen = pool[0];
+        for (const wanted of order) {
+          const match = pool.find((t) => this._trackCodecLabel(t) === wanted);
+          if (match) {
+            chosen = match;
+            break;
+          }
+        }
+        this._activeVideoCodec = this._trackCodecLabel(chosen);
+        return [chosen];
       });
     }
     this.player.initialize(this.video, absoluteUrl, false);
@@ -1421,22 +1370,34 @@ class DashPlayerManager {
     this._errorHandler = (event) => {
       const err = event && event.error;
       if (!err) return;
+      // Capability errors (23=MediaSource, 35=MediaKeys/capability) are permanent in this browser
+      if (err.code === 23 || err.code === 35) {
+        console.warn(
+          "[DashManager] DASH capability error, falling back to native:",
+          err.code,
+          err.message
+        );
+        this.fallbackToNative();
+        return;
+      }
       // Segment-download errors (26=sidx, 27=media, 28=init) mean dash.js
       // already exhausted its own retries; its ABR drops to a lower
-      // representation on its own. A full re-init here would discard the
-      // buffer and replay the same failing requests in a loop.
+      // representation on its own when ABR is enabled.
       if (err.code === 26 || err.code === 27 || err.code === 28) {
-        // Forensics for rare unreproducible failures: dash.js attaches the
-        // fragment request (bytesLoaded/bytesTotal) and response (status)
-        // to err.data, so the next occurrence logs enough to tell a
-        // transport abort apart from an upstream short body.
         const req = (err.data && err.data.request) || {};
         const resp = (err.data && err.data.response) || {};
+        const reqUrl = String(req.url || "");
+        const mediaType =
+          req.mediaType || err.data?.mediaType || (reqUrl.includes("/audio/") ? "audio" : "video");
+        const abrOff = this._isAbrOffForMediaType(mediaType);
         console.warn(
-          "[DashManager] Segment unavailable, leaving it to ABR:",
+          abrOff
+            ? "[DashManager] Segment unavailable with ABR off, recovering immediately:"
+            : "[DashManager] Segment unavailable, leaving it to ABR:",
           err.code,
           err.message,
           {
+            mediaType,
             url: req.url,
             bytesLoaded: req.bytesLoaded,
             bytesTotal: req.bytesTotal,
@@ -1447,17 +1408,40 @@ class DashPlayerManager {
                 : undefined,
           }
         );
-        // ...unless failures are systematic: consecutive segment errors
-        // while playback position is frozen mean every rendition fails —
-        // all tracks share one signed-URL expiry window, so ABR cannot
-        // route around it. Recover with a freshly-fetched manifest, like
-        // the official player's expiry-stamped errors + prefetchPlayUrl.
-        // (Progress resets the streak, so isolated sick-edge fragments
-        // keep the cheap ABR-only path.)
         const pos = this.video ? this.video.currentTime : 0;
         if (pos > (this._lastSegErrPos || 0) + 1) this._segErrStreak = 0;
         this._lastSegErrPos = pos;
         this._segErrStreak = (this._segErrStreak || 0) + 1;
+        if (abrOff) {
+          this._segErrStreak = 0;
+          const freshAllowed = this._freshReconnectAllowed();
+          if (resp.status === 403) {
+            if (freshAllowed) this._lastFreshMpdAt = Date.now();
+            if (this._resignMpdUrlAndReconnect(freshAllowed)) {
+              return;
+            }
+          }
+          if (freshAllowed) {
+            this._lastFreshMpdAt = Date.now();
+            try {
+              const u = new URL(this.mpdUrl, window.location.href);
+              u.searchParams.set("fresh", "1");
+              this.mpdUrl = u.pathname + u.search + u.hash;
+            } catch {
+              /* keep the current manifest URL */
+            }
+          } else {
+            try {
+              const u = new URL(this.mpdUrl, window.location.href);
+              u.searchParams.delete("fresh");
+              this.mpdUrl = u.pathname + u.search + u.hash;
+            } catch {
+              /* keep the current manifest URL */
+            }
+          }
+          this.reconnect();
+          return;
+        }
         if (this._segErrStreak >= 3 && this._freshReconnectAllowed()) {
           this._segErrStreak = 0;
           this._lastFreshMpdAt = Date.now();
@@ -1492,6 +1476,33 @@ class DashPlayerManager {
         errMessage.includes("MEDIA_ERR_DECODE") ||
         errMessage.includes("MEDIA_ERR_SRC_NOT_SUPPORTED");
       if (isDecodeError) {
+        let activeCodec = this._activeVideoCodec;
+        if (!activeCodec && this.player) {
+          try {
+            const curTrack = this.player.getCurrentTrackFor?.("video");
+            activeCodec = curTrack ? this._trackCodecLabel(curTrack) : "";
+          } catch {
+            /* ignore */
+          }
+        }
+        if (activeCodec) {
+          this._failedVideoCodecs.add(activeCodec);
+        }
+        const hasUntriedCodec = this._availableVideoCodecs.some(
+          (c) => c && !this._failedVideoCodecs.has(c)
+        );
+        if (hasUntriedCodec) {
+          console.warn(
+            "[DashManager] DASH decode error on codec",
+            activeCodec || "unknown",
+            "— excluding failed codec and reconnecting"
+          );
+          if (this._resignMpdUrlAndReconnect(true)) {
+            return;
+          }
+          this.reconnect();
+          return;
+        }
         this._decodeErrorCount = (this._decodeErrorCount || 0) + 1;
         console.warn(
           "[DashManager] DASH decode error:",
@@ -1521,8 +1532,10 @@ class DashPlayerManager {
       this._buildCodecMenu();
       this._buildVideoMenu();
       this._buildAudioMenu();
-      if (!this._applySavedQuality()) {
+      if (this._lockVideo()) {
         this._applyLockVideo();
+      } else {
+        this._applySavedQuality();
       }
       this._applyTierAudio();
       this._syncQualityUI();
@@ -1587,15 +1600,13 @@ class DashPlayerManager {
       });
     };
     this._onVideoTimeUpdate = () => {
-      if (
-        this._decodeErrorCount > 0 &&
-        this.video &&
-        !this.video.paused &&
-        !this.video.seeking &&
-        this.video.readyState >= 3 &&
-        this.video.currentTime > 0.5
-      ) {
-        this._decodeErrorCount = 0;
+      if (this.video && !this.video.paused && !this.video.seeking && this.video.readyState >= 3) {
+        if (this._segErrStreak > 0 && this.video.currentTime > (this._lastSegErrPos || 0) + 1) {
+          this._segErrStreak = 0;
+        }
+        if (this._decodeErrorCount > 0 && this.video.currentTime > 0.5) {
+          this._decodeErrorCount = 0;
+        }
       }
       if (
         this._pendingSeekTime === null ||
@@ -1666,6 +1677,11 @@ class DashPlayerManager {
     } catch (e) {
       console.warn("[DashManager] Could not apply initial seek:", e);
     }
+  }
+
+  _isAbrOffForMediaType(mediaType) {
+    if (mediaType === "audio") return true;
+    return this._lockVideo() || this._manualVideoLock;
   }
 
   _freshReconnectAllowed() {
@@ -1820,6 +1836,71 @@ class DashPlayerManager {
     } catch {
       /* ignore */
     }
+  }
+
+  _storageRemove(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  _isAutoVideoMode() {
+    return !this._manualVideoLock && !this._lockVideo();
+  }
+
+  _bestVideoRep(reps) {
+    let best = null;
+    for (const r of reps || []) {
+      if (best == null) {
+        best = r;
+        continue;
+      }
+      const qDiff = Number(this._repQn(r) || 0) - Number(this._repQn(best) || 0);
+      if (qDiff !== 0) {
+        if (qDiff > 0) best = r;
+        continue;
+      }
+      const hDiff = Number(r.height || 0) - Number(best.height || 0);
+      if (hDiff !== 0) {
+        if (hDiff > 0) best = r;
+        continue;
+      }
+      if (Number(r.bandwidth || 0) > Number(best.bandwidth || 0)) best = r;
+    }
+    return best;
+  }
+
+  _findNearestRep(reps, targetQn) {
+    if (!Array.isArray(reps) || !reps.length || !Number.isFinite(targetQn)) return null;
+    let bestLe = null;
+    let bestGt = null;
+    const isBetterSameTier = (cand, cur) => {
+      const hDiff = Number(cand.height || 0) - Number(cur.height || 0);
+      if (hDiff !== 0) return hDiff > 0;
+      return Number(cand.bandwidth || 0) > Number(cur.bandwidth || 0);
+    };
+    for (const r of reps) {
+      const qn = this._repQn(r);
+      if (qn == null) continue;
+      if (qn <= targetQn) {
+        if (
+          !bestLe ||
+          qn > Number(this._repQn(bestLe) || 0) ||
+          (qn === Number(this._repQn(bestLe) || 0) && isBetterSameTier(r, bestLe))
+        ) {
+          bestLe = r;
+        }
+      } else if (
+        !bestGt ||
+        qn < Number(this._repQn(bestGt) || 0) ||
+        (qn === Number(this._repQn(bestGt) || 0) && isBetterSameTier(r, bestGt))
+      ) {
+        bestGt = r;
+      }
+    }
+    return bestLe || bestGt;
   }
 
   _savedVideoQn() {
@@ -2037,13 +2118,19 @@ class DashPlayerManager {
     try {
       if (window.is_audio || !this.player) return;
       const tracks = this.player.getTracksFor("video") || [];
+      this._availableVideoCodecs = [
+        ...new Set(tracks.map((t) => this._trackCodecLabel(t)).filter(Boolean)),
+      ];
+      const cur = this.player.getCurrentTrackFor("video");
+      if (cur) {
+        this._activeVideoCodec = this._trackCodecLabel(cur);
+      }
       if (tracks.length <= 1) {
         this._videoTracks = tracks;
         window.MikuPlayerUI?.setVideoCodecs([], null, null);
         return;
       }
       this._videoTracks = tracks;
-      const cur = this.player.getCurrentTrackFor("video");
       const curKey = cur ? this._trackKey(cur, Math.max(tracks.indexOf(cur), 0)) : null;
       const items = tracks.map((trk, i) => ({
         id: this._trackKey(trk, i),
@@ -2062,6 +2149,9 @@ class DashPlayerManager {
       if (window.is_audio || !this.player) return;
       const tracks = this._videoTracks || this.player.getTracksFor("video") || [];
       const cur = this.player.getCurrentTrackFor("video");
+      if (cur) {
+        this._activeVideoCodec = this._trackCodecLabel(cur);
+      }
       window.MikuPlayerUI?.syncVideoCodec(
         cur ? this._trackKey(cur, Math.max(tracks.indexOf(cur), 0)) : null
       );
@@ -2079,12 +2169,16 @@ class DashPlayerManager {
       const cur = this.player.getCurrentTrackFor("video");
       if (cur && this._trackKey(cur, Math.max(tracks.indexOf(cur), 0)) === String(trackKey)) return;
       const qn = this._repQn(this.player.getCurrentRepresentationForType("video"));
+      this._failedVideoCodecs.clear();
       this._restoreSeekCaps();
       this.player.setCurrentTrack(target);
+      this._activeVideoCodec = this._trackCodecLabel(target);
       this._buildVideoMenu();
       this._syncCodecMenu();
-      if (qn != null && (this._manualVideoLock || this._lockVideo())) {
+      if (this._manualVideoLock && qn != null) {
         this.setQuality({ quality: qn, persist: false });
+      } else if (this._lockVideo()) {
+        this._applyLockVideo();
       }
       this._syncQualityUI();
     } catch (e) {
@@ -2175,12 +2269,21 @@ class DashPlayerManager {
         return Number(b.bandwidth || 0) - Number(a.bandwidth || 0);
       });
       const cur = this.player.getCurrentRepresentationForType("video");
-      const tracks = sorted.map((r) => ({
-        id: r.id,
-        qn: String(this._repQn(r) || ""),
-        label: this._videoRepLabel(r),
-      }));
-      window.MikuPlayerUI?.setVideoTracks(tracks, cur ? cur.id : null, (trk) => {
+      const autoLabel = typeof I18n !== "undefined" ? I18n.t("Auto") : "Auto";
+      const tracks = [
+        { id: "auto", qn: "auto", label: autoLabel },
+        ...sorted.map((r) => ({
+          id: r.id,
+          qn: String(this._repQn(r) || ""),
+          label: this._videoRepLabel(r),
+        })),
+      ];
+      const activeId = this._isAutoVideoMode() ? "auto" : cur ? cur.id : null;
+      window.MikuPlayerUI?.setVideoTracks(tracks, activeId, (trk) => {
+        if (trk.id === "auto" || trk.qn === "auto") {
+          this.setAutoQuality();
+          return;
+        }
         this.setQuality({ repId: trk.id, quality: trk.qn, new_description: trk.label });
       });
     } catch (e) {
@@ -2188,8 +2291,28 @@ class DashPlayerManager {
     }
   }
 
+  setAutoQuality() {
+    this._storageRemove("miku_player_quality");
+    this._manualVideoLock = false;
+    this._restoreSeekCaps();
+    if (this.player) {
+      const enableAbr = !this._lockVideo();
+      this.player.updateSettings({
+        streaming: { abr: { autoSwitchBitrate: { video: enableAbr } } },
+      });
+      if (!enableAbr) {
+        this._applyLockVideo();
+      }
+    }
+    this._syncQualityUI();
+  }
+
   setQuality(source) {
     if (!this.player) return;
+    if (source?.repId === "auto" || source?.quality === "auto") {
+      this.setAutoQuality();
+      return;
+    }
     try {
       // Representations API of the vendored dash.js.
       const reps = this.player.getRepresentationsByType("video") || [];
@@ -2203,6 +2326,12 @@ class DashPlayerManager {
       if (!target && source?.quality != null) {
         // MPD Representation ids are "video_<qn>_<codecid>"
         target = reps.find((r) => String(r.id).includes(`_${source.quality}_`));
+        if (!target) {
+          const targetQn = parseInt(source.quality, 10);
+          if (Number.isFinite(targetQn)) {
+            target = this._findNearestRep(reps, targetQn);
+          }
+        }
       }
       if (!target) {
         console.warn("[DashManager] DASH quality is not present in the manifest:", source?.quality);
@@ -2229,6 +2358,21 @@ class DashPlayerManager {
     try {
       const rep = this.player.getCurrentRepresentationForType("video");
       if (!rep) return;
+      if (this._isAutoVideoMode()) {
+        const height = Number(rep.height || 0);
+        const autoLabel =
+          height > 0
+            ? typeof I18n !== "undefined"
+              ? I18n.t("Auto (%(height)sp)", { height })
+              : `Auto (${height}p)`
+            : typeof I18n !== "undefined"
+              ? I18n.t("Auto")
+              : "Auto";
+        const label = document.getElementById("current-quality-label");
+        if (label) label.innerText = autoLabel;
+        window.MikuPlayerUI?.syncVideoQuality("auto", autoLabel, "auto");
+        return;
+      }
       const m = /_(\d+)_/.exec(String(rep.id || ""));
       const qn = m
         ? m[1]
@@ -2312,6 +2456,14 @@ class DashPlayerManager {
       }
       this._resignAbortController = null;
     }
+    if (this._fallbackAbortController) {
+      try {
+        this._fallbackAbortController.abort();
+      } catch {
+        /* ignore */
+      }
+      this._fallbackAbortController = null;
+    }
     this._clearLoadedListener();
     if (this.video) {
       if (this._onVideoPlaying) this.video.removeEventListener("playing", this._onVideoPlaying);
@@ -2364,8 +2516,91 @@ class DashPlayerManager {
   }
 
   fallbackToNative() {
-    // dash.js unavailable — no progressive src for on-demand DASH; show overlay
-    console.error("[DashManager] DASH playback unavailable in this browser.");
+    if (this._nativeFallbackAttempted || this.destroyed) {
+      if (!this.destroyed && this.recovery) {
+        this.recovery.video = this.video;
+        this.recovery.failImmediately();
+      }
+      return;
+    }
+    this._nativeFallbackAttempted = true;
+    this.isReconnecting = false;
+    this.destroy(false);
+
+    const failNow = () => {
+      if (this.destroyed) return;
+      this.recovery.video = this.video;
+      this.recovery.failImmediately();
+    };
+
+    if (
+      typeof fetch !== "function" ||
+      !window.current_vid ||
+      window.idx == null ||
+      window.idx === ""
+    ) {
+      console.error("[DashManager] DASH playback unavailable; cannot fetch progressive fallback.");
+      failNow();
+      return;
+    }
+
+    const baseUrl = this._buildResignUrl();
+    const progressiveUrl = baseUrl.includes("?")
+      ? `${baseUrl}&progressive=1`
+      : `${baseUrl}?progressive=1`;
+    const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    this._fallbackAbortController = abortCtrl;
+    const fetchOpts = abortCtrl
+      ? { credentials: "same-origin", signal: abortCtrl.signal }
+      : { credentials: "same-origin" };
+
+    fetch(progressiveUrl, fetchOpts)
+      .then((res) => (res.ok ? res.text() : ""))
+      .then((html) => {
+        if (this._fallbackAbortController === abortCtrl) this._fallbackAbortController = null;
+        if (this.destroyed || abortCtrl?.signal?.aborted) return;
+        if (!html) {
+          failNow();
+          return;
+        }
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const videoEl = doc.querySelector("video[src]");
+        const progressiveSrc = videoEl ? videoEl.getAttribute("src") : "";
+        if (!progressiveSrc) {
+          failNow();
+          return;
+        }
+        if (window.dashManager === this) {
+          window.dashManager = null;
+        }
+        window.is_dash = false;
+        this.destroy(true);
+        if (this.video) {
+          if (typeof this.video.removeAttribute === "function") {
+            this.video.removeAttribute("data-dash-url");
+          }
+          this.video.src = progressiveSrc;
+          if (typeof this.video.load === "function") {
+            this.video.load();
+          }
+          if (typeof attachNativeErrorRecovery === "function") {
+            attachNativeErrorRecovery(this.video);
+          }
+          if (typeof this.video.play === "function") {
+            this.video.play().catch((error) => {
+              if (error && error.name === "NotAllowedError") {
+                showAutoplayOverlay(this.video);
+              }
+            });
+          }
+        }
+      })
+      .catch((err) => {
+        if (this._fallbackAbortController === abortCtrl) this._fallbackAbortController = null;
+        if (this.destroyed || abortCtrl?.signal?.aborted || err?.name === "AbortError") return;
+        console.error("[DashManager] Progressive fallback fetch failed:", err);
+        failNow();
+      });
   }
 }
 
@@ -2506,9 +2741,8 @@ async function triggerNativeRecovery(video) {
 }
 
 class VodBufferController {
-  constructor(videoElement, minBuffer = 1.5) {
+  constructor(videoElement) {
     this.video = videoElement;
-    this.minBuffer = minBuffer;
     this.checkInterval = null;
     this.lastTime = 0;
     this.stuckDuration = 0;
@@ -2790,7 +3024,6 @@ function scheduleInitialSeek(video, targetSeconds) {
 async function initMikuPlayer() {
   const video = document.getElementById("player");
   const danmakuContainer = document.getElementById("danmaku-container");
-  const qualityList = document.getElementById("quality-list");
   const label = document.getElementById("current-quality-label");
   const controller = document.getElementById("miku-player");
 
@@ -2873,7 +3106,7 @@ async function initMikuPlayer() {
 
   // 2. Quality Selection Logic
   if (window.is_live) {
-    setupLivePlayer(video, qualityList, label);
+    setupLivePlayer(video, label);
   } else {
     let savedProgressiveSrc = null;
     if (!window.is_dash && !window.is_audio && Array.isArray(window.supported_src)) {
@@ -2893,7 +3126,7 @@ async function initMikuPlayer() {
       }
     }
 
-    setupVodQuality(video, qualityList, label);
+    setupVodQuality(video, label);
     setupAutoNext(video);
     if (!window.is_progressive_audio && window.current_vid && typeof fetch === "function") {
       const timelineUrl = `/api/component/timeline/${encodeURIComponent(window.current_vid)}/${window.idx || 0}`;
@@ -2982,40 +3215,12 @@ async function initMikuPlayer() {
           });
       }
     } else if (currentSrc.includes(".flv")) {
-      const manager = new VodStreamManager(video, currentSrc);
-      window.vodManager = manager;
-      if (typeof mpegts !== "undefined") {
-        if (mpegts.isSupported()) {
-          manager.init();
+      bootstrapVodMpegts(video, currentSrc, {
+        initGen,
+        onReady: () => {
           scheduleInitialSeek(video, initialStartTime);
-        } else {
-          window.vodManager = null;
-        }
-      } else {
-        loadStreamingScript("mpegts")
-          .then(() => {
-            if (
-              manager.destroyed ||
-              window._mikuBfcacheHidden ||
-              window.vodManager !== manager ||
-              initGen !== window._mikuPlayerBootstrapGen
-            ) {
-              return;
-            }
-            if (typeof mpegts === "undefined" || !mpegts.isSupported()) {
-              window.vodManager = null;
-              return;
-            }
-            manager.init();
-            scheduleInitialSeek(video, initialStartTime);
-          })
-          .catch((err) => {
-            console.error("[VodManager] Failed to load mpegts.js:", err);
-            if (window.vodManager === manager) {
-              window.vodManager = null;
-            }
-          });
-      }
+        },
+      });
     } else if (
       !savedProgressiveSrc &&
       flvSrc &&
@@ -3024,8 +3229,6 @@ async function initMikuPlayer() {
     ) {
       video._flvFallbackTried = true;
       const flvUrl = `/proxy/video/${window.current_vid}_${window.idx}_${flvSrc.quality}.flv`;
-      const manager = new VodStreamManager(video, flvUrl);
-      window.vodManager = manager;
       const playNativeFallback = () => {
         attachNativeErrorRecovery(video);
         scheduleInitialSeek(video, initialStartTime);
@@ -3035,47 +3238,17 @@ async function initMikuPlayer() {
           }
         });
       };
-      if (typeof mpegts !== "undefined") {
-        console.log("[Player] Preferring FLV over MP4 to avoid H264 decode issues:", flvUrl);
-        video.src = flvUrl;
-        manager.init();
-        scheduleInitialSeek(video, initialStartTime);
-      } else {
-        loadStreamingScript("mpegts")
-          .then(() => {
-            if (
-              manager.destroyed ||
-              window._mikuBfcacheHidden ||
-              window.vodManager !== manager ||
-              initGen !== window._mikuPlayerBootstrapGen
-            ) {
-              return;
-            }
-            if (typeof mpegts === "undefined" || !mpegts.isSupported()) {
-              window.vodManager = null;
-              playNativeFallback();
-              return;
-            }
-            console.log("[Player] Preferring FLV over MP4 to avoid H264 decode issues:", flvUrl);
-            video.src = flvUrl;
-            manager.init();
-            scheduleInitialSeek(video, initialStartTime);
-          })
-          .catch((err) => {
-            console.error("[VodManager] Failed to load mpegts.js:", err);
-            if (window.vodManager === manager) {
-              window.vodManager = null;
-            }
-            if (
-              manager.destroyed ||
-              window._mikuBfcacheHidden ||
-              initGen !== window._mikuPlayerBootstrapGen
-            ) {
-              return;
-            }
-            playNativeFallback();
-          });
-      }
+      bootstrapVodMpegts(video, flvUrl, {
+        initGen,
+        onBeforeInit: () => {
+          console.log("[Player] Preferring FLV over MP4 to avoid H264 decode issues:", flvUrl);
+          video.src = flvUrl;
+        },
+        onReady: () => {
+          scheduleInitialSeek(video, initialStartTime);
+        },
+        onFallback: playNativeFallback,
+      });
     } else {
       scheduleInitialSeek(video, initialStartTime);
       video.play().catch((error) => {
@@ -3088,10 +3261,7 @@ async function initMikuPlayer() {
 
   // 2.5. Buffer Controller for VOD (FLV, and progressive MP4). DASH manages its own buffer via dash.js.
   if (!window.is_live && !window.is_dash) {
-    const src = video.src || "";
-    const isNativeMp4 = !src.includes(".flv");
-    const minBuffer = isNativeMp4 ? 4.0 : 1.5;
-    window.vodBufferController = new VodBufferController(video, minBuffer);
+    window.vodBufferController = new VodBufferController(video);
     window.vodBufferController.start();
   }
 
@@ -3108,6 +3278,58 @@ async function initMikuPlayer() {
   if (!window.is_live && !window.vodManager && !window.hls && !window.dashManager) {
     attachNativeErrorRecovery(video);
   }
+}
+
+function bootstrapVodMpegts(video, streamUrl, options = {}) {
+  const { initGen, autoplay = true, onBeforeInit, onReady, onFallback } = options;
+  const manager = new VodStreamManager(video, streamUrl);
+  window.vodManager = manager;
+  const isStale = () =>
+    manager.destroyed ||
+    window._mikuBfcacheHidden ||
+    window.vodManager !== manager ||
+    (initGen !== undefined && initGen !== window._mikuPlayerBootstrapGen);
+  const startManager = () => {
+    if (typeof onBeforeInit === "function") onBeforeInit(manager);
+    manager.init({ autoplay });
+    if (typeof onReady === "function") onReady(manager);
+  };
+
+  if (typeof mpegts !== "undefined") {
+    if (mpegts.isSupported()) {
+      startManager();
+    } else {
+      window.vodManager = null;
+      if (typeof onFallback === "function") onFallback();
+    }
+    return manager;
+  }
+
+  loadStreamingScript("mpegts")
+    .then(() => {
+      if (isStale()) return;
+      if (typeof mpegts === "undefined" || !mpegts.isSupported()) {
+        window.vodManager = null;
+        if (typeof onFallback === "function") onFallback();
+        return;
+      }
+      startManager();
+    })
+    .catch((err) => {
+      console.error("[VodManager] Failed to load mpegts.js:", err);
+      if (window.vodManager === manager) {
+        window.vodManager = null;
+      }
+      if (
+        manager.destroyed ||
+        window._mikuBfcacheHidden ||
+        (initGen !== undefined && initGen !== window._mikuPlayerBootstrapGen)
+      ) {
+        return;
+      }
+      if (typeof onFallback === "function") onFallback();
+    });
+  return manager;
 }
 
 function attachNativeErrorRecovery(video) {
@@ -3140,6 +3362,7 @@ function claimWatchPrefetch(kind, vid, idx, url) {
 let danmakuFetchController = null;
 let danmakuListenerController = null;
 let danmakuResizeObserver = null;
+let danmakuResizeRaf = null;
 let danmakuFullscreenTimer = null;
 let danmakuSettingsUnsub = null;
 let danmakuGeneration = 0;
@@ -3165,6 +3388,12 @@ function destroyDanmaku() {
   if (danmakuResizeObserver) {
     danmakuResizeObserver.disconnect();
     danmakuResizeObserver = null;
+  }
+  if (danmakuResizeRaf !== null) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(danmakuResizeRaf);
+    }
+    danmakuResizeRaf = null;
   }
   if (window.dm) {
     if (typeof window.dm.destroy === "function") {
@@ -3231,8 +3460,15 @@ function initDanmaku(video, container, controller) {
   };
 
   const applyOpacity = (cfg) => {
-    container.style.opacity = String(cfg.opacity / 100);
+    const nextOpacity = String(cfg.opacity / 100);
+    if (container.style.opacity !== nextOpacity) {
+      container.style.opacity = nextOpacity;
+    }
   };
+
+  let lastLayoutWidth = null;
+  let lastLayoutHeight = null;
+  let lastLayoutArea = null;
 
   const updateSize = () => {
     if (generation !== danmakuGeneration || !window.dm || !video || !container) return;
@@ -3241,14 +3477,40 @@ function initDanmaku(video, container, controller) {
     if (rect.width === 0 || rect.height === 0) return;
 
     const cfg = getSettings();
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
+    const area = cfg.area;
+    if (width === lastLayoutWidth && height === lastLayoutHeight && area === lastLayoutArea) {
+      return;
+    }
+    lastLayoutWidth = width;
+    lastLayoutHeight = height;
+    lastLayoutArea = area;
+
     Object.assign(container.style, {
       width: "100%",
-      height: cfg.area + "%",
+      height: area + "%",
       left: "0",
       top: "0",
     });
 
     window.dm.resize();
+  };
+
+  const scheduleUpdateSize = () => {
+    if (generation !== danmakuGeneration) return;
+    if (typeof requestAnimationFrame !== "function") {
+      updateSize();
+      return;
+    }
+    if (danmakuResizeRaf !== null) return;
+    let ranSync = false;
+    const rafId = requestAnimationFrame(() => {
+      ranSync = true;
+      danmakuResizeRaf = null;
+      updateSize();
+    });
+    danmakuResizeRaf = ranSync ? null : (rafId ?? null);
   };
 
   const pruneLiveRunningComments = (cfg) => {
@@ -3304,6 +3566,9 @@ function initDanmaku(video, container, controller) {
       window.dm.show();
     }
 
+    lastLayoutWidth = null;
+    lastLayoutHeight = null;
+    lastLayoutArea = null;
     updateSize();
   };
 
@@ -3319,27 +3584,29 @@ function initDanmaku(video, container, controller) {
       danmakuListenerController = listenerAc;
       const { signal } = listenerAc;
 
-      const ro = new ResizeObserver(() => requestAnimationFrame(updateSize));
-      ro.observe(controller);
-      danmakuResizeObserver = ro;
+      if (typeof ResizeObserver === "function") {
+        const ro = new ResizeObserver(scheduleUpdateSize);
+        ro.observe(controller);
+        danmakuResizeObserver = ro;
+      } else {
+        window.addEventListener("resize", scheduleUpdateSize, { signal });
+      }
 
-      video.addEventListener("loadedmetadata", updateSize, { signal });
-      video.addEventListener("resize", updateSize, { signal });
+      video.addEventListener("loadedmetadata", scheduleUpdateSize, { signal });
+      video.addEventListener("resize", scheduleUpdateSize, { signal });
 
       const onFullscreenChange = () => {
-        updateSize();
+        scheduleUpdateSize();
         if (danmakuFullscreenTimer) clearTimeout(danmakuFullscreenTimer);
         danmakuFullscreenTimer = setTimeout(() => {
           danmakuFullscreenTimer = null;
-          updateSize();
+          scheduleUpdateSize();
         }, 100);
       };
 
       ["fullscreenchange", "webkitfullscreenchange"].forEach((evt) => {
         document.addEventListener(evt, onFullscreenChange, { signal });
       });
-
-      window.addEventListener("resize", updateSize, { signal });
 
       if (typeof danmakuSettingsUnsub === "function") {
         danmakuSettingsUnsub();
@@ -3387,6 +3654,12 @@ function initDanmaku(video, container, controller) {
       signal.addEventListener(
         "abort",
         () => {
+          if (danmakuResizeRaf !== null) {
+            if (typeof cancelAnimationFrame === "function") {
+              cancelAnimationFrame(danmakuResizeRaf);
+            }
+            danmakuResizeRaf = null;
+          }
           if (typeof danmakuSettingsUnsub === "function") {
             danmakuSettingsUnsub();
             danmakuSettingsUnsub = null;
@@ -3442,7 +3715,7 @@ function initDanmaku(video, container, controller) {
   }
 }
 
-function mountLiveHlsPlayer(video, hlsUrl, list, label) {
+function mountLiveHlsPlayer(video, hlsUrl, label) {
   if (window._mikuHlsRecovery) {
     window._mikuHlsRecovery.destroy();
     window._mikuHlsRecovery = null;
@@ -3507,7 +3780,7 @@ function mountLiveHlsPlayer(video, hlsUrl, list, label) {
       },
       onManualRetry: () => {
         destroyHlsOnce();
-        mountLiveHlsPlayer(video, hlsUrl, list, label);
+        mountLiveHlsPlayer(video, hlsUrl, label);
       },
     });
     window._mikuHlsRecovery = recovery;
@@ -3517,7 +3790,7 @@ function mountLiveHlsPlayer(video, hlsUrl, list, label) {
     window.hls = hls;
 
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
-      updateLiveQualityMenu(video, hls, null, list, label, true);
+      updateLiveQualityMenu(video, hls, label, true);
       video.play().catch(() => {});
     });
 
@@ -3562,7 +3835,7 @@ function mountLiveHlsPlayer(video, hlsUrl, list, label) {
   }
 }
 
-function setupLivePlayer(video, list, label) {
+function setupLivePlayer(video, label) {
   if (window.isSettingUp) return;
   window.isSettingUp = true;
   const setupGen = (window._mikuLiveSetupGen = (window._mikuLiveSetupGen || 0) + 1);
@@ -3594,7 +3867,7 @@ function setupLivePlayer(video, list, label) {
   if (isHls) {
     const hlsUrl = `${liveUrl}${liveUrl.includes("?") ? "&" : "?"}format=hls`;
     if (typeof Hls !== "undefined") {
-      mountLiveHlsPlayer(video, hlsUrl, list, label);
+      mountLiveHlsPlayer(video, hlsUrl, label);
     } else {
       loadStreamingScript("hls")
         .then(() => {
@@ -3609,7 +3882,7 @@ function setupLivePlayer(video, list, label) {
           ) {
             return;
           }
-          mountLiveHlsPlayer(video, hlsUrl, list, label);
+          mountLiveHlsPlayer(video, hlsUrl, label);
         })
         .catch((err) => {
           console.error("[Player] Failed to load hls.js:", err);
@@ -3624,14 +3897,14 @@ function setupLivePlayer(video, list, label) {
           ) {
             return;
           }
-          mountLiveHlsPlayer(video, hlsUrl, list, label);
+          mountLiveHlsPlayer(video, hlsUrl, label);
         });
     }
   } else if (typeof mpegts !== "undefined" && mpegts.isSupported()) {
     const flvUrl = `${liveUrl}${liveUrl.includes("?") ? "&" : "?"}format=flv`;
-    window.liveManager = new LiveStreamManager(video, flvUrl, list, label);
+    window.liveManager = new LiveStreamManager(video, flvUrl);
     window.liveManager.init();
-    updateLiveQualityMenu(video, null, window.liveManager, list, label, false);
+    updateLiveQualityMenu(video, null, label, false);
   }
   window.isSettingUp = false;
 }
@@ -3663,7 +3936,7 @@ function formatHlsLiveLevelLabel(level) {
   return pathwayLabel ? `${base} · ${pathwayLabel}` : base;
 }
 
-function updateLiveQualityMenu(video, hls, liveManager, list, label, isHls) {
+function updateLiveQualityMenu(video, hls, label, isHls) {
   if (!window.supported_src) return;
 
   if (isHls && hls) {
@@ -3719,7 +3992,7 @@ function updateLiveQualityMenu(video, hls, liveManager, list, label, isHls) {
         if (window.liveManager) {
           console.log("[Player] Switching live quality to:", src.new_description);
           window.liveManager.destroy();
-          window.liveManager = new LiveStreamManager(video, newUrl, list, label);
+          window.liveManager = new LiveStreamManager(video, newUrl);
           window.liveManager.init();
         } else {
           video.src = newUrl;
@@ -3731,7 +4004,7 @@ function updateLiveQualityMenu(video, hls, liveManager, list, label, isHls) {
   }
 }
 
-function setupVodQuality(video, list, label) {
+function setupVodQuality(video, label) {
   if (!window.supported_src) return;
   window.MikuPlayerUI?.setupVodMenu({
     sources: window.supported_src,
@@ -3757,33 +4030,14 @@ function setupVodQuality(video, list, label) {
       }
       video.src = newUrl;
       if (ext === ".flv") {
-        const manager = new VodStreamManager(video, newUrl);
-        window.vodManager = manager;
-        if (typeof mpegts !== "undefined") {
-          if (mpegts.isSupported()) {
-            manager.init();
-          } else {
-            window.vodManager = null;
-          }
-        } else {
-          loadStreamingScript("mpegts")
-            .then(() => {
-              if (manager.destroyed || window._mikuBfcacheHidden || window.vodManager !== manager) {
-                return;
-              }
-              if (typeof mpegts === "undefined" || !mpegts.isSupported()) {
-                window.vodManager = null;
-                return;
-              }
-              manager.init();
-            })
-            .catch((err) => {
-              console.error("[VodManager] Failed to load mpegts.js:", err);
-              if (window.vodManager === manager) {
-                window.vodManager = null;
-              }
-            });
-        }
+        bootstrapVodMpegts(video, newUrl, {
+          autoplay: !paused,
+          onFallback: () => {
+            attachNativeErrorRecovery(video);
+          },
+        });
+      } else {
+        attachNativeErrorRecovery(video);
       }
       const onLoaded = () => {
         video.currentTime = time;

@@ -55,6 +55,9 @@ __all__ = [
     "refresh_bili_ticket",
     "get_wbi_mixin_key",
     "recalculate_wbi",
+    "rotate_anonymous_cookies",
+    "request_raw",
+    "request_wbi_raw",
     "HEADERS",
     "FIXED_CHROME_UA",
     "CURL_IMPERSONATE",
@@ -200,12 +203,22 @@ class _LoopClientEntry:
     proxy: str | None
 
 
+@dataclass
+class _FallbackClientEntry:
+    client: AsyncSession
+    resolve_entry: str
+    expires_at: float
+
+
 # Per-event-loop registries. ALL Bilibili web-API traffic on a loop shares one
 # Chrome-impersonating AsyncSession bound to that loop; keeping clients
 # loop-scoped prevents closed/foreign loop errors in tests and sync() worker
 # threads while preserving keepalive pooling.
 _registry_lock = threading.Lock()
 _loop_clients: WeakKeyDictionary[asyncio.AbstractEventLoop, _LoopClientEntry] = WeakKeyDictionary()
+_loop_fallback_clients: WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[str, int], _FallbackClientEntry]] = (
+    WeakKeyDictionary()
+)
 _loop_client_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
 _loop_wbi_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
 _loop_anon_sf: WeakKeyDictionary[asyncio.AbstractEventLoop, Singleflight] = WeakKeyDictionary()
@@ -213,7 +226,7 @@ _loop_anon_sf: WeakKeyDictionary[asyncio.AbstractEventLoop, Singleflight] = Weak
 
 def _prune_closed_loops_locked() -> None:
     """Drop entries for closed event loops (caller must hold _registry_lock)."""
-    for reg in (_loop_clients, _loop_client_locks, _loop_wbi_locks, _loop_anon_sf):
+    for reg in (_loop_clients, _loop_fallback_clients, _loop_client_locks, _loop_wbi_locks, _loop_anon_sf):
         for lp in list(reg.keys()):
             if lp.is_closed():
                 reg.pop(lp, None)
@@ -321,6 +334,104 @@ def _format_curl_resolve_entry(host: str, port: int, addr_infos: list[Any]) -> s
     return f"{host}:{port}:{','.join(ips)}"
 
 
+def _get_live_fallback_entry(
+    loop: asyncio.AbstractEventLoop,
+    target: tuple[str, int],
+) -> _FallbackClientEntry | None:
+    now = time.monotonic()
+    with _registry_lock:
+        _prune_closed_loops_locked()
+        per_loop = _loop_fallback_clients.get(loop)
+        if not per_loop:
+            return None
+        entry = per_loop.get(target)
+        if entry is None or _is_client_closed(entry.client) or now >= entry.expires_at:
+            return None
+        return entry
+
+
+async def _evict_fallback_client(
+    loop: asyncio.AbstractEventLoop,
+    target: tuple[str, int],
+    expected: _FallbackClientEntry,
+) -> None:
+    lock = _get_loop_lock(_loop_client_locks, loop)
+    old_client: AsyncSession | None = None
+    async with lock:
+        with _registry_lock:
+            per_loop = _loop_fallback_clients.get(loop)
+            if per_loop is not None and per_loop.get(target) is expected:
+                per_loop.pop(target, None)
+                if not _is_client_closed(expected.client):
+                    old_client = expected.client
+    if old_client is not None:
+        try:
+            await old_client.close()
+        except Exception:
+            pass
+
+
+async def _get_or_create_fallback_client(
+    loop: asyncio.AbstractEventLoop,
+    target: tuple[str, int],
+    resolve_entry: str,
+) -> _FallbackClientEntry:
+    lock = _get_loop_lock(_loop_client_locks, loop)
+    old_client: AsyncSession | None = None
+    async with lock:
+        now = time.monotonic()
+        expires_at = now + dns_cache.DNS_CACHE_TTL
+        with _registry_lock:
+            _prune_closed_loops_locked()
+            per_loop = _loop_fallback_clients.get(loop)
+            if per_loop is None:
+                per_loop = {}
+                _loop_fallback_clients[loop] = per_loop
+            existing = per_loop.get(target)
+            if (
+                existing is not None
+                and not _is_client_closed(existing.client)
+                and existing.resolve_entry == resolve_entry
+            ):
+                existing.expires_at = expires_at
+                return existing
+            if existing is not None and not _is_client_closed(existing.client):
+                old_client = existing.client
+            new_client = _build_bili_session(
+                None,
+                loop=loop,
+                curl_options={CurlOpt.RESOLVE: [resolve_entry]},
+                max_clients=50,
+            )
+            new_entry = _FallbackClientEntry(
+                client=new_client,
+                resolve_entry=resolve_entry,
+                expires_at=expires_at,
+            )
+            per_loop[target] = new_entry
+    if old_client is not None:
+        try:
+            await old_client.close()
+        except Exception:
+            pass
+    return new_entry
+
+
+async def _resolve_fallback_entry_for_target(
+    loop: asyncio.AbstractEventLoop,
+    target: tuple[str, int],
+) -> _FallbackClientEntry | None:
+    host, port = target
+    try:
+        addr_infos = await dns_cache.resolve_host(host)
+    except Exception:
+        addr_infos = None
+    resolve_entry = _format_curl_resolve_entry(host, port, addr_infos)
+    if resolve_entry is None:
+        return None
+    return await _get_or_create_fallback_client(loop, target, resolve_entry)
+
+
 async def _request_with_dns_fallback(
     client: AsyncSession,
     method: str,
@@ -328,30 +439,38 @@ async def _request_with_dns_fallback(
     **kwargs: Any,
 ):
     """Execute a ``curl_cffi`` request, falling back to system DNS + ``CURLOPT_RESOLVE`` on direct ``DNSError``."""
+    loop = asyncio.get_running_loop()
+    proxy = request_settings.get_proxy()
+    target = None if proxy else _parse_resolve_target(url)
+    if target is not None:
+        cached_entry = _get_live_fallback_entry(loop, target)
+        if cached_entry is not None:
+            try:
+                return await cached_entry.client.request(method=method, url=url, **kwargs)
+            except curl_exceptions.RequestException:
+                await _evict_fallback_client(loop, target, cached_entry)
+                refreshed_entry = await _resolve_fallback_entry_for_target(loop, target)
+                if refreshed_entry is None:
+                    raise
+                return await refreshed_entry.client.request(method=method, url=url, **kwargs)
+
     try:
         return await client.request(method=method, url=url, **kwargs)
     except curl_exceptions.DNSError:
         if request_settings.get_proxy():
             raise
-        target = _parse_resolve_target(url)
+        if target is None:
+            target = _parse_resolve_target(url)
         if target is None:
             raise
-        host, port = target
-        try:
-            addr_infos = await dns_cache.resolve_host(host)
-        except Exception:
-            addr_infos = None
-        resolve_entry = _format_curl_resolve_entry(host, port, addr_infos)
-        if resolve_entry is None:
+        fb_entry = await _resolve_fallback_entry_for_target(loop, target)
+        if fb_entry is None:
             raise
-        loop = asyncio.get_running_loop()
-        async with _build_bili_session(
-            None,
-            loop=loop,
-            curl_options={CurlOpt.RESOLVE: [resolve_entry]},
-            max_clients=1,
-        ) as fallback_client:
-            return await fallback_client.request(method=method, url=url, **kwargs)
+        try:
+            return await fb_entry.client.request(method=method, url=url, **kwargs)
+        except curl_exceptions.RequestException:
+            await _evict_fallback_client(loop, target, fb_entry)
+            raise
 
 
 async def get_bili_client() -> AsyncSession:
@@ -384,15 +503,21 @@ async def close_bili_client(loop: asyncio.AbstractEventLoop | None = None) -> No
     running_loop = asyncio.get_running_loop()
     target_loop = running_loop if loop is None else loop
     entry: _LoopClientEntry | None = None
+    fallback_entries: dict[tuple[str, int], _FallbackClientEntry] | None = None
     with _registry_lock:
         _prune_closed_loops_locked()
         if target_loop is running_loop and not target_loop.is_closed():
             entry = _loop_clients.pop(target_loop, None)
+            fallback_entries = _loop_fallback_clients.pop(target_loop, None)
             _loop_client_locks.pop(target_loop, None)
             _loop_wbi_locks.pop(target_loop, None)
             _loop_anon_sf.pop(target_loop, None)
     if entry is not None and not _is_client_closed(entry.client):
         await entry.client.close()
+    if fallback_entries:
+        for fb_entry in fallback_entries.values():
+            if not _is_client_closed(fb_entry.client):
+                await fb_entry.client.close()
 
 
 # ---------------------------------------------------------------------------
@@ -552,6 +677,8 @@ def refresh_bili_ticket():
 
 _anonymous_cookies: dict[str, str] = {}
 _anonymous_cookies_expires: float = 0
+_ANON_ROTATE_COOLDOWN: float = 30.0
+_anonymous_cookies_last_rotated: float = 0.0
 
 
 def _generate_uuid() -> str:
@@ -584,11 +711,13 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
     client = await get_bili_client()
 
     # Step 1: Fetch buvid3/buvid4 from /x/frontend/finger/spi
+    spi_ok = False
     try:
         resp = await _request_with_dns_fallback(client, "GET", _SPI_URL, headers=HEADERS)
         spi = resp.json().get("data") or {}
         cookies["buvid3"] = spi.get("b_3", "")
         cookies["buvid4"] = spi.get("b_4", "")
+        spi_ok = bool(cookies["buvid3"] and cookies["buvid4"])
     except Exception:
         cookies["buvid3"] = ""
         cookies["buvid4"] = ""
@@ -631,7 +760,37 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
         expires = ts + _parse_positive_ttl(ticket_data.get("ttl"))
     except Exception:
         expires = now + 60  # retry in 60s
+    if not spi_ok:
+        expires = min(expires, now + 60)
     return cookies, expires
+
+
+async def rotate_anonymous_cookies() -> dict[str, str] | None:
+    """Force-refresh anonymous cookies at most once per cooldown window.
+
+    Coalesces concurrent rotations through ``_get_anon_sf()`` and returns
+    the refreshed cookie dict, or ``None`` when throttled by cooldown.
+    """
+    global _anonymous_cookies, _anonymous_cookies_expires, _anonymous_cookies_last_rotated
+
+    now_mono = time.monotonic()
+    if _anonymous_cookies_last_rotated and (now_mono - _anonymous_cookies_last_rotated) < _ANON_ROTATE_COOLDOWN:
+        return None
+
+    async def _rotate() -> dict[str, str] | None:
+        global _anonymous_cookies, _anonymous_cookies_expires, _anonymous_cookies_last_rotated
+        rot_mono = time.monotonic()
+        if _anonymous_cookies_last_rotated and (rot_mono - _anonymous_cookies_last_rotated) < _ANON_ROTATE_COOLDOWN:
+            return None
+        _anonymous_cookies = {}
+        _anonymous_cookies_expires = 0.0
+        cookies, expires = await _fetch_anonymous_cookies(time.time())
+        _anonymous_cookies = cookies
+        _anonymous_cookies_expires = expires
+        _anonymous_cookies_last_rotated = time.monotonic()
+        return cookies
+
+    return await _get_anon_sf().execute("anon_cookies", _rotate)
 
 
 async def _get_anonymous_cookies() -> dict[str, str]:
@@ -668,6 +827,92 @@ async def _get_anonymous_cookies() -> dict[str, str]:
 _TRANSIENT_TRANSPORT_ERRORS = (curl_exceptions.Timeout, curl_exceptions.ConnectionError)
 _DEFAULT_GET_RETRIES = 1
 _TRANSIENT_RETRY_BACKOFF = 0.15
+
+
+async def request_raw(
+    method: str,
+    url: str,
+    *,
+    client: AsyncSession | None = None,
+    params: dict[str, Any] | None = None,
+    data: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float | tuple[float, float] | None = None,
+    retries: int = _DEFAULT_GET_RETRIES,
+    quote: bool | None = None,
+):
+    """Execute a raw HTTP request via ``_request_with_dns_fallback`` with GET-only transient retries."""
+    method_upper = method.upper()
+    session = client if client is not None else await get_bili_client()
+    transport_retries_left = max(0, int(retries)) if method_upper == "GET" else 0
+    request_kwargs: dict[str, Any] = {
+        "params": params,
+        "data": data,
+        "headers": headers,
+        "allow_redirects": False,
+    }
+    if timeout is not None:
+        request_kwargs["timeout"] = timeout
+    if quote is not None:
+        request_kwargs["quote"] = quote
+
+    while True:
+        try:
+            return await _request_with_dns_fallback(session, method_upper, url, **request_kwargs)
+        except _TRANSIENT_TRANSPORT_ERRORS:
+            if transport_retries_left <= 0:
+                raise
+            transport_retries_left -= 1
+            await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF)
+
+
+async def request_wbi_raw(
+    url: str,
+    params: dict[str, Any] | None = None,
+    *,
+    credential: Credential | None = None,
+    headers: dict[str, str] | None = None,
+    client: AsyncSession | None = None,
+    timeout: float | tuple[float, float] | None = None,
+    retries: int = _DEFAULT_GET_RETRIES,
+):
+    """Execute a WBI-signed raw GET request with up to 3 attempts on JSON ``code == -403``."""
+    parsed_url = urlsplit(url)
+    session = client if client is not None else await get_bili_client()
+    base_params: dict[str, Any] = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
+    if params:
+        for k, v in params.items():
+            if v is None:
+                continue
+            base_params[k] = int(v) if isinstance(v, bool) else v
+
+    wbi_retries = 3
+    resp = None
+    for attempt in range(wbi_retries):
+        mixin = await get_wbi_mixin_key(credential)
+        signed = _enc_wbi(dict(base_params), mixin)
+        request_url = urlunsplit(parsed_url._replace(query=encode_wbi_query(signed)))
+        resp = await request_raw(
+            "GET",
+            request_url,
+            client=session,
+            headers=headers,
+            timeout=timeout,
+            retries=retries,
+            quote=False,
+        )
+        ct = (resp.headers.get("content-type") or "").lower()
+        if ct.startswith("application/json"):
+            try:
+                payload = resp.json()
+            except Exception:
+                payload = None
+            if isinstance(payload, dict) and payload.get("code") == -403 and attempt < wbi_retries - 1:
+                if __wbi_mixin_key == mixin:
+                    recalculate_wbi()
+                continue
+        return resp
+    return resp
 
 
 class Api:
