@@ -170,25 +170,25 @@ win.MikuDownload.attach(form);
     "Cancelled pending job must not be polled"
   );
 
-  // Case 2: Close during pending POST /download cancels late job_id without polling
+  // Case 2: Close during pending POST /download keeps job running in background (does not abort/cancel)
   form.dispatchEvent(new globalThis.Event("submit"));
   startBtn.dispatchEvent(new globalThis.Event("click"));
   const req2 = pendingPostResolvers.shift();
   closeBtn.dispatchEvent(new globalThis.Event("click"));
-  assert.strictEqual(req2.call.aborted, true, "Close must abort pending POST /download");
+  assert.strictEqual(req2.call.aborted, false, "Close must keep pending POST /download running");
   req2.resolve({{
     ok: true,
     status: 200,
-    json: () => Promise.resolve({{ job_id: "job-orphan-2" }}),
+    json: () => Promise.resolve({{ job_id: "job-bg-2" }}),
   }});
   await new Promise((r) => setTimeout(r, 20));
 
   const cancelUrls2 = fetchCalls.filter((c) => c.url.startsWith("/download/cancel/")).map((c) => c.url);
-  assert.deepStrictEqual(cancelUrls2, ["/download/cancel/job-orphan-1", "/download/cancel/job-orphan-2"]);
+  assert.deepStrictEqual(cancelUrls2, ["/download/cancel/job-orphan-1"]);
   assert.strictEqual(
-    fetchCalls.filter((c) => c.url.startsWith("/download/status/")).length,
-    0,
-    "Closed pending job must not be polled"
+    fetchCalls.filter((c) => c.url === "/download/status/job-bg-2").length >= 1,
+    true,
+    "Background job after Close must continue polling"
   );
 }})().catch((err) => {{
   console.error(err);

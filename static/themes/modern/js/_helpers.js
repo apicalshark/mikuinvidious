@@ -1384,6 +1384,7 @@ window.helpers = window.helpers || {
       var normalized = {
         version: 1,
         enabled: obj.enabled !== false,
+        showHeatmap: obj.showHeatmap !== false,
         opacity: opacity,
         area: area,
         speed: speed,

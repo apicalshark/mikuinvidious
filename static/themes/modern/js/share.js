@@ -54,7 +54,7 @@
         url = new URL("https://live.bilibili.com/" + encodeURIComponent(vid));
       } else if (isProgressiveAudio) {
         url = new URL("https://www.bilibili.com/audio/" + encodeURIComponent(vid));
-      } else if (epId && !vid) {
+      } else if (epId) {
         url = new URL("https://www.bilibili.com/bangumi/play/ep" + encodeURIComponent(epId));
       } else {
         url = new URL("https://www.bilibili.com/video/" + encodeURIComponent(vid));
@@ -187,7 +187,23 @@
       "bg-primary text-on-primary font-medium text-sm px-5 py-2.5 rounded-full hover:opacity-90 active:scale-95 transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
     copyBtn.textContent = I18n.t("Copy");
 
-    urlRow.append(urlWrap, copyBtn);
+    var nativeShareBtn = null;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      nativeShareBtn = document.createElement("button");
+      nativeShareBtn.type = "button";
+      nativeShareBtn.id = "miku-share-native";
+      nativeShareBtn.className =
+        "bg-secondary-container text-on-secondary-container font-medium text-sm px-4 py-2.5 rounded-full hover:opacity-90 active:scale-95 transition-all shrink-0 inline-flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+      var nativeShareIcon = document.createElement("i");
+      nativeShareIcon.className = "icon ion-md-share text-base";
+      nativeShareIcon.setAttribute("aria-hidden", "true");
+      var nativeShareLabel = document.createElement("span");
+      nativeShareLabel.textContent = I18n.t("Share");
+      nativeShareBtn.append(nativeShareIcon, nativeShareLabel);
+      urlRow.append(urlWrap, nativeShareBtn, copyBtn);
+    } else {
+      urlRow.append(urlWrap, copyBtn);
+    }
 
     dialog.append(header, toggleGroup, urlRow);
 
@@ -227,7 +243,9 @@
       startInput = document.createElement("input");
       startInput.id = "miku-share-start-input";
       startInput.type = "text";
-      startInput.inputMode = "numeric";
+      startInput.inputMode = "text";
+      startInput.setAttribute("autocomplete", "off");
+      startInput.setAttribute("spellcheck", "false");
       startInput.setAttribute("aria-label", I18n.t("Start time"));
       startInput.placeholder = "00:00";
       startInput.className =
@@ -325,6 +343,27 @@
       urlInput.select();
     });
 
+    if (nativeShareBtn) {
+      nativeShareBtn.addEventListener("click", function () {
+        var link = urlInput.value;
+        var shareTitle =
+          (window.video_meta && window.video_meta.title) || document.title || "MikuInvidious";
+        Promise.resolve()
+          .then(function () {
+            return navigator.share({ title: shareTitle, url: link });
+          })
+          .catch(function (err) {
+            if (err && err.name === "AbortError") return;
+            if (window.helpers && typeof window.helpers.showSnackbar === "function") {
+              window.helpers.showSnackbar(I18n.t("Failed to share link"), {
+                tone: "error",
+                duration: 2500,
+              });
+            }
+          });
+      });
+    }
+
     copyBtn.addEventListener("click", function () {
       var link = urlInput.value;
       window.helpers.copyToClipboard(link).then(function (ok) {
@@ -384,6 +423,7 @@
         mikuBtn: mikuBtn,
         biliBtn: biliBtn,
         urlInput: urlInput,
+        nativeShareBtn: nativeShareBtn,
         copyBtn: copyBtn,
         startCheckbox: startCheckbox,
         startInput: startInput,

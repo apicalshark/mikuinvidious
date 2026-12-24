@@ -3453,6 +3453,7 @@ function destroyDanmaku() {
     }
     window.dm = null;
   }
+  window.MikuPlayerUI?.setDanmakuData?.([], []);
 }
 
 function initDanmaku(video, container, controller) {
@@ -3534,6 +3535,41 @@ function initDanmaku(video, container, controller) {
     return { all, filtered };
   };
 
+  const computeDanmakuHistogram = (comments, duration) => {
+    if (!Array.isArray(comments) || comments.length === 0) return [];
+    let dur = Number(duration);
+    if (!Number.isFinite(dur) || dur <= 0) {
+      let maxT = 0;
+      for (let i = 0; i < comments.length; i++) {
+        const t = Number(comments[i].time) || 0;
+        if (t > maxT) maxT = t;
+      }
+      dur = maxT > 0 ? maxT : 60;
+    }
+    const buckets = Math.max(60, Math.min(100, Math.round(dur / 10) || 80));
+    const hist = new Array(buckets).fill(0);
+    for (let i = 0; i < comments.length; i++) {
+      const t = Number(comments[i].time);
+      if (!Number.isFinite(t) || t < 0) continue;
+      const idx = Math.min(buckets - 1, Math.max(0, Math.floor((t / dur) * buckets)));
+      hist[idx]++;
+    }
+    return hist;
+  };
+
+  const publishDanmakuData = (cfg, prefiltered) => {
+    if (window.is_live) return;
+    let filtered = prefiltered;
+    if (!Array.isArray(filtered)) {
+      const source = Array.isArray(window.dm?._mikuAllComments)
+        ? window.dm._mikuAllComments
+        : prepareDanmakuComments(rawDanmakuComments, cfg).all;
+      filtered = source.filter((c) => shouldShow(c, cfg));
+    }
+    const hist = computeDanmakuHistogram(filtered, video.duration);
+    window.MikuPlayerUI?.setDanmakuData?.(filtered, hist);
+  };
+
   const applyOpacity = (cfg) => {
     const nextOpacity = String(cfg.opacity / 100);
     if (container.style.opacity !== nextOpacity) {
@@ -3598,6 +3634,7 @@ function initDanmaku(video, container, controller) {
     });
     if (prepared.all) {
       window.dm._mikuAllComments = prepared.all;
+      publishDanmakuData(cfg, prepared.filtered);
     }
 
     const danmakuEnabled =
@@ -3643,7 +3680,21 @@ function initDanmaku(video, container, controller) {
         window.addEventListener("resize", scheduleUpdateSize, { signal });
       }
 
-      video.addEventListener("loadedmetadata", scheduleUpdateSize, { signal });
+      video.addEventListener(
+        "loadedmetadata",
+        () => {
+          scheduleUpdateSize();
+          publishDanmakuData(getSettings());
+        },
+        { signal }
+      );
+      video.addEventListener(
+        "durationchange",
+        () => {
+          publishDanmakuData(getSettings());
+        },
+        { signal }
+      );
       video.addEventListener("resize", scheduleUpdateSize, { signal });
 
       const onFullscreenChange = () => {
@@ -3795,7 +3846,8 @@ function initDanmaku(video, container, controller) {
       if (reason === "size") {
         return;
       }
-      if (reason === "filter") {
+      if (reason === "filter" || reason === "reset" || reason === "heatmap") {
+        publishDanmakuData(cfg);
         return;
       }
     }) || null;
@@ -4605,6 +4657,9 @@ function setupAutoNext(video) {
   if (!video._autoNextBound) {
     video._autoNextBound = true;
     video.addEventListener("ended", function () {
+      if (window.MikuPlayerUI?.consumeSleepTimerEnd?.()) {
+        return;
+      }
       if (video.loop) {
         video.currentTime = 0;
         const p = video.play();
@@ -4717,6 +4772,8 @@ function teardownMikuPlayerForBfcache() {
     window.vodBufferController = null;
   }
   destroyDanmaku();
+  window.MikuPlayerUI?.setSleepTimer?.("off", false);
+  window.MikuPlayerUI?.setVolumeBoost?.(1, false);
   if (video) {
     try {
       if (typeof video.pause === "function") video.pause();

@@ -4,7 +4,6 @@
 import asyncio
 import hashlib
 import json
-import logging
 import re
 from datetime import datetime
 from pathlib import Path
@@ -21,7 +20,6 @@ from miku.media.nyaa import search_nyaa
 from miku.services.pgc import get_pgc_season_by_ep
 from miku.views.cache_helpers import cached_singleflight_load, html_cache_response, is_nonempty_list_payload
 
-logger = logging.getLogger(__name__)
 bangumi_bp = Blueprint("bangumi", __name__, url_prefix="/bangumi")
 _bangumi_sf = SingleflightGroup()
 
@@ -526,7 +524,7 @@ async def _build_nyaa_data(ssid, cache_key) -> tuple[dict | None, bool]:
 
     # Build Simplified/Traditional Chinese variants
     simplified_query = f"({zhconv(simplified_query, 'zh-hans')})|({zhconv(simplified_query, 'zh-hant')})"
-    logger.debug("[Bangumi] Search Query: %s", simplified_query)
+    print(f"[Bangumi] Search Query: {simplified_query}")
 
     # Build a query with Chinese tags (Nyaa supports parenthesized union search)
     # Add common Chinese tags and well-known Chinese sub groups to ensure Chinese results

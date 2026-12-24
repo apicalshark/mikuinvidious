@@ -296,7 +296,7 @@
                                            value="{{ 'audio' if is_audio else 'video' }}" />
                                     <button id="download-btn"
                                             type="submit"
-                                            {{ '' if direct_download_url else 'disabled' }}
+                                            {{ '' if direct_download_url else 'disabled aria-busy="true" title="' ~ _("Loading download options...") ~ '"' }}
                                             class="md3-button md3-button-filled">
                                         <i class="icon ion-md-download"></i>
                                         <span>{{ _("Download audio") if is_progressive_audio else _("Download") }}</span>
@@ -456,6 +456,127 @@
                         <p class="text-xs text-on-surface-variant/80 py-3 text-center">{{ _("Queue is empty") }}</p>
                     </div>
                 </section>
+
+                <!-- Transcript Card (shown by JS when subtitle tracks exist) -->
+                <section id="transcript-card"
+                         data-transcript-home
+                         aria-label="{{ _('Transcript') }}"
+                         class="hidden bg-surface-container-low text-on-surface rounded-3xl p-4 shadow-xs border border-outline-variant/20">
+                    <button type="button"
+                            id="transcript-toggle"
+                            aria-expanded="false"
+                            aria-controls="transcript-body"
+                            class="w-full flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xl">
+                        <span class="text-base font-bold text-on-surface flex items-center gap-2 min-w-0">
+                            <i class="icon ion-ios-paper text-primary" aria-hidden="true"></i>
+                            <span class="truncate">{{ _("Transcript") }}</span>
+                        </span>
+                        <i id="transcript-chevron"
+                           class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"
+                           aria-hidden="true"></i>
+                    </button>
+                    <div id="transcript-body"
+                         data-transcript-content
+                         class="hidden mt-3 flex flex-col gap-2.5">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <div id="transcript-lang-dropdown"
+                                 data-m3-dropdown="1"
+                                 class="relative flex-1 min-w-0">
+                                <button type="button"
+                                        id="transcript-lang-btn"
+                                        data-m3-dropdown-trigger
+                                        aria-haspopup="listbox"
+                                        aria-expanded="false"
+                                        aria-controls="transcript-lang-menu"
+                                        aria-label="{{ _('Subtitle language') }}"
+                                        class="w-full flex items-center justify-between gap-2 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-3 py-1.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer">
+                                    <span id="transcript-lang-label"
+                                          data-m3-dropdown-label
+                                          class="truncate">{{ _("Subtitles") }}</span>
+                                    <i id="transcript-lang-chevron"
+                                       data-m3-dropdown-chevron
+                                       aria-hidden="true"
+                                       class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"></i>
+                                </button>
+                                <div id="transcript-lang-menu"
+                                     data-m3-dropdown-menu
+                                     role="listbox"
+                                     tabindex="-1"
+                                     aria-label="{{ _('Subtitle language') }}"
+                                     class="hidden absolute left-0 right-0 top-full mt-1.5 z-30 rounded-2xl bg-surface-container-high p-1.5 shadow-xl border border-outline-variant/20 max-h-48 overflow-y-auto custom-scrollbar space-y-0.5">
+                                </div>
+                            </div>
+                            <button type="button"
+                                    id="transcript-autoscroll"
+                                    aria-pressed="true"
+                                    class="shrink-0 rounded-full px-3 py-1.5 text-xs font-medium bg-primary/15 text-primary transition-colors cursor-pointer">
+                                {{ _("Auto-scroll") }}
+                            </button>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input type="search"
+                                   id="transcript-search"
+                                   placeholder="{{ _('Search transcript...') }}"
+                                   aria-label="{{ _('Search transcript') }}"
+                                   class="flex-1 min-w-0 rounded-xl bg-surface-container border border-outline-variant/40 px-3 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:border-primary" />
+                            <span id="transcript-match-count"
+                                  class="hidden text-[11px] font-medium text-on-surface-variant tabular-nums shrink-0"></span>
+                        </div>
+                        <div id="transcript-list"
+                             class="flex flex-col gap-1 max-h-[45vh] overflow-y-auto pr-0.5 custom-scrollbar">
+                            <p class="text-xs text-on-surface-variant/80 py-3 text-center">{{ _("Loading transcript...") }}</p>
+                        </div>
+                    </div>
+                </section>
+
+                {% if not is_audio %}
+                    <!-- Danmaku List Inspector (collapsed by default) -->
+                    <section id="danmaku-list-card"
+                             data-danmaku-list-home
+                             aria-label="{{ _('Danmaku list') }}"
+                             class="bg-surface-container-low text-on-surface rounded-3xl p-4 shadow-xs border border-outline-variant/20">
+                        <button type="button"
+                                id="danmaku-list-toggle"
+                                aria-expanded="false"
+                                aria-controls="danmaku-list-body"
+                                class="w-full flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xl">
+                            <span class="text-base font-bold text-on-surface flex items-center gap-2 min-w-0">
+                                <i class="icon ion-md-chatbubbles text-primary" aria-hidden="true"></i>
+                                <span class="truncate">{{ _("Danmaku list") }}</span>
+                                <span id="danmaku-list-count"
+                                      class="rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] font-semibold text-on-surface-variant tabular-nums">0</span>
+                            </span>
+                            <i id="danmaku-list-chevron"
+                               class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"
+                               aria-hidden="true"></i>
+                        </button>
+                        <div id="danmaku-list-body"
+                             data-danmaku-list-content
+                             class="hidden mt-3 flex flex-col gap-2.5">
+                            <div class="flex items-center gap-2">
+                                <input type="search"
+                                       id="danmaku-list-search"
+                                       placeholder="{{ _('Search danmaku...') }}"
+                                       aria-label="{{ _('Search danmaku') }}"
+                                       class="flex-1 min-w-0 rounded-xl bg-surface-container border border-outline-variant/40 px-3 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:border-primary" />
+                                <button type="button"
+                                        id="danmaku-list-follow"
+                                        aria-pressed="true"
+                                        class="shrink-0 rounded-full px-3 py-1.5 text-xs font-medium bg-primary/15 text-primary transition-colors cursor-pointer">
+                                    {{ _("Follow") }}
+                                </button>
+                            </div>
+                            <div id="danmaku-list-viewport"
+                                 class="relative max-h-[45vh] overflow-y-auto pr-0.5 custom-scrollbar">
+                                <div id="danmaku-list-spacer" class="relative w-full">
+                                    <div id="danmaku-list-items" class="flex flex-col gap-1">
+                                        <p class="text-xs text-on-surface-variant/80 py-3 text-center">{{ _("No danmaku loaded") }}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                {% endif %}
             {% endif %}
 
             {% set has_parts = (vset|length > 1) and not is_live %}

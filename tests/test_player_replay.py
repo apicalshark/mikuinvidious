@@ -1648,11 +1648,17 @@ if (!keydown(outsideBody, " ") || video.paused) {{
 if (!keydown(outsideBody, "ArrowRight") || video.currentTime !== 35) {{
   throw new Error("Expected document-level ArrowRight to seek +5s, got: " + video.currentTime);
 }}
-if (!keydown(outsideBody, "Home") || video.currentTime !== 0) {{
-  throw new Error("Expected Home to seek to 0, got: " + video.currentTime);
+if (keydown(outsideBody, "Home") || video.currentTime !== 35) {{
+  throw new Error("Expected Home outside player focus to preserve page scroll, got: " + video.currentTime);
 }}
-if (!keydown(outsideBody, "End") || video.currentTime !== 120) {{
-  throw new Error("Expected End to seek to duration 120, got: " + video.currentTime);
+if (keydown(outsideBody, "End") || video.currentTime !== 35) {{
+  throw new Error("Expected End outside player focus to preserve page scroll, got: " + video.currentTime);
+}}
+if (!keydown(root, "Home") || video.currentTime !== 0) {{
+  throw new Error("Expected Home inside player focus to seek to 0, got: " + video.currentTime);
+}}
+if (!keydown(root, "End") || video.currentTime !== 120) {{
+  throw new Error("Expected End inside player focus to seek to duration 120, got: " + video.currentTime);
 }}
 
 const inputEl = new MockEl("input");

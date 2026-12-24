@@ -31,14 +31,62 @@ video#player::cue {
   text-shadow: 0 1px 3px rgb(0 0 0 / 0.85);
 }
 
-video#player::-webkit-media-text-track-container {
+.miku-caption-stage {
   transition: transform 200ms ease-out;
   transform: translateY(var(--miku-cue-offset, 0rem));
 }
 
-#miku-player:has([data-skin-bottom][data-visible])
-  video#player::-webkit-media-text-track-container {
+#miku-player:has([data-skin-bottom][data-visible]) .miku-caption-stage {
   transform: translateY(calc(-4.25rem + var(--miku-cue-offset, 0rem)));
+}
+
+.miku-caption-cue {
+  display: inline-block;
+  max-width: 90%;
+  padding: 0.15em 0.5em;
+  border-radius: 0.35rem;
+  font-size: var(--miku-cue-font-size, 100%);
+  line-height: 1.35;
+  background-color: var(--miku-cue-bg, rgb(0 0 0 / 0.75));
+  color: #fff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.85);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.miku-caption-secondary {
+  font-size: calc(var(--miku-cue-font-size, 100%) * 0.85);
+  opacity: 0.92;
+}
+
+.miku-caption-band {
+  background: color-mix(
+    in srgb,
+    var(--md-sys-color-surface-container-high, #efe7eb) 72%,
+    transparent
+  );
+  color: var(--md-sys-color-on-surface, #201a1d);
+  border: 1px solid
+    color-mix(in srgb, var(--md-sys-color-outline-variant, #e5dce0) 60%, transparent);
+}
+
+.dark .miku-caption-band {
+  background: rgb(255 255 255 / 0.06);
+  color: rgb(255 255 255 / 0.95);
+  border-color: rgb(255 255 255 / 0.12);
+}
+
+.miku-caption-band .miku-caption-cue {
+  background-color: transparent;
+  color: inherit;
+  text-shadow: none;
+  padding: 0.1em 0.25em;
+}
+
+[data-scrubber][data-pointing] .miku-scrubber-heatmap:not(.hidden),
+[data-scrubber][data-dragging] .miku-scrubber-heatmap:not(.hidden),
+[data-scrubber]:focus-visible .miku-scrubber-heatmap:not(.hidden) {
+  opacity: 1;
 }
 
 audio#player {
@@ -480,7 +528,7 @@ audio#player {
   [data-player-hud-pill][data-hud-active] {
     animation: none;
   }
-  video#player::-webkit-media-text-track-container {
+  .miku-caption-stage {
     transition: none;
   }
 }
@@ -689,8 +737,11 @@ audio#player {
 #quality-list [data-menu-view="video-codec"] button,
 #quality-list [data-menu-view="audio"] button,
 #quality-list [data-menu-view="speed"] button,
+#quality-list [data-menu-view="sleep"] button,
+#quality-list [data-menu-view="boost"] button,
 #quality-list [data-menu-view="danmaku-settings"] > button[data-menu-back],
-#captions-list button {
+#captions-list button,
+#miku-player-context-menu button {
   background: transparent;
   width: 100%;
   text-align: left;
@@ -706,8 +757,11 @@ audio#player {
 #quality-list [data-menu-view="video-codec"] button:hover,
 #quality-list [data-menu-view="audio"] button:hover,
 #quality-list [data-menu-view="speed"] button:hover,
+#quality-list [data-menu-view="sleep"] button:hover,
+#quality-list [data-menu-view="boost"] button:hover,
 #quality-list [data-menu-view="danmaku-settings"] > button[data-menu-back]:hover,
-#captions-list button:hover {
+#captions-list button:hover,
+#miku-player-context-menu button:hover {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
 }

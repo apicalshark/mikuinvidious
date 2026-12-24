@@ -10,12 +10,10 @@
 :8000 {
     root * /usr/share/caddy
 
-    # HTTP access logs are disabled by default to avoid recording visitor IPs,
-    # User-Agents, and request paths. Uncomment temporarily if needed for debugging.
-    # log {
-    #     output stdout
-    #     format json
-    # }
+    log {
+        output stdout
+        format json
+    }
 
     request_body {
         max_size 1MB

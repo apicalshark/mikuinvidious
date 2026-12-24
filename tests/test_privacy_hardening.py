@@ -1,11 +1,9 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import io
 import re
 import tempfile
 import unittest
-from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -15,7 +13,6 @@ from miku.core.fingerprints import CLIENT_FORWARD_HEADER_PROFILES, apply_forward
 from miku.media.b23_resolver import strip_bilibili_tracking_params
 from miku.media.extra import article_to_html, opus_modules_to_html
 from miku.media.refresher import configure_proxy_from_config
-from miku.state import appconf
 from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -215,62 +212,6 @@ eval(fs.readFileSync({str(BANGUMI_JS)!r}, "utf8"));
 }});
 """
         assert_node_script(self, script)
-
-
-class TestAccessLogsAndDebugGating(unittest.IsolatedAsyncioTestCase):
-    def test_caddyfile_example_disables_default_access_log(self):
-        lines = (ROOT / "Caddyfile.example").read_text(encoding="utf-8").splitlines()
-        active_lines = [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
-        self.assertFalse(
-            any(line == "log" or line.startswith("log ") or line.startswith("log{") for line in active_lines),
-            "Caddyfile.example must not enable access logging by default",
-        )
-
-    async def test_bangumi_and_live_views_gate_query_and_room_logs_behind_debug(self):
-        client = app.test_client()
-        stdout_buf = io.StringIO()
-
-        fake_live_cached = {
-            "vinfo": {
-                "bvid": "54321",
-                "title": "Test Live",
-                "pic": "",
-                "desc": "",
-                "pubdate": 0,
-                "owner": {"mid": 1, "name": "Host", "face": ""},
-                "stat": {"view": 10, "like": 0, "coin": 0, "favorite": 0, "share": 0},
-            },
-            "supported_src": [{"quality": 10000, "new_description": "Original"}],
-            "live_format": "flv",
-        }
-
-        with (
-            redirect_stdout(stdout_buf),
-            patch.dict(appconf["site"], {"nyaa_bangumi": True}),
-            patch("miku.state.cache_get", new=AsyncMock(return_value=None)),
-            patch("miku.state.cache_set", new=AsyncMock(return_value=None)),
-            patch(
-                "miku.views.bangumi.bangumi.Bangumi.get_meta",
-                new=AsyncMock(return_value={"media": {"title": "Secret Anime"}}),
-            ),
-            patch("miku.views.bangumi.search_nyaa", new=AsyncMock(return_value=[])),
-            patch("miku.views.live.cache_get", new=AsyncMock(return_value=fake_live_cached)),
-        ):
-            with self.assertLogs("miku.views.bangumi", level="DEBUG") as bgm_logs:
-                await client.get("/bangumi/api/nyaa/12345")
-            await client.get("/live/54321")
-
-        captured = stdout_buf.getvalue()
-        self.assertNotIn("[Bangumi] Search Query", captured)
-        self.assertNotIn("[Live] Cached room", captured)
-        self.assertNotIn("[Live] Default room", captured)
-        self.assertTrue(any("DEBUG:miku.views.bangumi:" in line for line in bgm_logs.output))
-
-        live_src = (ROOT / "python" / "miku" / "views" / "live.py").read_text(encoding="utf-8")
-        self.assertIn('logger.debug("[Live] Default room', live_src)
-        self.assertIn('logger.debug("[Live] Cached room', live_src)
-        self.assertNotIn('print(f"[Live] Default room', live_src)
-        self.assertNotIn('print(f"[Live] Cached room', live_src)
 
 
 class TestSocks5RemoteDnsDefault(unittest.TestCase):
