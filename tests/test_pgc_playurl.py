@@ -664,6 +664,186 @@ class TestCachedVideoMetadataInDashHelpers(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(data.get("paywall"))
         self.assertEqual(data.get("code"), -10403)
 
+    async def test_ep_id_480p_capped_pgc_upgrades_to_higher_quality_ugc(self):
+        from miku.api import video as bili_video
+
+        v = bili_video.Video(bvid="BV17x411w7KC")
+        v.get_dash_playurl = AsyncMock(
+            return_value={
+                "code": 0,
+                "dash": {
+                    "video": [
+                        {"id": 80, "SegmentBase": {"indexRange": "0-10"}},
+                        {"id": 64, "SegmentBase": {"indexRange": "0-10"}},
+                    ],
+                    "audio": [{"id": 30280, "SegmentBase": {"indexRange": "0-10"}}],
+                },
+                "durl": [],
+                "support_formats": [
+                    {"quality": 80, "new_description": "1080P 高清"},
+                    {"quality": 64, "new_description": "720P 高清"},
+                ],
+                "quality": 80,
+                "accept_quality": [80, 64],
+            }
+        )
+        pgc_480p = {
+            "code": 0,
+            "result": {
+                "video_info": {
+                    "quality": 32,
+                    "accept_quality": [32, 16],
+                    "support_formats": [{"quality": 32, "new_description": "480P 清晰"}],
+                    "dash": {
+                        "video": [
+                            {"id": 32, "SegmentBase": {"indexRange": "0-10"}},
+                            {"id": 16, "SegmentBase": {"indexRange": "0-10"}},
+                        ],
+                        "audio": [{"id": 30280, "SegmentBase": {"indexRange": "0-10"}}],
+                    },
+                }
+            },
+        }
+        pgc_mock = AsyncMock(return_value=pgc_480p)
+
+        with (
+            patch.object(dash_fetch, "_fetch_pgc_playurl", pgc_mock),
+            patch.object(dash_fetch, "_save_dash_pgc_context", AsyncMock()),
+            patch.object(dash_fetch.shared, "appcred", None),
+            patch.object(dash_fetch, "is_cred_active", return_value=False),
+        ):
+            data = await dash_fetch._video_get_dash_for_qn_uncached(v, 0, ep_id=14754, cid=555)
+
+        pgc_mock.assert_awaited_once()
+        v.get_dash_playurl.assert_awaited_once()
+        self.assertEqual(data["quality"], 80)
+        self.assertEqual(dash_fetch._max_dash_video_qn(data), 80)
+
+    async def test_ep_id_480p_capped_pgc_keeps_pgc_when_ugc_fails_or_not_higher(self):
+        from miku.api import video as bili_video
+        from miku.api.exceptions import ResponseCodeException
+
+        pgc_480p = {
+            "code": 0,
+            "result": {
+                "video_info": {
+                    "quality": 32,
+                    "accept_quality": [32, 16],
+                    "support_formats": [{"quality": 32, "new_description": "480P 清晰"}],
+                    "dash": {
+                        "video": [{"id": 32, "SegmentBase": {"indexRange": "0-10"}}],
+                        "audio": [{"id": 30280, "SegmentBase": {"indexRange": "0-10"}}],
+                    },
+                }
+            },
+        }
+
+        v_fail = bili_video.Video(bvid="BV17x411w7KC")
+        v_fail.get_dash_playurl = AsyncMock(side_effect=ResponseCodeException(-404, "not found"))
+        pgc_mock_fail = AsyncMock(return_value=pgc_480p)
+
+        with (
+            patch.object(dash_fetch, "_fetch_pgc_playurl", pgc_mock_fail),
+            patch.object(dash_fetch, "_save_dash_pgc_context", AsyncMock()),
+            patch.object(dash_fetch.shared, "appcred", None),
+            patch.object(dash_fetch, "is_cred_active", return_value=False),
+        ):
+            data_fail = await dash_fetch._video_get_dash_for_qn_uncached(v_fail, 0, ep_id=14754, cid=555)
+
+        pgc_mock_fail.assert_awaited_once()
+        v_fail.get_dash_playurl.assert_awaited_once()
+        self.assertEqual(data_fail["quality"], 32)
+        self.assertEqual(data_fail["support_formats"], [{"quality": 32, "new_description": "480P 清晰"}])
+
+        v_same = bili_video.Video(bvid="BV17x411w7KC")
+        v_same.get_dash_playurl = AsyncMock(
+            return_value={
+                "code": 0,
+                "dash": {
+                    "video": [{"id": 32, "SegmentBase": {"indexRange": "0-10"}}],
+                    "audio": [],
+                },
+                "durl": [],
+                "support_formats": [{"quality": 32, "new_description": "UGC 480P"}],
+                "quality": 32,
+                "accept_quality": [32],
+            }
+        )
+        pgc_mock_same = AsyncMock(return_value=pgc_480p)
+
+        with (
+            patch.object(dash_fetch, "_fetch_pgc_playurl", pgc_mock_same),
+            patch.object(dash_fetch, "_save_dash_pgc_context", AsyncMock()),
+            patch.object(dash_fetch.shared, "appcred", None),
+            patch.object(dash_fetch, "is_cred_active", return_value=False),
+        ):
+            data_same = await dash_fetch._video_get_dash_for_qn_uncached(v_same, 0, ep_id=14754, cid=555)
+
+        pgc_mock_same.assert_awaited_once()
+        v_same.get_dash_playurl.assert_awaited_once()
+        self.assertEqual(data_same["support_formats"], [{"quality": 32, "new_description": "480P 清晰"}])
+
+    async def test_ep_id_high_quality_pgc_short_circuits_without_calling_ugc(self):
+        from miku.api import video as bili_video
+
+        v = bili_video.Video(bvid="BV17x411w7KC")
+        v.get_dash_playurl = AsyncMock(side_effect=AssertionError("must not call UGC when PGC already exceeds 480p"))
+        pgc_1080p = {
+            "code": 0,
+            "result": {
+                "video_info": {
+                    "quality": 80,
+                    "accept_quality": [80, 64, 32],
+                    "support_formats": [{"quality": 80, "new_description": "1080P 高清"}],
+                    "dash": {
+                        "video": [{"id": 80, "SegmentBase": {"indexRange": "0-10"}}],
+                        "audio": [{"id": 30280, "SegmentBase": {"indexRange": "0-10"}}],
+                    },
+                }
+            },
+        }
+        pgc_mock = AsyncMock(return_value=pgc_1080p)
+
+        with (
+            patch.object(dash_fetch, "_fetch_pgc_playurl", pgc_mock),
+            patch.object(dash_fetch, "_save_dash_pgc_context", AsyncMock()),
+            patch.object(dash_fetch.shared, "appcred", None),
+            patch.object(dash_fetch, "is_cred_active", return_value=False),
+        ):
+            data = await dash_fetch._video_get_dash_for_qn_uncached(v, 0, ep_id=14754, cid=555)
+
+        pgc_mock.assert_awaited_once()
+        v.get_dash_playurl.assert_not_called()
+        self.assertEqual(data["quality"], 80)
+
+    def test_max_dash_video_qn_handles_missing_and_malformed_inputs(self):
+        self.assertEqual(dash_fetch._max_dash_video_qn(None), 0)
+        self.assertEqual(dash_fetch._max_dash_video_qn({}), 0)
+        self.assertEqual(dash_fetch._max_dash_video_qn({"dash": None}), 0)
+        self.assertEqual(dash_fetch._max_dash_video_qn({"dash": "invalid"}), 0)
+        self.assertEqual(dash_fetch._max_dash_video_qn({"dash": {"video": None}}), 0)
+        self.assertEqual(dash_fetch._max_dash_video_qn({"dash": {"video": "invalid"}}), 0)
+        self.assertEqual(
+            dash_fetch._max_dash_video_qn(
+                {
+                    "dash": {
+                        "video": [
+                            None,
+                            "bad",
+                            {"id": 80},
+                            {"id": 80, "SegmentBase": "bad"},
+                            {"id": 80, "SegmentBase": {}},
+                            {"id": "not-an-int", "SegmentBase": {"indexRange": "0-10"}},
+                            {"id": True, "SegmentBase": {"indexRange": "0-10"}},
+                            {"id": 32, "SegmentBase": {"indexRange": "0-10"}},
+                            {"id": "64", "SegmentBase": {"indexRange": "0-10"}},
+                        ]
+                    }
+                }
+            ),
+            64,
+        )
+
     async def test_fetch_single_durl_routes_ep_id_to_pgc_first_without_double_pgc_retry(self):
         from miku.api.exceptions import ResponseCodeException
 

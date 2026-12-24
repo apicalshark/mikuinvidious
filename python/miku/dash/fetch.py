@@ -182,8 +182,10 @@ async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
     with a retryable error instead of leaving them hanging.
 
     When ``ep_id`` is known, queries the PGC playurl endpoint first
-    (short-circuiting on ``-10403`` paywall and falling back to UGC only for
-    non-paywall PGC failures when ``cid`` is present). Otherwise uses
+    (short-circuiting on ``-10403`` paywall, trying UGC to upgrade when a
+    playable PGC response is capped at ``<= 32`` (480p) and ``cid`` is
+    present, and falling back to UGC on non-paywall PGC failures when
+    ``cid`` is present). Otherwise uses
     :meth:`api.video.Video.get_dash_playurl` (wbi-signed UGC endpoint) first
     and falls back to the PGC playurl endpoint when UGC returns an error or
     empty dash.
@@ -206,8 +208,10 @@ async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
 async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict:
     """Single upstream DASH play-info fetch (see :func:`video_get_dash_for_qn`).
 
-    Routes known ``ep_id`` requests to PGC playurl first (falling back to UGC
-    only on non-paywall failures when ``cid`` is present), and routes unknown
+    Routes known ``ep_id`` requests to PGC playurl first (short-circuiting
+    on ``-10403`` paywalls, trying UGC when a playable PGC response is
+    capped at ``<= 32`` (480p) and ``cid`` is present, and falling back to
+    UGC on non-paywall failures when ``cid`` is present), and routes unknown
     ``ep_id`` requests to UGC playurl first with PGC fallback.
     """
     cred = shared.appcred if is_cred_active(shared.appcred) else None
@@ -284,7 +288,14 @@ async def _video_get_dash_for_qn_uncached(vi, idx, ep_id=None, cid=None) -> dict
 
     if ep_id:
         pgc_res, is_paywall = await _try_pgc()
-        if is_paywall or _is_final_play_data(pgc_res):
+        if is_paywall:
+            return pgc_res
+        if _is_final_play_data(pgc_res):
+            pgc_max_qn = _max_dash_video_qn(pgc_res)
+            if cid is not None and pgc_max_qn <= _PGC_ANON_QUALITY_CAP:
+                ugc_res = await _try_ugc()
+                if ugc_res is not None and _max_dash_video_qn(ugc_res) > pgc_max_qn:
+                    return ugc_res
             return pgc_res
         if cid is not None:
             ugc_res = await _try_ugc()
@@ -324,6 +335,32 @@ def has_valid_dash_tracks(dash_data: dict | None) -> bool:
             if sb.get("indexRange"):
                 return True
     return False
+
+
+_PGC_ANON_QUALITY_CAP = 32
+
+
+def _max_dash_video_qn(data: dict | None) -> int:
+    """Return the highest playable DASH video track quality ID in *data*, or ``0``."""
+    if not isinstance(data, dict):
+        return 0
+    dash = data.get("dash")
+    if not isinstance(dash, dict):
+        return 0
+    videos = dash.get("video")
+    if not isinstance(videos, list):
+        return 0
+    max_qn = 0
+    for track in videos:
+        if not isinstance(track, dict):
+            continue
+        sb = track.get("SegmentBase")
+        if not isinstance(sb, dict) or not sb.get("indexRange"):
+            continue
+        qn = parse_optional_int(track.get("id"), min_value=1)
+        if qn is not None and qn > max_qn:
+            max_qn = qn
+    return max_qn
 
 
 async def _fetch_single_durl_pgc(v, base_params: dict, ep_id=None) -> dict | None:
