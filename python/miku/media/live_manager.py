@@ -307,7 +307,18 @@ class LiveStream:
                                             if self._next_candidate() is not None or self._has_connected_once:
                                                 break
                                         return
-                                    next_url = urljoin(current_url, resp.headers["location"])
+                                    try:
+                                        next_url = urljoin(current_url, resp.headers["location"])
+                                    except ValueError:
+                                        print(
+                                            f"[LiveManager] Invalid redirect location: {str(resp.headers['location'])[:80]}"
+                                        )
+                                        self.status_code = 502
+                                        if len(self._candidates) > 1:
+                                            self._dead_urls.add(candidate_url)
+                                            if self._next_candidate() is not None or self._has_connected_once:
+                                                break
+                                        return
                                     import miku.media.proxy as media_proxy
 
                                     ok, next_pinned_host, next_pinned_ips = await media_proxy._resolve_safe_proxy_ips(
@@ -323,18 +334,27 @@ class LiveStream:
                                             if self._has_connected_once and self._dead_urls:
                                                 break
                                         return
-                                    current = urlsplit(current_url)
-                                    target = urlsplit(next_url)
-                                    current_origin = (
-                                        current.scheme,
-                                        current.hostname,
-                                        current.port or (443 if current.scheme == "https" else 80),
-                                    )
-                                    target_origin = (
-                                        target.scheme,
-                                        target.hostname,
-                                        target.port or (443 if target.scheme == "https" else 80),
-                                    )
+                                    try:
+                                        current = urlsplit(current_url)
+                                        target = urlsplit(next_url)
+                                        current_origin = (
+                                            current.scheme,
+                                            current.hostname,
+                                            current.port or (443 if current.scheme == "https" else 80),
+                                        )
+                                        target_origin = (
+                                            target.scheme,
+                                            target.hostname,
+                                            target.port or (443 if target.scheme == "https" else 80),
+                                        )
+                                    except ValueError:
+                                        print(f"[LiveManager] Invalid redirect URL: {next_url[:80]}")
+                                        self.status_code = 502
+                                        if len(self._candidates) > 1:
+                                            self._dead_urls.add(candidate_url)
+                                            if self._next_candidate() is not None or self._has_connected_once:
+                                                break
+                                        return
                                     if current_origin != target_origin:
                                         stream_headers = {
                                             k: v for k, v in stream_headers.items() if k.lower() != "cookie"

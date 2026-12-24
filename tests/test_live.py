@@ -503,6 +503,70 @@ class TestLiveChatMultiplexer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(received), 1)
         self.assertEqual(received[0]["data"]["cmd"], "DANMU_MSG")
 
+    async def test_live_danmaku_connect_handles_malformed_config_and_filters_hosts(self):
+        from miku.api.live import LiveDanmaku, LiveRoom
+
+        malformed_configs = [
+            None,
+            {},
+            {"token": None, "host_list": [{"host": "broadcastlv.chat.bilibili.com", "wss_port": 443}]},
+            {"token": "tok", "host_list": None},
+            {"token": "tok", "host_list": [None, "bad", {"wss_port": 443}, {"host": "", "wss_port": 443}]},
+            {"token": "tok", "host_list": [{"host": "chat.example", "wss_port": True}]},
+            {"token": "tok", "host_list": [{"host": "chat.example", "wss_port": 70000}]},
+        ]
+
+        for conf in malformed_configs:
+            with self.subTest(conf=conf):
+                dm = LiveDanmaku(12345, max_retry=0)
+                with (
+                    patch.object(LiveRoom, "get_room_id", AsyncMock(return_value=12345)),
+                    patch.object(LiveRoom, "get_danmu_info", AsyncMock(return_value=conf)),
+                ):
+                    await dm.connect()
+                self.assertTrue(dm.err_reason)
+
+        # Mixed valid + malformed host_list connects to valid host without crashing
+        connected_uris: list[str] = []
+
+        class _FakeWs:
+            async def send_bytes(self, data):
+                pass
+
+            async def close(self):
+                pass
+
+        class _FakeSession:
+            async def ws_connect(self, uri, timeout=None):
+                connected_uris.append(uri)
+                return _FakeWs()
+
+            async def close(self):
+                pass
+
+        mixed_conf = {
+            "token": "",
+            "host_list": [
+                None,
+                {"wss_port": 443},
+                {"host": "", "wss_port": 443},
+                {"host": "bad-port.example", "wss_port": 0},
+                {"host": "good.chat.bilibili.com", "wss_port": 443},
+            ],
+        }
+        dm_mixed = LiveDanmaku(12345, max_retry=0)
+        with (
+            patch.object(LiveRoom, "get_room_id", AsyncMock(return_value=12345)),
+            patch.object(LiveRoom, "get_danmu_info", AsyncMock(return_value=mixed_conf)),
+            patch("miku.api.live._build_live_connector", return_value=MagicMock()),
+            patch("miku.api.live.aiohttp.ClientSession", return_value=_FakeSession()),
+            patch.object(dm_mixed, "_recv_loop", AsyncMock(return_value=None)),
+            patch.object(dm_mixed, "_heartbeat", AsyncMock(return_value=None)),
+        ):
+            await dm_mixed.connect()
+
+        self.assertEqual(connected_uris, ["wss://good.chat.bilibili.com:443/sub"])
+
     async def test_canonical_lookup_timeout_falls_back_to_requested_id(self):
         import asyncio
         from unittest.mock import patch
@@ -1190,6 +1254,92 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(stream2.is_running)
         self.assertEqual(len(stream2.clients), 0)
         self.assertIsNone(q2.get_nowait())
+
+    async def test_malformed_redirect_location_returns_502_or_fails_over(self):
+        import miku.media.proxy as media_proxy
+        from miku.media.live_manager import LiveStream
+
+        class _FakeStreamResp:
+            def __init__(self, status_code, headers, chunks=()):
+                self.status_code = status_code
+                self.headers = headers
+                self._chunks = chunks
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def aiter_bytes(self, chunk_size=16384):
+                for chunk in self._chunks:
+                    yield chunk
+
+        # 1. Single-candidate malformed IPv6 or out-of-range port -> immediate 502 without retries
+        for bad_location in ("http://[invalid", "http://example.com:99999/stream"):
+            with self.subTest(bad_location=bad_location):
+                attempts = 0
+
+                class _BadRedirectClient:
+                    def __init__(self, loc):
+                        self._loc = loc
+
+                    def stream(self, method, url, headers=None, follow_redirects=True):
+                        nonlocal attempts
+                        attempts += 1
+                        return _FakeStreamResp(302, {"location": self._loc})
+
+                stream = LiveStream("https://d1--cn-gotcha01.bilivideo.com/live/1003.flv", {}, {})
+                stream.is_running = True
+                stream.clients["c1"] = asyncio.Queue()
+                with (
+                    patch(
+                        "miku.media.live_manager.Network.get_media_async_client",
+                        AsyncMock(return_value=_BadRedirectClient(bad_location)),
+                    ),
+                    patch.object(
+                        media_proxy,
+                        "_resolve_safe_proxy_ips",
+                        AsyncMock(return_value=(True, "example.com", ("93.184.216.34",))),
+                    ),
+                ):
+                    await stream._stream_loop()
+
+                self.assertEqual(attempts, 1)
+                self.assertEqual(stream.status_code, 502)
+                self.assertTrue(stream.header_ready.is_set())
+
+        # 2. Multi-candidate failover rotates to healthy backup URL on malformed redirect
+        url_bad = "https://d1--cn-gotcha01.bilivideo.com/live/bad.flv"
+        url_good = "https://d1--cn-gotcha02.bilivideo.com/live/good.flv"
+        seen_urls: list[str] = []
+
+        class _FailoverClient:
+            def stream(self, method, url, headers=None, follow_redirects=True):
+                seen_urls.append(url)
+                if url == url_bad:
+                    return _FakeStreamResp(302, {"location": "http://[invalid"})
+                return _FakeStreamResp(200, {}, chunks=(b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00",))
+
+        stream_multi = LiveStream(url_bad, {}, {}, backup_urls=[url_good])
+        stream_multi.is_running = True
+        stream_multi.clients["c1"] = asyncio.Queue()
+        with (
+            patch(
+                "miku.media.live_manager.Network.get_media_async_client",
+                AsyncMock(return_value=_FailoverClient()),
+            ),
+            patch.object(
+                media_proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "d1--cn-gotcha02.bilivideo.com", ("93.184.216.34",))),
+            ),
+        ):
+            await stream_multi._stream_loop()
+
+        self.assertEqual(seen_urls, [url_bad, url_good])
+        self.assertIn(url_bad, stream_multi._dead_urls)
+        self.assertEqual(stream_multi.status_code, 200)
 
 
 class TestLiveHlsProxy(unittest.IsolatedAsyncioTestCase):

@@ -410,7 +410,7 @@ def _build_mention_map(members) -> dict[str, str]:
         except TypeError, ValueError:
             continue
         if mid_int > 0:
-            mapping[uname] = str(mid_int)
+            mapping.setdefault(uname.casefold(), str(mid_int))
     return mapping
 
 
@@ -489,7 +489,7 @@ def _render_plain_segment(
         else:
             mention_token = m.group("mention")
             uname = mention_token[1:] if mention_token.startswith("@") else mention_token
-            mid = mention_map.get(uname) if mention_map else None
+            mid = (mention_map.get(uname) or mention_map.get(uname.casefold())) if mention_map else None
             if mid:
                 out.append(f'<a href="/space/{mid}" class="text-primary hover:underline">@{html.escape(uname)}</a>')
             else:

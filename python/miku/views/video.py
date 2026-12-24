@@ -252,19 +252,25 @@ async def api_component_player(vid, idx):
 
     audio_only = request.args.get("audio_only") == "1"
     force_progressive = request.args.get("progressive") == "1"
-    paywall = bool((dash_data or {}).get("paywall"))
+    paywall = bool(dash_data.get("paywall")) if isinstance(dash_data, dict) else False
     is_dash = False if force_progressive else has_valid_dash_tracks(dash_data)
     dash_url = sign_dash_manifest_url(vid, idx, audio_only=audio_only) if is_dash else ""
-    dash_video_tracks = ((dash_data or {}).get("dash") or {}).get("video") or []
-    dash_tracks_by_quality = {}
-    for track in dash_video_tracks:
-        if not isinstance(track, dict):
-            continue
-        quality = track.get("id")
-        segment_base = track.get("SegmentBase") or {}
-        if quality is not None and segment_base.get("indexRange"):
-            dash_tracks_by_quality.setdefault(str(quality), track)
     if is_dash:
+        dash = dash_data.get("dash") if isinstance(dash_data, dict) else None
+        dash_video_tracks = dash.get("video") if isinstance(dash, dict) else None
+        if not isinstance(dash_video_tracks, list):
+            dash_video_tracks = []
+        dash_tracks_by_quality = {}
+        for track in dash_video_tracks:
+            if not isinstance(track, dict):
+                continue
+            quality = track.get("id")
+            segment_base = track.get("SegmentBase")
+            if quality is not None and isinstance(segment_base, dict) and segment_base.get("indexRange"):
+                dash_tracks_by_quality.setdefault(str(quality), track)
+        support_formats = dash_data.get("support_formats") if isinstance(dash_data, dict) else None
+        if not isinstance(support_formats, list):
+            support_formats = []
         # Only offer qualities backed by an actual track in the manifest.
         # support_formats advertises every quality (e.g. 4K) even when the
         # playurl response carries no playable track for it (anonymous
@@ -276,7 +282,7 @@ async def api_component_player(vid, idx):
                 "new_description": f.get("new_description") or f.get("display_desc") or "",
                 "bandwidth": (dash_tracks_by_quality.get(str(f.get("quality"))) or {}).get("bandwidth"),
             }
-            for f in (dash_data or {}).get("support_formats") or []
+            for f in support_formats
             if isinstance(f, dict) and f.get("quality") is not None and str(f.get("quality")) in dash_tracks_by_quality
         ]
         download_options = extract_download_options(dash_data)

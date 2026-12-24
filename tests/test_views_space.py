@@ -119,8 +119,12 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
                     res = await u.get_videos(**kwargs)
 
                 cursor_mock.assert_not_awaited()
-                fallback_mock.assert_awaited_once()
-                self.assertEqual(res, fallback_res)
+                if kwargs.get("tid"):
+                    fallback_mock.assert_not_awaited()
+                    self.assertEqual(res["list"]["vlist"], [])
+                else:
+                    fallback_mock.assert_awaited_once()
+                    self.assertEqual(res, fallback_res)
 
     async def test_app_cursor_follows_aid_hops_to_fill_requested_ps(self):
         hop1 = {
@@ -1642,6 +1646,84 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mset_diff.await_args.args[1], 30 * 60)
         set_diff.assert_awaited_once()
         self.assertEqual(set_diff.await_args.args[2], 10 * 60)
+
+    async def test_filtered_space_queries_skip_unfiltered_fallback_and_do_not_poison_redis(self):
+        import miku.state as miku_state
+        from miku.api.exceptions import ResponseCodeException
+        from miku.services.cache import versioned_key
+
+        fake_redis = FakeRedis()
+        uinfo = {"mid": 42, "name": "FilteredCreator", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
+        fallback_mock = AsyncMock(
+            return_value={
+                "list": {"vlist": [{"bvid": "BV1wrong1", "title": "Wrong Category", "created": 1}]},
+                "page": {"count": 1, "pn": 1, "ps": 30},
+            }
+        )
+
+        # Case 1: arc/search returns empty vlist for order=click, tid=3 -> fallback not called, Redis not poisoned
+        empty_api = MagicMock()
+        empty_api.update_params.return_value = empty_api
+        empty_api.result = AsyncMock(return_value={"list": {"vlist": []}, "page": {"count": 0}})()
+
+        user._risk_cooldowns.reset()
+        with (
+            patch.object(miku_state, "appredis", fake_redis),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user, "Api", return_value=empty_api),
+            patch.object(user.User, "get_videos_fallback", fallback_mock),
+        ):
+            _, uvids_res, local_degraded, _ = await views_space._fetch_space_upstream(
+                42, pn=1, ps=30, cache_ttl=600, order="click", tid=3
+            )
+
+        self.assertEqual(uvids_res["list"]["vlist"], [])
+        self.assertTrue(local_degraded)
+        fallback_mock.assert_not_awaited()
+        self.assertNotIn(versioned_key("space:data:42:o=click:t=3"), fake_redis.store)
+
+        # Case 2: arc/search raises -352 risk error for order=click, tid=3 -> fallback not called, Redis not poisoned
+        class _RiskApi:
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            def result(self):
+                async def _raise():
+                    raise ResponseCodeException(-352, "risk")
+
+                return _raise()
+
+        user._risk_cooldowns.reset()
+        with (
+            patch.object(miku_state, "appredis", fake_redis),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user, "Api", return_value=_RiskApi()),
+            patch.object(user.User, "get_videos_fallback", fallback_mock),
+        ):
+            _, uvids_res2, local_degraded2, _ = await views_space._fetch_space_upstream(
+                42, pn=1, ps=30, cache_ttl=600, order="click", tid=3
+            )
+
+        self.assertEqual(uvids_res2["list"]["vlist"], [])
+        self.assertTrue(local_degraded2)
+        fallback_mock.assert_not_awaited()
+        self.assertNotIn(versioned_key("space:data:42:o=click:t=3"), fake_redis.store)
+
+        # Case 3: default unfiltered pubdate + tid=0 still uses get_videos_fallback when arc/search is in cooldown
+        with (
+            patch.object(miku_state, "appredis", fake_redis),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user.User, "get_videos_app_cursor", AsyncMock(return_value=None)),
+            patch.object(user.User, "get_videos_fallback", fallback_mock),
+        ):
+            _, uvids_default, _, _ = await views_space._fetch_space_upstream(
+                42, pn=1, ps=30, cache_ttl=600, order="pubdate", tid=0
+            )
+
+        self.assertEqual(len(uvids_default["list"]["vlist"]), 1)
+        fallback_mock.assert_awaited_once()
+        user._risk_cooldowns.reset()
 
 
 if __name__ == "__main__":

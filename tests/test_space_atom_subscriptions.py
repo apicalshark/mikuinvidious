@@ -1355,6 +1355,164 @@ eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 """
         assert_node_script(self, test_script)
 
+    def test_group_filter_reconciliation_on_unsubscribe_move_and_undo(self):
+        test_script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const lsMap = new Map([
+  [
+    "miku_subscriptions_v1",
+    JSON.stringify({{
+      version: 1,
+      channels: [
+        {{ mid: "101", name: "Creator A1", group: "GroupA", addedAt: 1 }},
+        {{ mid: "102", name: "Creator A2", group: "GroupA", addedAt: 2 }},
+        {{ mid: "201", name: "Creator B1", group: "GroupB", addedAt: 3 }},
+      ],
+    }}),
+  ],
+]);
+const ssMap = new Map();
+
+const elements = {{}};
+function reg(id, tag = "div") {{
+  const el = new MockEl(tag);
+  el.id = id;
+  elements[id] = el;
+  return el;
+}}
+
+reg("subscriptions-page");
+reg("panel-subscriptions", "section");
+const groupStrip = reg("subs-group-strip");
+const creatorStrip = reg("subs-creator-strip");
+const groupEditor = reg("subs-group-editor");
+groupEditor.classList.add("hidden");
+const grid = reg("subs-video-grid");
+reg("subs-empty-state").classList.add("hidden");
+reg("subs-loading").classList.add("hidden");
+reg("subs-degraded-banner").classList.add("hidden");
+reg("subs-degraded-text", "p");
+reg("subs-creator-count", "span");
+reg("subs-tab-count", "span");
+reg("subs-refresh-btn", "button");
+reg("subs-pagination").classList.add("hidden");
+reg("subs-load-more-btn", "button");
+reg("subs-scroll-sentinel");
+
+let lastSnackbarAction = null;
+
+const doc = new EventTarget();
+doc.readyState = "complete";
+doc.getElementById = (id) => elements[id] || null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{
+  _isFragment: true,
+  children: [],
+  appendChild(c) {{
+    this.children.push(c);
+    return c;
+  }},
+}});
+
+globalThis.document = doc;
+globalThis.window = Object.assign(new EventTarget(), {{
+  location: {{ origin: "http://localhost:8000" }},
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+  sessionStorage: {{
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k),
+  }},
+}});
+globalThis.localStorage = globalThis.window.localStorage;
+globalThis.sessionStorage = globalThis.window.sessionStorage;
+
+globalThis.fetch = async (url) => {{
+  const mid = String(url).match(/\\/space\\/(\\d+)\\/json/)[1];
+  return {{
+    ok: true,
+    headers: {{ get: () => null }},
+    json: async () => ({{
+      title: "Creator " + mid,
+      items: [{{ id: "BV1vid" + mid, title: "Video " + mid, _duration: "03:00", _views: 100, _created: 1700000000 + Number(mid) }}],
+    }}),
+  }};
+}};
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.window.helpers.showSnackbar = (_msg, opts) => {{
+  lastSnackbarAction = opts && opts.onAction ? opts.onAction : null;
+  return {{ dismiss() {{}} }};
+}};
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+
+(async () => {{
+  await new Promise((r) => setTimeout(r, 30));
+  assert.strictEqual(grid.children.length, 3, "Initial grid should have 3 videos");
+
+  // Scenario 1: Filter by GroupA, select Creator 101, move Creator 101 to GroupB -> selectedCreator resets to "all" and GroupA shows Creator 102's video
+  const groupABtn = groupStrip.children.find((b) => b.dataset.groupFilter === "GroupA");
+  assert.ok(groupABtn, "Expected GroupA chip");
+  groupABtn.click();
+  assert.strictEqual(grid.children.length, 2, "GroupA should show 2 videos");
+
+  const chip101 = creatorStrip.children.find((el) => el.dataset && el.dataset.creatorChip === "101");
+  assert.ok(chip101, "Expected Creator 101 chip in GroupA");
+  chip101.children[0].click(); // Select creator 101
+  assert.strictEqual(grid.children.length, 1, "Selecting Creator 101 should show 1 video");
+
+  // Open group editor for Creator 101 and reassign to GroupB
+  chip101.children[1].click();
+  assert.strictEqual(groupEditor.classList.contains("hidden"), false, "Group editor should open");
+  const editorInput = groupEditor.querySelector("input");
+  const editorForm = groupEditor.querySelector("form");
+  editorInput.value = "GroupB";
+  editorForm.dispatchEvent(new Event("submit"));
+
+  assert.strictEqual(groupEditor.classList.contains("hidden"), true, "Group editor should close on submit");
+  assert.strictEqual(grid.children.length, 1, "GroupA must still display remaining Creator 102 video instead of empty grid");
+  const remainingInA = creatorStrip.children.filter((el) => el.dataset && el.dataset.creatorChip);
+  assert.deepStrictEqual(remainingInA.map((el) => el.dataset.creatorChip), ["102"]);
+
+  // Scenario 2: Unsubscribe from last creator in active GroupA (Creator 102) while group editor is open
+  const chip102 = remainingInA[0];
+  chip102.children[1].click(); // Open group editor for 102
+  assert.strictEqual(groupEditor.classList.contains("hidden"), false, "Group editor should open for 102");
+  chip102.children[2].click(); // Click unsubscribe button
+
+  assert.strictEqual(groupEditor.classList.contains("hidden"), true, "Group editor must close when target creator is unsubscribed");
+  const stripAfterUnsub = creatorStrip.children.filter((el) => el.dataset && el.dataset.creatorChip);
+  assert.deepStrictEqual(
+    stripAfterUnsub.map((el) => el.dataset.creatorChip),
+    ["101", "201"],
+    "Creator strip must re-render all remaining creators when active group empties"
+  );
+  assert.strictEqual(grid.children.length, 2, "Video grid must show remaining 2 creators' videos");
+
+  // Scenario 3: Undo restore brings back Creator 102 cleanly
+  assert.strictEqual(typeof lastSnackbarAction, "function", "Expected Undo snackbar callback");
+  lastSnackbarAction();
+  const stripAfterUndo = creatorStrip.children.filter((el) => el.dataset && el.dataset.creatorChip);
+  assert.deepStrictEqual(stripAfterUndo.map((el) => el.dataset.creatorChip), ["101", "102", "201"]);
+  assert.strictEqual(grid.children.length, 3, "Undo must restore Creator 102's video");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)
+
 
 if __name__ == "__main__":
     unittest.main()

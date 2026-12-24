@@ -246,6 +246,75 @@ class PgcDurlsFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(32, qns)
         self.assertIn(16, qns)
 
+    async def test_fetch_single_durl_ugc_passes_active_operator_credentials_and_keeps_pgc_fallback(self):
+        from miku.api.credential import Credential
+        from miku.api.exceptions import ResponseCodeException
+
+        active_cred = Credential(sessdata="sess123", bili_jct="jct456")
+        inactive_cred = Credential()
+
+        captured_api_calls: list[dict] = []
+
+        class _FakeApi:
+            def __init__(self, url, method, **kwargs):
+                self.url = url
+                self.method = method
+                self.kwargs = kwargs
+                self.params = {}
+                captured_api_calls.append(kwargs)
+
+            async def request(self):
+                return {"durl": [{"url": "https://cdn.example/ugc.mp4"}], "quality": 80}
+
+        fake_v = MagicMock()
+        fake_v.get_aid.return_value = 12345
+        fake_v.credential = active_cred
+
+        with (
+            patch("miku.api.client.Api", _FakeApi),
+            patch.object(dash_fetch, "is_cred_active", return_value=True),
+        ):
+            res_active = await dash_fetch._fetch_single_durl_ugc(fake_v, 999, 80)
+
+        self.assertIsNotNone(res_active)
+        self.assertEqual(len(captured_api_calls), 1)
+        self.assertFalse(captured_api_calls[0]["verify"])
+        self.assertTrue(captured_api_calls[0]["use_credential"])
+        self.assertIs(captured_api_calls[0]["credential"], active_cred)
+
+        # Inactive credential sets use_credential=False and credential=None
+        captured_api_calls.clear()
+        fake_v.credential = inactive_cred
+        with (
+            patch("miku.api.client.Api", _FakeApi),
+            patch.object(dash_fetch, "is_cred_active", return_value=False),
+        ):
+            res_inactive = await dash_fetch._fetch_single_durl_ugc(fake_v, 999, 64)
+
+        self.assertIsNotNone(res_inactive)
+        self.assertEqual(len(captured_api_calls), 1)
+        self.assertFalse(captured_api_calls[0]["verify"])
+        self.assertFalse(captured_api_calls[0]["use_credential"])
+        self.assertIsNone(captured_api_calls[0]["credential"])
+
+        # -404 triggers PGC fallback when fallback_pgc_on_404=True
+        class _Fake404Api:
+            def __init__(self, *args, **kwargs):
+                self.params = {}
+
+            async def request(self):
+                raise ResponseCodeException(-404, "not found")
+
+        pgc_fallback = AsyncMock(return_value={"durl": [{"url": "https://cdn.example/pgc.mp4"}], "quality": 64})
+        with (
+            patch("miku.api.client.Api", _Fake404Api),
+            patch.object(dash_fetch, "_fetch_single_durl_pgc", pgc_fallback),
+        ):
+            res_pgc = await dash_fetch._fetch_single_durl_ugc(fake_v, 999, 64, fallback_pgc_on_404=True, ep_id=777)
+
+        self.assertEqual(res_pgc["durl"][0]["url"], "https://cdn.example/pgc.mp4")
+        pgc_fallback.assert_awaited_once()
+
 
 if __name__ == "__main__":
     unittest.main()

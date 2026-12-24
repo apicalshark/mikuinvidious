@@ -106,6 +106,35 @@ class TestTask6CommentsLinkificationAndBadges(unittest.IsolatedAsyncioTestCase):
         self.assertIn('data-seek="83"', rendered)
         self.assertIn('alt="[doge]"', rendered)
 
+    def test_render_reply_content_mixed_case_mentions_preserve_casing_and_escaping(self):
+        base_members = [{"mid": "12345", "uname": "Alice"}, {"mid": "67890", "uname": "Bob<3"}]
+        rendered_plain = render_reply_content(
+            {"message": "hi @alice and @ALICE and @bob<3 and @Unknown", "members": base_members},
+            linkify_timestamps=False,
+        )
+        self.assertIn('<a href="/space/12345" class="text-primary hover:underline">@alice</a>', rendered_plain)
+        self.assertIn('<a href="/space/12345" class="text-primary hover:underline">@ALICE</a>', rendered_plain)
+        self.assertIn('<a href="/space/67890" class="text-primary hover:underline">@bob&lt;3</a>', rendered_plain)
+        self.assertIn("@Unknown", rendered_plain)
+        self.assertNotIn('href="/space/Unknown"', rendered_plain)
+
+        rendered_with_emote = render_reply_content(
+            {
+                "message": "ping @aLiCe [smile]",
+                "members": base_members,
+                "emote": {
+                    "[smile]": {
+                        "text": "[smile]",
+                        "url": "https://i0.hdslb.com/bfs/emote/smile.png",
+                        "meta": {"size": 1},
+                    }
+                },
+            },
+            linkify_timestamps=False,
+        )
+        self.assertIn('<a href="/space/12345" class="text-primary hover:underline">@aLiCe</a>', rendered_with_emote)
+        self.assertIn('alt="[smile]"', rendered_with_emote)
+
     async def test_comment_card_up_badge_creator_chips_and_sub_thread_rail(self):
         async with miku.app.app.test_request_context("/video/BV1xx411c7mD"):
             html = await shared_state.render_template_with_theme(

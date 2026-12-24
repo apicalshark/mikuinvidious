@@ -2792,6 +2792,160 @@ class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(compiled.min_expiry, now - 5)
         self.assertTrue(compiled.is_stale())
 
+    async def test_segmented_download_rejected_responses_drain_pending_and_backoff(self):
+        import asyncio
+        import tempfile
+
+        import miku.dash.download_track as dash_dl
+
+        want_offset = dash_stream._DASH_SALVAGE_MAX_DISCARD_BYTES + 1024
+        total_size = want_offset + 64
+        m1 = "https://upos-sz-mirrorr1.bilivideo.com/seg.m4s"
+        m2 = "https://upos-sz-mirrorr2.bilivideo.com/seg.m4s"
+
+        class _FakeRespHdr:
+            def __init__(self, status_code, headers):
+                self.status_code = status_code
+                self.headers = headers
+
+        class _FakeSegConn:
+            def __init__(self, body=b""):
+                self._body = body
+                self.closed = False
+
+            async def next_request(self, headers):
+                raise OSError("no keepalive")
+
+            async def iter_chunks(self):
+                if self._body:
+                    yield self._body
+
+            async def close(self):
+                self.closed = True
+
+        # 1. All mirrors returning HTTP 200 on segment 1 exhaust pending once, call _await_track_retry, and cancel cleanly
+        cancel_ev = asyncio.Event()
+        seen_pending: list[list[str]] = []
+        retry_calls: list[int] = []
+
+        async def fake_failover_all_200(pending, seg_headers, *args, **kwargs):
+            seen_pending.append(list(pending))
+            used = pending[0]
+            if seg_headers.get("range", "").startswith("bytes=0-"):
+                return (
+                    _FakeSegConn(b"A" * want_offset),
+                    used,
+                    _FakeRespHdr(
+                        206,
+                        {
+                            "content-range": f"bytes 0-{want_offset - 1}/{total_size}",
+                            "content-length": str(want_offset),
+                        },
+                    ),
+                )
+            return _FakeSegConn(), used, _FakeRespHdr(200, {"content-length": str(total_size)})
+
+        async def fake_retry_cancel(attempt, cancel_event, note_cb, exc, label=""):
+            retry_calls.append(attempt)
+            cancel_ev.set()
+            return "cancelled"
+
+        with (
+            tempfile.NamedTemporaryFile() as tmp,
+            patch.object(dash_dl, "_DOWNLOAD_SEGMENT_SIZE", want_offset),
+            patch.object(dash_dl, "_failover_dash_conn", side_effect=fake_failover_all_200),
+            patch.object(dash_dl, "_await_track_retry", side_effect=fake_retry_cancel),
+            patch.object(dash_dl, "_note_mirror_bad"),
+            patch.object(dash_dl, "_note_mirror_ok"),
+        ):
+            res = await dash_dl._download_track_segmented(
+                [m1, m2],
+                {},
+                None,
+                tmp.name,
+                total_size,
+                "test-all-200",
+                cancel_event=cancel_ev,
+            )
+        self.assertEqual(res, dash_dl._DOWNLOAD_CANCELLED)
+        self.assertEqual(retry_calls, [0])
+        # Segment 0 (1 call) + segment 1 sweep (2 mirrors: first 2, then 1 remaining)
+        self.assertEqual(len(seen_pending), 3)
+        self.assertEqual(len(seen_pending[1]), 2)
+        self.assertEqual(len(seen_pending[2]), 1)
+
+        # 2. All mirrors returning oversized 206 overlap increment seg_attempt across sweeps
+        retry_attempts: list[int] = []
+
+        async def fake_failover_oversized_206(pending, seg_headers, *args, **kwargs):
+            used = pending[0]
+            if seg_headers.get("range", "").startswith("bytes=0-"):
+                return (
+                    _FakeSegConn(b"A" * want_offset),
+                    used,
+                    _FakeRespHdr(
+                        206,
+                        {
+                            "content-range": f"bytes 0-{want_offset - 1}/{total_size}",
+                            "content-length": str(want_offset),
+                        },
+                    ),
+                )
+            return (
+                _FakeSegConn(),
+                used,
+                _FakeRespHdr(206, {"content-range": f"bytes 0-{total_size - 1}/{total_size}"}),
+            )
+
+        async def fake_retry_twice(attempt, cancel_event, note_cb, exc, label=""):
+            retry_attempts.append(attempt)
+            return "retry" if attempt < 1 else "abort"
+
+        with (
+            tempfile.NamedTemporaryFile() as tmp2,
+            patch.object(dash_dl, "_DOWNLOAD_SEGMENT_SIZE", want_offset),
+            patch.object(dash_dl, "_failover_dash_conn", side_effect=fake_failover_oversized_206),
+            patch.object(dash_dl, "_await_track_retry", side_effect=fake_retry_twice),
+            patch.object(dash_dl, "_note_mirror_bad"),
+            patch.object(dash_dl, "_note_mirror_ok"),
+        ):
+            res2 = await dash_dl._download_track_segmented([m1, m2], {}, None, tmp2.name, total_size, "test-206-loop")
+        self.assertEqual(res2, -1)
+        self.assertEqual(retry_attempts, [0, 1])
+
+        # 3. Missing exact Content-Length, offset mismatch, and non-200/206 status also drain pending and backoff
+        for case_name, bad_hdr in (
+            ("missing_cl", _FakeRespHdr(206, {"content-range": "bytes 0-63/64"})),
+            ("offset_mismatch", _FakeRespHdr(206, {"content-range": "bytes 10-63/64", "content-length": "54"})),
+            ("unexpected_status", _FakeRespHdr(204, {})),
+        ):
+            with self.subTest(case=case_name):
+                case_retries: list[int] = []
+                case_pending: list[list[str]] = []
+
+                async def fake_failover_case(
+                    pending, seg_headers, *args, _hdr=bad_hdr, _pending=case_pending, **kwargs
+                ):
+                    _pending.append(list(pending))
+                    return _FakeSegConn(), pending[0], _hdr
+
+                async def fake_retry_abort(attempt, cancel_event, note_cb, exc, label="", _retries=case_retries):
+                    _retries.append(attempt)
+                    return "abort"
+
+                with (
+                    tempfile.NamedTemporaryFile() as tmp3,
+                    patch.object(dash_dl, "_failover_dash_conn", side_effect=fake_failover_case),
+                    patch.object(dash_dl, "_await_track_retry", side_effect=fake_retry_abort),
+                    patch.object(dash_dl, "_note_mirror_bad"),
+                ):
+                    res3 = await dash_dl._download_track_segmented(
+                        [m1, m2], {}, None, tmp3.name, 64, f"test-{case_name}"
+                    )
+                self.assertEqual(res3, -1)
+                self.assertEqual(case_retries, [0])
+                self.assertEqual([len(p) for p in case_pending], [2, 1])
+
 
 if __name__ == "__main__":
     unittest.main()

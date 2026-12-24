@@ -2824,13 +2824,16 @@
       left.appendChild(labelSpan);
       btn.appendChild(left);
 
-      const right = document.createElement("span");
-      right.className = "ml-auto flex items-center gap-1 text-white/55";
-      const valSpan = document.createElement("span");
-      valSpan.className = "max-w-28 truncate";
-      valSpan.setAttribute(valueAttr, "1");
-      right.appendChild(valSpan);
-      btn.appendChild(right);
+      let right = null;
+      if (valueAttr) {
+        right = document.createElement("span");
+        right.className = "ml-auto flex items-center gap-1 text-white/55";
+        const valSpan = document.createElement("span");
+        valSpan.className = "max-w-28 truncate";
+        valSpan.setAttribute(valueAttr, "1");
+        right.appendChild(valSpan);
+        btn.appendChild(right);
+      }
       return { btn, right };
     }
 
@@ -2896,11 +2899,15 @@
         }
       });
       frag.appendChild(btn);
+      frag.appendChild(makeMenuSeparator());
+      return frag;
+    }
+
+    function makeMenuSeparator() {
       const sep = document.createElement("div");
       sep.setAttribute("role", "separator");
       sep.className = "my-1 h-px bg-white/10";
-      frag.appendChild(sep);
-      return frag;
+      return sep;
     }
 
     function makeOptionButton(labelText, datasetMap, onClick) {
@@ -2942,21 +2949,23 @@
       return btn;
     }
 
-    function syncSwitchVisual(sw, knob, chk, active) {
-      if (sw) {
-        sw.setAttribute("aria-checked", active ? "true" : "false");
-        sw.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
-        sw.classList.toggle("justify-end", active);
-        sw.classList.toggle("bg-white/20", !active);
-        sw.classList.toggle("justify-start", !active);
+    function applySwitchVisual(el, knob, active, knobOff) {
+      if (el) {
+        el.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
+        el.classList.toggle("justify-end", active);
+        el.classList.toggle("bg-white/20", !active);
+        el.classList.toggle("justify-start", !active);
       }
       if (knob) {
         knob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
-        knob.classList.toggle("bg-white/70", !active);
+        knob.classList.toggle(knobOff, !active);
       }
-      if (chk) {
-        chk.classList.toggle("hidden", !active);
-      }
+    }
+
+    function syncSwitchVisual(sw, knob, chk, active) {
+      if (sw) sw.setAttribute("aria-checked", active ? "true" : "false");
+      applySwitchVisual(sw, knob, active, "bg-white/70");
+      if (chk) chk.classList.toggle("hidden", !active);
     }
 
     function syncMirrorState() {
@@ -3092,33 +3101,14 @@
           row.setAttribute("aria-checked", active ? "true" : "false");
           row.classList.toggle("active", active);
         }
-        const track = settingsList.querySelector("[data-stats-switch-track]");
-        if (track) {
-          track.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
-          track.classList.toggle("justify-end", active);
-          track.classList.toggle("bg-white/20", !active);
-          track.classList.toggle("justify-start", !active);
-        }
-        const knob = settingsList.querySelector("[data-stats-switch-knob]");
-        if (knob) {
-          knob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
-          knob.classList.toggle("bg-white/80", !active);
-        }
+        applySwitchVisual(
+          settingsList.querySelector("[data-stats-switch-track]"),
+          settingsList.querySelector("[data-stats-switch-knob]"),
+          active,
+          "bg-white/80"
+        );
       }
-      if (mobileStatsSwitch) {
-        mobileStatsSwitch.setAttribute("aria-checked", active ? "true" : "false");
-        mobileStatsSwitch.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
-        mobileStatsSwitch.classList.toggle("justify-end", active);
-        mobileStatsSwitch.classList.toggle("bg-white/20", !active);
-        mobileStatsSwitch.classList.toggle("justify-start", !active);
-      }
-      if (mobileStatsKnob) {
-        mobileStatsKnob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
-        mobileStatsKnob.classList.toggle("bg-white/70", !active);
-      }
-      if (mobileStatsCheck) {
-        mobileStatsCheck.classList.toggle("hidden", !active);
-      }
+      syncSwitchVisual(mobileStatsSwitch, mobileStatsKnob, mobileStatsCheck, active);
     }
 
     function openStats() {
@@ -3162,12 +3152,27 @@
     }
 
     function appendStatsMenuItem(container) {
-      window.MikuPlayerUIMenus?.appendStatsMenuItem?.(container, {
-        statsOverlay,
-        isOpen: statsOpen,
-        iconHtml: MENU_ICONS.stats,
-        onToggle: toggleStats,
-      });
+      if (!container || !statsOverlay) return;
+      container.appendChild(makeMenuSeparator());
+      const btn = makeMenuToggleRow(
+        "stats",
+        I18n.t("Stats for nerds"),
+        "data-stats-toggle",
+        "",
+        toggleStats
+      );
+      if (statsOpen) btn.setAttribute("aria-checked", "true");
+      const track = document.createElement("span");
+      track.setAttribute("data-stats-switch-track", "1");
+      track.setAttribute("aria-hidden", "true");
+      track.className =
+        "flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-white/20 p-0.5 transition-colors duration-200";
+      const knob = document.createElement("span");
+      knob.setAttribute("data-stats-switch-knob", "1");
+      knob.className = "block size-4 rounded-full bg-white/80 shadow-sm transition-transform";
+      track.appendChild(knob);
+      btn.appendChild(track);
+      container.appendChild(btn);
     }
     function syncSpeedMenu() {
       const cur = clampPlaybackRate(video.playbackRate);

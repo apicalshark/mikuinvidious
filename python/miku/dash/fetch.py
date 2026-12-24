@@ -317,11 +317,14 @@ def has_valid_dash_tracks(dash_data: dict | None) -> bool:
     if not isinstance(dash, dict):
         return False
     for key in ("video", "audio"):
-        for t in dash.get(key) or []:
+        tracks = dash.get(key)
+        if not isinstance(tracks, list):
+            continue
+        for t in tracks:
             if not isinstance(t, dict):
                 continue
-            sb = t.get("SegmentBase") or {}
-            if sb.get("indexRange"):
+            sb = t.get("SegmentBase")
+            if isinstance(sb, dict) and sb.get("indexRange"):
                 return True
     return False
 
@@ -385,11 +388,13 @@ async def _fetch_single_durl_ugc(
 ) -> dict | None:
     from miku.api.client import Api
 
+    active_cred = v.credential if is_cred_active(v.credential) else None
     api = Api(
         "https://api.bilibili.com/x/player/playurl",
         "GET",
         verify=False,
-        credential=v.credential,
+        use_credential=active_cred is not None,
+        credential=active_cred,
     )
     api.params = {
         "avid": v.get_aid(),

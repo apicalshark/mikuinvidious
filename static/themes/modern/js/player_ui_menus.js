@@ -2873,50 +2873,6 @@
     };
   }
 
-  function appendStatsMenuItem(container, opts) {
-    if (!container || !opts || !opts.statsOverlay) return;
-    const sep = document.createElement("div");
-    sep.setAttribute("role", "separator");
-    sep.className = "my-1 h-px bg-white/10";
-    container.appendChild(sep);
-
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.setAttribute("role", "menuitemcheckbox");
-    btn.setAttribute("aria-checked", opts.isOpen ? "true" : "false");
-    btn.setAttribute("data-stats-toggle", "1");
-    btn.className =
-      "w-full flex items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-xs font-medium text-white/90 hover:bg-white/12 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-    const left = document.createElement("span");
-    left.className = "flex items-center gap-2.5 min-w-0";
-    const iconWrap = document.createElement("span");
-    iconWrap.className = "inline-flex items-center justify-center";
-    iconWrap.innerHTML = opts.iconHtml || "";
-    left.appendChild(iconWrap);
-    const labelSpan = document.createElement("span");
-    labelSpan.className = "truncate";
-    labelSpan.textContent = I18n.t("Stats for nerds");
-    left.appendChild(labelSpan);
-    btn.appendChild(left);
-
-    const track = document.createElement("span");
-    track.setAttribute("data-stats-switch-track", "1");
-    track.setAttribute("aria-hidden", "true");
-    track.className =
-      "flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-white/20 p-0.5 transition-colors duration-200";
-    const knob = document.createElement("span");
-    knob.setAttribute("data-stats-switch-knob", "1");
-    knob.className = "block size-4 rounded-full bg-white/80 shadow-sm transition-transform";
-    track.appendChild(knob);
-    btn.appendChild(track);
-
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      opts.onToggle?.();
-    });
-    container.appendChild(btn);
-  }
-
   window.MikuPlayerUIMenus = {
     createDanmakuSettingsController,
     createCaptionsMenuController,
@@ -2926,7 +2882,6 @@
     createStatsController,
     createHelpDialog,
     syncBoostGraph,
-    appendStatsMenuItem,
   };
 })();
 

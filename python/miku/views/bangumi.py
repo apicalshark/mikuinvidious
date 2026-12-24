@@ -19,7 +19,7 @@ from miku.api.exceptions import ArgsException
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.nyaa import search_nyaa
-from miku.services.pgc import get_pgc_season_by_ep, get_pgc_season_by_ssid, is_usable_pgc_season
+from miku.services.pgc import get_pgc_season_by_ep, get_pgc_season_by_ssid, is_usable_pgc_season, season_cache_key
 from miku.views.cache_helpers import cached_singleflight_load, html_cache_response, is_nonempty_list_payload
 
 bangumi_bp = Blueprint("bangumi", __name__, url_prefix="/bangumi")
@@ -609,7 +609,7 @@ async def bangumi_nyaa_api(ssid):
     prefetched_bg = _UNSET
     if bangumi_ttl > 0:
         raw_nyaa, raw_bg = await shared.cache_mget(
-            (cache_key, f"bangumi:data:{ssid}"),
+            (cache_key, season_cache_key(ssid)),
             max(NYAA_CACHE_TTL, bangumi_ttl),
         )
         now = time.time()
@@ -636,15 +636,15 @@ async def bangumi_nyaa_api(ssid):
 
 async def _build_nyaa_data(ssid, cache_key, *, prefetched_bg=_UNSET) -> tuple[dict | None, bool]:
     """Return ``(structured_data, cacheable)``; the owner build also writes the cache."""
-    # 1. Get the title (reuse cached bangumi:data:{ssid} before calling upstream)
+    # 1. Get the title (reuse cached pgc:season:{ssid} before calling upstream)
     raw_title = ""
     if prefetched_bg is not _UNSET:
         cached_bg = prefetched_bg
     else:
         bangumi_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
-        cached_bg = await shared.cache_get(f"bangumi:data:{ssid}", bangumi_ttl) if bangumi_ttl > 0 else None
-    if isinstance(cached_bg, dict) and isinstance(cached_bg.get("meta"), dict):
-        raw_title = str(cached_bg["meta"].get("title") or "")
+        cached_bg = await shared.cache_get(season_cache_key(ssid), bangumi_ttl) if bangumi_ttl > 0 else None
+    if isinstance(cached_bg, dict) and isinstance(cached_bg.get("title"), str):
+        raw_title = cached_bg["title"]
     if not raw_title:
         b = bangumi.Bangumi(ssid=ssid, credential=shared.appcred)
         try:

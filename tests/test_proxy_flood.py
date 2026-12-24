@@ -858,7 +858,7 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
         import miku.views.bangumi as views_bangumi
         from miku.app import app
 
-        store = {"bangumi:data:11": {"meta": {"title": "Cached Title"}}}
+        store = {"pgc:season:11": {"season_id": 11, "title": "Cached Title"}}
         torrent = MagicMock(title="[CHS] Cached Title", magnet_url="magnet", seeders=3, leechers=0, size="2G")
         search = AsyncMock(return_value=[torrent])
         bg_cls = MagicMock()

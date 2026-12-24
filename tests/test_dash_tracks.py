@@ -168,6 +168,25 @@ class TestDashTrackHelpers(unittest.TestCase):
         self.assertEqual(len(audio_tracks), 1)
         self.assertGreaterEqual(len(options), 1)
 
+    def test_has_valid_dash_tracks_guards_malformed_structures(self):
+        from miku.dash.fetch import has_valid_dash_tracks
+
+        self.assertFalse(has_valid_dash_tracks({"dash": ["bad"]}))
+        self.assertFalse(has_valid_dash_tracks({"dash": {"video": 123, "audio": "bad"}}))
+        self.assertFalse(has_valid_dash_tracks({"dash": {"video": [{"id": 80, "SegmentBase": ["bad"]}]}}))
+        self.assertTrue(
+            has_valid_dash_tracks(
+                {
+                    "dash": {
+                        "video": [
+                            {"id": 80, "SegmentBase": ["bad"]},
+                            {"id": 64, "SegmentBase": {"indexRange": "100-200"}},
+                        ]
+                    }
+                }
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

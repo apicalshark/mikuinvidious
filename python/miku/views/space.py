@@ -163,7 +163,14 @@ async def _fetch_space_upstream(
     )
     local_degraded = bool(getattr(u, "_degraded", False))
     local_load_failed = bool(getattr(u, "_videos_load_failed", False))
-    if cache_ttl > 0 and isinstance(uinfo_res, dict) and isinstance(uvids_res, dict):
+    is_filtered = bool(tid) or order != "pubdate"
+    if (
+        cache_ttl > 0
+        and isinstance(uinfo_res, dict)
+        and isinstance(uvids_res, dict)
+        and not (is_filtered and local_degraded)
+        and _is_good_space_data(uinfo_res, uvids_res)
+    ):
         await _write_space_data(mid, uinfo_res, uvids_res, pn, cache_ttl, bili_locale=bili_locale, order=order, tid=tid)
     return uinfo_res, uvids_res, local_degraded, local_load_failed
 

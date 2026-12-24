@@ -31,7 +31,7 @@ def _pgc_cache_ttl_seconds() -> int:
     return max(0, shared.cache_minutes("bangumi_minutes", 60)) * 60
 
 
-def _season_cache_key(season_id: int) -> str:
+def season_cache_key(season_id: int) -> str:
     return f"pgc:season:{season_id}"
 
 
@@ -231,7 +231,7 @@ async def _lookup_cached_season(
     if season_id is None:
         return None, None
     try:
-        season_raw, season_is_stale = await shared.cache_get_stale(_season_cache_key(season_id), ttl_seconds)
+        season_raw, season_is_stale = await shared.cache_get_stale(season_cache_key(season_id), ttl_seconds)
     except Exception:
         return None, None
     season = _parse_cached_season(season_raw)
@@ -254,7 +254,7 @@ async def _lookup_cached_season_by_ssid(
     if ttl_seconds <= 0:
         return None, None
     try:
-        season_raw, season_is_stale = await shared.cache_get_stale(_season_cache_key(season_id), ttl_seconds)
+        season_raw, season_is_stale = await shared.cache_get_stale(season_cache_key(season_id), ttl_seconds)
     except Exception:
         return None, None
     season = _parse_cached_season(season_raw)
@@ -272,7 +272,7 @@ async def _write_season_and_episodes(season: dict[str, Any], ttl_seconds: int) -
     entries: dict[str, dict[str, Any]] = {}
     season_id = season.get("season_id")
     if season_id is not None:
-        entries[_season_cache_key(season_id)] = season
+        entries[season_cache_key(season_id)] = season
     for ep in iter_season_episodes(season):
         if not isinstance(ep, dict):
             continue
@@ -391,7 +391,7 @@ async def get_pgc_season_by_ssid(
         return PgcSeasonResult(season=season, episode=None, from_cache=False, stale=False)
 
     try:
-        return await _pgc_season_sf.do(_season_cache_key(season_id), _load)
+        return await _pgc_season_sf.do(season_cache_key(season_id), _load)
     except Exception:
         if stale_result is not None:
             return stale_result

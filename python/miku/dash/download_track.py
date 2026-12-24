@@ -889,6 +889,7 @@ async def _download_track_segmented(
                 span_left = span - seg_done
                 use_conn = conn
                 status = resp_headers.status_code
+                rejected_exc: _DashUpstreamError | None = None
                 if isinstance(conn, _ResumedDashConn):
                     pass
                 elif status == 206:
@@ -900,11 +901,7 @@ async def _download_track_segmented(
                             exact_206 = True
                         else:
                             print(f"[DashProxy] {seg_label} 206 without exact length, trying next mirror")
-                            try:
-                                await conn.close()
-                            except Exception:
-                                pass
-                            continue
+                            rejected_exc = _DashUpstreamError(f"{seg_label} 206 without exact length")
                     elif rs is not None and re is not None and rs < want <= re:
                         skip = want - rs
                         if skip <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
@@ -917,23 +914,13 @@ async def _download_track_segmented(
                                 f"trying next mirror"
                             )
                             _note_mirror_bad(seg_host)
-                            try:
-                                await conn.close()
-                            except Exception:
-                                pass
-                            start_idx = (start_idx + 1) % len(order)
-                            pending = order[start_idx:] + order[:start_idx]
-                            continue
+                            rejected_exc = _DashUpstreamError(f"{seg_label} resume overlap too large ({skip} bytes)")
                     else:
                         print(
                             f"[DashProxy] {seg_label} offset mismatch "
                             f"(want {want}, got {resp_headers.headers.get('content-range')}), trying next mirror"
                         )
-                        try:
-                            await conn.close()
-                        except Exception:
-                            pass
-                        continue
+                        rejected_exc = _DashUpstreamError(f"{seg_label} offset mismatch")
                 elif status == 200:
                     try:
                         full_len = int(str(resp_headers.headers.get("content-length") or "").strip())
@@ -949,19 +936,26 @@ async def _download_track_segmented(
                                 f"(prefix {want} > {_DASH_SALVAGE_MAX_DISCARD_BYTES}), trying next mirror"
                             )
                         _note_mirror_bad(seg_host)
-                        try:
-                            await conn.close()
-                        except Exception:
-                            pass
-                        start_idx = (start_idx + 1) % len(order)
-                        pending = order[start_idx:] + order[:start_idx]
-                        continue
+                        rejected_exc = _DashUpstreamError(f"{seg_label} rejected HTTP 200 response")
                 else:
+                    rejected_exc = _DashUpstreamError(f"{seg_label} unexpected HTTP {status}")
+                if rejected_exc is not None:
                     try:
                         await conn.close()
                     except Exception:
                         pass
-                    continue
+                    pending = [u for u in pending if u != used]
+                    if pending:
+                        continue
+                    decision = await _await_track_retry(
+                        seg_attempt, cancel_event, note_cb, rejected_exc, label=seg_label
+                    )
+                    if decision == "retry":
+                        seg_attempt += 1
+                        start_idx = (start_idx + 1) % len(order)
+                        pending = order[start_idx:] + order[:start_idx]
+                        continue
+                    return _DOWNLOAD_CANCELLED if decision == "cancelled" else -1
                 win_t0 = None
                 win_bytes = 0
                 stream_complete = False

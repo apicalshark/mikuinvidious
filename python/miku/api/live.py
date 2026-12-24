@@ -365,8 +365,28 @@ class LiveDanmaku:
         room = LiveRoom(self.room_display_id, credential=self.credential, real_room_id=self._real_id)
         self._real_id = await room.get_room_id()
         conf = await room.get_danmu_info()
+        if not isinstance(conf, dict) or not isinstance(conf.get("token"), str):
+            self.err_reason = "Invalid live danmaku configuration"
+            return
         token = conf["token"]
-        hosts = [h for h in conf["host_list"] if h.get("wss_port")]
+        raw_hosts = conf.get("host_list")
+        if not isinstance(raw_hosts, list):
+            self.err_reason = "No live danmaku hosts available"
+            return
+        hosts: list[tuple[str, int]] = []
+        for entry in raw_hosts:
+            if not isinstance(entry, dict):
+                continue
+            host_name = entry.get("host")
+            wss_port = entry.get("wss_port")
+            if (
+                isinstance(host_name, str)
+                and host_name
+                and isinstance(wss_port, int)
+                and not isinstance(wss_port, bool)
+                and 1 <= wss_port <= 65535
+            ):
+                hosts.append((host_name, wss_port))
         if not hosts:
             self.err_reason = "No live danmaku hosts available"
             return
@@ -402,8 +422,8 @@ class LiveDanmaku:
                 trust_env=False,
             )
             for attempt in range(total_rounds):
-                for host in hosts:
-                    uri = f"wss://{host['host']}:{host['wss_port']}/sub"
+                for host_name, wss_port in hosts:
+                    uri = f"wss://{host_name}:{wss_port}/sub"
                     try:
                         self._ws = await self._session.ws_connect(uri, timeout=ws_timeout)
                         await self._ws.send_bytes(
