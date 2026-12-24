@@ -641,6 +641,213 @@ class TestProxyPicShardingAndRetry(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.aclose()
 
+    async def test_non_bfs_remote_protocol_error_retries_same_url_and_caches_complete_body(self):
+        import tempfile
+
+        from miku.media.image_cache import ImageCache
+
+        attempts = []
+        full_jpeg = b"\xff\xd8\xff\xe0" + b"A" * 1024 + b"\xff\xd9"
+
+        class TruncatedStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"\xff\xd8\xff\xe0partial"
+                raise httpx.RemoteProtocolError(
+                    "peer closed connection without sending complete message body "
+                    "(received 31690 bytes, expected 1011980)"
+                )
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            attempts.append(str(req.url))
+            if len(attempts) == 1:
+                return httpx.Response(
+                    200,
+                    headers={"Content-Type": "image/jpeg", "Content-Length": "1011980"},
+                    stream=TruncatedStream(),
+                )
+            return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=full_jpeg)
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        sleep_mock = AsyncMock()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache = ImageCache(cache_dir=tmpdir)
+            try:
+                with (
+                    patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                    patch("miku.media.proxy.image_cache", cache),
+                    patch("miku.media.proxy.asyncio.sleep", new=sleep_mock),
+                    patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+                ):
+                    signed_url = sign_pic_target("bimp.hdslb.com/videoshotpvhdboss/44740186023_ccp90b-0010.jpg")
+                    resp = await render_proxy_pic(signed_url)
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertEqual(await resp.get_data(), full_jpeg)
+                    self.assertEqual(
+                        attempts,
+                        [
+                            "https://bimp.hdslb.com/videoshotpvhdboss/44740186023_ccp90b-0010.jpg",
+                            "https://bimp.hdslb.com/videoshotpvhdboss/44740186023_ccp90b-0010.jpg",
+                        ],
+                    )
+                    sleep_mock.assert_awaited_once()
+
+                    resp2 = await render_proxy_pic(signed_url)
+                    self.assertEqual(resp2.status_code, 200)
+                    self.assertEqual(resp2.headers.get("X-Cache"), "HIT")
+                    self.assertEqual(await resp2.get_data(), full_jpeg)
+                    self.assertEqual(len(attempts), 2)
+            finally:
+                await cache.close()
+                await client.aclose()
+
+    async def test_non_bfs_remote_protocol_error_exhausted_returns_502_without_caching(self):
+        import tempfile
+
+        from miku.media import proxy
+        from miku.media.image_cache import ImageCache
+
+        proxy._negative_cache.clear()
+        attempts = []
+
+        class TruncatedStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"\xff\xd8\xff\xe0truncated"
+                raise httpx.RemoteProtocolError(
+                    "peer closed connection without sending complete message body "
+                    "(received 441291 bytes, expected 761533)"
+                )
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            attempts.append(str(req.url))
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "image/jpeg", "Content-Length": "761533"},
+                stream=TruncatedStream(),
+            )
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        sleep_mock = AsyncMock()
+        target = "bimp.hdslb.com/videoshotpvhdboss/44740186023_ccp90b-0012.jpg"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache = ImageCache(cache_dir=tmpdir)
+            try:
+                with (
+                    patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                    patch("miku.media.proxy.image_cache", cache),
+                    patch("miku.media.proxy.asyncio.sleep", new=sleep_mock),
+                    patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+                ):
+                    resp = await render_proxy_pic(sign_pic_target(target))
+                    self.assertEqual(resp.status_code, 502)
+                    self.assertEqual(len(attempts), 3)
+                    self.assertEqual(sleep_mock.await_count, 2)
+                    self.assertIsNone(await cache.get(f"https://{target}"))
+                    self.assertIsNone(proxy._negative_cache.get(f"https://{target}"))
+            finally:
+                await cache.close()
+                await client.aclose()
+
+    async def test_non_bfs_does_not_retry_definitive_errors_or_invalid_content_type(self):
+        from miku.media import proxy
+
+        cases = [
+            (403, "text/plain", b"forbidden", 403),
+            (404, "text/html", b"not found", 404),
+            (200, "text/html", b"<html>not an image</html>", 403),
+        ]
+        for status, content_type, body, expected_status in cases:
+            with self.subTest(status=status, content_type=content_type):
+                proxy._negative_cache.clear()
+                attempts = []
+
+                def handler(req: httpx.Request, s=status, ct=content_type, b=body, attempts=attempts) -> httpx.Response:
+                    attempts.append(str(req.url))
+                    return httpx.Response(s, headers={"Content-Type": ct}, content=b)
+
+                client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                try:
+                    with (
+                        patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                        patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+                        patch("miku.media.proxy.image_cache.schedule_set") as mock_schedule_set,
+                        patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+                    ):
+                        resp = await render_proxy_pic(
+                            sign_pic_target(f"bimp.hdslb.com/videoshotpvhdboss/no_retry_{status}_{expected_status}.jpg")
+                        )
+                    self.assertEqual(resp.status_code, expected_status)
+                    self.assertEqual(len(attempts), 1)
+                    mock_schedule_set.assert_not_called()
+                finally:
+                    await client.aclose()
+
+    async def test_non_bfs_empty_200_body_and_transient_502_retry_and_recover(self):
+        for mode in ("empty_body", "status_502"):
+            with self.subTest(mode=mode):
+                attempts = []
+
+                def handler(req: httpx.Request, m=mode, attempts=attempts) -> httpx.Response:
+                    attempts.append(str(req.url))
+                    if len(attempts) == 1:
+                        if m == "empty_body":
+                            return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"")
+                        return httpx.Response(502, headers={"Content-Type": "text/html"}, content=b"bad gateway")
+                    return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"\xff\xd8\xff\xe0OK")
+
+                client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                sleep_mock = AsyncMock()
+                try:
+                    with (
+                        patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                        patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+                        patch("miku.media.proxy.image_cache.schedule_set") as mock_schedule_set,
+                        patch("miku.media.proxy.asyncio.sleep", new=sleep_mock),
+                        patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+                    ):
+                        resp = await render_proxy_pic(sign_pic_target(f"bimp.hdslb.com/videoshotpvhdboss/{mode}.jpg"))
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertEqual(await resp.get_data(), b"\xff\xd8\xff\xe0OK")
+                    self.assertEqual(len(attempts), 2)
+                    mock_schedule_set.assert_called_once()
+                finally:
+                    await client.aclose()
+
+    async def test_bfs_remote_protocol_error_retries_alternate_mirror_without_caching_partial(self):
+        attempts = []
+
+        class TruncatedStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"\xff\xd8\xff\xe0partial"
+                raise httpx.RemoteProtocolError(
+                    "peer closed connection without sending complete message body (received 100 bytes, expected 50000)"
+                )
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            attempts.append(req.url.host)
+            if len(attempts) == 1:
+                return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, stream=TruncatedStream())
+            return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=b"\xff\xd8\xff\xe0FULL")
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            with (
+                patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+                patch("miku.media.proxy.image_cache.schedule_set") as mock_schedule_set,
+                patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+            ):
+                resp = await render_proxy_pic(sign_pic_target("i0.hdslb.com/bfs/archive/rpe_mirror.jpg"))
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(await resp.get_data(), b"\xff\xd8\xff\xe0FULL")
+            self.assertEqual(attempts, ["i0.hdslb.com", "i2.biliimg.com"])
+            mock_schedule_set.assert_called_once_with(
+                "https://i0.hdslb.com/bfs/archive/rpe_mirror.jpg",
+                b"\xff\xd8\xff\xe0FULL",
+                "image/jpeg",
+            )
+        finally:
+            await client.aclose()
+
 
 class TestProxyPicSecurityAndNegativeCache(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -1398,6 +1605,92 @@ class TestProxyPicWaveRetryAndH2Coalescing(unittest.IsolatedAsyncioTestCase):
                 now[0] = 1045.0
                 r2 = await render_proxy_pic(u)
                 self.assertEqual(r2.headers.get("Cache-Control"), "public, max-age=15")
+        finally:
+            await client.aclose()
+
+    async def test_non_bfs_real_http11_mid_body_close_opens_fresh_connection_on_retry(self):
+        import httpcore
+
+        full_jpeg = b"\xff\xd8\xff\xe0" + b"X" * 512 + b"\xff\xd9"
+        connections_opened = 0
+
+        class FakeHTTP11Stream(httpcore.AsyncNetworkStream):
+            def __init__(self, truncate: bool):
+                self._truncate = truncate
+                self._sent = False
+                self.closed = False
+
+            async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+                pass
+
+            async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+                if self._sent:
+                    return b""
+                self._sent = True
+                if self._truncate:
+                    return (
+                        b"HTTP/1.1 200 OK\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        b"Content-Length: 1000\r\n"
+                        b"\r\n"
+                        b"\xff\xd8\xff\xe0" + b"P" * 96
+                    )
+                return (
+                    b"HTTP/1.1 200 OK\r\n"
+                    b"Content-Type: image/jpeg\r\n"
+                    + f"Content-Length: {len(full_jpeg)}\r\n\r\n".encode("ascii")
+                    + full_jpeg
+                )
+
+            async def aclose(self) -> None:
+                self.closed = True
+
+            async def start_tls(self, *args, **kwargs):
+                return self
+
+            def get_extra_info(self, info: str):
+                return None
+
+        streams: list[FakeHTTP11Stream] = []
+
+        class FakeBackend(httpcore.AsyncNetworkBackend):
+            async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+                nonlocal connections_opened
+                connections_opened += 1
+                stream = FakeHTTP11Stream(truncate=(connections_opened == 1))
+                streams.append(stream)
+                return stream
+
+            async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+                raise NotImplementedError
+
+            async def sleep(self, seconds: float) -> None:
+                await asyncio.sleep(0)
+
+        transport = httpx.AsyncHTTPTransport(http2=False)
+        transport._pool._network_backend = FakeBackend()
+        client = httpx.AsyncClient(transport=transport)
+        sleep_mock = AsyncMock()
+        try:
+            with (
+                patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+                patch("miku.media.proxy.image_cache.get", new=AsyncMock(return_value=None)),
+                patch("miku.media.proxy.image_cache.schedule_set") as mock_schedule_set,
+                patch("miku.media.proxy.asyncio.sleep", new=sleep_mock),
+                patch("miku.state.Network.get_image_client", new=AsyncMock(return_value=client)),
+            ):
+                resp = await render_proxy_pic(
+                    sign_pic_target("bimp.hdslb.com/videoshotpvhdboss/44740186023_ccp90b-0019.jpg")
+                )
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(await resp.get_data(), full_jpeg)
+            self.assertEqual(connections_opened, 2)
+            self.assertTrue(streams[0].closed)
+            mock_schedule_set.assert_called_once_with(
+                "https://bimp.hdslb.com/videoshotpvhdboss/44740186023_ccp90b-0019.jpg",
+                full_jpeg,
+                "image/jpeg",
+            )
         finally:
             await client.aclose()
 
