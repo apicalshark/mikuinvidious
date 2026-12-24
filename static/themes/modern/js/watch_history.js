@@ -377,6 +377,53 @@
     });
   }
 
+  async function getEntriesByKeys(items) {
+    const result = new Map();
+    if (!isEnabled()) return result;
+    if (!Array.isArray(items) || items.length === 0) return result;
+    const uniqueKeys = [];
+    const seen = new Set();
+    for (const raw of items) {
+      let key = "";
+      if (typeof raw === "string") {
+        key = raw.trim();
+      } else if (raw && typeof raw === "object") {
+        const vid = window.helpers.normalizeMediaId(raw.vid);
+        if (vid) {
+          key = makeKey(vid, raw.idx);
+        }
+      }
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      uniqueKeys.push(key);
+    }
+    if (uniqueKeys.length === 0) return result;
+    const db = await openDb();
+    if (!db) return result;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const store = tx.objectStore(STORE_NAME);
+        for (const key of uniqueKeys) {
+          const req = store.get(key);
+          req.onsuccess = () => {
+            if (req.result) {
+              const normalized = normalizeRecord(req.result);
+              if (normalized) {
+                result.set(key, normalized);
+              }
+            }
+          };
+        }
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => resolve(result);
+        tx.onabort = () => resolve(result);
+      } catch {
+        resolve(result);
+      }
+    });
+  }
+
   async function listEntries() {
     const all = await runTx("readonly", (store) => store.getAll());
     if (!Array.isArray(all)) return [];
@@ -586,6 +633,7 @@
     saveProgress,
     getEntry,
     getEntriesByVids,
+    getEntriesByKeys,
     listEntries,
     removeEntry,
     clearAll,

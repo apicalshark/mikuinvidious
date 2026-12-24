@@ -4869,8 +4869,8 @@ function setupAutoNext(video) {
 
   if (!video._autoNextBound) {
     video._autoNextBound = true;
-    video.addEventListener("ended", function () {
-      if (window.MikuPlayerUI?.consumeSleepTimerEnd?.()) {
+    video.addEventListener("ended", function (event) {
+      if (window.MikuPlayerUI?.consumeSleepTimerEnd?.(event)) {
         return;
       }
       if (video.loop) {

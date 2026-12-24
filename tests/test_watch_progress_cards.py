@@ -27,7 +27,6 @@ CARD_TEMPLATES = (HOME_HTML, SEARCH_HTML, SPACE_HTML, VIDEO_HTML)
 UNUSED_WATCH_TEMPLATES = (
     "author.html",
     "bangumi_index.html",
-    "bangumi_view.html",
     "convert.html",
     "error.html",
     "licenses.html",

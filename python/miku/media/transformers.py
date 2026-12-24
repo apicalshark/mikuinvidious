@@ -245,6 +245,44 @@ def transform_user_card(data):
         return None
 
 
+def transform_bangumi_card(data):
+    """Standardizes bangumi and film/TV search results."""
+    try:
+        season_id = data.get("season_id")
+        if season_id is None or season_id == "":
+            return None
+        title = strip_search_highlight(data.get("title", ""))
+        org_title = strip_search_highlight(data.get("org_title", ""))
+        styles = strip_search_highlight(data.get("styles", ""))
+        areas = strip_search_highlight(data.get("areas", ""))
+        index_show = strip_search_highlight(data.get("index_show", ""))
+        season_type_name = strip_search_highlight(data.get("season_type_name", ""))
+        desc = strip_search_highlight(data.get("desc", ""))
+        media_score = data.get("media_score") if isinstance(data.get("media_score"), dict) else {}
+        score = media_score.get("score")
+        user_count = media_score.get("user_count") or 0
+        cover = data.get("cover") or data.get("pic") or ""
+        return {
+            "season_id": season_id,
+            "url": f"/bangumi/view/{season_id}",
+            "title": title,
+            "org_title": org_title,
+            "cover": cover,
+            "pic": cover,
+            "styles": styles,
+            "areas": areas,
+            "index_show": index_show,
+            "season_type_name": season_type_name,
+            "desc": desc,
+            "score": score,
+            "user_count": user_count,
+            "pubtime": data.get("pubtime") or 0,
+            "ep_size": data.get("ep_size") or 0,
+        }
+    except Exception:
+        return None
+
+
 # Reply emoji (Bilibili comment emotes) — safe server-side renderer.
 #
 # Bilibili's web client (seed/jinkela/commentpc/bili-comments.js) tokenizes

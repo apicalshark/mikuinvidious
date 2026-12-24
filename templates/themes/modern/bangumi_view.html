@@ -110,10 +110,13 @@
             {% if _first_ep and _first_ep.get("ep_id") %}
                 <div class="flex flex-wrap items-center gap-3">
                     <a href="/bangumi/play/ep{{ _first_ep['ep_id'] }}"
+                       data-bangumi-hero-cta
                        class="md3-button md3-button-filled">
                         <i class="icon ion-md-play" aria-hidden="true"></i>
-                        <span>{{ _("Start watching") }}</span>
+                        <span data-bangumi-hero-cta-label>{{ _("Start watching") }}</span>
                     </a>
+                    <span data-bangumi-progress-summary
+                          class="hidden px-3 py-1 rounded-full bg-surface-container-high text-xs font-semibold text-on-surface-variant tabular-nums"></span>
                 </div>
             {% endif %}
         </div>
@@ -192,6 +195,10 @@
                             {% for ep in sec['episodes'] %}
                                 <div data-ep-card
                                      data-ep-index="{{ loop.index0 }}"
+                                     data-ep-id="{{ ep['ep_id'] }}"
+                                     data-bvid="{{ ep.get('bvid', '') }}"
+                                     data-ep-title="{{ ep['title'] }}"
+                                     data-ep-is-main="{{ '1' if sec.get('is_main') else '0' }}"
                                      data-ep-search-text="{{ (ep['title'] ~ ' ' ~ (ep['long_title'] or ''))|lower }}"
                                      class="group bg-surface-container-low hover:bg-surface-container rounded-xl transition-colors duration-300">
                                     <!-- Header (Always Visible) -->
@@ -200,16 +207,16 @@
                                            class="md3-button md3-button-filled md3-button-compact min-w-14 rounded-lg shrink-0">
                                             {{ ep['title'] }}
                                         </a>
-                                        <div class="min-w-0 grow">
+                                        <div data-ep-meta class="min-w-0 grow">
                                             <p class="font-bold text-on-surface text-sm truncate">{{ ep['long_title'] or (_("Episode ") ~ ep['title']) }}</p>
                                         </div>
                                         <button type="button"
                                                 data-ep-drawer-toggle
                                                 aria-expanded="false"
-                                                aria-controls="ep-torrents-{{ ep['title'] }}"
+                                                aria-controls="ep-torrents-{{ ep['ep_id'] }}"
                                                 class="hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/15 text-primary hover:bg-primary/25 text-xs font-semibold cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary">
                                             <i class="icon ion-md-magnet text-sm" aria-hidden="true"></i>
-                                            <span id="ep-nyaa-{{ ep['title'] }}"
+                                            <span id="ep-nyaa-{{ ep['ep_id'] }}"
                                                   class="ep-nyaa-container tabular-nums">0</span>
                                             <span class="sr-only">{{ ep['long_title'] or (_("Episode ") ~ ep['title']) }} {{ _("Torrents") }}</span>
                                             <i class="icon ion-ios-arrow-down text-xs transition-transform duration-200"
@@ -219,7 +226,7 @@
                                     </div>
 
                                     <!-- Expandable Content (Torrents - Loaded via JS) -->
-                                    <div id="ep-torrents-{{ ep['title'] }}"
+                                    <div id="ep-torrents-{{ ep['ep_id'] }}"
                                          data-ep-drawer-panel
                                          class="hidden grid grid-rows-[0fr] transition-[grid-template-rows] duration-300 ease-in-out">
                                         <div class="overflow-hidden">
@@ -265,6 +272,8 @@
         {% endif %}
     </div>
 
+    <script defer
+            src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
     <script defer
             src="/static/themes/modern/dist/js/bangumi.min.js?v={{ asset_version }}"></script>
 {% endblock %}

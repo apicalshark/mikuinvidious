@@ -156,6 +156,15 @@
     let sortMode = "recent";
     let showUnfinishedOnly = false;
     let statusTimer = null;
+    let pendingRemoval = null;
+
+    function finalizePendingRemoval() {
+      if (!pendingRemoval || pendingRemoval.finalized) return Promise.resolve();
+      const pending = pendingRemoval;
+      pending.finalized = true;
+      pendingRemoval = null;
+      return Promise.resolve(H.removeEntry(pending.key));
+    }
 
     function buildSearchText(entry) {
       return `${entry.title || ""} ${entry.author || ""} ${entry.partTitle || ""}`.toLowerCase();
@@ -282,12 +291,41 @@
       const actionsCol = document.createElement("div");
       actionsCol.className = "flex items-center gap-1.5 shrink-0";
 
-      if (entry.duration > 0) {
+      const durText = entry.duration > 0 ? H.formatDuration(entry.duration) : "";
+      if (durText) {
         const durBadge = document.createElement("span");
         durBadge.className =
           "px-2 py-0.5 rounded-md bg-surface-container-highest text-on-surface-variant text-xs font-medium tabular-nums";
-        durBadge.textContent = H.formatDuration(entry.duration);
+        durBadge.textContent = durText;
         actionsCol.appendChild(durBadge);
+      }
+
+      if (entry.vid) {
+        const queueBtn = document.createElement("button");
+        queueBtn.type = "button";
+        queueBtn.dataset.queueAdd = "1";
+        queueBtn.dataset.bvid = entry.vid;
+        queueBtn.dataset.title = entry.title || entry.vid;
+        queueBtn.dataset.author = entry.author || "";
+        queueBtn.dataset.duration = durText;
+        queueBtn.dataset.pic = "";
+        queueBtn.setAttribute("aria-pressed", "false");
+        const addQueueLabel = I18n.t("Add to queue");
+        queueBtn.setAttribute("aria-label", addQueueLabel);
+        queueBtn.title = addQueueLabel;
+        queueBtn.className =
+          "w-7 h-7 rounded-full text-on-surface-variant hover:text-primary hover:bg-primary/10 inline-flex items-center justify-center transition-colors cursor-pointer";
+        const addIcon = document.createElement("i");
+        addIcon.className = "icon ion-md-add text-base";
+        addIcon.dataset.queueIconAdd = "1";
+        addIcon.setAttribute("aria-hidden", "true");
+        queueBtn.appendChild(addIcon);
+        const addedIcon = document.createElement("i");
+        addedIcon.className = "icon ion-md-checkmark text-base hidden";
+        addedIcon.dataset.queueIconAdded = "1";
+        addedIcon.setAttribute("aria-hidden", "true");
+        queueBtn.appendChild(addedIcon);
+        actionsCol.appendChild(queueBtn);
       }
 
       const removeBtn = document.createElement("button");
@@ -377,6 +415,9 @@
       loadMoreBtn,
       renderItem: buildCard,
       pageSize: PAGE_SIZE,
+      onRender: () => {
+        window.MikuWatchQueue?.syncButtons?.();
+      },
     });
 
     function render() {
@@ -443,6 +484,7 @@
     }
 
     async function loadEntries(options) {
+      await finalizePendingRemoval();
       const force = Boolean(options && options.force);
       updateRetentionNotice();
       if (!force && !H.isEnabled()) {
@@ -555,7 +597,10 @@
       e.preventDefault();
       e.stopPropagation();
       const key = removeBtn.dataset.removeKey;
-      await H.removeEntry(key);
+      finalizePendingRemoval();
+      const originalIdx = allEntries.findIndex((item) => item.key === key);
+      if (originalIdx < 0) return;
+      const removedEntry = allEntries[originalIdx];
       allEntries = allEntries.filter((item) => item.key !== key);
       if (sortedCacheValid && cachedSortMode === sortMode) {
         sortedEntries = sortedEntries.filter((item) => item.key !== key);
@@ -563,7 +608,49 @@
         sortedCacheValid = false;
       }
       render();
+
+      if (window.helpers && typeof window.helpers.showSnackbar === "function") {
+        const pending = {
+          key,
+          entry: removedEntry,
+          index: originalIdx,
+          finalized: false,
+        };
+        pendingRemoval = pending;
+        const removedMsg = I18n.t("Removed from watch history");
+        const undoLabel = I18n.t("Undo");
+        const snackbarHandle = window.helpers.showSnackbar(removedMsg, {
+          actionLabel: undoLabel,
+          duration: 6000,
+          onAction: () => {
+            if (pending.finalized) return;
+            pending.finalized = true;
+            if (pendingRemoval === pending) pendingRemoval = null;
+            const restored = allEntries.slice();
+            const insertAt = Math.min(pending.index, restored.length);
+            restored.splice(insertAt, 0, pending.entry);
+            setAllEntries(restored);
+            render();
+          },
+          onExpire: () => {
+            if (pending.finalized) return;
+            pending.finalized = true;
+            if (pendingRemoval === pending) pendingRemoval = null;
+            H.removeEntry(pending.key);
+          },
+        });
+        if (!snackbarHandle) {
+          pending.finalized = true;
+          if (pendingRemoval === pending) pendingRemoval = null;
+          await H.removeEntry(key);
+        }
+      } else {
+        await H.removeEntry(key);
+      }
     });
+
+    window.addEventListener("pagehide", finalizePendingRemoval);
+    window.addEventListener("beforeunload", finalizePendingRemoval);
 
     if (clearBtn && clearDialog) {
       clearBtn.addEventListener("click", () => {
@@ -571,6 +658,7 @@
         if (typeof clearDialog.showModal === "function") {
           clearDialog.showModal();
         } else if (window.confirm(I18n.t("Clear all locally saved watch history?"))) {
+          finalizePendingRemoval();
           H.clearAll().then(() => {
             setAllEntries([]);
             render();
@@ -581,6 +669,7 @@
 
       clearCancel?.addEventListener("click", () => clearDialog.close());
       clearConfirm?.addEventListener("click", async () => {
+        await finalizePendingRemoval();
         await H.clearAll();
         setAllEntries([]);
         clearDialog.close();
@@ -591,6 +680,7 @@
 
     if (exportBtn) {
       exportBtn.addEventListener("click", async () => {
+        await finalizePendingRemoval();
         const json = await H.exportJson();
         const dateStamp = new Date().toISOString().slice(0, 10);
         window.helpers.triggerBlobDownload(
@@ -615,6 +705,7 @@
         const file = importInput.files && importInput.files[0];
         if (!file) return;
         try {
+          await finalizePendingRemoval();
           const text = await file.text();
           const result = await H.importJson(text);
           if (!result.ok) {

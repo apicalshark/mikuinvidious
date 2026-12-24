@@ -55,9 +55,25 @@ _DEFAULT_CACHE_GET = cache_get
 _DEFAULT_CACHE_MGET = cache_mget
 
 
-def _space_data_key(mid, pn=1, bili_locale=None):
+_SPACE_ORDER_MAP = {
+    "pubdate": user.VideoOrder.PUBDATE,
+    "click": user.VideoOrder.CLICK,
+    "stow": user.VideoOrder.STOW,
+}
+_AUTHOR_SORT_MAP = {
+    "publish_time": user.ArticleOrder.PUBDATE,
+    "view": user.ArticleOrder.VIEW,
+    "favorite": user.ArticleOrder.FAVORITE,
+}
+
+
+def _space_data_key(mid, pn=1, bili_locale=None, order="pubdate", tid=0):
     base = f"space:data:{mid}" if pn == 1 else f"space:data:{mid}:{pn}"
-    return f"{base}:{bili_locale}" if bili_locale else base
+    if bili_locale:
+        base = f"{base}:{bili_locale}"
+    if order != "pubdate" or tid:
+        base = f"{base}:o={order}:t={tid}"
+    return base
 
 
 def _is_good_space_data(uinfo, uvids):
@@ -81,8 +97,8 @@ def _max_space_ttl():
     return max(max(cache_minutes("space_minutes"), cache_minutes("space_json_minutes")), 0) * 60
 
 
-async def _read_space_data(mid, max_age_seconds, pn=1, bili_locale=None):
-    data = await cache_get(_space_data_key(mid, pn, bili_locale), max_age_seconds)
+async def _read_space_data(mid, max_age_seconds, pn=1, bili_locale=None, order="pubdate", tid=0):
+    data = await cache_get(_space_data_key(mid, pn, bili_locale, order=order, tid=tid), max_age_seconds)
     if not isinstance(data, dict):
         return None, None
     uinfo, uvids = data.get("uinfo"), data.get("uvids")
@@ -91,8 +107,8 @@ async def _read_space_data(mid, max_age_seconds, pn=1, bili_locale=None):
     return uinfo, uvids
 
 
-async def _read_space_data_stale(mid, max_age_seconds, pn=1, bili_locale=None):
-    data, is_stale = await cache_get_stale(_space_data_key(mid, pn, bili_locale), max_age_seconds)
+async def _read_space_data_stale(mid, max_age_seconds, pn=1, bili_locale=None, order="pubdate", tid=0):
+    data, is_stale = await cache_get_stale(_space_data_key(mid, pn, bili_locale, order=order, tid=tid), max_age_seconds)
     if not isinstance(data, dict):
         return None, None, False
     uinfo, uvids = data.get("uinfo"), data.get("uvids")
@@ -101,12 +117,16 @@ async def _read_space_data_stale(mid, max_age_seconds, pn=1, bili_locale=None):
     return uinfo, uvids, is_stale
 
 
-async def _write_space_data(mid, uinfo, uvids, pn=1, ttl=None, bili_locale=None):
+async def _write_space_data(mid, uinfo, uvids, pn=1, ttl=None, bili_locale=None, order="pubdate", tid=0):
     if not _is_good_space_data(uinfo, uvids):
         return
     if ttl is None:
         ttl = _max_space_ttl()
-    await cache_set(_space_data_key(mid, pn, bili_locale), {"uinfo": uinfo, "uvids": uvids}, ttl)
+    await cache_set(
+        _space_data_key(mid, pn, bili_locale, order=order, tid=tid),
+        {"uinfo": uinfo, "uvids": uvids},
+        ttl,
+    )
 
 
 _space_sf = SingleflightGroup()
@@ -117,11 +137,25 @@ _article_sf = SingleflightGroup()
 _article_neg_cache = BoundedNegativeCache(ttl_seconds=60.0)
 
 
-async def _fetch_space_upstream(mid, *, pn: int, ps: int, cache_ttl: int, keyword: str = "", bili_locale=None):
+async def _fetch_space_upstream(
+    mid,
+    *,
+    pn: int,
+    ps: int,
+    cache_ttl: int,
+    keyword: str = "",
+    bili_locale=None,
+    order: str = "pubdate",
+    tid: int = 0,
+):
     u = user.User(mid, credential=appcred)
     videos_kwargs: dict[str, object] = {"pn": pn, "ps": ps}
     if keyword or pn != 1:
         videos_kwargs["keyword"] = keyword
+    if order != "pubdate":
+        videos_kwargs["order"] = _SPACE_ORDER_MAP[order]
+    if tid:
+        videos_kwargs["tid"] = tid
     if bili_locale:
         videos_kwargs["bili_locale"] = bili_locale
     uinfo_res, uvids_res = await asyncio.gather(
@@ -130,7 +164,7 @@ async def _fetch_space_upstream(mid, *, pn: int, ps: int, cache_ttl: int, keywor
     local_degraded = bool(getattr(u, "_degraded", False))
     local_load_failed = bool(getattr(u, "_videos_load_failed", False))
     if cache_ttl > 0 and isinstance(uinfo_res, dict) and isinstance(uvids_res, dict):
-        await _write_space_data(mid, uinfo_res, uvids_res, pn, cache_ttl, bili_locale=bili_locale)
+        await _write_space_data(mid, uinfo_res, uvids_res, pn, cache_ttl, bili_locale=bili_locale, order=order, tid=tid)
     return uinfo_res, uvids_res, local_degraded, local_load_failed
 
 
@@ -156,6 +190,8 @@ async def _resolve_space_html_result(
     use_cache: bool,
     cache_ttl: int,
     bili_locale=None,
+    order: str = "pubdate",
+    tid: int = 0,
 ):
     uinfo = uinfo_res if isinstance(uinfo_res, dict) else None
     uvids = uvids_res if isinstance(uvids_res, dict) else {}
@@ -174,7 +210,9 @@ async def _resolve_space_html_result(
         uinfo = await _space_profile_sf.do(str(mid), lambda: _recover_space_profile(mid))
     stale = False
     if (not isinstance(uinfo, dict) or not uinfo) and use_cache:
-        suinfo, suvids, is_stale = await _read_space_data_stale(mid, cache_ttl, pn, bili_locale=bili_locale)
+        suinfo, suvids, is_stale = await _read_space_data_stale(
+            mid, cache_ttl, pn, bili_locale=bili_locale, order=order, tid=tid
+        )
         if is_stale and isinstance(suinfo, dict) and suinfo:
             uinfo = suinfo
             uvids = suvids if isinstance(suvids, dict) else {}
@@ -204,6 +242,14 @@ async def space_view(mid):
         pn = 1
     pn = max(pn, 1)
     search_query = (request.args.get("q") or "").strip()[:100]
+    raw_order = (request.args.get("order") or "").strip().lower()
+    order = raw_order if raw_order in _SPACE_ORDER_MAP else "pubdate"
+    try:
+        raw_tid = int(request.args.get("tid") or 0)
+    except TypeError, ValueError:
+        raw_tid = 0
+    tid = raw_tid if raw_tid > 0 else 0
+    is_default_filter = order == "pubdate" and tid == 0
     bili_locale = get_request_bili_locale(request.cookies)
     cache_ttl = cache_minutes("space_minutes") * 60
     use_cache = cache_ttl > 0 and not search_query
@@ -214,16 +260,19 @@ async def space_view(mid):
     uinfo = None
     uvids = {}
     if use_cache:
-        uinfo, uvids = await _read_space_data(mid, cache_ttl, pn, bili_locale=bili_locale)
+        uinfo, uvids = await _read_space_data(mid, cache_ttl, pn, bili_locale=bili_locale, order=order, tid=tid)
         cache_hit = uinfo is not None
     if not cache_hit:
-        if pn == 1 and not search_query:
+        if pn == 1 and not search_query and is_default_filter:
             sf_key = f"{mid}:1:{bili_locale}" if bili_locale else f"{mid}:1"
             uinfo_res, uvids_res, degraded, load_failed = await _space_sf.do(
                 sf_key, lambda: _load_space_page1_shared(mid, bili_locale=bili_locale)
             )
         else:
-            sf_key = pydantic_core.to_json([mid, pn, search_query, bili_locale]).decode()
+            sf_parts: list[object] = [mid, pn, search_query, bili_locale]
+            if not is_default_filter:
+                sf_parts.extend([order, tid])
+            sf_key = pydantic_core.to_json(sf_parts).decode()
             uinfo_res, uvids_res, degraded, load_failed = await _space_sf.do(
                 sf_key,
                 lambda: _fetch_space_upstream(
@@ -233,6 +282,8 @@ async def space_view(mid):
                     cache_ttl=cache_ttl if use_cache else 0,
                     keyword=search_query,
                     bili_locale=bili_locale,
+                    order=order,
+                    tid=tid,
                 ),
             )
         uinfo, uvids, degraded, load_failed, stale = await _resolve_space_html_result(
@@ -245,6 +296,8 @@ async def space_view(mid):
             use_cache=use_cache,
             cache_ttl=cache_ttl,
             bili_locale=bili_locale,
+            order=order,
+            tid=tid,
         )
     if not isinstance(uinfo, dict) or not uinfo:
         return await render_template_with_theme(
@@ -294,6 +347,24 @@ async def space_view(mid):
         # Stale-served data may be outdated: keep the banner on even when
         # the cached list is non-empty so the age is visible to the user.
         degraded = True
+    raw_tlist = list_obj.get("tlist")
+    categories = []
+    if isinstance(raw_tlist, dict):
+        for entry in raw_tlist.values():
+            if not isinstance(entry, dict):
+                continue
+            try:
+                entry_tid = int(entry.get("tid") or 0)
+            except TypeError, ValueError:
+                continue
+            entry_name = str(entry.get("name") or "").strip()
+            try:
+                entry_count = int(entry.get("count") or 0)
+            except TypeError, ValueError:
+                entry_count = 0
+            if entry_tid > 0 and entry_name:
+                categories.append({"tid": entry_tid, "name": entry_name, "count": entry_count})
+        categories.sort(key=lambda item: (-item["count"], item["tid"]))
     html = await render_template_with_theme(
         "space.html",
         uinfo=uinfo,
@@ -301,6 +372,9 @@ async def space_view(mid):
         degraded=degraded,
         load_failed=load_failed,
         search_query=search_query,
+        order=order,
+        tid=tid,
+        categories=categories,
     )
     return html_cache_response(
         html,
@@ -688,10 +762,14 @@ async def author_view(mid):
     except TypeError, ValueError:
         pn = 1
     pn = max(pn, 1)
-    # Page-1 payload uses the base key; deeper pages get per-page keys.
+    raw_sort = (request.args.get("sort") or "").strip().lower()
+    sort = raw_sort if raw_sort in _AUTHOR_SORT_MAP else "publish_time"
+    # Page-1 default sort uses the base key; deeper pages or non-default sort get scoped keys.
     cache_ttl = cache_minutes("author_minutes") * 60
     use_cache = cache_ttl > 0
     cache_key = f"author:data:v2:{mid}" if pn == 1 else f"author:data:v2:{mid}:{pn}"
+    if sort != "publish_time":
+        cache_key = f"{cache_key}:s={sort}"
     cache_hit = False
     uinfo = uarticles = None
     if use_cache:
@@ -710,9 +788,12 @@ async def author_view(mid):
                 if pn <= _AUTHOR_OPUS_MAX_PAGES
                 else asyncio.sleep(0, result=None)
             )
+            articles_kwargs: dict[str, object] = {"pn": pn, "ps": 20}
+            if sort != "publish_time":
+                articles_kwargs["order"] = _AUTHOR_SORT_MAP[sort]
             loaded_uinfo, loaded_uarticles, loaded_opus_items = await asyncio.gather(
                 u.get_user_info(),
-                u.get_articles(pn=pn, ps=20),
+                u.get_articles(**articles_kwargs),
                 opus_coro,
                 return_exceptions=True,
             )
@@ -744,9 +825,10 @@ async def author_view(mid):
                 await cache_mset(warm_entries, article_ttl)
             return loaded_uinfo, loaded_uarticles, False
 
-        uinfo, uarticles, cache_hit = await _author_sf.do(f"{mid}:{pn}", _load_author)
+        sf_key = f"{mid}:{pn}" if sort == "publish_time" else f"{mid}:{pn}:{sort}"
+        uinfo, uarticles, cache_hit = await _author_sf.do(sf_key, _load_author)
     uarticles = _normalize_author_articles(uarticles, pn=pn, ps=20, uinfo=uinfo)
-    html = await render_template_with_theme("author.html", uinfo=uinfo, uarts=uarticles)
+    html = await render_template_with_theme("author.html", uinfo=uinfo, uarts=uarticles, sort=sort)
     return html_cache_response(html, cache_ttl if use_cache else 0, cache_hit)
 
 

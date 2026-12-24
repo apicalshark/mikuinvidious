@@ -1560,6 +1560,150 @@ window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 """
         assert_node_script(self, script)
 
+    def test_shortcuts_modal_live_vod_audio_sync_and_focus_trap(self):
+        macros_src = (ROOT / "templates" / "macros.html").read_text(encoding="utf-8")
+        self.assertIn("Volume (focused)", macros_src)
+        self.assertIn('{{ _("Volume") if is_live else _("Seeking & volume") }}', macros_src)
+        self.assertIn("<kbd>Home</kbd>", macros_src)
+        self.assertIn("<kbd>End</kbd>", macros_src)
+
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+        player_ui_menus_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
+        dom_mock_js = ROOT / "tests" / "js" / "dom_mock.js"
+
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockFragment, createMockStorage }} = require({str(dom_mock_js)!r});
+
+const body = new MockEl("body");
+const doc = new globalThis.EventTarget();
+doc.body = body;
+doc.head = new MockEl("head");
+doc.documentElement = new MockEl("html");
+doc.readyState = "complete";
+doc.createElement = (tag) => new MockEl(tag);
+doc.createElementNS = (_ns, tag) => new MockEl(tag);
+doc.createDocumentFragment = () => createMockFragment();
+doc.getElementById = (id) => body.querySelector("#" + id);
+doc.querySelector = (sel) => body.querySelector(sel);
+doc.querySelectorAll = (sel) => body.querySelectorAll(sel);
+
+const root = new MockEl("div");
+const video = new MockEl("video");
+video.duration = 120;
+const invoker = new MockEl("button");
+let focusedEl = invoker;
+const trackFocus = (el) => {{
+  el.focus = () => {{ focusedEl = el; doc.activeElement = el; }};
+  return el;
+}};
+trackFocus(invoker);
+trackFocus(root);
+doc.activeElement = invoker;
+root.appendChild(video);
+doc.body.appendChild(root);
+
+const origCreate = doc.createElement.bind(doc);
+doc.createElement = (tag) => trackFocus(origCreate(tag));
+
+const win = new EventTarget();
+win.document = doc;
+win.location = {{ href: "https://miku.test/video/BV1short01", pathname: "/video/BV1short01", search: "" }};
+win.localStorage = createMockStorage();
+win.I18n = {{ t: (k) => k }};
+win.matchMedia = () => ({{ matches: false, addEventListener: () => {{}} }});
+win.requestAnimationFrame = (fn) => fn();
+win.cancelAnimationFrame = () => {{}};
+
+const ctx = {{
+  window: win,
+  document: doc,
+  localStorage: win.localStorage,
+  I18n: win.I18n,
+  Element: MockEl,
+  HTMLElement: MockEl,
+  Node: MockEl,
+  Event,
+  CustomEvent,
+  EventTarget,
+  AbortController,
+  console,
+  setTimeout, clearTimeout, setInterval, clearInterval,
+}};
+ctx.globalThis = ctx;
+const vmCtx = vm.createContext(ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), vmCtx);
+
+const getText = (el) => (el.textContent || "") + " " + (el.children || []).map(getText).join(" ");
+
+// 1. Live helpDialog filters out VOD-only shortcuts
+const liveDlg = win.MikuPlayerUIMenus.createHelpDialog({{
+  closeShortcuts: () => {{}},
+  signal: new AbortController().signal,
+  isLive: true,
+  isAudio: false,
+}});
+const liveText = getText(liveDlg);
+assert.ok(liveText.includes("Shift+H"), "live video help dialog includes Mirror video");
+assert.ok(!liveText.includes("Shift+A"), "live help dialog excludes A-B loop");
+assert.ok(!liveText.includes("Shift+←"), "live help dialog excludes chapters");
+
+// 2. VOD helpDialog includes A-B, Mirror, parts & chapters, and traps Tab + restores focus
+win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
+const openEvt = new Event("keydown", {{ bubbles: true, cancelable: true }});
+openEvt.key = "?";
+doc.dispatchEvent(openEvt);
+const dlg = root.querySelector("[data-shortcuts-dialog]");
+assert.ok(dlg, "helpDialog created when shortcutsModal is absent");
+const dlgText = getText(dlg);
+assert.ok(dlgText.includes("Shift+A"));
+assert.ok(dlgText.includes("Shift+B"));
+assert.ok(dlgText.includes("Shift+X"));
+assert.ok(dlgText.includes("Shift+H"));
+assert.ok(dlgText.includes("Shift+←"));
+assert.ok(dlgText.includes("Shift+→"));
+const closeBtn = dlg.querySelector("[data-shortcuts-close]");
+assert.strictEqual(focusedEl === closeBtn, true, "opening helpDialog must focus close button");
+
+// Tab stays trapped on closeBtn (single focusable)
+const tabEvt = new Event("keydown", {{ bubbles: true, cancelable: true }});
+tabEvt.key = "Tab";
+doc.dispatchEvent(tabEvt);
+assert.strictEqual(tabEvt.defaultPrevented, true, "Tab inside helpDialog must be trapped");
+assert.strictEqual(focusedEl === closeBtn, true);
+
+// Escape closes and restores focus to invoker
+const escEvt = new Event("keydown", {{ bubbles: true, cancelable: true }});
+escEvt.key = "Escape";
+doc.dispatchEvent(escEvt);
+assert.strictEqual(dlg.hidden, true);
+assert.strictEqual(focusedEl === invoker, true, "closing helpDialog must restore focus to invoker");
+
+win.MikuPlayerUI.destroy();
+"""
+        assert_node_script(self, script)
+
+    def test_player_submenu_css_scopes_buttons_and_firefox_speed_slider(self):
+        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player.css").read_text(encoding="utf-8")
+        self.assertIn('#quality-list [data-menu-view="speed"] > button,', player_css)
+        self.assertIn('#quality-list [data-menu-view="speed"] > button:hover,', player_css)
+        self.assertNotIn('#quality-list [data-menu-view="speed"] button,', player_css)
+        self.assertIn('#captions-list [data-menu-view="main"] > button,', player_css)
+        self.assertIn('#captions-list [data-menu-view="secondary"] > button,', player_css)
+        self.assertIn('#captions-list [data-menu-view="settings"] > button[data-menu-back],', player_css)
+        self.assertNotIn("\n#captions-list button,", player_css)
+        self.assertNotIn("\n#captions-list button:hover,", player_css)
+        # Firefox-safe range slider rules
+        self.assertIn(".miku-dm-slider::-moz-range-track", player_css)
+        self.assertIn('#quality-list [data-menu-view="speed"] [data-speed-slider]', player_css)
+        self.assertIn('#quality-list [data-menu-view="speed"] [data-speed-dec]', player_css)
+        self.assertIn('#quality-list [data-menu-view="speed"] [data-speed-inc]', player_css)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,13 +7,10 @@
 {% set _prev_url = ((('/audio_list/' ~ vid ~ ':' ~ (idx - 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (idx - 1))) ~ _nav_qs) if (not is_live and vset|length > 1 and idx > 0) else (('/bangumi/play/ep' ~ _nav_bangumi['prev_ep_id'] ~ _nav_qs) if (_nav_bangumi and _nav_bangumi.get('prev_ep_id')) else (('/video/' ~ _nav_season['prev_bvid'] ~ _nav_qs) if (not is_live and _nav_season and _nav_season.get('prev_bvid')) else '')) %}
 {% set _next_url = ((('/audio_list/' ~ vid ~ ':' ~ (idx + 1)) if is_progressive_audio else ('/video/' ~ vid ~ ':' ~ (idx + 1))) ~ _nav_qs) if (not is_live and vset|length > 1 and (idx + 1) < (vset|length)) else (('/bangumi/play/ep' ~ _nav_bangumi['next_ep_id'] ~ _nav_qs) if (_nav_bangumi and _nav_bangumi.get('next_ep_id')) else (('/video/' ~ _nav_season['next_bvid'] ~ _nav_qs) if (not is_live and _nav_season and _nav_season.get('next_bvid')) else '')) %}
 
-{% macro playlist_row(href, title, is_active=false, pic='', duration=none, active_label='') %}
-    <a href="{{ href }}"
-       data-playlist-item
-       {% if is_active %}aria-current="page"{% endif %}
-       class="flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if is_active else '' }}">
+{% macro playlist_row(href, title, is_active=false, pic='', duration=none, active_label='', watch_vid='', watch_idx=none) %}
+    <a href="{{ href }}" data-playlist-item data-playlist-search-text="{{ title|lower }}" {% if is_active %}aria-current="page"{% endif %} {% if watch_vid and not pic %}data-watch-vid="{{ watch_vid }}"{% if watch_idx is not none %} data-watch-idx="{{ watch_idx }}"{% endif %} data-watch-compact="1"{% endif %} class="shrink-0 relative overflow-hidden flex gap-3 p-2 rounded-lg hover:bg-surface-variant/20 transition-colors {{ 'bg-primary/10' if is_active else '' }}">
         {% if pic %}
-            <div class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
+            <div {% if watch_vid %}data-watch-vid="{{ watch_vid }}"{% if watch_idx is not none %} data-watch-idx="{{ watch_idx }}"{% endif %} data-watch-compact="1"{% endif %} class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
                 <img loading="lazy"
                      class="w-full h-full object-cover"
                      src="{{ '{}@320w'.format(pic) |pic }}"
@@ -305,6 +302,30 @@
                             {% endif %}
                         </div>
                     </div>
+
+                    {% set _vstaff = vinfo.get("staff") if (not ssid and vinfo is mapping and vinfo.get("staff") is iterable and vinfo.get("staff") is not string and vinfo.get("staff") is not mapping) else [] %}
+                    {% if _vstaff|length > 1 %}
+                        <div data-staff-strip
+                             aria-label="{{ _('Co-creators') }}"
+                             class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+                            {% for member in _vstaff if member is mapping and member.get("mid") %}
+                                <a href="/space/{{ member['mid'] }}"
+                                   class="shrink-0 inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-colors group">
+                                    {% if member.get("face") %}
+                                        <img loading="lazy"
+                                             decoding="async"
+                                             src="{{ member['face']|pic_avatar }}"
+                                             alt="{{ member.get('name', '') }}"
+                                             class="w-7 h-7 rounded-full object-cover shrink-0 bg-surface-container-high" />
+                                    {% endif %}
+                                    <span class="text-xs font-semibold text-on-surface group-hover:text-primary transition-colors whitespace-nowrap">{{ member.get('name', '') }}</span>
+                                    {% if member.get("title") %}
+                                        <span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-medium whitespace-nowrap">{{ member["title"] }}</span>
+                                    {% endif %}
+                                </a>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
 
                     <!-- Description -->
                     <div class="bg-surface-container rounded-2xl p-4 space-y-3">
@@ -614,6 +635,43 @@
                                 </button>
                             </div>
                         {% endif %}
+                        <div data-playlist-toolbar class="flex items-center gap-1.5 mb-3">
+                            <div class="relative flex-1 min-w-0">
+                                <i class="icon ion-ios-search absolute left-3 top-1/2 -translate-y-1/2 text-xs text-on-surface-variant pointer-events-none"
+                                   aria-hidden="true"></i>
+                                <input type="search"
+                                       data-playlist-search
+                                       autocomplete="off"
+                                       placeholder="{{ _('Filter episodes...') }}"
+                                       aria-label="{{ _('Filter episodes') }}"
+                                       class="w-full h-8 rounded-full bg-surface-container text-xs text-on-surface placeholder:text-on-surface-variant/65 pl-8 pr-7 border border-outline-variant/30 focus:outline-none focus:border-primary transition-colors" />
+                                <button type="button"
+                                        data-playlist-search-clear
+                                        aria-label="{{ _('Clear') }}"
+                                        class="hidden absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer">
+                                    <i class="icon ion-ios-close text-base" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            <button type="button"
+                                    data-playlist-reverse
+                                    aria-pressed="false"
+                                    title="{{ _('Reverse order') }}"
+                                    aria-label="{{ _('Reverse order') }}"
+                                    class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                <i class="icon ion-md-swap text-sm rotate-90" aria-hidden="true"></i>
+                            </button>
+                            <button type="button"
+                                    data-playlist-jump
+                                    title="{{ _('Jump to current') }}"
+                                    aria-label="{{ _('Jump to current') }}"
+                                    class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-primary inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                <i class="icon ion-md-locate text-sm" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <p data-playlist-empty
+                           class="hidden text-center text-xs text-on-surface-variant/80 py-6">
+                            {{ _("No matching episodes found") }}
+                        </p>
                         {% if has_parts %}
                             <div data-playlist-panel="parts"
                                  {% if has_season %}id="playlist-panel-parts" role="tabpanel" aria-labelledby="playlist-tab-parts"{% endif %}>
@@ -624,7 +682,8 @@
                                         <span class="text-xs font-medium text-on-surface-variant">{{ _("Episodes") }} ({{ vset|length }})</span>
                                     {% endif %}
                                 </div>
-                                <div class="max-h-[60vh] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
+                                <div data-playlist-list
+                                     class="max-h-[60vh] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                                     {% for v in vset %}
                                         {% if v is mapping %}
                                             {% set _raw_page = v.get('page') %}
@@ -636,7 +695,9 @@
                                                     title='P' ~ _page_num ~ ' ' ~ v.get('part', ''),
                                                     is_active=(idx == (_page_num - 1)),
                                                     pic=v.get('first_frame', ''),
-                                                    duration=v.get('duration', 0)
+                                                    duration=v.get('duration', 0),
+                                                    watch_vid=vid,
+                                                    watch_idx=(_page_num - 1)
                                                 ) }}
                                             {% endif %}
                                         {% endif %}
@@ -662,11 +723,13 @@
                                         </span>
                                     {% endif %}
                                 </div>
-                                <div class="max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
+                                <div data-playlist-list
+                                     class="max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                                     {% for sec in season['sections'] %}
-                                        <div class="space-y-1.5">
+                                        <div data-playlist-section class="space-y-1.5">
                                             {% if season["sections"]|length > 1 and sec["title"] %}
-                                                <p class="text-xs font-semibold text-on-surface-variant px-2">{{ sec['title'] }}</p>
+                                                <p data-playlist-section-heading
+                                                   class="text-xs font-semibold text-on-surface-variant px-2">{{ sec['title'] }}</p>
                                             {% endif %}
                                             {% for ep in sec['episodes'] %}
                                                 {{ playlist_row(
@@ -674,7 +737,9 @@
                                                     title=ep['title'],
                                                     is_active=(ep['bvid'] == vid),
                                                     pic=ep['pic'],
-                                                    duration=ep['duration']
+                                                    duration=ep['duration'],
+                                                    watch_vid=ep['bvid'],
+                                                    watch_idx=0
                                                 ) }}
                                             {% endfor %}
                                         </div>
@@ -714,11 +779,13 @@
                                         ) }}
                                     {% endif %}
                                 </div>
-                                <div class="max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
+                                <div data-playlist-list
+                                     class="max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                                     {% for sec in bangumi_season['sections'] %}
-                                        <div class="space-y-1.5">
+                                        <div data-playlist-section class="space-y-1.5">
                                             {% set sec_label = _("Main episodes") if sec.get('is_main') else (sec.get('title') or _("Extras")) %}
-                                            <p class="text-xs font-semibold text-on-surface-variant px-2">{{ sec_label }}</p>
+                                            <p data-playlist-section-heading
+                                               class="text-xs font-semibold text-on-surface-variant px-2">{{ sec_label }}</p>
                                             {% for ep in sec['episodes'] %}
                                                 {{ playlist_row(
                                                     href='/bangumi/play/ep' ~ ep['ep_id'] ~ ('?listen=1' if is_audio else ''),
@@ -726,7 +793,9 @@
                                                     is_active=(ep['ep_id'] == bangumi_season['current_ep_id']),
                                                     pic=ep['pic'],
                                                     duration=ep['duration'],
-                                                    active_label=_("Playing now")
+                                                    active_label=_("Playing now"),
+                                                    watch_vid=(ep.get('bvid') or ('ep' ~ ep['ep_id'])),
+                                                    watch_idx=0
                                                 ) }}
                                             {% endfor %}
                                         </div>
@@ -857,6 +926,8 @@
             src="/static/themes/modern/dist/js/player.min.js?v={{ asset_version }}"></script>
     {% if not is_live %}
         <script defer
+                src="/static/themes/modern/dist/js/lightbox.min.js?v={{ asset_version }}"></script>
+        <script defer
                 src="/static/themes/modern/dist/js/comments.min.js?v={{ asset_version }}"></script>
     {% endif %}
 {% endblock %}
@@ -865,7 +936,7 @@
         <script defer
                 src="/static/themes/modern/dist/js/subscriptions.min.js?v={{ asset_version }}"></script>
     {% endif %}
-    {% if not is_live and vrelated %}
+    {% if not is_live and (vrelated or (vset|length > 1) or (vinfo|ugc_season) or (bangumi_season and (bangumi_season.get("ep_count", 0) > 1 or (bangumi_season.get("seasons") or [])|length > 1))) %}
         <script defer
                 src="/static/themes/modern/dist/js/watch_progress_cards.min.js?v={{ asset_version }}"></script>
     {% endif %}

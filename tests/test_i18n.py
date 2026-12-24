@@ -317,7 +317,8 @@ class I18nCatalogCoverageTests(unittest.TestCase):
             "Mute / Unmute",
             "Fullscreen / Theater / PiP",
             "Captions / Danmaku",
-            "Next / Previous",
+            "Previous part / episode",
+            "Next part / episode",
             "Toggle shortcuts",
         )
         pot_msgids = _load_pot_msgids(ROOT / "locales" / "messages.pot")

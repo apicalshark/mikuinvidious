@@ -1,5 +1,6 @@
 {% extends "themes/modern/base.html" %}
 {% from 'themes/modern/components/m3_components.html' import m3_article_card, m3_empty_state, m3_pagination with context %}
+{% from 'themes/modern/components/search_toolbar.html' import search_toolbar, build_search_url with context %}
 {% block head %}
     <title>{{ _("Search") }} - MikuInvidious</title>
 {% endblock %}
@@ -7,36 +8,13 @@
     <h1 class="text-2xl md:text-3xl font-bold text-on-surface tracking-tight mb-4">
         {{ _("Search results") }}{% if q %}: {{ q }}{% endif %}
     </h1>
-    <div class="mb-6 space-y-4">
-        <!-- Search Type Tabs -->
-        <div class="flex flex-wrap gap-2 items-center">
-            <span class="px-3 py-1 text-xs font-bold uppercase tracking-wider text-on-surface-variant">{{ _("Search category:") }}</span>
-            <a href="/search?q={{ (q or '')|urlencode }}&t=video"
-               {% if request.args.get('t') == 'video' or not request.args.get('t') %}aria-current="page"{% endif %}
-               class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'video' or not request.args.get('t') else 'md3-button-tonal' }}">{{ _("Videos") }}</a>
-            <a href="/search?q={{ (q or '')|urlencode }}&t=live"
-               {% if request.args.get('t') == 'live' %}aria-current="page"{% endif %}
-               class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'live' else 'md3-button-tonal' }}">{{ _("Live") }}</a>
-            <a href="/search?q={{ (q or '')|urlencode }}&t=article"
-               {% if request.args.get('t') == 'article' %}aria-current="page"{% endif %}
-               class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'article' else 'md3-button-tonal' }}">{{ _("Articles") }}</a>
-            <a href="/search?q={{ (q or '')|urlencode }}&t=user"
-               {% if request.args.get('t') == 'user' %}aria-current="page"{% endif %}
-               class="md3-button rounded-full! {{ 'md3-button-filled' if request.args.get('t') == 'user' else 'md3-button-tonal' }}">{{ _("Creators") }}</a>
-        </div>
-        <!-- Sort Tabs -->
-        <div class="flex flex-wrap gap-2 items-center">
-            <span class="px-3 py-1 text-xs font-bold uppercase tracking-wider text-on-surface-variant">{{ _("Sort by:") }}</span>
-            {% set sort_opts = [('rank', _('Comprehensive')), ('click', _('Most clicks')), ('pubdate', _('Newest')), ('attention', _('Most likes')), ('scores', _('Most comments'))] %}
-            {% for key, label in sort_opts %}
-                <a href="/search?q={{ (q or '')|urlencode }}&t=article&sort={{ key }}"
-                   {% if sort == key or (not sort and key == 'rank') %}aria-current="page"{% endif %}
-                   class="md3-button rounded-full! {{ 'md3-button-filled' if sort == key or (not sort and key == 'rank') else 'md3-button-tonal' }}">
-                    {{ label }}
-                </a>
-            {% endfor %}
-        </div>
-    </div>
+    {{ search_toolbar(
+        q=q,
+        search_type_key='article',
+        sort=sort,
+        category_id=category_id|default(0),
+        active_filter_count=active_filter_count|default(0)
+    ) }}
     {% if sinfo["numResults"] == 0 %}
         {{ m3_empty_state(title=_("No articles found"), description=_("Try another keyword?"), icon='ion-ios-paper') }}
     {% else %}
@@ -59,8 +37,8 @@
         <!-- Pagination -->
         {% set current_page = sinfo.get('page') or 0 %}
         {% set total_pages = sinfo.get('numPages') or 0 %}
-        {% set prev_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (current_page - 1) ~ '&t=article&sort=' ~ ((sort or '')|urlencode)) if current_page > 1 else '' %}
-        {% set next_url = ('/search?q=' ~ ((q or '')|urlencode) ~ '&i=' ~ (current_page + 1) ~ '&t=article&sort=' ~ ((sort or '')|urlencode)) if total_pages > current_page else '' %}
+        {% set prev_url = build_search_url(q, 'article', sort=sort or '', category_id=category_id|default(0), page=current_page - 1) if current_page > 1 else '' %}
+        {% set next_url = build_search_url(q, 'article', sort=sort or '', category_id=category_id|default(0), page=current_page + 1) if total_pages > current_page else '' %}
         {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
     {% endif %}
 {% endblock %}

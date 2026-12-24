@@ -230,9 +230,20 @@
                     </button>
                 </div>
 
+                <div id="subs-group-strip"
+                     role="group"
+                     aria-label="{{ _('Group filter') }}"
+                     class="hidden flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+
                 <div id="subs-creator-strip"
                      aria-label="{{ _('Creator filter') }}"
                      class="hidden flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1"></div>
+
+                <div id="subs-group-editor"
+                     role="region"
+                     aria-label="{{ _('Assign creator group') }}"
+                     class="hidden rounded-2xl bg-surface-container-low border border-outline-variant/25 p-3.5 space-y-3">
+                </div>
 
                 <div id="subs-toolbar"
                      class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

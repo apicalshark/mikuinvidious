@@ -1,6 +1,20 @@
 {% extends "themes/modern/base.html" %}
+{% from "macros.html" import m3_dropdown %}
 {% from 'themes/modern/components/m3_components.html' import m3_card, m3_count_badge, m3_pagination with context %}
 {% from 'themes/modern/components/creator_profile.html' import creator_head_meta, creator_profile_header with context %}
+
+{% macro _space_url(mid, q='', order='pubdate', tid=0, page=None) -%}
+    {%- set parts = [] -%}
+    {%- if page is not none %}{% set _ = parts.append('i=' ~ page) %}
+    {% endif -%}
+    {%- if q %}{% set _ = parts.append('q=' ~ (q|urlencode)) %}
+    {% endif -%}
+    {%- if order and order != "pubdate" %}{% set _ = parts.append('order=' ~ (order|urlencode)) %}
+    {% endif -%}
+    {%- if tid %}{% set _ = parts.append('tid=' ~ tid) %}
+    {% endif -%}
+    /space/{{ mid }}{{ ('?' ~ (parts|join("&"))) if parts else '' }}
+{%- endmacro %}
 
 {% block head %}
     {{ creator_head_meta(uinfo, include_json_feed=true) }}
@@ -9,35 +23,83 @@
 {% block content %}
     {{ creator_profile_header(uinfo, mode="space") }}
 
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div class="flex items-center gap-3">
+    {% set active_order = order|default('pubdate') %}
+    {% set active_tid = tid|default(0) %}
+    {% set active_q = search_query|default('') %}
+    {% set space_cats = categories|default([]) %}
+
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+        <div class="flex flex-wrap items-center gap-3">
             <h2 class="text-xl font-bold text-on-surface">{{ _("Videos") }}</h2>
             {{ m3_count_badge(uvids['page']['count']) }}
         </div>
-        <form action="/space/{{ uinfo['mid'] }}"
-              method="get"
-              class="flex items-center gap-2 w-full sm:w-auto">
-            <div class="relative flex-1 sm:w-64">
-                <input type="search"
-                       name="q"
-                       value="{{ search_query|default('') }}"
-                       placeholder="{{ _('Search videos...') }}"
-                       aria-label="{{ _('Search videos...') }}"
-                       class="w-full h-9 pl-3.5 pr-9 rounded-full bg-surface-container text-sm text-on-surface placeholder:text-on-surface-variant/60 border border-outline-variant/30 focus:outline-none focus:border-primary transition-colors" />
-                <button type="submit"
-                        aria-label="{{ _('Search') }}"
-                        class="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-primary cursor-pointer">
-                    <i class="icon ion-ios-search"></i>
-                </button>
-            </div>
-            {% if search_query|default("") %}
-                <a href="/space/{{ uinfo['mid'] }}"
-                   aria-label="{{ _('Close') }}"
-                   class="w-9 h-9 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center transition-colors shrink-0">
-                    <i class="icon ion-ios-close text-xl"></i>
-                </a>
+        <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:justify-end">
+            {% set order_opts = [
+                {'value': _space_url(uinfo['mid'], q=active_q, order='pubdate', tid=active_tid), 'label': _('Latest')},
+                {'value': _space_url(uinfo['mid'], q=active_q, order='click', tid=active_tid), 'label': _('Most played')},
+                {'value': _space_url(uinfo['mid'], q=active_q, order='stow', tid=active_tid), 'label': _('Most favorited')}
+            ] %}
+            {{ m3_dropdown(
+                id='space-sort-dropdown',
+                options=order_opts,
+                selected=_space_url(uinfo['mid'], q=active_q, order=active_order, tid=active_tid),
+                aria_label=_("Sort by"),
+                align='right',
+                btn_cls='min-w-36 px-3.5 py-2 text-xs',
+                menu_cls='min-w-44',
+                data_attrs={'m3-dropdown-nav': '1'},
+                auto_init=True
+            ) }}
+            {% if space_cats %}
+                {% set cat_opts = [{'value': _space_url(uinfo['mid'], q=active_q, order=active_order, tid=0), 'label': _('All categories')}] %}
+                {% for cat in space_cats %}
+                    {% set _ = cat_opts.append({'value': _space_url(uinfo['mid'], q=active_q, order=active_order, tid=cat['tid']), 'label': cat['name'] ~ ' (' ~ cat['count'] ~ ')'}) %}
+                {% endfor %}
+                {{ m3_dropdown(
+                    id='space-category-dropdown',
+                    options=cat_opts,
+                    selected=_space_url(uinfo['mid'], q=active_q, order=active_order, tid=active_tid),
+                    aria_label=_("Category"),
+                    align='right',
+                    scrollable=True,
+                    btn_cls='min-w-36 px-3.5 py-2 text-xs',
+                    menu_cls='min-w-48',
+                    data_attrs={'m3-dropdown-nav': '1'},
+                    auto_init=True
+                ) }}
             {% endif %}
-        </form>
+            <form action="/space/{{ uinfo['mid'] }}"
+                  method="get"
+                  class="flex items-center gap-2 flex-1 sm:flex-initial">
+                {% if active_order != "pubdate" %}
+                    <input type="hidden" name="order" value="{{ active_order }}" />
+                {% endif %}
+                {% if active_tid %}
+                    <input type="hidden" name="tid" value="{{ active_tid }}" />
+                {% endif %}
+                <div class="relative flex-1 sm:w-56">
+                    <input type="search"
+                           name="q"
+                           value="{{ active_q }}"
+                           placeholder="{{ _('Search videos...') }}"
+                           aria-label="{{ _('Search videos...') }}"
+                           class="w-full h-9 pl-3.5 pr-9 rounded-full bg-surface-container text-sm text-on-surface placeholder:text-on-surface-variant/60 border border-outline-variant/30 focus:outline-none focus:border-primary transition-colors" />
+                    <button type="submit"
+                            aria-label="{{ _('Search') }}"
+                            class="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:text-primary cursor-pointer">
+                        <i class="icon ion-ios-search" aria-hidden="true"></i>
+                    </button>
+                </div>
+                {% if active_q or active_order != "pubdate" or active_tid %}
+                    <a href="/space/{{ uinfo['mid'] }}"
+                       aria-label="{{ _('Clear filters') }}"
+                       title="{{ _('Clear filters') }}"
+                       class="w-9 h-9 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center transition-colors shrink-0">
+                        <i class="icon ion-ios-close text-xl" aria-hidden="true"></i>
+                    </a>
+                {% endif %}
+            </form>
+        </div>
     </div>
 
     {% if degraded %}
@@ -95,9 +157,8 @@
     </div>
 
     <!-- Pagination -->
-    {% set q_suffix = '&q=' ~ (search_query|default('')|urlencode) if search_query|default('') else '' %}
-    {% set prev_url = ('/space/' ~ uinfo['mid'] ~ '?i=' ~ (uvids['page']['pn'] - 1) ~ q_suffix) if uvids['page']['pn'] > 1 else '' %}
-    {% set next_url = ('/space/' ~ uinfo['mid'] ~ '?i=' ~ (uvids['page']['pn'] + 1) ~ q_suffix) if uvids['page']['pn'] * uvids['page']['ps'] < uvids['page']['count'] else '' %}
+    {% set prev_url = _space_url(uinfo['mid'], q=active_q, order=active_order, tid=active_tid, page=uvids['page']['pn'] - 1) if uvids['page']['pn'] > 1 else '' %}
+    {% set next_url = _space_url(uinfo['mid'], q=active_q, order=active_order, tid=active_tid, page=uvids['page']['pn'] + 1) if uvids['page']['pn'] * uvids['page']['ps'] < uvids['page']['count'] else '' %}
     {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
 {% endblock %}
 {% block lowerbody %}

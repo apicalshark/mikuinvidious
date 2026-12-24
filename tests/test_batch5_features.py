@@ -816,6 +816,135 @@ win.MikuPlayerUI.destroy();
 """
         assert_node_script(self, script)
 
+    def test_sleep_timer_end_coordinates_loop_ab_and_ended_event_handoff(self):
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+        player_ui_menus_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
+        dom_mock_js = ROOT / "tests" / "js" / "dom_mock.js"
+
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockFragment, createMockStorage }} = require({str(dom_mock_js)!r});
+
+const body = new MockEl("body");
+const doc = new globalThis.EventTarget();
+doc.body = body;
+doc.head = new MockEl("head");
+doc.documentElement = new MockEl("html");
+doc.readyState = "complete";
+doc.createElement = (tag) => new MockEl(tag);
+doc.createElementNS = (_ns, tag) => new MockEl(tag);
+doc.createDocumentFragment = () => createMockFragment();
+doc.getElementById = (id) => body.querySelector("#" + id);
+doc.querySelector = (sel) => body.querySelector(sel);
+doc.querySelectorAll = (sel) => body.querySelectorAll(sel);
+
+const root = new MockEl("div");
+const video = new MockEl("video");
+video.duration = 120;
+video.currentTime = 10;
+video.volume = 1;
+video.playbackRate = 1;
+video.loop = false;
+let pauseCalls = 0;
+let playCalls = 0;
+video.pause = () => {{ pauseCalls += 1; }};
+video.play = () => {{ playCalls += 1; return Promise.resolve(); }};
+const settingsList = new MockEl("div");
+settingsList.id = "quality-list";
+const contextMenuEl = new MockEl("div");
+contextMenuEl.id = "miku-player-context-menu";
+const gestureLayer = new MockEl("div");
+gestureLayer.setAttribute("data-player-gesture-layer", "");
+root.appendChild(video);
+root.appendChild(gestureLayer);
+root.appendChild(settingsList);
+root.appendChild(contextMenuEl);
+doc.body.appendChild(root);
+
+const win = new EventTarget();
+win.document = doc;
+win.location = {{ href: "https://miku.test/video/BV1sleep01", pathname: "/video/BV1sleep01", search: "" }};
+win.localStorage = createMockStorage();
+win.I18n = {{ t: (k) => k }};
+win.matchMedia = () => ({{ matches: false, addEventListener: () => {{}} }});
+win.requestAnimationFrame = (fn) => fn();
+win.cancelAnimationFrame = () => {{}};
+
+const ctx = {{
+  window: win,
+  document: doc,
+  localStorage: win.localStorage,
+  I18n: win.I18n,
+  Element: MockEl,
+  HTMLElement: MockEl,
+  Node: MockEl,
+  Event,
+  CustomEvent,
+  EventTarget,
+  AbortController,
+  console,
+  setTimeout, clearTimeout, setInterval, clearInterval,
+}};
+ctx.globalThis = ctx;
+const vmCtx = vm.createContext(ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), vmCtx);
+
+win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+win.MikuPlayerUI.setLoop(true, false);
+assert.strictEqual(video.loop, true, "video.loop should be true when loop is enabled");
+
+// Arming sleep timer 'end' suppresses native video.loop while keeping loopEnabled true
+win.MikuPlayerUI.setSleepTimer("end", false);
+assert.strictEqual(video.loop, false, "video.loop must be false while sleep-at-end is armed");
+
+// Context menu Loop checkbox reads loopEnabled (true) even while video.loop is suppressed
+const ctxEvt = new Event("contextmenu", {{ bubbles: true, cancelable: true }});
+ctxEvt.clientX = 10;
+ctxEvt.clientY = 10;
+gestureLayer.dispatchEvent(ctxEvt);
+const loopItem = contextMenuEl.querySelector('[data-context-action="loop"]');
+assert.ok(loopItem, "expected loop item in context menu");
+assert.strictEqual(loopItem.getAttribute("aria-checked"), "true", "context menu Loop must reflect loopEnabled");
+
+// Clearing sleep timer restores video.loop = true
+win.MikuPlayerUI.setSleepTimer("off", false);
+assert.strictEqual(video.loop, true, "clearing sleep timer restores video.loop");
+
+// Ended event handoff: same Event instance returns true on repeated consumeSleepTimerEnd(event) without re-pausing
+win.MikuPlayerUI.setSleepTimer("end", false);
+const endedEvt = new Event("ended");
+pauseCalls = 0;
+video.dispatchEvent(endedEvt);
+assert.strictEqual(pauseCalls, 1, "first ended handler pauses video once");
+assert.strictEqual(win.MikuPlayerUI.consumeSleepTimerEnd(endedEvt), true, "second handler with same event sees true");
+assert.strictEqual(pauseCalls, 1, "repeated consumeSleepTimerEnd(sameEvent) must not re-pause");
+assert.strictEqual(win.MikuPlayerUI.consumeSleepTimerEnd(), false, "no-arg call after consumption is false");
+assert.strictEqual(video.loop, true, "loopEnabled restored to video.loop after sleep end consumed");
+
+// A-B boundary timeupdate consumes sleep-at-end instead of seeking back to A
+win.MikuPlayerUI.setLoop(false, false);
+const abSetA = contextMenuEl.querySelector('[data-context-action="ab-set-a"]');
+const abSetB = contextMenuEl.querySelector('[data-context-action="ab-set-b"]');
+video.currentTime = 10;
+abSetA.dispatchEvent(new Event("click", {{ bubbles: true }}));
+video.currentTime = 20;
+abSetB.dispatchEvent(new Event("click", {{ bubbles: true }}));
+win.MikuPlayerUI.setSleepTimer("end", false);
+pauseCalls = 0;
+video.currentTime = 21;
+video.dispatchEvent(new Event("timeupdate"));
+assert.strictEqual(pauseCalls, 1, "timeupdate at A-B boundary pauses for sleep-at-end");
+assert.strictEqual(video.currentTime, 21, "timeupdate must not seek back to A when sleep-at-end triggers");
+
+win.MikuPlayerUI.destroy();
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

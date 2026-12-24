@@ -2370,6 +2370,15 @@ window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
     "true",
     "Keyboard click on mobile mirror switch must toggle mirror state"
   );
+  // Re-opening sheet and clicking again must toggle cleanly once (no duplicate listeners)
+  settingsBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  mobileMirrorSwitch.dispatchEvent(new Event("click"));
+  assert.strictEqual(
+    root.getAttribute("data-mirrored"),
+    null,
+    "Second toggle after reopen must not fire duplicate listeners"
+  );
 
   // First downward swipe on mobileSheetPanel dismisses the sheet
   const mkPtr = (type, y) => {{

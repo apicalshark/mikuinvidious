@@ -1013,7 +1013,9 @@
       reparentedPanels.forEach((p) => {
         const isOn = p.key === activeDrawerPanelKey;
         p.el.classList.toggle("hidden", !isOn);
-        if (isOn && p.key === "transcript") {
+        if (isOn && p.key === "playlist") {
+          window.helpers?.scrollActivePlaylistItem?.(p.el);
+        } else if (isOn && p.key === "transcript") {
           const body = document.getElementById("transcript-body");
           if (body) body.classList.remove("hidden");
           getTranscriptCtrl()?.activateInDrawer();
