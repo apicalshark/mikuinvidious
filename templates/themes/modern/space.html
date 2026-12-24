@@ -5,15 +5,19 @@
 
 {% macro _space_url(mid, q='', order='pubdate', tid=0, page=None) -%}
     {%- set parts = [] -%}
-    {%- if page is not none %}{% set _ = parts.append('i=' ~ page) %}
-    {% endif -%}
-    {%- if q %}{% set _ = parts.append('q=' ~ (q|urlencode)) %}
-    {% endif -%}
-    {%- if order and order != "pubdate" %}{% set _ = parts.append('order=' ~ (order|urlencode)) %}
-    {% endif -%}
-    {%- if tid %}{% set _ = parts.append('tid=' ~ tid) %}
-    {% endif -%}
-    /space/{{ mid }}{{ ('?' ~ (parts|join("&"))) if parts else '' }}
+    {%- if page is not none -%}
+        {%- set _ = parts.append('i=' ~ page) -%}
+    {%- endif -%}
+    {%- if q -%}
+        {%- set _ = parts.append('q=' ~ (q|urlencode)) -%}
+    {%- endif -%}
+    {%- if order and order != "pubdate" -%}
+        {%- set _ = parts.append('order=' ~ (order|urlencode)) -%}
+    {%- endif -%}
+    {%- if tid -%}
+        {%- set _ = parts.append('tid=' ~ tid) -%}
+    {%- endif -%}
+    {{- '/space/' ~ mid ~ (('?' ~ (parts|join("&"))) if parts else '') -}}
 {%- endmacro %}
 
 {% block head %}

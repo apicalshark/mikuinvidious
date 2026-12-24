@@ -173,11 +173,22 @@ class Batch4SearchAndChannelTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn('name="order" value="click"', html)
                 self.assertIn('name="tid" value="3"', html)
                 self.assertIn("order=click&amp;tid=3", html)
+                self.assertIn('data-m3-option-value="/space/54321?order=click&amp;tid=3"', html)
+                self.assertIn('data-m3-option-value="/space/54321?order=stow&amp;tid=3"', html)
                 self.assertEqual(
                     mock_get_videos.await_args.kwargs["order"],
-                    bili_user.VideoOrder.FAVORITE if False else bili_user.VideoOrder.CLICK,
+                    bili_user.VideoOrder.CLICK,
                 )
                 self.assertEqual(mock_get_videos.await_args.kwargs["tid"], 3)
+
+                resp_stow = await client.get("/space/54321?order=stow")
+                self.assertEqual(resp_stow.status_code, 200)
+                html_stow = await resp_stow.get_data(as_text=True)
+                self.assertIn('data-m3-option-value="/space/54321?order=stow"', html_stow)
+                self.assertEqual(
+                    mock_get_videos.await_args.kwargs["order"],
+                    bili_user.VideoOrder.STOW,
+                )
 
         uarts = {"articles": [], "count": 25, "pn": 1, "ps": 20}
         mock_get_articles = AsyncMock(return_value=uarts)

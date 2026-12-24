@@ -151,6 +151,70 @@ class M3DropdownTemplateTests(unittest.TestCase):
         self.assertIn('id="bangumi-filter-order"', html)
         self.assertIn('aria-controls="bangumi-filter-order-menu"', html)
 
+    def test_space_html_renders_clean_m3_nav_dropdown_urls(self):
+        tmpl = self.env.get_template("themes/modern/space.html")
+        cases = (
+            (
+                {"order": "pubdate", "tid": 0, "search_query": ""},
+                [
+                    "/space/12345",
+                    "/space/12345?order=click",
+                    "/space/12345?order=stow",
+                    "/space/12345",
+                    "/space/12345?tid=3",
+                ],
+                "/space/12345",
+            ),
+            (
+                {"order": "click", "tid": 0, "search_query": ""},
+                [
+                    "/space/12345",
+                    "/space/12345?order=click",
+                    "/space/12345?order=stow",
+                    "/space/12345?order=click",
+                    "/space/12345?order=click&tid=3",
+                ],
+                "/space/12345?order=click",
+            ),
+            (
+                {"order": "stow", "tid": 3, "search_query": "miku"},
+                [
+                    "/space/12345?q=miku&tid=3",
+                    "/space/12345?q=miku&order=click&tid=3",
+                    "/space/12345?q=miku&order=stow&tid=3",
+                    "/space/12345?q=miku&order=stow",
+                    "/space/12345?q=miku&order=stow&tid=3",
+                ],
+                "/space/12345?q=miku&order=stow&tid=3",
+            ),
+        )
+        for kwargs, expected_options, expected_selected in cases:
+            with self.subTest(**kwargs):
+                html = tmpl.render(
+                    uinfo={"mid": 12345, "name": "TestUser", "face": "", "sign": ""},
+                    uvids={"list": {"vlist": []}, "page": {"count": 100, "pn": 2, "ps": 28}},
+                    categories=[{"tid": 3, "name": "Music", "count": 10}],
+                    **kwargs,
+                )
+                self.assertIn('id="space-sort-dropdown"', html)
+                self.assertIn('id="space-category-dropdown"', html)
+                self.assertIn('data-m3-dropdown-auto="1"', html)
+                self.assertIn('data-m3-dropdown-nav="1"', html)
+                option_vals = re.findall(r'data-m3-option-value="([^"]*)"', html)
+                self.assertEqual(option_vals, expected_options)
+                for val in option_vals:
+                    self.assertEqual(val, val.strip())
+                    self.assertTrue(val.startswith("/space/12345"))
+                self.assertIn(
+                    f'aria-selected="true"\n                        data-value="{expected_selected}"',
+                    html,
+                )
+                page_hrefs = re.findall(r'href="([^"]*\?i=[13][^"]*)"', html)
+                self.assertEqual(len(page_hrefs), 2)
+                for href in page_hrefs:
+                    self.assertEqual(href, href.strip())
+                    self.assertTrue(href.startswith("/space/12345?i="))
+
 
 class M3DropdownBehaviorTests(unittest.TestCase):
     def test_helpers_init_m3_dropdown_keyboard_aria_and_positioning(self):
@@ -306,6 +370,114 @@ const outsideClick = new Event("click");
 Object.defineProperty(outsideClick, "target", {{ value: new MockEl("div") }});
 doc.dispatchEvent(outsideClick);
 if (ctrlA.isOpen()) throw new Error("Expected outside click to close menu");
+"""
+        assert_node_script(self, test_script)
+
+    def test_helpers_init_auto_m3_dropdowns_nav_handler(self):
+        test_script = f"""
+const fs = require("fs");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const doc = new EventTarget();
+doc.activeElement = null;
+doc.cookie = "";
+doc.body = new MockEl("body");
+doc.createElement = (tag) => new MockEl(tag);
+doc.getElementById = () => null;
+doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+const assigned = [];
+globalThis.document = doc;
+globalThis.window = {{
+  innerWidth: 1024,
+  innerHeight: 768,
+  location: {{
+    protocol: "http:",
+    assign(url) {{
+      assigned.push(url);
+    }},
+  }},
+}};
+globalThis.location = globalThis.window.location;
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+
+const root = new MockEl("div", {{ id: "space-sort-dropdown" }});
+root.setAttribute("data-m3-dropdown", "1");
+root.setAttribute("data-m3-dropdown-auto", "1");
+root.setAttribute("data-m3-dropdown-nav", "1");
+root.dataset.m3DropdownNav = "1";
+
+const btn = new MockEl("button", {{ id: "space-sort-dropdown_btn" }});
+btn.setAttribute("data-m3-dropdown-trigger", "");
+btn.setAttribute("aria-haspopup", "listbox");
+btn.setAttribute("aria-expanded", "false");
+const lbl = new MockEl("span", {{ id: "space-sort-dropdown_label" }});
+lbl.setAttribute("data-m3-dropdown-label", "");
+btn.appendChild(lbl);
+root.appendChild(btn);
+
+const menu = new MockEl("div", {{ id: "space-sort-dropdown_menu", classes: ["hidden", "top-full", "mt-2"] }});
+menu.setAttribute("data-m3-dropdown-menu", "");
+menu.setAttribute("role", "listbox");
+
+const rawItems = [
+  ["/space/12345", "Latest"],
+  ["/space/12345?order=click", "Most played"],
+  ["\\n    /space/12345?order=stow", "Most favorited"],
+  ["//evil.example/phish", "Unsafe"],
+];
+const opts = rawItems.map(([val, text], idx) => {{
+  const opt = new MockEl("button", {{ id: "space-sort-dropdown_menu-opt-" + idx }});
+  opt.setAttribute("role", "option");
+  opt.setAttribute("aria-selected", idx === 0 ? "true" : "false");
+  opt.setAttribute("data-m3-option-value", val);
+  const span = new MockEl("span");
+  span.setAttribute("data-m3-option-label", "");
+  span.textContent = text;
+  opt.appendChild(span);
+  menu.appendChild(opt);
+  return opt;
+}});
+root.appendChild(menu);
+doc.body.appendChild(root);
+
+window.helpers.initAutoM3Dropdowns(doc);
+
+const clickBtn = new Event("click");
+clickBtn.stopPropagation = () => {{}};
+btn.dispatchEvent(clickBtn);
+if (menu.classList.contains("hidden")) throw new Error("Expected trigger click to open menu");
+
+const clickOpt1 = new Event("click");
+clickOpt1.stopPropagation = () => {{}};
+Object.defineProperty(clickOpt1, "target", {{ value: opts[1] }});
+menu.dispatchEvent(clickOpt1);
+if (assigned.length !== 1 || assigned[0] !== "/space/12345?order=click") {{
+  throw new Error("Expected click on Most played to navigate, got: " + JSON.stringify(assigned));
+}}
+
+function keyEvt(key) {{
+  const e = new Event("keydown");
+  e.key = key;
+  e.preventDefault = () => {{}};
+  e.stopPropagation = () => {{}};
+  return e;
+}}
+btn.dispatchEvent(keyEvt("ArrowDown"));
+menu.dispatchEvent(keyEvt("ArrowDown"));
+menu.dispatchEvent(keyEvt("Enter"));
+if (assigned.length !== 2 || assigned[1] !== "/space/12345?order=stow") {{
+  throw new Error("Expected trimmed navigation on stow option, got: " + JSON.stringify(assigned));
+}}
+
+btn.dispatchEvent(keyEvt("ArrowDown"));
+menu.dispatchEvent(keyEvt("End"));
+menu.dispatchEvent(keyEvt("Enter"));
+if (assigned.length !== 2) {{
+  throw new Error("Expected protocol-relative URL to be rejected, got: " + JSON.stringify(assigned));
+}}
 """
         assert_node_script(self, test_script)
 
