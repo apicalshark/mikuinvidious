@@ -151,34 +151,45 @@ class TestSearchNyaa(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r.id for r in results], ["101", "102", "103", "104"])
 
         first = results[0]
-        self.assertEqual(first.title, "[Sub] Show 01 [1080p]")
-        self.assertEqual(first.url, "https://nyaa.si/view/101")
-        self.assertEqual(first.torrent_url, "https://nyaa.si/download/101.torrent")
-        self.assertEqual(first.magnet_url, "magnet:?xt=urn:btih:aaa")
-        self.assertEqual(first.size, "1.2 GiB")
-        self.assertEqual(first.timestamp, 1700000001)
-        self.assertEqual(first.seeders, 1234)
-        self.assertEqual(first.leechers, 56)
-        self.assertEqual(first.downloads, 7890)
-        self.assertTrue(first.is_trusted)
-        self.assertFalse(first.is_remake)
-        self.assertFalse(first.is_batch)
+        self.assertEqual(
+            first,
+            nyaa.NyaaResult(
+                id="101",
+                title="[Sub] Show 01 [1080p]",
+                magnet_url="magnet:?xt=urn:btih:aaa",
+                size="1.2 GiB",
+                seeders=1234,
+                leechers=56,
+            ),
+        )
+        for removed in (
+            "category",
+            "url",
+            "torrent_url",
+            "timestamp",
+            "downloads",
+            "is_trusted",
+            "is_remake",
+            "is_batch",
+        ):
+            self.assertFalse(hasattr(first, removed))
 
         second = results[1]
         self.assertEqual(second.title, "Fallback Title Text")
-        self.assertFalse(second.is_trusted)
-        self.assertTrue(second.is_remake)
-        self.assertFalse(second.is_batch)
+        self.assertEqual(second.magnet_url, "magnet:?xt=urn:btih:bbb")
+        self.assertEqual(second.size, "500 MiB")
+        self.assertEqual(second.seeders, 10)
+        self.assertEqual(second.leechers, 2)
 
         third = results[2]
-        self.assertFalse(third.is_trusted)
-        self.assertFalse(third.is_remake)
-        self.assertTrue(third.is_batch)
+        self.assertEqual(third.title, "[Sub] Show Batch")
+        self.assertEqual(third.seeders, 42)
+        self.assertEqual(third.leechers, 5)
 
         fourth = results[3]
-        self.assertTrue(fourth.is_trusted)
-        self.assertFalse(fourth.is_remake)
-        self.assertTrue(fourth.is_batch)
+        self.assertEqual(fourth.title, "[Sub] Show S2")
+        self.assertEqual(fourth.seeders, 7)
+        self.assertEqual(fourth.leechers, 1)
 
     async def test_missing_optional_cells_default_safely(self):
         malformed_html = """
@@ -209,31 +220,16 @@ class TestSearchNyaa(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(results), 2)
 
         empty_row = results[0]
-        self.assertEqual(empty_row.id, "0")
-        self.assertEqual(empty_row.title, "")
-        self.assertEqual(empty_row.url, "https://nyaa.si/")
-        self.assertEqual(empty_row.torrent_url, "https://nyaa.si/")
-        self.assertEqual(empty_row.magnet_url, "")
-        self.assertEqual(empty_row.size, "")
-        self.assertEqual(empty_row.timestamp, 0)
-        self.assertEqual(empty_row.seeders, 0)
-        self.assertEqual(empty_row.leechers, 0)
-        self.assertEqual(empty_row.downloads, 0)
-        self.assertFalse(empty_row.is_trusted)
-        self.assertFalse(empty_row.is_remake)
-        self.assertFalse(empty_row.is_batch)
+        self.assertEqual(
+            empty_row,
+            nyaa.NyaaResult(id="0", title="", magnet_url="", size="", seeders=0, leechers=0),
+        )
 
         partial_row = results[1]
-        self.assertEqual(partial_row.id, "205")
-        self.assertEqual(partial_row.title, "Partial Row")
-        self.assertEqual(partial_row.url, "https://nyaa.si/view/205")
-        self.assertEqual(partial_row.torrent_url, "https://nyaa.si/")
-        self.assertEqual(partial_row.magnet_url, "")
-        self.assertEqual(partial_row.size, "")
-        self.assertEqual(partial_row.timestamp, 0)
-        self.assertEqual(partial_row.seeders, 0)
-        self.assertEqual(partial_row.leechers, 0)
-        self.assertEqual(partial_row.downloads, 0)
+        self.assertEqual(
+            partial_row,
+            nyaa.NyaaResult(id="205", title="Partial Row", magnet_url="", size="", seeders=0, leechers=0),
+        )
 
     async def test_first_page_404_returns_empty_list(self):
         client = _FakeClient({1: _FakeResponse("", status_code=404)})

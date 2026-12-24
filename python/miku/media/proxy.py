@@ -50,7 +50,6 @@ from miku.media.stream import (
     quiet_close_conn,
     schedule_discarded_conn_close,
 )
-from miku.services.credential import apply_cdn_cred_headers
 from miku.state import (
     UPSTREAM_RESPONSE_BLACKLIST,
     Network,
@@ -1505,12 +1504,6 @@ async def _first_live_quality_entry(room_id: str, fmt: str | None = None):
     return None, None, _UNSET
 
 
-async def _first_live_quality_url(room_id: str, fmt: str | None = None):
-    """Fallback lookup for ``/proxy/live/<room>`` without a quality."""
-    url, _, _ = await _first_live_quality_entry(room_id, fmt)
-    return url
-
-
 def _is_live_hls_url(url: str) -> bool:
     path = urlparse(url).path.lower()
     if ".m3u8" in path:
@@ -1686,13 +1679,7 @@ async def _connect_hls_with_failover(
     if conn is not None:
         if resp_headers.status_code in [403, 412, 514]:
             await conn.close()
-            ticket = await TicketManager.get_ticket(force_refresh=True)
-            if ticket:
-                headers["x-bili-ticket"] = ticket
-            else:
-                headers.pop("x-bili-ticket", None)
-            headers["session_id"] = TicketManager._generate_session_id()
-            headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
+            await TicketManager.refresh_cdn_headers(headers)
             conn, resp_headers = await _cdn_handshake(primary_url, headers, proxy_url, "live-hls ticket retry")
 
         if conn is not None and resp_headers.status_code in (301, 302, 303, 307, 308):
@@ -1774,10 +1761,7 @@ async def proxy_live_hls():
     conn = None
     try:
         headers = get_common_headers(appconf["bili"]).copy()
-        ticket = await TicketManager.get_ticket()
-        headers["session_id"] = TicketManager._generate_session_id()
-        headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
-        apply_cdn_cred_headers(headers, shared.appcred, ticket)
+        await TicketManager.attach_cdn_headers(headers, shared.appcred)
 
         apply_forwarded_client_headers(
             headers,
@@ -1941,10 +1925,7 @@ async def proxy_main(subpath):
             headers = get_cdn_headers(referer=appconf["bili"].get("referer", "https://www.bilibili.com"))
 
         # Add Bili-Ticket, dynamic session/trace IDs, and active credentials
-        ticket = await TicketManager.get_ticket()
-        headers["session_id"] = TicketManager._generate_session_id()
-        headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
-        apply_cdn_cred_headers(headers, shared.appcred, ticket)
+        await TicketManager.attach_cdn_headers(headers, shared.appcred)
 
         is_hls_live = is_live and (_is_live_hls_url(url) or request.args.get("format") == "hls")
 
@@ -2078,13 +2059,7 @@ async def proxy_main(subpath):
                         pass
                     print(f"[Proxy] CDN returned {resp_headers.status_code}. Refreshing ticket and retrying...")
                     await conn.close()
-                    ticket = await TicketManager.get_ticket(force_refresh=True)
-                    if ticket:
-                        headers["x-bili-ticket"] = ticket
-                    else:
-                        headers.pop("x-bili-ticket", None)
-                    headers["session_id"] = TicketManager._generate_session_id()
-                    headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
+                    await TicketManager.refresh_cdn_headers(headers)
                     with pinned_dns_context(pinned_host, pinned_ips):
                         conn, resp_headers = await _cdn_handshake(url, headers, proxy_url, "ticket-refresh retry")
                     if resp_headers is not None:

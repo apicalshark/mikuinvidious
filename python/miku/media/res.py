@@ -410,25 +410,6 @@ async def _read_cached_sublist(cache_key: str) -> list | None:
     return None
 
 
-async def _read_cached_suburls(cache_key: str) -> dict[str, str] | None:
-    try:
-        cached = await appredis.get(cache_key)
-        return _parse_cached_suburls(cached)
-    except Exception:
-        pass
-    return None
-
-
-async def _read_cached_vtt(cache_key: str):
-    try:
-        cached = await appredis.get(cache_key)
-        if cached:
-            return cached
-    except Exception:
-        pass
-    return None
-
-
 def _subtitle_meta_write_items(
     vid: str,
     idx_int: int,

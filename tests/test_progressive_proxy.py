@@ -504,14 +504,16 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 503)
         self.assertEqual(live_fmt_mget.await_count, 1)
 
-    async def test_first_live_quality_url_returns_error_sentinel_on_redis_failure(self):
+    async def test_first_live_quality_entry_returns_error_sentinel_on_redis_failure(self):
         import redis.exceptions
 
         redis_err = redis.exceptions.ConnectionError("Redis connection refused")
 
         with patch.object(proxy.appredis, "mget", AsyncMock(side_effect=redis_err)):
-            res = await proxy._first_live_quality_url("12345", "flv")
-        self.assertIs(res, proxy._REDIS_GET_ERROR)
+            url, bak_key, prefetched_bak = await proxy._first_live_quality_entry("12345", "flv")
+        self.assertIs(url, proxy._REDIS_GET_ERROR)
+        self.assertIsNone(bak_key)
+        self.assertIs(prefetched_bak, proxy._UNSET)
 
         with (
             patch.object(
@@ -519,15 +521,19 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
             ),
             patch.object(proxy.appredis, "scan", AsyncMock(return_value=(0, [b"miku_live_flv_12345_custom"]))),
         ):
-            res2 = await proxy._first_live_quality_url("12345", "flv")
-        self.assertIs(res2, proxy._REDIS_GET_ERROR)
+            url2, bak_key2, prefetched_bak2 = await proxy._first_live_quality_entry("12345", "flv")
+        self.assertIs(url2, proxy._REDIS_GET_ERROR)
+        self.assertIsNone(bak_key2)
+        self.assertIs(prefetched_bak2, proxy._UNSET)
 
         with (
             patch.object(proxy.appredis, "mget", AsyncMock(return_value=[None] * (2 * len(proxy.ScreenResolution)))),
             patch.object(proxy.appredis, "scan", AsyncMock(side_effect=redis_err)),
         ):
-            res3 = await proxy._first_live_quality_url("12345", "flv")
-        self.assertIs(res3, proxy._REDIS_GET_ERROR)
+            url3, bak_key3, prefetched_bak3 = await proxy._first_live_quality_entry("12345", "flv")
+        self.assertIs(url3, proxy._REDIS_GET_ERROR)
+        self.assertIsNone(bak_key3)
+        self.assertIs(prefetched_bak3, proxy._UNSET)
 
     async def test_progressive_failover_reaches_synthesized_mirrors_when_redis_fails(self):
         import redis.exceptions

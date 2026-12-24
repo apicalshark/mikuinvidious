@@ -504,7 +504,7 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         await proxy.progressive_keepalive_pool.close_all()
         await proxy.hls_keepalive_pool.close_all()
 
-    async def test_first_live_quality_url_skips_bak_keys(self):
+    async def test_first_live_quality_entry_skips_bak_keys(self):
         import miku.media.proxy as proxy
 
         scan = AsyncMock(return_value=(0, [b"miku_live_flv_123_custom_bak", b"miku_live_flv_123_custom"]))
@@ -523,9 +523,11 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
             return out
 
         with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", side_effect=fake_mget):
-            result = await proxy._first_live_quality_url("123", fmt="flv")
+            url, bak_key, prefetched_bak = await proxy._first_live_quality_entry("123", fmt="flv")
 
-        self.assertEqual(result, b"https://d1--ov-gotcha207.bilivideo.com/live.flv")
+        self.assertEqual(url, b"https://d1--ov-gotcha207.bilivideo.com/live.flv")
+        self.assertEqual(bak_key, "miku_live_flv_123_custom_bak")
+        self.assertEqual(prefetched_bak, b'["https://d1--cn-gotcha207.bilivideo.com/live.flv"]')
         self.assertEqual(len(seen_mgets), 2)
         self.assertEqual(seen_mgets[1], ["miku_live_flv_123_custom", "miku_live_flv_123_custom_bak"])
 

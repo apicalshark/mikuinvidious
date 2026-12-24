@@ -169,6 +169,42 @@ class TestMirrorExpectedMs(unittest.TestCase):
             ],
         )
 
+    def test_evict_mirror_cache_runs_stale_then_oldest_pass_and_callback(self):
+        evicted: list[str] = []
+        cache: dict[str, list] = {}
+        now = 5000.0
+        for i in range(dash_common._MIRROR_HEALTH_MAX + 3):
+            ts = now - 200.0 if i < 2 else now - 10.0 + (i * 0.001)
+            cache[f"h{i}.bilivideo.com"] = [50.0, ts]
+
+        dash_common._evict_mirror_cache(
+            cache,
+            now=now,
+            stale_sec=100.0,
+            ts_getter=lambda entry: entry[1],
+            on_evict=evicted.append,
+        )
+
+        self.assertEqual(len(cache), dash_common._MIRROR_HEALTH_MAX)
+        self.assertEqual(evicted, ["h0.bilivideo.com", "h1.bilivideo.com", "h2.bilivideo.com"])
+        self.assertNotIn("h0.bilivideo.com", cache)
+        self.assertNotIn("h1.bilivideo.com", cache)
+        self.assertNotIn("h2.bilivideo.com", cache)
+        self.assertIn("h3.bilivideo.com", cache)
+
+    def test_shift_dash_range_delegates_to_zero_overlap(self):
+        for orig_range, yielded in (
+            ("bytes=0-999", 0),
+            ("bytes=0-999", 250),
+            ("bytes=100-199", 100),
+            ("bytes=50-", 25),
+            (None, 512),
+        ):
+            self.assertEqual(
+                dash_common._shift_dash_range(orig_range, yielded),
+                dash_common._shift_dash_range_with_overlap(orig_range, yielded, 0)[0],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

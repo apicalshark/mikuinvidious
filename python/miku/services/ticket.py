@@ -178,3 +178,42 @@ class TicketManager:
                                 await pipe.execute()
                         except Exception as e:
                             print(f"[Ticket] Error caching ticket in Redis: {e}")
+
+    @classmethod
+    async def attach_cdn_headers(
+        cls,
+        headers: dict[str, str],
+        cred: Any = None,
+        *,
+        conf: dict[str, Any] | None = None,
+        copy: bool = False,
+    ) -> dict[str, str]:
+        """Attach x-bili-ticket, session/trace IDs, and CDN credential headers (never Cookie)."""
+        from miku.services.credential import apply_cdn_cred_headers
+
+        target = dict(headers) if copy else headers
+        ticket = await cls.get_ticket()
+        target["session_id"] = cls._generate_session_id()
+        target["x-bili-trace-id"] = cls._generate_trace_id()
+        apply_cdn_cred_headers(target, cred, ticket, conf=conf)
+        return target
+
+    @classmethod
+    async def refresh_cdn_headers(
+        cls,
+        headers: dict[str, str],
+        *,
+        copy: bool = False,
+    ) -> dict[str, str]:
+        """Force-refresh x-bili-ticket and rotate session/trace IDs on CDN headers."""
+        target = dict(headers) if copy else headers
+        target.pop("cookie", None)
+        target.pop("Cookie", None)
+        ticket = await cls.get_ticket(force_refresh=True)
+        if ticket:
+            target["x-bili-ticket"] = ticket
+        else:
+            target.pop("x-bili-ticket", None)
+        target["session_id"] = cls._generate_session_id()
+        target["x-bili-trace-id"] = cls._generate_trace_id()
+        return target

@@ -1787,5 +1787,135 @@ class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase
             self.assertEqual(closed_sessions, [1, 2, 3])
 
 
+class TestApiClientCodeHealth(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        bili_client.recalculate_wbi()
+
+    def tearDown(self):
+        bili_client.recalculate_wbi()
+
+    def test_api_init_rejects_removed_parameters_and_omits_dead_attributes(self):
+        api = bili_client.Api("https://api.bilibili.com/x/test", "GET")
+        for removed_attr in ("dm", "sign", "files"):
+            self.assertFalse(hasattr(api, removed_attr))
+        for removed_kwarg in (
+            {"comment": "unused"},
+            {"dm": True},
+            {"sign": True},
+            {"files": {}},
+            {"unknown_extra": 1},
+        ):
+            with self.subTest(kwarg=removed_kwarg), self.assertRaises(TypeError):
+                bili_client.Api("https://api.bilibili.com/x/test", "GET", **removed_kwarg)
+
+    def test_coerce_request_mapping_drops_none_and_converts_booleans(self):
+        self.assertEqual(
+            bili_client._coerce_request_mapping({"a": None, "b": True, "c": False, "d": 42, "e": "ok"}),
+            {"b": 1, "c": 0, "d": 42, "e": "ok"},
+        )
+        self.assertEqual(bili_client._coerce_request_mapping(None), {})
+
+    async def test_api_request_guards_403_recalculate_wbi_when_mixin_already_changed(self):
+        calls = 0
+
+        def handler(**kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                # Simulate another coroutine rotating the mixin key while this request was in flight
+                setattr(bili_client, "__wbi_mixin_key", "fedcba9876543210fedcba9876543210")
+                return _FakeResponse(200, json_data={"code": -403, "message": "wbi mismatch"})
+            return _FakeResponse(200, json_data={"code": 0, "data": {"ok": True}})
+
+        fake_client = _FakeAsyncSession(handler)
+        setattr(bili_client, "__wbi_mixin_key", "0123456789abcdef0123456789abcdef")
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(
+                bili_client,
+                "get_wbi_mixin_key",
+                AsyncMock(side_effect=["0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"]),
+            ),
+            patch.object(bili_client, "recalculate_wbi") as recalc_mock,
+        ):
+            res = await bili_client.Api("https://api.bilibili.com/x/test", "GET", wbi=True).result
+
+        self.assertEqual(res, {"ok": True})
+        self.assertEqual(calls, 2)
+        recalc_mock.assert_not_called()
+
+    async def test_api_request_shares_transport_retry_budget_across_wbi_attempts(self):
+        calls = 0
+
+        def handler(**kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise curl_exceptions.Timeout("first transient")
+            if calls == 2:
+                return _FakeResponse(200, json_data={"code": -403, "message": "wbi mismatch"})
+            raise curl_exceptions.Timeout("second transient exhausts shared budget")
+
+        fake_client = _FakeAsyncSession(handler)
+        sleep_mock = AsyncMock()
+        setattr(bili_client, "__wbi_mixin_key", "0123456789abcdef0123456789abcdef")
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(bili_client, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(
+                bili_client,
+                "get_wbi_mixin_key",
+                AsyncMock(return_value="0123456789abcdef0123456789abcdef"),
+            ),
+            patch.object(bili_client.asyncio, "sleep", sleep_mock),
+        ):
+            with self.assertRaises(curl_exceptions.Timeout):
+                await bili_client.Api("https://api.bilibili.com/x/test", "GET", wbi=True, retries=1).result
+
+        self.assertEqual(calls, 3)
+        sleep_mock.assert_awaited_once()
+
+    async def test_request_wbi_raw_keeps_per_call_transport_retry_budget(self):
+        calls = 0
+
+        def handler(**kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise curl_exceptions.Timeout("first attempt transient")
+            if calls == 2:
+                return _FakeResponse(
+                    200,
+                    json_data={"code": -403, "message": "wbi mismatch"},
+                    headers={"content-type": "application/json"},
+                )
+            if calls == 3:
+                raise curl_exceptions.Timeout("second attempt gets fresh retry budget")
+            return _FakeResponse(
+                200,
+                json_data={"code": 0, "data": {"ok": True}},
+                headers={"content-type": "application/json"},
+            )
+
+        fake_client = _FakeAsyncSession(handler)
+        sleep_mock = AsyncMock()
+        setattr(bili_client, "__wbi_mixin_key", "0123456789abcdef0123456789abcdef")
+        with (
+            patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)),
+            patch.object(
+                bili_client,
+                "get_wbi_mixin_key",
+                AsyncMock(return_value="0123456789abcdef0123456789abcdef"),
+            ),
+            patch.object(bili_client.asyncio, "sleep", sleep_mock),
+        ):
+            resp = await bili_client.request_wbi_raw("https://api.bilibili.com/x/test", retries=1)
+
+        self.assertEqual(resp.json(), {"code": 0, "data": {"ok": True}})
+        self.assertEqual(calls, 4)
+        self.assertEqual(sleep_mock.await_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -195,7 +195,6 @@ class RequestSettings:
         _proxy = normalize_proxy_url(proxy) or ""
 
     def get_proxy(self) -> str:
-        global _proxy
         return _proxy
 
     def set(self, key, value):
@@ -785,8 +784,6 @@ async def rotate_anonymous_cookies() -> dict[str, str] | None:
     Coalesces concurrent rotations through ``_get_anon_sf()`` and returns
     the refreshed cookie dict, or ``None`` when throttled by cooldown.
     """
-    global _anonymous_cookies, _anonymous_cookies_expires, _anonymous_cookies_last_rotated
-
     now_mono = time.monotonic()
     if _anonymous_cookies_last_rotated and (now_mono - _anonymous_cookies_last_rotated) < _ANON_ROTATE_COOLDOWN:
         return None
@@ -814,8 +811,6 @@ async def _get_anonymous_cookies() -> dict[str, str]:
     Never includes ``bili_ticket`` (which triggers web anti-bot prechecks).
     Caches until the GenWebTicket-derived expiry timestamp.
     """
-    global _anonymous_cookies, _anonymous_cookies_expires
-
     now = time.time()
     if _anonymous_cookies and _anonymous_cookies_expires > now:
         return _anonymous_cookies
@@ -841,6 +836,56 @@ async def _get_anonymous_cookies() -> dict[str, str]:
 _TRANSIENT_TRANSPORT_ERRORS = (curl_exceptions.Timeout, curl_exceptions.ConnectionError)
 _DEFAULT_GET_RETRIES = 1
 _TRANSIENT_RETRY_BACKOFF = 0.15
+
+
+def _coerce_request_mapping(mapping: dict[str, Any] | None) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if not mapping:
+        return out
+    for k, v in mapping.items():
+        if v is None:
+            continue
+        out[k] = int(v) if isinstance(v, bool) else v
+    return out
+
+
+async def _sign_wbi_url(
+    parsed_url,
+    params: dict[str, Any],
+    credential: Credential | None = None,
+) -> tuple[str, str]:
+    request_params: dict[str, Any] = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
+    request_params.update(params)
+    mixin = await get_wbi_mixin_key(credential)
+    signed = _enc_wbi(request_params, mixin)
+    request_url = urlunsplit(parsed_url._replace(query=encode_wbi_query(signed)))
+    return request_url, mixin
+
+
+def _invalidate_wbi_if_unchanged(mixin: str) -> bool:
+    if __wbi_mixin_key == mixin:
+        recalculate_wbi()
+        return True
+    return False
+
+
+async def _send_with_transient_retries(
+    client: AsyncSession,
+    method: str,
+    url: str,
+    *,
+    request_kwargs: dict[str, Any],
+    retries_left: int,
+) -> tuple[Any, int]:
+    while True:
+        try:
+            resp = await _request_with_dns_fallback(client, method, url, **request_kwargs)
+            return resp, retries_left
+        except _TRANSIENT_TRANSPORT_ERRORS:
+            if retries_left <= 0:
+                raise
+            retries_left -= 1
+            await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF)
 
 
 async def request_raw(
@@ -870,14 +915,14 @@ async def request_raw(
     if quote is not None:
         request_kwargs["quote"] = quote
 
-    while True:
-        try:
-            return await _request_with_dns_fallback(session, method_upper, url, **request_kwargs)
-        except _TRANSIENT_TRANSPORT_ERRORS:
-            if transport_retries_left <= 0:
-                raise
-            transport_retries_left -= 1
-            await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF)
+    resp, _ = await _send_with_transient_retries(
+        session,
+        method_upper,
+        url,
+        request_kwargs=request_kwargs,
+        retries_left=transport_retries_left,
+    )
+    return resp
 
 
 async def request_wbi_raw(
@@ -893,19 +938,12 @@ async def request_wbi_raw(
     """Execute a WBI-signed raw GET request with up to 3 attempts on JSON ``code == -403``."""
     parsed_url = urlsplit(url)
     session = client if client is not None else await get_bili_client()
-    base_params: dict[str, Any] = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
-    if params:
-        for k, v in params.items():
-            if v is None:
-                continue
-            base_params[k] = int(v) if isinstance(v, bool) else v
+    coerced_params = _coerce_request_mapping(params)
 
     wbi_retries = 3
     resp = None
     for attempt in range(wbi_retries):
-        mixin = await get_wbi_mixin_key(credential)
-        signed = _enc_wbi(dict(base_params), mixin)
-        request_url = urlunsplit(parsed_url._replace(query=encode_wbi_query(signed)))
+        request_url, mixin = await _sign_wbi_url(parsed_url, coerced_params, credential)
         resp = await request_raw(
             "GET",
             request_url,
@@ -922,8 +960,7 @@ async def request_wbi_raw(
             except Exception:
                 payload = None
             if isinstance(payload, dict) and payload.get("code") == -403 and attempt < wbi_retries - 1:
-                if __wbi_mixin_key == mixin:
-                    recalculate_wbi()
+                _invalidate_wbi_if_unchanged(mixin)
                 continue
         return resp
     return resp
@@ -943,37 +980,29 @@ class Api:
         self,
         url,
         method,
-        comment="",
         wbi=False,
-        dm=False,
         verify=False,
         no_csrf=False,
         json_body=False,
         ignore_code=False,
-        sign=False,
         data=None,
         params=None,
-        files=None,
         headers=None,
         credential=None,
         curl=False,
         send_cookies: bool = True,
         timeout: float | tuple[float, float] | None = None,
         retries: int = _DEFAULT_GET_RETRIES,
-        **kwargs,
     ):
         self.url = url
         self.method = method.upper()
         self.wbi = wbi
-        self.dm = dm
         self.verify = verify
         self.no_csrf = no_csrf
         self.json_body = json_body
         self.ignore_code = ignore_code
-        self.sign = sign
         self.params = dict(params or {})
         self.data = dict(data or {})
-        self.files = dict(files or {})
         self.headers = dict(headers or {})
         self.credential = credential if credential is not None else Credential()
         # curl=True routes through the shared Chrome-impersonating client
@@ -993,17 +1022,7 @@ class Api:
         return self
 
     def _prepare_params(self):
-        params = {}
-        data = {}
-        for k, v in self.params.items():
-            if v is None:
-                continue
-            params[k] = int(v) if isinstance(v, bool) else v
-        for k, v in self.data.items():
-            if v is None:
-                continue
-            data[k] = int(v) if isinstance(v, bool) else v
-        return params, data
+        return _coerce_request_mapping(self.params), _coerce_request_mapping(self.data)
 
     async def request(self, raw=False, byte=False):
         if self.verify:
@@ -1018,13 +1037,10 @@ class Api:
         wbi_retries = 3
         transport_retries_left = self.retries if self.method == "GET" else 0
         for attempt in range(wbi_retries):
+            mixin = ""
             if self.wbi:
                 assert parsed_url is not None
-                request_params: dict[str, Any] = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
-                request_params.update(params)
-                mixin = await get_wbi_mixin_key(self.credential)
-                request_params = _enc_wbi(request_params, mixin)
-                request_url = urlunsplit(parsed_url._replace(query=encode_wbi_query(request_params)))
+                request_url, mixin = await _sign_wbi_url(parsed_url, params, self.credential)
                 wire_params = None
             else:
                 request_url = self.url
@@ -1076,22 +1092,20 @@ class Api:
                 request_kwargs["quote"] = False
             if self.timeout is not None:
                 request_kwargs["timeout"] = self.timeout
-            while True:
-                try:
-                    resp = await _request_with_dns_fallback(client, self.method, request_url, **request_kwargs)
-                    break
-                except _TRANSIENT_TRANSPORT_ERRORS:
-                    if transport_retries_left <= 0:
-                        raise
-                    transport_retries_left -= 1
-                    await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF)
+            resp, transport_retries_left = await _send_with_transient_retries(
+                client,
+                self.method,
+                request_url,
+                request_kwargs=request_kwargs,
+                retries_left=transport_retries_left,
+            )
 
             if not byte:
                 try:
                     return self._process_response(resp, raw)
                 except ResponseCodeException as e:
                     if e.code == -403 and self.wbi and attempt < wbi_retries - 1:
-                        recalculate_wbi()
+                        _invalidate_wbi_if_unchanged(mixin)
                         continue
                     raise e
             else:

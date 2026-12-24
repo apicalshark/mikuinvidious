@@ -205,7 +205,10 @@ class BoundedScan(unittest.IsolatedAsyncioTestCase):
         scan = AsyncMock(side_effect=[(n, []) for n in range(1, 9)])
         mget = AsyncMock(side_effect=lambda keys: [None] * len(keys))
         with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", mget):
-            self.assertIsNone(await proxy._first_live_quality_url("123"))
+            url, bak_key, prefetched_bak = await proxy._first_live_quality_entry("123")
+            self.assertIsNone(url)
+            self.assertIsNone(bak_key)
+            self.assertIs(prefetched_bak, proxy._UNSET)
         self.assertEqual(scan.await_count, 8)
         self.assertEqual(scan.await_args.kwargs, {"cursor": 7, "match": "miku_live_123_*", "count": 100})
         self.assertEqual(mget.await_count, 1)
@@ -219,7 +222,10 @@ class BoundedScan(unittest.IsolatedAsyncioTestCase):
             patch.object(proxy.appredis, "scan", scan),
             patch.object(proxy.appredis, "mget", side_effect=fake_mget),
         ):
-            self.assertEqual(await proxy._first_live_quality_url("123"), "url")
+            url, bak_key, prefetched_bak = await proxy._first_live_quality_entry("123")
+            self.assertEqual(url, "url")
+            self.assertEqual(bak_key, "miku_live_123_custom_bak")
+            self.assertIsNone(prefetched_bak)
             self.assertEqual(scan.await_count, 2)
 
     async def test_known_quality_is_found_without_scanning(self):
@@ -228,7 +234,10 @@ class BoundedScan(unittest.IsolatedAsyncioTestCase):
         scan = AsyncMock(side_effect=AssertionError("SCAN should not run when known ScreenResolution matches"))
         mget = AsyncMock(side_effect=lambda keys: [b"url" if k == "miku_live_123_250" else None for k in keys])
         with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", mget):
-            self.assertEqual(await proxy._first_live_quality_url("123"), b"url")
+            url, bak_key, prefetched_bak = await proxy._first_live_quality_entry("123")
+            self.assertEqual(url, b"url")
+            self.assertEqual(bak_key, "miku_live_123_250_bak")
+            self.assertIsNone(prefetched_bak)
         scan.assert_not_awaited()
         self.assertEqual(mget.await_count, 1)
 
@@ -243,7 +252,10 @@ class BoundedScan(unittest.IsolatedAsyncioTestCase):
             return [None] * len(keys)
 
         with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", side_effect=fake_mget):
-            self.assertIsNone(await proxy._first_live_quality_url("123"))
+            url, bak_key, prefetched_bak = await proxy._first_live_quality_entry("123")
+            self.assertIsNone(url)
+            self.assertIsNone(bak_key)
+            self.assertIs(prefetched_bak, proxy._UNSET)
         self.assertEqual(seen_batch_sizes, [2 * len(proxy.ScreenResolution), 200])
 
     async def test_quality_write_keeps_default_in_same_transaction(self):
@@ -286,7 +298,7 @@ class BoundedScan(unittest.IsolatedAsyncioTestCase):
         )
         pipe.execute.assert_awaited_once()
 
-    async def test_first_live_quality_url_scopes_scan_by_format(self):
+    async def test_first_live_quality_entry_scopes_scan_by_format(self):
         import miku.media.proxy as proxy
 
         scan = AsyncMock(return_value=(0, [b"miku_live_hls_123_custom"]))
@@ -295,8 +307,10 @@ class BoundedScan(unittest.IsolatedAsyncioTestCase):
             return [b"https://hls.example.com/live.m3u8" if k == "miku_live_hls_123_custom" else None for k in keys]
 
         with patch.object(proxy.appredis, "scan", scan), patch.object(proxy.appredis, "mget", side_effect=fake_mget):
-            result = await proxy._first_live_quality_url("123", fmt="hls")
-        self.assertEqual(result, b"https://hls.example.com/live.m3u8")
+            url, bak_key, prefetched_bak = await proxy._first_live_quality_entry("123", fmt="hls")
+        self.assertEqual(url, b"https://hls.example.com/live.m3u8")
+        self.assertEqual(bak_key, "miku_live_hls_123_custom_bak")
+        self.assertIsNone(prefetched_bak)
         self.assertEqual(scan.await_args.kwargs, {"cursor": 0, "match": "miku_live_hls_123_*", "count": 100})
 
 
