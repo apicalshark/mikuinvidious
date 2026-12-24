@@ -952,6 +952,7 @@
       drawerToggleBtn,
       drawerCloseBtn,
       isLive,
+      isFullscreen,
       subtitleEntries,
       getDanmakuCommentsLength,
       getTranscriptCtrl,
@@ -1034,7 +1035,7 @@
     }
 
     function mountContent(preferredKey) {
-      if (!drawerBody) return;
+      if (!drawerBody || (typeof isFullscreen === "function" && !isFullscreen())) return;
       if (reparentedPanels.length === 0) {
         const sources = findDrawerSources();
         if (!sources.length) return;
@@ -1121,7 +1122,9 @@
     }
 
     function open(panelKey) {
-      if (!drawer || !drawerToggleBtn) return;
+      if (!drawer || !drawerToggleBtn || (typeof isFullscreen === "function" && !isFullscreen())) {
+        return;
+      }
       if (isSettingsOpen()) closeSettings();
       if (isChaptersOpen()) closeChapters(false);
       mountContent(panelKey);

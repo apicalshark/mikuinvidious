@@ -319,8 +319,12 @@ def bcc_to_vtt(bcc: dict) -> str:
     BCC ``body[]`` holds ``{from, to, content}`` in float seconds; VTT uses
     the same cue layout with ``.`` millisecond separators plus a header.
     """
+    if not isinstance(bcc, dict):
+        return "WEBVTT\n"
+    body = bcc.get("body")
+    if not isinstance(body, list):
+        return "WEBVTT\n"
     lines = ["WEBVTT", ""]
-    body = (bcc or {}).get("body") or []
     for i, cue in enumerate(body):
         try:
             start = float(cue.get("from", 0))
@@ -360,12 +364,13 @@ def _subtitle_entries(subs: list) -> list:
     for s in subs or []:
         if not isinstance(s, dict):
             continue
-        lan = s.get("lan") or ""
-        url = s.get("subtitle_url") or ""
-        if not lan or not url:
+        lan = s.get("lan")
+        url = s.get("subtitle_url")
+        if not isinstance(lan, str) or not isinstance(url, str) or not lan or not url:
             continue
         auto = bool(s.get("ai_status"))
-        label = s.get("lan_doc") or lan
+        lan_doc = s.get("lan_doc")
+        label = lan_doc if isinstance(lan_doc, str) and lan_doc else lan
         out.append(
             {
                 "lan": lan,

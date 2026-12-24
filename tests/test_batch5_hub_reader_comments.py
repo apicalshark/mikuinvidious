@@ -154,6 +154,50 @@ class TestTask6CommentsLinkificationAndBadges(unittest.IsolatedAsyncioTestCase):
         self.assertIn("pl-3", sub_html)
         self.assertIn("bili-up-badge", sub_html)
 
+    async def test_comment_templates_tolerate_malformed_owner_and_author_metadata(self):
+        malformed_values = ("raw-string", ["list"], 12345, None)
+        async with miku.app.app.test_request_context("/video/BV1xx411c7mD"):
+            for bad_val in malformed_values:
+                with self.subTest(bad_val=bad_val):
+                    meta_html = await shared_state.render_template_with_theme(
+                        "components/meta_part.html",
+                        vid="BV1xx411c7mD",
+                        is_live=False,
+                        vinfo={"owner": bad_val},
+                        arinfo={"author": bad_val, "mid": 2002},
+                        vcomments={"page": {"count": 0}, "replies": []},
+                    )
+                    self.assertIn('data-upper-mid="2002"', meta_html)
+
+                    items_html = await shared_state.render_template_with_theme(
+                        "components/comment_items.html",
+                        vid="BV1xx411c7mD",
+                        vinfo={"owner": bad_val},
+                        arinfo={"author": bad_val, "mid": 2002},
+                        vcomments={
+                            "replies": [
+                                {
+                                    "rpid": 9,
+                                    "ctime": 1700000000,
+                                    "like": 1,
+                                    "member": {"mid": "2002", "uname": "Author", "avatar": ""},
+                                    "content": {"message": "Hello"},
+                                }
+                            ]
+                        },
+                    )
+                    self.assertIn("bili-up-badge", items_html)
+
+            meta_no_mid = await shared_state.render_template_with_theme(
+                "components/meta_part.html",
+                vid="BV1xx411c7mD",
+                is_live=False,
+                vinfo={"owner": "bad"},
+                arinfo={"author": "bad"},
+                vcomments={"page": {"count": 0}, "replies": []},
+            )
+            self.assertNotIn("data-upper-mid=", meta_no_mid)
+
 
 class TestTask7PgcUnifiedCacheAndBangumiHub(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:

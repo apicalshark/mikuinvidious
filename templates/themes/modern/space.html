@@ -64,17 +64,17 @@
 
     <!-- Videos Grid -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {% for v in uvids['list']['vlist'] %}
+        {% for v in uvids['list']['vlist'] if v is mapping %}
             {{ m3_card(
-                title=v['title'],
-                url='/video/' ~ v['bvid'],
-                pic=v['pic'],
-                duration=v['duration'],
-                author=v.get('author', uinfo['name']),
-                author_id=v.get('mid', uinfo['mid']),
+                title=v.get('title', ''),
+                url='/video/' ~ v.get('bvid', ''),
+                pic=v.get('pic', ''),
+                duration=v.get('duration', ''),
+                author=v.get('author', uinfo.get('name', '')),
+                author_id=v.get('mid', uinfo.get('mid', '')),
                 views=v.get('play', 0),
                 published=v.get('created', 0),
-                bvid=v['bvid'],
+                bvid=v.get('bvid', ''),
                 loading='eager' if loop.index0 < 4 else 'lazy',
                 fetchpriority='high' if loop.index0 == 0 else ''
             ) }}

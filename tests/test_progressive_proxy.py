@@ -501,21 +501,39 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(created_conns), 1)
         self.assertTrue(created_conns[0].closed)
 
-        # 2. _pooled_cdn_handshake closes pooled connection on CancelledError
-        pooled_conn = MagicMock()
-        pooled_conn.next_request = AsyncMock(side_effect=asyncio.CancelledError())
-        pooled_conn.close = AsyncMock()
-        with patch.object(proxy.progressive_keepalive_pool, "take", AsyncMock(return_value=pooled_conn)):
-            with self.assertRaises(asyncio.CancelledError):
-                await proxy._pooled_cdn_handshake(
-                    "https://upos-sz-mirrorcos.bilivideo.com/v.mp4",
-                    {},
-                    None,
-                    "test",
-                    pool=proxy.progressive_keepalive_pool,
-                    accept_status=lambda code: not proxy._is_progressive_pool_retryable_status(code),
-                )
-        pooled_conn.close.assert_awaited_once()
+        # 2. _pooled_cdn_handshake closes pooled connection on CancelledError (with and without timeout)
+        for timeout_val in (None, 1.0):
+            pooled_conn = MagicMock()
+            pooled_conn.next_request = AsyncMock(side_effect=asyncio.CancelledError())
+            pooled_conn.close = AsyncMock()
+            with patch.object(proxy.progressive_keepalive_pool, "take", AsyncMock(return_value=pooled_conn)):
+                with self.assertRaises(asyncio.CancelledError):
+                    await proxy._pooled_cdn_handshake(
+                        "https://upos-sz-mirrorcos.bilivideo.com/v.mp4",
+                        {},
+                        None,
+                        "test",
+                        pool=proxy.progressive_keepalive_pool,
+                        accept_status=lambda code: not proxy._is_progressive_pool_retryable_status(code),
+                        timeout=timeout_val,
+                    )
+            pooled_conn.close.assert_awaited_once()
+
+        # 2b. _pooled_cdn_handshake returns (None, None) immediately when timeout <= 0
+        fresh_mock = AsyncMock()
+        with patch.object(proxy, "_cdn_handshake", fresh_mock):
+            zero_conn, zero_rh = await proxy._pooled_cdn_handshake(
+                "https://upos-sz-mirrorcos.bilivideo.com/v.mp4",
+                {},
+                None,
+                "test",
+                pool=proxy.progressive_keepalive_pool,
+                accept_status=lambda code: code == 200,
+                timeout=0.0,
+            )
+        self.assertIsNone(zero_conn)
+        self.assertIsNone(zero_rh)
+        fresh_mock.assert_not_awaited()
 
         # 3. proxy_main closes unhanded conn and releases slot on CancelledError
         vod_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1"

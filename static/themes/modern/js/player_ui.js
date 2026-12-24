@@ -4061,6 +4061,26 @@
       }
     }
 
+    let mobileExtrasBound = false;
+    function ensureMobileExtrasBound() {
+      if (mobileExtrasBound) return;
+      const ctrl = getExtrasCtrl();
+      if (!ctrl) return;
+      mobileExtrasBound = true;
+      ctrl.bindMobileExtras({
+        signal,
+        mobileSheetPanel,
+        mobileSheetHandle,
+        SHEET_DISMISS_THRESHOLD_PX,
+        clampPlaybackRate,
+        setPlaybackRate,
+        toggleMirror,
+        togglePip,
+        closeMobileSheet,
+        runMenuAction,
+      });
+    }
+
     function openMobileSheet(modeOrOpts) {
       if (!mobileSheet) return;
       const sheetOpts = modeOrOpts && typeof modeOrOpts === "object" ? modeOrOpts : null;
@@ -4087,6 +4107,17 @@
       if (mobileSheetCaptions) {
         mobileSheetCaptions.classList.toggle("hidden", nextMode !== "captions");
         mobileSheetCaptions.classList.toggle("flex", nextMode === "captions");
+      }
+      withMenus(ensureMobileExtrasBound);
+      const copyFrameBtn = mobileSheet.querySelector("[data-mobile-action-copy-frame]");
+      if (copyFrameBtn) {
+        const canCopy =
+          typeof navigator !== "undefined" &&
+          Boolean(navigator.clipboard) &&
+          typeof navigator.clipboard.write === "function" &&
+          typeof ClipboardItem !== "undefined";
+        copyFrameBtn.classList.toggle("hidden", !canCopy);
+        copyFrameBtn.classList.toggle("inline-flex", canCopy);
       }
       if (nextMode === "captions") {
         withMenus(() => {
@@ -4514,6 +4545,7 @@
         drawerToggleBtn,
         drawerCloseBtn,
         isLive,
+        isFullscreen,
         subtitleEntries,
         getDanmakuCommentsLength: () => danmakuData.comments.length,
         getTranscriptCtrl,
@@ -4539,14 +4571,19 @@
       drawerCtrl?.restoreContent();
     }
 
+    let fullscreenDrawerToken = 0;
+
     function openDrawer(panelKey) {
-      if (!drawer || !drawerToggleBtn) return;
+      if (!drawer || !drawerToggleBtn || !isFullscreen()) return;
+      const token = fullscreenDrawerToken;
       withPanels(() => {
+        if (token !== fullscreenDrawerToken || !isFullscreen()) return;
         getDrawerCtrl()?.open(panelKey);
       });
     }
 
     function closeDrawer(restoreFocus) {
+      fullscreenDrawerToken += 1;
       if (drawerCtrl) {
         drawerCtrl.close(restoreFocus);
         return;
@@ -4566,6 +4603,9 @@
       invalidateScrubberGeometry();
       closeContextMenu(false);
       const isFs = isFullscreen();
+      if (isFs !== lastFullscreenState) {
+        fullscreenDrawerToken += 1;
+      }
       if (!isFs && screenLocked) {
         screenLocked = false;
         syncLockState();
@@ -4578,7 +4618,9 @@
         drawerToggleBtn.classList.toggle("hidden", !(isFs && hasDrawerContent));
       }
       if (isFs && hasDrawerContent) {
+        const token = fullscreenDrawerToken;
         withPanels(() => {
+          if (token !== fullscreenDrawerToken || !isFullscreen()) return;
           getDrawerCtrl()?.mountContent();
         });
       } else if (!isFs) {
@@ -5065,30 +5107,25 @@
           });
         }
       );
-      let mobileExtrasBound = false;
-      const ensureMobileExtrasBound = () => {
-        if (mobileExtrasBound) return;
-        const ctrl = getExtrasCtrl();
-        if (!ctrl) return;
-        mobileExtrasBound = true;
-        ctrl.bindMobileExtras({
-          signal,
-          mobileSheetPanel,
-          mobileSheetHandle,
-          SHEET_DISMISS_THRESHOLD_PX,
-          clampPlaybackRate,
-          setPlaybackRate,
-          toggleMirror,
-          togglePip,
-          closeMobileSheet,
-          runMenuAction,
+      const onMobileSheetInteract = () => {
+        if (mobileExtrasBound) {
+          mobileSheet.removeEventListener("pointerdown", onMobileSheetInteract);
+          mobileSheet.removeEventListener("click", onMobileSheetInteract);
+          return;
+        }
+        withMenus(() => {
+          ensureMobileExtrasBound();
+          if (mobileExtrasBound) {
+            mobileSheet.removeEventListener("pointerdown", onMobileSheetInteract);
+            mobileSheet.removeEventListener("click", onMobileSheetInteract);
+          }
         });
       };
       ensureMobileExtrasBound();
-      mobileSheet.addEventListener("pointerdown", () => withMenus(ensureMobileExtrasBound), {
-        once: true,
-        signal,
-      });
+      if (!mobileExtrasBound) {
+        mobileSheet.addEventListener("pointerdown", onMobileSheetInteract, { signal });
+        mobileSheet.addEventListener("click", onMobileSheetInteract, { signal });
+      }
     }
     [
       [audioSkipBackBtn, -10],

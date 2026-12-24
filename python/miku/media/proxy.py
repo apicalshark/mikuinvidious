@@ -416,12 +416,18 @@ async def _pooled_cdn_handshake(
     timeout: float | None = None,
 ):
     loop = asyncio.get_running_loop()
+    deadline: float | None = None
+    if timeout is not None:
+        if timeout <= 0:
+            print(f"[Proxy] {label} handshake timed out after {timeout:.1f}s")
+            return None, None
+        deadline = loop.time() + timeout
     if use_pool:
         pooled = await pool.take(target_url, proxy_url)
         if pooled is not None:
             try:
-                if timeout is not None:
-                    async with asyncio.timeout(timeout):
+                if deadline is not None:
+                    async with asyncio.timeout_at(deadline):
                         rh = await pooled.next_request(headers, path=_url_request_path(target_url))
                 else:
                     rh = await pooled.next_request(headers, path=_url_request_path(target_url))
@@ -431,11 +437,18 @@ async def _pooled_cdn_handshake(
             except asyncio.CancelledError:
                 await quiet_close_conn(pooled)
                 raise
+            except TimeoutError:
+                schedule_discarded_conn_close(loop, pooled)
+                print(f"[Proxy] {label} handshake timed out after {timeout:.1f}s")
+                return None, None
             except Exception:
                 schedule_discarded_conn_close(loop, pooled)
-    if timeout is not None:
+    if deadline is not None:
+        if loop.time() >= deadline:
+            print(f"[Proxy] {label} handshake timed out after {timeout:.1f}s")
+            return None, None
         try:
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout_at(deadline):
                 if establish:
                     return await _establish_cdn_connection(target_url, headers, proxy_url)
                 return await _cdn_handshake(target_url, headers, proxy_url, label)
@@ -1528,10 +1541,13 @@ _HLS_CRITICAL_URI_TAG_PREFIXES = (
 )
 
 
-def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[str, bool, int]:
+def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[str, bool, int, bool, bool, bool]:
     rewritten: list[str] = []
     dropped_critical = False
     playable_count = 0
+    has_extm3u = False
+    has_endlist = False
+    dropped_entry = False
 
     for raw_line in playlist_text.splitlines():
         line = raw_line.rstrip("\r")
@@ -1540,11 +1556,17 @@ def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[st
             rewritten.append(line)
             continue
         if stripped.startswith("#"):
+            if stripped == "#EXTM3U":
+                has_extm3u = True
+            elif stripped == "#EXT-X-ENDLIST":
+                has_endlist = True
             if 'URI="' in line:
                 is_content_steering = stripped.startswith("#EXT-X-CONTENT-STEERING:")
+                is_part = stripped.startswith("#EXT-X-PART:")
                 parts: list[str] = []
                 last_end = 0
                 line_invalid = False
+                rewritten_uri_count = 0
                 for match in _HLS_URI_ATTR_RE.finditer(line):
                     parts.append(line[last_end : match.start(1)])
                     raw_uri = match.group(1)
@@ -1561,11 +1583,16 @@ def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[st
                             line_invalid = True
                             break
                         parts.append(sign_live_hls_url(abs_uri))
+                        rewritten_uri_count += 1
                     last_end = match.end(1)
                 if line_invalid:
                     if stripped.startswith(_HLS_CRITICAL_URI_TAG_PREFIXES):
                         dropped_critical = True
+                    if is_part:
+                        dropped_entry = True
                     continue
+                if is_part and rewritten_uri_count > 0:
+                    playable_count += 1
                 parts.append(line[last_end:])
                 rewritten.append("".join(parts))
             else:
@@ -1575,24 +1602,30 @@ def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[st
         try:
             abs_uri = urljoin(base_url, stripped)
         except ValueError:
+            dropped_entry = True
             while rewritten and rewritten[-1].strip().startswith(_HLS_ENTRY_DESCRIPTOR_PREFIXES):
                 rewritten.pop()
             continue
         host = is_allowed_url_host(abs_uri, ALLOWED_PROXY_DOMAINS)
         if host is None:
+            dropped_entry = True
             while rewritten and rewritten[-1].strip().startswith(_HLS_ENTRY_DESCRIPTOR_PREFIXES):
                 rewritten.pop()
             continue
         rewritten.append(sign_live_hls_url(abs_uri))
         playable_count += 1
 
-    return "\n".join(rewritten) + "\n", dropped_critical, playable_count
+    return "\n".join(rewritten) + "\n", dropped_critical, playable_count, has_extm3u, has_endlist, dropped_entry
 
 
 async def _rewrite_hls_playlist(playlist_text: str, base_url: str, *, strict: bool = False) -> str:
-    rewritten, dropped_critical, playable_count = _rewrite_hls_playlist_checked(playlist_text, base_url)
-    if strict and (dropped_critical or playable_count == 0):
-        raise ValueError("Upstream playlist contains no valid playable entries")
+    rewritten, dropped_critical, playable_count, has_extm3u, has_endlist, dropped_entry = _rewrite_hls_playlist_checked(
+        playlist_text, base_url
+    )
+    if strict:
+        is_clean_endlist = has_extm3u and has_endlist and not dropped_entry
+        if dropped_critical or (playable_count == 0 and not is_clean_endlist):
+            raise ValueError("Upstream playlist contains no valid playable entries")
     return rewritten
 
 

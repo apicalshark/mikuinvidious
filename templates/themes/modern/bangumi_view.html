@@ -5,10 +5,13 @@
 {% endblock %}
 {% block content %}
     {% set _sections = sections if (sections is defined and sections) else ([{'id': 'main', 'title': '', 'is_main': True, 'episodes': episodes}] if episodes else []) %}
-    {% set _seasons = seasons if (seasons is defined and seasons) else (meta.get('seasons') or []) %}
+    {% set _raw_seasons = seasons if (seasons is defined and seasons is not none) else meta.get('seasons') %}
+    {% set _seasons = _raw_seasons if (_raw_seasons is iterable and _raw_seasons is not string and _raw_seasons is not mapping) else [] %}
     {% set _new_ep = meta.get('new_ep') if meta.get('new_ep') is mapping else {} %}
     {% set _rating = meta.get('rating') if meta.get('rating') is mapping else none %}
     {% set _stat = meta.get('stat') if meta.get('stat') is mapping else {} %}
+    {% set _raw_areas = meta.get('areas') %}
+    {% set _areas = _raw_areas if (_raw_areas is iterable and _raw_areas is not string and _raw_areas is not mapping) else [] %}
     {% set _styles = meta.get('styles') if meta.get('styles') is iterable and meta.get('styles') is not string else [] %}
     {% set _first_ep = (_sections[0]['episodes'][0] if (_sections and _sections[0].get('episodes')) else (episodes[0] if episodes else none)) %}
     <div class="flex flex-col md:flex-row gap-8 mb-10">
@@ -30,22 +33,26 @@
                 {% if _seasons|length > 1 %}
                     {% set _season_opts = namespace(items=[]) %}
                     {% for s in _seasons %}
-                        {% set _slabel = s.get('season_title') or (_("Season") ~ ' ' ~ s['season_id']) %}
-                        {% if s.get("badge") %}
-                            {% set _slabel = _slabel ~ ' (' ~ s['badge'] ~ ')' %}
+                        {% if s is mapping and s.get("season_id") is not none %}
+                            {% set _slabel = s.get('season_title') or (_("Season") ~ ' ' ~ s['season_id']) %}
+                            {% if s.get("badge") %}
+                                {% set _slabel = _slabel ~ ' (' ~ s['badge'] ~ ')' %}
+                            {% endif %}
+                            {% set _season_opts.items = _season_opts.items + [{'value': '/bangumi/view/' ~ s['season_id'], 'label': _slabel}] %}
                         {% endif %}
-                        {% set _season_opts.items = _season_opts.items + [{'value': '/bangumi/view/' ~ s['season_id'], 'label': _slabel}] %}
                     {% endfor %}
-                    {{ m3_dropdown(
-                        id='bangumi-season-switcher',
-                        options=_season_opts.items,
-                        selected='/bangumi/view/' ~ ssid,
-                        aria_label=_("Switch season"),
-                        scrollable=True,
-                        align='right',
-                        data_attrs={'m3-dropdown-nav': '1'},
-                        auto_init=True
-                    ) }}
+                    {% if _season_opts.items|length > 1 %}
+                        {{ m3_dropdown(
+                            id='bangumi-season-switcher',
+                            options=_season_opts.items,
+                            selected='/bangumi/view/' ~ ssid,
+                            aria_label=_("Switch season"),
+                            scrollable=True,
+                            align='right',
+                            data_attrs={'m3-dropdown-nav': '1'},
+                            auto_init=True
+                        ) }}
+                    {% endif %}
                 {% endif %}
             </div>
 
@@ -63,7 +70,7 @@
                 {% else %}
                     <span class="px-3 py-1 bg-surface-variant/30 text-on-surface-variant/60 rounded-full text-xs font-bold">{{ _("No rating yet") }}</span>
                 {% endif %}
-                {% for area in meta.get('areas') or [] %}
+                {% for area in _areas %}
                     {% if area is mapping and area.get("name") %}
                         <span class="px-3 py-1 bg-surface-variant/50 rounded-full text-xs font-medium text-on-surface-variant">{{ area['name'] }}</span>
                     {% endif %}

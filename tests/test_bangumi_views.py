@@ -161,6 +161,144 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
         body = await resp.get_data(as_text=True)
         self.assertIn("Bangumi load failed", body)
 
+    async def test_bangumi_fallback_normalizes_malformed_seasons_and_areas(self):
+        class MalformedFallbackBangumi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_meta(self):
+                return {
+                    "media": {
+                        "title": "Malformed Fallback Season",
+                        "cover": "http://i0.hdslb.com/bfs/bangumi/cover.jpg",
+                        "evaluate": "Synopsis",
+                        "seasons": [None, "corrupt_entry", {"season_id": 12350, "season_title": "S1"}],
+                        "areas": 123,
+                    }
+                }
+
+            async def get_episode_list(self):
+                return {"main_section": {"episodes": []}}
+
+        client = miku.app.app.test_client()
+        with (
+            patch.object(views_bangumi, "get_pgc_season_by_ssid", AsyncMock(side_effect=ValueError("empty"))),
+            patch.object(views_bangumi.bangumi, "Bangumi", MalformedFallbackBangumi),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
+            patch.object(views_bangumi.shared, "cache_set", AsyncMock()),
+        ):
+            resp = await client.get("/bangumi/view/12350")
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn("Malformed Fallback Season", body)
+        self.assertNotIn("bangumi-season-switcher", body)
+
+    async def test_bangumi_view_template_guards_empty_seasons_and_malformed_areas(self):
+        async with miku.app.app.test_request_context("/bangumi/view/12351"):
+            html = await views_bangumi.shared.render_template_with_theme(
+                "bangumi_view.html",
+                meta={
+                    "title": "Direct Template Season",
+                    "cover": "",
+                    "evaluate": "",
+                    "seasons": [None, "corrupt"],
+                    "areas": 999,
+                },
+                episodes=[],
+                sections=[],
+                seasons=[],
+                ssid=12351,
+                nyaa_enabled=False,
+            )
+
+        self.assertIn("Direct Template Season", html)
+        self.assertNotIn("bangumi-season-switcher", html)
+
+    async def test_bangumi_view_falls_back_when_pgc_season_unusable(self):
+        from types import SimpleNamespace
+
+        empty_pgc = SimpleNamespace(
+            season={"season_id": 12352, "title": "", "episodes": [], "section": []},
+            episode=None,
+            from_cache=False,
+            stale=False,
+        )
+
+        class LegacyFallbackBangumi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_meta(self):
+                return {"media": {"title": "Recovered Legacy Season", "cover": "", "evaluate": ""}}
+
+            async def get_episode_list(self):
+                return {"main_section": {"episodes": []}}
+
+        client = miku.app.app.test_client()
+        with (
+            patch.object(views_bangumi, "get_pgc_season_by_ssid", AsyncMock(return_value=empty_pgc)),
+            patch.object(views_bangumi.bangumi, "Bangumi", LegacyFallbackBangumi),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
+        ):
+            resp = await client.get("/bangumi/view/12352")
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn("Recovered Legacy Season", body)
+
+    async def test_normalize_hub_episode_and_views_tolerate_invalid_aid(self):
+        from types import SimpleNamespace
+
+        for bad_aid in (-1, 0, True, "--", "abc", 1 << 51, [], {}):
+            with self.subTest(bad_aid=bad_aid):
+                ep = views_bangumi._normalize_hub_episode({"id": 501, "title": "1", "bvid": "", "aid": bad_aid})
+                self.assertIsNone(ep["bvid"])
+                self.assertEqual(ep["ep_id"], 501)
+
+        ep_valid_int = views_bangumi._normalize_hub_episode({"id": 502, "title": "2", "bvid": "", "aid": 170001})
+        ep_valid_str = views_bangumi._normalize_hub_episode({"id": 503, "title": "3", "bvid": "", "aid": "170001"})
+        self.assertTrue(ep_valid_int["bvid"].startswith("BV"))
+        self.assertEqual(ep_valid_int["bvid"], ep_valid_str["bvid"])
+
+        pgc_with_bad_aid = SimpleNamespace(
+            season={
+                "season_id": 12353,
+                "title": "PGC Bad Aid Season",
+                "cover": "",
+                "evaluate": "",
+                "areas": [],
+                "episodes": [{"id": 601, "title": "1", "long_title": "Ep 1", "bvid": "", "aid": -1}],
+            },
+            episode=None,
+            from_cache=False,
+            stale=False,
+        )
+        client = miku.app.app.test_client()
+        with patch.object(views_bangumi, "get_pgc_season_by_ssid", AsyncMock(return_value=pgc_with_bad_aid)):
+            resp_pgc = await client.get("/bangumi/view/12353")
+        self.assertEqual(resp_pgc.status_code, 200)
+        self.assertIn("PGC Bad Aid Season", await resp_pgc.get_data(as_text=True))
+
+        class FallbackBadAidBangumi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def get_meta(self):
+                return {"media": {"title": "Fallback Bad Aid Season", "cover": "", "evaluate": ""}}
+
+            async def get_episode_list(self):
+                return {"main_section": {"episodes": [{"id": 602, "title": "1", "bvid": "", "aid": -1}]}}
+
+        with (
+            patch.object(views_bangumi, "get_pgc_season_by_ssid", AsyncMock(side_effect=ValueError("empty"))),
+            patch.object(views_bangumi.bangumi, "Bangumi", FallbackBadAidBangumi),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
+        ):
+            resp_fb = await client.get("/bangumi/view/12354")
+        self.assertEqual(resp_fb.status_code, 200)
+        self.assertIn("Fallback Bad Aid Season", await resp_fb.get_data(as_text=True))
+
     async def test_bangumi_play_handles_null_stat_and_returns_500_on_error(self):
         from types import SimpleNamespace
 

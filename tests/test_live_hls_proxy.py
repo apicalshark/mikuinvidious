@@ -163,6 +163,62 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0)
                 self.assertTrue(conn.closed)
 
+    async def test_build_hls_playlist_response_allows_valid_parts_and_clean_endlist(self):
+        from miku.media.proxy import _build_hls_playlist_response
+
+        base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+        valid_cases = (
+            (
+                "ll_hls_part_only",
+                b'#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-PART:DURATION=0.5,URI="part001.m4s"\n',
+            ),
+            (
+                "clean_endlist",
+                b"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-ENDLIST\n",
+            ),
+        )
+        for label, body in valid_cases:
+            with self.subTest(valid_case=label):
+                conn = FakeCdnConnection(chunks=[body])
+                resp = await _build_hls_playlist_response(conn, base)
+                self.assertEqual(resp.status_code, 200)
+                text = await resp.get_data(as_text=True)
+                self.assertIn("#EXTM3U", text)
+                if label == "ll_hls_part_only":
+                    self.assertIn("/proxy/live_hls?sig=", text)
+
+        rejected_cases = (
+            (
+                "disallowed_ext_x_part",
+                b'#EXTM3U\n#EXT-X-PART:DURATION=0.5,URI="https://evil.example.com/part001.m4s"\n',
+            ),
+            (
+                "empty_ext_x_part_uri",
+                b'#EXTM3U\n#EXT-X-PART:DURATION=0.5,URI=""\n',
+            ),
+            (
+                "endlist_with_stripped_segment",
+                b"#EXTM3U\n#EXTINF:2.0,\nhttps://evil.example.com/seg001.m4s\n#EXT-X-ENDLIST\n",
+            ),
+            (
+                "endlist_with_disallowed_map",
+                b'#EXTM3U\n#EXT-X-MAP:URI="https://evil.example.com/init.m4s"\n#EXT-X-ENDLIST\n',
+            ),
+            (
+                "endlist_without_extm3u",
+                b"#EXT-X-ENDLIST\n",
+            ),
+            (
+                "empty_extm3u_without_endlist",
+                b"#EXTM3U\n#EXT-X-VERSION:3\n",
+            ),
+        )
+        for label, body in rejected_cases:
+            with self.subTest(rejected_case=label):
+                conn = FakeCdnConnection(chunks=[body])
+                resp = await _build_hls_playlist_response(conn, base)
+                self.assertEqual(resp.status_code, 502)
+
 
 class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
     async def test_proxy_live_hls_follows_redirect_and_rewrites_playlist(self):

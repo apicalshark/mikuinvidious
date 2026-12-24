@@ -15,10 +15,11 @@ from zhconv_rs import zhconv
 import miku.state as shared
 from miku.api import bangumi
 from miku.api.bvid import av2bv
+from miku.api.exceptions import ArgsException
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.nyaa import search_nyaa
-from miku.services.pgc import get_pgc_season_by_ep, get_pgc_season_by_ssid
+from miku.services.pgc import get_pgc_season_by_ep, get_pgc_season_by_ssid, is_usable_pgc_season
 from miku.views.cache_helpers import cached_singleflight_load, html_cache_response, is_nonempty_list_payload
 
 bangumi_bp = Blueprint("bangumi", __name__, url_prefix="/bangumi")
@@ -141,11 +142,18 @@ async def bangumi_home():
 
 
 def _normalize_hub_episode(ep_item: dict) -> dict:
+    bvid = ep_item.get("bvid")
+    aid = ep_item.get("aid")
+    if not bvid and aid and not isinstance(aid, bool):
+        try:
+            bvid = av2bv(aid)
+        except ArgsException, TypeError, ValueError:
+            bvid = None
     return {
         "title": str(ep_item.get("title") or "").strip(),
         "long_title": str(ep_item.get("long_title") or "").strip(),
-        "bvid": ep_item.get("bvid") or (av2bv(ep_item.get("aid")) if ep_item.get("aid") else None),
-        "aid": ep_item.get("aid"),
+        "bvid": bvid or None,
+        "aid": aid,
         "ep_id": ep_item.get("id") if ep_item.get("id") is not None else ep_item.get("ep_id"),
         "cover": _normalize_pic_url(ep_item.get("cover")),
         "duration": _safe_int(ep_item.get("duration")),
@@ -263,7 +271,7 @@ async def bangumi_view(ssid):
     except Exception as e_pgc:
         print(f"[Bangumi] PGC season lookup fallback for ssid {ssid}: {e_pgc}")
 
-    if pgc_result is not None and isinstance(pgc_result.season, dict):
+    if pgc_result is not None and is_usable_pgc_season(pgc_result.season):
         season = pgc_result.season
         cache_hit = bool(pgc_result.from_cache)
         meta = _meta_from_season(season)
@@ -291,7 +299,7 @@ async def bangumi_view(ssid):
                     raise Exception("Bilibili returned no valid bangumi metadata")
 
                 raw_media = meta_data.get("media") if isinstance(meta_data, dict) else None
-                loaded_meta = raw_media if isinstance(raw_media, dict) else {}
+                raw_media_dict = raw_media if isinstance(raw_media, dict) else {}
                 main_raw = []
                 extra_raw = []
 
@@ -308,17 +316,18 @@ async def bangumi_view(ssid):
                 except Exception as e_eps:
                     print(f"[Bangumi] Warning: Could not fetch episodes for ssid {ssid}: {e_eps}")
 
-                if not main_raw and not extra_raw and loaded_meta:
-                    meta_eps = loaded_meta.get("episodes")
+                if not main_raw and not extra_raw and raw_media_dict:
+                    meta_eps = raw_media_dict.get("episodes")
                     main_raw = list(meta_eps) if isinstance(meta_eps, list) else []
 
-                if not main_raw and not extra_raw and not loaded_meta:
+                if not main_raw and not extra_raw and not raw_media_dict:
                     raise Exception(
                         "Bilibili returned empty bangumi data; the content may be removed or region-restricted."
                     )
 
+                loaded_meta = _meta_from_season(raw_media_dict)
                 loaded_sections, loaded_eps = _collect_hub_sections(main_raw, extra_raw)
-                loaded_seasons = _normalize_sibling_seasons(loaded_meta.get("seasons"))
+                loaded_seasons = loaded_meta["seasons"]
                 return loaded_meta, loaded_eps, loaded_sections, loaded_seasons, None
             except Exception as e:
                 print(f"[Bangumi] Error fetching ssid {ssid}: {e}")

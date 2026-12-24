@@ -1429,6 +1429,75 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rh.status_code, 200)
         self.assertFalse(proxy._is_proxy_host_cooled_down(bad_host))
 
+    async def test_pooled_cdn_handshake_enforces_single_shared_deadline(self):
+        import miku.media.proxy as proxy
+
+        url = "https://cn-hk-eq-01-09.bilivideo.com/upgcxcode/80.mp4?e=1"
+        fresh_called = False
+
+        async def slow_next_request(*_args, **_kwargs):
+            await asyncio.sleep(0.5)
+            return make_cdn_response(200, {})
+
+        async def slow_fresh_handshake(*_args, **_kwargs):
+            nonlocal fresh_called
+            fresh_called = True
+            await asyncio.sleep(0.5)
+            return FakeCdnConnection(url=url, connected=True), make_cdn_response(200, {})
+
+        stalled_pooled = FakeCdnConnection(url=url, connected=True)
+        stalled_pooled.next_request = slow_next_request
+        await proxy.progressive_keepalive_pool.give(url, None, stalled_pooled)
+
+        t0 = asyncio.get_running_loop().time()
+        with patch.object(proxy, "_cdn_handshake", side_effect=slow_fresh_handshake):
+            conn, rh = await proxy._pooled_cdn_handshake(
+                url,
+                {},
+                None,
+                "shared-deadline-test",
+                pool=proxy.progressive_keepalive_pool,
+                accept_status=lambda code: code == 200,
+                use_pool=True,
+                establish=False,
+                timeout=0.1,
+            )
+        elapsed = asyncio.get_running_loop().time() - t0
+        await asyncio.sleep(0)
+        self.assertIsNone(conn)
+        self.assertIsNone(rh)
+        self.assertFalse(fresh_called)
+        self.assertTrue(stalled_pooled.closed)
+        self.assertLess(elapsed, 0.25)
+
+        # Fast pooled error leaves only the remaining budget for fresh fallback
+        async def fail_after_delay(*_args, **_kwargs):
+            await asyncio.sleep(0.06)
+            raise ConnectionResetError("eof")
+
+        failing_pooled = FakeCdnConnection(url=url, connected=True)
+        failing_pooled.next_request = fail_after_delay
+        await proxy.progressive_keepalive_pool.give(url, None, failing_pooled)
+
+        t1 = asyncio.get_running_loop().time()
+        with patch.object(proxy, "_cdn_handshake", side_effect=slow_fresh_handshake):
+            conn2, rh2 = await proxy._pooled_cdn_handshake(
+                url,
+                {},
+                None,
+                "shared-deadline-remaining",
+                pool=proxy.progressive_keepalive_pool,
+                accept_status=lambda code: code == 200,
+                use_pool=True,
+                establish=False,
+                timeout=0.12,
+            )
+        elapsed2 = asyncio.get_running_loop().time() - t1
+        self.assertIsNone(conn2)
+        self.assertIsNone(rh2)
+        self.assertTrue(fresh_called)
+        self.assertLess(elapsed2, 0.22)
+
 
 if __name__ == "__main__":
     unittest.main()

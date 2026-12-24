@@ -68,7 +68,7 @@ def _is_good_space_data(uinfo, uvids):
         return False
     lst = uvids.get("list")
     vlist = lst.get("vlist", []) if isinstance(lst, dict) else []
-    return isinstance(vlist, list) and len(vlist) > 0
+    return isinstance(vlist, list) and any(isinstance(v, dict) for v in vlist)
 
 
 def _max_space_ttl():
@@ -255,10 +255,11 @@ async def space_view(mid):
     raw_list = uvids.get("list")
     list_obj = dict(raw_list) if isinstance(raw_list, dict) else {}
     raw_vlist = list_obj.get("vlist")
-    vlist = list(raw_vlist[:28] if pn == 1 else raw_vlist) if isinstance(raw_vlist, list) else []
+    dict_vlist = [v for v in raw_vlist if isinstance(v, dict)] if isinstance(raw_vlist, list) else []
+    vlist = dict_vlist[:28] if pn == 1 else dict_vlist
     uname = uinfo.get("name", "")
     if uname:
-        vlist = [{**v, "author": uname} if isinstance(v, dict) and not v.get("author") else v for v in vlist]
+        vlist = [{**v, "author": uname} if not v.get("author") else v for v in vlist]
     list_obj["vlist"] = vlist
     uvids["list"] = list_obj
 

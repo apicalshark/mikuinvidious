@@ -887,6 +887,30 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         empty_vtt = res.bcc_to_vtt({"body": [{"from": float("nan"), "to": float("inf"), "content": "bad"}]})
         self.assertEqual(empty_vtt, "WEBVTT\n")
 
+    def test_subtitle_helpers_handle_malformed_payloads(self):
+        for bad_bcc in (None, [], "bad", 123, {"body": None}, {"body": 123}, {"body": "bad"}):
+            with self.subTest(bad_bcc=bad_bcc):
+                self.assertEqual(res.bcc_to_vtt(bad_bcc), "WEBVTT\n")
+
+        entries = res._subtitle_entries(
+            [
+                None,
+                {"lan": 123, "subtitle_url": "//aisubtitle.hdslb.com/1.json"},
+                {"lan": "en-US", "subtitle_url": 456},
+                {"lan": "ai-zh", "subtitle_url": "//aisubtitle.hdslb.com/2.json", "lan_doc": 789, "ai_status": 1},
+                {"lan": "zh-CN", "subtitle_url": "//aisubtitle.hdslb.com/4.json", "lan_doc": 789, "ai_status": 1},
+                {"lan": "ja", "subtitle_url": "//aisubtitle.hdslb.com/3.json", "lan_doc": "Japanese", "ai_status": 0},
+            ]
+        )
+        self.assertEqual(
+            entries,
+            [
+                {"lan": "ai-zh", "srclang": "zh", "label": "ai-zh", "auto_generated": True},
+                {"lan": "zh-CN", "srclang": "zh-CN", "label": "zh-CN (AI)", "auto_generated": True},
+                {"lan": "ja", "srclang": "ja", "label": "Japanese", "auto_generated": False},
+            ],
+        )
+
     async def test_subtitle_vtt_serves_200_when_redis_setex_fails(self):
         fake_cred = MagicMock()
         fake_cred.sessdata = "s123"

@@ -337,14 +337,16 @@ def opus_modules_to_html(modules):
                         is_strikethrough = False
                         color = None
 
-                        if node.get("rich"):
-                            rich = node["rich"]
+                        rich = node.get("rich")
+                        word = node.get("word")
+                        if isinstance(rich, dict) and rich:
                             raw_text = str(rich.get("text") or "")
                             url = rich.get("jump_url")
                             rich_style = rich.get("style") if isinstance(rich.get("style"), dict) else {}
                             color = rich.get("color") or rich_style.get("color")
-                            if rich.get("emoji"):
-                                emoji_url = rich["emoji"].get("icon_url")
+                            emoji = rich.get("emoji")
+                            if isinstance(emoji, dict) and emoji:
+                                emoji_url = emoji.get("icon_url")
                                 proxied_emoji = _proxied_pic_url(emoji_url)
                                 if proxied_emoji:
                                     emoji_style = (
@@ -359,8 +361,7 @@ def opus_modules_to_html(modules):
                                     text_html = html_lib.escape(raw_text, quote=True)
                             else:
                                 text_html = html_lib.escape(raw_text, quote=True)
-                        elif node.get("word"):
-                            word = node["word"]
+                        elif isinstance(word, dict) and word:
                             text_html = html_lib.escape(str(word.get("words") or ""), quote=True)
                             style_obj = word.get("style") if isinstance(word.get("style"), dict) else {}
                             is_bold = bool(style_obj.get("bold") or word.get("bold"))
@@ -369,7 +370,8 @@ def opus_modules_to_html(modules):
                             is_strikethrough = bool(style_obj.get("strikethrough") or word.get("strikethrough"))
                             color = word.get("color") or style_obj.get("color")
                             if node.get("type") == "TEXT_NODE_TYPE_HYPERLINK" and not url:
-                                url = (node.get("link") or {}).get("url")
+                                link = node.get("link")
+                                url = link.get("url") if isinstance(link, dict) else None
 
                         safe_color = _normalize_safe_color(color)
                         if safe_color:
@@ -423,7 +425,8 @@ def opus_modules_to_html(modules):
                             )
                             content_html += f'<figure style="text-align: center;">{img_html}</figure>'
                 elif p_type == 7:
-                    code = p.get("code") or {}
+                    raw_code = p.get("code")
+                    code = raw_code if isinstance(raw_code, dict) else {}
                     raw_lang = str(code.get("lang") or "").replace("language-", "").strip()
                     lang = raw_lang if _SAFE_LANG_RE.fullmatch(raw_lang) else "text"
                     content = html_lib.escape(str(code.get("content") or ""), quote=True)

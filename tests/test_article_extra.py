@@ -378,6 +378,61 @@ class TestArticleExtra(unittest.IsolatedAsyncioTestCase):
         rendered = extra.opus_modules_to_html(detail["modules"])
         self.assertIn("Safe text", rendered)
 
+    def test_opus_modules_and_api_tolerate_non_dict_fields(self):
+        import asyncio
+        from unittest.mock import MagicMock, patch
+
+        from miku.api.exceptions import ArgsException
+        from miku.api.opus import Opus
+
+        modules = [
+            {
+                "module_type": "MODULE_TYPE_CONTENT",
+                "module_content": {
+                    "paragraphs": [
+                        {
+                            "para_type": 1,
+                            "text": {
+                                "nodes": [
+                                    {"rich": "bad-rich", "word": {"words": "FallbackWord"}},
+                                    {"rich": {"text": "[smile]", "emoji": "bad-emoji"}},
+                                    {"word": "bad-word"},
+                                    {"type": "TEXT_NODE_TYPE_HYPERLINK", "word": {"words": "PlainLink"}, "link": "bad"},
+                                ]
+                            },
+                        },
+                        {"para_type": 7, "code": "bad-code"},
+                    ]
+                },
+            }
+        ]
+        rendered = extra.opus_modules_to_html(modules)
+        self.assertIn("FallbackWord", rendered)
+        self.assertIn("[smile]", rendered)
+        self.assertIn("PlainLink", rendered)
+        self.assertIn('<code class="language-text"></code>', rendered)
+
+        async def _check_opus_api():
+            for bad_res in (None, "invalid", ["list"]):
+                fake_api = MagicMock()
+                fake_api.update_params.return_value = fake_api
+                fut = asyncio.get_running_loop().create_future()
+                fut.set_result(bad_res)
+                fake_api.result = fut
+                with patch("miku.api.opus.Api", return_value=fake_api):
+                    self.assertEqual(await Opus("123").get_info(), {})
+
+            fake_fallback_api = MagicMock()
+            fake_fallback_api.update_params.return_value = fake_fallback_api
+            fut_fb = asyncio.get_running_loop().create_future()
+            fut_fb.set_result({"fallback": {"id": "1"}})
+            fake_fallback_api.result = fut_fb
+            with patch("miku.api.opus.Api", return_value=fake_fallback_api):
+                with self.assertRaises(ArgsException):
+                    await Opus("123").get_info()
+
+        asyncio.run(_check_opus_api())
+
     def test_initial_state_handles_embedded_closing_brace_semicolon_and_malformed_json(self):
         state = {
             "detail": {

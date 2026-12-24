@@ -1423,6 +1423,143 @@ assert.strictEqual(volumeWrites, writesBeforeDestroy + 1, "destroy() must flush 
 """
         assert_node_script(self, script)
 
+    def test_fullscreen_exit_before_panels_load_does_not_reparent_sidebar_panels(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+class MockEl extends BaseMockEl {{
+  constructor(tag) {{
+    super(tag);
+    this.inert = false;
+    this.scrollTop = 0;
+    this.scrollHeight = 0;
+  }}
+  focus() {{}}
+  closest() {{ return null; }}
+  contains(node) {{
+    if (node === this) return true;
+    return this.children.some((c) => c === node || (typeof c.contains === "function" && c.contains(node)));
+  }}
+}}
+
+const root = new MockEl("div");
+root.dataset.playerUiPanelsSrc = "/static/player_ui_panels.js";
+const drawer = new MockEl("aside");
+drawer.classList.add("hidden");
+drawer.inert = true;
+const drawerBody = new MockEl("div");
+const drawerTabs = new MockEl("div");
+const drawerToggleBtn = new MockEl("button");
+drawerToggleBtn.classList.add("hidden");
+const drawerCloseBtn = new MockEl("button");
+
+const sidebarHome = new MockEl("div");
+const playlistCard = new MockEl("div");
+playlistCard.id = "playlist-card";
+sidebarHome.appendChild(playlistCard);
+
+const qMap = {{
+  "[data-fs-drawer]": drawer,
+  "[data-fs-drawer-body]": drawerBody,
+  "[data-fs-drawer-tabs]": drawerTabs,
+  "[data-fs-drawer-toggle]": drawerToggleBtn,
+  "[data-fs-drawer-close]": drawerCloseBtn,
+}};
+root.querySelector = (sel) => qMap[sel] || null;
+root.querySelectorAll = () => [];
+
+const doc = new EventTarget();
+doc.documentElement = new MockEl("html");
+doc.fullscreenElement = null;
+doc.getElementById = (id) => (id === "playlist-card" ? playlistCard : null);
+doc.querySelector = (sel) => {{
+  if (sel === "[data-playlist-home]") return sidebarHome;
+  if (sel === "[data-playlist-content]") return playlistCard;
+  return null;
+}};
+doc.createElement = (tag) => new MockEl(tag);
+globalThis.document = doc;
+globalThis.Element = BaseMockEl;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
+
+let resolvePanels = null;
+globalThis.window = {{
+  I18n: {{ t: (k) => k }},
+  matchMedia: () => ({{ matches: false }}),
+}};
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.window.helpers.loadScript = () =>
+  new Promise((resolve) => {{
+    resolvePanels = () => {{
+      eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
+      resolve();
+    }};
+  }});
+globalThis.I18n = globalThis.window.I18n;
+globalThis.helpers = globalThis.window.helpers;
+
+const video = new MockEl("video");
+video.duration = 120;
+video.currentTime = 0;
+video.volume = 1;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+(async () => {{
+  // 1. Enter fullscreen, click drawer toggle, then exit fullscreen BEFORE panels script resolves
+  doc.fullscreenElement = root;
+  doc.dispatchEvent(new Event("fullscreenchange"));
+  drawerToggleBtn.click();
+  doc.fullscreenElement = null;
+  doc.dispatchEvent(new Event("fullscreenchange"));
+
+  assert.ok(typeof resolvePanels === "function", "Expected lazy panels loadScript to be triggered");
+  resolvePanels();
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.strictEqual(playlistCard.getAttribute("data-in-drawer"), null, "Playlist must not be marked in drawer");
+  assert.strictEqual(drawerBody.children.length, 0, "Drawer body must stay empty after fullscreen exit");
+  assert.strictEqual(sidebarHome.children[0] === playlistCard, true, "Playlist must remain in sidebar home");
+  assert.strictEqual(drawer.classList.contains("hidden"), true, "Drawer must remain hidden");
+  assert.strictEqual(drawer.inert, true, "Drawer must remain inert");
+
+  // 2. Direct defensive guard on createFullscreenDrawerController
+  const ctrl = window.MikuPlayerUIPanels.createFullscreenDrawerController({{
+    drawer,
+    drawerBody,
+    drawerTabs,
+    drawerToggleBtn,
+    drawerCloseBtn,
+    isLive: false,
+    isFullscreen: () => false,
+    subtitleEntries: [],
+    getDanmakuCommentsLength: () => 0,
+    getTranscriptCtrl: () => null,
+    getDanmakuListCtrl: () => null,
+    isSettingsOpen: () => false,
+    closeSettings: () => {{}},
+    isChaptersOpen: () => false,
+    closeChapters: () => {{}},
+    showControls: () => {{}},
+    scheduleIdle: () => {{}},
+    onDrawerStateChange: () => {{}},
+  }});
+  ctrl.mountContent();
+  ctrl.open();
+  assert.strictEqual(drawerBody.children.length, 0, "Direct mountContent/open outside fullscreen must no-op");
+  assert.strictEqual(drawer.classList.contains("hidden"), true, "Direct open outside fullscreen must keep drawer hidden");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()
