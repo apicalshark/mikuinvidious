@@ -7,7 +7,7 @@ import json
 import time
 import unittest
 from unittest.mock import AsyncMock, patch
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import miku.app
 import miku.media.res as media_res
@@ -425,8 +425,9 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             content = b"\x08\x01"
 
         class FakeClient:
-            async def get(self, url, *, params=None, headers=None):
-                requested_segments.append(params["segment_index"])
+            async def request(self, method, url, **kwargs):
+                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
+                requested_segments.append(seg_idx)
                 return FakeResp()
 
         v = video.Video(bvid="BV17x411w7KC")
@@ -463,7 +464,7 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self):
                 self.calls = 0
 
-            async def get(self, url, *, params=None, headers=None):
+            async def request(self, method, url, **kwargs):
                 self.calls += 1
                 return PartialResp(200 if self.calls == 1 else 503)
 
@@ -514,8 +515,9 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             content = b"\x08\x01"
 
         class FakeClient:
-            async def get(self, url, *, params=None, headers=None):
-                requested_segments.append(params["segment_index"])
+            async def request(self, method, url, **kwargs):
+                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
+                requested_segments.append(seg_idx)
                 return FakeResp()
 
         v = video.Video(bvid="BV17x411w7KC")
@@ -541,11 +543,11 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
                 self.content = payload
 
         class FakeClient:
-            async def get(self, url, *, params=None, headers=None):
+            async def request(self, method, url, **kwargs):
                 nonlocal in_flight, max_in_flight
                 in_flight += 1
                 max_in_flight = max(max_in_flight, in_flight)
-                seg_idx = params["segment_index"]
+                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
                 try:
                     await asyncio.sleep(0.025 if seg_idx % 2 == 1 else 0.005)
                     return FakeResp(f"seg-{seg_idx}".encode())
@@ -578,8 +580,8 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
                 self.content_type = content_type
                 self.started: list[int] = []
 
-            async def get(self, url, *, params=None, headers=None):
-                seg_idx = params["segment_index"]
+            async def request(self, method, url, **kwargs):
+                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
                 self.started.append(seg_idx)
                 if seg_idx == 2:
                     await asyncio.sleep(0.005)
@@ -620,8 +622,8 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
             content = b"seg-1"
 
         class FakeClient:
-            async def get(self, url, *, params=None, headers=None):
-                seg_idx = params["segment_index"]
+            async def request(self, method, url, **kwargs):
+                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
                 started.add(seg_idx)
                 if seg_idx == 2:
                     await asyncio.sleep(0.005)
@@ -654,11 +656,11 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
                 self.content = payload
 
         class FakeClient:
-            async def get(self, url, *, params=None, headers=None):
+            async def request(self, method, url, **kwargs):
                 nonlocal in_flight, max_in_flight
                 in_flight += 1
                 max_in_flight = max(max_in_flight, in_flight)
-                seg_idx = params["segment_index"]
+                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
                 try:
                     await asyncio.sleep(0.05)
                     return FakeResp(f"seg-{seg_idx}".encode())
@@ -680,6 +682,57 @@ class BilibiliContentLocalePreferenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(segs, [f"seg-{i}".encode() for i in range(1, 21)])
         self.assertFalse(v._danmaku_pb_incomplete)
         self.assertLess(elapsed, 0.55)
+
+    async def test_get_danmaku_pb_retries_wbi_403_json_via_shared_helper(self):
+        import miku.api.client as bili_client
+
+        old_key = "0123456789abcdef0123456789abcdef"
+        new_key = "fedcba9876543210fedcba9876543210"
+        seen_quotes: list[bool | None] = []
+        attempts_by_seg: dict[int, int] = {}
+
+        class FakeResp:
+            def __init__(self, status_code: int, content_type: str, content: bytes = b"", json_data=None):
+                self.status_code = status_code
+                self.headers = {"content-type": content_type}
+                self.content = content
+                self._json_data = json_data
+
+            def json(self):
+                return self._json_data
+
+        class FakeClient:
+            async def request(self, method, url, **kwargs):
+                seen_quotes.append(kwargs.get("quote"))
+                seg_idx = int(parse_qs(urlparse(url).query)["segment_index"][0])
+                attempts_by_seg[seg_idx] = attempts_by_seg.get(seg_idx, 0) + 1
+                await asyncio.sleep(0)
+                if attempts_by_seg[seg_idx] == 1:
+                    return FakeResp(200, "application/json; charset=utf-8", json_data={"code": -403})
+                return FakeResp(200, "application/octet-stream", content=f"pb-{seg_idx}".encode())
+
+        fetch_key_calls = 0
+
+        async def fake_get_mixin(credential=None):
+            nonlocal fetch_key_calls
+            fetch_key_calls += 1
+            return old_key if fetch_key_calls == 1 else new_key
+
+        bili_client.recalculate_wbi()
+        self.addCleanup(bili_client.recalculate_wbi)
+        v = video.Video(bvid="BV17x411w7KC")
+        v._info = {"duration": 700, "pages": [{"cid": 999, "duration": 700}]}
+        with (
+            patch.object(video, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(video, "_get_anonymous_cookies", AsyncMock(return_value={})),
+            patch.object(bili_client, "_get_mixin_key", side_effect=fake_get_mixin),
+        ):
+            segs = await v.get_danmaku_pb(0, bili_locale="en", concurrency=2)
+
+        self.assertEqual(segs, [b"pb-1", b"pb-2"])
+        self.assertFalse(v._danmaku_pb_incomplete)
+        self.assertEqual(fetch_key_calls, 2)
+        self.assertTrue(all(q is False for q in seen_quotes))
 
     async def test_danmaku_locale_empty_pb_and_xml_sets_negative_cache(self):
         empty_xml = '<?xml version="1.0" encoding="UTF-8"?><i></i>'

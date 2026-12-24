@@ -94,7 +94,7 @@ const ctx = {{
   setInterval,
   clearInterval,
   document: doc,
-  window: {{}},
+  window: {{ MediaSource: function () {{}} }},
   location: {{ href: "https://miku.example/video/BV1xx411c7mD", search: "", hash: "" }},
 }};
 ctx.window.location = ctx.location;

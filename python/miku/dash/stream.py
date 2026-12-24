@@ -811,9 +811,12 @@ async def _failover_dash_conn(
     floor_watchdog: bool = True,
     require_full_coverage: bool = False,
 ):
+    headers = dict(headers)
     overlap_cap = _get_dash_overlap_verify_bytes()
     verify_tail = tail[-overlap_cap:] if (yielded and tail and overlap_cap > 0) else b""
     if yielded:
+        for cond_hdr in ("if-range", "if-modified-since", "if-none-match"):
+            headers.pop(cond_hdr, None)
         if verify_tail:
             shifted, req_overlap = _shift_dash_range_with_overlap(orig_range, yielded, len(verify_tail))
             verify_tail = verify_tail[-req_overlap:] if req_overlap > 0 else b""
@@ -1120,7 +1123,11 @@ def _is_usable_dash_response(resp_headers, headers: dict, *, allow_earlier_start
         return False
     if status == 200:
         content_length, _ = _dash_response_lengths(resp_headers)
-        return content_length is not None
+        if content_length is None:
+            return False
+        if not allow_earlier_start and headers.get("range") and int(content_length) > DASH_MAX_FRAGMENT_BYTES:
+            return False
+        return True
     if status == 206:
         content_length, content_range = _dash_response_lengths(resp_headers)
         return content_length is not None and _dash_206_matches_requested_range(
@@ -1501,6 +1508,26 @@ async def _fetch_dash_track(
                             last_error = RuntimeError("CDN response has no computable length")
                             print(f"[DashProxy] {label} {cand_host} has no computable length, trying next mirror")
                             continue
+                        if (
+                            cand_resp.status_code == 200
+                            and not allow_earlier_206_start
+                            and headers.get("range")
+                            and int(content_length) > DASH_MAX_FRAGMENT_BYTES
+                        ):
+                            unclaimed_conns.pop(out_idx, None)
+                            await _close_loser(cand_conn)
+                            _note_mirror_bad(urlparse(cand_url).hostname or "")
+                            if failed_urls is not None:
+                                failed_urls.add(cand_url)
+                            last_error = RuntimeError(
+                                f"CDN returned oversized 200 response ({content_length} > {DASH_MAX_FRAGMENT_BYTES})"
+                            )
+                            print(
+                                f"[DashProxy] {label} {cand_host} returned oversized 200 "
+                                f"({content_length}B > {DASH_MAX_FRAGMENT_BYTES}B for {headers.get('range')}), "
+                                f"trying next mirror"
+                            )
+                            continue
                         if cand_resp.status_code == 206 and not _dash_206_matches_requested_range(
                             content_range,
                             headers,
@@ -1749,9 +1776,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         if not track:
             return Response("Not Found", status=404)
 
-        has_conditional = any(
-            k.lower() in ("if-none-match", "if-modified-since", "if-range") for k, _ in request.headers.items()
-        )
+        has_conditional = any(k.lower() in ("if-none-match", "if-modified-since") for k, _ in request.headers.items())
         if _get_dash_warmup_enabled() and not has_conditional:
             track_key = (str(vid), int(idx), str(media_type), int(qn), int(cid))
             warm_hit = await dash_warmup_cache.get_or_wait(track_key, parsed_range[0], parsed_range[1])
@@ -1813,7 +1838,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
 
         # Forward runtime conditional headers from the browser player
         for k, v in request.headers.items():
-            if k.lower() in ["if-range", "x-playback-session-id", "if-modified-since", "if-none-match"]:
+            if k.lower() in ["x-playback-session-id", "if-modified-since", "if-none-match"]:
                 headers[k.lower()] = v
 
         headers["range"] = f"bytes={parsed_range[0]}-{parsed_range[1]}"
@@ -1993,8 +2018,6 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 continue
             if k in [
                 "content-type",
-                "etag",
-                "last-modified",
                 "cache-control",
             ]:
                 proxy_resp.headers[k] = v

@@ -679,6 +679,208 @@ if (!continueCb.checked) {{
 """
         self._run_node(script)
 
+    def test_dash_auto_option_lock_priority_and_nearest_codec_tier(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+
+// 1. Auto option in _buildVideoMenu, setAutoQuality, _syncQualityUI, lock_video priority, nearest-tier matching
+const store = new Map([["miku_player_quality", "32"]]);
+const localStorageMock = {{
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => {{ store.set(k, String(v)); }},
+  removeItem: (k) => {{ store.delete(k); }},
+}};
+
+function makeManager({{ reps, tracks = [], cookie = "" }}) {{
+  const uiCalls = {{ setVideoTracks: [], syncVideoQuality: [] }};
+  const win = {{
+    is_audio: false,
+    location: {{ href: "https://miku.test/video/BV1test", search: "" }},
+    addEventListener() {{}},
+    removeEventListener() {{}},
+    MikuPlayerUI: {{
+      setVideoTracks: (list) => {{ uiCalls.setVideoTracks.push(list); }},
+      syncVideoQuality: (id, label) => {{ uiCalls.syncVideoQuality.push({{ id, label }}); }},
+    }},
+  }};
+  const ctx = {{
+    console: {{ log() {{}}, info() {{}}, warn() {{}}, error() {{}} }},
+    URL,
+    URLSearchParams,
+    Date,
+    setTimeout,
+    clearTimeout,
+    HTMLMediaElement: {{ prototype: {{}} }},
+    document: {{ cookie, addEventListener() {{}}, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] }},
+    window: win,
+    I18n: {{
+      t: (k, params) => {{
+        if (k === "Auto (%(height)sp)" && params) return `Auto (${{params.height}}p)`;
+        return k;
+      }},
+    }},
+    localStorage: localStorageMock,
+  }};
+  vm.runInNewContext(helpersSrc, ctx);
+  ctx.helpers = ctx.window.helpers;
+  vm.runInNewContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
+  const mgr = new ctx.DashPlayerManager({{}}, "/manifest.mpd");
+  const state = {{ selectedId: reps[0]?.id || null, abrVideo: true, currentTrack: tracks[0] || null, repsByTrack: new Map() }};
+  for (const t of tracks) state.repsByTrack.set(t.id, t._reps);
+
+  mgr.player = {{
+    getRepresentationsByType: (type) => {{
+      if (type !== "video") return [];
+      if (state.currentTrack && state.repsByTrack.has(state.currentTrack.id)) {{
+        return state.repsByTrack.get(state.currentTrack.id);
+      }}
+      return reps;
+    }},
+    getCurrentRepresentationForType: () => {{
+      const list = mgr.player.getRepresentationsByType("video");
+      return list.find((r) => r.id === state.selectedId) || list[0] || null;
+    }},
+    setRepresentationForTypeById: (_type, id) => {{ state.selectedId = id; }},
+    getTracksFor: (type) => (type === "video" ? tracks : []),
+    getCurrentTrackFor: (type) => (type === "video" ? state.currentTrack : null),
+    setCurrentTrack: (trk) => {{
+      state.currentTrack = trk;
+      const list = state.repsByTrack.get(trk.id) || [];
+      state.selectedId = list[0]?.id || null;
+    }},
+    updateSettings: (cfg) => {{
+      const v = cfg?.streaming?.abr?.autoSwitchBitrate?.video;
+      if (typeof v === "boolean") state.abrVideo = v;
+    }},
+  }};
+  return {{ mgr, state, uiCalls }};
+}}
+
+const avcReps = [
+  {{ id: "video_80_7", height: 1080, bandwidth: 2000000 }},
+  {{ id: "video_64_7", height: 720, bandwidth: 1200000 }},
+  {{ id: "video_32_7", height: 480, bandwidth: 600000 }},
+];
+const av1Reps = [
+  {{ id: "video_112_13", height: 1080, bandwidth: 2500000 }},
+  {{ id: "video_64_13", height: 720, bandwidth: 900000 }},
+];
+const tracks = [
+  {{ id: "avc", codec: "avc1.640028", _reps: avcReps }},
+  {{ id: "av1", codec: "av01.0.08M.08", _reps: av1Reps }},
+];
+
+// A. _buildVideoMenu prepends Auto and setAutoQuality clears storage + re-enables ABR + shows Auto (1080p)
+const m1 = makeManager({{ reps: avcReps, tracks, cookie: "" }});
+m1.mgr._buildVideoMenu();
+assert.strictEqual(m1.uiCalls.setVideoTracks[0][0].id, "auto");
+assert.strictEqual(m1.uiCalls.setVideoTracks[0][0].label, "Auto");
+m1.mgr.setQuality({{ repId: "video_64_7", quality: "64" }});
+assert.strictEqual(m1.mgr._manualVideoLock, true);
+assert.strictEqual(store.get("miku_player_quality"), "64");
+m1.mgr.setAutoQuality();
+assert.strictEqual(m1.mgr._manualVideoLock, false);
+assert.strictEqual(m1.state.abrVideo, true);
+assert.strictEqual(store.has("miku_player_quality"), false);
+m1.state.selectedId = "video_80_7";
+m1.mgr._syncQualityUI();
+const lastSync = m1.uiCalls.syncVideoQuality[m1.uiCalls.syncVideoQuality.length - 1];
+assert.strictEqual(lastSync.id, "auto");
+assert.strictEqual(lastSync.label, "Auto (1080p)");
+
+// B. lock_video=1 runs _applyLockVideo before _applySavedQuality on startup
+store.set("miku_player_quality", "32");
+const m2 = makeManager({{ reps: avcReps, tracks, cookie: "lock_video=1" }});
+m2.mgr._streamInitHandler = () => {{}};
+m2.mgr._applyLockVideo();
+assert.strictEqual(m2.state.selectedId, "video_80_7");
+// Simulate startup order: when _lockVideo() is true, lock runs instead of saved quality
+const m2b = makeManager({{ reps: avcReps, tracks, cookie: "lock_video=1" }});
+m2b.mgr._buildVideoMenu = () => {{}};
+m2b.mgr._buildAudioMenu = () => {{}};
+m2b.mgr._buildCodecMenu = () => {{}};
+m2b.mgr._syncQualityUI = () => {{}};
+if (m2b.mgr._lockVideo()) {{
+  m2b.mgr._applyLockVideo();
+}} else {{
+  m2b.mgr._applySavedQuality();
+}}
+assert.strictEqual(m2b.state.selectedId, "video_80_7");
+assert.strictEqual(m2b.mgr._manualVideoLock, false);
+
+// C. Codec switch with lock_video=1 (no manual override) picks highest rendition of new codec
+const av1Key = m2b.mgr._trackKey(tracks[1], 1);
+m2b.mgr.setVideoCodec(av1Key);
+assert.strictEqual(m2b.state.selectedId, "video_112_13");
+
+// D. Nearest-tier fallback in setQuality (<= targetQn, else lowest > targetQn)
+const m3 = makeManager({{ reps: av1Reps, tracks: [tracks[1]], cookie: "" }});
+m3.mgr.setQuality({{ quality: 80 }});
+assert.strictEqual(m3.state.selectedId, "video_64_13", "Expected 80 -> nearest <=80 (64)");
+m3.mgr.setQuality({{ quality: 16 }});
+assert.strictEqual(m3.state.selectedId, "video_64_13", "Expected 16 -> lowest >16 (64)");
+
+// 2. MikuPlayerUI.setVideoTracks prepends Auto and includes it in mobile pills
+globalThis.document = {{
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => new MockEl("fragment"),
+  createTextNode: (t) => ({{ nodeType: 3, textContent: String(t) }}),
+  getElementById: () => null,
+  addEventListener() {{}},
+  removeEventListener() {{}},
+  querySelector() {{ return null; }},
+  querySelectorAll() {{ return []; }},
+}};
+globalThis.window = {{ I18n: {{ t: (k) => k }} }};
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+
+const videoOpts = new MockEl("div");
+const settingsList = new MockEl("div");
+settingsList.querySelector = (sel) => (sel === "[data-video-options]" ? videoOpts : null);
+settingsList.querySelectorAll = (sel) => (sel.includes("data-video-qn") ? videoOpts.children : []);
+const mobileQSection = new MockEl("div");
+const mobileQRow = new MockEl("button");
+const mobileQValue = new MockEl("span");
+const mobileQList = new MockEl("div");
+const root = new MockEl("div");
+root.querySelector = (sel) => {{
+  if (sel === "#quality-list") return settingsList;
+  if (sel === "[data-mobile-quality-section]") return mobileQSection;
+  if (sel === "[data-mobile-quality-row]") return mobileQRow;
+  if (sel === "[data-mobile-quality-value]") return mobileQValue;
+  if (sel === "[data-mobile-quality-options]") return mobileQList;
+  return null;
+}};
+root.querySelectorAll = () => [];
+const video = new MockEl("video");
+video.volume = 1;
+video.muted = false;
+video.playbackRate = 1;
+video.duration = 60;
+video.currentTime = 0;
+video.paused = true;
+video.ended = false;
+video.buffered = {{ length: 0 }};
+
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+window.MikuPlayerUI.setVideoTracks([{{ id: "video_80_7", qn: "80", label: "1080p" }}], "auto", () => {{}});
+assert.strictEqual(videoOpts.children[0].dataset.videoRepId, "auto");
+assert.ok(videoOpts.children[0].children.some((c) => c.textContent === "Auto"));
+assert.strictEqual(mobileQList.children.length, 2);
+assert.strictEqual(mobileQList.children[0].textContent, "Auto");
+window.MikuPlayerUI.destroy();
+"""
+        self._run_node(script)
+
 
 if __name__ == "__main__":
     unittest.main()

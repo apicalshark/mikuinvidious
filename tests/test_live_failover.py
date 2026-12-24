@@ -1061,6 +1061,61 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(candidates)
         self.assertNotIn(primary_live, candidates)
 
+    async def test_live_flv_proxy_subscribes_without_session_cookies(self):
+        import miku.media.proxy as proxy
+        import miku.state as shared
+        from miku.api.credential import Credential
+        from miku.app import app
+
+        flv_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/live_123.flv?t=1"
+        cred = Credential(
+            sessdata="secret_sess",
+            bili_jct="secret_jct",
+            buvid3="b3_live",
+            buvid4="b4_live",
+            dedeuserid="99999",
+        )
+        fake_q = asyncio.Queue()
+        fake_q.put_nowait(None)
+        fake_stream = SimpleNamespace(
+            status_code=200,
+            header_ready=asyncio.Event(),
+            remove_client=MagicMock(),
+        )
+        subscribe_mock = AsyncMock(return_value=(fake_stream, fake_q))
+
+        redis_map = {"miku_live_flv_525756_10000": flv_url.encode()}
+
+        async def fake_redis_mget(keys):
+            return [redis_map.get(cache_key) for cache_key in keys]
+
+        with (
+            patch.object(shared, "appcred", cred),
+            patch.dict(shared.appconf["credential"], {"use_cred": True}, clear=False),
+            patch.object(proxy.appredis, "mget", side_effect=fake_redis_mget),
+            patch.object(proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, "host", ["93.184.216.34"]))),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt_live")),
+            patch.object(proxy.live_manager, "subscribe", subscribe_mock),
+        ):
+            async with app.test_request_context(
+                "/proxy/live/525756_10000?format=flv",
+                headers={"X-Real-IP": "10.1.1.9", "Cookie": "SESSDATA=client_leak"},
+            ):
+                resp = await proxy.proxy_main("live/525756_10000")
+                self.assertEqual(resp.status_code, 200)
+                async with resp.response as body:
+                    _ = [c async for c in aiter(body)]
+
+        subscribe_mock.assert_awaited_once()
+        sub_url, sub_headers, sub_cookies, _client_id = subscribe_mock.await_args.args
+        self.assertEqual(sub_url, flv_url)
+        self.assertEqual(sub_cookies, {})
+        self.assertNotIn("Cookie", sub_headers)
+        self.assertNotIn("cookie", sub_headers)
+        self.assertEqual(sub_headers.get("x-bili-ticket"), "tkt_live")
+        self.assertEqual(sub_headers.get("buvid"), "b3_live")
+        self.assertEqual(sub_headers.get("buvid4"), "b4_live")
+
 
 if __name__ == "__main__":
     unittest.main()

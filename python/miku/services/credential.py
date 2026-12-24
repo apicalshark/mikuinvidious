@@ -63,7 +63,10 @@ def apply_cdn_cred_headers(
     ticket: str | None = None,
     conf: dict[str, Any] | None = None,
 ) -> dict[str, str]:
-    """Apply x-bili-ticket header and decrypted credential headers/cookies for CDN requests."""
+    """Apply x-bili-ticket and non-cookie device headers for CDN requests, stripping any Cookie header."""
+    headers.pop("cookie", None)
+    headers.pop("Cookie", None)
+
     if ticket:
         headers["x-bili-ticket"] = ticket
     else:
@@ -79,23 +82,6 @@ def apply_cdn_cred_headers(
         headers["buvid"] = buvid3
     if buvid4:
         headers["buvid4"] = buvid4
-
-    cookie_pairs = [
-        (name, value)
-        for name, value in (
-            ("SESSDATA", getattr(cred, "sessdata", None)),
-            ("bili_jct", getattr(cred, "bili_jct", None)),
-            ("buvid3", buvid3),
-            ("buvid4", buvid4),
-            ("DedeUserID", getattr(cred, "dedeuserid", None)),
-        )
-        if value
-    ]
-    headers.pop("cookie", None)
-    if cookie_pairs:
-        headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookie_pairs)
-    else:
-        headers.pop("Cookie", None)
     return headers
 
 

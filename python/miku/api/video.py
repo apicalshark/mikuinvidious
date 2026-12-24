@@ -17,7 +17,17 @@ import random
 from miku.api.bvid import av2bv, bv2av
 from miku.core.bili_locale import build_bili_locale_params
 
-from .client import HEADERS, Api, _build_cookie_header, _get_anonymous_cookies, get_bili_client
+from .client import (
+    HEADERS,
+    Api,
+    _build_cookie_header,
+    _get_anonymous_cookies,
+    _has_usable_cookies,
+    get_bili_client,
+    request_raw,
+    request_wbi_raw,
+    rotate_anonymous_cookies,
+)
 from .credential import Credential
 from .exceptions import ApiException, ArgsException, ResponseCodeException
 from .validation import parse_positive_id
@@ -260,6 +270,8 @@ class Video:
             return data
         if not hit_gaia:
             print(f"[Video] {label} returned v_voucher for {self._bvid}; retrying avoidance lane")
+        if not _has_usable_cookies(self.credential.get_cookies()):
+            await rotate_anonymous_cookies()
         retry = dict(params)
         retry.update(
             {
@@ -413,8 +425,10 @@ class Video:
         self._danmaku_upstream_error = False
         client, headers = await self._prepare_danmaku_request()
 
-        resp = await client.get(
+        resp = await request_raw(
+            "GET",
             f"https://api.bilibili.com/x/v1/dm/list.so?oid={cid}",
+            client=client,
             headers=headers,
         )
         import zlib
@@ -464,11 +478,7 @@ class Video:
             self._danmaku_pb_incomplete = True
             self._danmaku_pb_exceeded_limit = True
             return []
-        from miku.api.client import get_wbi_mixin_key
-        from miku.api.wbi import enc_wbi
-
         client, headers = await self._prepare_danmaku_request()
-        mixin = await get_wbi_mixin_key(self.credential)
         locale_params = build_bili_locale_params(bili_locale)
         sem = asyncio.Semaphore(max(1, concurrency))
         aborted = False
@@ -486,12 +496,13 @@ class Video:
                 }
                 if locale_params:
                     params.update(locale_params)
-                signed_params = enc_wbi(params, mixin)
                 try:
-                    resp = await client.get(
+                    resp = await request_wbi_raw(
                         "https://api.bilibili.com/x/v2/dm/wbi/web/seg.so",
-                        params=signed_params,
+                        params=params,
+                        credential=self.credential,
                         headers=headers,
+                        client=client,
                     )
                 except Exception:
                     aborted = True

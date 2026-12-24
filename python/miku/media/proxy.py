@@ -48,7 +48,7 @@ from miku.media.stream import (
     quiet_close_conn,
     schedule_discarded_conn_close,
 )
-from miku.services.credential import apply_cdn_cred_headers, get_web_api_cookies
+from miku.services.credential import apply_cdn_cred_headers
 from miku.state import (
     UPSTREAM_RESPONSE_BLACKLIST,
     Network,
@@ -510,11 +510,15 @@ _PROGRESSIVE_MIRROR_HOSTS = (
     "upos-sz-mirrorbos.bilivideo.com",
 )
 
-_PROGRESSIVE_FAILOVER_STATUSES = frozenset((301, 302, 303, 307, 308, 403, 412, 514))
+_PROGRESSIVE_FAILOVER_STATUSES = frozenset((301, 302, 303, 307, 308, 403, 404, 410, 412, 514))
+
+
+def _is_progressive_failover_status(status_code: int) -> bool:
+    return status_code in _PROGRESSIVE_FAILOVER_STATUSES or status_code >= 500
 
 
 def _is_progressive_pool_retryable_status(status_code: int) -> bool:
-    return status_code in _PROGRESSIVE_FAILOVER_STATUSES or status_code in (400, 408) or status_code >= 500
+    return _is_progressive_failover_status(status_code) or status_code in (400, 408)
 
 
 async def _pooled_cdn_handshake(
@@ -1961,15 +1965,14 @@ async def proxy_main(subpath):
             if live_slot is None:
                 return _too_many_streams()
             client_id = request.args.get("cid") or str(uuid.uuid4())
-            cookie_jar = get_web_api_cookies(shared.appcred)
             try:
                 with pinned_dns_context(pinned_host, pinned_ips):
                     if live_backup_urls:
                         stream, q = await live_manager.subscribe(
-                            url, headers, cookie_jar, client_id, backup_urls=live_backup_urls
+                            url, headers, {}, client_id, backup_urls=live_backup_urls
                         )
                     else:
-                        stream, q = await live_manager.subscribe(url, headers, cookie_jar, client_id)
+                        stream, q = await live_manager.subscribe(url, headers, {}, client_id)
             except BaseException:
                 live_slot.release()
                 raise
@@ -2088,13 +2091,23 @@ async def proxy_main(subpath):
                     headers["x-bili-trace-id"] = TicketManager._generate_trace_id()
                     with pinned_dns_context(pinned_host, pinned_ips):
                         conn, resp_headers = await _cdn_handshake(url, headers, proxy_url, "ticket-refresh retry")
-                    if conn is None:
-                        return Response("Upstream error", status=502)
-                    print(f"[Proxy] Retry status: {resp_headers.status_code}")
+                    if resp_headers is not None:
+                        print(f"[Proxy] Retry status: {resp_headers.status_code}")
+                    else:
+                        print("[Proxy] Retry handshake failed; falling back to mirrors/backups")
 
-                # If still 403/412/514 after retry or redirected on VOD, try backup URL, mirrors, then lower qualities
-                if resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES and not is_live:
-                    await conn.close()
+                # If still failing after retry, redirected, 404/410, or 5xx on VOD, try backup URL, mirrors, then lower qualities
+                if not is_live and (
+                    conn is None or resp_headers is None or _is_progressive_failover_status(resp_headers.status_code)
+                ):
+                    should_delete_primary = (
+                        conn is None
+                        or resp_headers is None
+                        or resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES
+                    )
+                    if conn is not None:
+                        await conn.close()
+                        conn = None
 
                     async def try_url(target_url: str, label: str) -> tuple:
                         ok_fb, fb_host, fb_ips = await _resolve_safe_proxy_ips(target_url, use_dns_cache=True)
@@ -2119,9 +2132,11 @@ async def proxy_main(subpath):
                             await c.close()
                         return None, None, None
 
-                    # CDN URL is stale — delete it so the backend re-fetches
-                    await _safe_redis_delete(f"mikuinv_{vid}_{vidx}_{vqn}")
-                    print(f"[Proxy] Deleted stale CDN URL for qn={vqn}")
+                    # Only delete cached primary URL for stale-URL statuses or ticket-refresh retry failures,
+                    # not transient edge 5xx errors.
+                    if should_delete_primary:
+                        await _safe_redis_delete(f"mikuinv_{vid}_{vidx}_{vqn}")
+                        print(f"[Proxy] Deleted stale CDN URL for qn={vqn}")
 
                     # 1) Try backup URL for current quality
                     bak_key = f"mikuinv_{vid}_{vidx}_{vqn}_bak"
@@ -2137,7 +2152,11 @@ async def proxy_main(subpath):
                             await _safe_redis_delete(bak_key)
 
                     # 1b) Try synthesized .bilivideo.{com,cn} mirrors before lowering quality
-                    if resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES:
+                    if (
+                        conn is None
+                        or resp_headers is None
+                        or _is_progressive_failover_status(resp_headers.status_code)
+                    ):
                         for mirror_url in _synthesize_progressive_mirrors(url):
                             if mirror_url == bak_url:
                                 continue
@@ -2147,7 +2166,11 @@ async def proxy_main(subpath):
                                 break
 
                     # 2) If backup and mirrors also failed, try lower quality URLs from Redis
-                    if resp_headers.status_code in _PROGRESSIVE_FAILOVER_STATUSES:
+                    if (
+                        conn is None
+                        or resp_headers is None
+                        or _is_progressive_failover_status(resp_headers.status_code)
+                    ):
                         print("[Proxy] Backup also failed, trying lower qualities...")
                         QUALITY_ORDER = [64, 32, 16]
                         try:
@@ -2183,9 +2206,8 @@ async def proxy_main(subpath):
                                             break
                         if not fallback_url:
                             print(f"[Proxy] All quality fallbacks failed for {vid}_{vidx}")
-                            return Response(
-                                f"Upstream returned {resp_headers.status_code} and no fallback available", status=502
-                            )
+                            status_desc = resp_headers.status_code if resp_headers is not None else "connection error"
+                            return Response(f"Upstream returned {status_desc} and no fallback available", status=502)
 
                 if is_hls_live and resp_headers.status_code == 200 and _is_hls_playlist_response(url, resp_headers):
                     playlist_conn = conn

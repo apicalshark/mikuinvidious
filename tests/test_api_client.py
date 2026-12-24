@@ -1013,21 +1013,21 @@ class TestCredentialHelpers(unittest.TestCase):
         self.assertEqual(web_cookies["SESSDATA"], "sess%20val")
         self.assertEqual(web_cookies["DedeUserID"], "12345")
 
-        headers = {"User-Agent": "Chrome", "cookie": "stale=1"}
+        headers = {"User-Agent": "Chrome", "cookie": "stale=1", "Cookie": "SESSDATA=old"}
         apply_cdn_cred_headers(headers, cred, ticket="jwt_ticket", conf=enabled_conf)
         self.assertEqual(headers["x-bili-ticket"], "jwt_ticket")
         self.assertEqual(headers["buvid"], "b3_val")
         self.assertEqual(headers["buvid4"], "b4_val")
         self.assertNotIn("cookie", headers)
-        self.assertNotIn("bili_ticket=", headers["Cookie"])
-        self.assertIn("SESSDATA=sess%20val", headers["Cookie"])
-        self.assertIn("DedeUserID=12345", headers["Cookie"])
+        self.assertNotIn("Cookie", headers)
 
-        inactive_headers = {"User-Agent": "Chrome"}
+        inactive_headers = {"User-Agent": "Chrome", "cookie": "stale=1", "Cookie": "SESSDATA=old"}
         apply_cdn_cred_headers(inactive_headers, cred, ticket="jwt_ticket", conf=disabled_conf)
         self.assertEqual(inactive_headers["x-bili-ticket"], "jwt_ticket")
+        self.assertNotIn("cookie", inactive_headers)
         self.assertNotIn("Cookie", inactive_headers)
         self.assertNotIn("buvid", inactive_headers)
+        self.assertNotIn("buvid4", inactive_headers)
 
 
 class TestSyncCleanup(unittest.IsolatedAsyncioTestCase):
@@ -1453,6 +1453,249 @@ class TestCurlDnsFallback(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, "reached_fetch"):
                 await v.get_danmaku_pb(page_index=0, cid=None)
+
+
+class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        bili_client._anonymous_cookies = {}
+        bili_client._anonymous_cookies_expires = 0.0
+        bili_client._anonymous_cookies_last_rotated = 0.0
+        bili_client.recalculate_wbi()
+
+    def tearDown(self):
+        bili_client._anonymous_cookies = {}
+        bili_client._anonymous_cookies_expires = 0.0
+        bili_client._anonymous_cookies_last_rotated = 0.0
+        bili_client.recalculate_wbi()
+
+    async def test_fetch_anonymous_cookies_caps_expiry_to_60s_when_spi_fails_or_empty(self):
+        now = 1_700_000_000.0
+        for label, spi_result in (
+            ("spi_exception", RuntimeError("spi blocked")),
+            ("empty_b3", _FakeResponse(200, json_data={"code": 0, "data": {"b_3": "", "b_4": "b4_ok"}})),
+            ("empty_b4", _FakeResponse(200, json_data={"code": 0, "data": {"b_3": "b3_ok", "b_4": ""}})),
+            ("valid_spi", _FakeResponse(200, json_data={"code": 0, "data": {"b_3": "b3_ok", "b_4": "b4_ok"}})),
+        ):
+            with self.subTest(case=label):
+
+                def handler(*, url, _spi=spi_result, **kwargs):
+                    if url == bili_client._SPI_URL:
+                        if isinstance(_spi, Exception):
+                            raise _spi
+                        return _spi
+                    return _FakeResponse(200, json_data={"code": 0, "data": {"ticket": "tkt", "ttl": 259200}})
+
+                fake_client = _FakeAsyncSession(handler)
+                with patch.object(bili_client, "get_bili_client", AsyncMock(return_value=fake_client)):
+                    cookies, expires = await bili_client._fetch_anonymous_cookies(now)
+
+                self.assertNotIn("bili_ticket", cookies)
+                self.assertTrue(cookies.get("buvid3"))
+                self.assertTrue(cookies.get("buvid4"))
+                if label == "valid_spi":
+                    self.assertGreater(expires, now + 60)
+                else:
+                    self.assertLessEqual(expires, now + 60)
+
+    async def test_rotate_anonymous_cookies_throttles_and_coalesces(self):
+        fetch_calls = 0
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def fake_fetch(now):
+            nonlocal fetch_calls
+            fetch_calls += 1
+            started.set()
+            await release.wait()
+            return {"buvid3": f"b3_{fetch_calls}", "buvid4": f"b4_{fetch_calls}"}, now + 3600
+
+        mono_now = 100.0
+        with (
+            patch.object(bili_client, "_fetch_anonymous_cookies", side_effect=fake_fetch),
+            patch.object(bili_client.time, "monotonic", side_effect=lambda: mono_now),
+        ):
+            t1 = asyncio.create_task(bili_client.rotate_anonymous_cookies())
+            await started.wait()
+            t2 = asyncio.create_task(bili_client.rotate_anonymous_cookies())
+            release.set()
+            r1, r2 = await asyncio.gather(t1, t2)
+            self.assertEqual(fetch_calls, 1)
+            self.assertEqual(r1["buvid3"], "b3_1")
+            self.assertEqual(r2["buvid3"], "b3_1")
+
+            # Inside 30s cooldown -> skipped
+            mono_now = 115.0
+            r3 = await bili_client.rotate_anonymous_cookies()
+            self.assertIsNone(r3)
+            self.assertEqual(fetch_calls, 1)
+
+            # After 30s cooldown -> rotates again
+            mono_now = 135.0
+            r4 = await bili_client.rotate_anonymous_cookies()
+            self.assertEqual(fetch_calls, 2)
+            self.assertEqual(r4["buvid3"], "b3_2")
+
+    async def test_playurl_gaia_retry_rotates_anon_cookies_only_when_unauthenticated(self):
+        from miku.api.video import Video
+
+        api_spec = {
+            "url": "https://api.bilibili.com/x/player/wbi/playurl",
+            "method": "GET",
+            "verify": False,
+            "wbi": True,
+        }
+
+        # Anonymous -352 triggers rotation before single retry
+        attempts = 0
+
+        class FakePlayApi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            async def result(self):
+                nonlocal attempts
+                attempts += 1
+                if attempts == 1:
+                    raise ResponseCodeException(-352, "risk")
+                return {"dash": {"video": []}}
+
+        rotate_mock = AsyncMock(return_value={"buvid3": "new_b3"})
+        v_anon = Video(bvid="BV17x411w7KC")
+        with (
+            patch.object(video_module, "Api", FakePlayApi),
+            patch.object(video_module, "rotate_anonymous_cookies", rotate_mock),
+        ):
+            res = await v_anon._request_playurl(api_spec, {"cid": 1}, "test")
+        self.assertEqual(res, {"dash": {"video": []}})
+        rotate_mock.assert_awaited_once()
+
+        # Anonymous v_voucher triggers rotation before single retry
+        attempts = 0
+
+        class FakeVoucherApi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            async def result(self):
+                nonlocal attempts
+                attempts += 1
+                if attempts == 1:
+                    return {"v_voucher": "voucher_tok"}
+                return {"dash": {"video": [{"id": 80}]}}
+
+        rotate_mock2 = AsyncMock(return_value={"buvid3": "new_b3_2"})
+        with (
+            patch.object(video_module, "Api", FakeVoucherApi),
+            patch.object(video_module, "rotate_anonymous_cookies", rotate_mock2),
+        ):
+            res2 = await v_anon._request_playurl(api_spec, {"cid": 1}, "test")
+        self.assertEqual(res2, {"dash": {"video": [{"id": 80}]}})
+        rotate_mock2.assert_awaited_once()
+
+        # Authenticated credential skips anonymous rotation
+        attempts = 0
+        rotate_mock3 = AsyncMock()
+        v_auth = Video(bvid="BV17x411w7KC", credential=Credential(sessdata="auth_sess"))
+        with (
+            patch.object(video_module, "Api", FakeVoucherApi),
+            patch.object(video_module, "rotate_anonymous_cookies", rotate_mock3),
+        ):
+            res3 = await v_auth._request_playurl(api_spec, {"cid": 1}, "test")
+        self.assertEqual(res3, {"dash": {"video": [{"id": 80}]}})
+        rotate_mock3.assert_not_awaited()
+
+    async def test_request_raw_retries_get_only_and_uses_dns_fallback(self):
+        get_calls = 0
+
+        def get_handler(**kwargs):
+            nonlocal get_calls
+            get_calls += 1
+            if get_calls == 1:
+                raise curl_exceptions.Timeout("transient get timeout")
+            return _FakeResponse(200, text="ok")
+
+        sleep_mock = AsyncMock()
+        with patch.object(bili_client.asyncio, "sleep", sleep_mock):
+            resp = await bili_client.request_raw(
+                "GET",
+                "https://api.bilibili.com/x/v1/dm/list.so?oid=1",
+                client=_FakeAsyncSession(get_handler),
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(get_calls, 2)
+        sleep_mock.assert_awaited_once()
+
+        post_calls = 0
+
+        def post_handler(**kwargs):
+            nonlocal post_calls
+            post_calls += 1
+            raise curl_exceptions.ConnectionError("post drop")
+
+        sleep_mock2 = AsyncMock()
+        with patch.object(bili_client.asyncio, "sleep", sleep_mock2):
+            with self.assertRaises(curl_exceptions.ConnectionError):
+                await bili_client.request_raw(
+                    "POST",
+                    "https://passport.bilibili.com/x/passport-login/web/cookie/refresh",
+                    client=_FakeAsyncSession(post_handler),
+                )
+        self.assertEqual(post_calls, 1)
+        sleep_mock2.assert_not_awaited()
+
+    async def test_request_wbi_raw_only_recalculates_when_key_matches_cached(self):
+        import time
+
+        old_key = "11111111111111111111111111111111"
+        new_key = "22222222222222222222222222222222"
+        recalc_calls = 0
+        orig_recalc = bili_client.recalculate_wbi
+
+        def tracked_recalc():
+            nonlocal recalc_calls
+            recalc_calls += 1
+            orig_recalc()
+
+        call_num = 0
+
+        def handler(*, url, **kwargs):
+            nonlocal call_num
+            call_num += 1
+            if call_num == 1:
+                # Simulate another task already rotating the cached WBI key before this -403 returns
+                bili_client.__dict__["__wbi_mixin_key"] = new_key
+                return SimpleNamespace(
+                    status_code=200,
+                    headers={"content-type": "application/json"},
+                    content=b'{"code":-403}',
+                    json=lambda: {"code": -403, "message": "wbi expired"},
+                )
+            return SimpleNamespace(
+                status_code=200,
+                headers={"content-type": "application/octet-stream"},
+                content=b"OK",
+                json=lambda: None,
+            )
+
+        bili_client.__dict__["__wbi_mixin_key"] = old_key
+        bili_client.__dict__["__wbi_mixin_key_expires"] = time.time() + 3600
+        with patch.object(bili_client, "recalculate_wbi", side_effect=tracked_recalc):
+            resp = await bili_client.request_wbi_raw(
+                "https://api.bilibili.com/x/v2/dm/wbi/web/seg.so",
+                params={"oid": 1, "segment_index": 1},
+                client=_FakeAsyncSession(handler),
+            )
+        self.assertEqual(resp.content, b"OK")
+        self.assertEqual(call_num, 2)
+        self.assertEqual(recalc_calls, 0)
 
 
 if __name__ == "__main__":

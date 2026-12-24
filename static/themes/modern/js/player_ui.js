@@ -3441,21 +3441,25 @@
       const optsContainer = settingsList.querySelector("[data-video-options]");
       if (!optsContainer) return;
       optsContainer.innerHTML = "";
+      const list = Array.isArray(tracks) ? [...tracks] : [];
+      if (list.length > 0 && !list.some((t) => String(t.id) === "auto")) {
+        list.unshift({ id: "auto", qn: "auto", label: I18n.t("Auto") });
+      }
       let activeTrk = null;
-      for (const trk of tracks || []) {
+      for (const trk of list) {
         if (currentId != null && String(trk.id) === String(currentId)) activeTrk = trk;
         const btn = makeOptionButton(
           trk.label,
           { videoQn: trk.qn, qn: trk.qn, videoRepId: trk.id },
           () => {
-            if (typeof onSelectVideo === "function") onSelectVideo(trk);
             syncVideoQuality(trk.qn, trk.label, trk.id);
+            if (typeof onSelectVideo === "function") onSelectVideo(trk);
             closeSettings();
           }
         );
         optsContainer.appendChild(btn);
       }
-      if (!activeTrk && tracks && tracks.length) activeTrk = tracks[0];
+      if (!activeTrk && list.length) activeTrk = list[0];
       if (activeTrk) {
         syncVideoQuality(activeTrk.qn, activeTrk.label, activeTrk.id);
       }

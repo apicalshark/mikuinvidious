@@ -55,6 +55,9 @@ __all__ = [
     "refresh_bili_ticket",
     "get_wbi_mixin_key",
     "recalculate_wbi",
+    "rotate_anonymous_cookies",
+    "request_raw",
+    "request_wbi_raw",
     "HEADERS",
     "FIXED_CHROME_UA",
     "CURL_IMPERSONATE",
@@ -552,6 +555,8 @@ def refresh_bili_ticket():
 
 _anonymous_cookies: dict[str, str] = {}
 _anonymous_cookies_expires: float = 0
+_ANON_ROTATE_COOLDOWN: float = 30.0
+_anonymous_cookies_last_rotated: float = 0.0
 
 
 def _generate_uuid() -> str:
@@ -584,11 +589,13 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
     client = await get_bili_client()
 
     # Step 1: Fetch buvid3/buvid4 from /x/frontend/finger/spi
+    spi_ok = False
     try:
         resp = await _request_with_dns_fallback(client, "GET", _SPI_URL, headers=HEADERS)
         spi = resp.json().get("data") or {}
         cookies["buvid3"] = spi.get("b_3", "")
         cookies["buvid4"] = spi.get("b_4", "")
+        spi_ok = bool(cookies["buvid3"] and cookies["buvid4"])
     except Exception:
         cookies["buvid3"] = ""
         cookies["buvid4"] = ""
@@ -631,7 +638,37 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
         expires = ts + _parse_positive_ttl(ticket_data.get("ttl"))
     except Exception:
         expires = now + 60  # retry in 60s
+    if not spi_ok:
+        expires = min(expires, now + 60)
     return cookies, expires
+
+
+async def rotate_anonymous_cookies() -> dict[str, str] | None:
+    """Force-refresh anonymous cookies at most once per cooldown window.
+
+    Coalesces concurrent rotations through ``_get_anon_sf()`` and returns
+    the refreshed cookie dict, or ``None`` when throttled by cooldown.
+    """
+    global _anonymous_cookies, _anonymous_cookies_expires, _anonymous_cookies_last_rotated
+
+    now_mono = time.monotonic()
+    if _anonymous_cookies_last_rotated and (now_mono - _anonymous_cookies_last_rotated) < _ANON_ROTATE_COOLDOWN:
+        return None
+
+    async def _rotate() -> dict[str, str] | None:
+        global _anonymous_cookies, _anonymous_cookies_expires, _anonymous_cookies_last_rotated
+        rot_mono = time.monotonic()
+        if _anonymous_cookies_last_rotated and (rot_mono - _anonymous_cookies_last_rotated) < _ANON_ROTATE_COOLDOWN:
+            return None
+        _anonymous_cookies = {}
+        _anonymous_cookies_expires = 0.0
+        cookies, expires = await _fetch_anonymous_cookies(time.time())
+        _anonymous_cookies = cookies
+        _anonymous_cookies_expires = expires
+        _anonymous_cookies_last_rotated = time.monotonic()
+        return cookies
+
+    return await _get_anon_sf().execute("anon_cookies", _rotate)
 
 
 async def _get_anonymous_cookies() -> dict[str, str]:
@@ -668,6 +705,92 @@ async def _get_anonymous_cookies() -> dict[str, str]:
 _TRANSIENT_TRANSPORT_ERRORS = (curl_exceptions.Timeout, curl_exceptions.ConnectionError)
 _DEFAULT_GET_RETRIES = 1
 _TRANSIENT_RETRY_BACKOFF = 0.15
+
+
+async def request_raw(
+    method: str,
+    url: str,
+    *,
+    client: AsyncSession | None = None,
+    params: dict[str, Any] | None = None,
+    data: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float | tuple[float, float] | None = None,
+    retries: int = _DEFAULT_GET_RETRIES,
+    quote: bool | None = None,
+):
+    """Execute a raw HTTP request via ``_request_with_dns_fallback`` with GET-only transient retries."""
+    method_upper = method.upper()
+    session = client if client is not None else await get_bili_client()
+    transport_retries_left = max(0, int(retries)) if method_upper == "GET" else 0
+    request_kwargs: dict[str, Any] = {
+        "params": params,
+        "data": data,
+        "headers": headers,
+        "allow_redirects": False,
+    }
+    if timeout is not None:
+        request_kwargs["timeout"] = timeout
+    if quote is not None:
+        request_kwargs["quote"] = quote
+
+    while True:
+        try:
+            return await _request_with_dns_fallback(session, method_upper, url, **request_kwargs)
+        except _TRANSIENT_TRANSPORT_ERRORS:
+            if transport_retries_left <= 0:
+                raise
+            transport_retries_left -= 1
+            await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF)
+
+
+async def request_wbi_raw(
+    url: str,
+    params: dict[str, Any] | None = None,
+    *,
+    credential: Credential | None = None,
+    headers: dict[str, str] | None = None,
+    client: AsyncSession | None = None,
+    timeout: float | tuple[float, float] | None = None,
+    retries: int = _DEFAULT_GET_RETRIES,
+):
+    """Execute a WBI-signed raw GET request with up to 3 attempts on JSON ``code == -403``."""
+    parsed_url = urlsplit(url)
+    session = client if client is not None else await get_bili_client()
+    base_params: dict[str, Any] = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
+    if params:
+        for k, v in params.items():
+            if v is None:
+                continue
+            base_params[k] = int(v) if isinstance(v, bool) else v
+
+    wbi_retries = 3
+    resp = None
+    for attempt in range(wbi_retries):
+        mixin = await get_wbi_mixin_key(credential)
+        signed = _enc_wbi(dict(base_params), mixin)
+        request_url = urlunsplit(parsed_url._replace(query=encode_wbi_query(signed)))
+        resp = await request_raw(
+            "GET",
+            request_url,
+            client=session,
+            headers=headers,
+            timeout=timeout,
+            retries=retries,
+            quote=False,
+        )
+        ct = (resp.headers.get("content-type") or "").lower()
+        if ct.startswith("application/json"):
+            try:
+                payload = resp.json()
+            except Exception:
+                payload = None
+            if isinstance(payload, dict) and payload.get("code") == -403 and attempt < wbi_retries - 1:
+                if __wbi_mixin_key == mixin:
+                    recalculate_wbi()
+                continue
+        return resp
+    return resp
 
 
 class Api:

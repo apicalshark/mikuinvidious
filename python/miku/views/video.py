@@ -242,8 +242,9 @@ async def api_component_player(vid, idx):
         )
 
     audio_only = request.args.get("audio_only") == "1"
+    force_progressive = request.args.get("progressive") == "1"
     paywall = bool((dash_data or {}).get("paywall"))
-    is_dash = has_valid_dash_tracks(dash_data)
+    is_dash = False if force_progressive else has_valid_dash_tracks(dash_data)
     dash_url = sign_dash_manifest_url(vid, idx, audio_only=audio_only) if is_dash else ""
     dash_video_tracks = ((dash_data or {}).get("dash") or {}).get("video") or []
     dash_tracks_by_quality = {}
@@ -881,7 +882,7 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
                     data = await video_get_dash_for_qn(v, effective_idx)
                 if has_valid_dash_tracks(data):
                     await cache_dash_data(vid, effective_idx, data)
-                elif data and data.get("durl"):
+                elif data and (data.get("durl") or data.get("durls")):
                     try:
                         async with asyncio.timeout(25.0):
                             await fetch_durl_supported_src(v, vid, effective_idx, play_data=data)

@@ -273,7 +273,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
                 self._status_code = status_code
                 self._content = content
 
-            async def get(self, url, *, headers=None, **kwargs):
+            async def request(self, method, url, *, headers=None, **kwargs):
                 nonlocal calls
                 calls += 1
                 resp = MagicMock()
@@ -456,7 +456,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         calls = 0
 
         class _FakeBomClient:
-            async def get(self, url, *, headers=None, **kwargs):
+            async def request(self, method, url, *, headers=None, **kwargs):
                 nonlocal calls
                 calls += 1
                 resp = MagicMock()

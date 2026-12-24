@@ -517,7 +517,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
         vod_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1"
         client = app.test_client()
 
-        for status_code in (200, 404):
+        for status_code in (200, 416):
             for bad_ct in (
                 "text/html; charset=utf-8",
                 "application/xhtml+xml",
@@ -621,7 +621,7 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
             ),
             (
                 "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4?e=1",
-                404,
+                416,
                 {},
                 "application/octet-stream",
             ),
