@@ -48,6 +48,7 @@ yourdomain {
         X-Content-Type-Options "nosniff"
         X-Frame-Options "DENY"
         Referrer-Policy "no-referrer"
+        X-DNS-Prefetch-Control "off"
     }
 
     handle_errors {
@@ -58,12 +59,13 @@ yourdomain {
             X-Content-Type-Options "nosniff"
             X-Frame-Options "DENY"
             Referrer-Policy "no-referrer"
+            X-DNS-Prefetch-Control "off"
         }
         respond "" {err.status_code}
     }
 
     handle /static/* {
-    	header Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+    	header Permissions-Policy "accelerometer=(), browsing-topics=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
     	header Cross-Origin-Resource-Policy "same-origin"
     	header Cache-Control "public, max-age=86400"
     	reverse_proxy app:8080 {

@@ -18,7 +18,7 @@ if "unittest" not in sys.modules and "pytest" not in sys.modules:
 
     configure_logging()
 
-from miku.api.client import get_bili_ticket
+from miku.api.client import get_bili_ticket, request_settings
 from miku.core.app import create_app
 from miku.core.config import (
     CACHE_SCHEMA_VERSION,
@@ -130,8 +130,11 @@ appcred = init_credentials(appconf)
 # 5. Quart application setup
 app = create_app(appconf)
 
-# 6. Configure global proxy for bilibili_api
+# 6. Configure global proxy and anonymous cookie TTLs for bilibili_api
 configure_bilibili_api_proxy(Network.get_proxy())
+_privacy_conf = appconf.get("privacy") if isinstance(appconf.get("privacy"), dict) else {}
+request_settings.set_anonymous_cookie_ttl(_privacy_conf.get("anonymous_cookie_ttl_seconds", 3600))
+request_settings.set_anonymous_session_ttl(_privacy_conf.get("anonymous_session_ttl_seconds", 900))
 
 __all__ = [
     "APP_VERSION",

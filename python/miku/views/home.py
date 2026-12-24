@@ -20,6 +20,7 @@ from miku.media.b23_resolver import (
     _is_valid_domain,
     clean_bilibili_url,
     extract_b23_or_bili_url,
+    is_shortlink_domain,
     resolve_b23_target,
     strip_bilibili_tracking_params,
 )
@@ -205,7 +206,7 @@ async def search_view():
 
     extracted_url = extract_b23_or_bili_url(q)
     extracted_host = (urlparse(extracted_url).hostname or "").lower() if extracted_url else ""
-    if _is_valid_domain(extracted_host, "b23.tv"):
+    if is_shortlink_domain(extracted_host):
         res = await resolve_b23_target(q)
         if res.get("status") == "ok" and res.get("local_path"):
             return redirect(res["local_path"])

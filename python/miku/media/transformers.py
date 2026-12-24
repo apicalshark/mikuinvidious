@@ -91,7 +91,7 @@ def format_description(raw_desc):
     formatted_paragraphs = []
     for p in paragraphs:
         if p.strip():
-            safe_text = _linkify_plain_segment(html.escape(p.strip()))
+            safe_text = _render_plain_segment(p.strip(), linkify_timestamps=True)
             inner = safe_text.replace("\n", "<br>")
             formatted_paragraphs.append(f"<p>{inner}</p>")
 
@@ -379,9 +379,30 @@ def _build_mention_map(members) -> dict[str, str]:
 def _rewrite_bilibili_url(raw_url: str) -> str | None:
     parsed = urlparse(raw_url)
     host = (parsed.hostname or "").lower()
+    from miku.media.b23_resolver import (
+        B23_SHORT_ID_RE,
+        build_local_shortlink_path,
+        clean_bilibili_url,
+        match_shortlink_domain,
+    )
+
+    short_domain = match_shortlink_domain(host)
+    if short_domain:
+        if parsed.scheme not in ("http", "https"):
+            return None
+        path = parsed.path or ""
+        if not path.startswith("/") or path.startswith("//"):
+            return None
+        short_id = path[1:].rstrip("/")
+        if "/" in short_id or not B23_SHORT_ID_RE.fullmatch(short_id):
+            return None
+        rewritten = build_local_shortlink_path(short_domain, short_id)
+        if parsed.fragment:
+            rewritten = f"{rewritten}#{parsed.fragment}"
+        return rewritten
+
     if host != "bilibili.com" and not host.endswith(".bilibili.com"):
         return None
-    from miku.media.b23_resolver import clean_bilibili_url
 
     info = clean_bilibili_url(raw_url)
     local_path = info.get("local_path") if isinstance(info, dict) else ""

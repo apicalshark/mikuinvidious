@@ -752,7 +752,10 @@ globalThis.IntersectionObserver = class MockIntersectionObserver {{
   }}
 }};
 
-const lsMap = new Map([["miku_watch_history_retention", "7d"]]);
+const lsMap = new Map([
+  ["miku_watch_history_enabled", "1"],
+  ["miku_watch_history_retention", "7d"],
+]);
 const mockIdb = createIndexedMockDB(entries);
 globalThis.indexedDB = mockIdb;
 

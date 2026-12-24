@@ -22,6 +22,23 @@ class TestSearchAutoJump(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.headers.get("Location"), "/video/BV1xx411c7xx")
             mock_resolve.assert_awaited_once_with("https://b23.tv/abc123")
 
+    async def test_search_acg_tv_and_b22_top_shortlinks_redirect(self):
+        for short_url, expected_loc in (
+            ("https://acg.tv/u12345", "/video/BV1acg411c7xx"),
+            ("https://b22.top/xyz999", "/video/BV1b22411c7yy"),
+        ):
+            with (
+                self.subTest(short_url=short_url),
+                patch(
+                    "miku.views.home.resolve_b23_target",
+                    new=AsyncMock(return_value={"status": "ok", "local_path": expected_loc}),
+                ) as mock_resolve,
+            ):
+                resp = await self.client.get("/search", query_string={"q": short_url})
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp.headers.get("Location"), expected_loc)
+                mock_resolve.assert_awaited_once_with(short_url)
+
     async def test_search_b23_url_redirects_to_bangumi(self):
         with patch(
             "miku.views.home.resolve_b23_target",
@@ -278,6 +295,29 @@ class TestB23Redirect(unittest.IsolatedAsyncioTestCase):
     async def test_b23_redirect_invalid_format(self):
         resp = await self.client.get("/b23/bad!chars")
         self.assertEqual(resp.status_code, 404)
+
+    async def test_b23_redirect_host_query_param_allowlist(self):
+        for host, expected_url in (
+            ("acg.tv", "https://acg.tv/abc123"),
+            ("b22.top", "https://b22.top/abc123"),
+            ("b23.tv", "https://b23.tv/abc123"),
+        ):
+            with (
+                self.subTest(host=host),
+                patch(
+                    "miku.app.resolve_b23_target",
+                    new=AsyncMock(return_value={"status": "ok", "local_path": "/video/BV1xx411c7xx"}),
+                ) as mock_resolve,
+            ):
+                resp = await self.client.get(f"/b23/abc123?host={host}")
+                self.assertEqual(resp.status_code, 302)
+                self.assertEqual(resp.headers.get("Location"), "/video/BV1xx411c7xx")
+                mock_resolve.assert_awaited_once_with(expected_url)
+
+        with patch("miku.app.resolve_b23_target", new=AsyncMock()) as mock_resolve:
+            resp_bad = await self.client.get("/b23/abc123?host=evil.com")
+            self.assertEqual(resp_bad.status_code, 404)
+            mock_resolve.assert_not_awaited()
 
     async def test_search_redirects_article_and_opus_urls_to_read_path(self):
         cases = [

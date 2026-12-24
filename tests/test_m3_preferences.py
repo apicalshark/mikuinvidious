@@ -387,6 +387,6 @@ vm.runInNewContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), ctx);
 
 assert.ok(themeBtn.listenerCount("click") > 0, "toggle_theme click listener must be bound");
 assert.ok(searchForm.listenerCount("submit") > 0, "searchForm submit listener must be bound inside initPreferences");
-assert.ok(cookieWrites.some((c) => c.includes("; path=/;")), "fallback cookie must include path=/");
+assert.strictEqual(cookieWrites.length, 0, "initPreferences must not write fallback cookies on QuotaExceededError");
 """
         assert_node_script(self, script)

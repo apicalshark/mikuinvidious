@@ -301,6 +301,8 @@ class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
             '<a href="https://www.bilibili.com/blackboard/topic.html?spm_id_from=333.1&amp;vd_source=xyz#top">topic</a>'
             '<a href="https://b23.tv/abc123?foo=bar">short</a>'
             '<a href="https://sub.b23.tv/AbC12345/?spm_id_from=1#frag">subshort</a>'
+            '<a href="https://acg.tv/u12345?spm_id_from=1">acgshort</a>'
+            '<a href="https://b22.top/XyZ789#part">b22short</a>'
             '<a href="https://b23.tv/ab">too-short</a>'
             '<a href="https://b23.tv/abc123/extra">multi-seg</a>'
             '<a href="https://evilb23.tv/abc123">lookalike</a>'
@@ -314,6 +316,8 @@ class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("vd_source", cleaned_article)
         self.assertIn('href="/b23/abc123"', cleaned_article)
         self.assertIn('href="/b23/AbC12345#frag"', cleaned_article)
+        self.assertIn('href="/b23/u12345?host=acg.tv"', cleaned_article)
+        self.assertIn('href="/b23/XyZ789?host=b22.top#part"', cleaned_article)
         self.assertNotIn("https://b23.tv/abc123?foo=bar", cleaned_article)
         self.assertIn('href="https://b23.tv/ab"', cleaned_article)
         self.assertIn('href="https://b23.tv/abc123/extra"', cleaned_article)
@@ -529,3 +533,194 @@ eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
 }});
 """
         assert_node_script(self, script)
+
+    def test_history_page_skips_indexeddb_when_disabled_and_defers_on_subscriptions_tab(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+function runHistoryEnv({{ search = "", hasDatabasesApi = true, existingDbs = [], initialLs = {{}} }} = {{}}) {{
+  const tabHistory = new MockEl("button");
+  tabHistory.dataset = {{ libraryTab: "history" }};
+  const tabSubs = new MockEl("button");
+  tabSubs.dataset = {{ libraryTab: "subscriptions" }};
+  const elements = {{
+    "library-tablist": new MockEl("div"),
+    "tab-history": tabHistory,
+    "tab-subscriptions": tabSubs,
+    "panel-history": new MockEl("div"),
+    "panel-subscriptions": new MockEl("div"),
+    "history-grid": new MockEl("div"),
+    "history-empty-state": new MockEl("div"),
+    "history-empty-title": new MockEl("h2"),
+    "history-empty-desc": new MockEl("p"),
+    "history-enable-btn": new MockEl("button"),
+    "history-retention-notice": new MockEl("span"),
+    "history-tab-count": new MockEl("span"),
+    "history-import-btn": new MockEl("button"),
+    "history-import-input": new MockEl("input"),
+  }};
+  elements["history-enable-btn"].classList.add("hidden");
+
+  const lsMap = new Map(Object.entries(initialLs));
+  let idbOpenCalls = 0;
+  const storedEntries = [];
+
+  const doc = new EventTarget();
+  doc.getElementById = (id) => elements[id] || null;
+  doc.createElement = (tag) => new MockEl(tag);
+  doc.createDocumentFragment = () => ({{ children: [], appendChild(c) {{ this.children.push(c); return c; }} }});
+  doc.title = "";
+
+  const win = {{
+    localStorage: {{
+      getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+      setItem: (k, v) => lsMap.set(k, String(v)),
+      removeItem: (k) => lsMap.delete(k),
+    }},
+    location: {{ search, hash: "", pathname: "/history" }},
+    history: {{ replaceState() {{}} }},
+    addEventListener() {{}},
+  }};
+
+  const idb = {{
+    open() {{
+      idbOpenCalls += 1;
+      const db = {{
+        objectStoreNames: {{ contains: () => true }},
+        transaction() {{
+          const store = {{
+            getAll() {{
+              const req = {{ onsuccess: null, result: storedEntries.slice() }};
+              queueMicrotask(() => req.onsuccess && req.onsuccess());
+              return req;
+            }},
+            put(entry) {{
+              storedEntries.push(entry);
+            }},
+            clear() {{
+              storedEntries.length = 0;
+            }},
+          }};
+          const tx = {{ oncomplete: null, objectStore: () => store }};
+          queueMicrotask(() => queueMicrotask(() => tx.oncomplete && tx.oncomplete()));
+          return tx;
+        }},
+      }};
+      const req = {{ result: db, onsuccess: null }};
+      queueMicrotask(() => req.onsuccess && req.onsuccess());
+      return req;
+    }},
+  }};
+  if (hasDatabasesApi) {{
+    idb.databases = async () => existingDbs.slice();
+  }}
+
+  globalThis.document = doc;
+  globalThis.window = win;
+  globalThis.localStorage = win.localStorage;
+  globalThis.indexedDB = idb;
+
+  eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+  globalThis.helpers = globalThis.window.helpers;
+  globalThis.I18n = globalThis.window.I18n;
+  eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
+  eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
+
+  return {{ elements, lsMap, getOpenCalls: () => idbOpenCalls, doc, H: window.MikuWatchHistory }};
+}}
+
+(async () => {{
+  // 1. Disabled & no existing DB -> indexedDB.open is NEVER called on load
+  const e1 = runHistoryEnv({{ hasDatabasesApi: true, existingDbs: [] }});
+  e1.doc.dispatchEvent(new Event("DOMContentLoaded"));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.strictEqual(e1.getOpenCalls(), 0, "Must not open IndexedDB when disabled and no DB exists");
+  assert.strictEqual(e1.elements["history-enable-btn"].classList.contains("hidden"), false);
+
+  // Clicking enable opens DB and loads entries
+  e1.elements["history-enable-btn"].dispatchEvent(new Event("click"));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(e1.getOpenCalls() >= 1, "Enabling watch history should load entries");
+
+  // saveProgress writes marker; clearAll removes marker
+  await e1.H.saveProgress({{ vid: "BV1xx411c7mD", title: "Test", position: 10, duration: 100 }});
+  assert.strictEqual(e1.lsMap.get("miku_watch_history_has_db"), "1");
+  await e1.H.clearAll();
+  assert.strictEqual(e1.lsMap.has("miku_watch_history_has_db"), false);
+
+  // 2. ?tab=subscriptions defers loadEntries even when enabled until history tab is clicked
+  const e2 = runHistoryEnv({{ search: "?tab=subscriptions", initialLs: {{ miku_watch_history_enabled: "1" }} }});
+  e2.doc.dispatchEvent(new Event("DOMContentLoaded"));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.strictEqual(e2.getOpenCalls(), 0, "Must defer IndexedDB open when landing on subscriptions tab");
+  e2.elements["tab-history"].dispatchEvent(new Event("click"));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(e2.getOpenCalls() >= 1, "Switching to history tab should trigger loadEntries");
+
+  // 3. Fallback when indexedDB.databases() is unavailable uses localStorage marker
+  const e3 = runHistoryEnv({{ hasDatabasesApi: false }});
+  assert.strictEqual(await e3.H.hasExistingDb(), false);
+  e3.doc.dispatchEvent(new Event("DOMContentLoaded"));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.strictEqual(e3.getOpenCalls(), 0);
+
+  // Importing while disabled forces reload and sets marker
+  const importInput = e3.elements["history-import-input"];
+  importInput.files = [{{ text: async () => JSON.stringify({{ version: 1, entries: [{{ vid: "BV1imp123456", title: "Imp", position: 5, duration: 60 }}] }}) }}];
+  importInput.dispatchEvent(new Event("change"));
+  await new Promise((r) => setTimeout(r, 40));
+  assert.strictEqual(e3.lsMap.get("miku_watch_history_has_db"), "1");
+  assert.ok(e3.getOpenCalls() >= 1, "Importing JSON while disabled must open DB and reload entries");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+
+class TestPrivacyHeaders(unittest.IsolatedAsyncioTestCase):
+    async def test_app_emits_privacy_headers_and_dns_prefetch_meta(self):
+        from miku.app import add_security_headers
+        from quart import Response as QuartResponse
+
+        client = app.test_client()
+        resp = await client.get("/licenses")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("X-DNS-Prefetch-Control"), "off")
+        self.assertEqual(resp.headers.get("Cross-Origin-Resource-Policy"), "same-origin")
+        pp = resp.headers.get("Permissions-Policy", "")
+        for directive in (
+            "accelerometer=()",
+            "browsing-topics=()",
+            "camera=()",
+            "geolocation=()",
+            "gyroscope=()",
+            "magnetometer=()",
+            "microphone=()",
+            "payment=()",
+            "usb=()",
+        ):
+            self.assertIn(directive, pp)
+
+        html = await resp.get_data(as_text=True)
+        self.assertIn('<meta http-equiv="x-dns-prefetch-control" content="off" />', html)
+
+        # Responses with Access-Control-Allow-Origin: * get Cross-Origin-Resource-Policy: cross-origin
+        async with app.test_request_context("/api/test"):
+            r_cors = QuartResponse("ok", content_type="application/json")
+            r_cors.headers["Access-Control-Allow-Origin"] = "*"
+            r_cors = await add_security_headers(r_cors)
+            self.assertEqual(r_cors.headers.get("Cross-Origin-Resource-Policy"), "cross-origin")
+
+    def test_caddyfiles_emit_matching_privacy_headers(self):
+        for rel_path in ("Caddyfile.example", "example/docker/Caddyfile.prod.example"):
+            text = (ROOT / rel_path).read_text(encoding="utf-8")
+            self.assertIn('X-DNS-Prefetch-Control "off"', text, rel_path)
+            self.assertIn("browsing-topics=()", text, rel_path)
+            self.assertIn("accelerometer=()", text, rel_path)
+            self.assertIn('Cross-Origin-Resource-Policy "same-origin"', text, rel_path)
+            self.assertIn('Referrer-Policy "no-referrer"', text, rel_path)

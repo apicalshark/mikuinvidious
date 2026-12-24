@@ -111,7 +111,7 @@ class User:
             self._articles_degraded = False
 
     async def get_user_info(self) -> dict:
-        lease = _risk_cooldowns.acquire(SURFACE_ACC_INFO, self.credential)
+        lease = _risk_cooldowns.acquire(SURFACE_ACC_INFO, self.credential, use_credential=False)
         primary_empty_or_gated = False
         try:
             if lease is not None:
@@ -192,7 +192,7 @@ class User:
             order = order.value
         pn = _normalize_page_arg(pn, 1, "pn")
         ps = _normalize_page_arg(ps, 30, "ps")
-        lease = _risk_cooldowns.acquire(SURFACE_ARC_SEARCH, self.credential)
+        lease = _risk_cooldowns.acquire(SURFACE_ARC_SEARCH, self.credential, use_credential=False)
         primary_empty_or_gated = False
         try:
             if lease is None:
@@ -254,7 +254,9 @@ class User:
                     lease.record_failure()
                 if self._cursor_empty_outcome is not None:
                     _, cursor_was_probe = self._cursor_empty_outcome
-                    _risk_cooldowns.record_failure(SURFACE_APP_CURSOR, self.credential, is_probe=cursor_was_probe)
+                    _risk_cooldowns.record_failure(
+                        SURFACE_APP_CURSOR, self.credential, is_probe=cursor_was_probe, use_credential=False
+                    )
             return fallback_res
         finally:
             self._cursor_empty_outcome = None
@@ -272,7 +274,7 @@ class User:
             order = order.value
         ps = _normalize_page_arg(ps, 20, "ps")
         self._cursor_empty_outcome = None
-        lease = _risk_cooldowns.acquire(SURFACE_APP_CURSOR, self.credential)
+        lease = _risk_cooldowns.acquire(SURFACE_APP_CURSOR, self.credential, use_credential=False)
         if lease is None:
             return None
         app_key = "1d8b6e7d45233436"

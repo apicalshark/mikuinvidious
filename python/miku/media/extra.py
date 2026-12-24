@@ -12,7 +12,13 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from bs4 import BeautifulSoup
 
 from miku.core.url_signing import sign_pic_target
-from miku.media.b23_resolver import B23_SHORT_ID_RE, clean_bilibili_url, strip_bilibili_tracking_params
+from miku.media.b23_resolver import (
+    B23_SHORT_ID_RE,
+    build_local_shortlink_path,
+    clean_bilibili_url,
+    match_shortlink_domain,
+    strip_bilibili_tracking_params,
+)
 from miku.ui.sanitizer import sanitize_html
 
 _SAFE_COLOR_RE = re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,24})$")
@@ -34,7 +40,8 @@ def _rewrite_bilibili_link(raw_url: str) -> str:
     except ValueError:
         return raw_url
     host = (parsed.hostname or "").lower()
-    if host == "b23.tv" or host.endswith(".b23.tv"):
+    short_domain = match_shortlink_domain(host)
+    if short_domain:
         if parsed.scheme not in ("http", "https"):
             return raw_url
         path = parsed.path or ""
@@ -43,7 +50,7 @@ def _rewrite_bilibili_link(raw_url: str) -> str:
         short_id = path[1:].rstrip("/")
         if "/" in short_id or not B23_SHORT_ID_RE.fullmatch(short_id):
             return raw_url
-        rewritten = f"/b23/{short_id}"
+        rewritten = build_local_shortlink_path(short_domain, short_id)
         if parsed.fragment:
             rewritten = f"{rewritten}#{parsed.fragment}"
         return rewritten

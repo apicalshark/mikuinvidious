@@ -31,6 +31,10 @@
     const subsSubtitle = document.getElementById("subs-subtitle");
     const historyTabCount = document.getElementById("history-tab-count");
 
+    let initialTab = "history";
+    let historyLoaded = false;
+    let onHistoryTabActivated = null;
+
     if (tabList && tabHistory && tabSubs && panelHistory && panelSubs) {
       const tabs = [tabHistory, tabSubs];
       const setActiveTab = (tabName, updateUrl) => {
@@ -69,11 +73,13 @@
         }
         if (isSubs) {
           document.dispatchEvent(new CustomEvent("miku:subscriptions-tab-shown"));
+        } else if (typeof onHistoryTabActivated === "function") {
+          onHistoryTabActivated();
         }
       };
 
       const params = new URLSearchParams(window.location.search);
-      const initialTab =
+      initialTab =
         params.get("tab") === "subscriptions" ||
         window.location.hash === "#subscriptions" ||
         libraryPage?.dataset.initialTab === "subscriptions"
@@ -436,9 +442,20 @@
       paginator.reset(filtered);
     }
 
-    async function loadEntries() {
+    async function loadEntries(options) {
+      const force = Boolean(options && options.force);
       updateRetentionNotice();
+      if (!force && !H.isEnabled()) {
+        const hasDb = typeof H.hasExistingDb === "function" ? await H.hasExistingDb() : false;
+        if (!hasDb) {
+          historyLoaded = true;
+          setAllEntries([]);
+          render();
+          return;
+        }
+      }
       const db = await H.openDb();
+      historyLoaded = true;
       if (!db) {
         setAllEntries([]);
         render();
@@ -453,11 +470,16 @@
       render();
     }
 
+    onHistoryTabActivated = () => {
+      if (!historyLoaded) {
+        loadEntries();
+      }
+    };
+
     if (enableBtn) {
-      enableBtn.addEventListener("click", () => {
+      enableBtn.addEventListener("click", async () => {
         H.setEnabled(true);
-        updateRetentionNotice();
-        render();
+        await loadEntries();
         showStatus(I18n.t("Watch history enabled locally in this browser."));
       });
     }
@@ -599,7 +621,7 @@
             showStatus(I18n.t("Import failed: %(reason)s", { reason: result.error }), true);
             return;
           }
-          await loadEntries();
+          await loadEntries({ force: true });
           showStatus(I18n.t("Imported %(count)s entries.", { count: result.imported }), false);
         } catch {
           showStatus(I18n.t("Import failed: could not read file."), true);
@@ -607,7 +629,11 @@
       });
     }
 
-    await loadEntries();
+    if (initialTab === "subscriptions") {
+      updateRetentionNotice();
+    } else {
+      await loadEntries();
+    }
   });
 })();
 

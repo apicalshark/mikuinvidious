@@ -1675,3 +1675,68 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("if-range", lowered)
         self.assertNotIn("if-none-match", lowered)
         self.assertNotIn("if-modified-since", lowered)
+
+    def test_is_hls_playlist_response_fail_closed_detection(self):
+        from miku.media.proxy import _is_hls_playlist_response
+
+        def _rh(ct):
+            return SimpleNamespace(headers={} if ct is None else {"content-type": ct})
+
+        m3u8_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/100/index.m3u8?expires=999"
+        master_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/100/master?expires=999"
+        # Explicit HLS content types and .m3u8 URLs
+        self.assertTrue(_is_hls_playlist_response("https://cdn/live", _rh("application/vnd.apple.mpegurl")))
+        self.assertTrue(_is_hls_playlist_response("https://cdn/live", _rh("application/x-mpegurl; charset=utf-8")))
+        self.assertTrue(_is_hls_playlist_response(m3u8_url, _rh("application/octet-stream")))
+        # Absent or generic Content-Type on extensionless playlist URL -> treated as playlist (fail-closed)
+        self.assertTrue(_is_hls_playlist_response(master_url, _rh("")))
+        self.assertTrue(_is_hls_playlist_response(master_url, _rh(None)))
+        self.assertTrue(_is_hls_playlist_response(master_url, _rh("application/octet-stream")))
+        self.assertTrue(_is_hls_playlist_response(master_url, _rh("text/plain")))
+        # Binary media / JSON content types on extensionless playlist URL -> not playlist
+        for ct in ("video/mp4", "video/mp2t", "audio/aac", "image/jpeg", "application/json"):
+            with self.subTest(ct=ct):
+                self.assertFalse(_is_hls_playlist_response(master_url, _rh(ct)))
+        # Binary segment extensions -> not playlist even with absent/generic CT
+        for ext in (".m4s", ".ts", ".cmfv", ".cmfa", ".key"):
+            seg_url = f"https://d1--ov-gotcha207.bilivideo.com/live-bvc/100/seg001{ext}?foo=1"
+            with self.subTest(ext=ext):
+                self.assertFalse(_is_hls_playlist_response(seg_url, _rh("")))
+                self.assertFalse(_is_hls_playlist_response(seg_url, _rh("application/octet-stream")))
+
+    async def test_proxy_live_hls_entry_fail_closed_rewrites_octet_stream_and_rejects_raw_upstream(self):
+        cdn_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/stream?expires=1795091193"
+        playlist_body = b'#EXTM3U\n#EXT-X-MAP:URI="init.m4s"\n#EXTINF:1.0,\nseg1.m4s\n'
+
+        # 1. Valid playlist with generic application/octet-stream and extensionless URL is still rewritten
+        conn_ok = FakeCdnConnection(chunks=[playlist_body])
+        rh_ok = SimpleNamespace(status_code=200, headers={"content-type": "application/octet-stream"})
+        client = app.test_client()
+
+        async def fake_mget(keys):
+            return [cdn_url if k == "miku_live_hls_99999" else None for k in keys]
+
+        with (
+            patch("miku.media.proxy.appredis.mget", side_effect=fake_mget),
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", new=AsyncMock(return_value=(conn_ok, rh_ok))),
+        ):
+            resp_ok = await client.get("/proxy/live/99999?format=hls")
+            data_ok = await resp_ok.get_data(as_text=True)
+
+        self.assertEqual(resp_ok.status_code, 200)
+        self.assertIn("/proxy/live_hls?sig=", data_ok)
+        self.assertNotIn("https://d1--ov-gotcha207.bilivideo.com", data_ok)
+
+        # 2. Invalid/unrewritable playlist on /proxy/live/<id>?format=hls fails closed with 502
+        conn_bad = FakeCdnConnection(chunks=[b"#EXTM3U\n#EXTINF:1.0,\nhttps://evil.example.com/seg1.m4s\n"])
+        rh_bad = SimpleNamespace(status_code=200, headers={"content-type": "text/plain"})
+        with (
+            patch("miku.media.proxy.appredis.mget", side_effect=fake_mget),
+            patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=True)),
+            patch("miku.media.proxy.TicketManager.get_ticket", new=AsyncMock(return_value="tkt")),
+            patch("miku.media.proxy._establish_cdn_connection", new=AsyncMock(return_value=(conn_bad, rh_bad))),
+        ):
+            resp_bad = await client.get("/proxy/live/99999?format=hls")
+        self.assertEqual(resp_bad.status_code, 502)

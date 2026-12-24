@@ -312,7 +312,8 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
 
         async def handler(url, params, kwargs):
             cred = kwargs.get("credential")
-            scope = credential_scope_key(cred)
+            use_cred = kwargs.get("use_credential", False)
+            scope = credential_scope_key(cred, use_credential=use_cred)
             calls.append((url, scope))
             if "acc/info" in url:
                 if scope == "anon":
@@ -327,9 +328,12 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(anon_first["name"], "AnonFallback")
             self.assertTrue(_tracker_cooling_down(self.tracker, SURFACE_ACC_INFO, Credential()))
             self.assertFalse(_tracker_cooling_down(self.tracker, SURFACE_ACC_INFO, auth_cred))
+            self.assertEqual(credential_scope_key(auth_cred, use_credential=False), "anon")
+            self.assertTrue(credential_scope_key(auth_cred, use_credential=True).startswith("auth:"))
 
+            # Public User.get_user_info uses use_credential=False, so even with auth_cred it stays in anon scope
             auth_res = await user.User(uid=102, credential=auth_cred).get_user_info()
-            self.assertEqual(auth_res["name"], "AuthedCreator")
+            self.assertEqual(auth_res["name"], "AnonFallback")
 
             anon_second = await user.User(uid=103, credential=Credential()).get_user_info()
             self.assertEqual(anon_second["name"], "AnonFallback")
@@ -339,7 +343,7 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
             [
                 ("https://api.bilibili.com/x/space/wbi/acc/info", "anon"),
                 ("https://api.bilibili.com/x/web-interface/card", "anon"),
-                ("https://api.bilibili.com/x/space/wbi/acc/info", credential_scope_key(auth_cred)),
+                ("https://api.bilibili.com/x/web-interface/card", "anon"),
                 ("https://api.bilibili.com/x/web-interface/card", "anon"),
             ],
         )

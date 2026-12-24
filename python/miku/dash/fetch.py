@@ -139,6 +139,7 @@ async def _fetch_pgc_playurl(params: dict, credential=None) -> dict:
         _PGC_PLAYURL_V2_URL,
         "GET",
         verify=False,
+        use_credential=active_cred is not None,
         credential=active_cred,
         params=params,
     )

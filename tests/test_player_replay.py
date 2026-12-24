@@ -3853,6 +3853,77 @@ assert.strictEqual(mseSaved.selected.isFlv, true);
 """
         assert_node_script(self, test_script)
 
+    def test_dash_player_disables_localstorage_caching_and_utc_sync_before_initialize(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const src = fs.readFileSync({str(player_js)!r}, "utf8");
+const start = src.indexOf("class DashPlayerManager {{");
+const end = src.indexOf("\\n}}\\n", start);
+assert.ok(start > 0 && end > start, "Could not locate DashPlayerManager class");
+const slice = src.slice(start, end + 3);
+
+const callOrder = [];
+let capturedSettings = null;
+const fakePlayer = {{
+  updateSettings(s) {{
+    callOrder.push("updateSettings");
+    capturedSettings = s;
+  }},
+  initialize(video, url, autoplay) {{
+    callOrder.push("initialize");
+  }},
+  on() {{}},
+  off() {{}},
+}};
+
+const mediaPlayerFactory = () => ({{ create: () => fakePlayer }});
+mediaPlayerFactory.events = new Proxy({{}}, {{ get: (_, k) => String(k) }});
+
+const ctx = {{
+  console,
+  Set,
+  Number,
+  URL,
+  StreamRecoveryController: class {{
+    constructor() {{ this.maxAttempts = 5; }}
+    cancel() {{}}
+    destroy() {{}}
+  }},
+  getBilibiliFallbackUrl: () => "",
+  window: {{
+    MediaSource: function () {{}},
+    location: {{ href: "https://miku.example/video/BV1dash01" }},
+    dashjs: {{
+      MediaPlayer: mediaPlayerFactory,
+    }},
+    current_vid: "BV1dash01",
+    idx: 0,
+  }},
+  document: {{
+    getElementById: () => ({{ addEventListener() {{}}, removeEventListener() {{}} }}),
+  }},
+  localStorage: {{ getItem: () => null, setItem: () => {{}} }},
+  getSavedQualityQn: () => null,
+}};
+ctx.dashjs = ctx.window.dashjs;
+const DashPlayerManager = vm.runInNewContext(slice + "\\nDashPlayerManager;", ctx);
+const videoEl = {{ id: "video-el", addEventListener() {{}}, removeEventListener() {{}}, play: () => Promise.resolve() }};
+const mgr = new DashPlayerManager(videoEl, "/dash/test.mpd", null);
+mgr.init();
+
+assert.deepStrictEqual(callOrder.slice(0, 2), ["updateSettings", "initialize"]);
+assert.ok(capturedSettings && capturedSettings.streaming, "Expected streaming settings");
+assert.strictEqual(capturedSettings.streaming.lastBitrateCachingInfo.enabled, false);
+assert.strictEqual(capturedSettings.streaming.lastMediaSettingsCachingInfo.enabled, false);
+assert.strictEqual(capturedSettings.streaming.saveLastMediaSettingsForCurrentStreamingSession, false);
+assert.strictEqual(capturedSettings.streaming.utcSynchronization.enabled, false);
+"""
+        assert_node_script(self, test_script)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,10 @@ class TestExtractUrl(unittest.TestCase):
         assert extract_b23_or_bili_url("https://b23.tv/abc1234") == "https://b23.tv/abc1234"
         assert extract_b23_or_bili_url("http://b23.tv/XYZ789") == "https://b23.tv/XYZ789"
         assert extract_b23_or_bili_url("b23.tv/abc1234") == "https://b23.tv/abc1234"
+        assert extract_b23_or_bili_url("https://acg.tv/u123456") == "https://acg.tv/u123456"
+        assert extract_b23_or_bili_url("acg.tv/u123456?share=1") == "https://acg.tv/u123456"
+        assert extract_b23_or_bili_url("https://b22.top/xyz789") == "https://b22.top/xyz789"
+        assert extract_b23_or_bili_url("b22.top/xyz789?from=app") == "https://b22.top/xyz789"
 
     def test_extract_from_app_share_text(self):
         text = "【2026最新混剪】 https://b23.tv/xyz789 赶紧来看！"
@@ -481,3 +485,39 @@ class TestB23CachingAndSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["status"], "ok")
         cache_get.assert_not_awaited()
         cache_set.assert_not_awaited()
+
+    async def test_shortlink_domains_use_namespaced_cache_keys_and_resolve(self):
+        from unittest.mock import patch
+
+        import miku.state as shared
+
+        store: dict = {}
+
+        async def fake_cache_get(cache_name, ttl):
+            return store.get(cache_name)
+
+        async def fake_cache_set(cache_name, data, ttl):
+            store[cache_name] = data
+
+        resp_acg = MagicMock(status_code=302, headers={"Location": "https://www.bilibili.com/video/BV1acg411c7xx"})
+        resp_b22 = MagicMock(status_code=302, headers={"Location": "https://www.bilibili.com/video/BV1b22411c7yy"})
+        fake_client = MagicMock()
+        fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+        fake_client.__aexit__ = AsyncMock(return_value=None)
+        fake_client.get = AsyncMock(side_effect=[resp_acg, resp_b22])
+
+        with (
+            patch.object(shared, "cache_get", side_effect=fake_cache_get),
+            patch.object(shared, "cache_set", side_effect=fake_cache_set),
+            patch("httpx.AsyncClient", return_value=fake_client),
+        ):
+            r_acg = await resolve_b23_target("https://acg.tv/sameid1")
+            r_b22 = await resolve_b23_target("https://b22.top/sameid1")
+
+        self.assertEqual(r_acg["status"], "ok")
+        self.assertEqual(r_acg["local_path"], "/video/BV1acg411c7xx")
+        self.assertEqual(r_b22["status"], "ok")
+        self.assertEqual(r_b22["local_path"], "/video/BV1b22411c7yy")
+        self.assertIn("b23:resolve:v1:acg.tv:sameid1", store)
+        self.assertIn("b23:resolve:v1:b22.top:sameid1", store)
+        self.assertEqual(fake_client.get.await_count, 2)

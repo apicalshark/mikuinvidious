@@ -88,8 +88,8 @@ class ThemesJsTests(unittest.TestCase):
         m = re.search(r"function handleThemeToggle\(e\) \{(.*?)\n\}", src, re.S)
         self.assertIsNotNone(m)
         body = m.group(1)
-        self.assertIn("helpers.storage.get(STORAGE_KEY_THEME)", body)
-        self.assertIn("helpers.storage.set(STORAGE_KEY_THEME, newTheme)", body)
+        self.assertIn('document.documentElement.classList.contains("dark")', body)
+        self.assertIn("writeThemePreference(newTheme)", body)
         self.assertIn("setTheme(newTheme)", body)
         self.assertNotIn("xhr", body)
         self.assertNotIn("fetch", body)
@@ -98,8 +98,170 @@ class ThemesJsTests(unittest.TestCase):
         src = THEMES_JS.read_text()
         m = re.search(r"function initPreferences\(\) \{(.*?)\n  function initOpenccConvert", src, re.S)
         self.assertIsNotNone(m)
-        self.assertIn("helpers.storage.get(STORAGE_KEY_THEME)", m.group(1))
-        self.assertIn("setTheme(storedTheme)", m.group(1))
+        self.assertIn("readThemePreference()", m.group(1))
+        self.assertIn('document.documentElement.classList.contains("dark")', m.group(1))
+        self.assertNotIn("writeThemePreference", m.group(1))
+
+    def test_dark_mode_persists_only_on_toggle_and_migrates_legacy_cookie(self):
+        from node_test_helpers import assert_node_script
+
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+
+function runEnv({{ initialLs = {{}}, initialCookie = "", systemDark = false, throwLs = false }} = {{}}) {{
+  const lsMap = new Map(Object.entries(initialLs));
+  let lsWrites = 0;
+  const cookieWrites = [];
+  const cookieJar = new Map();
+  if (initialCookie) {{
+    for (const part of initialCookie.split(";")) {{
+      const idx = part.indexOf("=");
+      if (idx > 0) cookieJar.set(part.slice(0, idx).trim(), part.slice(idx + 1).trim());
+    }}
+  }}
+
+  const storageObj = throwLs
+    ? new Proxy({{}}, {{ get() {{ throw new Error("localStorage blocked"); }} }})
+    : {{
+        getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+        setItem: (k, v) => {{
+          if (k === "dark_mode") lsWrites += 1;
+          lsMap.set(k, String(v));
+        }},
+        removeItem: (k) => lsMap.delete(k),
+      }};
+
+  const classSet = new Set();
+  if (systemDark) classSet.add("dark");
+  const doc = new EventTarget();
+  doc.readyState = "loading";
+  doc.documentElement = {{
+    lang: "en",
+    classList: {{
+      add: (c) => classSet.add(c),
+      remove: (c) => classSet.delete(c),
+      contains: (c) => classSet.has(c),
+      toggle: (c, force) => {{
+        const next = force === undefined ? !classSet.has(c) : Boolean(force);
+        if (next) classSet.add(c);
+        else classSet.delete(c);
+        return next;
+      }},
+    }},
+  }};
+  Object.defineProperty(doc, "cookie", {{
+    get() {{
+      return Array.from(cookieJar.entries()).map(([k, v]) => k + "=" + v).join("; ");
+    }},
+    set(val) {{
+      cookieWrites.push(String(val));
+      const pair = String(val).split(";")[0];
+      const idx = pair.indexOf("=");
+      if (idx > 0) {{
+        const k = pair.slice(0, idx).trim();
+        const v = pair.slice(idx + 1).trim();
+        if (/max-age=0/i.test(String(val))) cookieJar.delete(k);
+        else cookieJar.set(k, v);
+      }}
+    }},
+  }});
+
+  const toggleBtn = new EventTarget();
+  toggleBtn.attrs = new Map();
+  toggleBtn.children = [{{ className: "" }}];
+  toggleBtn.setAttribute = (k, v) => toggleBtn.attrs.set(k, String(v));
+  toggleBtn.getAttribute = (k) => toggleBtn.attrs.get(k) ?? null;
+  doc.getElementById = (id) => (id === "toggle_theme" ? toggleBtn : null);
+  doc.querySelector = () => null;
+  doc.querySelectorAll = () => [];
+
+  const win = new EventTarget();
+  win.location = {{ protocol: "https:", hostname: "miku.example", pathname: "/" }};
+  win.matchMedia = () => ({{ matches: systemDark, addEventListener: () => {{}} }});
+  win.localStorage = storageObj;
+
+  const ctx = vm.createContext({{
+    console,
+    Event,
+    Map,
+    Set,
+    Error,
+    encodeURIComponent,
+    decodeURIComponent,
+    document: doc,
+    window: win,
+    location: win.location,
+    localStorage: storageObj,
+    addEventListener: win.addEventListener.bind(win),
+    removeEventListener: win.removeEventListener.bind(win),
+    Node: {{ TEXT_NODE: 3, ELEMENT_NODE: 1 }},
+  }});
+  ctx.globalThis = ctx;
+  vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+  ctx.helpers = win.helpers;
+  ctx.I18n = win.I18n;
+  vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), ctx);
+  doc.dispatchEvent(new Event("DOMContentLoaded"));
+  win.dispatchEvent(new Event("DOMContentLoaded"));
+
+  return {{
+    lsMap,
+    getLsWrites: () => lsWrites,
+    cookieWrites,
+    cookieJar,
+    classSet,
+    toggleBtn,
+    win,
+  }};
+}}
+
+// 1. Fresh visit: follows system preference without writing localStorage or cookies
+const env1 = runEnv({{ systemDark: true }});
+assert.strictEqual(env1.classSet.has("dark"), true);
+assert.strictEqual(env1.getLsWrites(), 0, "initPreferences must not eagerly write localStorage");
+assert.strictEqual(env1.cookieWrites.length, 0, "initPreferences must not write cookies");
+
+// Explicit toggle flips DOM class and writes only to localStorage
+env1.toggleBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(env1.classSet.has("dark"), false);
+assert.strictEqual(env1.getLsWrites(), 1);
+assert.strictEqual(env1.lsMap.get("dark_mode"), "light");
+assert.strictEqual(env1.cookieWrites.length, 0);
+
+// Storage event syncs theme across tabs and falls back to system preference on null
+env1.lsMap.set("dark_mode", "dark");
+const se1 = new Event("storage");
+se1.key = "dark_mode";
+se1.newValue = "dark";
+env1.win.dispatchEvent(se1);
+assert.strictEqual(env1.classSet.has("dark"), true);
+
+env1.lsMap.delete("dark_mode");
+const se2 = new Event("storage");
+se2.key = "dark_mode";
+se2.newValue = null;
+env1.win.dispatchEvent(se2);
+assert.strictEqual(env1.classSet.has("dark"), true);
+
+// 2. Legacy dark_mode cookie migrates to localStorage and expires with max-age=0
+const env2 = runEnv({{ initialCookie: "dark_mode=dark", systemDark: false }});
+assert.strictEqual(env2.classSet.has("dark"), true);
+assert.strictEqual(env2.lsMap.get("dark_mode"), "dark");
+assert.strictEqual(env2.cookieJar.has("dark_mode"), false);
+assert.ok(env2.cookieWrites.some((w) => /dark_mode=.*max-age=0/i.test(w)));
+
+// 3. When localStorage throws, toggle still updates DOM class with zero cookie writes
+const env3 = runEnv({{ systemDark: false, throwLs: true }});
+assert.strictEqual(env3.classSet.has("dark"), false);
+env3.toggleBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(env3.classSet.has("dark"), true);
+assert.strictEqual(env3.cookieWrites.length, 0);
+"""
+        assert_node_script(self, script)
 
     def test_ensure_opencc_includes_asset_version(self):
         from node_test_helpers import assert_node_script

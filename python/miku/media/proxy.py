@@ -1522,11 +1522,23 @@ _MAX_HLS_PLAYLIST_BYTES = 2 * 1024 * 1024
 _HLS_URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 
 
+_HLS_BINARY_SEGMENT_EXTS = _HLS_SEGMENT_EXTS + (".key",)
+
+
 def _is_hls_playlist_response(final_url: str, resp_headers) -> bool:
-    if ".m3u8" in urlparse(final_url).path.lower():
+    path = urlparse(final_url).path.lower()
+    if ".m3u8" in path:
         return True
-    ct = (resp_headers.headers.get("content-type") or "").lower()
-    return "mpegurl" in ct
+    ct = (resp_headers.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    if "mpegurl" in ct:
+        return True
+    if not _is_hls_playlist_url(final_url):
+        return False
+    if path.endswith(_HLS_BINARY_SEGMENT_EXTS) or ".flv" in path:
+        return False
+    if ct and (ct.startswith(("video/", "audio/", "image/")) or ct == "application/json"):
+        return False
+    return True
 
 
 async def _follow_hls_redirects(conn, resp_headers, current_url: str, headers: dict[str, str], proxy_url: str | None):
@@ -2290,12 +2302,12 @@ async def proxy_main(subpath):
                             status_desc = resp_headers.status_code if resp_headers is not None else "connection error"
                             return Response(f"Upstream returned {status_desc} and no fallback available", status=502)
 
-                if is_hls_live and resp_headers.status_code == 200 and _is_hls_playlist_response(url, resp_headers):
+                if is_hls_live and resp_headers.status_code == 200:
                     playlist_conn = conn
                     conn = None
                     return await _build_hls_playlist_response(
                         playlist_conn,
-                        url,
+                        used_url or url,
                         resp_headers=resp_headers,
                         proxy_url=proxy_url,
                         reuse_pool=hls_keepalive_pool,

@@ -1505,7 +1505,6 @@ class DashPlayerManager {
         return [chosen];
       });
     }
-    this.player.initialize(this.video, absoluteUrl, false);
     this.player.updateSettings({
       errors: {
         recoverAttempts: {
@@ -1513,6 +1512,10 @@ class DashPlayerManager {
         },
       },
       streaming: {
+        lastBitrateCachingInfo: { enabled: false },
+        lastMediaSettingsCachingInfo: { enabled: false },
+        saveLastMediaSettingsForCurrentStreamingSession: false,
+        utcSynchronization: { enabled: false },
         fragmentRequestTimeout: 60000,
         // Transient home-uplink blips used to exhaust the default 3 attempts
         // on fat top-rendition segments; 5 gives them room to ride through.
@@ -1542,6 +1545,7 @@ class DashPlayerManager {
         },
       },
     });
+    this.player.initialize(this.video, absoluteUrl, false);
 
     this._errorHandler = (event) => {
       const err = event && event.error;

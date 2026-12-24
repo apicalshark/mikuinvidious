@@ -99,7 +99,7 @@ class TestTask6CommentsLinkificationAndBadges(unittest.IsolatedAsyncioTestCase):
         rendered = render_reply_content(content, linkify_timestamps=True)
         self.assertIn('<a href="/space/3939" class="text-primary hover:underline">@MikuChan</a>', rendered)
         self.assertIn('href="/video/BV1xx411c7mD"', rendered)
-        self.assertIn("https://b23.tv/abc123", rendered)
+        self.assertIn('href="/b23/abc123"', rendered)
         self.assertNotIn('href="https://b23.tv/abc123"', rendered)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", rendered)
         self.assertNotIn("<script>", rendered)

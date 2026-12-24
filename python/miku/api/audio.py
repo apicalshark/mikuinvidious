@@ -34,6 +34,7 @@ class Audio:
             "url": "https://www.bilibili.com/audio/music-service-c/web/url",
             "method": "GET",
             "verify": False,
+            "use_credential": True,
         }
         return await Api(**api, credential=self.credential).update_params(**params).result
 

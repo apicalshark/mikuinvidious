@@ -10,6 +10,7 @@ from typing import Any
 import nacl.secret
 
 from miku.api.credential import Credential
+from miku.core.config import parse_bool
 from miku.core.secrets_encryption import decrypt_secret
 
 
@@ -40,9 +41,7 @@ def is_cred_active(cred: Credential | None, conf: dict[str, Any] | None = None) 
 
         conf = shared.appconf
     use_cred = (conf.get("credential") or {}).get("use_cred", False)
-    if isinstance(use_cred, str):
-        return use_cred.strip().lower() == "true"
-    return bool(use_cred)
+    return parse_bool(use_cred, False)
 
 
 def apply_cdn_cred_headers(
@@ -75,13 +74,17 @@ def apply_cdn_cred_headers(
 
 def init_credentials(conf: dict[str, Any]) -> Credential | None:
     """Initialize Bilibili API Credential from configuration."""
-    cred_conf = conf.get("credential", {})
+    cred_conf = conf.get("credential")
+    if not isinstance(cred_conf, dict):
+        return None
 
-    if not cred_conf.get("use_cred") and cred_conf.get("sessdata"):
-        print("[Init] SESSDATA provided; enabling credential support (use_cred=True).")
-        cred_conf["use_cred"] = True
-
-    if not cred_conf.get("use_cred"):
+    use_cred = parse_bool(cred_conf.get("use_cred"), False)
+    if not use_cred:
+        if cred_conf.get("sessdata"):
+            print(
+                "[Init] SESSDATA is configured but credential.use_cred is false; "
+                "credentials remain disabled until use_cred=true (or USE_CRED=true) is explicitly set."
+            )
         return None
 
     return Credential(

@@ -178,7 +178,14 @@ class TestPrivacyView(unittest.IsolatedAsyncioTestCase):
             cfg_path.write_text('privacy = "invalid"\n', encoding="utf-8")
             with patch.dict(os.environ, {"PRIVACY_CUSTOM_FILE": "/tmp/override.txt"}, clear=False):
                 conf = load_config(config_path=cfg_path)
-            self.assertEqual(conf["privacy"], {"custom_file": "/tmp/override.txt"})
+            self.assertEqual(
+                conf["privacy"],
+                {
+                    "custom_file": "/tmp/override.txt",
+                    "anonymous_cookie_ttl_seconds": 3600,
+                    "anonymous_session_ttl_seconds": 900,
+                },
+            )
 
     def test_load_privacy_paragraphs_caches_until_file_changes_or_removed(self):
         from miku.core.config import load_privacy_paragraphs

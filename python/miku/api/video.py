@@ -263,13 +263,15 @@ class Video:
             return data
         if not hit_gaia:
             print(f"[Video] {label} returned v_voucher for {self._bvid}; retrying avoidance lane")
-        if not _has_usable_cookies(self.credential.get_cookies()):
+        use_cred = bool(api.get("verify") or api.get("use_credential"))
+        effective_cred = self.credential if use_cred else Credential()
+        if not _has_usable_cookies(effective_cred.get_cookies()):
             await rotate_anonymous_cookies()
         if hit_gaia and api.get("wbi"):
             try:
-                current_mixin = await get_wbi_mixin_key(self.credential)
+                current_mixin = await get_wbi_mixin_key(effective_cred)
                 if current_mixin:
-                    await refresh_wbi_on_risk(current_mixin, self.credential)
+                    await refresh_wbi_on_risk(current_mixin, effective_cred)
             except Exception:
                 pass
         retry = dict(params)
@@ -317,10 +319,11 @@ class Video:
             "method": "GET",
             "verify": False,
             "wbi": True,
+            "use_credential": True,
         }
         return await self._request_playurl(api, params, "get_dash_playurl")
 
-    async def get_player_v2(self, page_index=None, cid=None) -> dict:
+    async def get_player_v2(self, page_index=None, cid=None, *, use_credential: bool = True) -> dict:
         cid = await self._resolve_cid(page_index, cid)
         params = {
             "aid": self._aid,
@@ -334,6 +337,7 @@ class Video:
             "method": "GET",
             "verify": False,
             "wbi": True,
+            "use_credential": use_credential,
         }
         data = await self._request_playurl(api, params, "get_player_v2")
         if is_gaia_risk_response(data):
@@ -351,11 +355,11 @@ class Video:
         invoke this when logged in (``credential.sessdata`` set) — anonymous
         requests get an empty list. Returns [] when none exist.
         """
-        data = await self.get_player_v2(page_index=page_index, cid=cid)
+        data = await self.get_player_v2(page_index=page_index, cid=cid, use_credential=True)
         return (data.get("subtitle") or {}).get("subtitles") or []
 
     async def get_view_points(self, page_index=None, cid=None) -> list:
-        data = await self.get_player_v2(page_index=page_index, cid=cid)
+        data = await self.get_player_v2(page_index=page_index, cid=cid, use_credential=False)
         view_points = data.get("view_points")
         return view_points if isinstance(view_points, list) else []
 
@@ -378,7 +382,7 @@ class Video:
     async def _prepare_danmaku_request(self):
         client = await get_bili_client()
         anon_cookies = await _get_anonymous_cookies()
-        cookie_str = _build_cookie_header(anon_cookies, self.credential.get_cookies(), {"opus-goback": "1"})
+        cookie_str = _build_cookie_header(anon_cookies, {"opus-goback": "1"})
         headers = dict(HEADERS)
         headers["Referer"] = f"https://www.bilibili.com/video/{self._bvid}"
         if cookie_str:

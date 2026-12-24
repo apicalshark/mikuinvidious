@@ -11,7 +11,12 @@ import pydantic_core
 from quart import Response, redirect, request, url_for
 
 from miku.api import article, comment, opus, user
-from miku.api.client import _get_anonymous_cookies, get_wbi_mixin_key, refresh_wbi_on_risk
+from miku.api.client import (
+    _build_cookie_header,
+    _get_anonymous_cookies,
+    get_wbi_mixin_key,
+    refresh_wbi_on_risk,
+)
 from miku.api.exceptions import is_risk_error
 from miku.api.wbi import enc_wbi
 from miku.core.bili_locale import get_request_bili_locale, normalize_bili_locale
@@ -1159,11 +1164,9 @@ async def read_view(cid):
                 cookie_parts.update({k: v for k, v in anon.items() if v})
         except Exception:
             pass
-        if getattr(appcred, "buvid3", None):
-            cookie_parts["buvid3"] = appcred.buvid3
         if not cookie_parts.get("buvid3"):
             cookie_parts["buvid3"] = f"{str(uuid.uuid4()).upper()}infoc"
-        scrape_headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookie_parts.items())
+        scrape_headers["Cookie"] = _build_cookie_header(cookie_parts)
 
         async def _run_scrape():
             return await _scrape_article_outcome(

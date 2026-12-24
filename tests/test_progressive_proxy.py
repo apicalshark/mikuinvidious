@@ -437,10 +437,13 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         warm_hls = await proxy.hls_keepalive_pool.take(seg_url, None)
         self.assertIs(warm_hls, playlist_conn)
 
-        # Also verify non-playlist streaming handoff for is_hls_live reuses hls_keepalive_pool
+        # Also verify subsequent HLS playlist fetch for is_hls_live reuses hls_keepalive_pool and rewrites fail-closed
         stream_url = f"https://{host}/live-bvc/525756/stream.ts"
-        stream_rh = make_cdn_response(200, {"content-type": "video/mp2t", "content-length": "4"})
-        warm_hls._chunks = [b"TSPK"]
+        playlist2 = b"#EXTM3U\n#EXTINF:2.0,\nseg2.m4s\n"
+        stream_rh = make_cdn_response(
+            200, {"content-type": "application/octet-stream", "content-length": str(len(playlist2))}
+        )
+        warm_hls._chunks = [playlist2]
         warm_hls._next_response = stream_rh
         await proxy.hls_keepalive_pool.give(stream_url, None, warm_hls)
 
@@ -466,9 +469,8 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
             ):
                 resp2 = await proxy.proxy_main("live/525756_10000")
                 self.assertEqual(resp2.status_code, 200)
-                async with resp2.response as body2:
-                    data2 = b"".join([c async for c in aiter(body2)])
-                self.assertEqual(data2, b"TSPK")
+                data2 = (await resp2.get_data()).decode()
+                self.assertIn("/proxy/live_hls?", data2)
 
         self.assertEqual(mock_gai2.call_count, 0)
         banked_stream = await proxy.hls_keepalive_pool.take(seg_url, None)

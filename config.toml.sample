@@ -61,7 +61,8 @@ debug = false
 [credential]
 # Credentials can be used to break auth walls, visit paid resources, unlock video qualities,
 # and reduce risk control blocks (HTTP 412 / code -352 / v_voucher) on VPS/datacenter IPs.
-# If sessdata is provided, use_cred is automatically enabled.
+# Credentials are opt-in: set use_cred = true (or USE_CRED=true) explicitly to enable them.
+# Providing sessdata alone will NOT activate credentials while use_cred is false.
 use_cred = false
 
 # Sensitive information, don't tell anybody. 
@@ -249,3 +250,10 @@ enabled = true
 # PRIVACY_CUSTOM_FILE; see example/docker/privacy.txt.example). When unset, the
 # /privacy footer link is hidden and /privacy returns 404.
 # custom_file = ''
+
+# Rotation intervals (in seconds) for anonymous Bilibili API cookies:
+# - anonymous_cookie_ttl_seconds: device tokens (buvid3, buvid4, b_nut, _uuid, buvid_fp, LIVE_BUVID), default 3600 (min 60)
+# - anonymous_session_ttl_seconds: ephemeral session tokens (b_lsid, sid), rotated locally without /spi, default 900 (min 30)
+# Also configurable via PRIVACY_ANONYMOUS_COOKIE_TTL_SECONDS and PRIVACY_ANONYMOUS_SESSION_TTL_SECONDS.
+# anonymous_cookie_ttl_seconds = 3600
+# anonymous_session_ttl_seconds = 900

@@ -13,6 +13,7 @@
   const PREF_ENABLED_KEY = "miku_watch_history_enabled";
   const PREF_AUTO_RESUME_KEY = "miku_watch_history_auto_resume";
   const PREF_RETENTION_KEY = "miku_watch_history_retention";
+  const DB_EXISTS_MARKER_KEY = "miku_watch_history_has_db";
 
   const MIN_RESUME_SECONDS = 5;
   const COMPLETION_THRESHOLD = 0.9;
@@ -47,6 +48,16 @@
     try {
       if (typeof window === "undefined" || !window.localStorage) return false;
       window.localStorage.setItem(key, String(value));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function lsRemove(key) {
+    try {
+      if (typeof window === "undefined" || !window.localStorage) return false;
+      window.localStorage.removeItem(key);
       return true;
     } catch {
       return false;
@@ -170,6 +181,23 @@
     } catch {
       return false;
     }
+  }
+
+  async function hasExistingDb() {
+    if (!isIndexedDbSupported()) {
+      return false;
+    }
+    if (typeof indexedDB.databases === "function") {
+      try {
+        const dbs = await indexedDB.databases();
+        if (Array.isArray(dbs)) {
+          return dbs.some((db) => db && db.name === DB_NAME);
+        }
+      } catch {
+        /* fall back to localStorage marker */
+      }
+    }
+    return lsGet(DB_EXISTS_MARKER_KEY) === "1";
   }
 
   function openDb() {
@@ -299,6 +327,7 @@
     });
     if (!record) return null;
     await runTx("readwrite", (store) => store.put(record));
+    lsSet(DB_EXISTS_MARKER_KEY, "1");
     return record;
   }
 
@@ -365,6 +394,7 @@
 
   async function clearAll() {
     await runTx("readwrite", (store) => store.clear());
+    lsRemove(DB_EXISTS_MARKER_KEY);
     return true;
   }
 
@@ -514,6 +544,9 @@
     await runTx("readwrite", (store) => {
       validation.entries.forEach((entry) => store.put(entry));
     });
+    if (validation.entries.length > 0) {
+      lsSet(DB_EXISTS_MARKER_KEY, "1");
+    }
     return {
       ok: true,
       imported: validation.entries.length,
@@ -531,6 +564,7 @@
     PREF_ENABLED_KEY,
     PREF_AUTO_RESUME_KEY,
     PREF_RETENTION_KEY,
+    DB_EXISTS_MARKER_KEY,
     MIN_RESUME_SECONDS,
     COMPLETION_THRESHOLD,
     ALLOWED_RETENTION_VALUES,
@@ -547,6 +581,7 @@
     shouldResume,
     hasExplicitTimestamp,
     isIndexedDbSupported,
+    hasExistingDb,
     openDb,
     saveProgress,
     getEntry,
