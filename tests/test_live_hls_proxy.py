@@ -1627,3 +1627,51 @@ class TestLiveHlsDnsCache(unittest.IsolatedAsyncioTestCase):
         # Explicit close_all() remains deterministic
         await pool.close_all()
         self.assertTrue(c_new.closed)
+
+    async def test_connect_hls_with_failover_strips_validators_on_backup_without_mutating_primary(self):
+        from fake_cdn import make_cdn_response
+        from miku.media import proxy
+
+        primary_url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/100/index.m3u8"
+        backup_url = "https://d1--ov-gotcha208.bilivideo.com/live-bvc/100/index.m3u8"
+        primary_headers = {
+            "Range": "bytes=0-1023",
+            "If-Range": '"hls-etag"',
+            "If-None-Match": '"hls-etag"',
+            "If-Modified-Since": "Mon, 01 Jan 2024 00:00:00 GMT",
+            "Referer": "https://live.bilibili.com/",
+        }
+        backup_seen_headers: list[dict] = []
+
+        async def fake_backup_handshake(url, hdrs, *args, **kwargs):
+            backup_seen_headers.append(dict(hdrs))
+            return FakeCdnConnection(connected=True), make_cdn_response(200, {})
+
+        with (
+            patch.object(proxy, "_pooled_cdn_handshake", AsyncMock(return_value=(None, None))),
+            patch.object(
+                proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "d1--ov-gotcha208.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(proxy, "_call_pooled_handshake_with_timeout", side_effect=fake_backup_handshake),
+        ):
+            conn, rh, final_url, err = await proxy._connect_hls_with_failover(
+                primary_url,
+                [backup_url],
+                primary_headers,
+                None,
+            )
+
+        self.assertIsNotNone(conn)
+        self.assertIsNone(err)
+        self.assertEqual(final_url, backup_url)
+        self.assertEqual(rh.status_code, 200)
+        self.assertIn("If-Range", primary_headers)
+        self.assertIn("If-None-Match", primary_headers)
+        self.assertIn("If-Modified-Since", primary_headers)
+        lowered = {k.lower() for k in backup_seen_headers[0]}
+        self.assertIn("range", lowered)
+        self.assertNotIn("if-range", lowered)
+        self.assertNotIn("if-none-match", lowered)
+        self.assertNotIn("if-modified-since", lowered)

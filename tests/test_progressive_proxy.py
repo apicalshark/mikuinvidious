@@ -860,6 +860,183 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(handshake_urls, [backup_url])
         self.assertEqual(mock_delete.await_count, 0)
 
+    async def test_failover_strips_validators_enforces_midstream_range_and_skips_lower_quality(self):
+        from miku.media import proxy
+
+        class _LocalConn:
+            def __init__(self, chunks):
+                self._chunks = list(chunks)
+                self.closed = False
+
+            async def iter_chunks(self):
+                for c in self._chunks:
+                    yield c
+
+            async def close(self):
+                self.closed = True
+
+        # 1. _is_acceptable_progressive_status: mid-stream Range requires 206, initial/byte-zero allows 200 or 206
+        self.assertTrue(proxy._is_acceptable_progressive_status(200, {}))
+        self.assertTrue(proxy._is_acceptable_progressive_status(200, {"Range": "bytes=0-1023"}))
+        self.assertTrue(proxy._is_acceptable_progressive_status(200, {"Range": "bytes=0-"}))
+        self.assertFalse(proxy._is_acceptable_progressive_status(200, {"Range": "bytes=1024-2047"}))
+        self.assertFalse(proxy._is_acceptable_progressive_status(200, {"Range": "bytes=-500"}))
+        self.assertTrue(proxy._is_acceptable_progressive_status(206, {"Range": "bytes=1024-2047"}))
+
+        # 2. _try_backup_url strips validators without mutating primary headers
+        primary_headers = {
+            "Range": "bytes=1024-2047",
+            "If-Range": '"etag-primary"',
+            "If-None-Match": '"etag-primary"',
+            "If-Modified-Since": "Mon, 01 Jan 2024 00:00:00 GMT",
+            "Referer": "https://www.bilibili.com",
+        }
+        seen_backup_headers: list[dict] = []
+        backup_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/video.mp4"
+
+        async def fake_backup_handshake(url, hdrs, *args, **kwargs):
+            seen_backup_headers.append(dict(hdrs))
+            return _LocalConn([b"PART"]), make_cdn_response(206, {"content-range": "bytes 1024-1027/4096"})
+
+        with (
+            patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=backup_url)),
+            patch.object(
+                proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "upos-sz-mirrorcos.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(proxy, "_call_pooled_handshake_with_timeout", side_effect=fake_backup_handshake),
+        ):
+            conn, rh, used = await proxy._try_backup_url("BV1xx411c7mD", 0, 80, primary_headers, None)
+
+        self.assertIsNotNone(conn)
+        self.assertEqual(used, backup_url)
+        self.assertEqual(rh.status_code, 206)
+        self.assertIn("If-Range", primary_headers)
+        self.assertIn("If-None-Match", primary_headers)
+        self.assertIn("If-Modified-Since", primary_headers)
+        lowered = {k.lower() for k in seen_backup_headers[0]}
+        self.assertIn("range", lowered)
+        self.assertNotIn("if-range", lowered)
+        self.assertNotIn("if-none-match", lowered)
+        self.assertNotIn("if-modified-since", lowered)
+
+        # 3. proxy_main returns 502 on mid-stream Range when same-quality mirrors fail (no lower-quality switch)
+        primary_url = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4"
+        lower_url = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/64.mp4"
+        mget_spy = AsyncMock(return_value=[lower_url, None])
+
+        async def fake_redis_get(name, default=None):
+            if name == "mikuinv_BV1xx411c7mD_0_80":
+                return primary_url
+            return None
+
+        with (
+            patch.object(proxy, "_safe_redis_get", side_effect=fake_redis_get),
+            patch.object(proxy, "_safe_redis_mget", mget_spy),
+            patch.object(proxy, "_safe_redis_delete", AsyncMock()),
+            patch.object(
+                proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "upos-sz-mirrorhw.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(proxy.TicketManager, "attach_cdn_headers", AsyncMock()),
+            patch.object(proxy.TicketManager, "refresh_cdn_headers", AsyncMock()),
+            patch.object(
+                proxy, "_pooled_cdn_handshake", AsyncMock(return_value=(_LocalConn([]), make_cdn_response(403, {})))
+            ),
+            patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(_LocalConn([]), make_cdn_response(403, {})))),
+            patch.object(proxy, "_call_pooled_handshake_with_timeout", AsyncMock(return_value=(None, None))),
+            patch.object(proxy, "_synthesize_progressive_mirrors", return_value=[]),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7mD_0_80",
+                headers={"X-Real-IP": "10.2.0.15", "Range": "bytes=2048-4095", "If-Range": '"etag-1"'},
+            ):
+                resp = await proxy.proxy_main("video/BV1xx411c7mD_0_80")
+        self.assertEqual(resp.status_code, 502)
+        mget_spy.assert_not_awaited()
+
+    async def test_proxy_main_durl_mem_fallback_on_redis_outage_and_delete_on_stale(self):
+        from miku.dash import fetch as dash_fetch
+        from miku.media import proxy
+
+        class _LocalConn:
+            def __init__(self, chunks):
+                self._chunks = list(chunks)
+                self.closed = False
+
+            async def iter_chunks(self):
+                for c in self._chunks:
+                    yield c
+
+            async def close(self):
+                self.closed = True
+
+        mem_name = "mikuinv_BV1memTest01_0_64"
+        mem_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/mem64.mp4"
+        dash_fetch._durl_mem_put(mem_name, mem_url)
+        self.addCleanup(dash_fetch._durl_mem_delete, mem_name)
+
+        # 1. Redis error + _durl_mem hit serves stream instead of 503
+        with (
+            patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=proxy._REDIS_GET_ERROR)),
+            patch.object(
+                proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "upos-sz-mirrorcos.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(proxy.TicketManager, "attach_cdn_headers", AsyncMock()),
+            patch.object(
+                proxy,
+                "_pooled_cdn_handshake",
+                AsyncMock(return_value=(_LocalConn([b"MEMOK"]), make_cdn_response(200, {"content-length": "5"}))),
+            ),
+        ):
+            async with app.test_request_context("/proxy/video/BV1memTest01_0_64", headers={"X-Real-IP": "10.2.0.16"}):
+                resp = await proxy.proxy_main("video/BV1memTest01_0_64")
+                self.assertEqual(resp.status_code, 200)
+                async with resp.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+                self.assertEqual(data, b"MEMOK")
+
+        # 2. Redis error + _durl_mem miss still returns 503
+        dash_fetch._durl_mem_delete(mem_name)
+        with patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=proxy._REDIS_GET_ERROR)):
+            async with app.test_request_context("/proxy/video/BV1memTest01_0_64", headers={"X-Real-IP": "10.2.0.16"}):
+                resp_503 = await proxy.proxy_main("video/BV1memTest01_0_64")
+        self.assertEqual(resp_503.status_code, 503)
+
+        # 3. Healthy Redis miss still returns 404 even if _durl_mem has an entry
+        dash_fetch._durl_mem_put(mem_name, mem_url)
+        with patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=None)):
+            async with app.test_request_context("/proxy/video/BV1memTest01_0_64", headers={"X-Real-IP": "10.2.0.16"}):
+                resp_404 = await proxy.proxy_main("video/BV1memTest01_0_64")
+        self.assertEqual(resp_404.status_code, 404)
+
+        # 4. should_delete_primary evicts _durl_mem entry too
+        with (
+            patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=proxy._REDIS_GET_ERROR)),
+            patch.object(proxy, "_safe_redis_mget", AsyncMock(return_value=proxy._REDIS_GET_ERROR)),
+            patch.object(proxy, "_safe_redis_delete", AsyncMock()),
+            patch.object(
+                proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "upos-sz-mirrorcos.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(proxy.TicketManager, "attach_cdn_headers", AsyncMock()),
+            patch.object(proxy.TicketManager, "refresh_cdn_headers", AsyncMock()),
+            patch.object(
+                proxy, "_pooled_cdn_handshake", AsyncMock(return_value=(_LocalConn([]), make_cdn_response(403, {})))
+            ),
+            patch.object(proxy, "_cdn_handshake", AsyncMock(return_value=(_LocalConn([]), make_cdn_response(403, {})))),
+            patch.object(proxy, "_synthesize_progressive_mirrors", return_value=[]),
+        ):
+            async with app.test_request_context("/proxy/video/BV1memTest01_0_64", headers={"X-Real-IP": "10.2.0.16"}):
+                resp_fail = await proxy.proxy_main("video/BV1memTest01_0_64")
+        self.assertEqual(resp_fail.status_code, 502)
+        self.assertIsNone(dash_fetch._durl_mem_get(mem_name))
+
 
 if __name__ == "__main__":
     unittest.main()

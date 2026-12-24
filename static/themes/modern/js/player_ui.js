@@ -618,6 +618,7 @@
     );
     const ac = new AbortController();
     const signal = ac.signal;
+    window.MikuPlayerUIMenus?.syncBoostGraph?.(video, signal);
 
     const gestureLayer = root.querySelector("[data-player-gesture-layer]");
     const spinner = root.querySelector("[data-player-spinner]");

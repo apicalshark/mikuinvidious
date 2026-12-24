@@ -83,6 +83,177 @@ function selectSavedSource(sources, savedQn) {
   return best;
 }
 
+function hasMediaSourceSupport() {
+  return (
+    typeof window !== "undefined" &&
+    (typeof window.ManagedMediaSource !== "undefined" ||
+      typeof window.WebKitMediaSource !== "undefined" ||
+      typeof window.MediaSource !== "undefined")
+  );
+}
+
+function canPlayFlvProgressive() {
+  if (typeof mpegts !== "undefined") {
+    return Boolean(typeof mpegts.isSupported === "function" && mpegts.isSupported());
+  }
+  return hasMediaSourceSupport();
+}
+
+function isFlvSource(srcOrUrl) {
+  if (!srcOrUrl) return false;
+  if (typeof srcOrUrl === "string") return /\.flv(?:[?#]|$)/i.test(srcOrUrl);
+  const ext = String(srcOrUrl.ext || "").toLowerCase();
+  if (ext === ".flv") return true;
+  return typeof srcOrUrl.url === "string" && /\.flv(?:[?#]|$)/i.test(srcOrUrl.url);
+}
+
+function buildProgressiveSourceUrl(src) {
+  if (!src) return "";
+  if (typeof src.url === "string" && src.url) return src.url;
+  const qn = src.quality;
+  if (qn == null || !window.current_vid || window.idx == null || window.idx === "") return "";
+  const ext = src.ext || "";
+  return `/proxy/video/${window.current_vid}_${window.idx}_${qn}${ext}`;
+}
+
+function selectBestSource(sources) {
+  if (!Array.isArray(sources) || !sources.length) return null;
+  let best = sources[0];
+  let bestQn = parseInt(best?.quality, 10);
+  if (!Number.isFinite(bestQn)) bestQn = -1;
+  for (let i = 1; i < sources.length; i++) {
+    const qn = parseInt(sources[i]?.quality, 10);
+    if (Number.isFinite(qn) && qn > bestQn) {
+      best = sources[i];
+      bestQn = qn;
+    }
+  }
+  return best;
+}
+
+function filterPlayableProgressiveSources(sources) {
+  if (!Array.isArray(sources) || !sources.length) return [];
+  if (canPlayFlvProgressive()) return sources.slice();
+  return sources.filter((s) => !isFlvSource(s));
+}
+
+function selectProgressiveSource(sources, options = {}) {
+  const { preferSaved = true, fallbackUrl = "" } = options;
+  const playable = filterPlayableProgressiveSources(sources);
+  if (playable.length > 0) {
+    if (preferSaved && !window.is_audio) {
+      const savedQn = typeof getSavedQualityQn === "function" ? getSavedQualityQn() : null;
+      if (savedQn != null) {
+        const savedMatch = selectSavedSource(playable, savedQn);
+        if (savedMatch) {
+          return {
+            source: savedMatch,
+            url: buildProgressiveSourceUrl(savedMatch),
+            isFlv: isFlvSource(savedMatch),
+            fromSaved: true,
+          };
+        }
+      }
+    }
+    const chosen = canPlayFlvProgressive() ? playable[0] : selectBestSource(playable);
+    const chosenUrl = buildProgressiveSourceUrl(chosen);
+    if (chosenUrl) {
+      return {
+        source: chosen,
+        url: chosenUrl,
+        isFlv: isFlvSource(chosen),
+        fromSaved: false,
+      };
+    }
+  }
+  if (fallbackUrl && (!isFlvSource(fallbackUrl) || canPlayFlvProgressive())) {
+    return {
+      source: null,
+      url: fallbackUrl,
+      isFlv: isFlvSource(fallbackUrl),
+      fromSaved: false,
+    };
+  }
+  return null;
+}
+
+function launchProgressivePlayback(video, selection, options = {}) {
+  const {
+    sources = window.supported_src || [],
+    initGen,
+    resumeTime = 0,
+    autoplay = true,
+    loadMedia = true,
+    onBeforeFlvInit,
+    onNativeStart,
+    onFail,
+  } = options;
+  if (!video || !selection || !selection.url) {
+    if (typeof onFail === "function") onFail();
+    return false;
+  }
+
+  const startNative = (url) => {
+    if (!url || isFlvSource(url)) {
+      if (typeof onFail === "function") onFail();
+      return false;
+    }
+    if (!video.src || !video.src.endsWith(url)) {
+      video.src = url;
+    }
+    if (loadMedia && typeof video.load === "function") {
+      video.load();
+    }
+    if (resumeTime > 0 && typeof scheduleInitialSeek === "function") {
+      scheduleInitialSeek(video, resumeTime);
+    }
+    if (typeof onNativeStart === "function") {
+      onNativeStart(url);
+    } else if (typeof attachNativeErrorRecovery === "function") {
+      attachNativeErrorRecovery(video);
+    }
+    if (autoplay && typeof video.play === "function") {
+      video.play().catch((error) => {
+        if (error && error.name === "NotAllowedError") {
+          showAutoplayOverlay(video);
+        }
+      });
+    }
+    return true;
+  };
+
+  if (selection.isFlv) {
+    const mp4Fallback = selectBestSource(
+      Array.isArray(sources) ? sources.filter((s) => !isFlvSource(s)) : []
+    );
+    const mp4Url = mp4Fallback ? buildProgressiveSourceUrl(mp4Fallback) : "";
+    bootstrapVodMpegts(video, selection.url, {
+      initGen,
+      autoplay,
+      onBeforeInit: (mgr) => {
+        if (typeof onBeforeFlvInit === "function") onBeforeFlvInit(mgr, selection.url);
+      },
+      onReady: () => {
+        if (resumeTime > 0 && typeof scheduleInitialSeek === "function") {
+          scheduleInitialSeek(video, resumeTime);
+        }
+      },
+      onFallback: () => {
+        if (mp4Url) {
+          startNative(mp4Url);
+        } else if (typeof onFail === "function") {
+          onFail();
+        } else if (typeof attachNativeErrorRecovery === "function") {
+          attachNativeErrorRecovery(video);
+        }
+      },
+    });
+    return true;
+  }
+
+  return startNative(selection.url);
+}
+
 function formatDiagnosticsBitrate(bps) {
   const num = Number(bps);
   if (!Number.isFinite(num) || num <= 0) return "";
@@ -285,6 +456,19 @@ function mountRetryOverlay({
   }
 
   return overlay;
+}
+
+function getBilibiliFallbackUrl() {
+  if (typeof window === "undefined" || window.is_live) return null;
+  const epId = window.ep_id != null ? String(window.ep_id).trim() : "";
+  if (epId) {
+    return `https://www.bilibili.com/bangumi/play/ep${encodeURIComponent(epId)}`;
+  }
+  if (window.current_vid) {
+    const originPath = window.is_progressive_audio ? "audio" : "video";
+    return `https://www.bilibili.com/${originPath}/${encodeURIComponent(window.current_vid)}`;
+  }
+  return null;
 }
 
 class StreamRecoveryController {
@@ -1192,13 +1376,7 @@ class DashPlayerManager {
       overlayAttr: "data-dash-retry-overlay",
       shouldRetry: () => !this.destroyed,
       getMinResumeTime: () => this._resumeTargetTime,
-      getFallbackUrl: () => {
-        if (typeof window !== "undefined" && window.current_vid && !window.is_live) {
-          const originPath = window.is_progressive_audio ? "audio" : "video";
-          return `https://www.bilibili.com/${originPath}/${encodeURIComponent(window.current_vid)}`;
-        }
-        return null;
-      },
+      getFallbackUrl: () => getBilibiliFallbackUrl(),
       onBeforeWait: () => {
         this.destroy(false);
       },
@@ -2564,7 +2742,11 @@ class DashPlayerManager {
             },
           ];
         }
-        if (!progressiveSrc && (!nextSupportedSrc || nextSupportedSrc.length === 0)) {
+        const selected = selectProgressiveSource(nextSupportedSrc || [], {
+          preferSaved: true,
+          fallbackUrl: progressiveSrc,
+        });
+        if (!selected) {
           failNow();
           return;
         }
@@ -2581,50 +2763,20 @@ class DashPlayerManager {
           if (typeof this.video.removeAttribute === "function") {
             this.video.removeAttribute("data-dash-url");
           }
-          let targetSrc = progressiveSrc;
-          if (
-            !window.is_audio &&
-            Array.isArray(window.supported_src) &&
-            window.supported_src.length > 0
-          ) {
-            const savedQn = typeof getSavedQualityQn === "function" ? getSavedQualityQn() : null;
-            const savedMatch =
-              savedQn != null && typeof selectSavedSource === "function"
-                ? selectSavedSource(window.supported_src, savedQn)
-                : null;
-            if (savedMatch) {
-              const ext = savedMatch.ext || "";
-              targetSrc = `/proxy/video/${window.current_vid}_${window.idx}_${savedMatch.quality}${ext}`;
-            }
-          }
-          if (!targetSrc && window.supported_src[0]) {
-            const first = window.supported_src[0];
-            targetSrc = `/proxy/video/${window.current_vid}_${window.idx}_${first.quality}${first.ext || ""}`;
-          }
-          this.video.src = targetSrc;
           if (typeof setupVodQuality === "function") {
             setupVodQuality(this.video);
-          }
-          if (typeof this.video.load === "function") {
-            this.video.load();
-          }
-          if (resumeTargetTime > 0 && typeof scheduleInitialSeek === "function") {
-            scheduleInitialSeek(this.video, resumeTargetTime);
           }
           if (!window.vodBufferController && typeof VodBufferController === "function") {
             window.vodBufferController = new VodBufferController(this.video);
             window.vodBufferController.start();
           }
-          if (typeof attachNativeErrorRecovery === "function") {
-            attachNativeErrorRecovery(this.video);
-          }
-          if (typeof this.video.play === "function") {
-            this.video.play().catch((error) => {
-              if (error && error.name === "NotAllowedError") {
-                showAutoplayOverlay(this.video);
-              }
-            });
-          }
+          launchProgressivePlayback(this.video, selected, {
+            sources: window.supported_src,
+            resumeTime: resumeTargetTime,
+            autoplay: true,
+            loadMedia: true,
+            onFail: failNow,
+          });
         }
       })
       .catch((err) => {
@@ -2657,10 +2809,7 @@ function abortVideoLoad(video) {
 function showNativeRetryOverlay(video) {
   const container =
     video && typeof video.closest === "function" ? video.closest("#miku-player") : null;
-  const fallbackUrl =
-    typeof window !== "undefined" && window.current_vid && !window.is_live
-      ? `https://www.bilibili.com/${window.is_progressive_audio ? "audio" : "video"}/${encodeURIComponent(window.current_vid)}`
-      : null;
+  const fallbackUrl = getBilibiliFallbackUrl();
 
   mountRetryOverlay({
     container,
@@ -3147,11 +3296,13 @@ async function initMikuPlayer() {
     if (!window.is_dash && !window.is_audio && Array.isArray(window.supported_src)) {
       const savedQn = getSavedQualityQn();
       if (savedQn != null) {
-        savedProgressiveSrc = selectSavedSource(window.supported_src, savedQn);
+        savedProgressiveSrc = selectSavedSource(
+          filterPlayableProgressiveSources(window.supported_src),
+          savedQn
+        );
         if (savedProgressiveSrc) {
-          const ext = savedProgressiveSrc.ext || "";
-          const targetUrl = `/proxy/video/${window.current_vid}_${window.idx}_${savedProgressiveSrc.quality}${ext}`;
-          if (!video.src || !video.src.endsWith(targetUrl)) {
+          const targetUrl = buildProgressiveSourceUrl(savedProgressiveSrc);
+          if (targetUrl && (!video.src || !video.src.endsWith(targetUrl))) {
             video.src = targetUrl;
           }
         }
@@ -3248,17 +3399,39 @@ async function initMikuPlayer() {
           });
       }
     } else if (currentSrc.includes(".flv")) {
-      bootstrapVodMpegts(video, currentSrc, {
-        initGen,
-        onReady: () => {
-          scheduleInitialSeek(video, initialStartTime);
-        },
-      });
+      if (canPlayFlvProgressive()) {
+        launchProgressivePlayback(
+          video,
+          { source: null, url: currentSrc, isFlv: true, fromSaved: false },
+          {
+            sources: window.supported_src || [],
+            initGen,
+            resumeTime: initialStartTime || 0,
+            autoplay: true,
+            loadMedia: false,
+          }
+        );
+      } else {
+        const mp4Selection = selectProgressiveSource(window.supported_src || [], {
+          preferSaved: true,
+        });
+        if (mp4Selection) {
+          launchProgressivePlayback(video, mp4Selection, {
+            sources: window.supported_src || [],
+            initGen,
+            resumeTime: initialStartTime || 0,
+            autoplay: true,
+            loadMedia: false,
+          });
+        } else {
+          showNativeRetryOverlay(video);
+        }
+      }
     } else if (
       !savedProgressiveSrc &&
       flvSrc &&
       !video._flvFallbackTried &&
-      (typeof mpegts === "undefined" || mpegts.isSupported())
+      canPlayFlvProgressive()
     ) {
       video._flvFallbackTried = true;
       const flvUrl = `/proxy/video/${window.current_vid}_${window.idx}_${flvSrc.quality}.flv`;
@@ -4150,8 +4323,11 @@ function updateLiveQualityMenu(video, hls, isHls) {
 
 function setupVodQuality(video) {
   if (!window.supported_src) return;
+  const menuSources = window.is_dash
+    ? window.supported_src
+    : filterPlayableProgressiveSources(window.supported_src);
   window.MikuPlayerUI?.setupVodMenu({
-    sources: window.supported_src,
+    sources: menuSources,
     isDash: Boolean(window.is_dash),
     isAudio: Boolean(window.is_audio),
     onSelectVideo: (src) => {
@@ -4166,20 +4342,26 @@ function setupVodQuality(video) {
       const time = video.currentTime;
       const paused = video.paused;
       const ext = src.ext || "";
-      const newUrl = `/proxy/video/${window.current_vid}_${window.idx}_${src.quality}${ext}`;
+      const newUrl = buildProgressiveSourceUrl(src);
       if (window.vodManager) {
         window.vodManager.destroy();
         window.vodManager = null;
       }
-      video.src = newUrl;
       if (ext === ".flv") {
-        bootstrapVodMpegts(video, newUrl, {
-          autoplay: !paused,
-          onFallback: () => {
-            attachNativeErrorRecovery(video);
-          },
-        });
+        launchProgressivePlayback(
+          video,
+          { source: src, url: newUrl, isFlv: true, fromSaved: false },
+          {
+            sources: window.supported_src || [],
+            autoplay: !paused,
+            loadMedia: false,
+            onBeforeFlvInit: () => {
+              video.src = newUrl;
+            },
+          }
+        );
       } else {
+        video.src = newUrl;
         attachNativeErrorRecovery(video);
       }
       const onLoaded = () => {

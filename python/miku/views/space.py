@@ -11,7 +11,7 @@ import pydantic_core
 from quart import Response, redirect, request, url_for
 
 from miku.api import article, comment, opus, user
-from miku.api.client import _get_anonymous_cookies, get_wbi_mixin_key
+from miku.api.client import _get_anonymous_cookies, get_wbi_mixin_key, refresh_wbi_on_risk
 from miku.api.exceptions import is_risk_error
 from miku.api.wbi import enc_wbi
 from miku.core.bili_locale import get_request_bili_locale, normalize_bili_locale
@@ -786,17 +786,18 @@ async def _resolve_cv_opus_id(client, cvid: str, cookie_header: str) -> str | No
         "Origin": "https://www.bilibili.com",
         "Cookie": cookie_header,
     }
-    params: dict[str, object] = {"id": cvid, "gaia_source": "main_web", "web_location": "333.976"}
-    try:
-        mixin = await get_wbi_mixin_key()
-        if mixin:
-            params = enc_wbi(params, mixin)
-    except Exception:
-        params = {"id": cvid}
-    target_url = f"https://api.bilibili.com/x/article/view?{urllib.parse.urlencode(params)}"
-
+    base_params: dict[str, object] = {"id": cvid, "gaia_source": "main_web", "web_location": "333.976"}
+    override_mixin: str | None = None
     saw_throttle = False
     for attempt in range(2):
+        mixin = ""
+        try:
+            mixin = override_mixin if override_mixin is not None else await get_wbi_mixin_key()
+            override_mixin = None
+            params = enc_wbi(dict(base_params), mixin) if mixin else dict(base_params)
+        except Exception:
+            params = {"id": cvid}
+        target_url = f"https://api.bilibili.com/x/article/view?{urllib.parse.urlencode(params)}"
         try:
             api_req = await client.send(client.build_request("GET", target_url, headers=api_headers))
             api_json = pydantic_core.from_json(api_req.text) if api_req.status_code == 200 else None
@@ -807,7 +808,16 @@ async def _resolve_cv_opus_id(client, cvid: str, cookie_header: str) -> str | No
                     dyn_id = data.get("dyn_id_str") or (data.get("opus") or {}).get("opus_id")
                     if dyn_id is not None and str(dyn_id).isdigit():
                         return str(dyn_id)
-                if api_json.get("code") in (-509, -352):
+                resp_code = api_json.get("code")
+                if resp_code == -352:
+                    saw_throttle = True
+                    if attempt == 0 and mixin:
+                        refreshed = await refresh_wbi_on_risk(mixin)
+                        if refreshed is not None:
+                            override_mixin = refreshed
+                            continue
+                    break
+                if resp_code == -509:
                     saw_throttle = True
                     if attempt == 0:
                         await asyncio.sleep(0.35)

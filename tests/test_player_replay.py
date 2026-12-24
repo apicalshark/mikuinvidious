@@ -3803,6 +3803,56 @@ assert.strictEqual(c5.appendedScripts.length, 0);
 """
         assert_node_script(self, test_script)
 
+    def test_progressive_source_selector_filters_flv_on_non_mse_and_respects_saved_quality(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const src = fs.readFileSync({str(player_js)!r}, "utf8");
+const start = src.indexOf("function selectSavedSource(");
+const end = src.indexOf("\\nfunction formatDiagnosticsBitrate(", start);
+const slice = src.slice(start, end);
+
+function runSelector({{ hasMse, savedQn = null, sources }}) {{
+  const win = {{ current_vid: "BV1sel01", idx: 0, is_audio: false }};
+  if (hasMse) win.MediaSource = function () {{}};
+  const ctx = {{
+    window: win,
+    getSavedQualityQn: () => savedQn,
+  }};
+  const fns = vm.runInNewContext(
+    slice + "\\n;({{ filterPlayableProgressiveSources, selectProgressiveSource }});",
+    ctx
+  );
+  return {{
+    playable: fns.filterPlayableProgressiveSources(sources),
+    selected: fns.selectProgressiveSource(sources, {{ preferSaved: true }}),
+  }};
+}}
+
+const mixed = [
+  {{ quality: 80, ext: ".flv" }},
+  {{ quality: 64, ext: ".mp4" }},
+  {{ quality: 32, ext: ".mp4" }},
+];
+const nonMse = runSelector({{ hasMse: false, savedQn: 80, sources: mixed }});
+assert.deepStrictEqual(nonMse.playable.map((s) => s.quality), [64, 32]);
+assert.strictEqual(nonMse.selected.url, "/proxy/video/BV1sel01_0_64.mp4");
+assert.strictEqual(nonMse.selected.isFlv, false);
+
+const flvOnlyNonMse = runSelector({{ hasMse: false, savedQn: 80, sources: [{{ quality: 80, ext: ".flv" }}] }});
+assert.strictEqual(flvOnlyNonMse.playable.length, 0);
+assert.strictEqual(flvOnlyNonMse.selected, null);
+
+const mseSaved = runSelector({{ hasMse: true, savedQn: 80, sources: mixed }});
+assert.strictEqual(mseSaved.playable.length, 3);
+assert.strictEqual(mseSaved.selected.url, "/proxy/video/BV1sel01_0_80.flv");
+assert.strictEqual(mseSaved.selected.isFlv, true);
+"""
+        assert_node_script(self, test_script)
+
 
 if __name__ == "__main__":
     unittest.main()

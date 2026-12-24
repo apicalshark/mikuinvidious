@@ -2074,3 +2074,19 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("disabled", parser_direct.attrs)
         self.assertNotIn("aria-busy", parser_direct.attrs)
         self.assertNotIn("title", parser_direct.attrs)
+
+    def test_video_player_macro_emits_bangumi_ep_links_for_paywall_and_avswitch(self):
+        helper = TestM3Video()
+        helper.setUp()
+        tpl = helper.env.from_string(
+            "{% from 'macros.html' import video_player with context %}"
+            "{{ video_player('BV1xx411c7mD', {'title': 'Ep 1', 'bvid': 'BV1xx411c7mD', 'owner': {'name': 'Bangumi'}}, "
+            "0, [{'quality': 80, 'new_description': '1080P'}], paywall=paywall, is_audio=is_audio, ato=ato, ep_id=ep_id) }}"
+        )
+        bangumi_paywall = tpl.render(paywall=True, is_audio=True, ato=True, ep_id=123456)
+        self.assertIn('href="https://www.bilibili.com/bangumi/play/ep123456"', bangumi_paywall)
+        self.assertIn('href="/bangumi/play/ep123456?listen=0&ato=1"', bangumi_paywall)
+
+        ugc_paywall = tpl.render(paywall=True, is_audio=True, ato=False, ep_id=None)
+        self.assertIn('href="https://www.bilibili.com/video/BV1xx411c7mD"', ugc_paywall)
+        self.assertIn('href="/video/BV1xx411c7mD?listen=0"', ugc_paywall)

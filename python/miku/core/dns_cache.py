@@ -149,24 +149,27 @@ def is_allowed_url_host(
     return None
 
 
-async def resolve_host(hostname: str):
+async def resolve_host(hostname: str, *, force_refresh: bool = False):
     """Return ``getaddrinfo`` results for *hostname*.
 
     Fresh entries return immediately; expired-but-within-grace entries return
     stale and revalidate in the background; anything colder waits for a real
-    lookup (coalesced with any other waiter for the same hostname).
+    lookup (coalesced with any other waiter for the same hostname). When
+    *force_refresh* is true, cached entries are bypassed while still coalescing
+    concurrent lookups via ``_dns_sf``.
     """
-    now = time.monotonic()
-    hit = _cache.get(hostname)
-    if hit is not None:
-        age = now - hit[0]
-        if age < DNS_CACHE_TTL:
-            return hit[1]
-        if age < DNS_CACHE_TTL + DNS_STALE_GRACE:
-            _schedule_refresh(hostname)
-            return hit[1]
+    if not force_refresh:
+        now = time.monotonic()
+        hit = _cache.get(hostname)
+        if hit is not None:
+            age = now - hit[0]
+            if age < DNS_CACHE_TTL:
+                return hit[1]
+            if age < DNS_CACHE_TTL + DNS_STALE_GRACE:
+                _schedule_refresh(hostname)
+                return hit[1]
 
-    return await _lookup(hostname)
+    return await _lookup(hostname, force_refresh=force_refresh)
 
 
 def _schedule_refresh(hostname: str) -> None:
@@ -193,7 +196,7 @@ async def _refresh(hostname: str) -> None:
             _refreshing.pop(hostname, None)
 
 
-async def _lookup(hostname: str):
+async def _lookup(hostname: str, *, force_refresh: bool = False):
     """Resolve *hostname* now, coalescing concurrent callers behind one lookup."""
 
     def _fresh_hit() -> tuple[bool, list | None]:
@@ -208,7 +211,7 @@ async def _lookup(hostname: str):
     return await _dns_sf.execute(
         hostname,
         lambda: asyncio.to_thread(socket.getaddrinfo, hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM),
-        precheck=_fresh_hit,
+        precheck=None if force_refresh else _fresh_hit,
         on_result=_store,
     )
 

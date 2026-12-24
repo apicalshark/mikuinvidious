@@ -897,6 +897,48 @@ class ProgressiveDurlRedisOutageTests(_DashCase):
         self.assertEqual(ext, ".mp4")
         self.assertEqual(fetch_calls, 1)
 
+    async def test_dns_cache_force_refresh_skips_cached_entry_and_coalesces_singleflight(self):
+        import asyncio
+        import socket
+        import threading
+
+        from miku.core import dns_cache
+
+        dns_cache.clear_cache()
+        self.addCleanup(dns_cache.clear_cache)
+
+        old_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", 0))]
+        new_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("2.2.2.2", 0))]
+        dns_cache._cache["refresh-test.example"] = (dns_cache.time.monotonic(), old_info)
+
+        calls = 0
+        started = threading.Event()
+        release = threading.Event()
+
+        def fake_getaddrinfo(host, port, family, socktype):
+            nonlocal calls
+            calls += 1
+            started.set()
+            release.wait(timeout=2.0)
+            return new_info
+
+        with patch.object(dns_cache.socket, "getaddrinfo", side_effect=fake_getaddrinfo):
+            # Normal resolve hits warm cache
+            cached = await dns_cache.resolve_host("refresh-test.example")
+            self.assertEqual(cached, old_info)
+            self.assertEqual(calls, 0)
+
+            # Concurrent force_refresh=True bypasses warm cache and coalesces into 1 lookup
+            t1 = asyncio.create_task(dns_cache.resolve_host("refresh-test.example", force_refresh=True))
+            t2 = asyncio.create_task(dns_cache.resolve_host("refresh-test.example", force_refresh=True))
+            await asyncio.to_thread(started.wait, 1.0)
+            release.set()
+            r1, r2 = await asyncio.gather(t1, t2)
+
+        self.assertEqual(r1, new_info)
+        self.assertEqual(r2, new_info)
+        self.assertEqual(calls, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

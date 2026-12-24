@@ -34,6 +34,7 @@ from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit, rate_limits
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url, verify_signed_pic_subpath
+from miku.dash.fetch import _durl_mem_delete, _durl_mem_get
 from miku.media.cdn import synthesize_bilivideo_mirrors
 from miku.media.image_cache import image_cache
 from miku.media.live_manager import (
@@ -503,9 +504,40 @@ async def _call_pooled_handshake_with_timeout(
         return None, None
 
 
-def _is_acceptable_progressive_status(status_code: int, req_headers: dict | None) -> bool:
-    if status_code in (200, 206):
+_FAILOVER_STRIP_HEADERS = frozenset({"if-range", "if-none-match", "if-modified-since"})
+
+
+def _sanitize_failover_headers(headers: dict[str, str]) -> dict[str, str]:
+    return {k: v for k, v in headers.items() if k.lower() not in _FAILOVER_STRIP_HEADERS}
+
+
+def _is_midstream_range_request(req_headers: dict | None) -> bool:
+    if not req_headers:
+        return False
+    range_val = ""
+    for k, v in req_headers.items():
+        if k.lower() == "range" and v:
+            range_val = str(v).strip()
+            break
+    if not range_val:
+        return False
+    if not range_val.lower().startswith("bytes="):
         return True
+    spec = range_val[6:].strip()
+    if not spec or "," in spec or spec.startswith("-"):
+        return True
+    start_str = spec.split("-", 1)[0].strip()
+    try:
+        return int(start_str) != 0
+    except ValueError:
+        return True
+
+
+def _is_acceptable_progressive_status(status_code: int, req_headers: dict | None) -> bool:
+    if status_code == 206:
+        return True
+    if status_code == 200:
+        return not _is_midstream_range_request(req_headers)
     if status_code == 304 and req_headers:
         return any(k.lower() in ("if-modified-since", "if-none-match") and v for k, v in req_headers.items())
     return False
@@ -539,6 +571,7 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
 
     label_by_url = dict(candidates)
     ordered_urls = _order_proxy_candidates_by_health([u for u, _ in candidates])
+    failover_headers = _sanitize_failover_headers(headers)
     loop = asyncio.get_running_loop()
     for cand_url in ordered_urls:
         remaining = deadline - time.monotonic()
@@ -551,7 +584,7 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
         with pinned_dns_context(cand_host, cand_ips):
             conn, rh = await _call_pooled_handshake_with_timeout(
                 cand_url,
-                headers,
+                failover_headers,
                 proxy_url,
                 label_by_url[cand_url],
                 pool=progressive_keepalive_pool,
@@ -562,7 +595,7 @@ async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, 
             )
         host_key = _proxy_url_host(cand_url)
         if conn is not None:
-            if _is_acceptable_progressive_status(rh.status_code, headers):
+            if _is_acceptable_progressive_status(rh.status_code, failover_headers):
                 _note_proxy_host_ok(host_key)
                 return conn, rh, cand_url
             _note_proxy_host_bad(host_key)
@@ -1728,6 +1761,7 @@ async def _connect_hls_with_failover(
 
     failover_deadline = time.monotonic() + _FAILOVER_TOTAL_BUDGET_SEC
     ordered_candidates = _order_proxy_candidates_by_health(candidates)
+    backup_headers = _sanitize_failover_headers(headers)
     loop = asyncio.get_running_loop()
     for bak_url in ordered_candidates:
         if not bak_url or bak_url in tried:
@@ -1743,7 +1777,7 @@ async def _connect_hls_with_failover(
         with pinned_dns_context(bak_host, bak_ips):
             b_conn, b_rh = await _call_pooled_handshake_with_timeout(
                 bak_url,
-                headers,
+                backup_headers,
                 proxy_url,
                 "live-hls backup",
                 pool=hls_keepalive_pool,
@@ -1757,7 +1791,9 @@ async def _connect_hls_with_failover(
             continue
         b_final = bak_url
         if b_rh.status_code in (301, 302, 303, 307, 308):
-            b_conn, b_rh, b_final, err_resp = await _follow_hls_redirects(b_conn, b_rh, bak_url, headers, proxy_url)
+            b_conn, b_rh, b_final, err_resp = await _follow_hls_redirects(
+                b_conn, b_rh, bak_url, backup_headers, proxy_url
+            )
             tried.add(b_final)
             if err_resp is not None:
                 if err_resp.status_code == 403:
@@ -1924,7 +1960,12 @@ async def proxy_main(subpath):
                             prefetched_bak = fb_bak_raw
                             break
         else:
-            url = await _safe_redis_get(f"mikuinv_{vid}_{vidx}_{vqn}", default=_REDIS_GET_ERROR)
+            durl_key = f"mikuinv_{vid}_{vidx}_{vqn}"
+            url = await _safe_redis_get(durl_key, default=_REDIS_GET_ERROR)
+            if url is _REDIS_GET_ERROR:
+                mem_url = _durl_mem_get(durl_key)
+                if mem_url:
+                    url = mem_url
 
         if url is _REDIS_GET_ERROR:
             return Response("Service Unavailable", status=503)
@@ -2127,6 +2168,7 @@ async def proxy_main(subpath):
                         conn = None
 
                     failover_deadline = time.monotonic() + _FAILOVER_TOTAL_BUDGET_SEC
+                    failover_headers = _sanitize_failover_headers(headers)
                     loop = asyncio.get_running_loop()
 
                     async def try_url(target_url: str, label: str) -> tuple:
@@ -2141,18 +2183,18 @@ async def proxy_main(subpath):
                         with pinned_dns_context(fb_host, fb_ips):
                             c, rh = await _call_pooled_handshake_with_timeout(
                                 target_url,
-                                headers,
+                                failover_headers,
                                 proxy_url,
                                 label,
                                 pool=progressive_keepalive_pool,
-                                accept_status=lambda code: _is_acceptable_progressive_status(code, headers),
+                                accept_status=lambda code: _is_acceptable_progressive_status(code, failover_headers),
                                 use_pool=True,
                                 establish=False,
                                 timeout=attempt_timeout,
                             )
                         host_key = _proxy_url_host(target_url)
                         if c is not None:
-                            if _is_acceptable_progressive_status(rh.status_code, headers):
+                            if _is_acceptable_progressive_status(rh.status_code, failover_headers):
                                 _note_proxy_host_ok(host_key)
                                 print(f"[Proxy] {label} succeeded ({rh.status_code})")
                                 return c, rh, target_url
@@ -2165,7 +2207,9 @@ async def proxy_main(subpath):
                     # Only delete cached primary URL for stale-URL statuses or ticket-refresh retry failures,
                     # not transient edge 5xx errors.
                     if should_delete_primary:
-                        await _safe_redis_delete(f"mikuinv_{vid}_{vidx}_{vqn}")
+                        primary_cache_key = f"mikuinv_{vid}_{vidx}_{vqn}"
+                        await _safe_redis_delete(primary_cache_key)
+                        _durl_mem_delete(primary_cache_key)
                         print(f"[Proxy] Deleted stale CDN URL for qn={vqn}")
 
                     # 1) Try backup URL for current quality
@@ -2204,6 +2248,10 @@ async def proxy_main(subpath):
                         or resp_headers is None
                         or _is_progressive_failover_status(resp_headers.status_code)
                     ):
+                        if _is_midstream_range_request(headers):
+                            print(f"[Proxy] Skipping lower-quality fallback for mid-stream Range on {vid}_{vidx}")
+                            status_desc = resp_headers.status_code if resp_headers is not None else "connection error"
+                            return Response(f"Upstream returned {status_desc} and no fallback available", status=502)
                         print("[Proxy] Backup also failed, trying lower qualities...")
                         QUALITY_ORDER = [64, 32, 16]
                         try:

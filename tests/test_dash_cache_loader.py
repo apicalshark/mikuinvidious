@@ -946,6 +946,56 @@ class DashCompiledCachePlanTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+    def test_compile_dash_entry_includes_dolby_and_flac_expiry_and_guards_malformed_nodes(self):
+        import time
+
+        now = int(time.time())
+        fresh_ts = now + 7200
+        expired_ts = now - 10
+
+        # 1. Expired dolby.audio marks compiled entry stale even when video/audio are fresh
+        dolby_payload = {
+            "dash": {
+                "video": [{"id": 80, "codecid": 7, "base_url": f"https://cdn.example/v.m4s?deadline={fresh_ts}"}],
+                "audio": [{"id": 30280, "codecid": 0, "base_url": f"https://cdn.example/a.m4s?deadline={fresh_ts}"}],
+                "dolby": {
+                    "audio": [
+                        {"id": 30250, "codecid": 0, "baseUrl": f"https://cdn.example/d.m4s?deadline={expired_ts}"}
+                    ]
+                },
+            }
+        }
+        entry_dolby = dash_fetch._compile_dash_entry(dolby_payload)
+        self.assertEqual(entry_dolby.min_expiry, expired_ts)
+        self.assertTrue(entry_dolby.is_stale())
+
+        # 2. Single-dict flac.audio expired timestamp marks compiled entry stale
+        flac_dict_payload = {
+            "dash": {
+                "video": [{"id": 80, "codecid": 7, "base_url": f"https://cdn.example/v.m4s?deadline={fresh_ts}"}],
+                "audio": [{"id": 30280, "codecid": 0, "base_url": f"https://cdn.example/a.m4s?deadline={fresh_ts}"}],
+                "flac": {
+                    "audio": {"id": 30251, "codecid": 0, "base_url": f"https://cdn.example/f.m4s?deadline={expired_ts}"}
+                },
+            }
+        }
+        entry_flac = dash_fetch._compile_dash_entry(flac_dict_payload)
+        self.assertEqual(entry_flac.min_expiry, expired_ts)
+        self.assertTrue(entry_flac.is_stale())
+
+        # 3. Non-dict dolby/flac fields are safely ignored without crashing
+        malformed_payload = {
+            "dash": {
+                "video": [{"id": 80, "codecid": 7, "base_url": f"https://cdn.example/v.m4s?deadline={fresh_ts}"}],
+                "audio": [],
+                "dolby": "bad",
+                "flac": ["bad"],
+            }
+        }
+        entry_malformed = dash_fetch._compile_dash_entry(malformed_payload)
+        self.assertEqual(entry_malformed.min_expiry, fresh_ts)
+        self.assertFalse(entry_malformed.is_stale())
+
 
 if __name__ == "__main__":
     unittest.main()

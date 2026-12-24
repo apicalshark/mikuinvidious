@@ -610,6 +610,7 @@ function runScenario(mode) {{
   win.is_live = false;
   win.is_dash = false;
   win.is_audio = false;
+  win.MediaSource = function () {{}};
   win.supported_src = [
     {{ quality: 80, new_description: "1080P", ext: ".flv" }},
     {{ quality: 64, new_description: "720P", ext: ".mp4" }},
@@ -1636,6 +1637,187 @@ assert(savedSnapshots[0].payload.position === 88, "expected saved position 88, g
 assert(video.src === "", "blob src must be cleared after saving progress");
 """
         )
+        assert_node_script(self, script)
+
+    def test_dash_fallback_progressive_flv_mse_and_non_mse_plus_bangumi_fallback_links(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+function runCase({{ hasMse, mpegtsSupported = true, supportedSrc, progressiveSrc, epId = "" }}) {{
+  const doc = new globalThis.EventTarget();
+  doc.readyState = "complete";
+  doc.body = new MockEl("body");
+  doc.head = new MockEl("head");
+  doc.documentElement = new MockEl("html");
+  doc.createElement = (tag) => createMockElement(tag);
+  doc.createElementNS = (_ns, tag) => createMockElement(tag);
+  doc.createDocumentFragment = () => createMockFragment();
+  doc.getElementById = (id) => doc.body.querySelector("#" + id);
+  doc.querySelector = (sel) => doc.body.querySelector(sel) || doc.head.querySelector(sel);
+  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+  const container = createMockElement("div");
+  container.id = "miku-player";
+  const video = createMockElement("video");
+  video.id = "player";
+  video.src = "";
+  video.load = () => {{}};
+  video.play = () => Promise.resolve();
+  video.pause = () => {{}};
+  video.closest = (sel) => (sel === "#miku-player" ? container : null);
+  container.appendChild(video);
+  doc.body.appendChild(container);
+
+  const mpegtsCreated = [];
+  let menuSources = null;
+  let failedImmediately = false;
+  const win = new globalThis.EventTarget();
+  win.location = {{ href: "https://miku.test/video/BV1flv01", pathname: "/video/BV1flv01", search: "", protocol: "https:" }};
+  win.current_vid = "BV1flv01";
+  win.idx = 0;
+  win.is_live = false;
+  win.is_dash = true;
+  win.is_audio = false;
+  win.is_progressive_audio = false;
+  win.ep_id = epId;
+  win.dash_url = "/proxy/dash/BV1flv01_0.mpd";
+  win.supported_src = [];
+  if (hasMse) win.MediaSource = function () {{}};
+  win.MikuPlayerUI = {{
+    setupVodMenu(cfg) {{
+      menuSources = cfg.sources;
+    }},
+  }};
+
+  const stateJson = JSON.stringify({{ supported_src: supportedSrc, download_options: null }});
+  const fakeHtml = `<video src="${{progressiveSrc}}"></video><script data-player-state>${{stateJson}}</script>`;
+  class FakeDOMParser {{
+    parseFromString() {{
+      return {{
+        querySelector(sel) {{
+          if (sel === "video[src]") return progressiveSrc ? {{ getAttribute: () => progressiveSrc }} : null;
+          if (sel === "script[data-player-state]") return {{ textContent: stateJson }};
+          return null;
+        }},
+      }};
+    }}
+  }}
+
+  const ctx = {{
+    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    Promise, Map, Set, URL, URLSearchParams, Date, Math, Number, String, Array, Object, JSON, Error,
+    encodeURIComponent,
+    Event: globalThis.Event,
+    CustomEvent: globalThis.CustomEvent,
+    DOMParser: FakeDOMParser,
+    fetch: () => Promise.resolve({{ ok: true, text: () => Promise.resolve(fakeHtml) }}),
+    setTimeout, clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {{}},
+    document: doc,
+    window: win,
+    location: win.location,
+    localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  }};
+  if (hasMse) {{
+    ctx.mpegts = {{
+      isSupported: () => mpegtsSupported,
+      Events: {{ ERROR: "error" }},
+      createPlayer(cfg) {{
+        const p = {{ cfg, attachMediaElement() {{}}, load() {{}}, play: () => Promise.resolve(), on() {{}}, destroy() {{}} }};
+        mpegtsCreated.push(p);
+        return p;
+      }},
+    }};
+  }}
+  ctx.globalThis = ctx;
+  const vmCtx = vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), vmCtx);
+  const exported = vm.runInContext(
+    fs.readFileSync({str(player_js)!r}, "utf8") + "\\n;({{ DashPlayerManager, showNativeRetryOverlay, getBilibiliFallbackUrl }});",
+    vmCtx
+  );
+
+  const mgr = new exported.DashPlayerManager(video, win.dash_url, 0);
+  const dashFallbackUrl = mgr.recovery.getFallbackUrl();
+  const origFail = mgr.recovery.failImmediately.bind(mgr.recovery);
+  mgr.recovery.failImmediately = () => {{
+    failedImmediately = true;
+    origFail();
+  }};
+  mgr.fallbackToNative();
+
+  return (async () => {{
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    exported.showNativeRetryOverlay(video);
+    const nativeOverlay = container.querySelector("[data-native-retry-overlay]");
+    const nativeLink = nativeOverlay ? nativeOverlay.querySelector("a") : null;
+    return {{
+      videoSrc: video.src,
+      mpegtsCreated,
+      menuSources,
+      failedImmediately,
+      dashFallbackUrl,
+      nativeFallbackUrl: nativeLink ? nativeLink.href : null,
+    }};
+  }})();
+}}
+
+(async () => {{
+  // 1. MSE browser with FLV routes through mpegts
+  const c1 = await runCase({{
+    hasMse: true,
+    mpegtsSupported: true,
+    supportedSrc: [{{ quality: 80, ext: ".flv" }}, {{ quality: 64, ext: ".mp4" }}],
+    progressiveSrc: "/proxy/video/BV1flv01_0_80.flv",
+  }});
+  assert.strictEqual(c1.mpegtsCreated.length, 1);
+  assert.ok(c1.mpegtsCreated[0].cfg.url.endsWith("/proxy/video/BV1flv01_0_80.flv"));
+  assert.strictEqual(c1.failedImmediately, false);
+  assert.strictEqual(c1.menuSources.length, 2);
+
+  // 2. MSE browser when mpegts.isSupported() is false downgrades to best MP4
+  const c2 = await runCase({{
+    hasMse: true,
+    mpegtsSupported: false,
+    supportedSrc: [{{ quality: 80, ext: ".flv" }}, {{ quality: 64, ext: ".mp4" }}, {{ quality: 32, ext: ".mp4" }}],
+    progressiveSrc: "/proxy/video/BV1flv01_0_80.flv",
+  }});
+  assert.strictEqual(c2.mpegtsCreated.length, 0);
+  assert.ok(c2.videoSrc.endsWith("/proxy/video/BV1flv01_0_64.mp4"));
+  assert.strictEqual(c2.failedImmediately, false);
+
+  // 3. Non-MSE browser filters out .flv from selection and quality menu, picking highest .mp4
+  const c3 = await runCase({{
+    hasMse: false,
+    supportedSrc: [{{ quality: 80, ext: ".flv" }}, {{ quality: 32, ext: ".mp4" }}, {{ quality: 64, ext: ".mp4" }}],
+    progressiveSrc: "/proxy/video/BV1flv01_0_80.flv",
+  }});
+  assert.ok(c3.videoSrc.endsWith("/proxy/video/BV1flv01_0_64.mp4"));
+  assert.deepStrictEqual(c3.menuSources.map((s) => s.ext), [".mp4", ".mp4"]);
+  assert.strictEqual(c3.failedImmediately, false);
+
+  // 4. Non-MSE browser with FLV-only stream calls recovery.failImmediately() without assigning .flv to video.src
+  const c4 = await runCase({{
+    hasMse: false,
+    supportedSrc: [{{ quality: 80, ext: ".flv" }}],
+    progressiveSrc: "/proxy/video/BV1flv01_0_80.flv",
+    epId: "987654",
+  }});
+  assert.strictEqual(c4.failedImmediately, true);
+  assert.strictEqual(c4.videoSrc, "");
+  assert.strictEqual(c4.dashFallbackUrl, "https://www.bilibili.com/bangumi/play/ep987654");
+  assert.strictEqual(c4.nativeFallbackUrl, "https://www.bilibili.com/bangumi/play/ep987654");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
         assert_node_script(self, script)
 
 

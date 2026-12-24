@@ -165,7 +165,10 @@ def _build_cookie_header(
 # Wbi mixin key cache
 __wbi_mixin_key = ""
 __wbi_mixin_key_expires = 0.0
+__wbi_mixin_key_is_fallback = False
+__wbi_risk_refresh_after = 0.0
 _WBI_KEY_TTL = 43200.0  # 12 hours
+_WBI_RISK_INVALIDATE_COOLDOWN = 60.0
 # bili_ticket cache
 __bili_ticket = ""
 __bili_ticket_expires = 0
@@ -434,13 +437,34 @@ async def _get_or_create_fallback_client(
     return new_entry
 
 
+_CURL_ERR_OPERATION_TIMEDOUT = 28
+
+
+def _is_curl_dns_timeout(exc: BaseException) -> bool:
+    if not isinstance(exc, curl_exceptions.Timeout):
+        return False
+    code = getattr(exc, "code", None)
+    if code not in (None, 0, _CURL_ERR_OPERATION_TIMEDOUT):
+        return False
+    msg = str(exc).lower()
+    return "resolving timed out" in msg or "name lookup timed out" in msg or ("resolv" in msg and "timed out" in msg)
+
+
 async def _resolve_fallback_entry_for_target(
     loop: asyncio.AbstractEventLoop,
     target: tuple[str, int],
+    *,
+    force_refresh: bool = False,
 ) -> _FallbackClientEntry | None:
     host, port = target
     try:
-        addr_infos = await dns_cache.resolve_host(host)
+        if force_refresh:
+            try:
+                addr_infos = await dns_cache.resolve_host(host, force_refresh=True)
+            except TypeError:
+                addr_infos = await dns_cache.resolve_host(host)
+        else:
+            addr_infos = await dns_cache.resolve_host(host)
     except Exception:
         addr_infos = None
     resolve_entry = _format_curl_resolve_entry(host, port, addr_infos)
@@ -458,7 +482,7 @@ async def _request_with_dns_fallback(
     url: str,
     **kwargs: Any,
 ):
-    """Execute a ``curl_cffi`` request, falling back to system DNS + ``CURLOPT_RESOLVE`` on direct ``DNSError``."""
+    """Execute a ``curl_cffi`` request, falling back to system DNS + ``CURLOPT_RESOLVE`` on direct DNS errors."""
     loop = asyncio.get_running_loop()
     proxy = request_settings.get_proxy()
     target = None if proxy else _parse_resolve_target(url)
@@ -472,7 +496,7 @@ async def _request_with_dns_fallback(
                 await _evict_fallback_client(loop, target, cached_entry)
                 if normalized_method not in _SAFE_DNS_FALLBACK_REPLAY_METHODS:
                     raise
-                refreshed_entry = await _resolve_fallback_entry_for_target(loop, target)
+                refreshed_entry = await _resolve_fallback_entry_for_target(loop, target, force_refresh=True)
                 if refreshed_entry is None:
                     raise
                 try:
@@ -483,7 +507,9 @@ async def _request_with_dns_fallback(
 
     try:
         return await client.request(method=method, url=url, **kwargs)
-    except curl_exceptions.DNSError:
+    except (curl_exceptions.DNSError, curl_exceptions.Timeout) as exc:
+        if isinstance(exc, curl_exceptions.Timeout) and not _is_curl_dns_timeout(exc):
+            raise
         if request_settings.get_proxy():
             raise
         if target is None:
@@ -585,7 +611,7 @@ async def _get_mixin_key(credential: Credential = None) -> str:
 
 
 async def get_wbi_mixin_key(credential: Credential = None) -> str:
-    global __wbi_mixin_key, __wbi_mixin_key_expires
+    global __wbi_mixin_key, __wbi_mixin_key_expires, __wbi_mixin_key_is_fallback
     now = time.time()
     if __wbi_mixin_key == "" or now >= __wbi_mixin_key_expires:
         wbi_lock = _get_loop_lock(_loop_wbi_locks)
@@ -603,13 +629,39 @@ async def get_wbi_mixin_key(credential: Credential = None) -> str:
                     fallback = True
                 __wbi_mixin_key = key
                 __wbi_mixin_key_expires = time.time() + (_WBI_FALLBACK_TTL if fallback else _WBI_KEY_TTL)
+                __wbi_mixin_key_is_fallback = fallback
     return __wbi_mixin_key
 
 
 def recalculate_wbi():
-    global __wbi_mixin_key, __wbi_mixin_key_expires
+    global __wbi_mixin_key, __wbi_mixin_key_expires, __wbi_mixin_key_is_fallback, __wbi_risk_refresh_after
     __wbi_mixin_key = ""
     __wbi_mixin_key_expires = 0.0
+    __wbi_mixin_key_is_fallback = False
+    __wbi_risk_refresh_after = 0.0
+
+
+async def refresh_wbi_on_risk(failed_mixin: str, credential: Credential | None = None) -> str | None:
+    """Invalidate cached WBI mixin on ``-352`` (bypassing cooldown for static fallback) and return a new mixin if changed."""
+    global __wbi_mixin_key, __wbi_mixin_key_expires, __wbi_mixin_key_is_fallback, __wbi_risk_refresh_after
+    wbi_lock = _get_loop_lock(_loop_wbi_locks)
+    async with wbi_lock:
+        now_wall = time.time()
+        if __wbi_mixin_key and __wbi_mixin_key != failed_mixin and now_wall < __wbi_mixin_key_expires:
+            return __wbi_mixin_key
+        if __wbi_mixin_key == failed_mixin:
+            if not __wbi_mixin_key_is_fallback:
+                now_mono = time.monotonic()
+                if now_mono < __wbi_risk_refresh_after:
+                    return None
+                __wbi_risk_refresh_after = now_mono + _WBI_RISK_INVALIDATE_COOLDOWN
+            __wbi_mixin_key = ""
+            __wbi_mixin_key_expires = 0.0
+            __wbi_mixin_key_is_fallback = False
+    refreshed_mixin = await get_wbi_mixin_key(credential)
+    if not refreshed_mixin or refreshed_mixin == failed_mixin:
+        return None
+    return refreshed_mixin
 
 
 # ---------------------------------------------------------------------------
@@ -931,6 +983,7 @@ async def request_wbi_raw(
     coerced_params = _coerce_request_mapping(params)
 
     wbi_retries = 3
+    risk_retries_used = 0
     resp = None
     for attempt in range(wbi_retries):
         request_url, mixin = await _sign_wbi_url(parsed_url, coerced_params, credential)
@@ -949,9 +1002,16 @@ async def request_wbi_raw(
                 payload = resp.json()
             except Exception:
                 payload = None
-            if isinstance(payload, dict) and payload.get("code") == -403 and attempt < wbi_retries - 1:
-                _invalidate_wbi_if_unchanged(mixin)
-                continue
+            if isinstance(payload, dict) and attempt < wbi_retries - 1:
+                resp_code = payload.get("code")
+                if resp_code == -403:
+                    _invalidate_wbi_if_unchanged(mixin)
+                    continue
+                if resp_code == -352 and risk_retries_used < 1:
+                    refreshed = await refresh_wbi_on_risk(mixin, credential)
+                    if refreshed is not None:
+                        risk_retries_used += 1
+                        continue
         return resp
     return resp
 
@@ -1019,8 +1079,9 @@ class Api:
         params, data = self._prepare_params()
         parsed_url = urlsplit(self.url) if self.wbi else None
 
-        # Wbi signing (with -403 retry)
+        # Wbi signing (with -403 / -352 retry)
         wbi_retries = 3
+        risk_retries_used = 0
         transport_retries_left = self.retries if self.method == "GET" else 0
         for attempt in range(wbi_retries):
             mixin = ""
@@ -1090,9 +1151,15 @@ class Api:
                 try:
                     return self._process_response(resp, raw)
                 except ResponseCodeException as e:
-                    if e.code == -403 and self.wbi and attempt < wbi_retries - 1:
-                        _invalidate_wbi_if_unchanged(mixin)
-                        continue
+                    if self.wbi and attempt < wbi_retries - 1:
+                        if e.code == -403:
+                            _invalidate_wbi_if_unchanged(mixin)
+                            continue
+                        if e.code == -352 and risk_retries_used < 1:
+                            refreshed = await refresh_wbi_on_risk(mixin, self.credential)
+                            if refreshed is not None:
+                                risk_retries_used += 1
+                                continue
                     raise e
             else:
                 return resp.content

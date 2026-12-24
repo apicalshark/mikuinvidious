@@ -25,6 +25,8 @@ from .client import (
     _get_anonymous_cookies,
     _has_usable_cookies,
     get_bili_client,
+    get_wbi_mixin_key,
+    refresh_wbi_on_risk,
     request_raw,
     request_wbi_raw,
     rotate_anonymous_cookies,
@@ -263,6 +265,13 @@ class Video:
             print(f"[Video] {label} returned v_voucher for {self._bvid}; retrying avoidance lane")
         if not _has_usable_cookies(self.credential.get_cookies()):
             await rotate_anonymous_cookies()
+        if hit_gaia and api.get("wbi"):
+            try:
+                current_mixin = await get_wbi_mixin_key(self.credential)
+                if current_mixin:
+                    await refresh_wbi_on_risk(current_mixin, self.credential)
+            except Exception:
+                pass
         retry = dict(params)
         retry.update(
             {

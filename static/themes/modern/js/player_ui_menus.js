@@ -1,6 +1,28 @@
 /* @license magnet:?xt=urn:btih:0b31508aeb0634b347b8270c7bee4d411b5d4109&dn=agpl-3.0.txt AGPL-3.0 */
 
 (function () {
+  const fallbackBoostAudioGraphs = new WeakMap();
+  function syncBoostGraph(video, signal) {
+    if (!video) return;
+    const resumeIfSuspended = (resetGain) => {
+      const entry = fallbackBoostAudioGraphs.get(video);
+      if (!entry) return;
+      if (entry.ctx?.state === "closed") {
+        fallbackBoostAudioGraphs.delete(video);
+        return;
+      }
+      if (resetGain && entry.gain?.gain) entry.gain.gain.value = 1;
+      if (entry.ctx?.state === "suspended") {
+        entry.ctx.resume?.().catch?.(() => {});
+      }
+    };
+    resumeIfSuspended(true);
+    if (signal && typeof video.addEventListener === "function") {
+      const onPlay = () => resumeIfSuspended(false);
+      video.addEventListener("play", onPlay, { signal });
+      video.addEventListener("playing", onPlay, { signal });
+    }
+  }
   const EXTRA_MENU_ICONS = {
     captionsSettings:
       '<svg class="size-4 shrink-0 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
@@ -2037,6 +2059,7 @@
     const mobileMirrorKnob = q("[data-mobile-mirror-knob]");
     const mobileMirrorCheck = q("[data-mobile-mirror-check]");
 
+    const boostGraphs = deps.boostAudioGraphs || fallbackBoostAudioGraphs;
     let abLoopA = null;
     let abLoopB = null;
     let mirrored = false;
@@ -2048,6 +2071,20 @@
     let boostGainNode = null;
     let captionOffsetSec = 0;
     const captionCueOriginals = new WeakMap();
+
+    const cachedBoost = boostGraphs.get(video);
+    if (cachedBoost) {
+      if (cachedBoost.ctx?.state === "closed") {
+        boostGraphs.delete(video);
+      } else {
+        boostAudioCtx = cachedBoost.ctx;
+        boostGainNode = cachedBoost.gain;
+        if (boostGainNode?.gain) boostGainNode.gain.value = 1;
+        if (boostAudioCtx?.state === "suspended") {
+          boostAudioCtx.resume?.().catch?.(() => {});
+        }
+      }
+    }
 
     function syncMirrorState(isAudio, syncSwitchVisual) {
       const active = !isAudio && mirrored;
@@ -2361,12 +2398,27 @@
     }
 
     function ensureBoostGraph() {
-      if (boostAudioCtx && boostGainNode) return true;
+      if (boostAudioCtx && boostGainNode) {
+        if (boostAudioCtx.state !== "closed") return true;
+        boostAudioCtx = null;
+        boostGainNode = null;
+        boostGraphs.delete(video);
+      }
+      const cached = boostGraphs.get(video);
+      if (cached) {
+        if (cached.ctx && cached.ctx.state !== "closed" && cached.gain) {
+          boostAudioCtx = cached.ctx;
+          boostGainNode = cached.gain;
+          return true;
+        }
+        boostGraphs.delete(video);
+      }
       const AudioCtx =
         typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
       if (!AudioCtx) return false;
+      let ctx = null;
       try {
-        const ctx = new AudioCtx();
+        ctx = new AudioCtx();
         const src = ctx.createMediaElementSource(video);
         const gain = ctx.createGain();
         const comp = ctx.createDynamicsCompressor();
@@ -2378,10 +2430,14 @@
         src.connect(gain);
         gain.connect(comp);
         comp.connect(ctx.destination);
+        boostGraphs.set(video, { ctx, gain });
         boostAudioCtx = ctx;
         boostGainNode = gain;
         return true;
       } catch {
+        try {
+          ctx?.close?.();
+        } catch {}
         return false;
       }
     }
@@ -2727,9 +2783,11 @@
 
     function destroy() {
       clearSleepTimer();
-      try {
-        boostAudioCtx?.close?.();
-      } catch {}
+      if (boostGainNode?.gain) {
+        try {
+          boostGainNode.gain.value = 1;
+        } catch {}
+      }
       boostAudioCtx = null;
       boostGainNode = null;
     }
@@ -2775,6 +2833,7 @@
     createPlaybackExtrasController,
     createStatsController,
     createHelpDialog,
+    syncBoostGraph,
   };
 })();
 
